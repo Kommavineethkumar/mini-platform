@@ -268,7 +268,12 @@ function drawCare() {
   $("care-none").hidden = list.length > 0;
   $("wrong-box").hidden = !bad.length;
   $("wrong").replaceChildren(...upTo("wrong", bad, (u) => make("li", "item row", make("div", "grow", make("strong", "", inWords(u)), make("p", "bad", whyWrong(u)), u.who && make("p", "sub", u.who)), elsewhere(u, "wrong"), changer("Change", "quiet", "uses", u.id, () => edit("uses", { id: u.id }), `change wrong ${u.id}`))));
+  // Two people booked in the same moment, or one was offline: whoever was second hears it.
+  const lost = bad.find((u) => isMe(u.who) && !heard.has(u.id));
+  for (const u of bad) heard.add(u.id);
+  if (lost) undoToast(`${short(lost.what)}: ${whyWrong(lost)}`);
 }
+const heard = new Set();
 /** Another room that is free then, one press away. */
 function elsewhere(u, key) {
   const r = rooms().find((x) => x.id !== u.room && isFree(x, from(u), to(u), u.id));
@@ -335,7 +340,7 @@ let minute = timeOf(new Date());
 setInterval(() => {
   const now = timeOf(new Date());
   if (document.hidden || minute === now) return;
-  // A page that stays open goes on to the new day.
+  // Left open overnight: the new day.
   if (day === minute.slice(0, 10)) day = now.slice(0, 10);
   minute = now;
   redraw();

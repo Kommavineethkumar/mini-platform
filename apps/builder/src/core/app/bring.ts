@@ -41,6 +41,8 @@ export interface TakeOptions {
   ids?: boolean;
   /** Records the table may hold. */
   limit: number;
+  /** For rows of a file: a long text whose lines are still those of the record, in plain words, keeps what was typed (sdk/types/plainLong.ts). */
+  again?: ((given: string, was: string, plain: Tools["plain"]) => string) | null;
   /** Words that do not fit are refused rather than cut: a person is there to read it (records.ts `make`). */
   whole?: boolean;
 }
@@ -72,16 +74,18 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
     if (!spec) throw new Error(`The ${tools.say(f)} cannot be set.`);
     const at = indexOf(spec);
     const wanted = tools.text(v && typeof v === "object" ? (v as { id?: unknown }).id : v, 200, false);
-    const r = at.ids.get(wanted) ?? at.names.get(key(wanted));
+    const r = at.ids.get(wanted) ?? at.names.get(key(wanted)) ?? (typeof v === "string" ? at.names.get(key(tools.title(spec, { [spec.title]: v }))) : undefined);
     if (r === null) throw new Error(`Several ${spec.many} are called "${wanted}".`);
     if (!r) throw new Error(`There is no ${spec.one} called "${wanted}".`);
     return r;
   };
 
   const by = t.fields.find((f) => f.name === o.match);
+  /** What a value of that field is found by. A long one goes by its words: a .csv has it without its marks. */
+  const sign = (v: unknown) => key(by?.type === "long" ? tools.plain(v, true) : v);
   const matches = new Map<string, AppRecord[]>();
   if (by) for (const r of rowsOf(t.name)) {
-    const said = key(r[by.name]), all = matches.get(said);
+    const said = sign(r[by.name]), all = matches.get(said);
     if (all) all.push(r);
     else if (said) matches.set(said, [r]);
   }
@@ -117,6 +121,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
   return {
     linked,
     belongs,
+    sign,
     /** A new record of another table, for a link to point at. */
     link: (spec: TableSpec, values: Record<string, unknown>): AppRecord => {
       const r = { ...tools.make([...tables], spec, values, null, () => []), id: tools.id(), createdAt: now + (made.get(spec.name)?.length ?? 0), updatedAt: now } as AppRecord;
@@ -148,7 +153,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
         const near = (name: string) => [...found.values()].flat().filter((r) => indexes.get(name)?.ids.get(r.id) === r);
         let from: AppRecord | null = same ?? null;
         if (by && !same) {
-          const said = tools.blank(values[by.name]) ? "" : key(tools.value([...tables], by, values[by.name], near));
+          const said = tools.blank(values[by.name]) ? "" : sign(tools.value([...tables], by, values[by.name], near));
           const there = (matches.get(said) ?? []).filter((r) => belongs(r, values));
           if (said && o.found === "skip" && there.length > 0) {
             out.skipped++;
@@ -163,6 +168,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           if (by && !same) delete values[by.name];
           const before = changed.get(from.id);
           const start = before?.to ?? from;
+          for (const f of o.again ? can : []) if (f.type === "long" && typeof values[f.name] === "string" && typeof start[f.name] === "string") values[f.name] = o.again?.(values[f.name] as string, start[f.name] as string, tools.plain);
           const fields = tools.make([...tables], t, values, start, near, o.whole, held.find);
           if (t.fields.every((f) => JSON.stringify(fields[f.name]) === JSON.stringify(start[f.name]))) {
             out.skipped++;
@@ -173,7 +179,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           const mine = out.added.findIndex((r) => r.id === start.id);
           if (mine >= 0) {
             out.added[mine] = to;
-            const rows = by && fresh.get(key(start[by.name]));
+            const rows = by && fresh.get(sign(start[by.name]));
             if (rows) rows[rows.indexOf(start)] = to;
           } else changed.set(from.id, { from: before?.from ?? from, to });
           return to;
@@ -183,7 +189,7 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
         const r = { ...tools.make([...tables], t, values, null, near, o.whole, held.find), id: tools.id(), createdAt: at++, updatedAt: now } as AppRecord;
         keep(r);
         out.added.push(r);
-        const said = by && o.each ? key(r[by.name]) : "", rows = fresh.get(said);
+        const said = by && o.each ? sign(r[by.name]) : "", rows = fresh.get(said);
         if (rows) rows.push(r);
         else if (said) fresh.set(said, [r]);
         return r;

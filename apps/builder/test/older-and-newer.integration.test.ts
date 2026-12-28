@@ -22,6 +22,7 @@ import type { OwnFiles } from "../../../sdk/js/src/teamFiles";
 import { BROUGHT_IN, importBook } from "../src/core/app/broughtIn";
 import { JOINED_FROM } from "../src/core/app/joined";
 import { type AppRecord, readTables, recordTools } from "../src/core/app/records";
+import type * as Hands from "../src/core/app/hand";
 import { hasOlder, moduleOf, team, until, type Version } from "../../../tools/e2e/two-people";
 
 const APP = "local.deals", VERSIONS: Version[] = ["newer", "older"], WAIT = 60_000;
@@ -48,10 +49,10 @@ const page = (fields: Record<string, string>, more: object = {}) =>
 const WAS = page({ company: "text!", phone: "text", client: "text", notes: "long" });
 const NOW = page({ company: "text!", mobile: "text", customer: "record: customer", notes: "long", photo: "file" }, { moved: { mobile: "phone", customer: "client: text" } });
 /** The app as Builder of that version packs it, from this page. */
-async function packOf(v: Version, id: string, version: string, html: string, news?: string): Promise<string> {
+async function packOf(v: Version, id: string, version: string, html: string, news?: string, teamKey?: string): Promise<string> {
   const part = <T>(name: string) => moduleOf<T>(v, `apps/builder/src/core/${name}.ts`);
   const { installPackage } = await part<typeof Package>("package"), { draftOf } = await part<typeof Blueprints>("blueprints"), { withApp } = await part<typeof History>("app/history");
-  const draft = { ...draftOf("focus"), id, name: "Leads", version, ...(news ? { sent: [{ version, at: 1, news: [{ version, at: 1, text: news }] }] } : {}) } as never;
+  const draft = { ...draftOf("focus"), id, name: "Leads", version, ...(teamKey ? { teamKey } : {}), ...(news ? { sent: [{ version, at: 1, news: [{ version, at: 1, text: news }] }] } : {}) } as never;
   const file = join(dir, `${v}-${id}-${version}.minipkg`);
   writeFileSync(file, installPackage(withApp(draft, { html, header: { name: "Leads", description: "Who might buy.", icon: "", permissions: [] }, turns: [], head: -1, snapshots: {} } as never)));
   return file;
@@ -441,6 +442,58 @@ describe.skipIf(!hasOlder)("a team that updates one by one", () => {
       expect([a.lost, b.lost, inLondon.lost]).toEqual([[], [], []]);
       expect(inLondon.r.clashes()).toEqual([]);
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  }), 240_000);
+
+  it.each(VERSIONS)("an app with a live view of its records, with a Portal that is %s and in a Mini from before: both read the same there, and nobody more than the app shows them", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const html = `<!doctype html><html><head><title>Deals</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify({ deals: { one: "deal", title: "name", fields: { name: "text!", stage: "choice: New | Doing | Done", note: "text" } } })}</script><script>mini.table("deals");</script></body></html>`;
+    const file = await packOf("newer", APP, "0.2.0", html, undefined, "k3y9");
+    for (const p of t.people) await p.install(file);
+    const card = (who: string, show = "now") => t.of(who).action(`${APP}.live.v1`, { show }), open = async (who: string) => ((await card(who)).items ?? []).map((i: { title: string }) => i.title).sort();
+    const a = await sit(t, "Asha", opened), deal = (name: string, stage = "New") => ({ name, stage, note: "" });
+    await a.r.share({ copy: false });
+    await a.r.store("deals").set("acme", deal("Acme"));
+    // Ben has never opened it.
+    await until("Acme on Ben's Dashboard", async () => (await open("Ben")).includes("Acme"), WAIT);
+    const b = await sit(t, "Ben", opened, "newer");
+    await joined(b);
+    await b.r.store("deals").set("beta", deal("Beta"));
+    await until("both deals on both", async () => { for (const p of t.people) expect(await open(p.name)).toEqual(["Acme", "Beta"]); return true; }, WAIT);
+    await b.r.store("deals").set("acme", deal("Acme", "Done"), deal("Acme"));
+    await until("what Ben finished to be off both", async () => { for (const p of t.people) expect(await open(p.name)).toEqual(["Beta"]); return true; }, WAIT);
+    if (portal === "newer") {
+      await a.r.setRole({ can: "none" });
+      await until("nothing of the team's on Ben's", async () => !/Acme|Beta/.test(JSON.stringify([await card("Ben"), await card("Ben", "deals:new")])), WAIT);
+      expect(await open("Asha")).toEqual(["Beta"]);
+      await a.r.setRole({ can: "edit" });
+      await until("Beta on Ben's again", async () => (await open("Ben")).includes("Beta"), WAIT);
+    }
+    b.r.close();
+    await t.of("Ben").update();
+    await until("the same once he is updated", async () => (await open("Ben")).join() === "Beta", WAIT);
+  }), 240_000);
+
+  it.each(VERSIONS)("records put in order by hand and pinned, with a Portal that is %s and a teammate whose app is from before: what they change meanwhile and the place both stay", (portal) => withTeam({ ben: "older", portal }, async (t, opened) => {
+    const { handKeeper } = await moduleOf<typeof Hands>("newer", "apps/builder/src/core/app/hand.ts"), a = await sit(t, "Asha", opened), b = await sit(t, "Ben", opened);
+    await a.r.share({ copy: false });
+    for (const [n, id] of ["acme", "beta", "corn"].entries()) await a.r.store("deals").set(id, { ...row(id), createdAt: 1000 + n });
+    await joined(b);
+    const was = await until("all three at Ben's", async () => { const r = await b.rows(); return Object.keys(r).length === 3 ? r : null; }, WAIT) as Record<string, Record<string, unknown>>;
+    // The page's own code for it, over the records as they are here.
+    let here = await a.rows() as Record<string, Record<string, unknown>>;
+    const work: Promise<unknown>[] = [], hand = handKeeper({ rows: () => Object.entries(here).map(([id, v]) => ({ ...v, id })) as never, one: (_, id) => (here[id] ? { ...here[id], id } as never : undefined), may: () => true, who: () => "", put: (_, { id, ...next }, { id: __, ...from }) => { here[id] = next; work.push(a.r.store("deals").set(id, next as never, from as never)); } })("deals");
+    const order = () => Object.keys(here).sort((x, y) => (hand.key(x) < hand.key(y) ? -1 : 1));
+    expect(order()).toEqual(["corn", "beta", "acme"]);
+    hand.move("acme", null, "corn");
+    hand.pin("beta", true);
+    // Ben saves both as he had them before that.
+    await Promise.all([...work, b.r.store("deals").set("acme", { ...was.acme, note: "From Ben" }, was.acme), b.r.store("deals").set("beta", { ...was.beta, note: "From Ben" }, was.beta)]);
+    await until("both changes of both", async () => {
+      for (const s of [a, b]) { here = await s.rows() as typeof here; expect([order(), hand.pinned("beta"), hand.pinned("acme"), here.acme.note, here.beta.note]).toEqual([["acme", "corn", "beta"], true, false, "From Ben", "From Ben"]); }
+      return true;
+    }, WAIT);
+    // And as he has them now: the place he knows nothing of goes along.
+    await b.r.store("deals").set("acme", { ...here.acme, name: "Acme Ltd" }, here.acme);
+    await until("the new name, at the top", async () => { here = await a.rows() as typeof here; return here.acme.name === "Acme Ltd" && order()[0] === "acme"; }, WAIT);
   }), 240_000);
 
   it("an app that shows what a record was before, in a Mini that cannot ask for it yet", () => withTeam({ ben: "older", portal: "newer" }, async (t, opened) => {

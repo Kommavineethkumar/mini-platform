@@ -16,6 +16,8 @@ export interface BulkPlan {
   already: number;
   /** Links to what goes that are emptied, or point at the kept record instead. */
   links: number;
+  /** Records that go on naming what goes, because this person may not change them. */
+  still?: number;
 }
 export interface Twins {
   ids: string[];
@@ -207,7 +209,11 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     for (const { o, f } of links)
       if (!f.required)
         for (const r of rowsOf(o.name)) {
-          if (!gone.has(String(r[f.name] ?? "")) || (o.name === t.name && gone.has(r.id)) || !may(o.name, r.id)) continue;
+          if (!gone.has(String(r[f.name] ?? "")) || (o.name === t.name && gone.has(r.id))) continue;
+          if (!may(o.name, r.id)) {
+            plan.still = (plan.still ?? 0) + 1;
+            continue;
+          }
           const had = cleared.get(`${o.name}:${r.id}`);
           cleared.set(`${o.name}:${r.id}`, { table: o.name, from: r, to: { ...(had?.to ?? r), [f.name]: null, updatedAt: Date.now() } });
           plan.links++;
@@ -364,17 +370,29 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const over = overAll();
     // The others are deleted in the same act, so what only one may have is free.
     const held = (f: TableField, v: unknown) => rowsOf(t.name).find((r) => r.id !== kept.id && !going.has(r.id) && fold(String(r[f.name] ?? "")) === fold(String(v)));
+    // An amount comes with its currency: 100 of one that says EUR is not 100 in the kept one's INR.
+    const coin = tools.moneyIn(t);
+    const moneys = coin ? t.fields.filter((f) => f.type === "number" && canPick(f) && tools.isMoney(t, f)) : [];
+    const coinOf = (from: AppRecord, sofar: Record<string, unknown>): Record<string, unknown> => {
+      const now = { ...kept, ...sofar } as Record<string, unknown>;
+      if (!coin || tools.blank(from[coin.name]) || fold(String(from[coin.name])) === fold(String(now[coin.name] ?? ""))) return {};
+      if (moneys.every((m) => tools.blank(now[m.name]) || (picked[m.name] && picked[m.name] === from.id))) return { [coin.name]: from[coin.name] };
+      throw new Error(`This is in ${show(coin, from[coin.name])}. Choose the ${tools.say(coin)} too.`);
+    };
     for (const f of t.fields) {
       if (!canPick(f)) continue;
       const pick = picked[f.name];
       const one = others.find((r) => r.id === pick);
       const own = !tools.blank(kept[f.name]);
       if (own && !one && pick !== "+") continue;
-      for (const v of pick === "+" && canBoth(f) ? [both(f, [kept, ...others])] : one ? [one[f.name]] : own ? [] : others.map((r) => r[f.name])) {
+      for (const from of pick === "+" && canBoth(f) ? [null] : one ? [one] : own ? [] : others) {
+        const v = from ? from[f.name] : both(f, [kept, ...others]);
         // A record does not belong to itself.
         if (tools.blank(v) || (f.type === "link" && f.table === t.name && (v === kept.id || going.has(String(v))))) continue;
         try {
-          filled[f.name] = tools.make([...tables], t, { ...filled, [f.name]: v }, kept, over, true, held)[f.name];
+          const with_ = from && !picked[coin?.name ?? ""] && moneys.includes(f) ? coinOf(from, filled) : {};
+          const made = tools.make([...tables], t, { ...filled, ...with_, [f.name]: v }, kept, over, true, held);
+          for (const name of [...Object.keys(with_), f.name]) filled[name] = made[name];
           break;
         } catch (err) {
           // What was not asked for and does not fit there stays out, and is in the note of what goes (the others are on the screen).

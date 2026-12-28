@@ -58,7 +58,7 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
     const lines = [part.fields.map((f) => cell(capital(tools.say(f)))).join(",")];
     for (const kept of part.records) {
       const r = tools.work(part.t, kept);
-      lines.push(part.fields.map((f) => cell(words(f, r[f.name]), typeof r[f.name] === "number")).join(","));
+      lines.push(part.fields.map((f) => cell(f.type === "long" ? tools.plain(r[f.name], true) : words(f, r[f.name]), typeof r[f.name] === "number")).join(","));
     }
     return `\ufeff${lines.join("\r\n")}\r\n`;
   };

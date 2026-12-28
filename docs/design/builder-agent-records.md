@@ -18,6 +18,7 @@ The list action of a table answers them itself. An Agent that pages through 4,00
 
 - `groups` has the value, how many records, and the sum, average, smallest and largest of `totalOf`. `numbers` has the same over all of them.
 - With `groupBy` or `totalOf` and no `limit`, no records come along: the answer stays short.
+- Amounts in several currencies are never one sum. The answer has `currencies` instead, each with its own count, sum, average, smallest and largest, and so has a group.
 - A sum has no more decimal places than what went into it. A link groups by the name of the record it goes to. A week is named by its Monday.
 - A field of the app's own that is called `missing` or `groupBy` keeps its name, and the question of that name is not there.
 - At most 60 groups; `moreGroups` says how many were left out.

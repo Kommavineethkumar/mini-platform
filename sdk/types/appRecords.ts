@@ -10,6 +10,8 @@ export interface AppField {
   words: string;
   type: AppFieldType;
   options?: readonly string[];
+  /** What its options were called before, each with the word it is now. */
+  was?: Readonly<Record<string, string>>;
   /** It has to have a value. */
   required?: boolean;
   /** The app works it out itself: nobody sets it. */

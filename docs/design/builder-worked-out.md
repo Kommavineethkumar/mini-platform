@@ -54,8 +54,10 @@ nobody gets a number made of records they may not see.
 - **On a record's page**: under the records that belong to it, what they come to ("Cost: 250.3"). A printed table ends in a line of totals.
 - **For an app's own script**, in the page and in a job: `orders.total("total", list)` and `orders.reason(order, "total")`; and
   `finder(…, { total: "value" })` says under the search what the shown ones come to. In an app in another language the finder has
-  its words in that language (`words.ts`), and `text` and `reason` are a number and the names of what is empty ("Betrag: –"), with no
-  English around them. Mini's own windows stay in English.
+  its words in that language (`words.ts`), and `text` is the number alone.
+- **Why there is none, in the app's language**: `core/app/workWords.ts` has the sentences ("Noch kein Wert: Betrag") in the languages of
+  `words.ts`. `recordTools` gets the ones of the app's own language as the page, the worker or a job is put together, so the app's page, the
+  window of one record, the Records table and `reason` say the same. In a language without a list they show the names of what is empty and a dash.
 
 ## Safe changes
 

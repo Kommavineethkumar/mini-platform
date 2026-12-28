@@ -26,6 +26,19 @@ describe("what a table's records can be done with", () => {
     expect(words({ stage: "choice: New | Call | Visit | Offer | Closed" }, { stage: "New" })).toEqual(["Call"]);
   });
 
+  it("knows an option by what it was called before a person gave it another word", () => {
+    const of = (was: Fields, status: string, r: Record<string, unknown>) => {
+      const html = `<script type="application/json" data-mini-tables>${JSON.stringify({ jobs: { one: "job", title: "title", was: { status: was }, fields: { title: "text!", askedBy: "text", status } } })}</script>`;
+      return quickActs(quickPlans(tablesOf(html)).jobs, r, { now: NOW, me: "Priya Nair" }).map((a) => a.words);
+    };
+    const short: [Fields, string] = [{ Done: "Wrapped up" }, "choice: Open | Doing | Wrapped up"];
+    expect(of(...short, { status: "Open" })).toEqual(["Doing", "Wrapped up"]);
+    expect(of(...short, { status: "Wrapped up" })).toEqual([]);
+    const asked: [Fields, string] = [{ Approved: "Go ahead", "Sent back": "Rework" }, "choice: Waiting | Go ahead | Rework"];
+    expect(of(...asked, { status: "Waiting", askedBy: "Ben Ode" })).toEqual(["Go ahead", "Rework"]);
+    expect(of(...asked, { status: "Waiting", askedBy: "Priya Nair" })).toEqual([]);
+  });
+
   it("goes round what nobody works towards, and leaves alone what only says how things are", () => {
     const deal = { stage: "choice: New | Talking | Won | Lost" };
     expect(plan(deal)?.steps?.Talking ?? ["Won"]).toEqual(["Won"]);
@@ -33,6 +46,12 @@ describe("what a table's records can be done with", () => {
     expect(plan({ state: "choice: Works | In repair | Missing | No longer used" })).toBeUndefined();
     expect(plan({ status: "choice: Decided | Thinking about it | Changed" })).toBeUndefined();
     expect(plan({ kind: "choice: Blog | Video", size: "number", on: "date" })).toBeUndefined();
+  });
+
+  it("never offers to say that something goes worse, or better", () => {
+    const health = { health: "choice: Good | Watch | At risk | Left", owner: "text" }, going = { status: "choice: On track | At risk | Done" };
+    for (const is of ["Good", "Watch", "At risk"]) expect(words(health, { health: is })).toEqual([]);
+    expect(words(going, { status: "On track" })).toEqual(["Done"]);
   });
 
   it("moves no line of a log on, and nobody who is what the list is of", async () => {

@@ -119,6 +119,15 @@ describe("what is in the package", () => {
     expect(deals && changesFor(deals, { customer: "Birch" })).toBeNull();
     expect(deals && changesFor(deals, { name: "Birch" })).toEqual({ name: "Birch" });
   });
+  it("what an app works out itself is not asked for, and what fits, starts or may be there once is said with the field", () => {
+    const tables = { jobs: { one: "job", title: "name", fields: { name: "text! unique", hours: "number", rate: "number", total: "worked: hours times rate", day: "date", back: "date" }, checks: { hours: "more than 0", back: "day or later" }, defaults: { rate: 40, day: "today", back: "in 7 days" } } };
+    const jobs = madeTables((draftToManifest(draft(tables)) as { actions: object[] }).actions.map((a) => ({ ...a, appId: ID, appName: "Crm" })) as never).find((t) => t.table === "jobs");
+    expect(Object.fromEntries((jobs?.fields ?? []).map(({ name, words, type, ...more }) => [name, more]))).toEqual({
+      name: { unique: true }, hours: {}, rate: {}, total: { fixed: true }, day: {}, back: {},
+    });
+    expect(jobs?.says).toEqual({ hours: { checks: [{ op: ">", to: { number: 0 } }] }, rate: { start: 40 }, day: { start: "today" }, back: { checks: [{ op: ">=", to: { field: "day" } }], start: "in 7 days" } });
+    expect(jobs && changesFor(jobs, { total: 5 })).toBeNull();
+  });
   it("a link says what it leads to, and a record named by its long text can be given one line", () => {
     const more = draftToManifest(draft({ requests: { one: "request", title: "what", fields: { what: "text!" } }, notes: { one: "note", title: "text", fields: { text: "long!", request: "link!: requests", more: "long" } } })) as { actions: object[] };
     const notes = madeTables(more.actions.map((a) => ({ ...a, appId: ID, appName: "Desk" })) as never).find((t) => t.table === "notes");

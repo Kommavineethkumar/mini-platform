@@ -188,6 +188,18 @@ describe("the same one twice", () => {
     expect(no.wrong.map((w) => w.f.name)).toEqual(["notes"]);
     expect(no.filled).toEqual({ name: "B" });
   });
+  it("keeps an amount with its currency: what fills an empty one brings its own, and two currencies never end up as one", () => {
+    const costs = tablesOf(`<!doctype html><html><head></head><body><script type="application/json" data-mini-tables>${JSON.stringify({ costs: { one: "cost", title: "name", fields: { name: "text!", currency: "choice: INR | EUR", amount: "number", tax: "number", km: "number" } } })}</script></body></html>`);
+    const t = costs[0] as TableSpec, at = (id: string, fields: object) => tools.read(t, { name: "Hotel", ...fields, id, createdAt: 1, updatedAt: 1 }) as AppRecord;
+    const two = (a: object, b: object, picks = {}) => { const { filled, wrong } = kept({ costs: [at("a", a), at("b", b)] }, costs).bulk.join(t, "a", ["a", "b"], picks); return [filled, wrong.map((w) => w.message)]; };
+    // The one that stays has the currency a new one starts with, and no amount yet.
+    expect(two({ currency: "INR" }, { currency: "EUR", amount: 100, tax: 19, km: 5 })).toEqual([{ currency: "EUR", amount: 100, tax: 19, km: 5 }, []]);
+    expect(two({ currency: "INR", amount: 9000 }, { currency: "EUR", amount: 100, tax: 19, km: 5 })).toEqual([{ km: 5 }, []]);
+    expect(two({ currency: "INR", amount: 9000 }, { currency: "EUR", amount: 100 }, { amount: "b" })).toEqual([{ currency: "EUR", amount: 100 }, []]);
+    expect(two({ currency: "INR", amount: 9000, tax: 450 }, { currency: "EUR", amount: 100, tax: 19 }, { amount: "b" })).toEqual([{}, ["This is in EUR. Choose the currency too."]]);
+    // Somebody who says which currency it is has the last word.
+    expect(two({ currency: "INR", amount: 9000 }, { currency: "EUR", amount: 100 }, { amount: "b", currency: "a" })).toEqual([{ amount: 100 }, []]);
+  });
   it("says in the one that stays which it was joined from, the ones before included", () => {
     const { bulk, put, get, rows } = kept({ people: [rec("people", "a", { name: "A" }), rec("people", "b", { name: "B" }), rec("people", "c", { name: "C" })] });
     put(bulk.join(spec("people"), "b", ["b", "c"]).moves);
@@ -315,7 +327,7 @@ describe("the table in the window", () => {
     expect(h.names()).toBe("Ann,Bo");
     (h.dialog().querySelector(".head input") as HTMLInputElement).click();
     await h.press("Delete");
-    expect(h.text()).toContain("Delete 1 person? 1 link to them is emptied. 1 person stays, because bills must have one.");
+    expect(h.text()).toContain("Delete 1 person? 1 deal stays, with “Who” empty. 1 person stays, because bills must have one.");
     await h.press("Delete 1 person");
     await h.says("1 person was deleted. 1 stays, because other records must have it.");
     expect([h.stored("people").map((r) => r.id), h.api().deals.get("a")?.who]).toEqual([["q"], null]);

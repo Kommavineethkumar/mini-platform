@@ -74,7 +74,7 @@ const clock = (at) => (at ? written(new Date(at), { hour: "numeric", minute: "2-
 const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : written(asDate(day(at)), { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of where the person is, until the person picks another. Kept with the records (CASH), so teammates read the same amounts.
+// Money of where the person is, until they pick another. Kept with the records (CASH), so all read the same.
 const PLACE = placeMoney();
 let coin = "";
 const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && PLACE.all.includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
@@ -103,14 +103,13 @@ const valuesOf = (records, of) => [...new Set(records.map(of).filter(Boolean))].
 function change(table, id, values, opened) {
   return TABLES[table].update(id, { ...values, ...AFTER[table]?.(values, TABLES[table].get(id) || {}) }, opened);
 }
-/** Removes a record and what belongs to it. Undo puts all of it back. */
+/** Removes a record and what belongs to it. Mini says first what goes and what stays without it. Undo puts all of it back. */
 function remove(table, id) {
   const name = short(titleOf(table, TABLES[table].get(id)));
-  const gone = [];
-  for (const list of PAGES[table]?.lists || []) /*#stays*/if (!list.stays) /*#end*/for (const r of linked(list.table, list.by, id)) gone.push([list.table, TABLES[list.table].remove(r.id)]);
-  gone.push([table, TABLES[table].remove(id)]);
-  if (page && page.id === id) page = null;
-  undoToast(`Removed ${name}`, () => { for (const [t, r] of gone.reverse()) TABLES[t].restore(r); });
+  mini.removeRecord(table, id, (undo) => {
+    if (page && page.id === id) page = null;
+    undoToast(`Removed ${name}`, undo);
+  }, Object.values(PAGES).flatMap((p) => p.lists || [])/*#stays*/.filter((l) => !l.stays)/*#end*/.map((l) => [l.table, l.by]));
 }
 function tick(table, r) {
   const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];
@@ -328,14 +327,15 @@ function drawList(name, v) {
   bar.hidden = !now.views.look() && all.length < (v.quick ? 15 : 4); // a short list needs no search
   const typed = now.text.toLowerCase().split(/\s+/).filter(Boolean);
   const holds = (r) => { const text = [...v.search(r), ...keeps(v.table).added(r)].join(" ").toLowerCase(); return typed.every((w) => text.includes(w)); };
-  const found = all
+  const found = now.views.order(all
     .filter((r) => (!typed.length || holds(r)) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
-    .sort(v.sort);
+    .sort(v.sort), v.group);
   now.views.shown(found);
   const box = $(`${name}-list`);
   box.hidden = found.length === 0;
-  box.replaceChildren(...firstOf(name, v.table, found, { group: v.group, cards: v.cards }));
+  box.replaceChildren(...firstOf(name, v.table, found, { group: now.views.group(v.group), cards: v.cards }));
   $(`${name}-empty`).hidden = all.length > 0;
+  now.views.dress(box);
   $(`${name}-none`).hidden = all.length === 0 || found.length > 0;
 //#sweep
   if (v.sweep) $(`${name}-sweep`).hidden = !mini.can("remove", v.table) || !all.some(SHOW[v.table].done);
@@ -528,13 +528,14 @@ function drawRecord() {
     return tint(select, r[field], true);
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*//*#press*/, quick(table, r, { most: 3, words: true })/*#end*/);
 //#acts
-  // The next steps. One that asks for a reason opens the comments.
+  // The next steps. One that needs a reason opens the comments.
   if (mini.can("edit", table, id)) $("record-quick").prepend(...(about.acts?.(r) || []).map(([words, values, why], i) => {
     const b = button(words, i ? "" : "primary", () => { change(table, id, values); if (why) mini.comments?.(table, id)?.open(); });
     b.dataset.key = `act ${i}`;
     return b;
   }));
 //#end
+  savedViews.pin?.(table, id);
   $("record-edit").hidden = !mini.can("edit", table, id);
   const said = mini.comments?.(table, id), n = said?.count;
   for (const name of ["open", "hand", "history"]) {
@@ -542,7 +543,7 @@ function drawRecord() {
     b.hidden = !(b.onclick = said?.[name]);
   }
   $("record-open").textContent = n ? count(n, "comment", "comments") : "Comment";
-  // When it is due and whom Mini reminds, while the records are shared.
+  // When it is due, and whom Mini reminds in a team.
   const due = mini.reminder?.(table, id), remind = $("record-remind");
   remind.hidden = !(remind.onclick = due?.remind);
   $("record-due").textContent = due?.line || "";

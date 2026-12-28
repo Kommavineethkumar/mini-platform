@@ -209,7 +209,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
 const r = String.raw;
 const css = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}",
+  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-order[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}.mk-order[hidden],.mk-few>:not(.mk-order){display:none!important}.mk-few{justify-content:flex-end}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}",
 );
 const named = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -279,6 +279,7 @@ export const NAMED_NEEDS: readonly string[] = ["miniEl", "miniCss", "picker", "u
  * `savedViews(o)`: `select` picks a view, `keys` are the buttons for the one at hand. `now()` says what the list shows, `show(state)`
  * makes it so without drawing, `keys()` names the filters there are, `words(state)` says it for a person, `draw()` draws the app again, `clear()` takes the search and
  * filters off. A ready-made page gives its `list` and `bar` in their place. Call `sync()` before the list is worked out and `look(on)` after; `on`: something is searched or picked.
+ * `order`, `group` and `dress` are for the order by hand (hand.ts) of a ready-made page; the finder does its own.
  * `shown(records)` tells what the list shows, for "Select several" (`more`), which opens Mini's window with just those, and for a meeting about them.
  */
 export const VIEWS_BLOCK = r`function savedViews(o) {
@@ -286,6 +287,21 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   const api = typeof mini !== "undefined" && mini.views ? mini.views(o.table) : null, where = "app:view:" + (o.at || o.table), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const several = typeof mini !== "undefined" && mini.several ? mini.several(o.table) : null, more = several ? [several.key] : [];
   const select = miniEl("select", "field mk-views", null, { "aria-label": "View", "data-k": "view", hidden: "" }), keys = miniEl("span", "cluster mk-view-keys");
+  const hand = o.list && typeof mini !== "undefined" && mini.hand ? mini.hand(o.table) : null, order = hand ? [miniEl("button", "button quiet mk-order", "By hand", { type: "button", hidden: "", "data-key": "order " + o.at })] : [], spot = "app:order:" + o.at;
+  // The team's order where there is one, until this person says otherwise. A page that does not ask for its order (made before) has no button.
+  let picked = null;
+  try { picked = JSON.parse(localStorage.getItem(spot)); } catch {}
+  const byHand = () => Boolean(hand) && (picked === null ? hand.any() : picked === true);
+  if (hand) {
+    miniPin.used = { ...miniPin.used, [o.table]: true };
+    // On a record's own page, after the choices people change most.
+    savedViews.pin = (table, id) => { const at = (x) => document.getElementById("record-" + x), of = [table, id, at("name").textContent], pin = String(of) === String((o.pin || {}).miniOf) ? o.pin : miniPin(...of); if (o.pin = pin) { pin.miniOf = of; pin.miniSay(); at("quick").append(pin); } };
+    order[0].addEventListener("click", () => {
+      picked = !byHand();
+      try { localStorage.setItem(spot, JSON.stringify(picked)); } catch {}
+      o.draw();
+    });
+  }
   if (o.list) {
     // A page's own search and filters: list has text, picks by name and what a view holds; bar has their controls.
     const { list, bar } = o, box = bar.querySelector("input"), said = (s) => Object.values(s.by || {});
@@ -303,7 +319,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     bar.addEventListener("change", () => { list.held = {}; }, true);
     box.addEventListener("input", () => { list.text = box.value; o.draw(); });
     bar.prepend(select);
-    bar.append(...more, keys);
+    bar.append(...order, ...more, keys);
   }
   let at = "", took = "", stood = null, first = null, drawn = "", newer = false;
   try { at = String(JSON.parse(localStorage.getItem(where)) || ""); } catch {}
@@ -367,6 +383,26 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   if (api) api.onChange(() => o.draw());
   return {
     select, keys, more,
+    fresh: () => { first = null; },
+    // For a ready-made page: its records with the pinned ones first and in the order by hand, the groups they fall in, and its rows once they are drawn.
+    order: (records, of) => {
+      if (!hand) return records;
+      // Too few to search in: then only the order is offered, from three on.
+      const few = o.bar.hidden && records.length > 2;
+      o.bar.classList.toggle("mk-few", few);
+      if (few) o.bar.hidden = false;
+      order[0].hidden = records.length < 2 || !(hand.any() || records.some((x) => hand.may(x.id)));
+      order[0].setAttribute("aria-pressed", String(byHand()));
+      return miniInOrder(records, hand, byHand(), of);
+    },
+    group: (of) => of && hand ? (x) => (hand.pinned(x.id) ? "Pinned" : of(x)) : of,
+    dress: (el) => {
+      if (!hand) return;
+      for (const ul of el.querySelectorAll("ul")) {
+        const some = [...ul.children].flatMap((n) => { const b = n.querySelector('[data-key^="open "]'); return b ? [[n, { id: b.dataset.key.slice(5), name: (b.querySelector(".name") || b).textContent }]] : []; });
+        miniDress(ul, some, { hand, name: (x) => x.name, on: byHand() && some.length > 1 }, some.map((x) => x[1]));
+      }
+    },
     shown: (records) => { if (several) several.look(records); if (typeof mini !== "undefined" && mini.listing) mini.listing(o.table, records, (o.bar || select.parentElement)?.parentElement); },
     leave: () => { o.clear(); hold(""); },
     sync: () => {
@@ -406,4 +442,4 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     },
   };
 }`;
-export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniCss", "miniNamed", "undoToast"];
+export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniCss", "miniNamed", "undoToast", "miniInOrder", "miniDress", "miniPin"];

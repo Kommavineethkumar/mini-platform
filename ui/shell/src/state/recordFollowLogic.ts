@@ -7,6 +7,7 @@
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { isRecordsKey, recordKeyOf } from "@mini/types/recordLinks";
 import { fieldValue, short } from "@mini/sdk/fieldWords";
+import { joinedFrom } from "@mini/sdk/joinedRecords";
 import { appLine, recordName, upper, type MadeField, type MadeTable } from "@mini/sdk/madeRecords";
 import { settled } from "./appRecordsModel";
 import { isMadeApp, MADE_DAYS, MADE_MAX, madeRow, whoIs } from "./inboxAppsLogic";
@@ -146,6 +147,14 @@ export function nameNow(f: Pick<Follow, "name">, t: FollowTable, past: Past): st
   if (!v) return f.name;
   return recordName(t as unknown as MadeTable, asNow(t, { id: "", value: v, seq: 0, by: "", at: 0 }).value);
 }
+/** Of the record this one was joined into: what is new since then, the joining itself included. */
+export function sinceJoined(past: Past, id: string): Past {
+  const at = past.changes.findIndex((c) => joinedFrom(c.after).includes(id) && !joinedFrom(c.before).includes(id));
+  return at < 0 ? past : { ...past, changes: past.changes.slice(0, at + 1) };
+}
+/** What was said of any of these records that are one now, as said of the one that is followed. */
+export const saidOfAll = (comments: readonly CoreEntry[], f: Pick<Follow, "table" | "id">, ids: readonly string[]): CoreEntry[] =>
+  comments.map((e) => (isObj(e.value) && e.value.t === f.table && typeof e.value.r === "string" && ids.includes(e.value.r) ? { ...e, value: { ...e.value, r: f.id } } : e));
 /** Removed so long ago that nobody puts it back: there is nothing left to hear of. */
 export const overFor = (past: Past, now: number): boolean => !past.now && !!past.changes[0] && past.changes[0].kind === "gone" && past.changes[0].at < now - MADE_DAYS * DAY_MS;
 

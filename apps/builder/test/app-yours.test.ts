@@ -238,10 +238,10 @@ describe("the first page of a shared app", () => {
 });
 
 describe("an app in another language", () => {
-  it("opens as it is, because this page speaks English", async () => {
-    const { open } = await team({ html: page().replace("<html", '<html lang="de"') });
+  it("opens as it is where Mini does not know the words for a status, so it cannot tell what is finished", async () => {
+    const { open } = await team({ html: page().replace("<html", '<html lang="kn"') });
     const ben = await open();
-    expect(ben.win.document.documentElement.lang).toMatch(/^de/);
+    expect(ben.win.document.documentElement.lang).toMatch(/^kn/);
     await new Promise((r) => setTimeout(r, 200));
     expect(at(ben).host()).toBeNull();
   });
@@ -347,5 +347,13 @@ describe("the ready-made Helpers", () => {
     const mine = (lead: string) => yourRecords(recordTools(RECORD_LIMITS)).list({ tables, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: (t) => [{ createdAt: 0, updatedAt: 0, ...(t === "jobs" ? { id: "j", what: "Cake stall", at, needed: 2, lead } : { id: "n", title: "Cake stall", job: "j", who: "Tom Reed", state: "Coming" }) } as AppRecord] }, new Date()).map((y) => `${y.table.name} ${y.group}`);
     expect(mine("")).toEqual([]);
     expect(mine("Tom Reed")).toEqual(["jobs soon"]);
+  });
+});
+
+describe("after an option got another word", () => {
+  it("what is finished still leaves", () => {
+    const renamed = tablesOf(`<script type="application/json" data-mini-tables>${JSON.stringify({ jobs: { one: "job", title: "what", was: { status: { Done: "Wrapped up" } }, fields: { what: "text!", owner: "text", status: "choice: Open | Wrapped up" } } })}</script>`);
+    const own = (all: object[]) => yourRecords(recordTools(RECORD_LIMITS)).list({ tables: renamed, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: () => all.map((r, i) => ({ id: `${i}`, createdAt: i, updatedAt: i, ...r }) as AppRecord) }, new Date(2027, 0, 10));
+    expect(own([{ what: "Roof", owner: "Tom Reed", status: "Open" }, { what: "Fence", owner: "Tom Reed", status: "Wrapped up" }]).map((y) => y.title)).toEqual(["Roof"]);
   });
 });

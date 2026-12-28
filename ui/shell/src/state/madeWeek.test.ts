@@ -51,6 +51,13 @@ describe("a week in a made app", () => {
     // The same dates Mini reminds people of, but not those on which something only ends.
     expect([due("nextOn", "assignedOn"), due("takenBy"), due("expiresOn"), due("endsOn", "dueOn"), due("closedBy")]).toEqual(["nextOn", null, null, "dueOn", null]);
   });
+  it("knows late, finished and called off in an app in another language, and by the word an option was called before", () => {
+    const de = kind([f("name", "text"), f("stand", "choice", ["Neu", "Erledigt", "Storniert"]), f("faellig", "date")]);
+    expect(dueFieldOf(de)).toBe("faellig");
+    expect(["Neu", "Erledigt", "Storniert"].map((stand) => endOf(de)?.({ stand }) ?? null)).toEqual([null, "done", "dropped"]);
+    const own = kind([{ ...f("status", "choice", ["Open", "Wrapped up"]), was: { Done: "Wrapped up" } }]);
+    expect(["Open", "Wrapped up"].map((status) => endOf(own)?.({ status }) ?? null)).toEqual([null, "done"]);
+  });
   it("says it in words, some names of many", () => {
     const some = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i}`, name: `N${i}` })), w = { added: some(1), finished: some(5), late: [{ id: "x", name: "Fan", due: "2026-12-23" }] };
     expect(madeCounts(OF.kind, w)).toBe("1 repair added, 5 finished, 1 late");

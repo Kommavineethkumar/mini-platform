@@ -5,6 +5,7 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { commentsRoom, recordOfKey, recordsRoom } from "@mini/types/recordLinks";
+import { homeIn, joinedFrom } from "@mini/sdk/joinedRecords";
 import { HostError, req } from "../api/client";
 import { readSharing } from "./appRecordsModel";
 import { scopeFor } from "./collabScope";
@@ -16,7 +17,7 @@ import { keptSetting } from "./inboxKept";
 import { bare, type InboxItem } from "./inboxLogic";
 import { eventIn, tellMe } from "./itemDiscussions";
 import { readRecord, recordAt, recordScope, sharedTables } from "./madeRecords";
-import { FOLLOWS_KEY, FOLLOWS_MAX, followKey, followRowsOf, keptTable, nameNow, overFor, parseFollows, parsePast, pastOf, removedIn, tableKey, withFollow, withoutFollows, type Follow, type FollowTable, type Past } from "./recordFollowLogic";
+import { FOLLOWS_KEY, FOLLOWS_MAX, followKey, followRowsOf, keptTable, nameNow, overFor, parseFollows, parsePast, pastOf, removedIn, saidOfAll, sinceJoined, tableKey, withFollow, withoutFollows, type Follow, type FollowTable, type Past } from "./recordFollowLogic";
 import { sharedAsked } from "./sharedItems";
 import { appById, contexts, eventTaps, failToast, toast } from "./store";
 
@@ -123,6 +124,8 @@ async function readPast(scope: CollabScope, f: Follow, room: string): Promise<Pa
     return have?.past ?? null;
   }
 }
+/** The record one of those followed was joined into, by `followKey`. */
+const homes = new Map<string, Follow>();
 async function lookAt(t: Team, f: Follow, table: FollowTable): Promise<Looked> {
   const scope = placeOf(f);
   if (scope === OVER || !scope) return scope;
@@ -130,10 +133,18 @@ async function lookAt(t: Team, f: Follow, table: FollowTable): Promise<Looked> {
   if (sharing.is === "away" && !sharing.entries.length) return null;
   // Records stay in the rooms when sharing stops: from then on they are nobody's news.
   if (sharing.is === "closed" || !readSharing(sharing.entries).on) return OVER;
-  const past = await readPast(scope, f, recordsRoom(table.team, table.table));
-  if (past === OVER || !past) return past;
+  const room = recordsRoom(table.team, table.table), own = await readPast(scope, f, room);
+  if (own === OVER || !own) return own;
+  // Joined into another record: what is new there is the news of this one, under its own name, so that it is itself again once that is undone.
+  const home = own.now ? undefined : homeIn((await roomNow(scope, f.app, room)).entries, f.id), into = home && { ...f, id: home.id }, was = own.changes.find((c) => c.before)?.before ?? {};
+  if (into) homes.set(followKey(f), into); else homes.delete(followKey(f));
+  const read = into ? await readPast(scope, into, room) : own;
+  if (read === OVER || !read) return read;
+  const past = into ? sinceJoined(read, f.id) : read;
   if (overFor(past, Date.now())) return OVER;
-  const comments = (await roomNow(scope, f.app, commentsRoom(table.team))).entries, people = await namesIn(scope);
+  // Both were asked for: the one that stays tells it.
+  if (into && follows.peek().list.some((x) => followKey(x) === followKey(into))) return { rows: [], name: nameNow(f, table, { ...own, now: was }) };
+  const all = (await roomNow(scope, f.app, commentsRoom(table.team))).entries, people = await namesIn(scope), comments = into ? saidOfAll(all, f, joinedFrom(home?.value).concat(into.id)) : all;
   return { rows: followRowsOf(f, table, { orgName: t.orgName, me: scope.self?.id ?? "", past, comments, people }, Date.now()), name: nameNow(f, table, past) };
 }
 
@@ -183,8 +194,8 @@ function onEvent(ev: MiniEvent): void {
     for (const f of all) {
       const table = follows.peek().tables[tableKey(f)], scope = table && typeof target === "string" && target.startsWith(`${f.app}/${table.team}.`) ? placeOf(f) : null;
       if (!table || !scope || scope === OVER || !eventIn(ev, scope)) continue;
-      const room = String(target).slice(f.app.length + 1), mine = pasts.get(followKey(f)), access = room === sharingRoom(table.team);
-      if (mine && (access || (room === recordsRoom(table.team, table.table) && (!ids || ids.has(f.id))))) { mine.fresh = false; soon(); }
+      const room = String(target).slice(f.app.length + 1), of = [f, ...[homes.get(followKey(f)) ?? []].flat()], mine = of.flatMap((x) => pasts.get(followKey(x)) ?? []), access = room === sharingRoom(table.team);
+      if (mine.length && (access || (room === recordsRoom(table.team, table.table) && (!ids || of.some((x) => ids.has(x.id)))))) { for (const p of mine) p.fresh = false; soon(); }
       else if (room === commentsRoom(table.team)) soon();
     }
   } else if (ev.type === "contexts.changed" || ev.type === "portal.resync" || ev.type === "events.lagged" || ev.type === "apps.changed") { for (const p of pasts.values()) p.fresh = false; soon(); }
