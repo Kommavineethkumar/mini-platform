@@ -74,6 +74,15 @@ describe("the book", () => {
     expect(prunePeople(b, NOW + PRESENCE_TTL_MS + 1).size).toBe(0);
     expect(here(b, NOW + PRESENCE_TTL_MS + 1)).toEqual([]);
   });
+  it("counts one heard before this window was open from when it was heard, and never over a newer one", () => {
+    const ago = (ms: unknown, over: Parameters<typeof beat>[0] = {}): PresenceEvent => { const e = beat(over); (e.data as { ago?: unknown }).ago = ms; return e; };
+    const seen = (b: PeopleBook) => [...b.values()].map((s) => s.seenAt);
+    expect(seen(bookOf(ago(12_000)))).toEqual([NOW - 12_000]);
+    expect(seen(bookOf(ago(1e12)))).toEqual([NOW - PRESENCE_TTL_MS]);
+    for (const odd of [-5, "9", NaN, null]) expect(seen(bookOf(ago(odd)))).toEqual([NOW]);
+    const b = bookOf(beat({ live: live() }));
+    expect(applyPeople(b, ago(12_000, { ws: "acc/other" }), NOW)).toBe(b);
+  });
   it("keeps a few windows for one person, the ones heard last", () => {
     let b: PeopleBook = new Map();
     for (let i = 0; i < SESSIONS_MAX + 5; i++) b = applyPeople(b, beat({ session: `s${i}` }), NOW + i);

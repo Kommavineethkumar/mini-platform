@@ -34,3 +34,13 @@ it("shows the page of the record, or of the one it belongs to where it has none 
   at("notes", "n2");
   await wait(() => expect(form()).toBe(true));
 });
+
+// Two people away at the same time: one removes an item, the other lends it out. The loan arrives with nothing to take its name from.
+it("says that what a record is named after was removed, instead of calling it untitled", async () => {
+  const { html } = composeApp(SPECS.find((s) => s.id === "equipment") as (typeof SPECS)[number]);
+  const d = { ...withApp(draftOf("focus"), { html, header: { name: "Equipment log", description: "Loans.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} }), name: "Equipment log" };
+  const p = office(d).person("Me", "member", { team: false, kv: [["tb:loans:l1", { id: "l1", createdAt: 1, updatedAt: 1, item: "gone", who: "Omar", due: "2099-01-04" }]] });
+  await wait(() => expect(p.el("main").textContent).toContain("Omar"));
+  expect(p.el("main").textContent).toContain("Removed item");
+  expect(p.el("main").textContent).not.toContain("Untitled");
+});

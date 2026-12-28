@@ -1368,7 +1368,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
  * actions above make: the Agent is asked about it in every mode. The open page answers, or one Mini opens out of sight,
  * because only a page has the way to the workspace, and it has it as the person using it (docs/design/builder-team-data.md).
  */
-export function sharedManifestActions(ns: string, app: string, tables: readonly TableSpec[]): Record<string, unknown>[] {
+export function sharedManifestActions(ns: string, app: string, tables: readonly TableSpec[], key: string): Record<string, unknown>[] {
   return tables.flatMap((t) => {
     const ids = recordActionIds(ns, t.name);
     const fields = Object.fromEntries(given(t).map((f) => [f.name, fieldSchema(tables, f)]));
@@ -1380,7 +1380,8 @@ export function sharedManifestActions(ns: string, app: string, tables: readonly 
         title: `Add or change ${an(t.one)} shared in ${app}`,
         description: `Only while the ${t.many} are shared with the workspace. Everyone in it sees the change. With an id it changes the fields given; without one it adds a new ${t.one}.`,
         input: { type: "object", properties: { id: which, ...fields }, additionalProperties: false, "x-order": Object.keys(fields) },
-        output: { type: "object", properties: { item: record } },
+        // `x-shared`: the key of the app's shared rooms. Mini's own views over several apps find its records by it (CONTRACT § 5).
+        output: { type: "object", "x-shared": key, properties: { item: record } },
         sideEffect: "external",
         handler: "ui",
         view: "main",
