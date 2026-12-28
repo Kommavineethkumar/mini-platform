@@ -5,6 +5,7 @@
 import { vi } from "vitest";
 
 interface Entry { value: unknown; seq: number; by: string; at: number }
+interface Past { id: string; seq: number; kind: string; by: string; began: number; at: number; before: unknown; after: unknown }
 type Op = { op: string; id: string; value?: unknown; ifSeq?: number };
 interface Msg { id: string; conversation: string; seq: number; from: string; body: string; mentions: string[]; hops: 0; at: number; clientId?: string; subject?: string; via?: string; removed?: number; replyTo?: string; edited?: number }
 interface Talk { id: string; title: string; /** Between two people, and no item of the workspace. */ dm?: true; members: Set<string>; messages: Msg[] }
@@ -14,7 +15,7 @@ const NAMES: Record<string, string> = { sara: "Sara Lind", ben: "Ben Ode", priya
 export const APP = "local.leads", KEY = "record:leads:r1", TEAM = "k3y9k3y9";
 const ACTIONS = [{
   id: `${APP}.leads.list.v1`, appId: APP, appName: "Leads", sideEffect: "none", input: { type: "object", properties: { stage: { type: "string", enum: ["New", "Approved", "Needs changes"] } } },
-  output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: TEAM, fields: { name: "text", stage: "choice", owner: "text" } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
+  output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: TEAM, fields: { name: "text", stage: "choice", owner: "text", notes: "long", nextSteps: "long" } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
 }];
 
 export const world = {
@@ -28,7 +29,7 @@ export const world = {
   /** Who may change only what they added in the app ("Can add"), as the Portal holds them to it. */
   adders: new Set<string>(),
   /** What the Portal keeps of the changes in each room, newest first; one from before that (`keeps` off) has none. */
-  past: {} as Record<string, object[]>, keeps: false,
+  past: {} as Record<string, Past[]>, keeps: false,
   /** The rooms do not answer (`away`: the discussions don't). */ out: false,
   /** Rooms somebody's level in the app no longer reaches, as `who app/room`. */
   shut: new Set<string>(),
@@ -44,14 +45,21 @@ export const comments = () => Object.entries(roomOf(APP, `${TEAM}.comments`)).ma
 export const approval = (id = "r1") => roomOf(APP, `${TEAM}.links`)[`approval:leads:${id}`]?.value;
 export const messages = () => world.talks.flatMap((t) => t.messages);
 
+/** As the Portal does it: somebody who goes on with a record within three minutes made one change. */
+function keepPast(room: string, c: Pick<Past, "id" | "seq" | "by" | "before" | "after">): void {
+  const all = world.past[room] ?? [], last = all.find((x) => x.id === c.id), at = Date.now(), kind = !c.after ? "gone" : c.before ? "edit" : last?.kind === "gone" ? "back" : "add";
+  if (kind === "edit" && last && (last.kind === "add" || last.kind === "edit") && last.by === c.by && at - last.at < 180_000 && at - last.began < 600_000) Object.assign(last, { seq: c.seq, at, after: c.after });
+  else all.unshift({ ...c, kind, began: at, at });
+  world.past[room] = all.sort((a, b) => b.seq - a.seq);
+}
 export function write(by: string, app: string, name: string, ops: Op[]) {
   const room = roomOf(app, name), applied: object[] = [], rejected: object[] = [], out: object[] = [];
   ops.forEach((op, i) => {
     const now = room[op.id];
     if (op.ifSeq !== undefined && op.ifSeq !== (now?.seq ?? 0)) { rejected.push({ i, code: "conflict", current: now }); return; }
     if (app === APP && now && now.by !== by && world.adders.has(by)) { rejected.push({ i, code: "not_yours" }); return; }
-    const seq = ++world.seq, before = now?.value ?? null, after = op.op === "set" ? structuredClone(op.value) : null;
-    world.past[`${app}/${name}`] = [{ id: op.id, seq, kind: !after ? "gone" : before ? "edit" : "add", by, began: Date.now(), at: Date.now(), before, after }, ...(world.past[`${app}/${name}`] ?? [])];
+    const seq = ++world.seq;
+    keepPast(`${app}/${name}`, { id: op.id, seq, by, before: now?.value ?? null, after: op.op === "set" ? structuredClone(op.value) : null });
     if (op.op === "set") room[op.id] = { value: structuredClone(op.value), seq, by, at: Date.now() }; else { delete room[op.id]; world.gone.push({ room: `${app}/${name}`, id: op.id, seq, by }); }
     applied.push({ i, seq }); out.push({ ...op, seq, by, at: Date.now() });
     world.did.push(`${by} ${op.op} ${name} ${op.id}`);
@@ -74,7 +82,7 @@ export const req = async (method: string, path: string, body?: { ops: Op[] }): P
   if (world.shut.has(`${by} ${app}/${name}`)) return NOT(403, "collab_forbidden");
   if (write_ === "/past") {
     const id = new URLSearchParams(path.split("?")[1]).get("id") ?? "", now = roomOf(app, name)[id];
-    return world.keeps ? structuredClone({ changes: (world.past[`${app}/${name}`] ?? []).filter((c) => (c as { id: string }).id === id), names: world.names, days: 90, ...(now ? { now: { id, ...now } } : {}) }) : NOT(404, "not_found");
+    return world.keeps ? structuredClone({ changes: (world.past[`${app}/${name}`] ?? []).filter((c) => c.id === id), names: world.names, days: 90, ...(now ? { now: { id, ...now } } : {}) }) : NOT(404, "not_found");
   }
   const since = Number(/since=(\d+)/.exec(path)?.[1] ?? 0);
   if (method === "GET" && since) return { head: world.seq, since, ops: Object.entries(roomOf(app, name)).filter(([, e]) => e.seq > since).map(([id, e]): object => ({ op: "set", id, ...structuredClone(e) })).concat(world.gone.filter((g) => g.room === `${app}/${name}` && g.seq > since).map(({ room: _, ...g }) => ({ op: "del", ...g }))) };
@@ -105,6 +113,7 @@ export const portal = async (by: string, method: string, path: string, sent: Rec
   if (method === "POST" && rest === "/messages") {
     if (world.viewers.has(by)) return NOT(403, "read_only");
     const again = t.messages.find((m) => m.from === `user:${by}` && m.clientId === sent.clientId);
+    if (again && again.body !== sent.body && !again.edited && !again.removed) { const { HostError } = await real(); throw new HostError(409, { code: "conflict", message: "no", detail: { code: "client_id_reused" } } as never); }
     return { message: again ?? say(t, by, sent as { body: string }) };
   }
   if (method === "PATCH") {
@@ -127,7 +136,11 @@ export const portal = async (by: string, method: string, path: string, sent: Rec
   const q = new URLSearchParams(rest.split("?")[1]), since = Number(q.get("since") ?? 0), limit = Number(q.get("limit") ?? 50);
   return rest.startsWith("/messages?") ? { messages: structuredClone(t.messages.filter((m) => m.seq > since).slice(0, limit)) } : {};
 };
-const named = (body: string) => [...body.matchAll(/@\{(user:[^{}]+)\}/g)].map((x) => x[1] ?? "");
+/** As the Portal finds them: by id, and by a word that is "@" and the whole name without its spaces (crates/mini-portal/src/mentions.rs). */
+const named = (body: string) => {
+  const words = new Set(body.split(/\s+/).map((w) => w.replace(/[,.!:;]+$/, "")));
+  return [...new Set([...[...body.matchAll(/@\{(user:[^{}]+)\}/g)].map((x) => x[1] ?? ""), ...Object.entries(world.names).flatMap(([id, n]) => (words.has(`@${n.replaceAll(" ", "")}`) ? [`user:${id}`] : []))])];
+};
 /** Somebody corrects what they wrote in a discussion. */
 export function correct(m: Msg, body: string): void {
   Object.assign(m, { body, edited: Date.now(), mentions: named(body) });
@@ -158,9 +171,9 @@ export function discussion(key = KEY, app = APP): Talk {
 /** What happened since is told to one person's Mini, and it does what it does about it. */
 export async function deliver(who: string, ms = 0): Promise<void> {
   await real();
-  const { mayBeSaid } = await import("./recordLinksOpen"), news = world.events.slice(world.seen[who] ?? 0);
+  const { mayBeNamed, mayBeSaid } = await import("./recordLinksOpen"), news = world.events.slice(world.seen[who] ?? 0);
   world.seen[who] = world.events.length;
-  for (const { by, ev } of news) await mayBeSaid({ ...ev, account: who, mine: by === who } as never)?.();
+  for (const { by, ev } of news) { const to = { ...ev, account: who, mine: by === who } as never; await mayBeNamed(to)?.(); await mayBeSaid(to)?.(); }
   await rest(ms);
 }
 /** Until nothing is left to tell anyone, or it goes on without end. */
