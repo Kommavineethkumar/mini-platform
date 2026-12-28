@@ -149,7 +149,8 @@ export default async ({ who, check, until, must }) => {
 
 A team updates one by one, and its Portal at another time again. What a feature adds to shared data (a room, an entry, a field, a word in
 a request) therefore meets Minis and Portals that have never heard of it. `older-mini.mjs` builds the Mini of the day before, or of any
-commit, into a folder beside this one, and `two-people.ts` gives it to whoever you say:
+commit, into a folder beside this one (where that day's main does not build, it takes one a little earlier), and `two-people.ts` gives it to
+whoever you say:
 
 ```sh
 pnpm build && cargo build -p mini
