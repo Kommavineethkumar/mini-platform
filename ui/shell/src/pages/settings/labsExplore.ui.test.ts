@@ -12,6 +12,7 @@ import { Labs, labRowId } from "./Labs";
 import { labsAt } from "./LabsExplore";
 import { labApps, labKnow, labWay } from "./labFacts";
 import { labPicture } from "./labScenes";
+import { SETTING_WANTED } from "./SettingsUi";
 import { labGroupId, labGroups } from "./labsGroups";
 import { focusSettingSoon } from "./SettingsUi";
 
@@ -46,12 +47,12 @@ it("opens on a few good ones and on every app and part, with how many each has",
   const { parts, apps: groups } = labGroups();
   expect(root.querySelectorAll(".lab-tile")).toHaveLength(parts.length + groups.length);
   const canvas = must(groups.find((g) => g.place === CANVAS_APP));
-  expect(root.querySelector(`[data-setting="${labGroupId(CANVAS_APP)}"]`)?.textContent).toContain(`${canvas.labs.length} experiments`);
+  expect(root.querySelector(`[data-group="${labGroupId(CANVAS_APP)}"]`)?.textContent).toContain(`${canvas.labs.length} experiments`);
 });
 
 it("has a page for an app with all of its labs, and one for a lab, and goes back the same way", async () => {
   await mount();
-  await press(root.querySelector(`[data-setting="${labGroupId(CANVAS_APP)}"]`));
+  await press(root.querySelector(`[data-group="${labGroupId(CANVAS_APP)}"]`));
   const canvas = must(labGroups().apps.find((g) => g.place === CANVAS_APP));
   expect(names().sort()).toEqual(canvas.labs.map((l) => l.name).sort());
   const lab = must(canvas.labs[2]);
@@ -68,9 +69,18 @@ it("has a page for an app with all of its labs, and one for a lab, and goes back
   expect(root.querySelector(".lab-tile")).not.toBeNull();
 });
 
+it("a link to an app's labs opens their page", async () => {
+  await mount();
+  act(() => { document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: "labs-in-notes" })); });
+  await settle();
+  expect(root.querySelector('[data-setting="labs-in-notes"] h2')?.textContent).toBe("Notes");
+  act(() => { labsAt.value = {}; });
+  expect(root.querySelector('[data-setting="labs-in-notes"]')).toBeNull(); // so that a link looks on, and does not stop at its tile
+});
+
 it("turns a lab on from its card, says it on its page, and turns all of them off with one Undo", async () => {
   await mount();
-  await press(root.querySelector(`[data-setting="${labGroupId(CANVAS_APP)}"]`));
+  await press(root.querySelector(`[data-group="${labGroupId(CANVAS_APP)}"]`));
   const [a, b] = must(labGroups().apps.find((g) => g.place === CANVAS_APP)).labs.filter((l) => l.switch.kind === "app" && !l.defaultOn && !l.alsoNeeds);
   for (const l of [a, b]) await press(card(must(l).id)?.querySelector('[role="switch"]'));
   expect(card(must(a).id)?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");

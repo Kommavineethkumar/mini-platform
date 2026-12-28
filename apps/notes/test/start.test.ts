@@ -26,5 +26,6 @@ describe("the start page's parts", () => {
   it("says a note's first words without its marks, its code and what is ticked", () => {
     expect(openingOf(cardOf(note("a", 1, "Trip\n\nTram **early**.\n- [x] Pack\n- [ ] Tickets\n```\ncode\n```")))).toBe("Tram early.");
     expect(openingOf(cardOf(note("a", 1, "Bring\n- [x] Pack\n- [ ] Tickets\n- [ ] Map")))).toBe("Tickets, Map");
+    expect(openingOf(cardOf(note("a", 1, "Trip\n\n> [!tip] Bags\n> One only.\n\n> [!columns|2:1]\n> Left\n>\n> ---\n>\n> Right\n\n![[Money#Shared]]")))).toBe("Bags One only. Left Right Money › Shared");
   });
 });

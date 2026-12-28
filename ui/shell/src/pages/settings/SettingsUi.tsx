@@ -423,6 +423,9 @@ function goOnFrom(el: HTMLElement): void {
  * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
  */
 export const SETTING_WANTED = "mini-setting-wanted";
+/** The row being looked for, for a section that loads after it was asked for and so did not hear SETTING_WANTED. */
+let wanted: string | null = null;
+export const settingWanted = (): string | null => wanted;
 
 /**
  * True once a search or a link has asked for one of these rows (`ids`, or a row whose id starts with one ending in "-"). For a row
@@ -455,7 +458,7 @@ export function focusSettingSoon(id: string, root: ParentNode = document, { trie
   let moved = false;
   const MOVES = ["keydown", "input", "pointerdown"] as const;
   const onMove = (e: Event) => { if (!(e as KeyboardEvent).repeat) moved = true; };
-  const done = () => { for (const type of MOVES) document.removeEventListener(type, onMove, true); };
+  const done = () => { if (wanted === id) wanted = null; for (const type of MOVES) document.removeEventListener(type, onMove, true); };
   for (const type of MOVES) document.addEventListener(type, onMove, true);
   const land = (from: Element | null) => {
     const el = settingEl(id, root);
@@ -474,6 +477,8 @@ export function focusSettingSoon(id: string, root: ParentNode = document, { trie
       return;
     }
     if (++n >= tries) { done(); return; }
+    if (n === 1) wanted = id;
+    if (moved && wanted === id) wanted = null;
     if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
     t = setTimeout(look, every);
   };

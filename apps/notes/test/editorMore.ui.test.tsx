@@ -63,6 +63,13 @@ describe("the note editor's More menu", () => {
     for (const name of ["Present as slides", "Change kind…", "Copy as Markdown", "Agents can only read", "Export as Markdown", "Import notes…"]) expect(row(name)).toBeDefined();
   });
 
+  it("What Notes can do opens Mini's page of Notes' features", async () => {
+    await mount();
+    await openAll();
+    await act(async () => { must(row("What Notes can do")).click(); });
+    expect(sdk.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "labs", row: "labs-in-notes", rowAt: expect.any(Number) } });
+  });
+
   it("Keyboard shortcuts lists the keys that move a line, finds them by other words, and gives the keyboard back", async () => {
     await mount();
     await openAll();

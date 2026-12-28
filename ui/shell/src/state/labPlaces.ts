@@ -29,8 +29,9 @@ const APPS_WITH_LABS = {
   recipes: "Recipes", remote: "Remote", schedule: "Schedule", sysmon: "System Monitor", terminal: "Terminal", testing: "Tests", voice: "Voice",
 } as const;
 
-/** What Settings search finds each group of labs by ("Canvas experiments"), and the row it opens. A test keeps it whole. */
+/** What Settings search finds each group of labs by ("Canvas experiments"), and the row it opens. An app's are also found by "What Notes can do", as its own menu calls the page. A test keeps it whole. */
 export const LAB_GROUP_WORDS: Readonly<Record<string, string>> = Object.fromEntries([
   ...Object.entries(LAB_PARTS).map(([id, p]) => [`${p.name} experiments`, `labs-in-${id}`]),
   ...Object.entries(APPS_WITH_LABS).map(([id, name]) => [`${name} experiments`, `labs-in-${id}`]),
+  ...Object.entries(APPS_WITH_LABS).map(([id, name]) => [`What ${name} can do`, `labs-in-${id}`]),
 ]);

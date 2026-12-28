@@ -6,6 +6,7 @@ import { Button, Checkbox, Icon, Kbd, ago, formatShortcut } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { useLocalDay } from "../bringback/useLocalDay";
+import { CAN_DO_LABEL, showCanDo } from "../canDo";
 import { cardOf } from "../cards/model";
 import type { NoteView } from "../core";
 import { KIND_ICON } from "../kinds";
@@ -78,6 +79,7 @@ export function StartPage(p: StartPageProps) {
             <ul class="start-pins">{pins.map((n) => <Pin key={n.id} note={n} open={p.open} />)}</ul>
           </section>
         )}
+        <button type="button" class="start-can-do" onClick={showCanDo}><Icon name="sun" size={16} /><span>{CAN_DO_LABEL}<span class="start-meta">Look around, and turn on what helps you</span></span><Icon name="right" size={14} /></button>
       </div>
     </div>
   );

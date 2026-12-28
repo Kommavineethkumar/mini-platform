@@ -22,6 +22,7 @@ import { RUN_STARTERS } from "../runs/starters";
 import { GATHER_KEYS } from "../gather/useGatherPanel";
 import { ALOUD_KEY, ALOUD_LABEL } from "../aloud/key";
 import { CALM_KEY, CALM_LABEL } from "../calm/key";
+import { CAN_DO_LABEL, showCanDo } from "../canDo";
 import { PRESENT_KEY, PRESENT_LABEL } from "../present/key";
 import { SUPPORT_KEY, SUPPORT_LABEL } from "../support/key";
 import { KeysDialog } from "./KeysDialog";
@@ -154,7 +155,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const locked = !!setAgentAccess && !!current && agentsOnlyRead(current);
   const groups = [
     // What few people need: the kind, the Markdown, what agents may do (in sight while it is on), the note as a file, as stickies.
-    count(canKind, onPresent, onAloud, onRecord, !blank, setAgentAccess && current && !locked, !blank, !blank, !blank, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, !blank && onMakeCards, link, onChecklist, true),
+    count(canKind, onPresent, onAloud, onRecord, !blank, setAgentAccess && current && !locked, !blank, !blank, !blank, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, !blank && onMakeCards, link, onChecklist, true, true),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onSentence, onLook, onArrange, openTogether, onMoveWords, onBringBack, onConnections, files.print, onCalm),
@@ -237,6 +238,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const recordRow = onRecord && <MenuItem icon="mic" onClick={() => { close(); setTimeout(onRecord, 0); }}>Record your voice…</MenuItem>;
   const publishRow = onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>;
   const keysRow = <MenuItem icon="keyboard" onClick={() => { close(); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem>;
+  const canDoRow = <MenuItem icon="sun" onClick={() => { close(); showCanDo(); }}>{CAN_DO_LABEL}</MenuItem>;
   return (
     <>
       <IconButton icon="more" label="More" haspopup="menu" expanded={open || follow !== null} onClick={toggle} />
@@ -281,7 +283,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {(!long || locked) && agentRow}
           {!long && kindRow}
           {!long && keysRow}
-          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{calmRow}{supportRow}{lookRow}{arrangeRow}{togetherRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{recordRow}{presentRow}{aloudRow}{wait > 2 && sourcesRow}{kindRow}{markdownRow}{!locked && agentRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeCardsRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}{keysRow}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
+          {!long && canDoRow}
+          {long && (all ? <div ref={revealed} style={{ display: "contents" }}>{wait > 3 && <>{calmRow}{supportRow}{lookRow}{arrangeRow}{togetherRow}{moveRow}{bringBackRow}{connectionsRow}{printRow}</>}{recordRow}{presentRow}{aloudRow}{wait > 2 && sourcesRow}{kindRow}{markdownRow}{!locked && agentRow}{noteRows}{fileRows}{wait > 2 && makeRows}{stickyRow}{sessionRow}{makeCardsRow}{makeAppRow}{wait > 1 && placeRows}{wait > 2 && publishRow}{wait > 1 && <>{taskRow}{boardRow}</>}{keysRow}{canDoRow}</div> : <MenuItem icon="more" onClick={() => setAll(true)}>More…</MenuItem>)}
           {canDelete && <MenuSep />}
           {canDelete && <MenuItem icon="trash" danger disabled={!current || deleting !== null} onClick={() => { close(); onDelete(); }}>Delete note</MenuItem>}
         </Popover>
