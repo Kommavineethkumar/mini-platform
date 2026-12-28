@@ -1454,7 +1454,7 @@ describe("risk and the approval gate for Run with Agent", () => {
     await mount();
     await click(must(host.querySelector('[data-task="free-card"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
     await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1));
-    const { prompt } = (sdk.mini.ui.openView.mock.calls[0]?.[0] as unknown as { params: { prompt: string } }).params;
+    const prompt = (must(sdk.mini.ui.openView.mock.calls[0]?.[0]) as unknown as { params: { prompt: string } }).params.prompt;
     expect(prompt).toContain("I can only look at this board");
     expect(prompt).not.toContain("teamboard.task.update.v1");
   });
