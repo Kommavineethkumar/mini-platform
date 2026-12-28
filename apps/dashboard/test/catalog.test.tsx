@@ -378,6 +378,7 @@ describe("custom widget preview", () => {
     try {
       await pick("Sample notes");
       await read();
+      await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
       await pick("Sample tasks");
       await act(async () => { finish({ items:[{ title:"Notes result from a previous selection" }] }); });
       await settle();
@@ -385,6 +386,7 @@ describe("custom widget preview", () => {
       expect(btn("Add to dashboard")?.disabled).toBe(true);
       expect(invoke.mock.calls).toEqual([["notes.read", {}]]);
       await read();
+      await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
       await act(async () => { finish({ items:[{ title:"Current tasks result" }] }); });
       await vi.waitFor(() => expect(root.querySelector("details.raw")?.textContent).toContain("Current tasks result"));
       expect(btn("Add to dashboard")?.disabled).toBe(false);

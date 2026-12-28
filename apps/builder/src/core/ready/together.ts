@@ -1,4 +1,4 @@
-// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs) share: the look and the script of people, forms,
+// What the ready-made apps made for a team (launch, starters, incident, runsheet, access, interviews, support, helpers, purchases, signoffs, oncall) share: the look and the script of people, forms,
 // comments, Undo and the widget. It is written into each page, so the app a person gets is one page like any other.
 // Pure: no DOM, no Preact.
 import look from "./together-look.txt?raw";
@@ -30,7 +30,8 @@ function usedBy(page: string): string {
     was = all;
     all = all.replace(PIECE, (piece, fn?: string, value?: string) => ((page + was).match(new RegExp(`\\b${fn ?? value}\\b`, "g"))?.length === 1 ? "" : piece));
   }
-  return all;
+  // What a piece is for stands in together.txt. The app goes without, so that there is more room for what it does.
+  return all.replace(/^\/\*\*.*\*\/\n/gm, "");
 }
 
 /** The look without the rules for a class that nothing in this app carries. */

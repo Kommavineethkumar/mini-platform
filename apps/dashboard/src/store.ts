@@ -53,6 +53,8 @@ const UNREAD = "Your dashboard could not be read, so this is the usual one and c
 export const READ_AGAIN_MS = 1200;
 /** How long the first drawing waits for the first card (`beforeFirst`). */
 const FIRST_WAIT_MS = 600;
+/** How long what Mini says of the actions the tiles name is taken as it was. */
+const NAMED_KEEP_MS = 60_000;
 
 export class Store {
   readonly doc = signal<Doc | null>(null);
@@ -379,6 +381,7 @@ export class Store {
   async refreshDecls(resync = true, force = true): Promise<void> {
     if (!force && this.now() - this.declsAt < 20_000) return;
     this.declsAt = this.now();
+    this.namedList = null; // an app that came, went or changed may say something else of its actions
     try {
       const w = await this.host.widgets();
       batch(() => { this.decls.value = w.decls; this.declsNote.value = w.note; });
@@ -985,9 +988,43 @@ export class Store {
     }
     const c = this.custom(inst);
     if (!c) throw new Error("This widget's definition is missing. Remove it and build it again.");
-    const out = await (look ? this.host.invokeRead(c.source.action, c.source.input ?? {}) : this.readOther(c.source.action, c.source.input ?? {}));
+    const out = await this.readNamed(c.source.action, c.source.input ?? {}, look);
     const data = applyMap(c.template, c.map, out);
     return data.updatedAt ? data : { ...data, updatedAt: this.now() };
+  }
+
+  /**
+   * What a widget built from an action reads. Whatever dashboard, file or layout named the action, it runs only while Mini lists it
+   * as one that changes nothing. `look`: past a stop, as in `fetchData`.
+   */
+  async readNamed(action: string, input: Record<string, unknown>, look = false): Promise<unknown> {
+    const stop = look ? null : this.stopped(INVOKE_CAP);
+    if (stop) throw stop;
+    const def = (await this.namedActions([action]).catch((e) => { throw new DashError(asDashError(e).code, "Mini can't say right now what this widget reads, so it was not read. Dashboard tries again soon."); })).find((a) => a.id === action);
+    if (!def) throw new DashError("not_found", "What this widget reads is not here. Its app may be off or removed.");
+    if (def.sideEffect !== "none") throw new DashError("forbidden", `A widget only reads, and “${def.title}” can change something. Edit the widget and pick another action.`);
+    return this.host.invokeRead(action, input);
+  }
+
+  /** What Mini says of the actions this dashboard's tiles name, and of `also`. One ask serves every tile for a minute. */
+  private namedList: { key: string; at: number; list: Promise<ActionDef[]> } | null = null;
+  private namedActions(also: readonly string[] = []): Promise<ActionDef[]> {
+    const doc = this.doc.peek();
+    const ids = [...new Set([...also, ...(doc?.items ?? []).flatMap((i) => (i.ref.t === "action" ? [i.ref.action] : i.ref.t === "custom" ? doc?.customs[i.ref.id]?.source.action ?? [] : []))])].sort();
+    if (!ids.length) return Promise.resolve([]);
+    const key = JSON.stringify([this.contextKey(), ids]), now = this.now(), kept = this.namedList;
+    if (kept?.key === key && now - kept.at < NAMED_KEEP_MS) return kept.list;
+    const mine = { key, at: now, list: this.host.actions({ ids }) };
+    this.namedList = mine;
+    void mine.list.catch(() => { if (this.namedList === mine) this.namedList = null; });
+    return mine.list;
+  }
+
+  /** What each pinned action does, by the action's id, as its app calls it. A tile says it beside the label it was given. */
+  readonly pinnedDefs = signal<Record<string, ActionDef>>({});
+  async loadPinnedDefs(): Promise<void> {
+    const list = await this.namedActions().catch(() => null);
+    if (list) this.pinnedDefs.value = Object.fromEntries(list.map((a) => [a.id, a]));
   }
 
   /**
@@ -1159,12 +1196,13 @@ export class Store {
     const r = this.doc.value?.items.find(i => i.id === instId)?.ref;
     if (workspace !== this.loadedWorkspace || r?.t !== "action") return;
     if (this.stopped(INVOKE_CAP)) { this.setRan(instId, false, pressRefused()); return; }
-    try { this.actionDefs ??= await this.host.actions(); } catch (e) { this.say(asDashError(e).message, "warn"); return; }
+    let defs: ActionDef[];
+    try { defs = await this.namedActions(); } catch (e) { this.say(asDashError(e).message, "warn"); return; }
     if (!this.exactTile(instId, r, workspace, epoch)) return;
-    const def = this.actionDefs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
+    const def = defs.find((a) => a.id === r.action && (!a.appId || a.appId === r.app));
     if (!def) { this.setRan(instId, false, "That action is not available. Its app may be off or removed."); return; }
     if (def.sideEffect === "destructive") {
-      this.confirming.value = { id: instId, label: r.label, body: def.description ?? `${r.label} cannot be undone.`, ref: r, workspace, epoch };
+      this.confirming.value = { id: instId, label: def.title, body: def.description ?? `${def.title} cannot be undone.`, ref: r, workspace, epoch };
       return;
     }
     await this.invokeTile(instId, r);

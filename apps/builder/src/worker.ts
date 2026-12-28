@@ -132,7 +132,7 @@ const placeHere = (ctx: WorkerCtx): PlaceHost => {
       const [, path, query] = /^\/api\/v1\/portal\/[^/]+\/([^?]+)\??(.*)$/.exec(address) ?? [];
       if (method !== "GET" || !path) throw new Error("Only the settings of this place are read here.");
       const r = await ctx.cap<{ status: number; body: unknown }>("portal.api", "request", { account, method, path, ...(query ? { query } : {}) });
-      if (!(r?.status >= 200 && r.status < 300)) throw new Error("The Portal did not answer.");
+      if (!(r?.status >= 200 && r.status < 300)) throw Object.assign(new Error("The Portal did not answer."), { status: r?.status });
       return r.body;
     },
     kv: { get: (key) => get(ctx, key), set: async () => { throw new Error("Nothing is set here."); } },

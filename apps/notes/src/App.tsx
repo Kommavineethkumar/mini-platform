@@ -1514,7 +1514,7 @@ export function App() {
   const [jump, setJump] = useState<NoteJump | null>(null);
   const onJumped = useCallback(() => setJump(null), []);
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
-  useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
+  useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, conflict: () => conflictRef.current, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
   const { openCopy, backToTeam, toggleSort: toggleRoomSort, askFork, setAskFork } = useCopyActions(collabRefs, { flush, load, connect, resetView, use, sortBy, announce, setPersonalCopy, setError, workspace });
   const ownNotes = useOwnNotes(refs, collabRefs, { own, setOwn, connecting, flush, load, connect, resetView, use, backToTeam, announce });

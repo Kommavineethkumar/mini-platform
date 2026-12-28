@@ -116,7 +116,7 @@ const closed = (key) => lists(key).some((m) => m.over);
 const going = () => rows("months").filter((m) => !closed(m.month)).sort(soonest("month"))[0];
 function monthNow() { let key = monthOf(today()); while (closed(key)) key = addMonths(key, 1); return key; }
 
-const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = (navigator.language || "").split("-").pop();
+const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = window.miniHome?.country || (navigator.language || "").split("-").pop();
 // Kept with the budgets, one for everybody.
 const currency = () => [...rows("budgets")].sort(oldest).find((b) => COINS.includes(b.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) }).format(n || 0);

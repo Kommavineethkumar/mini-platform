@@ -542,7 +542,7 @@ fn named_with_time(item: &Value) -> Option<String> {
 }
 
 /// One value on one line, or `None` when there is nothing to say (empty, off, not given).
-fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
+pub(crate) fn value_words(v: &Value, names: Option<&Known>) -> Option<String> {
     const LONGEST: usize = 120;
     let cut = |t: String| if t.chars().count() > LONGEST { format!("{}…", t.chars().take(LONGEST - 1).collect::<String>()) } else { t };
     match v {
@@ -581,6 +581,30 @@ fn parts_words(o: &serde_json::Map<String, Value>, names: Option<&Known>) -> Opt
     (!words.is_empty()).then(|| words.join(", "))
 }
 
+/// The value a field is given and, where the agent just read the record of an app made here, the one it takes the place of:
+/// "Won, was New".
+fn changed_words(id: &Value, field: &str, v: &Value, names: Option<&Known>) -> Option<String> {
+    let new = value_words(v, names);
+    let Some(was) = names.and_then(|n| n.was(id.as_str()?, field)) else { return new };
+    let new = new.unwrap_or_else(|| if v.is_boolean() { "No".into() } else { "empty".into() });
+    Some(if was == new || (was.is_empty() && new == "empty") { new } else { format!("{new}, was {}", if was.is_empty() { "empty" } else { was }) })
+}
+
+/// One record of a list to add or change: "Acme: stage Won, was New; value 5".
+fn record_line(r: &Value, title: &str, names: Option<&Known>) -> String {
+    let id = &r["id"];
+    let known = id.as_str().map(|i| names.and_then(|n| n.name(i)));
+    let name = match known {
+        None => value_words(&r[title], None).map(|n| format!("New: {n}")).unwrap_or_else(|| "New".into()),
+        Some(Some(n)) => n.to_string(),
+        Some(None) => "One Mini can't name from here".into(),
+    };
+    let fields = r.as_object().into_iter().flatten().filter(|(k, _)| *k != "id" && !(known.is_none() && *k == title));
+    let said: Vec<String> = fields.filter_map(|(k, v)| Some(format!("{} {}", label_of(None, k).to_lowercase(), changed_words(id, k, v, names)?))).collect();
+    let line = if said.is_empty() { name } else { format!("{name}: {}", said.join("; ")) };
+    safe_text(&line.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// What a change on the person's own things would write, for the lines under the card: each field by a plain label, then the
 /// words themselves. `said` are the keys the card already shows. Nothing is run or looked up; ids and plumbing are left out.
 fn written(def: Option<&ActionDef>, input: &Value, said: &[&str], names: Option<&Known>) -> Option<CardPreview> {
@@ -588,11 +612,18 @@ fn written(def: Option<&ActionDef>, input: &Value, said: &[&str], names: Option<
     let fields = input.as_object()?;
     let body = ["text", "body", "content", "message", "prompt", "instructions"].into_iter().find(|k| text_of(&input[*k]).is_some());
     let mut lines = Vec::new();
+    let mut records: Vec<String> = Vec::new();
     for (k, v) in fields {
         if Some(k.as_str()) == body || said.contains(&k.as_str()) || is_plumbing(k) {
             continue;
         }
-        if let Some(words) = value_words(v, names) {
+        if k == "records" && v.as_array().is_some_and(|l| l.iter().all(Value::is_object)) {
+            if let Some(title) = names.and_then(|n| n.title.as_deref()) {
+                records = v.as_array().into_iter().flatten().map(|r| record_line(r, title, names)).collect();
+                continue;
+            }
+        }
+        if let Some(words) = changed_words(&input["id"], k, v, names) {
             lines.push(format!("{}: {}", label_of(def, k), safe_text(&words)));
         }
     }
@@ -601,12 +632,15 @@ fn written(def: Option<&ActionDef>, input: &Value, said: &[&str], names: Option<
     if over > 0 {
         lines.push(format!("{over} more {}", if over == 1 { "detail" } else { "details" }));
     }
+    // Each record is a change of its own, so each one is there to read.
+    let most = if records.is_empty() { 1200 } else { 6000 };
+    lines.splice(0..0, records);
     let text = body.and_then(|k| text_of(&input[k])).filter(|t| !(body.is_some_and(|k| said.contains(&k)) && t.lines().count() < 2));
     let words = text.as_deref().map(words_preview);
     if lines.is_empty() {
         return words;
     }
-    let mut all = words_up_to(&lines.join("\n"), 1200);
+    let mut all = words_up_to(&lines.join("\n"), most);
     if let Some(w) = words {
         // Set in from the edge, so a line in the text that reads like a field ("Amount: 1") stays part of the text.
         let set_in: String = w.text.lines().map(|l| format!("\n  {l}")).collect();
@@ -1286,6 +1320,24 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         }
     }
 
+    // A record of an app made here is asked about by its own name and field by field: its fields are called what its maker
+    // called them, so "to" or "until" among them is not this card's.
+    if let Some(field) = inp.known.and_then(|k| k.title.as_deref()).filter(|_| matches!(kind, ActionKind::Edit | ActionKind::Other)) {
+        let fresh = if input["id"].is_null() { value_words(&input[field], None) } else { None };
+        let name = subject.names.first().filter(|_| !input["id"].is_null()).cloned().or(fresh.clone());
+        let word = title_word.as_deref().unwrap_or("Change a record");
+        what = match &name {
+            Some(n) => cell(&format!("{word}: '{}'", middle_ellipsis(no_marks(n), SUBJECT_MAX)), None, false, 100),
+            None if !input["id"].is_null() => cell(word, Some("Mini can't tell which from here"), false, 100),
+            None => cell(word, None, false, 100),
+        };
+        where_ = known(&app);
+        title = None;
+        let whole = fresh.is_some_and(|n| n.chars().count() <= SUBJECT_MAX);
+        let named = [field];
+        preview = written(def, input, if whole { &named } else { &[] }, inp.known);
+    }
+
     // Cost (spec 5.7): declared, then derived from the input and kind, then the kind's default.
     let declared_cost = def.and_then(|d| d.card.as_ref()).and_then(|c| c.cost.as_ref());
     let cost = match (cost, declared_cost) {
@@ -1828,6 +1880,35 @@ mod tests {
         let run = def("platform.command.run.v1", SideEffect::Destructive, json!({}), json!(null));
         let c = named_card(&app("Platform tools", vec![run.clone()]), &run, json!({ "command": "npm", "args": ["test", "a b"] }), &[], None);
         assert_eq!((c.title.as_str(), preview_of(&c), c.risk, ids(&c)), ("Run npm test 'a b'", Some("npm test 'a b'"), Risk::High, OD.to_vec()));
+    }
+
+    #[test]
+    fn a_change_to_a_made_apps_records_says_which_ones_and_what_they_held() {
+        let props = json!({ "id": { "type": "string" }, "stage": { "type": "string" }, "value": { "type": "number" } });
+        let one = def("local.crm.deals.change-shared.v1", SideEffect::External, props, Value::Null);
+        let many = def("local.crm.deals.change-many-shared.v1", SideEffect::External, json!({ "records": { "type": "array" } }), Value::Null);
+        let crm = app("CRM", vec![one.clone(), many.clone()]);
+        let held = item_names::records_of("company", &[("d1", &[("company", "Acme"), ("stage", "New"), ("value", ""), ("hot", "Yes")]), ("d2", &[("company", "Birch"), ("stage", "Won"), ("value", "7")])]);
+        let card = |d: &ActionDef, input: Value| {
+            let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
+            let detail = json!({ "input": input, "appName": "CRM", "actionTitle": d.title });
+            let r = dispatch::new_request(RequestKind::Action, &actor, Some(&crm.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), Some("run_1"));
+            build(&r, &CardInputs { app: Some(&crm), def: Some(d), asker: None, known: Some(&held), ..Default::default() }).unwrap()
+        };
+        let c = card(&one, json!({ "id": "d1", "stage": "Won", "value": 5, "hot": false }));
+        assert!(c.what.text.ends_with(": 'Acme'"), "{}", c.what.text);
+        // A new one by the name it is given, and never by another of its fields.
+        let c = card(&one, json!({ "company": "Cedar", "title": "Boss", "until": "May" }));
+        assert!(c.what.text.ends_with(": 'Cedar'"), "{}", c.what.text);
+        assert_eq!(preview_of(&c), Some("Title: Boss\nUntil: May"));
+        let c = card(&one, json!({ "id": "d1", "stage": "Won", "value": 5, "hot": false }));
+        assert_eq!(preview_of(&c), Some("Hot: No, was Yes\nStage: Won, was New\nValue: 5, was empty"));
+        assert_eq!(preview_of(&card(&one, json!({ "id": "d2", "stage": "Won", "value": null }))), Some("Stage: Won\nValue: empty, was 7"));
+        let c = card(&many, json!({ "records": [{ "id": "d1", "stage": "Won" }, { "id": "d2", "value": 9 }, { "company": "Cedar\nBirch: stage Lost", "stage": "New" }, { "id": "zz", "stage": "Won" }] }));
+        assert_eq!(preview_of(&c), Some("Acme: stage Won, was New\nBirch: value 9, was 7\nNew: Cedar Birch: stage Lost: stage New\nOne Mini can't name from here: stage Won"));
+        // All of a long list is there to read.
+        let c = card(&many, json!({ "records": (0..50).map(|i| json!({ "company": format!("Company {i}"), "stage": "New" })).collect::<Vec<_>>() }));
+        assert_eq!(preview_of(&c).map(|t| t.lines().count()), Some(50));
     }
 
     #[test]

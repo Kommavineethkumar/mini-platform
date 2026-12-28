@@ -1,0 +1,1 @@
+minor: On call, a ready-made app for a team that takes turns: who can be reached now, times nobody has, and a handover that takes what is open along. Incidents has people who help, somebody else who can lead on, and a look back with its next steps.

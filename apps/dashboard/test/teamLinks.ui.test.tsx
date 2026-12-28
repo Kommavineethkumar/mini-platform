@@ -89,6 +89,8 @@ it("empty: one line, one button, and the sheet says whose list it is", async () 
   expect(sheet().querySelector('[role="alert"]')?.textContent).toBe("Type a web address, like example.com.");
   await type("team-link-address", "https://asha:secret@example.com"); await submit("team-link-address");
   expect(sheet().querySelector('[role="alert"]')?.textContent).toContain("has a name or password in it");
+  await type("team-link-address", "https://example.com/rota?token=abc123"); await submit("team-link-address");
+  expect(sheet().querySelector('[role="alert"]')?.textContent).toContain("may hold a sign-in code");
   expect(room.writes).toEqual([]);
   await type("team-link-address", "docs.example.com/rota"); await type("team-link-new-title", "  Rota "); await submit("team-link-address");
   expect(room.writes[0]?.value).toEqual({ url: "https://docs.example.com/rota", title: "Rota", name: "Asha", pos: "V" });

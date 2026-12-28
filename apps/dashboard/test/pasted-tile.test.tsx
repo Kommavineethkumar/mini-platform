@@ -42,7 +42,7 @@ let boxes: Map<string, DOMRect>;
 
 function makeStore() {
   const doc = signal<Doc | null>({ items } as unknown as Doc);
-  return { doc, editing: signal(false), hidden: false, custom: () => undefined, say: vi.fn(), ran: signal({}), decls: signal([]), pressTile: vi.fn(async () => {}) };
+  return { doc, editing: signal(false), hidden: false, custom: () => undefined, say: vi.fn(), ran: signal({}), decls: signal([]), pinnedDefs: signal({}), loadPinnedDefs: async () => {}, pressTile: vi.fn(async () => {}) };
 }
 let store: ReturnType<typeof makeStore>;
 

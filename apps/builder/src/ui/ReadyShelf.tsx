@@ -13,7 +13,7 @@ import { Glyph } from "./AppFace";
 import { firstScreen, keptPicture, pictureTaker } from "./readyPictures";
 import { ScreenPictureFrame } from "./ScreenPictures";
 import { StarterOwn, StarterStage } from "./StarterPage";
-import { type OwnStarters, StarterWords, type TeamStarters } from "./useStarters";
+import { type OwnStarters, SHARED_ALONG, StarterWords, type TeamStarters } from "./useStarters";
 import "./ReadyShelf.css";
 
 export interface ReadyShelfProps {
@@ -157,6 +157,16 @@ function ChangeStarter({ row, onSave, onClose }: { row: Pick<StarterRow, "name" 
   );
 }
 
+/** Asks before a starter of the person's own goes to their organisation. */
+function ShareStarter({ row, to, onShare, onClose }: { row: StarterRow; to: string; onShare: () => void; onClose: () => void }) {
+  return (
+    <Dialog title={`Share ${row.name} with ${to}?`} width={420} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={() => { onClose(); onShare(); }}>Share starter</Button></>}>
+      <p>Everyone there can start new apps from it. What you put in your app, and how you asked for it, stay with you. {SHARED_ALONG}</p>
+    </Dialog>
+  );
+}
+
 export function ReadyShelf({ theme, at, onUse, dress, own, team, onDescribe, onClose }: ReadyShelfProps) {
   const mine = useMemo(() => (own?.rows ?? []).map((r) => ownEntry(r)), [own?.rows]);
   const shared = useMemo(() => (team?.rows ?? []).map((r) => teamEntry(r)), [team?.rows]);
@@ -169,6 +179,7 @@ export function ReadyShelf({ theme, at, onUse, dress, own, team, onDescribe, onC
   const row = open && own?.rows.find((r) => r.id === ownId(open.id));
   const teamRow: TeamStarterRow | undefined = open && team?.rows.find((r) => r.id === teamId(open.id));
   const [changing, setChanging] = useState(false);
+  const [sharing, setSharing] = useState(false);
   /** The starter that was taken away here, until something else is done. */
   const [removed, setRemoved] = useState<{ name: string; back?: () => Promise<void>; fromTeam?: boolean } | null>(null);
   const [sharedNote, setSharedNote] = useState("");
@@ -279,7 +290,7 @@ export function ReadyShelf({ theme, at, onUse, dress, own, team, onDescribe, onC
                 {starter.offers && <StarterOwn key={open.id} offers={starter.offers} choices={starter.choices} onChange={starter.setChoices} {...(starter.shown?.problem ? { problem: starter.shown.problem } : {})} />}
                 {row && (
                   <div class="bd-starter-mine">
-                    {team?.canPublish && <Button kind="ghost" size="sm" icon="share" onClick={() => shareOwn(row)}>Share with {team.orgLabel}</Button>}
+                    {team?.canPublish && <Button kind="ghost" size="sm" icon="share" onClick={() => setSharing(true)}>Share with {team.orgLabel}…</Button>}
                     <Button kind="ghost" size="sm" icon="edit" onClick={() => setChanging(true)}>Name and words…</Button>
                     <Button kind="ghost" size="sm" icon="trash" onClick={() => takeAway(row)}>Remove starter</Button>
                   </div>
@@ -362,6 +373,7 @@ export function ReadyShelf({ theme, at, onUse, dress, own, team, onDescribe, onC
         )}
       </div>
       {changing && row && own && <ChangeStarter row={row} onSave={(said) => own.say(row.id, said)} onClose={() => setChanging(false)} />}
+      {sharing && row && team && <ShareStarter row={row} to={team.orgLabel} onShare={() => shareOwn(row)} onClose={() => setSharing(false)} />}
       {changing && teamRow && team && <ChangeStarter row={teamRow} onSave={(said) => team.say(teamRow.id, said)} onClose={() => setChanging(false)} />}
     </Dialog>
   );

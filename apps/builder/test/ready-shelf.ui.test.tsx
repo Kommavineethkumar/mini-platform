@@ -295,3 +295,22 @@ describe("a frame that WebKitGTK left blank", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("sharing a starter of one's own", () => {
+  it("says what goes along, and sends it only on Share starter", async () => {
+    const row: StarterRow = { id: "s1", name: "Client list", about: "For each country", icon: "list", has: ["Keeps clients"], at: 1 };
+    const kept = { html: "<!doctype html><html><head><title>Client list</title></head><body><h1>Client list</h1></body></html>", header: { name: "Client list", description: "", icon: "list", permissions: [] }, plan: "" };
+    const publish = vi.fn(async () => ({}) as never), no = async () => { throw new Error("no"); };
+    await show({
+      at: ownEntry(row).id, own: { rows: [row], read: async () => kept, say: no, remove: no },
+      team: { orgLabel: "Acme", rows: [], canPublish: true, read: no, publish, say: no, remove: no },
+    });
+    await click("Share with Acme…");
+    expect(document.body.textContent).toContain("Words and examples written into the app itself go along, so check them first.");
+    expect(publish).not.toHaveBeenCalled();
+    await click("Share starter");
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(publish).toHaveBeenCalledWith(kept, { name: "Client list", about: "For each country" });
+    expect(document.body.textContent).toContain("Shared Client list with Acme.");
+  });
+});
