@@ -204,7 +204,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
     };
     for (const t of io.tables) {
       const k = of(t, io.tables);
-      const names = (m: Means, r: AppRecord) => m.who.filter((f) => f.as !== "answers" || !m.turns || m.status.some((s) => says(TURN, String(r[s] ?? ""), t.fields.find((x) => x.name === s)))).filter((f) => isMe(f.from ? titled(f.from, r[f.name]) : r[f.name])).map((f) => f.as);
+      const names = (m: Means, r: AppRecord, from = t) => m.who.filter((f) => f.as !== "answers" || !m.turns || m.status.some((s) => says(TURN, String(r[s] ?? ""), from.fields.find((x) => x.name === s)))).filter((f) => isMe(f.from ? titled(f.from, r[f.name]) : r[f.name])).map((f) => f.as);
       const link = t.fields.find((f) => f.type === "link" && f.table && !k.who.some((w) => w.name === f.name));
       const over = tableOf(link?.table), above = over ? of(over, io.tables) : null;
       const said = k.who.some((f) => f.as === "answers") ? reply(t, io.tables) : undefined;
@@ -220,7 +220,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
         const top = over && up ? over.fields.find((f) => f.type === "link" && f.table) : undefined, topOf = tableOf(top?.table), whole = topOf && top && up ? rows.get(topOf.name)?.get(String(up[top.name])) : undefined;
         if (said && ((above && over && up && finished(over, above, up)) || (topOf && whole && finished(topOf, of(topOf, io.tables), whole)))) continue;
         // A purchase is answered by who says yes to its budget.
-        const answers = ends && (as.includes("answers") || (open(t, k, r) && !k.who.some((f) => f.as === "answers") && !!up && !!above && names(above, up).includes("answers")));
+        const answers = ends && (as.includes("answers") || (open(t, k, r) && !k.who.some((f) => f.as === "answers") && !!up && !!above && names(above, up, over).includes("answers")));
         // Whoever added a request asked for it, when the box for that was left empty.
         const asking = k.who.filter((f) => f.as === "asked");
         const asked = as.includes("asked") || (asking.length > 0 && r.mine === true && asking.every((f) => tools.blank(r[f.name])));
