@@ -39,7 +39,7 @@ describe("what the sheet says", () => {
     expect(inMini(app(page(withFile, "document.title"))).offers.map((o) => o.key)).not.toContain("files");
     const job = `<script type="text/mini-job" id="digest" data-title="Write the morning digest" data-daily="08:30">return "Done";</script>`;
     expect(inMini(app(page(job, "document.title"))).offers.map((o) => o.key)).not.toContain("jobs");
-    expect(inMini(rich).now.join(" ")).toMatch(/widget.*look up its deals/);
+    expect(inMini(rich).now.join(" ")).toMatch(/show its deals on your Dashboard.*look up its deals/);
   });
 
   it("reads the screens and what you can do from the plans up to the version on screen", () => {

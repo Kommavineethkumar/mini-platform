@@ -1226,6 +1226,22 @@ describe("opened at a record a teammate sent", () => {
     expect(team.join).toHaveBeenCalledOnce();
     expect(open).toHaveBeenCalledWith("deals", "a");
   });
+  it("an app that was closed waits until it knows whether the records are shared", async () => {
+    const f = fakeTeam({ available: false }), open = vi.fn();
+    let known = () => {};
+    Object.assign(f.team, { say: vi.fn(), checked: new Promise<void>((r) => { known = r; }) });
+    off = mountTeamBar(f.team, document, undefined, { open, onSent: (cb) => cb(sent) }); await tick();
+    f.to({}); await tick();
+    f.to({ available: true, shared: true, sharedBy: "Asha", undecided: true }); known(); await tick();
+    expect(bar()?.textContent).toContain("What you opened is in the records Asha shares with Design.");
+    await press("Open the shared records");
+    expect(open).toHaveBeenCalledWith("deals", "a");
+  });
+  it("lets go of it where there is no team", async () => {
+    const { open, to } = await at({ available: false });
+    to({ available: true, shared: true, using: "team" }); await tick();
+    expect(open).not.toHaveBeenCalled();
+  });
   it("lets it be: the line is as it was, and nothing opens later", async () => {
     const { open, to } = await at({ shared: true, sharedBy: "Asha" });
     await press("Not now");
