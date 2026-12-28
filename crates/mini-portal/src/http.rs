@@ -1069,6 +1069,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(profiles::routes())
         .merge(thanks::routes())
         .merge(project_access_request::routes())
+        .merge(project_shares::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
         .merge(message_later::routes())
@@ -3979,6 +3980,7 @@ mod webhook_inbox;
 mod workspace_access;
 mod profiles;
 mod project_access_request;
+mod project_shares;
 mod p59_blocked_escalation;
 
 // ---------------------------------------------------------------- run handoffs
