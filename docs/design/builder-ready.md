@@ -62,6 +62,9 @@ already is offered `Update the one you have` first.
   can be put back until something else is done.
 - **Storage:** Builder's own. `builder:starters` is the list and `builder:starter:<id>` each page. Every change is made on the list as it is then,
   and a list that cannot be read is not written over. 60 at most.
+- **Shared with an organisation** (`core/teamStarters.ts`): the page, its name, icon and words. The build plan stays with the person's own copy,
+  and the window says that words and examples written into the app go along before anything is sent. What was read is kept for offline use
+  until the Portal answers that it is no longer there or no longer theirs to open.
 
 ## What the Agent can do with them
 

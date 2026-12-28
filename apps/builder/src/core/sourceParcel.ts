@@ -6,6 +6,7 @@ import { appColour, faceOf, reviveIcon, type IconChoice } from "./appIcon";
 import type { AppHeader } from "./app/format";
 import { reviveHeader } from "./app/history";
 import { deriveCaps } from "./app/permissions";
+import { callsAsNow } from "./app/siteCalls";
 import type { AppDraft, Draft } from "./types";
 
 export const BUILDER_SOURCE_FILE = "builder-source.json";
@@ -54,7 +55,7 @@ export function builderSourceOf(draft: Draft, app: AppDraft, page: string): Buil
       icon: oneLine(app.header.icon, 40),
       permissions: deriveCaps(page, [], []).caps,
     },
-    html: page,
+    html: callsAsNow(page),
   };
 }
 

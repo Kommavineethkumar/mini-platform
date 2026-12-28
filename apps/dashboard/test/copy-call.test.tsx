@@ -67,7 +67,7 @@ function makeStore() {
   const doc = signal<Doc | null>({ items: [tile, widget] } as unknown as Doc);
   return {
     doc, editing: signal(false), custom: () => undefined, say: vi.fn(),
-    ran: signal({}), decls: signal([]), pressTile: vi.fn(async () => {}),
+    ran: signal({}), decls: signal([]), pinnedDefs: signal({}), loadPinnedDefs: async () => {}, pressTile: vi.fn(async () => {}),
   };
 }
 

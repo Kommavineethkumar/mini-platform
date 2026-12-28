@@ -179,6 +179,18 @@ describe("what the line says", () => {
     many = 2; mine(); await tick();
     expect(bar()?.textContent).toContain("Share with my 2 records");
   });
+  it("reads the person's own records only to say how many there are, not at each change a teammate makes", async () => {
+    const { team, to } = fakeTeam({ shared: true, using: "team", canStop: true });
+    const read = vi.fn(async () => 3);
+    team.countMine = read;
+    off = mountTeamBar(team, document); await tick();
+    to({ news: 1 }); to({ news: 2 }); await tick();
+    expect(bar()?.textContent).toContain("2 new changes");
+    expect(read).not.toHaveBeenCalled();
+    // Someone else shares them now, and this person is asked which to use.
+    to({ using: "mine", undecided: true, sharedBy: "Sam", news: 0 }); await tick();
+    expect(bar()?.textContent).toContain("Your own 3 records stay on this device");
+  });
   it("asks a teammate, and says their own records stay theirs", () => {
     expect(says({ shared: true, undecided: true, sharedBy: "Sam" }, "none", 1)).toEqual({ text: "Sam shares this app's records with Design.", more: "Your own 1 record stays on this device, and only you can see it.", buttons: ["Open the shared records", "Keep using mine"] });
   });
