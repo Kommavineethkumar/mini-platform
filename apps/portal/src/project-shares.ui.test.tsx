@@ -68,7 +68,7 @@ it("offers a project to a person, with what the other side will and will not see
   expect(people).not.toContain("Gil Guest");
   expect((button("Send offer") as HTMLButtonElement).disabled).toBe(true);
   await choose("Who looks after the other workspace", "ben");
-  await choose("They", "viewer");
+  await choose("What they can do", "viewer");
   await press("Send offer");
   expect(fx.sent).toEqual([["POST", "/projects/p1/shares", { userId: "ben", role: "viewer", note: "" }]]);
   expect(words()).toContain("Offered to Ben Ito");

@@ -364,7 +364,7 @@ describe("a project offered to a workspace", () => {
     const note: ProjectShareNotification = { id: "psh_1", kind: "project_share", title: "Handover", body: "Shall we?", sender: "Mia", workspaceId: null, projectId: null, createdAt: 1, readAt: null };
     const [g] = group(tree, toItems("acc", "org_1", "Acme", [note]), 0), [v] = g.items;
     expect(g.id).toBe("yours");
-    expect(`${v.who} ${v.what} ${v.title}: ${v.openLabel}`).toBe("Mia asks your workspace to take part in Handover: Answer");
+    expect(`${v.who} ${v.what} ${v.title}: ${v.openLabel}`).toBe("Mia offers you a project Handover: Answer");
     expect(targetOf(v.item)).toEqual({ appId: PORTAL_APP, viewId: "main", params: { section: "projects" } });
   });
 });

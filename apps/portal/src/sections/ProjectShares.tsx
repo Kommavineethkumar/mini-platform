@@ -36,7 +36,7 @@ export function SharedWith({ row, onChanged }: { row: ProjectRow; onChanged: () 
     if (await confirmDialog({ title: `Leave ${row.name}?`, body: `You can no longer open it. Somebody who looks after ${x.workspaceName ?? "your workspace"} can bring you back.`, confirmLabel: "Leave" })) await act(`You left ${row.name}`, () => api.removeSharePerson(x.id, me));
   };
   return (
-    <Section title="Other workspaces" sub={data.shares.length ? undefined : "Share just this project. Nothing else in this workspace shows."}
+    <Section title={data.shares.length ? "Shared with" : "Other workspaces"} sub={data.shares.length ? undefined : "Share just this project. Nothing else in this workspace shows."}
       right={data.canOffer && <Button size="sm" icon="plus" onClick={() => setOffering(true)}>Share…</Button>}>
       {data.shares.length > 0 && <Rows keys={data.shares.map((x) => x.id)} class="portal-list gap" role="list" aria-label={`Workspaces ${row.name} is shared with`}>
         {data.shares.map((x) => <li key={x.id}>
@@ -75,7 +75,7 @@ function OfferDialog({ row, onClose, onDone }: { row: ProjectRow; onClose: () =>
       footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!to || busy} title={to ? undefined : "Choose a person first"} onClick={() => void send()}>Send offer</Button></>}>
       <Select label="Who looks after the other workspace" value={to} disabled={busy} onChange={setTo} hint="They choose the workspace, and who from it takes part."
         options={[{ value: "", label: "Choose a person" }, ...people.map((p) => ({ value: p.userId, label: p.title ? `${p.name || p.email}, ${p.title}` : p.name || p.email }))]} />
-      <Select label="They" value={role} disabled={busy} onChange={setRole} options={api.LEVEL_OPTIONS} hint={role === "member" ? "Add and change tasks, files and check-ins in this project." : "Read everything in this project, and change nothing."} />
+      <Select label="What they can do" value={role} disabled={busy} onChange={setRole} options={api.LEVEL_OPTIONS} hint={role === "member" ? "Add and change tasks, files and check-ins in this project." : "Read everything in this project, and change nothing."} />
       <TextArea label="Note" rows={3} value={note} maxLength={api.NOTE_MAX} disabled={busy} onInput={setNote} placeholder="What you would like to do together" />
       <p class="muted" style={{ margin: 0 }}>They see this project, its board, files, history and people. Nothing else in {row.workspaceName} shows. You can stop sharing at any time.</p>
       <ErrorNote error={problem} />
