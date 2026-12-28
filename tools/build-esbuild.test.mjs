@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -197,6 +198,23 @@ test("an app without a group loads a later part's share of the kit later too", a
   const files = w.assets("one"), first = atStart(w.html("one"), files);
   assert.ok(first.includes("kit-button-code") && first.includes("kit-runs-code") && !first.includes("kit-later-code"));
   assert.ok(scripts(files, /./).includes("kit-later-code"));
+});
+
+test("a library that is no module is loaded later whole, beside a file that waits for something as it is read", async (t) => {
+  const w = workspace(t, { one: { main: `import { read } from "./read";\nimport { Late } from "./later";\nconsole.log(read, Late);` } });
+  w.put("apps/one/src/later.ts", `import { big } from "./big";\nexport const Late = () => import("./form").then((m) => m.form + big);\nif (import.meta.env.MODE === "test") for (const part of [Late]) await part();`);
+  w.put("apps/one/src/big.ts", `export const big = ${JSON.stringify("big".repeat(4000))};`);
+  w.put("apps/one/src/form.ts", `import { read } from "./read";\nexport const form = ["form-code", read];`);
+  w.put("apps/one/src/read.ts", `export const read = () => import("./old.js").then((m) => m.default());`);
+  w.put("apps/one/src/old.js", `module.exports = function () { return "old-code"; };`);
+  await buildAppWithEsbuild(w.dir("one"));
+  const files = w.assets("one");
+  assert.ok(scripts(files, /./).includes("old-code"));
+  for (const [f, text] of Object.entries(files)) if (f.endsWith(".js")) {
+    const at = join(w.root, "check.mjs");
+    writeFileSync(at, text);
+    assert.equal(spawnSync(process.execPath, ["--check", at], { encoding: "utf8" }).stderr, "", `${f} can be read`);
+  }
 });
 
 test("a library that says it does nothing when it is read says so of every file", () => {

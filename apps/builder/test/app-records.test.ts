@@ -605,6 +605,33 @@ describe("files kept with a record (core/app/files.ts)", () => {
     expect((await openFiles(mini, was)).claims.get(claim.id)?.papers).toEqual(one);
   });
 
+  it("a version of the app that shows one file changes that one, and the others are still there for a later version", async () => {
+    const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
+    const app = (type: string) => page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: type } } }, 'const claims = mini.table("claims"); mini.keepFile;');
+    const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2"), file("3")], createdAt: 1, updatedAt: 1 } });
+    /** What a person with the version of one file does, and what one with the version of several has then. */
+    const then = async (patch: object) => {
+      const one = await openFiles(mini, app("file"));
+      const shown = one.claims.update("A", patch).papers;
+      await one.flush();
+      await settle();
+      return [shown, (await openFiles(mini, app("files"))).claims.get("A")?.papers];
+    };
+    expect(await then({ what: "Taxi home" })).toEqual([file("1"), [file("1"), file("2"), file("3")]]);
+    expect(await then({ papers: file("4") })).toEqual([file("4"), [file("4"), file("2"), file("3")]]);
+    expect(await then({ papers: null })).toEqual([null, [file("2"), file("3")]]);
+    expect(await then({ papers: file("5") })).toEqual([file("5"), [file("5"), file("2"), file("3")]]);
+    // One from before a file could be several knows nothing of the others, and puts its own in: it is with them.
+    mini.kv.set("tb:claims:A", { ...(mini.kv.get("tb:claims:A") as object), papers: file("6") });
+    expect((await openFiles(mini, app("files"))).claims.get("A")?.papers).toEqual([file("6"), file("5"), file("2"), file("3")]);
+    // The later version has the last word about all of them.
+    const many = await openFiles(mini, app("files"));
+    many.claims.update("A", { papers: [file("3")] });
+    await many.flush();
+    await settle();
+    expect(await then({ papers: null })).toEqual([null, []]);
+  });
+
   it("two people who change the files of one record both keep what they did", async () => {
     const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
     const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2")], createdAt: 1, updatedAt: 1 } });

@@ -19,7 +19,8 @@ HARD RULES
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, or ask in a <dialog>.
-- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
+- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat) and undefined as the locale: Mini fills in the app's language and each person's country. An amount is in one named currency for everyone.
+- The app speaks the language of the request: every word on the page, the choices, the examples, the name and the description, with its tag in <html lang>. Names in code stay ASCII, so a table then says its words: "one":"Rechnung","many":"Rechnungen","labels":{"due":"Fällig am"}.
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
 MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)

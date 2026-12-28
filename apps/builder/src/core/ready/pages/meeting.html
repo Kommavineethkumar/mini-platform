@@ -223,7 +223,7 @@ const kept = (key, or) => { const v = load(key, or); return Array.isArray(v) ? v
 let agendas = kept("agendas", STARTERS);
 let meetings = kept("meetings", []);
 let chosen = load("chosen", "weekly");
-let currency = load("currency", null) || OF_PLACE[String(navigator.language || "").split("-")[1]] || (/^(de|fr|es|it|nl|pt|fi|el|sk|sl|et|lv|lt|ga)\b/.test(navigator.language || "") ? "EUR" : "USD");
+let currency = load("currency", null) || OF_PLACE[window.miniHome?.country || String(navigator.language || "").split("-")[1]] || (/^(de|fr|es|it|nl|pt|fi|el|sk|sl|et|lv|lt|ga)\b/.test(navigator.language || "") ? "EUR" : "USD");
 let view = load("view", "meeting");
 /** The meeting that runs: its agenda, the item it is at, the time each item had (took, in ms), and since when this stretch runs. */
 let run = load("run", null);
