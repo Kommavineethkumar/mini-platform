@@ -476,7 +476,6 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   };
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-  /** The record `wanted` names: its id, or its title when only one record has it. */
   /** Of records that come back, the newest of each row of them (`nextId`): what was finished before it goes by the same name and is another time. */
   const newest = (t: TableSpec, rows: AppRecord[]): AppRecord[] => {
     if (!rules || !t.repeats) return rows;
@@ -487,6 +486,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     }
     return Array.from(last.values(), (x) => x.r);
   };
+  /** The record `wanted` names: its id, or its title when only one record has it. */
   const pick = (t: TableSpec, rows: RowList, wanted: unknown): AppRecord => {
     const key = text(wanted ?? "", 200, false);
     if (!key) throw new Error(`Say which ${t.one}.`);

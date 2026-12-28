@@ -255,7 +255,7 @@ describe("a report on amounts of several currencies", () => {
     const p = await alone([visit("a"), visit("b", { currency: "INR", price: 900 }), visit("c", { currency: "INR", price: 100 })]), h = hand(p, "reports");
     await h.open();
     await wait(() => expect(h.figures().length).toBeGreaterThan(1));
-    expect(h.figures()).toEqual([["Visits", "3"], ["Total total, EUR", "20"], ["Total total, INR", "2,000"]]);
+    expect(h.figures()).toEqual([["Visits", "3"], ["Total, EUR", "20"], ["Total, INR", "2,000"]]);
   });
 });
 

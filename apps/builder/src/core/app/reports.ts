@@ -137,10 +137,12 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
   // ---- what can be chosen
 
+  /** All of a number together. A field called "total" says so itself. */
+  const summed = (f: TableField) => (/^total\b/i.test(tools.say(f)) ? tools.say(f) : `total ${tools.say(f)}`);
   const measures = (t: TableSpec): { label: string; of?: string; average?: true }[] => [
     { label: `How many ${t.many}` },
     ...t.fields.filter((f) => f.type === "number").flatMap((f) => [
-      { label: `Total ${tools.say(f)}`, of: f.name },
+      { label: capital(summed(f)), of: f.name },
       { label: `Average ${tools.say(f)}`, of: f.name, average: true as const },
     ]),
   ];
@@ -231,7 +233,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
 
   const what = (t: TableSpec, part: ReportPart) => {
     const f = part.of ? fieldOf(t, part.of) : undefined;
-    return f ? `${part.average ? "average" : "total"} ${tools.say(f)}` : t.many;
+    return !f ? t.many : part.average ? `average ${tools.say(f)}` : summed(f);
   };
   const onlyWords = (t: TableSpec, part: ReportPart, rowsOf: RowsOf): string => {
     if (!part.only) return "";
