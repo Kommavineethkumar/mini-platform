@@ -1,0 +1,162 @@
+// One person with a made app on two computers, with nothing pretended (docs/design/builder-own-devices.md): a real Portal, a real
+// Mini for each computer, and the app's installed page as the host serves it. Skips itself without MINI_E2E_BINARY.
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Window } from "happy-dom";
+import { expect, it } from "vitest";
+import { team, until } from "../../../tools/e2e/two-people";
+import { withApp } from "../src/core/app/history";
+import { draftOf } from "../src/core/blueprints";
+import { installPackage } from "../src/core/package";
+
+const APP = "local.deals";
+const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Deals</title>
+<script type="application/json" data-mini-tables>{"deals":{"one":"deal","many":"deals","title":"name","fields":{"name":"text!","stage":"text","note":"text"}}}</script></head><body><main class="page"><h1>Deals</h1><ul id="list"></ul></main><script>
+  const deals = mini.table("deals"), views = mini.views("deals"), draw = function () { document.getElementById("list").textContent = deals.all().map(function (r) { return r.name + " " + (r.stage || "-") + " " + (r.note || "-"); }).sort().join("|"); };
+  deals.onChange(draw); draw();
+  window.deals = deals; window.views = views; window.local = localStorage;
+</script></body></html>`;
+// biome-ignore lint/suspicious/noExplicitAny: what the page hands out, and answers of the host
+type Json = any;
+type Person = Awaited<ReturnType<Awaited<ReturnType<typeof team>>["join"]>>;
+
+/** The installed page in a window of its own, started the way Mini's window starts it. */
+async function open(p: Person) {
+  const entry = await p.call("POST", `/apps/${APP}/token`, { view: "main", instance: `main-${Math.random()}`, context: p.context });
+  const html = await (await fetch(p.url + entry.entryUrl)).text(), win = new Window({ url: p.url + entry.entryUrl }) as Json;
+  const scripts = [...html.matchAll(/<script\b(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
+  win.document.write(html.replace(/<script\b(?![^>]*type="application\/json")[^>]*>[\s\S]*?<\/script>/g, ""));
+  // The shell passes on what the host says to this app (ui/shell/src/frame/bridge.ts).
+  let socket: WebSocket | null = null;
+  const shell = {
+    postMessage(m: Json) {
+      if (m?.type !== "events.sub" || !m.types?.length || socket) return;
+      const s = new WebSocket(`${p.url.replace(/^http/, "ws")}/api/v1/events?token=${encodeURIComponent(entry.token)}`);
+      socket = s;
+      s.onopen = () => s.send(JSON.stringify({ type: "events.sub", types: ["portal.collab.ops", "portal.resync", "events.lagged"] }));
+      s.onmessage = (e) => { if (typeof e.data === "string") win.dispatchEvent(new win.MessageEvent("message", { source: shell, data: { mini: 1, type: "host.event", event: JSON.parse(e.data) } })); };
+    },
+  };
+  const env = { window: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, WebSocket, MutationObserver: win.MutationObserver, EventTarget: win.EventTarget, Node: win.Node };
+  // In a page a script's `var` is on the window; here it would end with the function.
+  new Function(...Object.keys(env), `${scripts[0]}\nwindow.__mbTeam = __mbTeam;`)(...Object.values(env));
+  const started = new Function("window", "document", "__mb", `return ${scripts[1]}`)(win, win.document, win.__mb);
+  win.dispatchEvent(new win.MessageEvent("message", { source: shell, data: { mini: 1, type: "init", hostUrl: p.url, token: entry.token, theme: "light", context: p.context, app: { id: APP, version: "1.0.0" }, collab: await p.scope() } }));
+  await started;
+  const bar = () => (win.document.querySelector("[data-mini-team-bar]") as HTMLElement | null)?.textContent ?? "";
+  return {
+    win, bar, list: () => win.document.getElementById("list").textContent as string, deals: win.deals as Json, views: win.views as Json, local: win.local as Storage,
+    press: async (label: string) => {
+      const b = await until(`“${label}” in: ${bar()}`, () => [...win.document.querySelectorAll("[data-mini-team-bar] button")].find((x: Json) => x.textContent === label && !x.disabled) as Json);
+      const e = new win.MouseEvent("click", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "isTrusted", { value: true });
+      b.dispatchEvent(e);
+    },
+    close: () => { socket?.close(); return win.happyDOM.close(); },
+  };
+}
+
+const dealsApp = () => installPackage({ ...withApp(draftOf("focus"), { html: HTML, header: { name: "Deals", description: "Deals.", icon: "grid", permissions: [] } } as never), id: APP, name: "Deals", version: "1.0.0", teamKey: "k3y9" });
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Kim finds the records, views and layout of a made app on the other computer; both change something and nothing is lost; Lee sees none of it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
+  const t = await team({ people: ["Kim", "Lee"], apps: [] });
+  try {
+    const file = join(dir, `${APP}.minipkg`);
+    writeFileSync(file, dealsApp());
+    const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
+    const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
+    expect(laptop.id).toBe(desk.id);
+    for (const p of [desk, laptop, lee]) await p.install(file);
+
+    const a = await at(desk);
+    a.deals.add({ name: "Acme", stage: "New" });
+    a.deals.add({ name: "Birch", stage: "New" });
+    await a.views.save({ name: "Big ones", state: { sort: "name" } });
+    a.local.setItem("app:view:deals", "board");
+    await until("the offer", () => a.bar().includes("Use on my other computers"));
+    // Off until Kim says so: the other computer has nothing yet.
+    const before = await at(laptop);
+    await until("the line there", () => before.bar());
+    expect(before.list()).toBe("");
+    await before.close();
+
+    await a.press("Use on my other computers");
+    await until("the question", () => a.bar().includes("where only you can see it"));
+    expect(a.bar()).toContain("A copy of your 2 records");
+    await a.press("Use on my other computers");
+    await until("that it is on", () => a.bar().includes("They are on your other computers too."));
+
+    const b = await at(laptop);
+    await until("both records on the laptop", () => b.list() === "Acme New -|Birch New -");
+    await until("the view on the laptop", () => b.views.list().some((v: Json) => v.name === "Big ones"));
+    await until("the layout on the laptop", () => b.local.getItem("app:view:deals") === "board");
+    expect(b.bar()).toContain("These are the records you use on your other computers.");
+    await b.press("Got it");
+
+    // While both are open it goes both ways.
+    const id = (o: Json, name: string) => o.deals.all().find((r: Json) => r.name === name)?.id;
+    b.deals.update(id(b, "Acme"), { stage: "Won" });
+    await until("the laptop's change at the desk", () => a.list().includes("Acme Won"));
+    a.deals.remove(id(a, "Birch"));
+    await until("the removal on the laptop", () => b.list() === "Acme Won -");
+    await b.views.save({ name: "Mine", state: { sort: "stage" } });
+    await until("both views at the desk", () => a.views.list().length === 2);
+
+    // The laptop is offline: another field of the same record goes together by itself, the same field is asked about.
+    b.deals.add({ name: "Cedar", stage: "New" });
+    await until("Cedar at the desk", () => a.list().includes("Cedar"));
+    await laptop.offline();
+    b.deals.update(id(b, "Acme"), { note: "From the train" });
+    b.deals.update(id(b, "Cedar"), { stage: "Lost" });
+    await until("that it waits", () => b.bar().includes("offline"), 60_000);
+    a.deals.update(id(a, "Acme"), { stage: "Paid" });
+    a.deals.update(id(a, "Cedar"), { stage: "Won" });
+    await new Promise((r) => setTimeout(r, 3000));
+    await laptop.online();
+    await until("both changes of Acme, on both", () => [a, b].every((x) => x.list().includes("Acme Paid From the train")), 90_000);
+    await until("the question on the laptop", () => b.bar().includes("You changed Cedar on two computers."), 30_000);
+    expect(b.list()).toContain("Cedar Won");
+    await b.press("Choose");
+    await until("both answers", () => b.bar().includes("This computer: Lost") && b.bar().includes("Other computer: Won"));
+    await b.press("Use this computer's");
+    await until("the choice at the desk", () => a.list().includes("Cedar Lost"));
+
+    // Lee is in the same workspace with the same app: nothing of it is there, in the app or by asking the Portal.
+    const l = await at(lee);
+    await until("Lee's line", () => l.bar());
+    await new Promise((r) => setTimeout(r, 1500));
+    expect([l.list(), l.bar()]).toEqual(["", expect.not.stringContaining("another computer")]);
+
+    // Kim stops it: the copy is gone, and each computer keeps what it has.
+    await a.press("My computers");
+    await a.press("Stop everywhere and delete the copy");
+    await until("that it is off on the laptop", () => b.bar().includes("What is here stays here."), 30_000);
+    expect([a.list(), b.list()]).toEqual(["Acme Paid From the train|Cedar Lost -", "Acme Paid From the train|Cedar Lost -"]);
+  } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 300_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("records Kim shares with the workspace open on the other computer without being asked again; Lee is asked", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mini-own-devices-")), pages: { close(): Promise<void> }[] = [];
+  const t = await team({ people: ["Kim", "Lee"], apps: [] });
+  try {
+    const file = join(dir, `${APP}.minipkg`);
+    writeFileSync(file, dealsApp());
+    const at = async (p: Person) => { const o = await open(p); pages.push(o); return o; };
+    const desk = t.of("Kim"), lee = t.of("Lee"), laptop = await t.join({ name: "Laptop", sameAs: "Kim" });
+    for (const p of [desk, laptop, lee]) await p.install(file);
+    const a = await at(desk);
+    a.deals.add({ name: "Acme", stage: "New" });
+    await a.press("Share");
+    await a.press("Share with my 1 record");
+    await until("that they are shared", () => a.bar().includes("Shared with Studio"));
+
+    const b = await at(laptop);
+    await until("the shared record on the laptop", () => b.list() === "Acme New -");
+    expect(b.bar()).toContain("Shared with Studio");
+    const l = await at(lee);
+    await until("the question for Lee", () => l.bar().includes("Open the shared records"));
+    expect(l.list()).toBe("");
+  } finally { await Promise.all(pages.map((p) => p.close().catch(() => {}))); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+}, 300_000);

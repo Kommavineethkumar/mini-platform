@@ -326,7 +326,7 @@ function readPeople(entries: unknown): Record<string, string> {
 }
 
 /** The whole workspace, also when the app is open in one of its projects: a table is shared with the workspace. */
-function workspaceScope(s: CollabScope, role: CollabRole, canWrite: boolean): CollabScope {
+export function workspaceScope(s: CollabScope, role: CollabRole, canWrite: boolean): CollabScope {
   const { projectId: _project, ...rest } = s;
   const caps = capabilitiesFor(role, "workspace");
   return {
@@ -1062,7 +1062,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   }
   /** Only an owner or admin can delete, so the files that an earlier Mini left when it deleted the records wait for one who has this one. */
   const sweep = async () => { if (files && known.sharing?.gone && known.canWrite === true && known.canManage === true && !offline && !removed && Number.isFinite(stoppedAt)) await files.swept(stoppedAt).catch(() => {}); };
-  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; await settle(); await sweep(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
+  /**
+   * This person uses the shared records on another computer already, and has none of their own here: they go on with the same
+   * ones, without being asked again. With records of their own here they are asked, and what they chose on this device holds.
+   */
+  const goOn = async (s: CollabScope) => {
+    const round = known.sharing?.on ? known.sharing.at : undefined, self = s.self?.id;
+    if (round === undefined || known.choice || barred() || !self || !known.people?.[self]) return;
+    if ((await Promise.all(tables.map((t) => mine(t).load()))).some((rows) => rows.length)) return;
+    await amend(s, (k) => (k.choice ? k : { ...k, choice: { round, using: "team" } }));
+  };
+  const check = () => step(async () => { if (closed) return; await read(); if (closed) return; if (team && !offline && !removed) await goOn(team).catch(() => {}); await settle(); await sweep(); if (team && using === "team" && rooms) { await enrol(team, true); await copyIn(team).catch((e) => { notice = plain(e).message; call(stateSubs); }); } });
 
   /** The workspace this app is open in: what this device remembers of it. The Portal is asked after, so an app never waits for it to open. */
   async function enter() {

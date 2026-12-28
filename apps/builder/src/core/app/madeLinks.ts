@@ -6,6 +6,8 @@
 // `linkAnswers` is serialised into the worker with `toString()`: it may reference nothing outside its own body.
 // Pure: no DOM, no Preact.
 import { doneOptions, type StatusField, statusFieldOf, whoFieldOf } from "@mini/types/recordLinks";
+import { SPAN_END as END, SPAN_START as START } from "@mini/types/recordRepeat";
+import { JOINED_FROM } from "./joined";
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
@@ -16,8 +18,6 @@ const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 
 /** One date a record has: the field it starts in, and the one it ends in. */
 export interface DateFields { day: string; until?: string; timed: boolean; label: string }
-const START = /^(?:start|starts|starting|from|begin|begins|check in|arrive|arrives|arrival|leave|leaves|departure)\b/;
-const END = /^(?:end|ends|ending|until|till|to|finish|finishes|check out|return|returns|back)\b/;
 const wordsOf = (name: string) => name.replace(/[_-]/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -38,7 +38,9 @@ export interface LinkWorkerConfig {
   linked?: string;
   dated: Record<string, DateFields[]>;
   /** What says how far a record's work is, and the value for "finished". */
-  status: Record<string, StatusField & { done: string | true }>;
+  status: Record<string, StatusField & { done: string | true; /** Every word of it that says finished. */ over?: string[] }>;
+  /** Where a record says which others it was made one with. */
+  joined?: string;
   /** What says whose a shared record is, by table. */
   who?: Record<string, string>;
 }
@@ -48,14 +50,15 @@ export function linkWorkerConfig(ns: string, tables: readonly TableSpec[], prefi
   const dated = Object.fromEntries(tables.map((t) => [t.name, dateFieldsOf(t)] as const).filter(([, d]) => d.length > 0));
   const status = Object.fromEntries(tables.flatMap((t) => {
     const f = statusFieldOf(t.fields.filter((x) => !x.works));
-    return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (doneOptions(t.fields.find((x) => x.name === f.name))[0] ?? "") }]] : [];
+    const over = doneOptions(t.fields.find((x) => x.name === f?.name));
+    return f ? [[t.name, { ...f, done: f.kind === "yesno" ? (true as const) : (over[0] ?? ""), ...(f.kind === "choice" ? { over } : {}) }]] : [];
   }));
   const who = Object.fromEntries(team ? tables.flatMap((t) => {
     const f = whoFieldOf(t.fields.filter((x) => !x.works).map((x) => ({ name: x.name, type: x.type, words: x.label ?? wordsOf(x.name) })), t.title);
     return f ? [[t.name, f.name]] : [];
   }) : []);
   const dates = Object.keys(dated).length ? `${ns}.dates.list.v1` : undefined, linked = team ? `${ns}.linked.items.v1` : undefined;
-  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team, who } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
+  return dates || linked ? { tables: [...tables], prefix, dated, status, ...(team ? { team, who, joined: JOINED_FROM } : {}), ...(dates ? { dates } : {}), ...(linked ? { linked } : {}) } : null;
 }
 
 /** The two actions, as the manifest declares them. */
@@ -91,7 +94,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
     const s = cfg.status[t.name];
     if (!s) return null;
     const v = r[s.name];
-    return s.kind === "yesno" ? { label: v === true ? "Done" : "Not done", done: v === true } : typeof v === "string" && v ? { label: v.slice(0, 24), done: v === s.done } : null;
+    return s.kind === "yesno" ? { label: v === true ? "Done" : "Not done", done: v === true } : typeof v === "string" && v ? { label: v.slice(0, 24), done: v === s.done || s.over?.includes(v) === true } : null;
   };
   const dayOf = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : "");
   const out: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
@@ -161,10 +164,12 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
       const start = `record:${t.name}:`;
       if (!read || items.length >= most || (keys && !keys.some((k) => k.startsWith(start)))) continue;
       for (const r of kept(t, await read(t.name))) {
-        const key = `${start}${r.id}`, title = titled(t, r).slice(0, 120);
-        if (keys ? !keys.includes(key) : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
+        // Asked by the key of one that was made one with it, it answers to that key: a task keeps the one it was given.
+        const from = keys && cfg.joined ? (r as Record<string, unknown>)[cfg.joined] : null, named = keys && [r.id, ...(Array.isArray(from) ? from : [])].map((id) => `${start}${String(id)}`).filter((k) => keys.includes(k));
+        const title = titled(t, r).slice(0, 120);
+        if (named ? !named.length : !words.every((w) => `${title} ${t.one}`.toLowerCase().includes(w))) continue;
         const how = stands(t, r), facts = (cfg.dated[t.name] ?? []).flatMap((f) => (dayOf(r[f.day]) ? [{ label: f.label.slice(0, 24), value: dayOf(r[f.day]) }] : [])).slice(0, 4);
-        items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
+        for (const key of named ?? [`${start}${r.id}`]) items.push({ key, title, kind: (t.one.charAt(0).toUpperCase() + t.one.slice(1)).slice(0, 24), ...(how ? { state: { label: how.label, tone: how.done ? "ok" : "progress" } } : {}), ...(facts.length ? { facts } : {}), ...(limited ? { limited: true } : {}) });
         if (items.length >= most) break;
       }
     }

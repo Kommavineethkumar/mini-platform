@@ -172,7 +172,7 @@ function drawAsk() {
 function entryRow(e) {
   return make("li", "item", face(e.who), make("div", "grow", nameOf("entries", e, e.crew), make("p", "sub", line(e.people && `${count(e.people, "person", "people")}, ${tell(e.hours || 0)} h each`, e.who && `Written by ${e.who}`)),
     again.has(e.id) && make("p", "bad", "This crew is here twice. The hours of the first one count: remove the wrong one."),
-    e.did && make("p", "words", e.did), isHeld(e) && make("span", "held", line(`Held up: ${e.held.toLowerCase()}`, e.lost && `${tell(e.lost)} h each`)), e.photos?.length > 0 && miniFile(e.photos)), ...talk("entries", e));
+    e.did && make("div", "words", mini.long(e.did)), isHeld(e) && make("span", "held", line(`Held up: ${e.held.toLowerCase()}`, e.lost && `${tell(e.lost)} h each`)), e.photos?.length > 0 && miniFile(e.photos)), ...talk("entries", e));
 }
 const cameOn = (site, date) => partsOf("needs", "site", site).filter((n) => n.state === "Arrived" && (n.came || dayOf(new Date(n.updatedAt))) === date);
 function dayPanel(s, date) {
@@ -199,7 +199,7 @@ function step(n) {
   const to = STATES[STATES.indexOf(stateOf(n)) + 1];
   return to && changer(to === "Ordered" ? "It is ordered" : "It is here", "", "needs", n.id, () => changeAll("needs", [[n.id, { state: to, ...(to === "Arrived" ? { came: today() } : {}), ...(n.who || !me() ? {} : { who: me() }) }]], `${to}: ${short(n.what)}`), `step ${n.id}`);
 }
-const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount)), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("p", "words", n.note)),
+const needRow = (n) => make("li", "item", make("div", "grow", nameOf("needs", n, line(n.what, n.amount)), make("p", "sub", line(siteName(n.site), n.from && `From ${n.from}`, stateOf(n) === "Arrived" ? `Came ${nearly(n.came || dayOf(new Date(n.updatedAt)))}` : n.by && `Needed ${isLate(n) ? "since" : "by"} ${nearly(n.by)}`)), n.note && make("div", "words", mini.long(n.note))),
   make("span", `state ${stateOf(n) === "Arrived" ? "good" : isLate(n) ? "bad" : stateOf(n) === "Ordered" ? "" : "none"}`, stateOf(n)), taker("needs", n.id, n.who, n.what, () => changeAll("needs", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "I see to it"), step(n), ...talk("needs", n));
 function drawNeeds() {
   drawWhose($("whose"));

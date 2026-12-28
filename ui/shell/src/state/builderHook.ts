@@ -7,6 +7,7 @@ import { type CarryParcel, readParcel } from "./carryApp";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { movedFrom, followedWords } from "./moveWork";
 import { copyPlaces } from "./placeCopy";
+import { ownName } from "./toldApart";
 import { activeContext, appById, contexts, focusedId, layout, openView, switchContext, toast } from "./store";
 import { addUserPack, setThemePack, themePackPref } from "./themePack";
 
@@ -126,7 +127,7 @@ export const builderCustomiseRequest = signal<CustomiseRequest | null>(null);
 /** Opens the window for a copy of an installed app that carries editable source (frame/CustomiseApp.tsx). */
 export function customiseAppInBuilder(a: { id: string; customisable?: boolean; manifest: { name: string } }): boolean {
   if (!canCustomiseApp(a)) return false;
-  builderCustomiseRequest.value = { appId: a.id, name: a.manifest.name.trim() || "App" };
+  builderCustomiseRequest.value = { appId: a.id, name: ownName(a).trim() || "App" };
   return true;
 }
 /** Whether whoever looks after this app can go on making it here: it is kept in one of their Builders, or its installed copy carries what it is made of. */

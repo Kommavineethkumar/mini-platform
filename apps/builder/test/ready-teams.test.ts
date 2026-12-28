@@ -17,6 +17,7 @@ import launch from "../src/core/ready/pages/launch";
 import legal from "../src/core/ready/pages/legal";
 import oncall from "../src/core/ready/pages/oncall";
 import purchases from "../src/core/ready/pages/purchases";
+import rooms from "../src/core/ready/pages/rooms";
 import runsheet from "../src/core/ready/pages/runsheet";
 import shifts from "../src/core/ready/pages/shifts";
 import signoffs from "../src/core/ready/pages/signoffs";
@@ -62,7 +63,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"], ["construction", "sitelog"], ["foreman", "sitelog"], ["landscaping", "sitelog"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["event planner", "runsheet"], ["caterer", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["nda", "legal"], ["negotiation", "legal"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["campaign", "campaigns"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"], ["reception", "frontdesk"], ["clinic", "frontdesk"], ["opening checklist", "frontdesk"], ["technician", "jobs"], ["field service", "jobs"], ["plumber", "jobs"], ["van", "jobs"], ["meeting rooms", "rooms"], ["room booking", "rooms"], ["double booked", "rooms"], ["construction", "sitelog"], ["foreman", "sitelog"], ["landscaping", "sitelog"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -265,7 +266,7 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]], [sitelog, ["Diary", "Materials (3)", "Hours", "Sites"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [jobs, ["Next days", "Left to do", "Finished", "Today"]], [runsheet, ["All events", "Before", "After", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [campaigns, ["Calendar", "To do", "Pictures", "Campaigns", "Pieces"]], [legal, ["To do", "Signed", "Under way"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]], [frontdesk, ["Last 7 days", "Messages (3)", "Today"]], [rooms, ["Week", "To get ready (2)", "Day"]], [sitelog, ["Diary", "Materials (3)", "Hours", "Sites"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
@@ -481,6 +482,7 @@ describe("the ready-made apps for a team", () => {
     expect(dates(shifts)).toEqual(["shifts.starts"]);
     expect(dates(frontdesk)).toEqual(["notes.day"]);
     expect(dates(sitelog)).toEqual(["sites.ends", "needs.by"]);
+    expect(dates(rooms)).toEqual(["uses.starts"]);
   });
   it("says how long an incident took when its task on the Board was what ended it", async () => {
     const { win, close } = await openApp(composePage(incident).html.replace("const STAGES =", "window.kept = TABLES;\nconst STAGES ="), { "app:me": JSON.stringify("Tom Reed") });
@@ -1738,5 +1740,79 @@ describe("the ready-made apps for a team", () => {
       // Nine days hold five working days at least, and none of them has an entry.
       expect(by.text("#days").match(/Nothing was written for this day/g)?.length).toBeGreaterThanOrEqual(5);
     });
+  });
+  it("books a free room, refuses a second booking at the same time, and repeats one for the next weeks", { timeout: 60_000 }, async () => {
+    await use(rooms, async (by) => {
+      await by.press("Book a room"); // The examples are nobody's rooms: first it asks for one.
+      await by.fill({ name: "Room 1", seats: "4" });
+      await by.press("Cancel");
+      await by.press("Add a room"); await by.fill({ name: "room 1" });
+      expect(by.text("#editor .form-error")).toBe("room 1 is already here.");
+      await by.fill({ name: "Room 2" });
+      expect(by.text("#examples")).toBe("");
+      await by.press("Day after");
+      expect(by.all("#free button")).toEqual(["Room 1 \u00b7 fits 4", "Room 2"]);
+      by.type("long", "180");
+      await by.press("Book Room 1, tomorrow at 9 AM");
+      await by.fill({ what: "Morning hours" });
+      expect(by.text("#plan .use")).toBe("Morning hours9 AM to 12 PM \u00b7 Tom Reed");
+      expect(by.all("#free button")).toEqual(["Room 2"]);
+      await by.press("Book Room 2, tomorrow at 9 AM");
+      const first = by.win.document.querySelector('[name="room"] option:nth-child(2)') as unknown as HTMLOptionElement;
+      await by.fill({ what: "Advice", room: first.value, starts: `${day(1)}T11:30`, until: "12:30" });
+      expect(by.text("#editor .form-error")).toBe("Morning hours \u00b7 Tom Reed has Room 1 then, 9 AM to 12 PM. Free then: Room 2.");
+      await by.fill({ starts: `${day(1)}T12:00`, until: "11:00" });
+      expect(by.text("#editor .form-error")).toMatch(/ends before it starts/);
+      await by.fill({ until: "13:00" });
+      expect(by.all("#plan .use")).toHaveLength(2);
+      by.type("from", "11:00"); by.type("long", "120"); await drawn();
+      expect(by.all("#free button")).toEqual(["Room 2"]);
+      // Next week the room is taken once, so that week is left out, and one Undo takes all of them back.
+      by.type("from", "09:00"); for (let n = 0; n < 7; n++) await by.press("Day after");
+      await by.press(by.win.document.querySelector("#free button")?.getAttribute("aria-label") ?? "");
+      await by.fill({ what: "Training" });
+      for (let n = 0; n < 7; n++) await by.press("Day before");
+      await by.press("Room 1: Morning hours, tomorrow, 9 AM to 12 PM, Tom Reed");
+      await by.press("Repeat it");
+      expect(by.text("[data-toast], .toast")).toMatch(/Added 3 bookings.*Not on .*the room is taken/);
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("says what a room needs after a booking, and which of two bookings made at once was first", { timeout: 60_000 }, async () => {
+    const page = { ...rooms, html: rooms.html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS =") };
+    await use(page, async (by) => {
+      const { rooms: list, uses, marks } = (by.win as unknown as { kept: Record<string, { add(v: object): { id: string }; update(id: string, v: object): void; all(): Array<Record<string, unknown>> }> }).kept as Record<"rooms" | "uses" | "marks", { add(v: object): { id: string }; all(): Array<Record<string, unknown>> }>;
+      const one = list.add({ name: "Room 1", turn: true }).id, two = list.add({ name: "Room 2" }).id;
+      const at = (ms: number) => { const d = new Date(Date.now() + ms), p = (n: number) => String(n).padStart(2, "0"); return `${d.toLocaleDateString("sv")}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+      // It was added a moment ago, so what was before does not count. What ends later does.
+      uses.add({ what: "Yesterday", room: one, starts: at(-26 * 3600000), until: at(-25 * 3600000).slice(11) });
+      uses.add({ what: "Now", room: one, who: "Lee", starts: at(-3600000), until: at(3600000).slice(11) });
+      await drawn();
+      expect(by.text("#plan")).toMatch(/Room 1In use until/);
+      await by.press("To get ready");
+      expect(by.text("#care-none")).toBe("Every room is ready.");
+      const a = uses.add({ what: "Advice", room: two, who: "Ana", starts: `${day(2)}T09:00`, until: "11:00" }).id;
+      await new Promise((r) => setTimeout(r, 5));
+      uses.add({ what: "Talk", room: two, who: "Kim", starts: `${day(2)}T10:00`, until: "12:00" });
+      await drawn();
+      expect(by.text("#wrong")).toMatch(/^Talk, .*10 AM to 12 PMAdvice \u00b7 Ana had Room 2 firstKim/);
+      await by.press("Move to Room 1");
+      expect(by.text("#wrong")).toBe("");
+      expect(uses.all().find((u) => u.what === "Talk")?.room).toBe(one);
+      expect(uses.all().find((u) => u.id === a)?.room).toBe(two);
+      // Out of use until a day: what is booked before it cannot take place, what comes after can.
+      await by.press("Day");
+      await by.press("Room 2, Free. Open it");
+      await by.press("Out of use");
+      await by.fill({ back: day(2) });
+      expect(by.text("#editor .form-error")).toBe("Say what it is.");
+      await by.fill({ note: "The lamp is broken" });
+      expect(marks.all().map((m) => [m.line, m.whoSaid, m.back])).toEqual([["Room 2: Out of use", "Lee", day(2)]]);
+      expect(by.text("#wrong")).toBe("");
+      await by.press("To get ready (1)");
+      expect(by.text("#care")).toMatch(/Room 2Out of use, back .*The lamp is broken \u00b7 Lee/);
+      await by.press("It is ready");
+      expect(by.text("#care-none")).toBe("Every room is ready.");
+      expect(marks.all()).toHaveLength(2);
+    }, { "app:me": JSON.stringify("Lee") });
   });
 });

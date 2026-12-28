@@ -18,6 +18,7 @@ import { peopleOf } from "./firstDayStore";
 import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps } from "./itemDiscussionsLogic";
 import { liveFrames } from "./liveFrames";
+import { changed, comesBack, keepComing, refused, sharedTables } from "./madeRecords";
 import { selfWindowId } from "./runtimeBus";
 import { apps, connection, contexts, eventTaps } from "./store";
 import { appsIn } from "./takeStore";
@@ -246,13 +247,19 @@ export async function changeRecord(from: Asker, c: Change): Promise<AppRecordCha
     if (moved) { tell(list); return no(`Somebody changed “${moved.words.charAt(0).toUpperCase()}${moved.words.slice(1)}” of “${String(is.fields[kind.title] ?? kind.one).slice(0, 80)}” first. It is here now.`); }
     const times = recordTimes();
     times.here(c.record, kept?.value as Record<string, unknown>);
-    const value = times.sent(c.record, { ...(now.value as Record<string, unknown>), ...checked.fields, ...alongside(checked.fields, shared.moved) });
+    const from = now.value as Record<string, unknown>, to = { ...from, ...checked.fields, ...alongside(checked.fields, shared.moved) };
+    const why = refused(place.scope, kind.app, kind.table, c.record, { fields: kind.fields, ...(shared.says ? { says: shared.says } : {}) }, to, from);
+    if (why) return no(why);
     try {
-      const r = await req<Partial<CoreAnswer> | null>("POST", path, { session, ops: [{ op: "set", id: c.record, value, ifSeq: now.seq }] }), took = Array.isArray(r?.applied) ? r.applied[0] : undefined;
+      // Finished here is finished: what comes back comes back (state/madeRecords.ts).
+      const table = (await sharedTables().catch(() => [])).find((t) => t.appId === kind.app && t.table === kind.table), comes = table ? await comesBack(place.scope, table, c.record, from, to) : { value: to };
+      const r = await keepComing(comes, c.record, now.seq, times, (ops) => req<CoreAnswer | null>("POST", path, { session, ops })), took = Array.isArray(r?.applied) ? r.applied.find((a) => a.i === 0) : undefined, value = times.sent(c.record, comes.value);
       // Who may change what was chosen anew a moment ago: what is known here is not it any more.
       if (!took && Array.isArray(r?.rejected) && r.rejected[0]?.code === "not_yours") { await read(list); tell(list); return no(atLeast(list.can ?? "view", "add") ? own : only); }
       if (!took) continue;
       if ((list.entries.get(c.record)?.seq ?? 0) < took.seq) list.entries = new Map(list.entries).set(c.record, { id: c.record, value, seq: took.seq, by: place.scope.self?.id ?? "", at: Date.now() });
+      changed(place.scope, kind.app, kind.table, c.record, from);
+      if (comes.value !== to) await read(list);
       tell(list);
       return { ok: true };
     } catch (e) {

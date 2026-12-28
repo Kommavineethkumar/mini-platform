@@ -1262,6 +1262,10 @@ async fn settings_csp_sessions_stop_and_live_events() {
     let csp = csp.unwrap();
     assert!(!csp.contains("frame-src"));
     assert!(csp.contains("/apps/dev.test.plain/0.1.0/") && !csp.contains("/apps/dev.test.web/"), "{csp}");
+    // Beside its own files, an app's page may run the one script that Mini shares: the one that shows documents.
+    let scripts = csp.split(';').next().unwrap();
+    assert!(scripts.contains("/shared/v1/documents.js"), "{csp}");
+    assert_eq!(scripts.matches("/shared/").count(), 2, "{csp}");
 
     // F4: a terminal started by the app shows up in the running sessions.
     let mut ws = t.ws(&t.shell).await;
