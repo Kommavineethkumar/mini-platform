@@ -3163,7 +3163,7 @@
       "key": "labsEarlier",
       "type": "boolean",
       "title": "Labs: Earlier times of a meeting",
-      "description": "Adds “Earlier” to a repeating event of a shared schedule: what was decided on earlier dates, the next steps and whose they were, and what nobody got to, the latest date first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those dates already; nothing is added until you press. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Adds “Earlier” to a repeating event of a shared schedule and to a follow-up: what was decided at earlier times, the next steps and whose they were, and what nobody got to, the latest first, for the last 90 days. A step that became a task opens it on the Board, and one press puts a step or a point on the list for this time. Everyone here can read those already; nothing is added until you press. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -3183,7 +3183,7 @@
       "key": "labsAfterwards",
       "type": "boolean",
       "title": "Labs: After a meeting",
-      "description": "Adds two buttons to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, or the next workday after a repeating one, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. With two or more next steps, one press makes tasks of all of them on the Board. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Adds “Send what came of it” to an event that is over: it hands the decisions and next steps to an app you pick. “Plan a follow-up” is then also there for one time of a repeating event, for the next workday it is not on, and when an event has a follow-up already. With “Have things ready for a meeting” on, the same things are ready for it. Nothing is made before you press Create event. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

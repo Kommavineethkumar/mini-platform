@@ -112,16 +112,21 @@ export const changedSince = (v: Pick<FrameStateValue, "state" | "print">, print:
 
 // ------------------------------------------------------------------ the words
 
-export interface ShownState { frame: ShapeId; name: string; state: FrameState; changed: boolean; /** "You" for me. */ who: string; at: number }
-export const shownWords = (s: Pick<ShownState, "state" | "changed">): string => (s.changed ? CHANGED_WORDS : STATE_WORDS)[s.state];
-export const shownIcon = (s: Pick<ShownState, "state" | "changed">): string => (s.changed ? CHANGED_ICON : STATE_ICON[s.state]);
+/** What the teammates who were asked to look said (frameLooks.ts), in short and in full; `mine`: it waits for me. */
+export interface ShownLook { words: string; says: string; icon: string; faces: readonly string[]; mine: boolean }
+export interface ShownState { frame: ShapeId; name: string; state: FrameState; changed: boolean; /** "You" for me. */ who: string; at: number; look?: ShownLook }
+/** What was said of the frame before it changed is not what it says now, but a look somebody still owes is. */
+const lookOf = (s: Pick<ShownState, "changed" | "look">): ShownLook | undefined => (s.look && (!s.changed || s.look.mine) ? s.look : undefined);
+export const shownWords = (s: Pick<ShownState, "state" | "changed" | "look">): string => lookOf(s)?.words ?? (s.changed ? CHANGED_WORDS : STATE_WORDS)[s.state];
+export const shownIcon = (s: Pick<ShownState, "state" | "changed" | "look">): string => lookOf(s)?.icon ?? (s.changed ? CHANGED_ICON : STATE_ICON[s.state]);
+export const shownFaces = (s: Pick<ShownState, "changed" | "look">): readonly string[] => lookOf(s)?.faces ?? [];
 /** Who said it and when, for the mark's tooltip and its name: "Agreed. Priya, 2h ago. Changed since then." */
-export const stateSentence = (s: ShownState, when: string): string => `${STATE_WORDS[s.state]}. ${s.who}, ${when}.${s.changed ? " Changed since then." : ""}`;
+export const stateSentence = (s: ShownState, when: string): string => `${STATE_WORDS[s.state]}. ${s.who}, ${when}.${s.changed ? " Changed since then." : ""}${s.look ? ` ${s.look.says}.` : ""}`;
 
-/** The list: the frames to look at first, then those in work, then those agreed; in each, the ones changed since first, then by name. */
+/** The list: the frames to look at first, then those in work, then those agreed; in each, those that wait for me, then the ones changed since, then by name. */
 export const LIST_ORDER: readonly FrameState[] = ["ready", "working", "agreed"];
 export const groupStates = (all: readonly ShownState[]): { state: FrameState; frames: ShownState[] }[] =>
-  LIST_ORDER.map((state) => ({ state, frames: all.filter((s) => s.state === state).sort((a, b) => Number(b.changed) - Number(a.changed) || a.name.localeCompare(b.name, undefined, { numeric: true })) })).filter((g) => g.frames.length > 0);
+  LIST_ORDER.map((state) => ({ state, frames: all.filter((s) => s.state === state).sort((a, b) => Number(!!b.look?.mine) - Number(!!a.look?.mine) || Number(b.changed) - Number(a.changed) || a.name.localeCompare(b.name, undefined, { numeric: true })) })).filter((g) => g.frames.length > 0);
 
 /** The most the team's "What changed" keeps of one line (`DID_MAX` in the SDK's types). */
 const DID_MAX = 60;

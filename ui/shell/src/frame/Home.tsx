@@ -58,7 +58,7 @@ import { HomeLookBacks } from "./HomeLookBacks";
 import { HomeAhead } from "./HomeAhead";
 import { HomeIdeas } from "./HomeIdeas";
 import { HomeKept, KeepHere } from "./HomeKept";
-import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
+import { InProject, ProjectHello, ProjectPageLine, ProjectStart } from "./HomeProject";
 import { ElsewhereLine, YourProjects } from "./HomeProjects";
 import { HomeColumn, useHomeRows } from "./homeMoves";
 import { HomePartMenu, type PartMenuAt } from "./HomePartMenu";
@@ -482,6 +482,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <div class="home-hello">
               <h2 class="home-hi">{greetingLine(t, user === "You" ? null : user)}</h2>
               <p class="home-date"><time>{dateOf(t)}</time></p>
+              {!quiet && <ProjectPageLine />}
             </div>
             {desk && <HourArc />}
             <span ref={tune} class="home-tune"><IconButton icon="edit" size={15} label="Arrange Home" expanded={arranging} onClick={() => { if (arranging) closeArrange(); else openArrange(); }} /></span>

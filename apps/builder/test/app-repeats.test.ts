@@ -39,6 +39,21 @@ const alone = async (kv: AppRecord[], page = html()) => {
 };
 const says = (t: Table) => t.all().map((v) => `${v.id} ${v.status} ${v.due} ${v.repeats}`);
 
+describe("photos of a record that comes back", () => {
+  it("stay with the one they were taken for, one or several", async () => {
+    const page = html({ visits: { ...VISITS, fields: { ...VISITS.fields, photos: "files", report: "file" } }, notes: NOTES });
+    expect(tablesOf(page)[0]?.repeats?.clear).toEqual({ outcome: "", photos: [], report: null });
+    const file = (id: string) => ({ id, name: `${id}.pdf`, type: "application/pdf", size: 3 });
+    const p = await alone([visit("a", { photos: [file("f_one"), file("f_two")], report: file("f_rep") })], page), { visits } = api(p);
+    expect(visits.get("a")?.photos).toHaveLength(2);
+    visits.update("a", { status: "Done" });
+    expect(visits.next("a")).toMatchObject({ photos: [], report: null, status: "Planned" });
+    expect(visits.get("a")?.photos).toHaveLength(2);
+    visits.update("a", { status: "Planned" });
+    expect(visits.all().map((v) => v.id)).toEqual(["a"]);
+  });
+});
+
 describe("the declaration", () => {
   const problems = (fields: object, more = {}) => readTables(html({ visits: { ...VISITS, fields, ...more } })).problems;
   it("is a choice of how often, with the plan beside it for whoever else finishes a record", () => {

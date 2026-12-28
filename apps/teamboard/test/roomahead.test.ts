@@ -1,7 +1,7 @@
 // Who has room, day by day (Labs), the pure part: what Schedule shares about the people of a board, and never what an event is about.
 import { describe, expect, it } from "vitest";
 import type { Task } from "../src/core";
-import { asOfDay, awayLine, awayWhenDue, awayWords, busyTimes, cellOf, cellWords, daysAsked, daysShown, joined, neverOpened, readAhead, shortLength } from "../src/roomAhead";
+import { asOfDay, awayLine, awayWhenDue, awayWords, busyTimes, cellOf, cellWords, coverThen, daysAsked, daysShown, joined, neverOpened, readAhead, shortLength } from "../src/roomAhead";
 
 const today = "2026-12-24"; // a Thursday
 const people = [{ id: "zoe", name: "Zoe" }, { id: "ana", name: "Ana" }, { id: "s1", name: "Sam" }, { id: "s2", name: "sam " }];
@@ -27,7 +27,7 @@ describe("readAhead", () => {
   });
   it("knows the reader's own days away without a name, and says nothing when one name is away twice at once", () => {
     const a = read({ away: [{ person: "Annie", from: "2026-12-28", to: "2026-12-29", yours: true, cover: "Zoe" }, { person: "Zoe", from: "2026-12-24", to: "2026-12-26" }, { person: "Zoe", from: "2026-12-26", to: "2026-12-30" }] });
-    expect(a?.by.get("ana")?.away).toEqual([{ from: "2026-12-28", to: "2026-12-29", cover: "Zoe" }]);
+    expect(a?.by.get("ana")?.away).toEqual([{ from: "2026-12-28", to: "2026-12-29", cover: "Zoe", coverId: "zoe" }]);
     expect(a?.by.get("zoe")?.away).toEqual([]);
   });
   it("goes by id where Schedule gives one: two people of one name, somebody it has no name for, and who covers", () => {
@@ -35,11 +35,18 @@ describe("readAhead", () => {
       away: [{ person: "Sam", id: "s1", from: today, to: "2026-12-25", cover: "", coverId: "acct_1/s2" }, { person: "", id: "acct_1/zoe", from: "2026-12-24", to: "2026-12-28", coverId: "ana" }, { person: "Zoe", id: "zoe", from: "2026-12-28", to: "2026-12-30" }],
       othersBusy: [{ person: "Sam", id: "s2", start: "2026-12-24T09:00", end: "2026-12-24T10:00" }, { person: "", id: "zoe", start: "2026-12-24T09:00", end: "2026-12-24T09:30" }],
     });
-    expect(a?.by.get("s1")).toEqual({ away: [{ from: today, to: "2026-12-25", cover: "sam" }], busy: new Map() });
+    expect(a?.by.get("s1")).toEqual({ away: [{ from: today, to: "2026-12-25", cover: "sam", coverId: "s2" }], busy: new Map() });
     expect([...(a?.by.get("s2")?.busy ?? [])]).toEqual([[today, [{ from: 540, to: 600 }]]]);
     // The same person twice at once is still one person.
-    expect(a?.by.get("zoe")?.away).toEqual([{ from: "2026-12-24", to: "2026-12-28", cover: "Ana" }, { from: "2026-12-28", to: "2026-12-30", cover: "" }]);
+    expect(a?.by.get("zoe")?.away).toEqual([{ from: "2026-12-24", to: "2026-12-28", cover: "Ana", coverId: "ana" }, { from: "2026-12-28", to: "2026-12-30", cover: "" }]);
     expect(a?.by.get("zoe")?.busy.size).toBe(1);
+  });
+  it("names who covers on the day a task is due, unless they are not on this board, are away as well, or are said to cover for themselves", () => {
+    const span = (person: string, id: string, coverId: string, to = "2026-12-28") => ({ person, id, from: today, to, coverId, cover: "" });
+    const a = read({ away: [span("Zoe", "zoe", "ana")] });
+    expect([coverThen("zoe", null, a, today), coverThen("zoe", "2026-12-28", a, today), coverThen("zoe", "2026-12-29", a, today), coverThen("ana", null, a, today), coverThen("zoe", null, null, today)]).toEqual(["ana", "ana", null, null, null]);
+    expect(coverThen("zoe", null, read({ away: [span("Zoe", "zoe", "ana"), span("Ana", "ana", "s1", "2026-12-25")] }), today)).toBeNull();
+    for (const id of ["gone", "zoe", "acct_1/nobody"]) expect(coverThen("zoe", null, read({ away: [span("Zoe", "zoe", id)] }), today)).toBeNull();
   });
   it("gives nobody the days of somebody who is not on the board, whatever they are called", () => {
     expect(read({ away: [{ person: "Zoe", id: "gone", from: today, to: today }], othersBusy: [{ person: "Ana", id: "gone", start: "2026-12-24T09:00", end: "2026-12-24T10:00" }] })?.by.size).toBe(0);

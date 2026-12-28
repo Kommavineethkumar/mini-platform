@@ -8,8 +8,7 @@ import { BY_KEY, moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { allFields, farText, search, summary, TONES, type Fields, type Row } from "./core";
 import { daysIn, saveCalendar } from "./calendarFile";
-import { CountdownForm } from "./CountdownForm";
-import { CountdownPage } from "./CountdownPage";
+import { CountdownForm, CountdownPage, YearView } from "./later";
 import { DeletedDialog } from "./DeletedDialog";
 import { localDay, plural } from "./days";
 import { PastedForm } from "./PastedForm";
@@ -19,7 +18,6 @@ import { sentLine } from "./sent";
 import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
 import { alongOf, nextStep } from "./way";
-import { YearView } from "./YearView";
 
 const TITLE = "Countdowns", TOAST_MS = 8000;
 const STARTERS = [

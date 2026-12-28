@@ -24,6 +24,7 @@ import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, 
 import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openPollsFor } from "../state/pollsStore";
 import { openRulesFor } from "../state/teamRulesOpen";
 import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
@@ -60,6 +61,7 @@ import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
 import { openWord, wordsIn } from "../state/teamWordsStore";
+import { openGiven } from "../state/awayDays";
 import { openWhoCanDo } from "../state/appRolesStore";
 import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
@@ -875,6 +877,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
             // The rules of the team in front (`settings {section: "team-rules"}`, docs/design/team-rules.md), over the app too.
             else if (msg.view === "settings" && !msg.context && openRulesFor(params)) break;
+            // The polls of a team (`settings {section: "polls", at?}`), over the app too, in the place it names.
+            else if (msg.view === "settings" && openPollsFor(params, msg.context)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
@@ -1051,6 +1055,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         }
         case "collab.who": // a hidden view opens nothing, and one that is up keeps its place (and any words typed in it)
           if (!hid && !seeSheet.peek()) { const s = scopePayload(); if (s) openWhoSees(s.teamScope ?? s.scope, { ...(msg.item ? { item: msg.item } : {}), ...(msg.ask ? { ask: true } : {}) }); }
+          break;
+        case "collab.away": // the same: only from a view on show
+          if (!hid) { const s = scopePayload(); if (s) openGiven(s.teamScope ?? s.scope, msg); }
           break;
         case "collab.status":
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers, ...(msg.waiting ? { waiting: msg.waiting } : {}) });

@@ -174,7 +174,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const words = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
         if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
         if (!words.length) return true;
-        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : f.type === "file" || f.type === "yesno" ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
+        const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
         return words.every((w) => text.includes(w));
       });
       const down = sort.startsWith("-") ? -1 : 1;
@@ -216,7 +216,7 @@ export const EVERYDAY_SIGNATURES: readonly string[] = [
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
 export const EVERYDAY_TEXT = `EVERYDAY USE (expected of every app that keeps records, seldom asked for)
 - Every table can be added to, changed and removed from: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button that opens it.
-- A list that can pass ten records has a finder, its filters and first sort chosen for the job: what is due, open or largest comes first.
+- A list that can pass ten records has a finder, its filters and first sort chosen for the job: due, open or largest first.
 - What one press changes (done, next stage, one more) changes in place, shows at once and can be pressed back.
 - Work that is not a table (a text, a drawing, a grid) saves by itself with save() after each change and has its own Undo button.
 - Opened again, the app is as it was left: every record, setting and the open view.`;

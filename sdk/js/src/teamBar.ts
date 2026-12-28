@@ -5,7 +5,7 @@
 import type { SharedTo } from "@mini/types/sharedItem";
 import type { RecordLinks } from "@mini/types/recordLinks";
 import { namedIn, namePicker, type NamePicker } from "./atNames";
-import { sameData } from "./protocol";
+import { isRecord, sameData } from "./protocol";
 import { type ImportNews, withImports } from "./teamImports";
 import { clashLine, clashRow, together, connectionWords, waitingRow, type JoinWords } from "./teamJoinView";
 import { COMMENT_CHARS, newerVersion, type TeamChange, type TeamRecords, type TeamState } from "./teamRecords";
@@ -266,7 +266,10 @@ const joinWords = (words: TableWords | undefined, now: number, me: () => string,
     value: (table, name, v) => {
       const f = type(table, name);
       if (f?.type === "link" && f.table) return linked(f.table, v) || (v ? "another record" : "empty");
-      if (f?.type === "file") return v && (!Array.isArray(v) || v.length) ? "a file" : "empty";
+      if (f?.type === "file") {
+        const names = [v].flat().flatMap((k) => (isRecord(k) ? [String(k.name || "a file")] : []));
+        return names.length ? short(names.join(", "), 120) : "empty";
+      }
       if (Array.isArray(v)) return v.length ? short(v.map(String).join(", "), 120) : "empty";
       return fieldValue(v, f?.type ?? "text") || (typeof v === "string" ? short(v, 200) : "something else");
     },

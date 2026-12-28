@@ -18,6 +18,8 @@ const reply = (n: number, by: { id: string; name: string }, at = 200) => ({ id: 
 
 describe("who can be asked", () => {
   it("lists the people who can answer: not me, not those who may only look", () => {
+    // A workspace calls a guest of the organisation a member: the list of guests says who they are.
+    expect(readMembers({ members: [{ userId: "u_gus", name: "Gus", role: "member" }, { userId: "u_ben", name: "Ben", role: "member" }] }, "me", { members: [{ userId: "u_gus", name: "Gus", role: "guest" }, { userId: "u_ben", name: "Ben", role: "owner" }] })).toEqual([{ id: "u_ben", name: "Ben" }]);
     const got = readMembers({ members: [
       { userId: "u_ben", name: "Ben Okafor", email: "ben@acme.test", role: "member" }, { userId: "u_asha", name: "Asha", email: "a@acme.test", role: "manager" },
       { userId: "u_vic", name: "Vic", email: "v@acme.test", role: "viewer" }, { userId: "u_g", name: "Guest", role: "guest" }, { userId: "u_x", name: " ", email: "x@acme.test", role: "member" }, null, { name: "No id" },

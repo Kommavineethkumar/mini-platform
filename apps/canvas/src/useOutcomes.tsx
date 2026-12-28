@@ -68,7 +68,7 @@ export function useOutcomes(o: {
   const { scope, open, chat, asks } = o, { links, place } = o.tasks, Panel = usePanel(open && !!scope);
   // Whether a shape is still there changes with the board, so its answers are part of what the list is made of.
   const there = [...links.keys()].filter(o.has).join(" ");
-  const made = useMemo(() => madeTasks(links, o.has, o.workshop), [links, o.workshop, there]);
+  const made = useMemo(() => madeTasks(links, o.has, o.workshop, (id) => { const v = o.views.find((x) => (x.id as string) === id); return !v || v.orphan ? null : v.value.shape && o.has(v.value.shape) ? v.value.shape : v.value.frame; }), [links, o.workshop, there, o.views]);
   const questions = useMemo(() => questionsOf(o.views), [o.views]);
   // Read from every shape of the board, so only while the list is up.
   const dots = o.dots && [...o.dots].join(" "), leads = useMemo(() => (open ? leadsOf({ doc: o.doc, workshop: o.workshop, dots: o.dots, links, views: o.views }) : []), [open, o.doc, o.workshop, dots, links, o.views]);

@@ -11,6 +11,8 @@
 //   w~<key>~<author>   the later time of the event it was brought to
 //   l~<event>          an event that was one date of a series until it was changed alone: that date's points go with it.
 //                      With `onwards` it is the series from that date on, and the points of every later date go along
+//   f~<event>          an event that was made to follow a time of another one ("Plan a follow-up"), and which time that was. Nothing
+//                      goes along: the two are one family, so what one left to do is there at the other
 //
 // What a meeting left behind is in the same room under ids of its own (cameOfIt.ts). A Schedule from before that finds them
 // unknown here and leaves them alone, as this one does with whatever comes later.
@@ -60,7 +62,7 @@ export function talkProblem(id: string, value: unknown): string | null {
       || !Number.isFinite(value.at) || !isPlace(value) ? "This point is not valid." : null;
     case "t~": return value.done === true ? null : "This tick is not valid.";
     case "r~": return Number.isFinite(value.at) ? null : "This order is not valid.";
-    case "w~": case "l~": return isPlace(value) ? null : "This time is not valid.";
+    case "w~": case "l~": case "f~": return isPlace(value) ? null : "This time is not valid.";
     default: return "This is not something Schedule knows.";
   }
 }
@@ -72,6 +74,7 @@ export const tickId = (point: string): string => `t${point.slice(1)}`;
 export const rankId = (point: string): string => `r${point.slice(1)}`;
 export const placeId = (point: string): string => `w${point.slice(1)}`;
 export const linkId = (event: string): string => `l~${event}`;
+export const followId = (event: string): string => `f~${event}`;
 /** Everything that says something about a point, and the point. */
 const allOf = (point: string): string[] => [point, tickId(point), rankId(point), placeId(point)];
 
@@ -86,6 +89,10 @@ export interface Talk {
   all: readonly TalkPoint[];
   /** The series an event was one date of, when it was. */
   seriesOf: (event: string) => string;
+  /** Every event that is one row of meetings with this one, itself too: its series, dates and splits of that, and follow-ups in either direction. */
+  family: (event: string) => ReadonlySet<string>;
+  /** The time of another event that this one was made to follow, as that stands now. */
+  follows: (event: string) => Home | null;
 }
 type Events = ReadonlyMap<string, ScheduleEvent>;
 type Links = ReadonlyMap<string, { id: string; place: Link }[]>;
@@ -110,13 +117,18 @@ function homeOf(p: Place, events: Events, links: Links): Home | null {
   return was === null ? null : { event: p.event, day: was, start: startOnDay(whole, was) ?? p.start, on: false };
 }
 
-interface Read { points: { entry: TalkEntry; value: Point; place: Place }[]; get: (id: string) => TalkEntry | undefined; links: Links }
+interface Read { points: { entry: TalkEntry; value: Point; place: Place }[]; get: (id: string) => TalkEntry | undefined; links: Links; /** What each follow-up follows. */ follows: ReadonlyMap<string, Place> }
 function read(entries: readonly TalkEntry[], events: Events): Read {
   const by = new Map<string, TalkEntry>();
-  const links = new Map<string, { id: string; place: Link }[]>();
+  const links = new Map<string, { id: string; place: Link }[]>(), follows = new Map<string, Place>();
   for (const e of entries) {
     if (talkProblem(e.id, e.value) !== null) continue;
     by.set(e.id, e);
+    if (e.id.startsWith("f~")) {
+      const id = e.id.slice(2), place = e.value as Place;
+      if (events.has(id) && place.event !== id) follows.set(id, place);
+      continue;
+    }
     const alone = e.id.startsWith("l~") ? e.id.slice(2) : "";
     if (!events.has(alone)) continue;
     const place = e.value as Link;
@@ -127,7 +139,7 @@ function read(entries: readonly TalkEntry[], events: Events): Read {
     // Brought to an event that is gone: it is back where it was.
     return { entry, value, place: brought && (events.has(brought.event) || links.has(brought.event)) ? brought : value };
   });
-  return { points, get: (id) => by.get(id), links };
+  return { points, get: (id) => by.get(id), links, follows };
 }
 
 /** Where something kept for one time of an event belongs now, as `readTalk` finds it for a point. */
@@ -136,11 +148,29 @@ export function homesOf(entries: readonly TalkEntry[], events: Events): (place: 
   return (place) => homeOf(place, events, links);
 }
 
+/** Who goes on from whom, both ways: a row of meetings is all that hang together, however many steps apart, also where they go round. */
+function familiesOf({ links, follows }: Pick<Read, "links" | "follows">): Talk["family"] {
+  const beside = new Map<string, Set<string>>();
+  const join = (a: string, b: string) => { for (const [x, y] of [[a, b], [b, a]] as const) { const had = beside.get(x); if (had) had.add(y); else beside.set(x, new Set([y])); } };
+  for (const [from, list] of links) for (const l of list) join(from, l.id);
+  for (const [id, place] of follows) join(id, place.event);
+  const known = new Map<string, ReadonlySet<string>>();
+  return (event) => {
+    const had = known.get(event);
+    if (had) return had;
+    // A set is walked in the order it grows, so this goes on until nobody new is found.
+    const all = new Set([event]);
+    for (const id of all) for (const next of beside.get(id) ?? []) all.add(next);
+    for (const id of all) known.set(id, all);
+    return all;
+  };
+}
+
 const inOrder = (a: TalkPoint, b: TalkPoint): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
 /** The agendas in the room. Anything malformed, or a point written under another person's id, is left out. */
 export function readTalk(entries: readonly TalkEntry[], events: Events, names: ReadonlyMap<string, string> = new Map()): Talk {
-  const { points, get, links } = read(entries, events);
+  const { points, get, links, follows } = read(entries, events);
   const all = points.flatMap(({ entry, value, place }): TalkPoint[] => {
     const home = homeOf(place, events, links);
     const tick = get(tickId(entry.id));
@@ -157,27 +187,29 @@ export function readTalk(entries: readonly TalkEntry[], events: Events, names: R
     if (list) list.push(p); else meetings.set(key, [p]);
   }
   const series = new Map([...links].flatMap(([from, list]) => list.map((l) => [l.id, from] as const)));
-  return { all, of: (event, day) => meetings.get(`${event}@${day}`) ?? [], seriesOf: (event) => series.get(event) ?? event };
+  return { all, of: (event, day) => meetings.get(`${event}@${day}`) ?? [], seriesOf: (event) => series.get(event) ?? event, family: familiesOf({ links, follows }),
+    follows: (event) => { const place = follows.get(event); return place ? homeOf(place, events, links) : null; } };
 }
 
 /** One time of an event, as it is now. */
 export interface Meeting { event: string; day: string; start: number; end: number }
 export interface LastTime { start: number; points: TalkPoint[] }
 
-const wholeSeries = (talk: Talk, m: Pick<Meeting, "event">, events: Events): Stored[] =>
-  [...new Set([talk.seriesOf(m.event), m.event])].flatMap((id) => { const value = events.get(id); return value ? [{ id, value, private: false, readOnly: true }] : []; });
-/** Whether this is the time of its series that comes next, or is on now: no earlier time is still ahead, and this one is not over. */
+const inFamily = (talk: Talk, event: string, events: Events): Stored[] =>
+  [...talk.family(event)].flatMap((id) => { const value = events.get(id); return value ? [{ id, value, private: false, readOnly: true }] : []; });
+/** Whether an event is ever more than one time: it repeats, or another goes on from it. */
+const goesOn = (talk: Talk, event: string, events: Events): boolean => (events.get(event)?.repeat ?? "none") !== "none" || talk.family(event).size > 1;
+/** Whether this is the time of its family that comes next, or is on now: no earlier time is still ahead, and this one is not over. */
 export const comesNext = (talk: Talk, m: Pick<Meeting, "event" | "start" | "end">, events: Events, now: number): boolean =>
-  m.end > now && !expandEvents(wholeSeries(talk, m, events), { start: now, end: m.start }).some((o) => o.value.start < m.start);
+  m.end > now && !expandEvents(inFamily(talk, m.event, events), { start: now, end: m.start }).some((o) => o.value.start < m.start);
 
 /**
  * What was not ticked off last time, offered for the next one and for no later one. Last time is the latest earlier date with
  * points, once it is over. A date that was deleted counts at once: what was to be talked about there was not.
  */
 export function lastTime(talk: Talk, m: Meeting, events: Events, now: number): LastTime | null {
-  const root = talk.seriesOf(m.event), series = events.get(root);
-  if (m.end <= now || (root === m.event && (series?.repeat ?? "none") === "none")) return null;
-  const earlier = (h: Home | null): h is Home => !!h && talk.seriesOf(h.event) === root && h.start < m.start;
+  if (m.end <= now || !goesOn(talk, m.event, events)) return null;
+  const family = talk.family(m.event), earlier = (h: Home | null): h is Home => !!h && family.has(h.event) && h.start < m.start;
   // A point that was brought on counts for the date it left, or taking all of them would offer what the date before that left open.
   const last = talk.all.flatMap((p) => [p.home, p.came]).filter(earlier).reduce<Home | null>((l, h) => (!l || h.start > l.start ? h : l), null);
   if (!last) return null;
@@ -240,6 +272,9 @@ function nextAfter(e: ScheduleEvent, day: number): number | null {
   return null;
 }
 
+/** Its one time is so long over that nothing before it is kept either. */
+const followsLongAgo = (e: ScheduleEvent | undefined, now: number): boolean => !!e && (e.repeat ?? "none") === "none" && e.start + KEEP_LEFT_DAYS * DAY < now;
+
 /** This person's entries that say nothing any more: old points, points of an event that is gone, and what stands beside no point. */
 export function staleTalk(entries: readonly TalkEntry[], me: string, now: number, events: Events, exists: (event: string) => boolean): string[] {
   const { points, get, links } = read(entries, events);
@@ -253,6 +288,7 @@ export function staleTalk(entries: readonly TalkEntry[], me: string, now: number
   });
   const ids = new Set(entries.map((e) => e.id));
   const beside = entries.filter((e) => e.by === me && !e.pending && (/^[trw]~/.test(e.id) ? !ids.has(`p${e.id.slice(1)}`)
+    : e.id.startsWith("f~") ? !exists(e.id.slice(2)) || followsLongAgo(events.get(e.id.slice(2)), now)
     : e.id.startsWith("l~") && (!exists(e.id.slice(2)) || !(e.value as Link).onwards && (events.get(e.id.slice(2))?.start ?? now) + KEEP_LEFT_DAYS * DAY < now))).map((e) => e.id);
   // A point goes with everything beside it, or not this time.
   const out: string[] = [];

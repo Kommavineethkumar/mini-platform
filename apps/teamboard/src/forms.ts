@@ -134,11 +134,13 @@ export const refusedOf = (requests: RequestsByTask, refusals: Refusals, me: stri
   }).sort((a, b) => b.no.at - a.no.at).slice(0, 5);
 /** "Priya: “We have no budget for it.”", under a request that was turned down. */
 export const refusedWords = ({ by, why }: Refusal): string => `${by.name || "A teammate"}${why ? `: “${why}”` : " gave no reason"}`;
-/** The form this task was asked for with, by name. Only the word of whoever added the task counts: a teammate cannot say it for them. */
-export const askedWith = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): string | undefined => {
+/** The request this task was made with. Only the word of whoever added the task counts: a teammate cannot say it for them. */
+export const requestFor = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): StoredRequest | undefined => {
   const r = requests.get(task.id);
-  return r && task.createdBy && bare(task.createdBy.id) === r.person ? r.form.name : undefined;
+  return r && task.createdBy && bare(task.createdBy.id) === r.person ? r : undefined;
 };
+/** The form this task was asked for with, by name. */
+export const askedWith = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): string | undefined => requestFor(requests, task)?.form.name;
 
 // ---------------------------------------------------------------- making a form
 

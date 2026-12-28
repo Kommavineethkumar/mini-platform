@@ -34,7 +34,7 @@ export function chatRoomOf(c: Pick<Conversation, "title" | "scope">, scope: Pick
 }
 
 /** The portal's own id: team ids reach an app qualified (`<account>/<ws>`, `<org>:<ws>`). */
-const bareId = (id: string): string => id.slice(Math.max(id.lastIndexOf(":"), id.lastIndexOf("/")) + 1);
+export const bareId = (id: string): string => id.slice(Math.max(id.lastIndexOf(":"), id.lastIndexOf("/")) + 1);
 
 export type ChannelScope = { kind: "workspace"; id: string } | { kind: "project"; id: string };
 

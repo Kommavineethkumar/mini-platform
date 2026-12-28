@@ -9,7 +9,7 @@ import { recipeFromNote } from "../src/noteRuns";
 import { practise } from "../src/practice";
 import { previewLine } from "../src/previewWords";
 import { QUESTION, WAIT_MS, answerSchema, stillWaits } from "../src/question";
-import { FILE_VERSION, makeRecipeFile, readRecipeFile, reviewRecipe } from "../src/recipeFile";
+import { makeRecipeFile, readRecipeFile, reviewRecipe } from "../src/recipeFile";
 import { didOf } from "../src/runDid";
 import { listOffer } from "../src/runList";
 import { recipeEntries } from "../src/sidebar";
@@ -315,7 +315,8 @@ describe("everywhere else", () => {
   });
   it("travels in a file, where the look-over names the question and how it is answered", () => {
     const file = makeRecipeFile(r, { defaults: true });
-    expect(JSON.parse(file.text).version).toBe(FILE_VERSION);
+    // The oldest version that knows a question, so an older Mini that does can still read the file.
+    expect(JSON.parse(file.text).version).toBe(3);
     const back = readRecipeFile(file.text);
     expect(back.recipe.steps).toEqual(r.steps);
     expect(reviewRecipe(back.recipe, ACTIONS as never).steps[1]).toEqual({ title: "Save “{{title}}” to which notebook?", action: QUESTION, does: "question", notes: [], rows: [{ label: "Answer", value: "One of the things step 1 finds" }] });

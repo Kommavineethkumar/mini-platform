@@ -417,7 +417,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what last week left Ben to do is at thi
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
   const pages: { end: () => void }[] = [];
   const show = async (mini: unknown) => { const p = await page(mini); pages.push(p); await until("the event", () => p.label()); await p.open(); return p; };
-  const list = () => [...document.querySelectorAll<HTMLElement>(".talk-steps")].find((x) => x.querySelector("h4")?.textContent?.startsWith("Still open"));
+  const list = () => [...document.querySelectorAll<HTMLElement>(".talk-steps")].find((x) => x.querySelector("h4")?.textContent?.startsWith("Since last time"));
+  const said = () => list()?.querySelector("h4")?.textContent;
   const words = () => [...(list()?.querySelectorAll(".talk-step-words") ?? [])].map((x) => x.textContent?.replace(/\s+/g, " ")).join();
   try {
     const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
@@ -439,12 +440,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what last week left Ben to do is at thi
     await until("both in Asha's page", () => words() === "Book the room · Ben,Ask the printers · Ben");
     need(list()?.querySelector<HTMLElement>('button[aria-haspopup="menu"]'), "More").click();
     (await until("It is done", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === "It is done"))).click();
-    await until("one left", () => words() === "Ask the printers · Ben");
+    await until("one left, and one done", () => said() === "Since last time: 1 done, 1 still open" && words() === "Ask the printers · Ben,Book the room · Ben");
     await a.close();
-    // His words are as he wrote them, and his own page has one left too.
+    // His words are as he wrote them, and his own page says the same.
     expect(forBen.get(first)?.value).toMatchObject({ text: "Book the room", start });
     await show(mb);
-    await until("one left in Ben's page", () => words() === "Ask the printers · You");
+    await until("the same in Ben's page", () => said() === "Since last time: 1 done, 1 still open" && words() === "Ask the printers · You,Book the room · You");
   } finally {
     for (const p of pages) p.end();
     vi.doUnmock("@mini/sdk");
