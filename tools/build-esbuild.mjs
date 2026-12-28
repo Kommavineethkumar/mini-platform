@@ -8,8 +8,9 @@ import { Buffer } from "node:buffer";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { barrelPlugin, narrowed, namesAskedBy } from "./esbuild-barrels.mjs";
+import { barrelNames, barrelPlugin, narrowed, namesAskedBy, runsAlone } from "./esbuild-barrels.mjs";
 import { graphOf, partsPlugin, planParts, readEntries, withoutEmpty } from "./esbuild-parts.mjs";
+import { planSplit, splitPlugin } from "./esbuild-split.mjs";
 import { installHome } from "../sdk/types/homeBoot.ts";
 
 const req = createRequire(import.meta.url);
@@ -254,28 +255,35 @@ export async function buildShellWithEsbuild(shellDir) {
 
   const state = { usedSharedKitCss: false };
   const entry = join(shellDir, "src/main.tsx");
+  const options = {
+  bundle: true,
+  format: "esm",
+  splitting: true,
+  target: "es2022",
+  jsx: "automatic",
+  jsxImportSource: "preact",
+  minify: true,
+  sourcemap: false,
+  metafile: true,
+  outdir: distDir,
+  entryNames: "assets/[name]-[hash]",
+  chunkNames: "assets/[name]-[hash]",
+  assetNames: "assets/[name]-[hash]",
+  publicPath: "/",
+  external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
+  loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
+  define: viteEnvDefines("/"),
+  plugins: createMiniEsbuildPlugins(state),
+  logLevel: "error",
+  };
+  const inParts = async () => {
+    const first = await esbuild.build({ entryPoints: { index: entry }, ...options, write: false });
+    // A main window loads its own code (windowModule.ts) right after the entry's, so both are its start.
+    const { graph, split } = await inHalves(first.metafile, [entry, join(shellDir, "src/frame/WindowApp.tsx")]);
+    return buildInParts(entry, distDir, options, { first, graph, plugins: halfPlugins(split) });
+  };
   const [{ jsRel, cssRel, files, preload }, bootJson] = await Promise.all([
-    buildInParts(entry, distDir, {
-      bundle: true,
-      format: "esm",
-      splitting: true,
-      target: "es2022",
-      jsx: "automatic",
-      jsxImportSource: "preact",
-      minify: true,
-      sourcemap: false,
-      metafile: true,
-      outdir: distDir,
-      entryNames: "assets/[name]-[hash]",
-      chunkNames: "assets/[name]-[hash]",
-      assetNames: "assets/[name]-[hash]",
-      publicPath: "/",
-      external: ["/shared/*", "fs", "http", "https", "url", "path", "zlib", "stream", "node:*"],
-      loader: { ".svg": "dataurl", ".png": "dataurl", ".webp": "dataurl", ".woff2": "file" },
-      define: viteEnvDefines("/"),
-      plugins: createMiniEsbuildPlugins(state),
-      logLevel: "error",
-    }),
+    inParts(),
     renderShellBootPacks(shellDir),
   ]);
   writeFiles(distDir, files);
@@ -294,16 +302,31 @@ export async function buildShellWithEsbuild(shellDir) {
   writeFileSync(join(distDir, "index.html"), html);
 }
 
+/** How a page's files hang together, and what of them its start does without (esbuild-split.mjs). `starts` are the files it starts with. */
+async function inHalves(metafile, starts) {
+  const { inputs } = metafile, graph = { ...graphOf(metafile), imports: await narrowed(esbuild, inputs) };
+  const roots = Object.keys(inputs).filter((file) => starts.some((s) => resolve(s) === resolve(file)));
+  const split = planSplit({ inputs, imports: graph.imports, roots, entries: graph.entries, asked: namesAskedBy, barrel: await barrelNames(esbuild, inputs), runsAlone });
+  return { graph: split.graphWith(graph), split };
+}
+
+/** What a module of a page in halves asks of each module it imports: `(namespace, path) => Map`. */
+const askedIn = (split, narrow) => (namespace, path) => narrow.get(path)?.asked ?? split.asks(namespace, path) ?? (namespace === "file" ? namesAskedBy(path) : undefined);
+
+/** The plugins that narrow every import of a page's second build to the names it asks for, and give it its halves. */
+function halfPlugins(split, narrow = new Map()) {
+  return [barrelPlugin(esbuild, { narrow, asks: split.asks }), splitPlugin(split, askedIn(split, narrow))];
+}
+
 /**
- * Builds a page twice: a first time to see how its files hang together (unless `first` says so), and then with what it loads
- * together put together (esbuild-parts.mjs). `plugins` are for the second time alone. Nothing is written.
+ * Builds a page a second time, with what it loads together put together (esbuild-parts.mjs). `first` is its first build, and
+ * `graph` how the files of that one hang together. `plugins` are for the second time alone. Nothing is written.
  */
-async function buildInParts(entry, outdir, options, { first, graph, plugins = [] } = {}) {
-  first ??= await esbuild.build({ entryPoints: { index: entry }, ...options, write: false });
+async function buildInParts(entry, outdir, options, { first, graph, plugins = [] }) {
   const res = await esbuild.build({
     entryPoints: { index: entry },
     ...options,
-    plugins: [partsPlugin(first.metafile, planParts(graph ?? graphOf(first.metafile))), ...plugins, ...createMiniEsbuildPlugins({})],
+    plugins: [partsPlugin(first.metafile, planParts(graph)), ...plugins, ...createMiniEsbuildPlugins({})],
     write: false,
   });
   // The scripts are this build's. The styles are the first one's, whose order is that of the sources.
@@ -448,19 +471,18 @@ function firstBuild(appDir) {
     const { entry } = pageEntry(appDir), state = { usedSharedKitCss: false }, outdir = join(appDir, "dist/ui");
     const apart = { name: "mini-runtime-apart", setup(b) { b.onResolve({ filter: RUNTIME_RE }, ({ path }) => ({ path, external: true, sideEffects: false })); } };
     const res = await esbuild.build({ entryPoints: { index: entry }, ...appUiOptions(outdir, [...(runtimeOf(appDir) ? [apart] : []), ...createMiniEsbuildPlugins(state)]), write: false });
-    const graph = { ...graphOf(res.metafile), imports: await narrowed(esbuild, res.metafile.inputs) };
-    return { res, graph, state, entry };
+    return { res, state, entry, ...await inHalves(res.metafile, [entry]) };
   })());
   return firstBuilds.get(key);
 }
 
 /** What an app asks of the runtime's modules: at start, and in all. */
 async function runtimeUse(appDir) {
-  const { graph, entry } = await firstBuild(appDir), { reach } = readEntries(graph);
+  const { graph, split, entry } = await firstBuild(appDir), { reach } = readEntries(graph), asked = askedIn(split, new Map());
   const start = 1n << BigInt(graph.entries.findIndex((e) => resolve(e) === resolve(entry)));
   const use = { start: {}, all: {} };
   for (const m of RUNTIME_MODULES) { use.start[m] = new Set(); use.all[m] = new Set(); }
-  for (const [file, mask] of reach) for (const [m, names] of namesAskedBy(resolve(file))) {
+  for (const [file, mask] of reach) for (const [m, names] of file.startsWith("mini-rest:") ? asked("mini-rest", resolve(file.slice("mini-rest:".length))) : asked("file", resolve(file))) {
     if (!use.all[m] || !names) continue;
     for (const name of names) { use.all[m].add(name); if (mask & start) use.start[m].add(name); }
   }
@@ -551,15 +573,15 @@ async function buildRuntime(parent, group) {
 
 /**
  * Points an app's own imports of the runtime's modules at the group's files. A name the runtime lacks fails the build.
- * `narrow` is what `barrelPlugin` tells of the files it made.
+ * `asks` says what an importer asks of each module.
  */
-const runtimePlugin = (runtime, narrow) => ({
+const runtimePlugin = (runtime, asks) => ({
   name: "mini-group-runtime",
   setup(build) {
     build.onResolve({ filter: /^\.\// }, (args) => (args.namespace === "mini-runtime" ? { path: args.path, external: true, sideEffects: false } : null));
-    build.onResolve({ filter: RUNTIME_RE }, ({ path: m, importer }) => {
+    build.onResolve({ filter: RUNTIME_RE }, ({ path: m, importer, namespace }) => {
       // What asks for nothing but names of the start gets a module that knows of no other file. The JSX transform's imports are of the start too.
-      const asked = (narrow.get(importer)?.asked ?? namesAskedBy(importer)).get(m), [, start] = runtime.from(m)[0];
+      const asked = asks(namespace, importer)?.get(m), [, start] = runtime.from(m)[0];
       const all = asked && [...asked].some((name) => !start.includes(name));
       return { path: all ? m : `${m}?start`, namespace: "mini-runtime", sideEffects: false };
     });
@@ -598,7 +620,7 @@ export async function buildAppWithEsbuild(appDir) {
       const { jsRel, cssRel, files, preload } = await buildInParts(entryAbs, uiOutDir, appUiOptions(uiOutDir), {
         first: first.res,
         graph: first.graph,
-        plugins: [...(runtime ? [runtimePlugin(runtime, narrow)] : []), barrelPlugin(esbuild, { narrow })],
+        plugins: [...(runtime ? [runtimePlugin(runtime, askedIn(first.split, narrow))] : []), ...halfPlugins(first.split, narrow)],
       });
       writeFiles(uiOutDir, [...files, ...(runtime?.files ?? [])]);
       const usedSharedKitCss = first.state.usedSharedKitCss || runtime?.usedSharedKitCss;

@@ -413,9 +413,13 @@ describe("a teammate", () => {
   it("who may only look sees the budget, there and in the insights, and cannot change it", async () => {
     await ashaShares();
     await asha.groups.run((ctx) => (worker["sharedcosts.group.update.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ group: flat, budget: 1000, budgetEach: true }, ctx));
-    await open(team.person("u4", "Vic", "viewer"));
+    const vic = team.person("u4", "Vic", "viewer"), who = vi.fn();
+    Object.assign(vic.collab, { who });
+    await open(vic);
     shell.opener?.(flat);
     await says("Shared with Mini HQ by Asha. You can look, not change.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     await says("budget spent");
     await press("Insights");
     await says("for each of");

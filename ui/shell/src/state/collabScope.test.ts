@@ -49,6 +49,12 @@ describe("scopeFor", () => {
     expect(s.capabilities).toMatchObject({ canRead: true, canWrite: false, canArrange: false });
   });
 
+  it("says who is a guest of the organisation, also where they were given a role in the place", () => {
+    expect(scopeFor(tree(team, { org: "guest", ws: "viewer" }))!).toMatchObject({ role: "viewer", guest: true });
+    expect(scopeFor(tree(team, { org: "guest" }))!).toMatchObject({ role: "guest", guest: true });
+    for (const org of ["member", "viewer", "admin", "wizard"]) expect(scopeFor(tree(team, { org }))!).not.toHaveProperty("guest");
+  });
+
   it("fails closed: an unknown role, or a context missing from the tree, is a viewer", () => {
     expect(scopeFor(tree(team, { org: "wizard" }))!.role).toBe("viewer");
     const s = scopeFor(tree({ account: "acc", org: "nope", workspace: "gone" }))!;
