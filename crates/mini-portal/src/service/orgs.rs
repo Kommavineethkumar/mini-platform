@@ -677,6 +677,9 @@ pub fn finalize_removal(
     m.offboard_at = Some(m.offboard_at.unwrap_or(now).min(now));
     tx.upsert_org_member(&m)?;
     super::app_keeping::owner_left(tx, actor, &m.org_id, &leaver, m.transfer_to.as_deref())?;
+    if !leaver.is_operator {
+        super::project_shares::offerer_left(tx, actor, &m.org_id, &leaver.id)?;
+    }
     for w in tx.workspaces_for_org(&m.org_id)? {
         super::people::drop_stale_leads(tx, actor, &w.id, None)?;
         // Nobody else can open what they kept for themselves, so it goes with them.

@@ -204,6 +204,41 @@ fn an_offer_can_be_declined_or_taken_back_and_is_nobody_elses() {
 }
 
 #[test]
+fn an_offer_stands_while_whoever_made_it_can_still_make_it() {
+    let t = two();
+    let (org, eng) = (t.w.org.clone(), t.w.eng.clone());
+    let priya_id = t.p.ok(t.p.get("/me", &t.priya))["user"]["id"].as_str().unwrap().to_string();
+    let inbox = || t.p.ok(t.p.get(&format!("/orgs/{org}/notifications?shares=1"), &t.paz))["notifications"].as_array().unwrap().iter().filter(|n| n["kind"] == "project_share").count();
+    let accept = |id: &str| t.p.post(&format!("/project-shares/{id}/accept"), &t.paz, json!({"workspaceId": t.w.support, "people": [{"userId": t.nia_id}]})).0;
+    let offers = || t.mine(&t.paz)["offers"].as_array().unwrap().len();
+    let as_a = |role: &str| t.p.ok(t.p.post(&format!("/workspaces/{eng}/members"), &t.w.op, json!({"userId": priya_id, "role": role})));
+
+    let id = t.offer("member");
+    assert_eq!((offers(), inbox()), (1, 1));
+    // Priya no longer manages the project, so the offer waits for nobody. It is there again when she does.
+    as_a("member");
+    assert_eq!((offers(), inbox(), accept(&id)), (0, 0, 409));
+    as_a("admin");
+    assert_eq!((offers(), inbox()), (1, 1));
+    // Somebody else who manages it can offer it again meanwhile.
+    as_a("member");
+    let again = t.p.ok(t.p.post(&t.shares(), &t.w.op, json!({"userId": t.paz_id, "role": "viewer"})))["share"]["id"].as_str().unwrap().to_string();
+    assert_ne!(again, id);
+    assert_eq!((offers(), inbox()), (1, 1));
+    t.p.ok(t.p.delete(&format!("/project-shares/{again}"), &t.w.op));
+
+    // Leaving the organisation takes it back for good.
+    as_a("admin");
+    let last = t.offer("member");
+    t.p.ok(t.p.delete(&format!("/orgs/{org}/members/{priya_id}"), &t.w.op));
+    assert_eq!((offers(), inbox(), accept(&last)), (0, 0, 409));
+    assert_eq!(t.p.ok(t.p.get(&t.shares(), &t.w.op))["shares"], json!([]));
+    t.p.ok(t.p.post(&format!("/orgs/{org}/members/{priya_id}/restore"), &t.w.op, json!({})));
+    as_a("admin");
+    assert_eq!((offers(), inbox()), (0, 0));
+}
+
+#[test]
 fn it_ends_from_either_side_and_with_the_workspace() {
     // Either side stops it.
     for owner in [true, false] {

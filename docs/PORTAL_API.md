@@ -1458,6 +1458,7 @@ taking part alone adds, changes and removes its people.
 
 A project is offered to a person, never to a workspace by name, and no answer says which workspaces they look after. They say
 yes with a workspace they look after and at least one of its people. Guests cannot offer a project, be offered one or be brought in.
+An offer stands while whoever made it could still make it, and is taken back when they leave the organisation.
 
 | Call | Who | Does |
 |---|---|---|
