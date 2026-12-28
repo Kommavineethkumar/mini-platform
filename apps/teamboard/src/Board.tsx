@@ -148,7 +148,7 @@ import { readCalendar, type CalendarPrefs } from "./calendar";
 import { LinkedCount, LinkedWork } from "./WorkLinks";
 import { TaskCode } from "./TaskCode";
 import { ADD_WORK_SEEN_KEY, NO_LINKS, VIEW_ONLY, forTeam, readAddWork, readSeen, usedWords, withSeen } from "./linkedWork";
-import type { AddWorkRead } from "./linkedWork";
+import type { AddWorkRead, Work } from "./linkedWork";
 import { allLinks, isPrivate, keyOf, openAny, privateKey, sharedToo } from "./privateWork";
 import type { AnyWork } from "./privateWork";
 import { useBoardWork } from "./useBoardWork";
@@ -157,6 +157,7 @@ import { useCopyTo } from "./useCopyTo";
 import { useAppNames, useTaskLinks } from "./useTaskLinks";
 import { thingSent } from "./taskLinks";
 import { useMeetings } from "./MeetingDue";
+import { useRecords } from "./useRecords";
 import { linkNow } from "./meetingTimes";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload(): void };
@@ -952,6 +953,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [firstWork] = useState(() => readWork(mini.view.params, false));
   const wantWork = useRef<{ read: AddWorkRead; pressed: boolean } | null>(firstWork);
   const [arrival, setArrival] = useState<{ id: string; work: AnyWork } | null>(null);
+  const openTaskOf = useRef<(work: Work) => Promise<string | null>>(async () => null);
   // The same from any other app, by an intent (taskLinks.ts). What only this person will see needs no right to change the board.
   const linksSent = useRef(0);
   useTaskLinks(!!data, (read) => {
@@ -1059,7 +1061,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
       } else if (!pressed) { if (workDealtWith.has("")) return; workDealtWith.add(""); } // unreadable, without an id: said once in this window
       if (!read.ok) mini.ui.toastError(read.message);
       else if (!canAdd) mini.ui.toast(VIEW_ONLY);
-      else setArrival({ id: read.id, work: read.work });
+      // One task goes with a record. Mini opens it when it knows which; this is for when it could not tell, or a teammate just added it.
+      else {
+        const there = read.work.from === "made" ? await openTaskOf.current(read.work) : null;
+        if (there !== null) mini.ui.toast(`“${read.work.title}” is on “${there}” already`);
+        else if (liveBoardApi.current === api) setArrival({ id: read.id, work: read.work });
+      }
     })();
   }, [data, wantTick]);
   useEffect(() => {
@@ -1615,9 +1622,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => setLinking(null), [openId]);
   const names = useAppNames(!!arrival || !!linkingTo || (!!openId && links.has(openId)));
   const canLink = can.write && linked.writable;
+  /** Opens the task on this board that has it, unless an open task would lose what is typed in it. Answers its title, or null when there is none. */
+  openTaskOf.current = async (work) => {
+    const ids = await linked.tasksWith(work), there = liveBoardApi.current === api ? (latestBoard.current?.tasks ?? []).filter((t) => ids.includes(t.id)) : [];
+    const t = there.find((x) => x.column !== doneColumn) ?? there[0];
+    if (t && !(sheetHeld() && openIdNow.current !== t.id)) setOpenId(t.id);
+    return t?.title ?? null;
+  };
   /** An event the board shares on that task already needs no link of the person's own beside it. */
   const addLink = async (task: string, w: AnyWork) => onlyHere(task) ? Promise.reject(new Error("This task is not sent yet. Link it once you are online.")) : (!isPrivate(w) ? linked.add(task, w) : sharedToo(w, linked.links.get(task)) ? "already" as const : mine.add(task, w));
   const meetings = useMeetings(open?.id, (open && links.get(open.id)) || []);
+  const records = useRecords(open ?? undefined, (open && links.get(open.id)) || []);
   const [freshWork, setFreshWork] = useState<string>();
   const cameFrom = useCallback((id: string) => origins.of(id), [origins.known]);
   const linkedCount = useCallback((id: string) => links.get(id)?.length ?? 0, [links]);
@@ -2986,7 +3001,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
-          meetings={meetings} linkedWork={<><LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
+          meetings={meetings} linkedWork={<><LinkedWork key={open.id} links={links.get(open.id) ?? []} times={meetings} records={records} today={today} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
             onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
             onOpen={(l) => openAny(linkNow(l, meetings), { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} /><TaskCode task={open} /></>} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} talk={talk} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           beside={{ ...beside, stepped, go: stepTo }}
