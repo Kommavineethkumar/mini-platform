@@ -162,7 +162,6 @@ const saysMore = (f: TableField, tables: readonly TableSpec[]): Pick<SharedField
   return { ...(to ? { names: { table: to.name, title: to.title } } : {}), ...(f.was ? { was: f.was } : {}) };
 };
 
-/** A table as a contract-valid `SharedSetSpec`: as its `shareData` says, or by itself. Trims field names within `NAMES_MAX`. */
 /** What a set holds, for the question Mini asks about it: "The name, city and stage of each customer." */
 function whatIsIn(fields: readonly SharedFieldSpec[], table: TableSpec): string {
   const said = fields.slice(0, 4).map((f) => lowerFirst(f.name));
@@ -172,6 +171,7 @@ function whatIsIn(fields: readonly SharedFieldSpec[], table: TableSpec): string 
 /** "Due date" in the middle of a sentence; a name in capitals stays as it is. */
 const lowerFirst = (s: string) => (/^[A-Z][^A-Z]*$/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
+/** A table as a contract-valid `SharedSetSpec`: as its `shareData` says, or by itself. Trims field names within `NAMES_MAX`. */
 function setFromTable(table: TableSpec, tables: readonly TableSpec[]): SharedSetSpec | null {
   const opt = table.shareData;
   if (opt === false) return null;
@@ -341,6 +341,18 @@ export function readOfferedSharedData(html: string, tables: readonly TableSpec[]
   }
 
   return { sets, problems };
+}
+
+/**
+ * Whether the person's other apps can use a table, and what they get of it, for its switch (ui/FieldsPanel.tsx). Null when there is
+ * nothing to switch: it has only personal fields and long texts, or the app offers it in a block of its own (`data-mini-shared`).
+ */
+export function tableOffer(html: string, tables: readonly TableSpec[], name: string): { on: boolean; says: string } | null {
+  const fromIt = (shareData?: TableSpec["shareData"]) => readOfferedSharedData(html, tables.map((t) => (t.name === name ? { ...t, shareData } : t))).sets.find((s) => s.from.kind === "table" && s.from.table === name);
+  if (fromIt(false)) return null;
+  const now = tables.find((t) => t.name === name)?.shareData;
+  const set = fromIt(now === false ? undefined : now);
+  return set ? { on: now !== false, says: set.description } : null;
 }
 
 /** Contract-valid `manifest.sharedData` entries for an HTML app, or empty when it offers none. */

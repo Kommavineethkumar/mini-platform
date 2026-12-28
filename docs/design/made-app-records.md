@@ -45,6 +45,17 @@ button.onclick = function () { customers.choose(); };
 
 Opening the app never asks: a source that is not allowed yet is `asks` until the person presses.
 
+## What Builder knows of it
+
+Builder asks Mini which kinds the person's other apps keep (its own `shared.data`; names only) and `recordsPrompt.ts` tells the models:
+
+- **The planner of a new app** hears each kind, the apps that keep it and their fields, at most ten kinds, and not to plan a second list of
+  what the app only picks from.
+- **The writer** hears how `mini.records` works only when the plan or the person names it.
+- **A change** hears of the kinds its words name, and of those the app uses.
+
+The person decides about a list without code: **Your other apps can use these**, under its fields ([builder-fields](builder-fields.md)).
+
 ## Adding to it
 
 `sharedRecordsBootSource(html, parts)` takes serialised functions `(handle, tools) => members`; what they give is added to every handle
@@ -57,6 +68,7 @@ kept only on another device, or by an app that is off, is not there.
 
 ## Code
 
-`apps/builder/src/core/app/recordKinds.ts`, `sharedRecords.ts`, `sharedData.ts`; `crates/mini-host/src/shareddata.rs` (`find`);
+`apps/builder/src/core/app/recordKinds.ts`, `sharedRecords.ts`, `sharedData.ts`,
+`recordsPrompt.ts`; `crates/mini-host/src/shareddata.rs` (`find`);
 `crates/mini-contract/src/shared_data.rs`. Tests: `apps/builder/test/app-shared-records.test.ts` and
 `crates/mini-host/tests/integration/shareddata.rs`.
