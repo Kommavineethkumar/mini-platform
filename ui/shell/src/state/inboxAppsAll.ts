@@ -5,6 +5,7 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, recordsRoom } from "@mini/types/recordLinks";
+import { readSharing } from "./appRecordsModel";
 import { scopeFor } from "./collabScope";
 import { readTeamRoom, roomClosed } from "./coreRooms";
 import { membersIn } from "./firstDayStore";
@@ -20,24 +21,29 @@ const PLACES_MAX = 12;
 /** Several people write at once: one look for all of it. */
 const SOON_MS = 600;
 
+/** The room that says whether an app's records are shared, and how far each person goes with them (state/appRecords.ts reads the same). */
+const SHARING = ".sharing";
+const sharingRoom = (team: string): string => `${team}${SHARING}`;
+
 interface Team { account: string; org: string; orgName: string }
 const team = signal<Team | null>(null);
 const found = signal<{ team: string; rows: InboxItem[] }>({ team: "", rows: [] });
 const keyOf = (t: Team | null): string => (t ? `${t.account}|${bare(t.org)}` : "");
 
 /** What was read of a room: kept while the team cannot be reached, and let go of when the room is closed to this person. */
-interface Room { scope: CollabScope; target: string; entries: CoreEntry[]; fresh: boolean }
+interface Room { scope: CollabScope; target: string; entries: CoreEntry[]; fresh: boolean; reading?: Promise<CoreEntry[]> }
 const rooms = new Map<string, Room>();
-async function entriesOf(scope: CollabScope, app: string, room: string): Promise<CoreEntry[]> {
+function entriesOf(scope: CollabScope, app: string, room: string): Promise<CoreEntry[]> {
   const target = `${app}/${room}`, key = `${scope.key} ${target}`, have = rooms.get(key);
-  if (have?.fresh) return have.entries;
-  // One written to while it is read is marked in `onEvent`, and read once more.
+  // Two looks at once wait for the same answer. One written to while it is read is marked in `onEvent`, and read once more.
+  if (have?.fresh && have.reading) return have.reading;
   const mine: Room = { scope, target, entries: have?.entries ?? [], fresh: true };
+  mine.reading = readTeamRoom(scope, app, room).then(
+    (entries) => { mine.entries = entries; return entries; },
+    (e: unknown) => { if (roomClosed(e)) mine.entries = []; else mine.fresh = false; return mine.entries; },
+  );
   rooms.set(key, mine);
-  try { mine.entries = await readTeamRoom(scope, app, room); } catch (e) {
-    if (roomClosed(e)) mine.entries = []; else mine.fresh = false;
-  }
-  return mine.entries;
+  return mine.reading;
 }
 /** Who is in a workspace, for the names: asked again now and then, since somebody new may write. */
 const NAMES_MS = 10 * 60_000;
@@ -69,6 +75,8 @@ function placesOf(t: Team): CollabScope[] {
   return org.workspaces.slice(0, PLACES_MAX).flatMap((w) => { const s = scopeFor({ ...tree, active: { account: t.account, org: org.id, workspace: w.id } }, "team"); return s?.kind === "workspace" && s.capabilities.canRead ? [s] : []; });
 }
 async function rowsIn(t: Team, c: AppChoice, from: Followed, scope: CollabScope): Promise<InboxItem[]> {
+  // Records stay in the rooms when sharing stops: from then on they are nobody's news.
+  if (!readSharing(await entriesOf(scope, c.app, sharingRoom(from.team))).on) return [];
   const comments = await entriesOf(scope, c.app, commentsRoom(from.team));
   const records = new Map(await Promise.all(from.tables.map(async (x) => [x.table, await entriesOf(scope, c.app, recordsRoom(from.team, x.table))] as const)));
   if (!comments.length && ![...records.values()].some((r) => r.length)) return [];
@@ -95,7 +103,9 @@ function onEvent(ev: MiniEvent): void {
   if (!untracked(() => wanted.value).length) return;
   if (ev.type === "portal.collab.ops") {
     const target = (ev.target as { id?: unknown } | undefined)?.id;
-    for (const [key, r] of rooms) if (r.target === target && eventIn(ev, r.scope)) { rooms.set(key, { ...r, fresh: false }); soon(); }
+    // Who may see the records is written beside the switch, so all the rooms of that app are asked again after it.
+    const near = typeof target === "string" && target.endsWith(SHARING) ? target.slice(0, -SHARING.length + 1) : null;
+    for (const [key, r] of rooms) if ((r.target === target || (near && r.target.startsWith(near))) && eventIn(ev, r.scope)) { rooms.set(key, { ...r, fresh: false }); soon(); }
   } else if (ev.type === "contexts.changed") { forget(); soon(); } // what this person can see is not what it was
   else if (ev.type === "portal.resync" || ev.type === "events.lagged" || ev.type === "apps.changed") { for (const r of rooms.values()) r.fresh = false; soon(); }
 }

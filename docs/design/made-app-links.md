@@ -107,7 +107,7 @@ are in `inboxAppsLogic.ts`). It is made in one window, opened from a row's "…"
 
 - *Only what is for you*, what it is when nothing was chosen: mentions, answers, what was handed over and what needs a yes. The Portal's rows, as always.
 - *Everything*: also each comment, and what teammates add. Mini makes these rows itself (`inboxAppsAll.ts`) from the shared records and comments the person can
-  read, from the moment they chose it and for a week. What the Portal told already is not told twice, one person's many additions in a row are one line, and
+  read, from the moment they chose it, for two weeks each and only while the app is shared. What the Portal told already is not told twice, one person's many additions in a row are one line, and
   "read" is kept on the computer. They need no answer, so they never count as waiting.
 - *Nothing*: unread rows wait under Muted at the end of the inbox, uncounted, and come back with another choice. Nothing is deleted, and the sender is not told.
 

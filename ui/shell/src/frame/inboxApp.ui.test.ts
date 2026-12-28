@@ -37,13 +37,14 @@ const click = async (el: HTMLElement) => { act(() => el.click()); await settle(5
 /** Everything that happened is told to Sara's window. */
 const tell = async () => { const news = world.events.slice(world.seen.window ?? 0); world.seen.window = world.events.length; for (const { by, ev } of news) for (const t of eventTaps) t({ ...ev, account: "sara", mine: by === "sara" } as never); await settle(700); };
 const lead = async (by: string, id: string, name: string) => { write(by, APP, `${TEAM}.t-leads`, [{ op: "set", id, value: { name, stage: "New", createdAt: Date.now(), addedBy: world.names[by], addedById: by } }]); await tell(); };
+const share = (on: boolean) => write("ben", APP, `${TEAM}.sharing`, [{ op: "set", id: "sharing", value: { on, by: "ben" } }]);
 const comment = async (by: string, id: string, words: string) => { write(by, APP, `${TEAM}.comments`, [{ op: "set", id, value: { t: "leads", r: "r1", text: words, by: world.names[by] } }]); await tell(); };
 const named = (id: string, over: object = {}) => ({ id, kind: "message", conversationId: "cnv_1", messageId: `m_${id}`, title: `comments:${APP}:${KEY}`, sender: "Ben Ode", body: "@{user:sara} can you call them?", workspaceId: "ws", projectId: null, createdAt: Date.now(), readAt: null, ...over }) as unknown as OrgNotification;
 const serve = async (...n: OrgNotification[]) => { kept.served = n; await act(async () => { await refreshInbox(); await rest(); }); };
 const dialog = () => must([...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((d) => d.textContent?.includes("What Leads sends you")) ?? null);
 
 beforeEach(async () => {
-  vi.useFakeTimers({ now: Date.parse("2026-03-04T10:00:00Z") }); newWorld(); Object.assign(kept, { settings: {}, served: [], reads: [], refuse: false });
+  vi.useFakeTimers({ now: Date.parse("2026-03-04T10:00:00Z") }); newWorld(); share(true); Object.assign(kept, { settings: {}, served: [], reads: [], refuse: false });
   root = document.createElement("div"); document.body.appendChild(root);
   status.value = "online" as never; toasts.value = []; appChoices.value = []; madeRead.value = {}; inboxItems.value = [];
   apps.value = [{ id: APP, enabled: true, manifest: { id: APP, name: "Leads", views: [{ id: "main", title: "Leads", slots: ["pane"] }] } }] as never;
@@ -85,6 +86,31 @@ it("everything: a new record and a comment of a teammate are one row about it, c
   expect(Object.values(kept.settings[APPS_READ_KEY] as Record<string, string[]>)[0]).toHaveLength(2);
   await serve();
   expect(inboxUnread.value).toBe(0);
+});
+
+it("everything: ends when the team stops sharing the app's records, and is back when it shares them again", async () => {
+  await setLevel(AT, "all"); await settle(100);
+  vi.setSystemTime(Date.now() + 5000);
+  await lead("ben", "r1", "Acme");
+  expect(rows()).toHaveLength(1);
+  share(false); await tell();
+  expect(rows()).toHaveLength(0);
+  expect(inboxUnread.value).toBe(0);
+  share(true); await tell();
+  expect(rows()).toHaveLength(1);
+});
+
+it("everything: a look that starts while another is still reading waits for the same answer", async () => {
+  await lead("ben", "r0", "Before");
+  await setLevel(AT, "all"); await settle(100);
+  vi.setSystemTime(Date.now() + 5000);
+  write("ben", APP, `${TEAM}.t-leads`, [{ op: "set", id: "r1", value: { name: "Acme", stage: "New", createdAt: Date.now(), addedBy: "Ben Ode", addedById: "ben" } }]);
+  for (const t of eventTaps) t({ type: "portal.resync" } as never);
+  await vi.advanceTimersByTimeAsync(600);
+  // The choice is written again (the app's tables have a new name, say) in the middle of it.
+  appChoices.value = appChoices.value.map((c) => ({ ...c }));
+  await settle(700);
+  expect(rows()).toHaveLength(1);
 });
 
 it("everything: a comment that names the person is the Portal's row alone, and can be answered", async () => {
