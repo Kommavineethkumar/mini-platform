@@ -18,5 +18,5 @@
 @media (pointer: coarse) { .creative-app .card-record-open { min-height: 44px; } }
 /* The card on screen, in Full view and as a stop of the show. */
 .creative-app .stage .card-record { flex: 0 1 auto; margin-top: var(--sp-1); }
-.creative-app :is(.creative-focus, .show-card.big) .card-record { justify-self: start; width: auto; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
+.creative-app :is(.creative-focus, .show-card.big) .card-record { align-self: start; justify-self: start; width: auto; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
 @media (forced-colors: active) { .creative-app .card-record { border: 1px solid CanvasText; } .creative-app .card-record-open { border: 1px solid ButtonText; } }

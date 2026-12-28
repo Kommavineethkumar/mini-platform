@@ -131,7 +131,7 @@ describe("no answer", () => {
     await slow;
   });
   it("tells records that could not be read from there being none, and from some that could not", async () => {
-    const host = (got: { records: never[]; missed: boolean } | null) => ({ ...answering(async () => ({})), records: async () => got });
+    const host = (got: { records: never[]; missed: boolean } | null) => ({ ...answering(async () => ({ status: "done", output: {} })), records: async () => got });
     for (const got of [null, { records: [], missed: true }]) await expect(read("records", host(got))).rejects.toThrow("The records could not be read.");
     expect(await read("records", host({ records: [], missed: false }))).toEqual({ found: [], whole: false });
   });
