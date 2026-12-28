@@ -75,7 +75,7 @@ const visits: ReadySpec = {
   },
   show: {
     places: { sub: js('(r) => { const last = lastOf(r); return line(last ? `Last visit ${dateWords(last.date)}` : "No visit yet", openAt(r) > 0 && `${openAt(r)} to fix`); }'), tag: js('(r) => lastOf(r)?.result || ""'), due: js("nextVisit") },
-    visits: { title: js('(r, from) => (from === "places" ? dateWords(r.date) : nameOf("places", r.place))'), sub: js('(r, from) => line(from !== "places" && dateWords(r.date), r.by, (r.photo || r.secondPhoto) && "with photos")'), tag: js("(r) => r.result") },
+    visits: { title: js('(r, from) => (from === "places" ? dateWords(r.date) : nameOf("places", r.place) || "Removed place")'), sub: js('(r, from) => line(from !== "places" && dateWords(r.date), r.by, (r.photo || r.secondPhoto) && "with photos")'), tag: js("(r) => r.result") },
     fixes: { sub: js('(r, from) => line(from !== "places" && nameOf("places", r.place), r.who)'), due: js("(r) => r.due"), done: js("(r) => r.fixed"), tick: js("(r) => ({ fixed: !r.fixed })"), tickWord: "Fixed" },
   },
   pages: {
