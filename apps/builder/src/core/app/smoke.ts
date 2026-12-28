@@ -16,6 +16,9 @@ import { byWeight, EASE_LIMITS, EASE_PASS, type EaseFinding, type EaseMode, type
 import { AS_IT_OPENS, CLEAR_LIMITS, CLEAR_PASS, clearLine, type ClearMode, type ClearPart, clearParts, clearScript } from "./clear";
 import { screenTabs } from "../screens";
 import { EVERYDAY_ERROR, EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
+import { jobScript } from "./jobFrame";
+import { type JobMode, runJobs } from "./jobRun";
+import { type JobResult, type JobTest, testProblems } from "./jobTests";
 import { RECORD_PREFIX } from "./records";
 import { MAX_SEEN_BOXES, MAX_SEEN_TEXTS, readSeen, type Seen, type SeenScreens } from "./seen";
 import { armedTries } from "./tries";
@@ -158,9 +161,11 @@ export interface SmokeResult {
   everyday?: EverydayReport;
   /** What a person with a keyboard or a screen reader meets, when that was asked for and finished. */
   ease?: EaseReport;
+  /** What came of the app's own tests, when it has any and the app started. */
+  tests?: JobResult[];
 }
-/** What a frame is for, when it isn't the ordinary run: using the app as a person does, or a look in a narrow window, with nothing filled or pressed. */
-export type FrameMode = EverydayMode | EaseMode | ClearMode | { kind: "narrow" };
+/** What a frame is for, when it isn't the ordinary run: using the app as a person does, one of its own tests, or a look in a narrow window, with nothing filled or pressed. */
+export type FrameMode = EverydayMode | EaseMode | ClearMode | JobMode | { kind: "narrow" };
 /**
  * Runs the app once in a frame with `seed` in its storage: pressing everything, or what `mode` says (hand it to `smokeDoc`; a
  * narrow look also needs `SMOKE_NARROW_STYLE`). Must reject or settle when `signal` aborts.
@@ -179,6 +184,8 @@ const EVERYDAY_SHOW_MS = 600;
 const EASE_STEP_MS = 70;
 /** After a press or typing in the look at empty and failed screens (clear.ts). */
 const CLEAR_STEP_MS = 50;
+/** The same for a test's button, field or result: an app may draw a chart or open a page first. */
+const JOB_SHOW_MS = 1200;
 const MAX_SAVED_VALUE = 256 * 1024;
 
 /** The frame's document: the app's preview (§1.9) with the smoke script booted on its store. */
@@ -196,6 +203,8 @@ export function smokeDoc(
     const cfg = { channel, part: mode.part, known: mode.known ?? [], opens: AS_IT_OPENS, ...timing, stepMs: Math.max(timing.stepMs, CLEAR_STEP_MS), showMs: EVERYDAY_SHOW_MS, ...CLEAR_LIMITS };
     return buildAppDoc(html, { theme: "light", kv: seed, smoke: clearScript(cfg, screenTabs.toString()), ...(mode.part === "slow" || mode.part === "look" ? { as: mode.part } : {}) }, channel);
   }
+  if (mode?.kind === "job")
+    return buildAppDoc(html, { theme: "light", kv: seed, smoke: jobScript({ channel, steps: mode.steps, ...timing, showMs: timing.stepMs === 0 ? 100 : JOB_SHOW_MS, maxValue: MAX_SAVED_VALUE, maxSaw: MAX_SAW_CHARS }) }, channel);
   if (mode && mode.kind !== "narrow") {
     const showMs = timing.stepMs === 0 ? 100 : EVERYDAY_SHOW_MS;
     return buildAppDoc(html, { theme: "light", kv: seed, smoke: everydayScript({ channel, mode, ...timing, showMs, maxValue: MAX_SAVED_VALUE }) }, channel);
@@ -228,9 +237,10 @@ export function smokeDoc(
 /**
  * Runs Empty, then With sample data, then Started fresh and, with `narrow`, a look at a narrow window, each under the deadline, and
  * turns the reports into a `FixtureRun` and problems. With `everyday`, the app is used as a person uses it at the same time
- * (flows.ts), and with `ease` it is looked at with a keyboard and a screen reader in mind (ease.ts), each in frames of its own.
+ * (flows.ts), and with `ease` it is looked at with a keyboard and a screen reader in mind (ease.ts), each in frames of its own. `tests` are
+ * the app's own (jobTests.ts), run once it is known to start.
  */
-export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean; ease?: boolean; /** The app's page, to look at its empty, waiting and failed screens too. */ clear?: string }): Promise<SmokeResult> {
+export async function runSmoke(runPass: SmokePassRunner, options: { signal: AbortSignal; deadlineMs?: number; narrow?: boolean; everyday?: boolean; ease?: boolean; /** The app's page, to look at its empty, waiting and failed screens too. */ clear?: string; tests?: readonly JobTest[] }): Promise<SmokeResult> {
   const { signal } = options;
   const deadlineMs = options.deadlineMs ?? SMOKE_DEADLINE_MS;
   const steps: FixtureStep[] = [];
@@ -246,6 +256,8 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   clearing.catch(() => undefined);
   const empty = await timed(runPass, {}, signal, deadlineMs);
   record(PASS_NAMES.empty, empty, steps, problems, warnings);
+  const testing = options.tests?.length && empty !== "timeout" && !empty.syntax ? runJobs(runPass, options.tests, { signal, deadlineMs }) : undefined;
+  testing?.catch(() => undefined);
   let sample: Record<string, string> = {};
   if (empty !== "timeout" && !empty.syntax) {
     sample = sampleOf(empty.saved);
@@ -302,8 +314,14 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
     if (ease) ease = { ...ease, findings: [...ease.findings, ...findings] };
   }
 
+  const tests = await testing;
+  if (tests && options.tests) {
+    for (const t of tests) steps.push({ action: t.job, ok: t.state !== "broken", ...(t.state === "broken" ? { error: "Did not come out as expected." } : { output: t.state === "works" ? "Works." : "Not finished in time." }) });
+    problems.push(...testProblems(options.tests, tests));
+  }
+
   const found = capPerCode(dedupe(problems, (p) => `${p.code}\n${p.line ?? ""}\n${p.message}`));
-  return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}), ...(used ? { everyday: used.report } : {}), ...(ease ? { ease } : {}) };
+  return { run: { fixture: SMOKE_FIXTURE, passed: !found.some((p) => p.severity !== "warn"), steps }, problems: found, sample, ...(seen.wide || seen.narrow ? { seen } : {}), ...(used ? { everyday: used.report } : {}), ...(ease ? { ease } : {}), ...(tests ? { tests } : {}) };
 }
 
 /**

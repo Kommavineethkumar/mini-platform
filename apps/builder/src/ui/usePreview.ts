@@ -2,6 +2,8 @@ import { textScaleNow } from "@mini/kit";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type FrameMode, MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_NARROW_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
+import { runJobs } from "../core/app/jobRun";
+import { type JobResult, readTests } from "../core/app/jobTests";
 import { previewReader, type RealRead } from "../core/app/realPreview";
 import { RECORD_PREFIX } from "../core/app/records";
 import { looked, seen, type TrialState, type TrialStore } from "../core/keptTrial";
@@ -135,7 +137,12 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
  * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
  */
 export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
-  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true, everyday: true, ease: true, clear: html });
+  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true, everyday: true, ease: true, clear: html, tests: readTests(html) });
+}
+
+/** Only the app's own tests (core/app/jobTests.ts), for a change that was made without the model and so was not run by it. */
+export function runTestsInFrame(html: string, signal: AbortSignal): Promise<JobResult[]> {
+  return runJobs((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), readTests(html), { signal });
 }
 
 function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal, mode?: FrameMode): Promise<SmokePass> {

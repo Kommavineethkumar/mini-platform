@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { frameHidden } from "@mini/kit";
+import { readTests, TESTS_ASK, testAskFor, withTests } from "../core/app/jobTests";
 import type { SmokeResult } from "../core/app/smoke";
 import { isPreviewNote } from "../core/app/uses";
 import { askFor, fixTitle, mayFixAlone, nextStep, quickFixes } from "../core/testFix";
@@ -60,6 +61,9 @@ export interface Tester {
   stop: () => void;
   undo: (key: string) => void;
   again: () => void;
+  /** The app's own tests (core/app/jobTests.ts): takes one away, or has Builder write one from the person's words, or the first ones. */
+  dropJob: (job: string) => void;
+  writeJobs: (words?: string) => Promise<boolean>;
   /** An error a copy of the app ran into while the person used it. */
   met: (e: AppError) => void;
 }
@@ -71,7 +75,7 @@ const metBy = new Map<string, AppError[]>();
 const MET_PAGES = 12, MET_MAX = 10;
 const TROUBLE = "The test did not finish. Try it again.";
 /** What only a test with the buttons pressed finds. It holds for a page that got another colour or size. */
-const PRESSED: ReadonlySet<Finding["kind"]> = new Set(["error", "start", "check", "chart", "example"]);
+const PRESSED: ReadonlySet<Finding["kind"]> = new Set(["error", "start", "check", "chart", "example", "job"]);
 
 export function useTestFix({ html, kv, open, host, frame }: { html: string; kv: Record<string, string> | undefined; open: boolean; host: TestHost | undefined; frame: RefObject<HTMLIFrameElement> }): Tester {
   const kvKey = kv ? JSON.stringify(kv) : "";
@@ -223,6 +227,11 @@ export function useTestFix({ html, kv, open, host, frame }: { html: string; kv: 
     fixAll: () => { if (free) void run(findings.filter(canFix)); },
     stop: () => { const at = now ? fixes.get(now) : undefined; working.current?.abort(); if (at?.state === "fixing") host?.onStop(); },
     undo: (key) => { if (!free || fixes.get(key)?.after !== html) return; host?.onUndo(); setFixes((m) => { const n = new Map(m); n.delete(key); return n; }); },
+    dropJob: (job) => {
+      const tests = readTests(html), rest = tests.filter((x) => x.job !== job);
+      if (free && rest.length < tests.length) void host?.onKeep(withTests(html, rest), `Remove the test: ${job}`, `Builder no longer tests “${job}”.`);
+    },
+    writeJobs: async (words) => (free && host ? Boolean(await host.onAsk(words ? testAskFor(words) : TESTS_ASK)) : false),
     again: () => { if (free) { setFixes(new Map()); setRound((n) => n + 1); } },
   };
 }
