@@ -138,6 +138,18 @@ describe("mergeUpstreamRecipe", () => {
     expect(resolved.recipe.steps[0]?.input).toEqual({ query: "{{topic}}", limit: 20 });
   });
 
+  it("shows the actual carry-on-error choice when step failure rules conflict", () => {
+    const base = baseRecipe();
+    const local = baseRecipe({ steps: base.steps.map((step, i) => i === 0 ? { ...step, onFail: "carry" as const } : step) });
+    const upstream = baseRecipe({ steps: base.steps.map((step, i) => i === 0 ? { ...step, onFail: "retry" as const } : step) });
+    const merged = mergeUpstreamRecipe(base, local, upstream);
+    const conflict = merged.conflicts.find(c => c.id === "step:0");
+    expect(conflict?.mine).toContain("continues on error");
+    expect(conflict?.theirs).toContain("retries");
+    expect(merged.recipe.steps[0]?.onFail).toBe("carry");
+    expect(mergeUpstreamRecipe(base, local, upstream, { "step:0": "theirs" }).recipe.steps[0]?.onFail).toBe("retry");
+  });
+
   it("handles legacy copies without a stored base by surfacing conflicts defaulting to mine instead of silently overwriting", () => {
     const local = baseRecipe({ title: "Custom Local Name", description: "Same desc" });
     const upstream = baseRecipe({ title: "Upstream Name", description: "Same desc" });

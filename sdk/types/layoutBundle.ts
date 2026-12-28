@@ -166,8 +166,8 @@ export function cleanSharedCustom(id: string, v: unknown): SharedCustomWidget | 
 
 /** The Dashboard part, in the shape the Portal accepts for the team layout. A bare string is shorthand for `{widget}`. */
 export function cleanDashboardPart(v: unknown, dropped: string[] = []): DashboardPart | null {
-  const list = isObj(v) && Array.isArray(v.items) ? v.items : null;
-  if (!list) return null;
+  if (!isObj(v) || !Array.isArray(v.items)) return null;
+  const list = v.items;
   const rawCustoms = isObj(v.customs) ? v.customs : {};
   const validCustoms: Record<string, SharedCustomWidget> = {};
   for (const [cid, raw] of Object.entries(rawCustoms).slice(0, MAX_SHARED_CUSTOMS)) {

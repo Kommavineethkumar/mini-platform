@@ -88,7 +88,7 @@ const summarizeStep = (s?: RecipeStep): string => {
   const parts = [stepName(s)];
   if (s.ask) parts.push("asks first");
   if (s.onFail === "retry") parts.push("retries");
-  if (s.onFail === "continue") parts.push("continues on error");
+  if (s.onFail === "carry") parts.push("continues on error");
   const keys = isObj(s.input) ? Object.entries(s.input).filter(([, v]) => v !== "" && v !== undefined && v !== null) : [];
   if (keys.length) parts.push(keys.map(([k, v]) => `${k}=${shortText(typeof v === "string" ? v : JSON.stringify(v), 28)}`).join(", "));
   return shortText(parts.join(" · "), 120);
