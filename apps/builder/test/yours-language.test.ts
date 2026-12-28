@@ -76,6 +76,17 @@ describe("the words a status has", () => {
     ])).toEqual(["answer a", "rest b"]);
   });
 
+  it("know a tick by what it is called on the page, and beside a status only one that says done", () => {
+    const tick = (label: string, more = {}) => ({ ...jobs(["Neu", "In Arbeit"]), notes: { one: "Notiz", many: "Notizen", title: "name", labels: { tick: label }, fields: { name: "text!", owner: "text", tick: "yesno", ...more } } });
+    const left = (label: string, more = {}) => {
+      const all = tick(label, more), row = { name: "a", owner: "Priya Nair", tick: true, status: "Neu" };
+      return yourRecords(recordTools(RECORD_LIMITS), sayer(saidIn(yoursWords, "de")), statesIn("de")).list({ tables: tables(all), rows: (t) => (t === "notes" ? [record(row, 0)] : []), people: () => PEOPLE, asks: () => false }, new Date()).length;
+    };
+    const status = { status: "choice: Neu | In Arbeit" };
+    expect([left("Erledigt"), left("Bezahlt"), left("Wichtig")]).toEqual([0, 0, 1]);
+    expect([left("Erledigt", status), left("Bezahlt", status)]).toEqual([0, 1]);
+  });
+
   it("finds people and answers by the table's name in the code, when a record is called something else", () => {
     const declared = {
       members: { one: "Mitglied", many: "Mitglieder", title: "name", fields: { name: "text!" } },
