@@ -8,8 +8,10 @@ import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
 import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
+import type { ListedView, MadeKind } from "./appsView";
 import type { Listed } from "./teamTables";
 import type { TeamTables } from "./useTeamTables";
+import type { TeamViews } from "./useTeamViews";
 import { findTables, type Found, type Walked } from "./walk";
 import { count, isNoFolder } from "./words";
 
@@ -40,13 +42,16 @@ export function useTables(place: Place, turn: number, taken: boolean): Tables {
   return { recent, setRecent, made, setMade, look };
 }
 
+/** The views over the apps the team made, and what those apps share here (AppsView.tsx). */
+export interface Apps { views: TeamViews; kinds: readonly MadeKind[] | null | undefined; onView: (v: ListedView) => void; onMake: () => void }
+
 /** `turn` changes when the person comes back, and the list is looked up again under what is on screen. */
-export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade, first, onExample, team, onTeam }: {
+export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMade, first, onExample, team, onTeam, apps }: {
   place: Place; turn: number; taken: boolean; onOpen: (path: string) => void; onPick: () => void; onNew: () => void; onPaste: () => void; onMade: (m: Made) => void;
   /** How often Mini asked for the first step, and the example for someone with no table at hand. */
   first: number; onExample: () => void;
   /** The team's tables; undefined in a personal workspace. */
-  team?: TeamTables; onTeam: (t: Listed) => void;
+  team?: TeamTables; onTeam: (t: Listed) => void; apps?: Apps;
 }) {
   const { recent, setRecent, made, setMade, look } = useTables(place, turn, taken);
   const [words, setWords] = useState("");
@@ -66,12 +71,15 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const drafts = made.filter((m) => fits(m.name));
   // A few, the newest first; the box finds the others, as it does for files.
   const shared = (team?.tables ?? []).filter((t) => fits(t.name)), sharedShown = wanted || all ? shared : shared.slice(0, 5);
-  const total = (team?.tables?.length ?? 0) + made.length + known.size + look.files.filter((f) => !known.has(f.path)).length;
-  const hidden = lately.length - latelyShown.length + rest.length - restShown.length + shared.length - sharedShown.length;
+  const views = (apps?.views.views ?? []).filter((v) => fits(v.name)), viewsShown = wanted || all ? views : views.slice(0, 5);
+  // One kind of record is seen in its own app. Two or more are worth a list.
+  const mayMake = !!apps?.views.mayWrite && (apps.kinds?.length ?? 0) > 1;
+  const total = (apps?.views.views?.length ?? 0) + (team?.tables?.length ?? 0) + made.length + known.size + look.files.filter((f) => !known.has(f.path)).length;
+  const hidden = lately.length - latelyShown.length + rest.length - restShown.length + shared.length - sharedShown.length + views.length - viewsShown.length;
   const waiting = recent === null || (look.state === "looking" && !look.files.length);
   const slow = useDelayed(waiting);
   // A file taken out of "Opened lately" goes to the others of the workspace, and a deleted table fades where it stood. The box moves nothing.
-  useListMotion(box, [...sharedShown.map((t) => `team:${t.id}`), ...drafts.map((m) => `made:${m.key}`), ...latelyShown.map((r) => r.path), ...restShown.map((f) => f.path)], { view: wanted, ready: recent !== null && look.state !== "looking" });
+  useListMotion(box, [...viewsShown.map((v) => `view:${v.id}`), ...sharedShown.map((t) => `team:${t.id}`), ...drafts.map((m) => `made:${m.key}`), ...latelyShown.map((r) => r.path), ...restShown.map((f) => f.path)], { view: wanted, ready: recent !== null && look.state !== "looking" });
 
   const none = !waiting && !total;
   useEffect(() => { if (first && none) box.current?.querySelector("button")?.focus({ preventScroll: true }); }, [first, none]);
@@ -93,6 +101,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
       action={<>
         <div class="start-ways"><Button kind="primary" onClick={onPick}>Open a file from this computer</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onNew}>New table</Button></div>
         <p class="start-example">No table at hand? <LinkButton size="inline" onClick={onExample}>Try an example</LinkButton></p>
+        {mayMake && <p class="start-example">Your team shares records in its own apps. <LinkButton size="inline" onClick={apps.onMake}>See them in one list</LinkButton></p>}
       </>} /></div>;
   }
   // On Linux the window is not given a file that is dropped on it (App.tsx `mayBeUngiven`).
@@ -104,6 +113,14 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
         <div class="start-ways"><Button onClick={onNew} icon="plus">New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>From this computer</Button></div>
       </header>
       {total >= FILTER_FROM && <FindFile words={words} onWords={setWords} list=".start" />}
+      {apps && (viewsShown.length > 0 || (mayMake && !wanted)) && <section aria-label="From your team’s apps"><h2>From your team’s apps</h2><ul class="files" onKeyDown={moveRows}>
+        {viewsShown.map((v) => <li key={v.id} data-flip-key={`view:${v.id}`}>
+          <button type="button" class="files-open" data-col="open" onClick={() => apps.onView(v)}>
+            <Icon name="layers" size={15} /><span class="files-name">{v.name}</span><span class="files-folder">{[...new Set(v.from.map((f) => f.appName))].join(", ")}</span><span class="files-time num">{ago(v.at)}</span>
+          </button>
+        </li>)}
+        {mayMake && !wanted && <li><button type="button" class="files-open files-make" data-col="open" onClick={apps.onMake}><Icon name="plus" size={15} /><span>See several apps together…</span></button></li>}
+      </ul></section>}
       {team && sharedShown.length > 0 && <section aria-label={`Shared with ${team.place}`}><h2>Shared with {team.place}</h2><ul class="files" onKeyDown={moveRows}>
         {sharedShown.map((t) => <li key={t.id} data-flip-key={`team:${t.id}`}>
           <button type="button" class="files-open" data-col="open" onClick={() => onTeam(t)}>
@@ -126,7 +143,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
         {restShown.length > 0 ? <ul class="files" onKeyDown={moveRows}>{restShown.map((f) => <Row key={f.path} path={f.path} note="" time={found.get(f.path)?.mtime ? ago(f.mtime) : ""} onOpen={onOpen} />)}</ul>
           : slow && <div class="files-wait" aria-hidden="true">{[0, 1, 2].map((i) => <Skeleton key={i} height={14} width={`${62 - i * 9}%`} />)}</div>}
       </section>}
-      {wanted && !shared.length && !drafts.length && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
+      {wanted && !views.length && !shared.length && !drafts.length && !lately.length && !rest.length && !waiting && <p class="start-note" role="status">No file has “{words.trim()}” in its name.</p>}
       {hidden > 0 && <button type="button" class="start-more" onClick={() => setAll(true)}>Show {hidden} more</button>}
       {look.part && (all || wanted) && <p class="start-note">Only part of the workspace was looked through. A file that is not listed can be opened from Files.</p>}
     </div>

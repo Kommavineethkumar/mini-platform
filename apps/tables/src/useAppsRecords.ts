@@ -1,7 +1,7 @@
 // What a view over several apps shows, kept in step with the apps: the kinds they share, the records of the ones that are in the view, and
 // changing one. A change shows at once. It goes back to what the app says when the app refused it, or has the new value itself.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { AppsSource, Changed, KindRead } from "./appsSource";
+import type { AppsSource, Changed, Fields, KindRead } from "./appsSource";
 import { type FromApp, kindId, type ListedView, type MadeKind, type MadeRecord, rolesOf, type Row, rowKeyOf, toRow } from "./appsView";
 
 /** Undefined until they were asked for, null where they could not be. Nothing is asked for without a source. */
@@ -16,10 +16,10 @@ export interface Part { from: FromApp; kind?: MadeKind; read: KindRead }
 const EMPTY: KindRead = { state: "loading", records: [], mayWrite: false, people: [] };
 /** After this long an app that took a change and did not show it is believed as it is. */
 const SHOWN_MS = 5_000;
-type Waiting = { fields: Record<string, unknown>; at: number; taken?: boolean };
+type Waiting = { fields: Fields; at: number; taken?: boolean };
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? "") === JSON.stringify(b ?? "");
 
-export interface AppsRecords { parts: readonly Part[]; rows: readonly Row[]; people: readonly string[]; loading: boolean; change: (r: Row, fields: Record<string, unknown>) => Promise<Changed>; mayChange: (r: Row) => boolean }
+export interface AppsRecords { parts: readonly Part[]; rows: readonly Row[]; people: readonly string[]; loading: boolean; change: (r: Row, fields: Fields) => Promise<Changed>; mayChange: (r: Row) => boolean }
 
 export function useAppsRecords(source: AppsSource, view: ListedView, kinds: readonly MadeKind[] | null | undefined): AppsRecords {
   const [reads, setReads] = useState<ReadonlyMap<string, KindRead>>(new Map());
@@ -57,7 +57,7 @@ export function useAppsRecords(source: AppsSource, view: ListedView, kinds: read
   }), [parts, waiting]);
 
   const now = useRef({ parts, source }); now.current = { parts, source };
-  const change = useCallback(async (row: Row, fields: Record<string, unknown>): Promise<Changed> => {
+  const change = useCallback(async (row: Row, fields: Fields): Promise<Changed> => {
     const { parts: ps, source: s } = now.current, there: MadeRecord | undefined = ps.find((p) => p.kind && kindId(p.kind) === kindId(row.kind))?.read.records.find((r) => r.id === row.id);
     if (!there) return { ok: false, says: `“${row.title}” is not in ${row.kind.appName} any more.` };
     const mine: Waiting = { fields, at: Date.now() }, mineOnly = (to?: Waiting) => setWaiting((was) => { if (was.get(row.key) !== mine) return was; const next = new Map(was); if (to) next.set(row.key, to); else next.delete(row.key); return next; });
@@ -69,6 +69,6 @@ export function useAppsRecords(source: AppsSource, view: ListedView, kinds: read
   const people = useMemo(() => [...new Set(parts.flatMap((p) => p.read.people))], [parts]);
   return {
     parts, rows, people, change, loading: parts.some((p) => p.read.state === "loading"),
-    mayChange: (r) => parts.some((p) => p.kind && kindId(p.kind) === kindId(r.kind) && p.read.mayWrite),
+    mayChange: (r) => parts.some((p) => p.kind && kindId(p.kind) === kindId(r.kind) && p.read.mayWrite && p.read.state === "ready"),
   };
 }

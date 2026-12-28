@@ -1,0 +1,47 @@
+/* Records of several apps in one list (AppsView.tsx). A row is one line where there is room, and two in a narrow pane. */
+.ap { overflow-y: auto; container-type: inline-size; }
+.ap-list { padding: 0 var(--sp-3) var(--sp-6); }
+.ap-head { display: flex; align-items: baseline; gap: var(--sp-15); margin: var(--sp-4) 0 var(--sp-1); padding: 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ap-head > span { color: var(--muted); font-weight: var(--fw-normal); }
+.ap-head[data-late] { color: var(--danger-ink); }
+.ap-rows { list-style: none; margin: 0; padding: 0; }
+.ap-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 148px) minmax(0, 148px) minmax(0, 116px); align-items: center; column-gap: var(--sp-1); min-height: max(34px, var(--row)); border-bottom: 1px solid var(--hair); }
+.ap-row:hover, .ap-row:focus-within { background: var(--hover); }
+.ap-open { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: max(34px, var(--row)); padding: 0 var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.ap-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.ap-row[data-done] .ap-title { color: var(--muted); }
+.ap-app { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.ap-cell { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); padding: 0 var(--sp-15); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start; }
+button.ap-cell:hover, button.ap-cell[aria-expanded="true"] { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
+.ap-open:focus-visible, .ap-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
+.ap-word { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+span.ap-who > .ap-word, button.ap-who > .ap-word { display: block; }
+.ap-cell[data-late] { color: var(--danger-ink); }
+.ap-none, .ap-add { color: var(--muted); }
+.ap-add { display: inline-flex; align-items: center; gap: var(--sp-1); overflow: hidden; white-space: nowrap; opacity: 0; }
+.ap-row:hover .ap-add, .ap-row:focus-within .ap-add, .ap-cell[aria-expanded="true"] .ap-add { opacity: 1; }
+@media (hover: none) { .ap-add { opacity: 1; } }
+.ap-wait { display: grid; gap: var(--sp-4); padding: var(--sp-5); }
+@container (max-width: 640px) {
+  .ap-list { padding-inline: var(--sp-1); }
+  .ap-row { grid-template-columns: auto auto minmax(0, 1fr); padding-bottom: var(--sp-1); }
+  .ap-open { grid-column: 1 / -1; }
+  .ap-title { flex-grow: 1; }
+  .ap-status { margin-inline-start: 26px; } /* style-ok: under the name, past the app's icon */
+  .ap-status:empty, .ap-who:empty, .ap-date:empty { display: none; }
+  .ap-row:not(:has(.ap-status:not(:empty))) .ap-open + .ap-cell + .ap-cell { margin-inline-start: 26px; } /* style-ok: as above, for records with no status */
+}
+/* What one of the three opens. */
+.ap-pick { display: grid; gap: var(--sp-2); padding: var(--sp-2); }
+.ap-names { margin: 0 calc(-1 * var(--sp-1)); }
+.ap-days { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ap-do { justify-content: space-between; }
+/* What is in the view. */
+.aps { display: grid; gap: var(--sp-35); }
+.aps-app { display: grid; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.aps-app legend { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-1); padding: 0; font-weight: var(--fw-semibold); }
+.aps-uses { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-inline-start: 26px; color: var(--muted); font-size: var(--fs-sm); } /* style-ok: under the words of the box */
+.aps-uses > span { min-width: 0; overflow-wrap: anywhere; }
+.aps-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-2) 26px; } /* style-ok: under the words of the box */
+.aps-error { margin: 0; color: var(--danger-ink); }
+@media (forced-colors: active) { .ap-row { border-color: CanvasText; } }

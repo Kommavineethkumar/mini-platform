@@ -92,6 +92,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); font-family: var
 .files-open > svg { flex: none; color: var(--muted); }
 .files-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .files-folder { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.files-make { color: var(--muted); }
 .files-note { flex: none; color: var(--accent-text, var(--accent)); font-size: var(--fs-sm); }
 .files-time { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .files-x { position: absolute; right: var(--sp-1); display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: var(--ground); color: var(--muted); opacity: 0; }

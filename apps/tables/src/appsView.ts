@@ -2,6 +2,7 @@
 // fields say how far it is, who has it and when it is due. Only that is kept, in a room of the team ("apps-views"). The records stay
 // in their own apps and are read from there each time. What comes out of the room, and what an app says of itself, was written by
 // somebody else: it is checked or cut here before anything draws it. Pure.
+import type { AppField, AppFieldValue, AppRecord, AppRecordKind } from "@mini/sdk";
 import { newKey, text } from "./made";
 import { usual } from "./views/lanes";
 
@@ -21,11 +22,10 @@ export interface FromApp { app: string; table: string; appName: string; many: st
 export interface AppsView { name: string; by: { id: string; name: string }; at: number; from: FromApp[] }
 export type ListedView = AppsView & { id: string };
 
-export type FieldType = "text" | "long" | "number" | "date" | "datetime" | "yesno" | "choice" | "other";
-export interface KindField { name: string; /** "next contact" */ words: string; type: FieldType; options?: readonly string[]; required?: boolean }
+export type KindField = AppField;
 /** Records of one kind an app of the team shares: what `appsSource.ts` found out about them. */
-export interface MadeKind { app: string; appName: string; table: string; /** "repair", "repairs" */ one: string; many: string; /** The field that names a record. */ title: string; fields: readonly KindField[] }
-export interface MadeRecord { id: string; fields: Readonly<Record<string, unknown>> }
+export type MadeKind = AppRecordKind;
+export type MadeRecord = AppRecord;
 
 const ID = /^[0-9a-z]{4,20}$/, APP = /^[a-z0-9][\w.-]{0,199}$/i, FIELD = /^[A-Za-z]\w{0,39}$/;
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -112,7 +112,7 @@ export function statusOf(f: KindField | undefined, value: unknown): Status {
   return { label, key: label.toLowerCase(), done: f?.type === "yesno" ? value === true && (has(DONE_FIELD)(f) || has(STATUS)(f)) : OVER.test(label) };
 }
 /** What a person can set it to, with the value the app keeps for each. */
-export function statusChoices(f: KindField | undefined): { label: string; value: string | boolean }[] {
+export function statusChoices(f: KindField | undefined): { label: string; value: AppFieldValue }[] {
   if (!f) return [];
   return f.type === "yesno" ? [{ label: NO(f), value: false }, { label: YES(f), value: true }] : (f.options ?? []).map((o) => ({ label: o, value: o }));
 }
@@ -162,8 +162,10 @@ export interface Group { key: string; name: string; rows: Row[]; /** Late: said 
 /** The next day, counted in days of the calendar: a night with a clock change is a day like any other. */
 export function dayAfter(day: string, n: number): string { const [y = 1970, m = 1, d = 1] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); }
 export const today = (now: Date): string => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+/** Plain order: a language's own puts "~" before a digit. */
+const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** The soonest first, then by name. */
-const soonest = (a: Row, b: Row): number => (a.day || "~").localeCompare(b.day || "~") || (a.time || "~").localeCompare(b.time || "~") || a.title.localeCompare(b.title) || (a.key < b.key ? -1 : 1);
+const soonest = (a: Row, b: Row): number => order(a.day || "~", b.day || "~") || order(a.time || "~", b.time || "~") || a.title.localeCompare(b.title) || (a.key < b.key ? -1 : 1);
 export const isLate = (r: Row, day: string): boolean => !!r.day && r.day < day && !r.status.done;
 
 /** The rows in groups, none of them empty. */
@@ -194,17 +196,19 @@ export function groupsOf(rows: readonly Row[], by: By, day: string): Group[] {
   }
   for (const r of sorted) into(r.status.key, r.status.label || "No status", r);
   // Each app's own order of its steps, joined: a step stands after the ones that come before it in the app that has it.
-  const order = usual(stepsOf(sorted)), at = (g: Group) => { const i = order.indexOf(g.key); return i < 0 ? order.length : i; };
+  const steps = usual(stepsOf(sorted)), at = (g: Group) => { const i = steps.indexOf(g.key); return i < 0 ? steps.length : i; };
   return [...put.values()].sort((a, b) => Number(!a.key) - Number(!b.key) || Number(!!a.rows[0]?.status.done) - Number(!!b.rows[0]?.status.done) || at(a) - at(b));
 }
 /** The steps of every kind in one row of words, those of the kind with the most steps first. */
 function stepsOf(rows: readonly Row[]): string[] {
   const kinds = new Map(rows.map((r) => [kindId(r.kind), r.roles.status])), lists = [...kinds.values()].map((f) => statusChoices(f).map((c) => c.label.trim().toLowerCase())).sort((a, b) => b.length - a.length);
   const out: string[] = [];
+  // First steps stand together at the start.
+  let firsts = 0;
   for (const list of lists) list.forEach((step, i) => {
     if (out.includes(step)) return;
     const before = list.slice(0, i).reverse().find((s) => out.includes(s));
-    out.splice(before === undefined ? (i === 0 ? 0 : out.length) : out.indexOf(before) + 1, 0, step);
+    out.splice(before !== undefined ? out.indexOf(before) + 1 : i === 0 ? firsts++ : out.length, 0, step);
   });
   return out;
 }

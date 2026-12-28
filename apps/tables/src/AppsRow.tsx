@@ -1,8 +1,9 @@
 // One record in a view over several apps: which app it is from, its name, and how far it is, who has it and when it is due. The name opens
 // it in its app; each of the other three changes it there. Where it can't be changed they are words, not buttons.
 import { AppIcon, Avatar, Button, DateField, DateTimeField, Field, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { mini } from "@mini/sdk";
+import { type AppFieldValue, mini } from "@mini/sdk";
 import { useState } from "preact/hooks";
+import type { Fields } from "./appsSource";
 import { dayAfter, dayValue, dayWords, isLate, plainName, type Role, type Row, statusChoices, upper } from "./appsView";
 import { Chip } from "./views/Chip";
 
@@ -15,7 +16,7 @@ export function AppsRow({ row, day, hue, mayChange, onOpen, onAsk, asked }: { ro
   const cell = (role: Role, name: string, value: string, shown: preact.ComponentChildren) => {
     const f = roles[role];
     if (!f) return <span class={`ap-cell ap-${role}`} />;
-    if (!mayChange) return <span class={`ap-cell ap-${role}`} data-late={role === "date" && late ? "" : undefined}><span class="sr-only">{name}: </span>{value ? shown : <span class="ap-none"><span aria-hidden="true">–</span><span class="sr-only">none</span></span>}</span>;
+    if (!mayChange || f.fixed) return <span class={`ap-cell ap-${role}`} data-late={role === "date" && late ? "" : undefined}><span class="sr-only">{name}: </span>{value ? shown : <span class="ap-none"><span aria-hidden="true">–</span><span class="sr-only">none</span></span>}</span>;
     return (
       <button type="button" class={`ap-cell ap-${role}`} data-col={role} data-empty={value ? undefined : ""} data-late={role === "date" && late ? "" : undefined} aria-haspopup={role === "status" ? "menu" : "dialog"} aria-expanded={asked === role} aria-label={`${name}: ${value || "none"}${role === "date" && late ? ", late" : ""}. Change it`} title={`Change ${f.words}`}
         onClick={(e) => { const el = e.currentTarget, r = el.getBoundingClientRect(); onAsk({ row, role, from: el, at: { x: Math.max(8, Math.min(r.left, window.innerWidth - WIDTH[role] - 8)), y: r.bottom + 4 } }); }}>
@@ -38,10 +39,10 @@ export function AppsRow({ row, day, hue, mayChange, onOpen, onAsk, asked }: { ro
 }
 
 /** What a press on one of the three opens: the steps its app has, the team's names, or a day. */
-export function Change({ asked, day, names, me, onSet, onClose }: { asked: Asked; day: string; names: readonly string[]; me: string; onSet: (fields: Record<string, unknown>, says: string) => void; onClose: () => void }) {
+export function Change({ asked, day, names, me, onSet, onClose }: { asked: Asked; day: string; names: readonly string[]; me: string; onSet: (fields: Fields, says: string) => void; onClose: () => void }) {
   const { row, role, at, from } = asked, f = row.roles[role];
   if (!f) return null;
-  const set = (value: unknown, says: string) => { onClose(); onSet({ [f.name]: value }, says); };
+  const set = (value: AppFieldValue, says: string) => { onClose(); onSet({ [f.name]: value }, says); };
   if (role === "status") {
     const many = statusChoices(f);
     return <Popover x={at.x} y={at.y} width={WIDTH.status} from={from} label={`${upper(f.words)} of ${row.title}`} onClose={onClose}>
@@ -50,7 +51,7 @@ export function Change({ asked, day, names, me, onSet, onClose }: { asked: Asked
   }
   return <Popover role="dialog" x={at.x} y={at.y} width={WIDTH[role]} from={from} label={`${upper(f.words)} of ${row.title}`} onClose={onClose}>
     {role === "who" ? <Names {...{ row, names, me }} required={f.required} label={upper(f.words)} onPick={(name) => set(name, name ? `“${row.title}” is with ${plainName(name) === plainName(me) ? "you" : name} now` : `Nobody has “${row.title}” now`)} />
-      : <Day {...{ row, day }} timed={f.type === "datetime"} required={f.required} label={upper(f.words)} onPick={(d, t) => set(dayValue(f, d, t) || null, d ? `“${row.title}” is for ${dayWords(d, day).toLowerCase().replace(/^\w{3} /, (w) => upper(w))} now` : `“${row.title}” has no date now`)} />}
+      : <Day {...{ row, day }} timed={f.type === "datetime"} required={f.required} label={upper(f.words)} onPick={(d, t) => set(dayValue(f, d, t), d ? `“${row.title}” is for ${dayWords(d, day).toLowerCase().replace(/^\w{3} /, (w) => upper(w))} now` : `“${row.title}” has no date now`)} />}
   </Popover>;
 }
 
