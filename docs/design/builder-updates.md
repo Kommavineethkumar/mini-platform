@@ -56,7 +56,8 @@ And on 2026-12-28, as five people on one shared app:
   Only for apps made in Builder: people use one of those together, so two versions side by side matter more than they do for Mini's own
   apps, which offer an update beside their name. Someone who was offline sees it when they are back.
 - **The maker's words travel in `listing/listing.json`** of the package too (`core/package.ts`), so Mini can show them before the update is taken. A
-  version nobody wrote words for has no such file.
+  version nobody wrote words for has no such file. The Portal passes the words on with the catalogue entry (`listing`, PORTAL_API.md); from a
+  Portal that doesn't yet, the notice comes without them, and the app itself says them once after the update, as before.
 - **Someone who is typing is not interrupted.** The page tells Mini when a form or a dialog holds something that was not there before, or when
   words are being typed outside of one, and when that is over (`core/app/saving.ts`, the `typing` message, CONTRACT § 5). A new version
   that arrives meanwhile, by their own press or by itself, waits: "It opens when you finish what you are writing." **Open it now** goes on without
