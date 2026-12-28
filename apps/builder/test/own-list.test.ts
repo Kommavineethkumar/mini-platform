@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 // "Start with your own list" (core/ownList.ts, ui/OwnStart.tsx): what is typed becomes an app whose fields can be changed by hand.
 import { describe, expect, it } from "vitest";
+import { readTables } from "../src/core/app/records";
 import { applyFields, readFields } from "../src/core/fieldsEdit";
 import { newRow } from "../src/core/fieldRows";
 import { firstRows, ownList } from "../src/core/ownList";
 import { composeApp } from "../src/core/ready/compose";
 import { ownApp } from "../src/core/ready/own";
+import { listWords, readListWords } from "../src/core/typedWords";
 
 describe("what it is a list of", () => {
   it.each([
@@ -33,4 +35,18 @@ it("makes a list whose name is more than one word", () => {
     const read = readFields(composeApp(ownApp(ownList(said, [newRow("Name"), newRow("Kept in"), newRow("Status", "choice", ["New", "Done"]), newRow("Bought on", "date"), newRow("Cost", "number")]))).html);
     expect(read?.tables[0]?.rows.map((r) => r.label)).toEqual(["Name", "Kept in", "Status", "Bought on", "Cost"]);
   }
+});
+
+it("keeps a record of another app in a field, found by what it was said to find", () => {
+  const rows = [newRow("What"), newRow("Customer", "record"), { ...newRow("Van", "record"), kind: "vehicles" }, newRow("Notes", "long")];
+  const own = ownList("Jobs", rows);
+  expect(own.fields.slice(1, 3)).toEqual([{ label: "Customer", type: "record" }, { label: "Van", type: "record", kind: "vehicles" }]);
+  const html = composeApp(ownApp(own)).html;
+  expect(readTables(html).tables[0]?.fields.filter((f) => f.type === "record").map((f) => [f.name, f.kind])).toEqual([["customer", "customer"], ["van", "vehicle"]]);
+  expect(html).toContain("line(r.customer?.name, r.van?.name)");
+  // What is typed there is still there after Mini was closed.
+  const again = readListWords(listWords("Jobs", rows, firstRows()));
+  expect(again?.rows.map((r) => [r.label, r.type, r.kind])).toEqual([["What", "text", undefined], ["Customer", "record", undefined], ["Van", "record", "vehicles"], ["Notes", "long", undefined]]);
+  // A kind it knows nothing of is words.
+  expect(ownApp({ name: "Jobs", one: "job", fields: [{ label: "What", type: "text" }, { label: "!", type: "record" }] }).tables.jobs?.fields).toMatchObject({ field2: "text" });
 });

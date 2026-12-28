@@ -58,7 +58,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
 /** The rules each block needs beside the kit's, as a string literal for its source. They dress a made app, not Mini. */
 const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}select.field{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-file[hidden]{display:none}'),
+  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}.mk-far{overflow:hidden;white-space:nowrap;text-align:start;cursor:pointer}.mk-far.mk-none{color:var(--muted)}select.field,.field.mk-far{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl),.field.mk-far:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-file[hidden]{display:none}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}.mk-said{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -91,14 +91,14 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   for (const name of Object.keys(t.fields)) {
     if (((t.hidden && t.hidden.includes(name)) || (skip && skip.includes(name))) && name !== t.title) continue;
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
-    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link";
+    const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link", far = type === "record" && host && host.records ? host.records(more) : null;
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
     if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
     fields.count = (fields.count || 0) + 1;
-    const id = "mini-field-" + fields.count, f = { name, label, type, had, file: had || null };
+    const id = "mini-field-" + fields.count, f = { name, label, type, had, file: had || null, far: Boolean(far && far.pick) };
     const kind = { number: "number", date: "date", datetime: "datetime-local", yesno: "checkbox", email: "email", url: "url", file: "file" }[type] || "text";
-    const input = f.input = miniEl(pick ? "select" : type === "long" ? "textarea" : "input", type === "yesno" ? "" : "field", null, { id, name, type: pick || type === "long" ? null : kind, step: type === "number" ? "any" : null, "data-k": "f:" + name, "aria-required": need ? "true" : null, "aria-describedby": id + "-e", placeholder: type === "list" ? "Separate with commas" : null, autocomplete: "off" });
-    let value = had === null || had === undefined ? "" : Array.isArray(had) ? had.join(", ") : String(had);
+    const input = f.input = far && far.pick ? miniEl("button", "field mk-far", null, { id, type: "button", "data-k": "f:" + name, "aria-haspopup": "dialog", "aria-describedby": id + "-e" }) : miniEl(pick ? "select" : type === "long" ? "textarea" : "input", type === "yesno" ? "" : "field", null, { id, name, type: pick || type === "long" ? null : kind, step: type === "number" ? "any" : null, "data-k": "f:" + name, "aria-required": need ? "true" : null, "aria-describedby": id + "-e", placeholder: type === "list" ? "Separate with commas" : null, autocomplete: "off" });
+    let value = had === null || had === undefined ? "" : Array.isArray(had) ? had.join(", ") : type === "record" ? had.name : String(had);
     if (pick) {
       let list = more.split("|").map((o) => o.trim()).filter(Boolean).map((o) => [o, o]);
       if (type === "link") {
@@ -109,8 +109,8 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       if (!list.some((o) => o[0] === value)) list.push([value, type === "link" ? "Not there any more" : value]);
       for (const o of list) input.append(miniEl("option", "", o[1], { value: o[0] }));
     }
-    if (type === "yesno") input.checked = had === true; else if (type !== "file") input.value = type === "datetime" ? value.slice(0, 16) : value;
-    f.raw = () => type === "yesno" ? input.checked : type === "file" ? f.file : input.value;
+    if (type === "yesno") input.checked = had === true; else if (type !== "file" && !f.far) input.value = type === "datetime" ? value.slice(0, 16) : value;
+    f.raw = () => type === "yesno" ? input.checked : type === "file" || f.far ? f.file : input.value;
     f.was = f.raw();
     f.err = miniEl("span", "form-error", "", { id: id + "-e" });
     f.err.hidden = true;
@@ -124,6 +124,22 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       const cap = miniEl("label", "", text, { for: id });
       if (need) cap.append(miniEl("span", "", " (required)", { "aria-hidden": "true" }));
       row.append(cap);
+      if (f.far) {
+        const paint = () => {
+          input.textContent = f.file ? f.file.name : "Choose";
+          input.classList.toggle("mk-none", !f.file);
+          input.setAttribute("aria-label", text + (need ? " (required)" : "") + ": " + (f.file ? f.file.name : "none chosen"));
+        };
+        input.addEventListener("click", async () => {
+          const got = await far.pick(f.file);
+          if (got === undefined) return;
+          f.file = got;
+          mark(f, "");
+          paint();
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        paint();
+      }
       if (type !== "file") row.append(input);
       else {
         const drop = miniEl("label", "mk-drop"), line = miniEl("div", "mk-file"), what = miniEl("span", "grow", "", { role: "status" }), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + label });
@@ -169,7 +185,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       for (const f of all) {
         if (f.busy) throw new Error("Wait a moment: the " + f.label + " is still being added.");
         const v = f.raw();
-        if (f.type === "file" || f.type === "yesno") out[f.name] = v;
+        if (f.type === "file" || f.type === "yesno" || f.far) out[f.name] = v;
         else if (v === f.was && f.had !== undefined) out[f.name] = f.had;
         else if (f.type === "number") out[f.name] = v !== "" ? Number(v) : f.input.validity && f.input.validity.badInput ? NaN : null;
         else if (f.type === "list") out[f.name] = v.split(/[,\n]/).map((i) => i.trim()).filter(Boolean);
@@ -590,6 +606,14 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   const renamed = (f) => t.labels && t.labels[f], after = (f) => String(t.fields[f]).replace(/^[^:]*:/, "").split("|").map((w) => w.trim());
   const label = (f) => renamed(f) || (f.charAt(0).toUpperCase() + f.slice(1).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase());
   const more = (t.added || []).filter(has), long = (f) => kind(f) === "long";
+  const other = (of, v) => {
+    const all = v.ref && host && host.records ? host.records(of) : null;
+    if (!all || !all.show) return v.name;
+    const b = miniEl("button", "", v.name, { type: "button", title: "See its details" });
+    b.style.cssText = "padding:0;border:0;background:none;color:var(--accent);font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer";
+    b.addEventListener("click", (e) => { e.stopPropagation(); all.show(v); });
+    return b;
+  };
   const shown = (f, r, plain) => {
     const v = r[f], k = kind(f);
     if (k === "yesno") return v ? "Yes" : "No";
@@ -600,6 +624,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (k === "link") return say.name(after(f)[0], v);
     if (k === "list") return v.join(", ");
     if (k === "file") return plain ? v.name : miniFile(v, false, Object.keys(t.fields).filter((x) => kind(x) === "file").map((x) => r[x]));
+    if (k === "record") return plain ? v.name : other(after(f)[0], v);
     return k === "url" && !plain ? say.link(v) : String(v);
   };
   return all[name] = {

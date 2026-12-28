@@ -62,6 +62,8 @@ The person decides about a list without code: **Your other apps can use these**,
 `sharedRecordsBootSource(html, parts)` takes serialised functions `(handle, tools) => members`; what they give is added to every handle
 (`tools`: `host`, `find()`, `rows()`, the kind and its words). A part cannot use anything outside its own body.
 
+- [A field that holds a record of another app](builder-app-record-links.md): `pick`, `at`, `show` and `open`.
+
 ## Limits
 
 500 records from an app, 12 kinds in one app, 24 live lists in a page. Read only: a change goes through the other app's own actions. A record

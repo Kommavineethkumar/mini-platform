@@ -8,7 +8,7 @@
 // change is written as an ask for the model (`fieldsModelAsk`). Pure: no DOM, no Preact.
 import { type FieldType, readField, readTables, type TableField, type TableSpec, TABLES_ATTR } from "./app/records";
 import { tableOffer } from "./app/sharedData";
-import { type FieldRow, type FieldWord, kindLabel, KINDS, type RowSide, rowProblem, usedRows, workWords } from "./fieldRows";
+import { type FieldRow, type FieldWord, kindLabel, KINDS, looksFor, type RowSide, rowProblem, usedRows, workWords } from "./fieldRows";
 import { type WorkSide, workText } from "./app/worked";
 import { tablesText, WEBSITE } from "./ready/declare";
 
@@ -73,12 +73,13 @@ function rowOf(html: string, tables: readonly TableSpec[], t: TableSpec, f: Tabl
   const side = (s: WorkSide): RowSide => ("number" in s ? { typed: String(s.number) } : s);
   // What people typed in a field is still there: it never becomes one that is worked out, nor the other way round.
   if (f.works) return { id: f.name, label: f.label ?? plainName(f.name), type: "worked", kinds: ["worked"], work: { a: side(f.works.a), op: f.works.op, b: side(f.works.b) } };
-  const kinds = added && f.type !== "link" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
+  const kinds = added && f.type !== "link" && f.type !== "record" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
   const stays = staysFor(html, tables, t, f, added);
   return {
     id: f.name, label: f.label ?? plainName(f.name), type: f.type, kinds,
     ...(f.options ? { options: wordsOf(f) } : {}), ...(f.required ? { required: true } : {}), ...(f.unique ? { unique: true } : {}),
     ...(f.type === "link" ? { kindWords: `From ${tables.find((x) => x.name === f.table)?.many ?? "another list"}` } : {}),
+    ...(f.type === "record" ? { kind: f.kind, kindWords: "From another app" } : {}),
     ...(stays ? { stays } : {}),
   };
 }
@@ -119,6 +120,7 @@ function typeText(row: FieldRow, words: readonly string[], was: TableField | und
   if (row.type === "choice") return `choice: ${words.join(" | ")}`;
   const need = row.required && row.type !== "yesno" && row.type !== "file" ? "!" : "";
   if (row.type === "link") return `link${need}: ${was?.table ?? ""}`;
+  if (row.type === "record") return `record${need}: ${was?.kind ?? looksFor(row)}`;
   return `${row.type}${need}${row.unique ? " unique" : ""}`;
 }
 
