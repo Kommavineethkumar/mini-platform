@@ -312,6 +312,9 @@ fn set_status(state: &S, acct: &AccountRow, status: &str) {
             "portal.status",
             json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status }),
         ));
+        if status == "online" {
+            state.widgets.back_online(&acct.id);
+        }
     }
 }
 

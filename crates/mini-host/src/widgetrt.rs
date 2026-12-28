@@ -298,12 +298,21 @@ impl Hub {
     /// instead of at their next period, which for a list of tasks is minutes away. What is not on screen costs nothing now, but is due,
     /// so it is read when it is shown rather than showing what was true before the change.
     pub fn touched(&self, app_id: &str) {
+        self.bring_forward(|e| e.app_id == app_id);
+    }
+
+    /// The Portal of this account answers again: what its widgets read while it did not may be a copy, or nothing.
+    pub fn back_online(&self, account: &str) {
+        self.bring_forward(|e| e.ctx.account.as_deref() == Some(account));
+    }
+
+    fn bring_forward(&self, about: impl Fn(&Entry) -> bool) {
         let sooner = {
             let mut inner = self.lock();
             let now = self.now();
             let Inner { entries, holders, .. } = &mut *inner;
             let shown: HashSet<&String> = holders.values().flatten().collect();
-            entries.iter_mut().filter(|(_, e)| e.app_id == app_id).fold(false, |any, (k, e)| (e.touch(now) && shown.contains(k)) || any)
+            entries.iter_mut().filter(|(_, e)| about(e)).fold(false, |any, (k, e)| (e.touch(now) && shown.contains(k)) || any)
         };
         if sooner {
             self.poke();
@@ -1269,6 +1278,25 @@ mod tests {
         let due = hub.due_keys();
         assert_eq!(due.len(), 1, "only the app that changed while its widget was hidden");
         assert!(due[0].contains("#a/w/"));
+    }
+
+    #[test]
+    fn a_portal_that_answers_again_brings_its_own_accounts_widgets_forward() {
+        let hub = Hub::default();
+        let of = |account: &str| Context { workspace: format!("{account}/w"), account: Some(account.into()), ..Default::default() };
+        hub.watch("one", &of("acct_a"), &[("a".into(), "w".into(), json!({}))]);
+        hub.watch("two", &of("acct_b"), &[("a".into(), "w".into(), json!({}))]);
+        hub.watch("three", &Context { workspace: "local:w".into(), ..Default::default() }, &[("a".into(), "w".into(), json!({}))]);
+        let now = hub.now();
+        for e in hub.lock().entries.values_mut() {
+            e.apply(now, 300, Outcome { result: Ok(json!({ "kind": "metric", "value": 1 })), stats: RunStats::default(), wall_ms: 1, timed_out: false }, 0.0);
+        }
+        hub.skew(20_000);
+        assert!(hub.due_keys().is_empty());
+        hub.back_online("acct_a");
+        let due = hub.due_keys();
+        assert_eq!(due.len(), 1, "{due:?}");
+        assert!(due[0].starts_with("acct_a|"));
     }
 
     #[test]

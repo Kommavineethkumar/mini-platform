@@ -149,4 +149,12 @@ describe("a team's records", () => {
     const never = await live({ refuse: "forbidden" }).read();
     expect(never.empty?.text).toBe("No leads yet. Open Crm to add one.");
   });
+  it("someone new to the app who is offline is not told that there is nothing: it cannot be known", async () => {
+    expect((await live({ refuse: "offline" }).read()).empty?.text).toBe("Crm cannot reach your workspace right now.");
+    // Nothing was ever shared, or there is no workspace: there is nothing to wait for.
+    for (const w of [{ refuse: "not_found" }, {}]) expect((await live(w).read()).empty?.text).toBe("No leads yet. Open Crm to add one.");
+    // What they keep themselves shows without a connection.
+    const own = await live({ refuse: "offline", mine: LEADS }).read();
+    expect([own.value, own.footer]).toEqual([3, undefined]);
+  });
 });

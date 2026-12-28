@@ -725,8 +725,9 @@ type CapHost = {
 /**
  * Reads a table the workspace shares. `live()`: everything read so far came from the workspace itself, not from the copy on this device.
  * `closed()`: the workspace answered that this person may not see it, so nothing is read, not from the copy either.
+ * `away()`: it did not answer at all, so what is there cannot be said.
  */
-export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; closed(): boolean };
+export type SharedReader = ((table: string) => Promise<unknown[]>) & { live(): boolean; closed(): boolean; away(): boolean };
 
 /**
  * Records in the app's own storage, one key each. With `team`, the app's key, shared ones are read from the workspace. Serialised into the page and the worker. `queue` is how a page saves (saving.ts);
@@ -761,10 +762,11 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
       const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
-      let copies = 0, closed = false;
+      let copies = 0, closed = false, away = false;
       const read = async (table: string): Promise<unknown[]> => {
         const room = team ? ((await host?.cap("collab.room", "read", { room: `${team}.t-${table}`, scope: "workspace" }).catch((e: { code?: unknown } | null) => {
           if (e?.code === "forbidden") closed = true;
+          else if (e?.code !== "not_found") away = true;
           return null;
         })) as { live?: unknown; entries?: unknown } | null | undefined) : null;
         if (room?.live === true && Array.isArray(room.entries)) {
@@ -779,7 +781,7 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...kept.value, id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });
       };
-      return Object.assign(read, { live: () => copies === 0, closed: () => closed });
+      return Object.assign(read, { live: () => copies === 0, closed: () => closed, away: () => away });
     },
     put: (table, record, from) => queue?.put(`${prefix}${table}:${record.id}`, record, from),
     drop: (table, id) => queue?.drop(`${prefix}${table}:${id}`),

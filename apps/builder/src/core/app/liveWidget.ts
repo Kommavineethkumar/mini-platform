@@ -62,7 +62,7 @@ function liveTable(t: TableSpec): LiveTable {
   return {
     spec: t, dates,
     ...(s ? { status: { name: s.name, yes: s.kind === "yesno", done: s.kind === "choice" ? s.options.filter(saysDone) : [] } } : {}),
-    ...(by && by.options && by.options.length <= 12 ? { by: { name: by.name, options: [...by.options] } } : {}),
+    ...(by?.options && by.options.length <= 12 ? { by: { name: by.name, options: [...by.options] } } : {}),
     ...(fact ? { fact: fact.name } : {}),
   };
 }
@@ -143,13 +143,14 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
       const taken = (list: unknown[]) => list.filter((r): r is Row => r !== null);
 
       // The workspace's records while those are what the person uses; their own otherwise, and the workspace's for someone who has none.
-      let shared = await store.shared(), rows: Row[];
+      let shared = await store.shared(), rows: Row[], away = false;
       if (shared) rows = taken((await shared(spec.name)).map(slim));
       else {
         rows = taken((await store.load(spec.name, slim)) as unknown[]);
         if (!rows.length && cfg.team) {
           const team = await store.shared(true), theirs = team ? taken((await team(spec.name)).map(slim)) : [];
           if (team?.live() && theirs.length) { shared = team; rows = theirs; }
+          away = team?.away() === true;
         }
       }
 
@@ -204,7 +205,7 @@ export function liveAnswers(cfg: LiveWorkerConfig, tools: ReturnType<typeof reco
       if (closed) return nothing(`These ${spec.many} are not shared with you any more.`, "lock");
       // The workspace could not be asked: what this device has is shown as what it is, a copy.
       const old = shared && !shared.live() ? { footer: { text: "Offline. This is how it was last time." } } : {};
-      if (!rows.length) return "footer" in old ? nothing(`${cfg.name} cannot reach your workspace right now.`) : nothing(`No ${spec.many} yet. Open ${cfg.name} to add one.`);
+      if (!rows.length) return away || "footer" in old ? nothing(`${cfg.name} cannot reach your workspace right now.`) : nothing(`No ${spec.many} yet. Open ${cfg.name} to add one.`);
 
       if (kind === "by" && t.by) {
         const by = t.by, many = new Map(by.options.map((o) => [o, 0]));
