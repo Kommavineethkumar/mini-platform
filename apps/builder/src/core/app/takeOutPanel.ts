@@ -28,7 +28,7 @@ export const OUT_CSS = [
 const P = "[data-mini-paper]";
 export const PAPER_CSS = [
   // style-ok: ink on paper. What is printed is black on white whatever theme it is shown in
-  `${P}{--ink:#18181b;--soft:#52525b;--line:#d4d4d8;display:block;color:var(--ink);background:#fff;font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;print-color-adjust:exact;-webkit-print-color-adjust:exact}`,
+  `${P}{all:initial;box-sizing:border-box;--ink:#18181b;--soft:#52525b;--line:#d4d4d8;display:block;color:var(--ink);background:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;print-color-adjust:exact;-webkit-print-color-adjust:exact}`,
   `${P} :not(style){all:revert;box-sizing:border-box}`,
   `${P} h1{margin:0;font-size:22px;font-weight:600;line-height:1.25}`, // style-ok: a heading on paper
   `${P} h2{margin:0 0 6px;font-size:15px;font-weight:600;line-height:1.3;break-after:avoid}`, // style-ok: the same
@@ -88,7 +88,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
   const { el, button, choose, num, count, capital, label } = ui;
   const { tools } = io;
   /** What was chosen for a table, while the app is open. */
-  const kept = new Map<string, { off: Set<string>; how: How; open: boolean }>();
+  const kept = new Map<string, { off: Set<string>; how: How | null; open: boolean }>();
   /** Pictures of one print: more of them, and the page takes minutes. */
   const PICTURES = 200;
 
@@ -109,36 +109,51 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
   const filled = (f: TableField, v: unknown) => !tools.blank(v) && !(f.type === "yesno" && v !== true);
   const kind = (f: TableField) => (f.type === "number" ? "n" : f.type === "date" || f.type === "datetime" ? "d" : f.type === "url" || f.type === "email" ? "u" : f.type === "long" ? "l" : "");
 
+  /** Puts the picture there, in place of its name. */
+  const load = async (img: HTMLImageElement, file: unknown) => {
+    try {
+      img.src = (await io.file?.url(file)) ?? "";
+      await img.decode?.();
+      img.nextElementSibling?.remove();
+    } catch {
+      // It is on a teammate's computer, or no picture after all: its name says which one it is.
+      img.remove();
+    }
+  };
   /** The records as elements for paper. `few`: only what fits the picture of the first page. `pictures` hears of every place for one. */
   const paper = (parts: OutPart[], how: How, about: string, few: number, pictures?: (img: HTMLImageElement, file: unknown) => void): HTMLElement => {
     const root = el("div", { "data-mini-paper": "", ...(how === "alone" ? { class: "alone" } : {}) });
     const one = parts.length === 1 ? (parts[0] as OutPart) : null;
     let wide = false;
-    const head = one && one.records.length === 1 && how !== "list" ? [] : [el("h1", {}, one ? capital(one.t.many) : cfg.app)];
+    const single = one && one.records.length === 1 && how !== "list" ? (one.records[0] as AppRecord) : null;
+    const head = el("h1", {}, one && single ? tools.title(one.t, single) : one ? capital(one.t.many) : cfg.app);
     const blocks = parts.map((p) => {
       const rows = p.records.slice(0, few).map((r) => tools.work(p.t, r));
       const title = one ? [] : [el("h2", {}, `${capital(p.t.many)} (${num(p.records.length)})`)];
       if (how === "list") {
         // A column with nothing in it is only empty paper.
-        const fields = p.fields.filter((f) => f.name === p.t.title || p.records.some((r) => !tools.blank(tools.work(p.t, r)[f.name])));
+        const fields = p.fields.filter((f) => f.name === p.t.title || p.records.some((r) => !tools.blank((f.works ? tools.work(p.t, r) : r)[f.name])));
         const room = fields.reduce((n, f) => n + (f.type === "long" ? 3 : f.type === "text" || f.type === "link" || f.type === "record" || f.type === "url" || f.type === "email" || f.type === "list" ? 1.6 : 1), 0);
         if (room > 8) wide = true;
         if (room > 14) root.classList.add("many");
         const names = (f: TableField) => (kind(f) ? { class: kind(f) } : {});
+        // 33.7 under 26.35 reads as another size of number: as many places after the point as the longest has.
+        const places = new Map(fields.filter((f) => f.type === "number").map((f) => [f.name, Math.min(6, Math.max(0, ...rows.map((r) => /\.(\d+)$/.exec(String(r[f.name] ?? ""))?.[1]?.length ?? 0)))]));
+        const says = (f: TableField, v: unknown) => (typeof v === "number" && places.get(f.name) ? v.toLocaleString(undefined, { minimumFractionDigits: places.get(f.name), maximumFractionDigits: 10 }) : bulk.show(f, v));
         return el("div", { class: "part" }, ...title, el("table", {},
           el("thead", {}, el("tr", {}, ...fields.map((f) => el("th", { scope: "col", ...names(f) }, label(f))))),
-          el("tbody", {}, ...rows.map((r) => el("tr", {}, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row", ...names(f) }, bulk.show(f, r[f.name])) : el("td", names(f), bulk.show(f, r[f.name])))))))));
+          el("tbody", {}, ...rows.map((r) => el("tr", {}, ...fields.map((f) => (f.name === p.t.title ? el("th", { scope: "row", ...names(f) }, says(f, r[f.name])) : el("td", names(f), says(f, r[f.name])))))))));
       }
-      return el("div", { class: "part" }, ...title, ...rows.map((r) => el("div", { class: "one" }, el("h2", {}, tools.title(p.t, r)), el("dl", {}, ...p.fields.filter((f) => f.name !== p.t.title && filled(f, r[f.name])).map((f) => {
+      return el("div", { class: "part" }, ...title, ...rows.map((r) => el("div", { class: "one" }, single ? null : el("h2", {}, tools.title(p.t, r)), el("dl", {}, ...p.fields.filter((f) => f.name !== p.t.title && filled(f, r[f.name])).map((f) => {
         const v = r[f.name];
         const picture = f.type === "file" && isPicture(v) && pictures ? el("img", { alt: "" }) : null;
         if (picture) pictures?.(picture, v);
         const words = bulk.show(f, v);
-        return el("div", { class: picture || f.type === "long" || words.length > 90 ? `whole${f.type === "long" ? " l" : ""}` : "" }, el("dt", {}, label(f)), el("dd", {}, words, picture));
+        return el("div", { class: picture || f.type === "long" || words.length > 90 ? `whole${f.type === "long" ? " l" : ""}` : "" }, el("dt", {}, label(f)), el("dd", {}, ...(picture ? [picture, el("span", {}, words)] : [words])));
       })))));
     });
     // style-ok: the numbers of the pages, in ink on paper
-    root.append(el("style", {}, `${cfg.paper}@page{${wide ? "size:landscape;" : ""}@bottom-right{content:counter(page) " / " counter(pages);font-size:9pt;color:#52525b}}`), ...head, el("p", { class: "about" }, about), ...blocks);
+    root.append(el("style", {}, `${cfg.paper}@page{${wide ? "size:landscape;" : ""}@bottom-right{content:counter(page) " / " counter(pages);font:9pt system-ui,sans-serif;color:#52525b}}`), head, el("p", { class: "about" }, about), ...blocks);
     if (wide) root.dataset.wide = "";
     return root;
   };
@@ -147,7 +162,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
 
   const open = (ask: OutAsk, word = "", bad = false, at = 0) => {
     const { t } = ask;
-    const mine = kept.get(t?.name ?? "") ?? { off: new Set<string>(), how: ask.choices?.[at]?.ids.length === 1 ? "full" : "list", open: false };
+    const mine = kept.get(t?.name ?? "") ?? { off: new Set<string>(), how: null, open: false };
     kept.set(t?.name ?? "", mine);
     const choices = ask.choices ?? [];
     const choice = choices[at];
@@ -164,6 +179,9 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
           return { t: spec, fields: t ? fields.filter((f) => f.name === spec.title || !mine.off.has(f.name)) : fields, records: rowsOf(spec) };
         })
         .filter((p) => p.records.length > 0);
+    const total = parts().reduce((n, p) => n + p.records.length, 0);
+    /** One record is worth reading whole, many are worth comparing, until something else is chosen. */
+    const how = (): How => (total === 1 ? (mine.how === "list" ? "list" : "full") : (mine.how ?? "list"));
     const day = () => new Date().toLocaleDateString(undefined, { dateStyle: "long" });
     const about = (all: OutPart[]) => {
       const p = all[0];
@@ -184,7 +202,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
     const draw = () => {
       const all = parts();
       if (all.length === 0) return void page.replaceChildren();
-      const sheet = paper(all, mine.how, about(all), mine.how === "list" ? 40 : mine.how === "full" ? 8 : 1);
+      const sheet = paper(all, how(), about(all), how() === "list" ? 40 : how() === "full" ? 8 : 1, io.file ? (img, file) => void load(img, file) : undefined);
       // A page of 210 by 297 mm, with the edges the print has.
       const [w, h] = sheet.dataset.wide === undefined ? [794, 1123] : [1123, 794];
       page.replaceChildren(sheet);
@@ -217,20 +235,10 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       let sheet: HTMLElement | null = null;
       await ui.during("Making the page", async () => {
         const all = parts();
-        sheet = paper(all, mine.how, about(all), Infinity, io.file ? (img, file) => void waits.push({ img, file }) : undefined);
+        sheet = paper(all, how(), about(all), Infinity, io.file ? (img, file) => void waits.push({ img, file }) : undefined);
         for (const { img } of waits.slice(PICTURES)) img.remove();
-        const src = io.file?.url;
-        for (let i = 0; src && i < Math.min(waits.length, PICTURES); i += 8)
-          await Promise.all(waits.slice(i, i + 8).map(async ({ img, file }) => {
-            try {
-              img.src = await src(file);
-              await img.decode?.();
-            } catch {
-              // It is on a teammate's computer, or no picture after all: its name says which one it is.
-              img.remove();
-            }
-          }));
-        return () => again();
+        for (let i = 0; i < Math.min(waits.length, PICTURES); i += 8) await Promise.all(waits.slice(i, i + 8).map((w) => load(w.img, w.file)));
+        return () => again(waits.length > PICTURES ? `The first ${num(PICTURES)} pictures are on the page. The others are there by name.` : "");
       }, (message) => again(message, true));
       const made = sheet as HTMLElement | null;
       if (!made) return;
@@ -265,8 +273,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
       } });
       return el("label", { class: "c" }, box, el("span", {}, label(f)));
     })));
-    const hows: { label: string; value: How }[] = [{ label: "As a list", value: "list" }, { label: "Each in full", value: "full" }, { label: "Each on its own page", value: "alone" }];
-    const total = parts().reduce((n, p) => n + p.records.length, 0);
+    const hows = [{ label: "As a list", value: "list" }, { label: total === 1 ? "In full" : "Each in full", value: "full" }, { label: "Each on its own page", value: "alone" }].slice(0, total === 1 ? 2 : 3) as { label: string; value: How }[];
     const what = t ? count(total, t) : `${num(total)} ${total === 1 ? "record" : "records"} in ${num(parts().length)} lists`;
     ui.show(t ? `Print or save ${t.many}` : "Print or save everything", [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
@@ -274,7 +281,7 @@ export function recordsOutScreen(win: Window, io: RecordsIo, ui: OutUi, cfg: { a
         el("div", {},
           choices.length > 1 ? el("label", {}, el("span", { class: "sub" }, "Which"), choose("Which", choices.map((c, value) => ({ label: capital(c.label), value })), at, (to) => again("", false, to))) : el("p", {}, what),
           columns,
-          el("label", {}, el("span", { class: "sub" }, "On paper"), choose("On paper", hows, hows.findIndex((h) => h.value === mine.how), (v) => {
+          el("label", {}, el("span", { class: "sub" }, "On paper"), choose("On paper", hows, hows.findIndex((h) => h.value === how()), (v) => {
             mine.how = v;
             draw();
           })),

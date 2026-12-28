@@ -68,7 +68,7 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
     s
       .slice(0, 32_000) // What one cell takes is a little more.
       .replace(/\r\n?/g, "\n")
-      // Not allowed in XML.
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is taken out, as XML does not allow them
       .replace(/[\u0000-\u0008\u000b-\u001f\ufffe\uffff]/g, "")
       // Half of a pair, as `slice` may leave one.
       .replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, (m) => (m.length === 2 ? m : ""))
@@ -126,6 +126,7 @@ export function sheetWriter(tools: Tools, tables: readonly TableSpec[], rowsOf: 
   const sheetNames = (parts: OutPart[]): string[] => {
     const had = new Set<string>(["history"]);
     return parts.map((p) => {
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is taken out
       const plain = capital(p.t.many).replace(/[[\]:*?/\\\u0000-\u001f]/g, " ").replace(/\s+/g, " ").replace(/^[\s']+|[\s']+$/g, "") || "Records";
       let name = plain.slice(0, 31).trim();
       for (let i = 2; had.has(name.toLowerCase()); i++) name = `${plain.slice(0, 27).trim()} ${i}`;

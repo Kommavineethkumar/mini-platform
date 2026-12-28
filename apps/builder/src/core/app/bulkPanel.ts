@@ -212,8 +212,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       const find = words.trim();
       onChange = null;
       ui.takeOut({ t, back: () => table(), choices: [
-        ...(ticked.size > 0 ? [{ label: `the ${num(ticked.size)} ticked`, ids: inOrder(all.filter((r) => ticked.has(r.id))) }] : []),
-        ...(find && shown.length > 0 && shown.length < all.length ? [{ label: `the ${num(shown.length)} that match “${find}”`, ids: shown.map((r) => r.id), about: `that match “${find}”` }] : []),
+        ...(ticked.size > 0 ? [{ label: ticked.size === 1 ? "the ticked one" : `the ${num(ticked.size)} ticked`, ids: inOrder(all.filter((r) => ticked.has(r.id))) }] : []),
+        ...(find && shown.length > 0 && shown.length < all.length ? [{ label: shown.length === 1 ? `the one that matches “${find}”` : `the ${num(shown.length)} that match “${find}”`, ids: shown.map((r) => r.id), about: `${shown.length === 1 ? "that matches" : "that match"} “${find}”` }] : []),
         { label: `all ${count(all.length, t)}`, ids: inOrder(all) },
       ] });
     };
