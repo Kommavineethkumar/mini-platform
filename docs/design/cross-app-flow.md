@@ -1978,6 +1978,18 @@ is not said here: that is the line of `landedOn.ts`, which comes first.
 
 Tests: `apps/schedule/test/rest-of-day.test.ts`, `rest-of-day.ui.test.tsx`, `day.test.ts`, `apps/focus/test/betweenMeetings.ui.test.tsx`.
 
+## Schedule and an app made in Builder: a record's dates, for everyone
+
+The whole of it is in [made-app-links.md](made-app-links.md), "Dates on the team's Schedule".
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| Schedule asks `<ns>.dates.list.v1` of an app that somebody put there for everyone | `{ from, to, shared: true }` goes out; names, days and how to move each come back and are not kept | `parseDatesList`, then `dateItems` in `apps/schedule/src/appDates.ts`: only the tables that app shares, only its own actions |
+| A date is dragged, moved with "Move to…", or marked done | `shared.set` with the record's key, the fields and what they said before | `ui/shell/src/state/madeRecords.ts`; the person's own right to write |
+| A record changes in the app, here or at a teammate's | `records.changed` with the app and the table, to Mini's own frames | `tellRecordsChanged` in `ui/shell/src/frame/bridge.ts` |
+
+Tests: `apps/schedule/test/team-dates.ui.test.tsx`, `app-dates.test.ts`, `week-grid-pointer.ui.test.tsx`, `ui/shell/src/frame/bridge.late.test.ts`.
+
 ## Studio integration mesh: Agent, Canvas, Creative and Builder
 
 Agent (`dev.mini.agent`), Canvas (`dev.mini.canvas`), Creative (`dev.mini.creative`) and Builder (`dev.mini.builder`) integrate exclusively through host-mediated seams (`actions.invoke`, `mini.ui.openView`, `sharedData` / `offerData`, and shared pure contracts in `@mini/types` and `@mini/sdk`) so every one of the 16 installed/absent combinations works cleanly with zero shared mutable state:

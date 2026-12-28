@@ -22,6 +22,24 @@ as someone else's word.
 
 `<key>` and what a table keeps come from the app's own list action (`x-record`, read by `sdk/js/src/madeRecords.ts`).
 
+## Dates on the team's Schedule
+
+"Dates from your apps" is a person's own pick, in Labs. For the team there is one more way, in the same dialog and without the switch.
+
+- **Who puts them there.** Schedule's own room `schedule-dates` has one entry for each app, `{ v: 1, by, at }`. Whoever may write in the
+  schedule puts it there or takes it away. The room is opened only where the workspace has an app with shared records that have dates,
+  and until there is an entry nobody sees anything new. Each person can hide an app for themselves (`schedule:dates-hidden`, on the device).
+- **How they are read.** `<ns>.dates.list.v1` with `{ from, to, shared: true }`, so a teammate who never opened the app sees them. An
+  app that both the person and the team picked shows each date once, the team's.
+- **How they stay fresh.** The bridge tells Mini's own frames `records.changed` with `{ app, table }` when a `<key>.t-<table>` room
+  changed, nothing more. Schedule reads that app again, and also when it comes back into view and every five minutes while open.
+- **How one is moved.** Drag it in the week or the day, Alt and an arrow, or "Move to…" in its menu (the only way in the month, where nothing
+  is dragged). Schedule shows it there at once and asks `shared.set` with what the fields said before (`standsAt`). A refusal puts it
+  back and says why. Undo sets back what was there. Someone who may not write is offered none of it.
+
+`apps/schedule/src/useAppDates.ts` reads and moves, `appDates.ts` checks what an app answers. Tests: `apps/schedule/test/team-dates.ui.test.tsx`,
+`app-dates.test.ts`.
+
 ## The rules
 
 - **As the person.** A record is only ever changed as somebody who may change it, through `ui/shell/src/state/madeRecords.ts`: the table has
