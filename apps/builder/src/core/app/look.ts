@@ -384,6 +384,21 @@ export function readStyle(html: string): Style | null {
   return null;
 }
 
+/**
+ * The look a change wrote into the style element itself: its marker's words, or another `--accent`. That element is written by
+ * code, so without this a model that answers "make it green" there would see its green put back to what it was.
+ */
+export function styleWritten(html: string, was: Style): Style {
+  const accentIn = (css: string) => /--accent\s*:\s*(#[0-9a-f]{6})\b/i.exec(css)?.[1]?.toLowerCase();
+  for (const el of styleElements(html)) {
+    const words = attrsOf(el.attrs).get(STYLE_ATTR);
+    if (words === undefined) continue;
+    const marked = parseStyle(words, was), own = accentIn(el.css);
+    return marked.accent === was.accent && own && own !== accentIn(styleCss(was)) ? { ...marked, accent: own as Hex } : marked;
+  }
+  return was;
+}
+
 // ---- reading tags as a browser does -----------------------------------------------------------------
 
 /** One `<style>` element: where it starts and ends in the text searched, its attribute text and its CSS. */

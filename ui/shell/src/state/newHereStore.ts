@@ -5,34 +5,36 @@ import { computed, signal } from "@preact/signals";
 import type { CollabScope, ContextsTree, MiniEvent } from "@mini/types";
 import { collabScopeKey } from "@mini/types/collab";
 import { HostError, api } from "../api/client";
-import { bundledApps, loadBundledApps } from "./bundledApps";
+import { bringItem as bring, canBring } from "./bringItem";
+import { loadBundledApps } from "./bundledApps";
 import { COMING_MS } from "./coming";
 import { readTeamRoom } from "./coreRooms";
 import { HELLO_MS, type Hello } from "./firstDay";
 import { crewChanged, peopleOf, readHellos } from "./firstDayStore";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
-import { begin, faces, greeted, heard, helloKey, isNews, known, parseBoard, parseBook, thingsFirst, type Book, type Face, type Member, type Mine, type OnBoard, type Thing } from "./newHere";
-import { meetingsToday, moreThings, type Meeting } from "./newHereMore";
+import { BOOK_KEY, begin, faces, greeted, heard, helloKey, isNews, known, parseBoard, parseBook, thingsFirst, type Book, type Face, type Member, type Mine, type OnBoard, type Thing } from "./newHere";
+import { madeThing, meetingsToday, moreThings, type Meeting } from "./newHereMore";
+import { workLine } from "./onNow";
+import { lookOnNow, placeOnNow } from "./onNowStore";
 import { goToPerson, peopleHere } from "./peopleHere";
-import { openShared, openTaskItem } from "./sharedItems";
+import { openShared } from "./sharedItems";
 import { STARTER_APPS } from "./starterApps";
 import { placePath, readStarted, type Started } from "./starters";
-import { addApp } from "./startGoals";
-import { appById, connection, contexts, openView, refreshApps, toast } from "./store";
-import { changesIn, loadActivity } from "./teamActivity";
+import { appById, connection, contexts, toast } from "./store";
+import { changesIn, liveChangesIn, loadActivity } from "./teamActivity";
+import { lookMade, madeToAdd, openMade, usedFirst } from "./teamMade";
 import { loadShelf, rowsOf, shelfOf } from "./teamShelf";
 
-const KEY = "mini.newhere.v1";
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 let held: Book = {};
 function book(): Book {
-  try { const raw = ls?.getItem(KEY); if (raw) return parseBook(JSON.parse(raw)); } catch { /* what this window holds */ }
+  try { const raw = ls?.getItem(BOOK_KEY); if (raw) return parseBook(JSON.parse(raw)); } catch { /* what this window holds */ }
   return held;
 }
 function save(who: string, mine: Mine): void {
   held = { ...book(), [who]: mine };
-  try { ls?.setItem(KEY, JSON.stringify(held)); } catch { /* kept for this window */ }
+  try { ls?.setItem(BOOK_KEY, JSON.stringify(held)); } catch { /* kept for this window */ }
 }
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const list = (v: unknown, key: string): Record<string, unknown>[] => { const l = isObj(v) ? v[key] : null; return Array.isArray(l) ? l.filter(isObj) : []; };
@@ -107,7 +109,7 @@ export async function lookIfNew(again = false): Promise<void> {
     if (news) save(who, greeted(book()[who] ?? mine, scope.key, Date.now()));
     if (activeTeamScope.peek()?.key !== scope.key) return;
     // What the team worked on, and the apps that could be added for it: rows of their own once they are read.
-    void loadActivity(scope); void loadBundledApps();
+    void loadActivity(scope); void loadBundledApps(); void lookOnNow(again); void lookMade();
     if (found.peek()?.key !== scope.key) opened.value = new Set();
     found.value = { key: scope.key, place: { description: typeof it.description === "string" ? it.description.trim() : "", lead: typeof it.leadUserId === "string" ? it.leadUserId : null, past: typeof it.createdAt === "number" && Date.now() - it.createdAt > PAST_MS }, members, board: parseBoard(board), started, hellos, meets, today };
   } catch { /* asked again the next time Home comes up */ }
@@ -133,7 +135,7 @@ export function crewCameHere(ev: MiniEvent): void {
   }, () => { /* asked again with the next change */ });
 }
 
-export interface NewHere { scope: CollabScope; /** A guest of the organisation, who is told what that means. */ guest: boolean; description: string; past: boolean; started: Started | null; people: { shown: Face[]; more: number }; /** What teammates wrote to them. */ words: { key: string; by: string; words: string }[]; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }
+export interface NewHere { scope: CollabScope; /** A guest of the organisation, who is told what that means. */ guest: boolean; description: string; past: boolean; started: Started | null; people: { shown: (Face & { /** What they are on, from their work. */ on: string })[]; more: number }; /** What teammates wrote to them. */ words: { key: string; by: string; words: string }[]; things: Thing[]; /** The one thing to do first, of those not opened yet. */ first: Thing | null; /** Somebody to join, when there is nothing to open. */ join: { id: string; name: string } | null }
 const day = (key: string): string => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); };
 
 const clock = (ts: number): string => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -147,37 +149,28 @@ export function whenMeet(start: number, now: number): string {
 export const newHere = computed<NewHere | null>(() => {
   const f = found.value, scope = activeTeamScope.value, me = scope?.self?.id;
   if (!f || !scope || !me || scope.key !== f.key) return null;
-  const here = peopleHere.value, boardHere = appById.value.get(STARTER_APPS.task.id)?.enabled === true;
+  const here = peopleHere.value, boardHere = canBring(STARTER_APPS.task.id);
   const from = new Map(f.hellos.flatMap((h) => (h.task ? [[h.task.id, h.by.name] as const] : []))), now = Date.now();
   const work = thingsFirst(boardHere ? f.board : { tasks: [], done: null }, rowsOf(scope).filter((r) => !r.blocked), me, scope.capabilities.canWrite, day, from);
   const meets = appById.value.get(STARTER_APPS.event.id)?.enabled !== true ? [] : f.meets.filter((m) => m.end > now).sort((a, b) => a.start - b.start).slice(0, 2)
     .map((m): Thing => ({ kind: "hello", key: `hello:${m.id}`, eventId: m.id, title: m.title, sub: `${whenMeet(m.start, now)}, set by ${m.by}` }));
-  const shelf = new Set([...(shelfOf(scope)?.entries.values() ?? [])].map((e) => `${e.app} ${e.key}`)), can = (id: string) => { const a = appById.value.get(id); return a ? a.enabled : bundledApps.value.has(id); };
-  const more = moreThings([...work, ...meets], f.today, changesIn(scope, 0), shelf, can, now, (at) => whenMeet(at, now));
-  const things = [...work, ...meets, ...more], first = [...work, ...more.filter((t) => t.kind === "item")].find((t) => !opened.value.has(t.key)) ?? null, shows = here.find((p) => p.id !== me && p.item);
+  const shelf = new Set([...(shelfOf(scope)?.entries.values() ?? [])].map((e) => `${e.app} ${e.key}`));
+  const more = moreThings([...work, ...meets], f.today, changesIn(scope, 0), shelf, canBring, now, (at) => whenMeet(at, now));
+  const live = liveChangesIn(scope), apps = madeThing(usedFirst(madeToAdd.value, live), (id) => { const e = live.filter((x) => x.app === id && x.by.id !== me).sort((a, b) => b.seq - a.seq)[0]; return e ? { name: e.by.name, did: e.did.join(" and ") || "changed something in it" } : null; });
+  const things = [...work, ...meets, ...more, ...apps], first = [...work, ...more.filter((t) => t.kind === "item"), ...apps].find((t) => !opened.value.has(t.key)) ?? null, shows = here.find((p) => p.id !== me && p.item);
   const guest = contexts.value?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId)?.role === "guest";
-  return { scope, guest, description: f.place.description, past: f.place.past, started: f.started, people: faces(f.members, me, f.place.lead, new Set(here.map((p) => p.id))), words: f.hellos.filter((h) => h.words).slice(0, 2).map((h) => ({ key: helloKey(h), by: h.by.name, words: h.words })), things, first, join: things.length || !shows ? null : { id: shows.id, name: shows.name } };
+  // What stands in the rows is not said a second time beside a name.
+  const people = faces(f.members, me, f.place.lead, new Set(here.map((p) => p.id))), on = placeOnNow.value, told = new Set(things.map((t) => (t.kind === "item" ? `item:${t.app} ${t.itemKey}` : t.key)));
+  return { scope, guest, description: f.place.description, past: f.place.past, started: f.started, people: { shown: people.shown.map((p) => ({ ...p, on: workLine(on.get(p.id), now, told) })), more: people.more }, words: f.hellos.filter((h) => h.words).slice(0, 2).map((h) => ({ key: helloKey(h), by: h.by.name, words: h.words })), things, first, join: things.length || !shows ? null : { id: shows.id, name: shows.name } };
 });
 
-/** Open an item in its app, which is added first where it only comes with Mini: a new person has few of the apps their team works in. */
-function bring(app: string, key: string, view?: string): boolean {
-  if (appById.peek().get(app)) return openShared(app, key, view) !== null;
-  toast(`Adding ${bundledApps.peek().get(app)?.name ?? "the app"}…`, { icon: "download" });
-  void (async () => {
-    const why = await addApp(app);
-    if (why) { toast(why, { icon: "warn", action: "Open the Library", onAction: () => openView({ appId: CORE, viewId: "library" }) }); return; }
-    await refreshApps().catch(() => {});
-    if (openShared(app, key, view) === null) toast("Mini could not open it. Try again.", { icon: "warn" });
-  })();
-  return true;
-}
 /** Open one of the things. True when it opened. */
 export function openThing(t: Thing): boolean {
   const scope = activeTeamScope.peek();
   if (!scope) return false;
-  const ok = t.kind === "task" ? openTaskItem(t.taskId) !== null : t.kind === "hello" ? openShared(STARTER_APPS.event.id, t.eventId) !== null : t.kind === "meeting" ? bring(STARTER_APPS.event.id, t.eventId) : t.kind === "item" ? bring(t.app, t.itemKey, t.view) : rowsOf(scope).find((r) => r.id === t.entryId)?.open() === true;
-  // Looking at when a hello is leaves the card: it is not something to be done with.
-  if (ok && t.kind !== "hello" && t.kind !== "meeting") { opened.value = new Set([...opened.peek(), t.key]); if (!newHere.peek()?.first) gotIt(); }
+  const ok = t.kind === "task" ? bring(STARTER_APPS.task.id, `task:${t.taskId}`) : t.kind === "hello" ? openShared(STARTER_APPS.event.id, t.eventId) !== null : t.kind === "meeting" ? bring(STARTER_APPS.event.id, t.eventId) : t.kind === "item" ? bring(t.app, t.itemKey, t.view) : t.kind === "app" ? openMade(t.app) : rowsOf(scope).find((r) => r.id === t.entryId)?.open() === true;
+  // Looking at when a hello is leaves the card: it is not something to be done with. An app's row goes by itself once the app is added.
+  if (ok && t.kind !== "hello" && t.kind !== "meeting" && t.kind !== "app") { opened.value = new Set([...opened.peek(), t.key]); if (!newHere.peek()?.first) gotIt(); }
   return ok;
 }
 /** Open a task that was kept for them, and make it theirs. Nobody else is told to do it. */
