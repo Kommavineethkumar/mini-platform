@@ -50,16 +50,16 @@ describe("saving", () => {
         id: "rt_1", kind: "recipe", recipeId: "digest", createdBy: "you", label: "Morning digest",
         inputs: { q: "Weekly notes", key: "secret-api-key" },
         schedule: { kind: "daily", at: "08:30", timeZone: "Asia/Kolkata" },
-        catchUp: true, notify: "island", respectFocus: true, enabled: true, createdAt: 1, updatedAt: 2,
+        catchUp: true, notify: "island", allow: ["notes.list.v1"], tzOffsetMinutes: 330, respectFocus: true, enabled: true, createdAt: 1, updatedAt: 2,
       },
       {
         id: "rt_personal", kind: "recipe", recipeId: "digest", createdBy: "you", label: "After other recipe",
-        inputs: {}, schedule: { kind: "event" }, triggerOnEvent: "recipes.finished",
+        inputs: {}, schedule: { kind: "event" }, triggerOnEvent: "recipes.finished", notify: "when-needed", allow: [], tzOffsetMinutes: 0,
         enabled: true, createdAt: 1, updatedAt: 2,
       },
       {
         id: "rt_other", kind: "recipe", recipeId: "another", createdBy: "you", label: "Other recipe routine",
-        inputs: {}, schedule: { kind: "daily", at: "09:00" }, enabled: true, createdAt: 1, updatedAt: 2,
+        inputs: {}, schedule: { kind: "daily", at: "09:00" }, notify: "when-needed", allow: [], tzOffsetMinutes: 0, enabled: true, createdAt: 1, updatedAt: 2,
       },
     ];
     const f = makeRecipeFile(RECIPE, { defaults: true, routines });
@@ -90,6 +90,7 @@ describe("saving", () => {
       schedule: { kind: "daily", at: "08:30" },
       inputs: { q: "Weekly notes" },
       enabled: false,
+      allow: [],
       tzOffsetMinutes: 330,
       catchUp: true,
       notify: "island",
