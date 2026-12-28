@@ -16,7 +16,7 @@ import { composeApp, partsOf, planOf } from "../src/core/ready/compose";
 import type { ReadyPage } from "../src/core/ready/made";
 import { makeReady, READY, READY_CARDS, readyAsk, readyFrom } from "../src/core/ready";
 import { SPECS } from "../src/core/ready/specs";
-import { ideasFor } from "../src/core/ideas";
+import { basicIdeas, readApp } from "../src/core/ideas";
 
 const ALL = SPECS;
 const script = (html: string) => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n");
@@ -99,7 +99,7 @@ describe.each(ALL.map((s) => [s.id, s] as const))("%s", (_id, spec) => {
     expect(appNow(html)).toContain(`Table ${spec.main}`);
   });
   it("is offered no idea that it already does", () => {
-    expect(ideasFor(html, []).map((i) => i.id).filter((id) => id !== "follow-up" && (id !== "reminders" || spec.reminders))).toEqual([]);
+    expect(basicIdeas(readApp(html)).map((i) => i.id).filter((id) => id !== "reminders" || spec.reminders)).toEqual([]);
   });
 });
 

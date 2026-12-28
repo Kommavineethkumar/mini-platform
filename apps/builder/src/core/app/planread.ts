@@ -18,7 +18,7 @@ export function clip(text: string, max: number): string {
 
 // RECIPE is only in plans saved before STYLE: it is still a heading, so its lines never run on into a part a person reads, and
 // nothing else reads it.
-const HEADINGS = ["DONE WHEN", "FEATURES", "KEEPS", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
+const HEADINGS = ["DONE WHEN", "FEATURES", "KEEPS", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "NEXT", "JOB", "APP", "FOR", "TRY"] as const;
 type Heading = (typeof HEADINGS)[number];
 const HEADING_LINE = new RegExp(`^\\s*(?:#+\\s*)?\\**(${HEADINGS.join("|")})\\**\\s*:\\**\\s*(.*)$`);
 
@@ -66,7 +66,7 @@ export interface PlanPart {
 }
 
 // Only the parts written about the person's own experience are shown. DATA, SCREEN, RULES, MINI, VIEWS, SAMPLE, STATES,
-// STYLE, TRY and the older RECIPE are instructions for the builder (storage keys, permission names, formulas, sample records, scripted
+// STYLE, NEXT, TRY and the older RECIPE are instructions for the builder (storage keys, permission names, formulas, sample records, scripted
 // presses, the look) and stay behind the scenes. They are still headings, so their lines never run on into the section shown above them.
 const SHOWN: Partial<Record<Heading, string>> = {
   APP: "The app",
@@ -159,9 +159,34 @@ export function hasStyle(plan: string | undefined): boolean {
   return sections(plan ?? "").some((s) => s.heading === "STYLE");
 }
 
-/** The plan without its STYLE lines: the style is code's to write, so the builder never reads it. */
+/** One change the planner left for later: the ask, and why it helps. */
+export interface PlanNext { ask: string; why: string }
+
+/** What a brief leaves for later (its NEXT part), for the ideas under a finished turn (core/nextIdeas.ts). */
+export function nextOf(plan: string | undefined, max = 3): PlanNext[] {
+  if (!plan) return [];
+  return items(part(plan, "NEXT")).slice(0, max).flatMap((line) => {
+    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(line.replace(/\*\*/g, ""));
+    const tidy = (s: string) => s.trim().replace(/^["“']+|["”']+$/g, "").trim();
+    const ask = tidy(m?.[1] ?? line).replace(/\.$/, ""), why = tidy(m?.[2] ?? "");
+    return ask && !/^(?:nothing|none)\b/i.test(ask) ? [{ ask: ask.charAt(0).toUpperCase() + ask.slice(1), why: why.charAt(0).toUpperCase() + why.slice(1) }] : [];
+  });
+}
+
+/** The plan without its NEXT part. The builder and the planner of a change never read it: they would make it. */
+export function withoutNext(plan: string): string {
+  let inside = false;
+  return plan.split("\n").filter((line) => {
+    const heading = HEADING_LINE.exec(line)?.[1];
+    if (heading) inside = heading === "NEXT";
+    else if (line.startsWith(CHANGE_MARK) || line.startsWith("@@")) inside = false;
+    return !inside;
+  }).join("\n");
+}
+
+/** The plan as the builder reads it: without its STYLE lines, since the style is code's to write, and without what is for later. */
 export function withoutStyle(plan: string): string {
-  return plan.replace(STYLE_LINE, "");
+  return withoutNext(plan).replace(STYLE_LINE, "");
 }
 
 /** One scripted step of the brief's TRY part, run by the smoke run on the first launch. */

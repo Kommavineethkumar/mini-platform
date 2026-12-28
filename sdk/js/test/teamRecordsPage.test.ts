@@ -61,6 +61,17 @@ describe("the page's store", () => {
     expect([...s.kept.keys()]).toEqual(["mine"]);
   });
 
+  it("keeps who added a record when the page changes it before it hears that it was signed", async () => {
+    const s = setup([]);
+    s.use("team");
+    await s.page.load("leads");
+    // An app that names what was just added: it adds, and changes the record it got back at once.
+    s.page.put("leads", lead("a", "New"));
+    s.page.put("leads", lead("a", "Acme for Kim"), lead("a", "New"));
+    await tick();
+    expect(s.calls.map((c) => c.value)).toMatchObject([{ name: "New", addedBy: "Sam", addedById: "usr_sam" }, { name: "Acme for Kim", addedBy: "Sam", addedById: "usr_sam" }]);
+  });
+
   it("says who added a shared record, and whether that was this person", async () => {
     const s = setup([{ id: "k", value: { name: "Kim's", createdAt: 1, addedBy: "Kim", addedById: "usr_kim" }, at: 7 }]);
     s.use("team");
