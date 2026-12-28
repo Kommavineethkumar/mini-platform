@@ -2819,11 +2819,13 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             let audience = scoped_audience(&ws, &None).unwrap_or(Audience::Org);
             one(org, kind, audience, ws, None, detail.clone())
         }
-        "gateway.updated" | "policy.published" | "snapshot.created" | "snapshot.revoked" => {
+        "gateway.updated" | "policy.published" => {
             one(org, kind, Audience::Org, None, None, detail.clone())
         }
-        // a page for one workspace is news to the people who can see that workspace, and to nobody else
-        "snapshot.updated" => {
+        // A row written before revocations recorded where the snapshot was shared: everyone re-reads the list, unnamed.
+        "snapshot.revoked" if detail.get("workspaceId").is_none() => one(org, kind, Audience::Org, None, None, json!({})),
+        // what is shared in one workspace or project is news to the people who can see that place, and to nobody else
+        "snapshot.created" | "snapshot.updated" | "snapshot.revoked" => {
             let audience = scoped_audience(&ws, &project).unwrap_or(Audience::Org);
             one(org, kind, audience, ws, project, detail.clone())
         }
@@ -3955,6 +3957,15 @@ mod tests {
         // a page for one workspace is announced there; one for the whole organisation, to everyone
         assert_eq!(a(row(Some("o"), "snapshot.update", json!({"workspaceId": "ws_1", "title": "Handbook"}))), Audience::Workspace("ws_1".into()));
         assert_eq!(a(row(Some("o"), "snapshot.update", json!({"title": "Handbook"}))), Audience::Org);
+        // so are a snapshot shared and one taken back
+        for action in ["snapshot.create", "snapshot.revoke"] {
+            assert_eq!(a(row(Some("o"), action, json!({"workspaceId": "ws_1", "projectId": "prj_1", "title": "Plan"}))), Audience::Project("prj_1".into()));
+            assert_eq!(a(row(Some("o"), action, json!({"workspaceId": "ws_1", "projectId": null, "title": "Plan"}))), Audience::Workspace("ws_1".into()));
+            assert_eq!(a(row(Some("o"), action, json!({"workspaceId": null, "projectId": null, "title": "Plan"}))), Audience::Org);
+        }
+        // an older revocation did not say where it was shared: it is announced without a name
+        let unplaced = translate(&row(Some("o"), "snapshot.revoke", json!({"title": "Plan", "createdBy": "u"}))).pop().unwrap();
+        assert_eq!((unplaced.audience, unplaced.data), (Audience::Org, json!({})));
         assert_eq!(pinned.data["pinned"], false);
         assert!(translate(&row(Some("o"), "snapshot.pin", json!({"title": "No scope"}))).is_empty());
         let pending = translate(&row(

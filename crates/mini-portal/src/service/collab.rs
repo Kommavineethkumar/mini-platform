@@ -20,6 +20,8 @@ mod collab_workshop;
 mod collab_actors;
 #[path = "collab_unsigned.rs"]
 mod collab_unsigned;
+#[path = "collab_roles.rs"]
+mod collab_roles;
 pub use collab_unsigned::{is_room as is_creative_room, FEATURE as UNSIGNED_FEATURE};
 pub use collab_workshop::{close_workshop, is_workshop_room, workshop_ballot_receipt, WorkshopBallotQuery, WorkshopCloseIn};
 
@@ -251,6 +253,15 @@ fn open(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::R
     Ok((Room { key, target, workspace_id, project_id }, roles))
 }
 
+/// How far this person goes with the shared records of an app made in Builder; none in every other room.
+fn made(tx: &mut Tx<'_>, user: &User, p: &RoomPath, room: &Room, roles: &perm::Roles) -> MiniResult<Option<collab_roles::Made>> {
+    collab_roles::of(tx, &room.key, p, &user.id, perm::allowed(roles, Perm::WriteCollab), perm::allowed(roles, Perm::ManageCollab))
+}
+
+fn not_shared_with_you() -> MiniError {
+    MiniError::forbidden("These records are not shared with you.").with_detail(json!({"code": "collab_forbidden"}))
+}
+
 fn capabilities(r: &perm::Roles) -> Value {
     json!({
         "canRead": perm::allowed(r, Perm::ReadCollab),
@@ -304,11 +315,18 @@ fn generation(tx: &mut Tx<'_>, key: &CollabRoomKey) -> MiniResult<String> {
 /// `GET …/{room}?since=<seq>`: the whole document, or (with a cursor the room still covers) the ops after it.
 pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> MiniResult<Value> {
     let (room, roles) = open(tx, user, p)?;
+    let made = made(tx, user, p, &room, &roles)?;
+    if made.as_ref().is_some_and(collab_roles::Made::closed) {
+        return Err(not_shared_with_you());
+    }
     let cursor = tx.collab_room_cursor(&room.key)?;
     let head = cursor.as_ref().map_or(0, |(head, _)| *head);
     let since = since.unwrap_or(0).max(0);
     let mut out = json!({"v": 1, "room": room.key.room, "head": head, "role": perm::collab_role(&roles), "capabilities": capabilities(&roles)});
     out["roomGeneration"] = json!(generation(tx, &room.key)?);
+    if let Some(made) = &made {
+        out["made"] = made.answer();
+    }
     // A cursor ahead of the head belongs to a room that was dropped since: the caller gets the document again.
     // A guest change can hide or reveal an unchanged step. Refresh all three
     // entries together so a delta cannot leave the previous audience's view.
@@ -320,6 +338,9 @@ pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> M
         }
         if super::profiles::is_about_room(p) {
             super::profiles::hide_from_guest(tx, user, &room.key.org_id, &mut rows)?;
+        }
+        if let Some(made) = &made {
+            made.readable(&user.id, &mut rows);
         }
         let ops: Vec<Value> = rows.iter().map(wire_op).collect();
         out["since"] = json!(since);
@@ -333,6 +354,9 @@ pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> M
     }
     if super::profiles::is_about_room(p) {
         super::profiles::hide_from_guest(tx, user, &room.key.org_id, &mut rows)?;
+    }
+    if let Some(made) = &made {
+        made.readable(&user.id, &mut rows);
     }
     for e in rows {
         let v = entry_json(&e);
@@ -510,6 +534,7 @@ fn send_with_limit(
     let creative = is_creative_room(p);
     let mut votes_hidden = creative && collab_unsigned::hides_votes(collab_unsigned::rules(tx, &room.key)?.as_ref());
     let (mut quiet, mut shown) = (false, false);
+    let mut role = made(tx, user, p, &room, &roles)?;
     let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {
@@ -538,6 +563,14 @@ fn send_with_limit(
         }
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
+        if let Some(role) = &role {
+            let refused = if !role.may(&user.id, ns, &key, previous.as_ref().filter(|row| !row.tomb), &value, tomb) { Some("not_yours") }
+                else if ns == "e" && !tomb && !role.valid(&key, &value) { Some("invalid") } else { None };
+            if let Some(code) = refused {
+                rejected.push(json!({"i": i, "code": code}));
+                continue;
+            }
+        }
         if creative && ns == "e" && !collab_unsigned::may_sign(previous.as_ref(), &value, tomb, &user.id) {
             rejected.push(json!({"i": i, "code": "not_yours"}));
             continue;
@@ -656,6 +689,10 @@ fn send_with_limit(
         // `at` is the portal's clock: after a restore the writer compares it with the restored entry's `at` (same clock)
         // to tell a write of its own the backup lost from a newer one by someone else.
         if own && tomb { taken.insert(row.key.clone()); }
+        // What was just said about who can do what holds for the rest of the request.
+        if role.as_ref().is_some_and(collab_roles::Made::is_control) {
+            role = made(tx, user, p, &room, &roles)?;
+        }
         let mut receipt = json!({"i": i, "seq": seq, "at": now});
         if row.value != original_value { receipt["value"] = row.value.clone(); }
         applied.push(receipt);
@@ -689,7 +726,7 @@ fn send_with_limit(
     let session = input.session.filter(|s| valid_id(s)).unwrap_or_default();
     let mut data = json!({"head": head, "roomGeneration": room_generation, "session": session, "ops": numbered});
     // Scope-wide notifications also reach uninvited members and replay readers.
-    if walkthrough || shown || super::profiles::tells_too_much(p, &numbered) || data.to_string().len() > INLINE_OPS_BYTES {
+    if walkthrough || shown || role.as_ref().is_some_and(collab_roles::Made::quiet) || super::profiles::tells_too_much(p, &numbered) || data.to_string().len() > INLINE_OPS_BYTES {
         data = json!({"head": head, "roomGeneration": room_generation, "session": session});
     }
     let mut draft = room.draft(user, data);
