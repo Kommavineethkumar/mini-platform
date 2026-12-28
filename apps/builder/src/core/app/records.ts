@@ -20,6 +20,7 @@ import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
 import { launcherUndoId } from "./launch";
 import { OPEN_RECORD_BUILD_TEXT } from "./openRecord";
+import { type TeamViews, VIEW_LIMITS, viewKeeper } from "./views";
 import { readWork, settleWork, type Work, WORK_OPS, type WorkSide } from "./worked";
 
 /** The attribute that marks the declaration block. */
@@ -671,6 +672,8 @@ export interface RecordStore {
   saveAll?(moves: Move[], saved: (part: Move[], sure?: boolean) => void): Promise<void>;
   /** While a workspace shares what this store holds: its name, how many records a table takes, and why nothing can be changed now. */
   sharing?(): { workspace: string; rows: number; problem?: string } | null;
+  /** The saved views the workspace shares on what this store holds. Null while it is the person's own. */
+  views?(): TeamViews | null;
   /** Calls `fn` when a record was changed by anyone, this page included; `record` is null when it is gone. Without `id`: look again at everything. */
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
@@ -808,6 +811,7 @@ interface RecordBootConfig {
   prefix: string;
   seeded: string;
   rows: number;
+  views: typeof VIEW_LIMITS;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
 type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => Record<string, unknown>;
@@ -819,8 +823,8 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => R
 export function recordBootSource(tables: readonly TableSpec[], more = "", panel = ""): string {
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows };
-  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"});${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, views: VIEW_LIMITS };
+  return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,(${kvRecordStore.toString()}),${files},${panel || "null"},(${viewKeeper.toString()}));${more}})((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}));`;
 }
 
 /** JSON inside a script: `<` is escaped so no text in it can close the element. */
@@ -829,7 +833,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null, makeViews: typeof viewKeeper) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1138,6 +1142,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           },
         });
 
+      const views = makeViews(win, local, cfg.views, () => store?.views?.() ?? null, () => store?.sharing?.()?.workspace ?? null);
       return {
         table: (name: unknown) => {
           const t = byName(String(name));
@@ -1147,6 +1152,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         },
         ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl: files.url } : {}),
         people: () => store?.people?.() ?? [],
+        // The saved views of one table's list (views.ts): Mini's own blocks draw them.
+        views: (name: unknown) => {
+          const t = byName(String(name));
+          if (!t) throw new Error(`This app has no table called "${String(name)}".`);
+          return views(t.name);
+        },
         comments: (name: unknown, id: unknown) => {
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);

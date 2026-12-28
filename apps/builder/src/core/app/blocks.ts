@@ -13,6 +13,7 @@
 // Pure: no DOM at module level, no Preact.
 
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
+import { VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
 
 const r = String.raw;
 
@@ -559,6 +560,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
+  savedViews: VIEWS_BLOCK,
   tableFields: r`function tableFields(name, say) {
   const all = tableFields.all = tableFields.all || {}, had = all[name];
   if (had) return had;
@@ -613,6 +615,7 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
   tableFields: ["miniEl"],
+  savedViews: VIEWS_NEEDS,
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,

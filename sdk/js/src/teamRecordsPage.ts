@@ -10,6 +10,7 @@ import { isRecord, sameData } from "./protocol";
 import { didWords, mountTeamBar, personOn, titleOf, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import { offerNames } from "./teamNames";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
+import type { TeamKept } from "./teamKept";
 import { teamShown, type RecordAt, type TeamShown } from "./teamShown";
 
 /** What the page's boot gives. `raw` answers with the status and body as they came; it takes team room paths only. */
@@ -107,6 +108,8 @@ export interface PageStore {
   saveAll?(moves: PageMove[], saved: (part: PageMove[], sure?: boolean) => void): Promise<void>;
   /** While the records are shared: with whom, how many a table takes, and why nothing can be changed now. */
   sharing?(): { workspace: string; rows: number; problem?: string } | null;
+  /** The saved views the workspace shares on these records. Null while they are private or still opening. */
+  views?(): TeamKept | null;
   watch(fn: (table?: string, id?: string, record?: unknown) => void): void;
 }
 export interface PageMove { table: string; from: PageRecord | null; to: PageRecord | null }
@@ -210,6 +213,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const problem = s.opening ? "The shared records are still opening." : s.readOnly ? "You can look at these records but not change them." : s.offline ? "You are offline. Shared records can be changed here when you are connected." : undefined;
       return { workspace: s.workspace, rows: team.room, ...(problem ? { problem } : {}) };
     },
+    views: () => (shared() && !team.state().opening ? team.views : null),
     people: () => team.people().map((p) => ({ name: p.name, me: p.id === team.me().id })),
     comments(t, id) {
       const s = team.state();
