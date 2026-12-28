@@ -1,7 +1,7 @@
 // Wrapping up a project that is finished (docs/design/project-starters.md, "Wrap up a project"): what the Portal says of it, what is
 // still open, where that can go on, and the words. Pure. Everything read was written by a teammate, so it is checked, cut, and drawn
 // as text. wrapUpStore.ts reads for Home, wrapUpDo.ts does it, frame/WrapUpDialog.tsx and frame/FinishedCard.tsx show it.
-import { capabilitiesFor, effectiveRole, type CollabScope, type ContextsTree } from "@mini/types";
+import { capabilitiesFor, effectiveRole, rolesInPlace, type CollabScope, type ContextsTree } from "@mini/types";
 import { bare } from "./inboxLogic";
 import { parseBoard } from "./newHere";
 import { oneLine as line } from "@mini/types/oneLine";
@@ -70,10 +70,10 @@ export interface Place { path: string; name: string; word: "workspace" | "projec
 export function placesFor(tree: ContextsTree | null, scope: CollabScope, closed: ReadonlySet<string>): Place[] {
   const org = tree?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId), ws = org?.workspaces.find((w) => w.id === scope.workspaceId);
   if (!ws) return [];
-  const may = (kind: "workspace" | "project", project?: string) => capabilitiesFor(effectiveRole({ org: org?.role, workspace: ws.role, project }, kind), kind).canWrite;
+  const may = (kind: "workspace" | "project", project?: Parameters<typeof rolesInPlace>[2]) => capabilitiesFor(effectiveRole(rolesInPlace(org?.role, ws.role, project), kind), kind).canWrite;
   return [
     ...(may("workspace") ? [{ path: `workspaces/${encodeURIComponent(bare(ws.id))}`, name: ws.name, word: "workspace" as const }] : []),
-    ...ws.projects.filter((p) => p.id !== scope.projectId && !closed.has(bare(p.id)) && may("project", p.role)).map((p) => ({ path: `projects/${encodeURIComponent(bare(p.id))}`, name: p.name, word: "project" as const })).sort((a, b) => a.name.localeCompare(b.name)),
+    ...ws.projects.filter((p) => p.id !== scope.projectId && !closed.has(bare(p.id)) && may("project", p)).map((p) => ({ path: `projects/${encodeURIComponent(bare(p.id))}`, name: p.name, word: "project" as const })).sort((a, b) => a.name.localeCompare(b.name)),
   ];
 }
 /** Projects somebody has completed or archived, from the workspace's list of them. */

@@ -407,7 +407,7 @@ ${RECORD_LINK_TEXT}
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
-- mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.`;
+- mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.`;
 
 /** What is wrong with an app's tables: the declaration itself, and uses in the script that it does not cover. */
 export function tableProblems(html: string, script: string): string[] {
@@ -900,6 +900,8 @@ export interface RecordStore {
   people?(): { name: string; me: boolean }[];
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null;
+  /** This person handed a shared record on, by the teammate's name, or took it back (null). */
+  handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has the page of this record open, or none any more: while records are shared, teammates see who has one open. */
   showing?(on: { table: string; id: string } | null, by: "page" | "sheet"): void;
   /** The app was opened at a record that is not here. True: it may be in the records a teammate shares, and Mini's line above the app offers those. */
@@ -1134,6 +1136,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
     made.set(name, Math.max(made.get(name) ?? 0, r.createdAt));
   };
   let store: RecordStore | null = null;
+  /** What the page does when this person hands a shared record on (`mini.handed`). */
+  const hands: ((table: string, id: string, to: string | null) => void)[] = [];
   let kept: CapHost = null;
   let files: ReturnType<typeof fileKeeper> | null = null;
   const fileUrl = (kept: unknown): Promise<string> => (files as NonNullable<typeof files>).url(kept, (note) => store?.teamFile?.(note) ?? null);
@@ -1552,6 +1556,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = byName(String(name));
           return !!t && (store?.missing?.({ table: t.name, id: String(id) }) ?? false);
         },
+        handed: (fn: unknown) => { if (typeof fn === "function") hands.push(fn as (table: string, id: string, to: string | null) => void); },
         // `sheet`: Mini's own window of a record (openRecord.ts), which can stand over the page of another one.
         viewing: (name?: unknown, id?: unknown, sheet?: unknown) => {
           const t = name === undefined || name === null ? null : byName(String(name));
@@ -1569,6 +1574,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
       if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, many: t.many, title: t.title, fields: t.fields.filter((f) => !f.works).map((f) => ({ name: f.name, type: f.type, ...(f.table ? { table: f.table } : {}) })), read: (saved: unknown) => tools.read(t, saved) }]))).catch(() => own);
+      store.handed?.((table, id, to) => { for (const fn of hands) fn(table, id, to); });
       // Not waited for: the app starts without it.
       if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and

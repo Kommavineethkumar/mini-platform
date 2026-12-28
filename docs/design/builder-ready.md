@@ -121,8 +121,9 @@ who says yes, who sets it up, everything to take away when somebody leaves, and 
 keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
 candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
 was said, the answers worth keeping, and whether it gets better from week to week). It sends nothing: a reply is copied to paste where the
-person wrote. The eighth is **Purchases** (who asks to buy something, who says yes, what each budget has left, and the list that closes the month).
-It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
+person wrote. The eighth is **Helpers** (what there is to do, how many people it takes, and who signed up), for a school, a club or volunteers:
+a few people plan and many come now and then. The ninth is **Purchases** (who asks to buy something, who says yes, what each
+budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
@@ -151,6 +152,11 @@ It pays and orders nothing: somebody orders it where they usually do and says he
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
   matters the app goes by what stands with it: nobody waits for somebody whose words came last.
+- **Many people sign up at once.** In Helpers everybody adds a line of their own and nobody changes a line of somebody else, so people who
+  may only add can sign up and say that they can't come, also when an organiser wrote their name down. The last word of a person counts. Who
+  signed up first has the places and the rest are in reserve, in that order, and move up by themselves when a place comes free. That is worked
+  out from the records, so two people who take the last place in the same moment, or somebody who was offline, end with the same list
+  everywhere. Somebody without Mini is a name that an organiser writes.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 
 ## What every one does

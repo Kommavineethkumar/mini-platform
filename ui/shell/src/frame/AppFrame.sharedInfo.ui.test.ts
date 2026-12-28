@@ -7,9 +7,9 @@ import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
 import * as client from "../api/client";
 import { api } from "../api/client";
-import { resetCollab } from "../state/collabScope";
+import { frameCollabScopes, resetCollab } from "../state/collabScope";
 import { __resetPeopleHereForTests, wirePeopleHere } from "../state/peopleHere";
-import { sharedForgot, sharedSaid } from "../state/sharedItems";
+import { itemHanded, sharedForgot, sharedSaid } from "../state/sharedItems";
 import { apps, contexts, eventTaps, layout, winW } from "../state/store";
 import { AppFrame } from "./AppFrame";
 
@@ -56,4 +56,17 @@ it("is how many others are there, once per change, and gone with the last one or
   act(() => { layout.value = { mode: 1, items: [item] }; });
   beat("leo", "Leo", true); beat("priya", "Priya", true);
   expect(infos().map((m) => m.here).slice(-3)).toEqual([2, 1, undefined]);
+});
+
+it("a record of an app made in Builder hears whom this person handed it to, by id, and no other app or workspace does", async () => {
+  const heard = () => win.postMessage.mock.calls.map((c) => c[0]).filter((m) => m?.type === "shared.handed").map(({ key, to }) => [key, to]), key = "record:requests:r1";
+  await act(async () => { render(h(AppFrame, { item, app }), root); });
+  const scope = { kind: "workspace", key: frameCollabScopes(appId, contexts.value, team as never)?.scope.key } as never;
+  itemHanded({ appId, key, scope }, "u_priya"); itemHanded({ appId, key, scope }, null);
+  expect(heard()).toEqual([[key, "u_priya"], [key, null]]);
+  itemHanded({ appId: "dev.mini.notes", key, scope }, "u_priya"); itemHanded({ appId, key: "launch", scope }, "u_priya"); itemHanded({ appId, key, scope: { kind: "workspace", key: "elsewhere" } as never }, "u_priya");
+  expect(heard()).toHaveLength(2);
+  act(() => { render(null, root); });
+  itemHanded({ appId, key, scope }, "u_priya");
+  expect(heard()).toHaveLength(2);
 });

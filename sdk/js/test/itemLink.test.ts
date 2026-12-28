@@ -85,6 +85,7 @@ it("is called by the item's name, or only by its app", () => {
   expect(itemLinkWords("Launch plan", "Canvas")).toEqual({ words: "Launch plan · Canvas", label: "Open Launch plan in Canvas" });
   expect(itemLinkWords(undefined, "Canvas")).toEqual({ words: "An item in Canvas", label: "Open an item in Canvas" });
   expect(itemLinkWords(null, "Board", "task:t1")).toEqual({ words: "A task in Board", label: "Open a task in Board" });
+  expect(itemLinkWords(null, "Interviews", "record:candidates:c1").words).toBe("A record in Interviews");
   expect(itemLinkWords("Fix the login", "Board", "task:t1").words).toBe("Fix the login · Board");
   for (const key of ["t1", "constructor:x", "board:b1", ""]) expect(itemLinkWords(null, "Board", key).words, key).toBe("An item in Board");
   expect(withoutItemLinks(`Look: ${LINK}!`)).toBe("Look: an item in Canvas!");

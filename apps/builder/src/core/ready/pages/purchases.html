@@ -13,11 +13,11 @@
 .row .press, .budgets .press, .what { font-weight: 600; }
 .row .why { margin-top: 4px; white-space: pre-wrap; }
 .sum { padding-top: 4px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.row > .acts { width: 100%; }
+.row > .head { width: 100%; }
 .big { font-size: 30px; font-weight: 600; }
-.bar { display: flex; height: 8px; margin: 12px 0 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 9%, transparent); overflow: hidden; }
-.bar > i { flex: none; height: 100%; background: var(--accent); }
+.bar { display: flex; margin: 12px 0 8px; }
+.bar::before { display: none; }
+.bar > i { flex: none; background: var(--accent-strong); }
 .bar > .soon { opacity: .4; }
 .bar > .over { background: var(--danger); }
 .budgets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: var(--gap, 20px); }
@@ -46,7 +46,7 @@
   </section>
 
   <section class="view" data-tab="spent" hidden>
-    <div class="head"><div class="acts"><button class="button quiet" type="button" id="before" aria-label="The month before">&#8249;</button><h2 class="month" id="month"></h2><button class="button quiet" type="button" id="after" aria-label="The month after">&#8250;</button></div><p class="sub grow" id="month-state"></p><select class="field" id="currency" aria-label="Currency"></select></div>
+    <div class="head"><div class="head"><button class="button quiet" type="button" id="before" aria-label="The month before">&#8249;</button><h2 class="month" id="month"></h2><button class="button quiet" type="button" id="after" aria-label="The month after">&#8250;</button></div><p class="sub grow" id="month-state"></p><select class="field" id="currency" aria-label="Currency"></select></div>
     <section class="panel"><p class="sub" id="all-label"></p><p class="big digits" id="all"></p><div id="all-bar"></div><p class="sub" id="all-more"></p></section>
     <div class="head"><h2 class="grow">Budgets</h2><button class="button" type="button" id="add-budget" data-mini-needs="add budgets">Add a budget</button></div>
     <div class="budgets" id="budgets"></div>
@@ -55,9 +55,9 @@
   </section>
 
   <section class="view" data-tab="close" hidden>
-    <div class="panel empty" id="calm"><h2>Close the month together</h2><p>A list of what to do and who does it. It begins with four usual steps for you to change, and the next month starts with the same list.</p><button class="button primary" type="button" id="start" data-mini-needs="add months">Start a list</button></div>
+    <div class="panel empty" id="calm"><h2>Close the month together</h2><p>What to do and who does it, from four usual steps that you can change. The next month starts with the same list.</p><button class="button primary" type="button" id="start" data-mini-needs="add months">Start a list</button></div>
     <div class="view" id="closing">
-      <section class="panel"><div class="head"><div class="grow"><h2 id="close-name"></h2><p class="sub" id="close-due"></p></div><div class="acts" id="close-acts"></div></div><p class="big digits" id="close-left"></p><p class="sub" id="close-sum"></p></section>
+      <section class="panel"><div class="head"><div class="grow"><h2 id="close-name"></h2><p class="sub" id="close-due"></p></div><div class="head" id="close-acts"></div></div><p class="big digits" id="close-left"></p><p class="sub" id="close-sum"></p></section>
       <section class="panel" id="loose-box"><h2>Look at these first</h2><ul class="list" id="loose"></ul></section>
       <section class="panel"><div class="head"><h2 class="grow">What to do</h2><button class="button" type="button" id="add-step" data-mini-needs="add steps">Add a step</button></div><ul class="list" id="steps"></ul></section>
     </div>
@@ -74,9 +74,9 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"budgets":{"one":"budget","many":"budgets","title":"name","fields":{"name":"text!","owner":"text!","monthly":"number","about":"text","currency":"text"},"labels":{"owner":"who says yes","monthly":"for each month","about":"what it is for"}},
- "buys":{"one":"purchase","many":"purchases","title":"what","fields":{"what":"text!","budget":"link!: budgets","cost":"number!","paid":"number","where":"text","askedBy":"text!","who":"text","by":"date","receipt":"file","none":"yesno","why":"long","month":"text","state":"choice: Waiting | Approved | Ordered | Arrived | Sent back","asked":"number","answeredBy":"text","answer":"text"},"labels":{"what":"what to buy","cost":"what it costs, about","paid":"what it cost in the end","where":"where to buy it","askedBy":"who asks","who":"who buys it","by":"needed by","none":"there is no receipt","why":"what for","month":"month it counts in","asked":"amount that was approved","answeredBy":"answered by","answer":"what was said"}},
- "months":{"one":"month","many":"months","title":"name","fields":{"name":"text!","month":"text!","due":"date!","over":"text","closedBy":"text"},"labels":{"month":"which month","due":"to be closed by","over":"closed on","closedBy":"closed by"}},
- "steps":{"one":"step","many":"steps","title":"step","fields":{"step":"text!","month":"link!: months","who":"text","due":"date","done":"yesno","doneBy":"text"},"labels":{"step":"what to do","who":"who does it","doneBy":"done by"}}}
+ "buys":{"one":"purchase","many":"purchases","title":"what","fields":{"what":"text!","budget":"link!: budgets","cost":"number!","paid":"number","where":"text","askedBy":"text!","who":"text","by":"date","receipt":"file","none":"yesno","why":"long","month":"text","state":"choice: Waiting | Approved | Ordered | Arrived | Sent back","asked":"number","answeredBy":"text","answer":"text"},"labels":{"what":"what to buy","cost":"what it costs, about","paid":"what it cost in the end","where":"where to buy it","askedBy":"who asks","who":"who buys it","by":"needed by","none":"there is no receipt","why":"what for","month":"month it counts in","asked":"amount that was approved","answer":"what was said"}},
+ "months":{"one":"month","many":"months","title":"name","fields":{"name":"text!","month":"text!","due":"date!","over":"text","closedBy":"text"},"labels":{"month":"which month","due":"to be closed by","over":"closed on"}},
+ "steps":{"one":"step","many":"steps","title":"step","fields":{"step":"text!","month":"link!: months","who":"text","due":"date","done":"yesno","doneBy":"text"},"labels":{"step":"what to do","who":"who does it"}}}
 </script>
 <script>
 // ---- What this app keeps ----
@@ -114,7 +114,6 @@ const soonest = (day) => (a, b) => (a[day] || "9999").localeCompare(b[day] || "9
 const lists = (key) => rows("months").filter((m) => m.month === key).sort(oldest);
 const closed = (key) => lists(key).some((m) => m.over);
 const going = () => rows("months").filter((m) => !closed(m.month)).sort(soonest("month"))[0];
-/** The month that what is ordered today counts in. */
 function monthNow() { let key = monthOf(today()); while (closed(key)) key = addMonths(key, 1); return key; }
 
 const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = (navigator.language || "").split("-").pop();
@@ -134,7 +133,7 @@ const ownerIn = (r) => { const { owner } = budgetOf(r); return same(r.askedBy, o
 const forYes = (r) => r.state === "Waiting" && isMe(ownerIn(r)) && !isMe(r.askedBy);
 const inBudget = (r, budget) => !budget || r.budget === budget;
 const boughtIn = (key, budget) => rows("buys").filter((r) => isBought(r) && r.month === key && inBudget(r, budget));
-/** What has a yes and is not ordered yet: it counts in this month. */
+/** Has a yes, not ordered yet: it counts in this month. */
 const promised = (key, budget) => (key === monthNow() ? rows("buys").filter((r) => r.state === "Approved" && inBudget(r, budget)) : []);
 function effect(r) {
   const b = budgetOf(r), key = monthNow();
@@ -145,8 +144,6 @@ function effect(r) {
 const leftWords = (n) => (n < 0 ? `${money(-n)} over` : `${money(n)} left`);
 const missing = (r) => isBought(r) && !r.receipt && !r.none;
 
-/** An answer in the inbox sets the state here, but not who gave it. */
-const inbox = (r) => mini.links?.("buys", r.id) || {}, said = (r) => r.answeredBy || inbox(r).approval?.by;
 const set = (r, values, said) => changeAll("buys", [[r.id, values]], said);
 let saying = null;
 function say(title, reason, then) {
@@ -175,12 +172,13 @@ $("say-form").addEventListener("submit", (e) => {
 on("say-cancel", () => $("say").close());
 
 // ---- Requests ----
+const stays = () => { $("editor-remove").hidden = true; };
 const input = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
 function part(names, options) {
   edit("buys", options);
   for (const el of $("editor-fields").querySelectorAll("[name]")) if (!names.includes(el.name)) el.closest(".label").hidden = true;
   input("month").type = "month";
-  if (closed(input("month").value)) $("editor-remove").hidden = true;
+  if (closed(input("month").value)) stays();
   [...$("editor-fields").querySelectorAll(".field")].find((el) => !el.closest("[hidden]"))?.focus();
 }
 const ASKING = ["what", "budget", "cost", "where", "askedBy", "by", "why"], BUYING = ["what", "budget", "paid", "where", "askedBy", "who", "month", "receipt", "none"];
@@ -191,7 +189,7 @@ function withBudget(then) {
   addBudget((b) => then(b.id), "Add the budget, and who says yes.");
 }
 on("ask", () => withBudget((budget) => part(ASKING, { given: { askedBy: me(), ...(budget && { budget }) }, title: "Ask to buy", why: "It goes to the one who looks after that budget.", then: (r) => { if (!r.demo) show("asks"); } })));
-/** More money, or another budget, needs a new yes. */
+/** More money or another budget needs a new yes. */
 function change(r) {
   part(isBought(r) ? BUYING : r.state === "Approved" ? [...ASKING, "who"] : ASKING, { id: r.id, then: (now, was) => {
     const more = was.state === "Approved" && (now.cost > (was.asked ?? was.cost) || now.budget !== was.budget);
@@ -204,7 +202,7 @@ const approve = (r) => say("Approve", false, (by) => set(r, { state: "Approved",
 const sendBack = (r) => say("Send it back", true, (by, answer) => set(r, { state: "Sent back", answeredBy: by, answer }, "Sent back"));
 function order(r) {
   part(["paid", "where", "receipt", "none", "month"], { id: r.id, title: "It is ordered", why: r.what, then: (now, was) => undoToast(`Ordered: ${short(r.what)}`, () => takeBack([["buys", was, now]])) });
-  $("editor-remove").hidden = true;
+  stays();
   input("state").value = "Ordered";
   input("who").value ||= me();
   input("paid").value ||= r.cost;
@@ -215,9 +213,10 @@ const arrived = (r) => set(r, { state: "Arrived" }, `Arrived: ${short(r.what)}`)
 const act = (words, name, r, press, table = "buys") => named(changer(words, name, table, r.id, press, `${words} ${r.id}`), `${words}: ${titleOf(table, r)}`);
 function row(what, subs, sum, ...rest) {
   const more = rest.flat().filter(Boolean), isText = (x) => x.matches("p");
-  return make("li", "item row", make("div", "grow", what, make("p", "sub", ...subs), ...more.filter(isText)), make("span", "sum", money(sum)), make("div", "acts", ...more.filter((x) => !isText(x))));
+  return make("li", "item row", make("div", "grow", what, make("p", "sub", ...subs), ...more.filter(isText)), make("span", "sum", money(sum)), make("div", "head", ...more.filter((x) => !isText(x))));
 }
-const buyRow = (r, words, more, ...rest) => row(may("edit", "buys", r.id) ? named(button(r.what, "press", () => change(r), `buys ${r.id}`), `Change ${r.what}`) : make("span", "what", r.what), [line(budgetOf(r).name, ...words), ...more], price(r), ...rest, talk("buys", r));
+const opens = (table, r, press) => { const name = titleOf(table, r); return may("edit", table, r.id) ? named(button(name, "press", press, `${table} ${r.id}`), `Change ${name}`) : make("span", "what", name); };
+const buyRow = (r, words, more, ...rest) => row(opens("buys", r, () => change(r)), [line(budgetOf(r).name, ...words), ...more], price(r), ...rest, talk("buys", r));
 const needed = (r) => r.by && (make("span", daysTo(r.by) < 0 ? "bad" : "", ` \u00b7 needed by ${nearly(r.by)}`));
 function at(r) {
   if (!/^https?:\/\/\S+$/.test(r.where)) return r.where && ` \u00b7 ${r.where}`;
@@ -228,12 +227,12 @@ function drawAsks() {
   const waiting = of("Waiting").sort((a, b) => forYes(b) - forYes(a)), buy = of("Approved"), way = of("Ordered"), back = of("Sent back"), forYou = waiting.filter(forYes).length;
   put("asks-name", forYou ? `${count(forYou, "request")} ${forYou === 1 ? "waits" : "wait"} for your yes` : waiting.length ? `${count(waiting.length, "request")} waiting` : "Nothing waits for a yes");
   fill("waiting", waiting, (r) => {
-    const owner = ownerIn(r), other = owner && !isMe(owner) ? ` for ${first(owner)}` : "", { approve: ask, approval } = inbox(r), there = approval?.state === "asked";
-    return buyRow(r, [`${r.askedBy} asks`, there && "asked in the inbox"], [needed(r), at(r)], make("p", "why", r.why), effect(r), isMe(r.askedBy) ? ask && !there && named(button(`Ask ${first(owner) || "somebody"}`, "", ask, `ask ${r.id}`), `Ask in the inbox: ${r.what}`) : [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
+    const owner = ownerIn(r), other = owner && !isMe(owner) ? ` for ${first(owner)}` : "";
+    return buyRow(r, [`${r.askedBy} asks`], [needed(r), at(r)], make("p", "why", r.why), effect(r), !isMe(r.askedBy) && [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
   });
-  fill("buy", buy, (r) => buyRow(r, [`${said(r) || "Somebody"} said yes`, `for ${r.askedBy}`], [needed(r), at(r)], make("p", "why", r.why), act("It is ordered", "", r, () => order(r)), taker("buys", r.id, r.who, r.what, () => set(r, { who: me() }, `You buy ${short(r.what)}`), "I will buy it", "Nobody buys it yet")));
+  fill("buy", buy, (r) => buyRow(r, [`${r.answeredBy || "Somebody"} said yes`, `for ${r.askedBy}`], [needed(r), at(r)], make("p", "why", r.why), act("It is ordered", "", r, () => order(r)), taker("buys", r.id, r.who, r.what, () => set(r, { who: me() }, `You buy ${short(r.what)}`), "I will buy it", "Nobody buys it yet")));
   fill("way", way, (r) => buyRow(r, [`for ${r.askedBy}`, r.who && `ordered by ${r.who}`], [needed(r), at(r)], act("It has arrived", "", r, () => arrived(r))));
-  fill("back", back, (r) => buyRow(r, [`${r.askedBy} asked`, said(r) && `${said(r)} said not yet`], [], make("p", "why", r.answer || inbox(r).approval?.note), isMe(r.askedBy) && act("Change and ask again", "", r, () => change(r))));
+  fill("back", back, (r) => buyRow(r, [`${r.askedBy} asked`, r.answeredBy && `${r.answeredBy} said not yet`], [], make("p", "why", r.answer), isMe(r.askedBy) && act("Change and ask again", "", r, () => change(r))));
   $("asks-none").hidden = waiting.length + buy.length + way.length + back.length > 0;
 }
 
@@ -241,15 +240,12 @@ function drawAsks() {
 let shown = null;
 function bar(spent, soon, whole) {
   const all = Math.max(whole || 0, spent + soon) || 1, piece = (n, name) => { const i = make("i", name); i.style.width = `${(n / all) * 100}%`; return i; };
-  return make("div", "bar", piece(spent, whole && spent > whole ? "over" : ""), piece(soon, "soon"));
+  return make("div", "bar meter-bar", piece(spent, whole && spent > whole ? "over" : ""), piece(soon, "soon"));
 }
 const receipt = (r) => (r.receipt ? miniFile(r.receipt, true) : r.none ? make("span", "sub", "No receipt for it") : act("Add the receipt", "quiet", r, () => part(["receipt", "none"], { id: r.id, title: "The receipt", why: r.what })));
 const above = (r) => r.asked != null && price(r) > r.asked && make("span", "bad", ` \u00b7 ${money(price(r) - r.asked)} more than was approved`);
 /** One with purchases in it stays: the months add up. */
-function nameOfBudget(b) {
-  const used = rows("buys").some((r) => r.budget === b.id);
-  return may("edit", "budgets", b.id) ? named(button(b.name, "press", () => { edit("budgets", { id: b.id, why: used ? "It has purchases in it, so it is not removed." : "" }); if (used) $("editor-remove").hidden = true; }, `budgets ${b.id}`), `Change ${b.name}`) : make("span", "what", b.name);
-}
+const openBudget = (b) => { const used = rows("buys").some((r) => r.budget === b.id); edit("budgets", { id: b.id, why: used ? "It has purchases in it, so it is not removed." : "" }); if (used) stays(); };
 function drawSpent() {
   const key = shown || monthNow(), list = boughtIn(key).sort((a, b) => b.createdAt - a.createdAt), soon = total(promised(key)), spent = total(list), whole = rows("budgets").reduce((n, b) => n + (b.monthly || 0), 0), over = lists(key).find((m) => m.over), gone = list.filter(missing).length;
   put("month", monthWords(key));
@@ -262,9 +258,9 @@ function drawSpent() {
   $("currency").disabled = rows("budgets").some((b) => !may("edit", "budgets", b.id));
   $("budgets").replaceChildren(...budgets().map((b) => {
     const s = total(boughtIn(key, b.id)), p = total(promised(key, b.id)), left = b.monthly - s - p;
-    return make("section", "panel", nameOfBudget(b), make("p", "sub", line(b.about, `${b.owner} says yes`)), bar(s, p, b.monthly), make("p", "digits", b.monthly == null ? `${money(s)} spent` : `${money(s)} of ${money(b.monthly)}`), b.monthly != null && make("p", left < 0 ? "bad" : "sub", line(leftWords(left), p && `${money(p)} still to order`)));
+    return make("section", "panel", opens("budgets", b, () => openBudget(b)), make("p", "sub", line(b.about, `${b.owner} says yes`)), bar(s, p, b.monthly), make("p", "digits", b.monthly == null ? `${money(s)} spent` : `${money(s)} of ${money(b.monthly)}`), b.monthly != null && make("p", left < 0 ? "bad" : "sub", line(leftWords(left), p && `${money(p)} still to order`)));
   }));
-  $("bought").replaceChildren(...list.map((r) => buyRow(r, [`for ${r.askedBy}`, said(r) ? `${said(r)} said yes` : "nobody was asked", r.state === "Ordered" && "on its way"], [above(r), at(r)], receipt(r))));
+  $("bought").replaceChildren(...list.map((r) => buyRow(r, [`for ${r.askedBy}`, r.answeredBy ? `${r.answeredBy} said yes` : "nobody was asked", r.state === "Ordered" && "on its way"], [above(r), at(r)], receipt(r))));
   $("bought-none").hidden = list.length > 0;
 }
 const turn = (n) => { shown = addMonths(shown || monthNow(), n); redraw(); };
@@ -291,7 +287,6 @@ function dropList() {
   TABLES.months.remove(made.id);
 }
 on("start", () => { const key = monthNow(), next = addMonths(key, 1); addList(key, `${next}-05`, USUAL.map(([step, d]) => ({ step, who: "", due: `${next}-${two(d)}` }))); });
-/** Closes the month. The next one gets the same list. */
 function close(m) {
   say("Close the month", false, (by) => {
     const next = addMonths(m.month, 1), starts = !m.demo && !lists(next).length;
@@ -301,7 +296,7 @@ function close(m) {
   });
 }
 const still = (key, state) => rows("buys").filter((r) => r.state === state && monthOf(dayOf(new Date(r.createdAt))) <= key);
-const loose = (key) => [[still(key, "Waiting"), "still waits for a yes", "asks"], [still(key, "Approved"), "has a yes, and is not ordered", "asks"], [boughtIn(key).filter((r) => r.state === "Ordered"), "has not arrived", "asks"], [boughtIn(key).filter(missing), "has no receipt"]].flatMap(([list, ...say]) => list.map((r) => [r, ...say]));
+const loose = (key) => [[still(key, "Waiting"), "still waits for a yes", 1], [still(key, "Approved"), "has a yes, and is not ordered", 1], [boughtIn(key).filter((r) => r.state === "Ordered"), "has not arrived", 1], [boughtIn(key).filter(missing), "has no receipt"]].flatMap(([list, ...say]) => list.map((r) => [r, ...say]));
 function drawClose() {
   if (made && lists(made.month).findIndex((m) => m.id === made.id) > 0) dropList();
   const m = going(), past = [...new Map(rows("months").filter((x) => x.over).sort((a, b) => oldest(b, a)).map((x) => [x.month, x])).values()].sort((a, b) => b.month.localeCompare(a.month));
@@ -318,7 +313,7 @@ function drawClose() {
   const shut = changer("Close the month", left ? "" : "primary", "months", m.id, () => close(m), "shut");
   shut.disabled = left > 0;
   $("close-acts").replaceChildren(shut, changer("Change", "quiet", "months", m.id, () => edit("months", { id: m.id }), "month"));
-  fill("loose", open, ([r, words, tab]) => buyRow(r, [`for ${r.askedBy}`, words], [], tab ? named(button("Show it", "quiet", () => show(tab), `see ${r.id}`), `Show it: ${r.what}`) : receipt(r)));
+  fill("loose", open, ([r, words, asks]) => buyRow(r, [`for ${r.askedBy}`, words], [], asks ? named(button("Show it", "quiet", () => show("asks"), `see ${r.id}`), `Show it: ${r.what}`) : receipt(r)));
   $("steps").replaceChildren(...steps.map((s) => {
     const behind = !s.done && s.due && daysTo(s.due) < 0, el = make("li", "item", ticker("steps", s, s.step, () => changeAll("steps", [[s.id, { done: !s.done, doneBy: s.done ? "" : me() }]], !s.done && `Done: ${short(s.step)}`)), make("div", "grow", nameOf("steps", s, s.step), make("p", behind ? "bad" : "sub", s.done ? line("Done", s.doneBy) : behind ? `was due ${nearly(s.due)}` : s.due && nearly(s.due))), taker("steps", s.id, s.who, s.step, () => changeAll("steps", [[s.id, { who: me() }]], `You do: ${short(s.step)}`)), ...talk("steps", s));
     if (s.done) el.classList.add("done");
@@ -353,13 +348,12 @@ function draw() { drawAsks(); drawSpent(); drawClose(); }
 TABLES.budgets.examples([
   { id: "b1", name: "Workshop", about: "Tools and materials", owner: "Ana Costa", monthly: 1200 },
   { id: "b2", name: "Office", about: "Paper, chairs, coffee", owner: "Jonas Berg", monthly: 400 },
-  { id: "b3", name: "Events", about: "Fairs and visits", owner: "Priya Nair", monthly: 800 },
 ]);
 const nowIn = monthOf(today()), nextIn = addMonths(nowIn, 1);
 TABLES.buys.examples([
   { what: "Label printers", budget: "b1", cost: 260, askedBy: "Tom Reed", by: inDays(6), why: "One is broken.", state: "Waiting" },
   { what: "Chairs for the front desk", budget: "b2", cost: 310, askedBy: "Mira Olsen", state: "Waiting" },
-  { what: "Banner for the spring fair", budget: "b3", cost: 140, askedBy: "Tom Reed", by: inDays(12), state: "Approved", asked: 140, answeredBy: "Priya Nair" },
+  { what: "Banner for the spring fair", budget: "b1", cost: 140, askedBy: "Tom Reed", by: inDays(12), state: "Approved", asked: 140, answeredBy: "Ana Costa" },
   { what: "Sheets of birch plywood", budget: "b1", cost: 420, paid: 436.5, askedBy: "Mira Olsen", who: "Tom Reed", state: "Ordered", asked: 420, answeredBy: "Ana Costa", month: nowIn },
   { what: "Coffee and paper", budget: "b2", cost: 128, paid: 128, askedBy: "Jonas Berg", state: "Arrived", none: true, month: nowIn },
 ].map((r, n) => ({ id: `p${n}`, ...r })));
