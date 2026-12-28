@@ -49,6 +49,17 @@ it("only a person can press it: the app's own script cannot share the records", 
   expect(team.join).toHaveBeenCalledOnce();
 });
 
+it("a Mini without the window for who can do what: the line says so, and stays open", async () => {
+  const { team } = fakeTeam({ shared: true, using: "team", canStop: true, canSetRoles: true });
+  let there = false;
+  off = mountTeamBar(team, document, undefined, { roles: async () => { if (!there) throw new Error("Update Mini to choose who can do what."); } }); await tick();
+  await press("Manage"); await press("Who can do what…");
+  expect(bar()?.querySelector(".mt-error")?.textContent).toBe("Update Mini to choose who can do what.");
+  there = true;
+  await press("Who can do what…");
+  expect(bar()?.querySelector(".mt-error")).toBeNull();
+});
+
 it("says who has a newer version of the app, and in Manage who is still on an older one", () => {
   const shared: TeamState = { ...base, shared: true, using: "team", canStop: true };
   const more = (version: string | undefined, others: (string | undefined)[], panel: Parameters<typeof barView>[1] = "none", s: Partial<TeamState> = {}) => {
