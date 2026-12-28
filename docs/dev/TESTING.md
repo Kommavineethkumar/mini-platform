@@ -116,6 +116,35 @@ Who is here, discussions, the team shelf and Home's team news draw nothing for a
 * To read or press things from a script, start it with `WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:7990`. That address then lists the shell and every app frame, and each takes `Runtime.evaluate` over a WebSocket. `xdotool` gives real keys, presses and window sizes.
 * A test that needs the window beside its teammates can pass `window: true` for one person of `tools/e2e/two-people.ts`.
 
+### Trying things as a whole team: `tools/team-live.mjs`
+
+```sh
+pnpm build && cargo build -p mini
+export CHROME=/path/to/chromium                          # tools/chrome-path.mjs says which one is taken without it
+node tools/team-live.mjs up --made desk,equipment        # a Portal and five people, in about ten seconds; it runs on
+node tools/team-live.mjs run /tmp/try.mjs                # as often as you like, in the same team
+node tools/team-live.mjs shot Ben /tmp/ben.png
+node tools/team-live.mjs down
+```
+
+Everyone has a Mini of their own and Mini's real shell in a Chromium window: an admin, two members, somebody who may only look and a
+guest, or whoever `--people` names. `--made` adds ready-made apps of Builder to all of them. A script gets the people and presses
+what a person would press:
+
+```js
+export default async ({ who, check, until, must }) => {
+  const asha = who("Asha"), ben = who("Ben");
+  await check("Ben sees what Asha shares", async () => {
+    await (await asha.open("local.livedesk")).getByRole("button", { name: "Share", exact: true }).click();
+    await until("Ben to hear of it", async () => (await ben.words()).includes("Asha"));
+  });
+  await ben.offline(); // their Mini loses the Portal; ben.online() brings it back
+};
+```
+
+* `two-people.ts` is what it stands on. A check that should stay goes there as a test, or into `tools/e2e`; this is for finding out.
+* After a rebuilt shell alone, start it with `MINI_DEV_UI=ui/shell/dist`. After `pnpm build` changed an app, build `mini` again.
+
 There is no automated check of the macOS and Windows windows yet; verify those by hand when you change `mini-desktop` (`crates/mini-desktop/README.md` lists what to look at on each platform).
 
 ## 6. Shell quality checks
