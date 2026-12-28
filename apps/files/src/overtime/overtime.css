@@ -31,8 +31,8 @@
 .over-span { fill: var(--fill2); opacity: .55; }
 .over-since { stroke: var(--ink2); stroke-dasharray: 6 4; stroke-width: 1.5; }
 .over-cross { stroke: var(--muted); shape-rendering: crispEdges; }
-.over-dot { fill: var(--home-tone); stroke: var(--c-card-c, var(--raised)); stroke-width: 2; }
-.over-dot.partly { fill: var(--c-card-c, var(--raised)); stroke: var(--home-tone); }
+.over-dot { fill: var(--home-tone); stroke: var(--raised); stroke-width: 2; }
+.over-dot.partly { fill: var(--raised); stroke: var(--home-tone); }
 .over-tip { position: absolute; top: var(--sp-3); display: flex; flex-direction: column; gap: 1px; max-width: 220px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-lift), 0 0 0 1px var(--hair); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); pointer-events: none; }
 .over-tip.low { top: auto; bottom: calc(26px + var(--sp-2)); } /* style-ok: the foot of the chart, where the days stand */
 .over-tip[data-side="right"] { left: calc(var(--at) + var(--sp-3)); }
@@ -47,7 +47,7 @@
 .over-table th:first-child { font-weight: var(--fw-regular); text-align: start; }
 
 .over .over-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: var(--sp-2); margin-top: var(--sp-2); }
-.over-kind { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-05) var(--sp-25); width: 100%; min-width: 0; padding: var(--sp-25); border: 0; border-radius: var(--r-xl); background: var(--c-card-c, var(--raised)); box-shadow: 0 0 0 1px var(--hair); color: var(--ink); font: inherit; text-align: start; }
+.over-kind { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-05) var(--sp-25); width: 100%; min-width: 0; padding: var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; text-align: start; }
 button.over-kind { cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
 button.over-kind:hover { background: var(--hover); }
 button.over-kind[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--home-tone); } /* style-ok: a ring in the colour of the kind, not a shadow */

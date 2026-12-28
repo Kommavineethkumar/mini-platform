@@ -8,9 +8,8 @@
   gap: var(--sp-4);
   padding: var(--sp-5);
   border-radius: var(--c-card-r, var(--r-3xl));
-  background:
-    radial-gradient(90% 140% at 0% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 62%),
-    var(--c-card-c, var(--raised));
+  background-color: var(--c-card-c, var(--raised));
+  background-image: radial-gradient(90% 140% at 0% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 62%);
   box-shadow: var(--c-card-sh, var(--card-shadow));
   min-width: 0;
 }

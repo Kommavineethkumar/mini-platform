@@ -30,17 +30,36 @@ export function waitingRow(w: TeamWaiting, team: Team, words: JoinWords, readOnl
   return { key: `${w.table}/${w.id}`, text, when: words.when(w.at), ...(more ? { more } : {}), ...(readOnly ? {} : { act: { label: "Take back", about: text, run: () => team.takeBack(w.table, w.id) } }) };
 }
 
+/**
+ * What is asked in one go. The fields of one record belong together: "Approved" by one of them under the name of the other is what neither
+ * of them said. Long text stands by itself, since both of it can be kept.
+ */
+export function together(clashes: readonly TeamClash[], words: Pick<JoinWords, "long">): TeamClash[][] {
+  const out = new Map<string, TeamClash[]>();
+  for (const c of clashes) {
+    const k = c.field !== undefined && !words.long(c.table, c.field) ? `${c.table}/${c.id}/` : c.key;
+    out.set(k, [...(out.get(k) ?? []), c]);
+  }
+  return [...out.values()];
+}
+
 /** One question: what each of them made of it, and a button for each answer. */
-export function clashRow(c: TeamClash, team: Team, words: JoinWords, readOnly: boolean): NewsRow {
+export function clashRow(of: readonly TeamClash[], team: Team, words: JoinWords, readOnly: boolean): NewsRow | null {
+  const [c] = of, several = of.length > 1;
+  if (!c) return null;
   const title = words.title(c.table, c.value), who = words.first(c.by) || "Someone", theirs = c.by ? `${who}'s` : "theirs";
   const acts = (...all: [string, "mine" | "both" | "theirs"][]): Pick<NewsRow, "act" | "acts"> => {
-    const [act, ...acts] = all.filter(([, keep]) => !readOnly || keep === "theirs").map(([label, keep]): Act => ({ label, about: c.field ? `${words.field(c.field)} of ${title}` : title, run: () => team.settleClash(c.key, keep) }));
+    const [act, ...acts] = all.filter(([, keep]) => !readOnly || keep === "theirs").map(([label, keep]): Act => ({ label, about: c.field && !several ? `${words.field(c.field)} of ${title}` : title, run: () => team.settleClash(several ? of.map((x) => x.key) : c.key, keep) }));
     return { ...(act ? { act } : {}), ...(acts.length ? { acts } : {}) };
   };
   const row = { key: c.key, when: "" }, names = (c.changed ?? []).slice(0, 3).map((f) => words.field(f)).join(", ");
   if (c.kind === "gone") return { ...row, text: `${who} removed ${title}, and you changed it`, ...(names ? { more: `You changed: ${names}` } : {}), ...acts(["Bring it back", "mine"], ["Leave it removed", "theirs"]) };
   if (c.kind === "removed") return { ...row, text: `You removed ${title}, and ${who} changed it`, ...(names ? { more: `${who} changed: ${names}` } : {}), ...acts(["Keep it", "theirs"], ["Remove it anyway", "mine"]) };
-  const field = c.field ?? "", said = (v: unknown) => quote(words.value(c.table, field, v)), both = words.long(c.table, field) && typeof c.mine === "string" && typeof c.theirs === "string" && !!c.mine.trim() && !!c.theirs.trim();
+  if (several) {
+    const all = (v: (x: TeamClash) => unknown) => of.map((x) => `${words.field(x.field ?? "")}: ${quote(words.value(x.table, x.field ?? "", v(x)))}`).join(" · ");
+    return { ...row, text: title, more: `You: ${all((x) => x.mine)}\n${who}: ${all((x) => x.theirs)}`, ...acts(["Use mine", "mine"], [`Keep ${theirs}`, "theirs"]) };
+  }
+  const field = c.field ?? "", said = (v: unknown) => quote(words.value(c.table, field, v)), both = !c.one && words.long(c.table, field) && typeof c.mine === "string" && typeof c.theirs === "string" && !!c.mine.trim() && !!c.theirs.trim();
   return { ...row, text: `${words.field(field)} of ${title}`, more: `You: ${said(c.mine)}\n${who}: ${said(c.theirs)}`, ...acts(...(both ? [["Keep both", "both"] as [string, "both"]] : []), ["Use mine", "mine"], [`Keep ${theirs}`, "theirs"]) };
 }
 
@@ -48,9 +67,9 @@ export function clashRow(c: TeamClash, team: Team, words: JoinWords, readOnly: b
 export function clashLine(clashes: readonly TeamClash[], team: Team, words: JoinWords): Omit<BarView, "icon"> | null {
   const [first] = clashes;
   if (!first) return null;
-  const who = [...new Set(clashes.map((c) => words.first(c.by) || "someone"))], one = clashes.length === 1, by = who.length === 1 ? (who[0] ?? "") : "others";
+  const who = [...new Set(clashes.map((c) => words.first(c.by) || "someone"))], count = together(clashes, words).length, one = count === 1, by = who.length === 1 ? (who[0] ?? "") : "others";
   return {
-    text: one ? `You and ${by} both changed ${words.title(first.table, first.value)}.` : `You and ${by} changed ${clashes.length} of the same things.`,
+    text: one ? `You and ${by} both changed ${words.title(first.table, first.value)}.` : `You and ${by} changed ${count} of the same things.`,
     more: `What ${who.length === 1 && first.by ? by : "they"} did is kept until you choose.`,
     choices: [
       { label: "Choose", primary: true, go: "clash" },

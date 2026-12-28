@@ -859,9 +859,14 @@ pub fn account_tree(a: &AccountRow) -> Value {
                         "portalId": w["id"],
                         "name": w["name"],
                         "role": w["role"],
-                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| json!({
-                            "id": p["id"], "name": p["name"], "role": p["role"]
-                        })).collect::<Vec<_>>(),
+                        "projects": w["projects"].as_array().cloned().unwrap_or_default().into_iter().map(|p| {
+                            let mut project = json!({ "id": p["id"], "name": p["name"], "role": p["role"] });
+                            // Another workspace's project this one takes part in, or whom its own is shared with.
+                            for key in ["sharedFrom", "sharedWith"] {
+                                if !p[key].is_null() { project[key] = p[key].clone(); }
+                            }
+                            project
+                        }).collect::<Vec<_>>(),
                     });
                     if let Some(slug) = w["slug"].as_str() { node["slug"] = json!(slug); }
                     node
@@ -4601,6 +4606,34 @@ mod tests {
         assert_eq!(tree["orgs"][0]["color"], "#2c9f6b");
         assert_eq!(tree["orgs"][0]["logoSvg"], "<svg/>");
         assert_eq!(tree["orgs"][1], json!({"id": "org_2", "name": "Plain", "role": "member", "workspaces": []}));
+    }
+
+    #[test]
+    fn the_contexts_tree_says_which_projects_two_workspaces_share_and_nothing_about_the_others() {
+        let tree = account_tree(&AccountRow {
+            id: "acc_1".into(),
+            portal_url: "http://127.0.0.1:1".into(),
+            user: json!({"id": "u1"}),
+            me: json!({"orgs": [{"id": "org_1", "name": "Acme", "role": "member", "workspaces": [
+                {"id": "ws_1", "name": "Design", "role": "member", "projects": [
+                    {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                    {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                    {"id": "p_3", "name": "Hiring", "role": "member"},
+                ]},
+            ]}]}),
+            status: "online".into(),
+            token_item: None,
+            created_at: 0,
+            updated_at: 0,
+        });
+        assert_eq!(
+            tree["orgs"][0]["workspaces"][0]["projects"],
+            json!([
+                {"id": "p_1", "name": "Handover", "role": "member", "sharedFrom": "Support"},
+                {"id": "p_2", "name": "Launch", "role": "member", "sharedWith": ["Sales"]},
+                {"id": "p_3", "name": "Hiring", "role": "member"},
+            ])
+        );
     }
 
     #[test]

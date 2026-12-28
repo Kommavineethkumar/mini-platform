@@ -86,14 +86,14 @@ export function itemAt(i: TeamItem, now: number): number {
 // ---------------------------------------------------------------- across workspaces and projects
 
 /** A place to read, and what people call it: "Design › Launch". */
-export interface NamedPlace { place: Place; name: string }
+export interface NamedPlace { place: Place; name: string; /** Another workspace owns it: this one's members are in it only when they were added. */ shared?: true }
 
 /** Every workspace of the organisation with its projects after it, as the session lists them. */
 export function placesOf(workspaces: readonly MeWorkspace[]): NamedPlace[] {
   const names = workspaceDisplayNames(workspaces), seen = new Set<string>();
   return workspaces.flatMap((w): NamedPlace[] => {
     const id = bare(w.id), name = names.get(w.id) ?? w.name;
-    return [{ place: { kind: "workspace", id }, name }, ...w.projects.map((p): NamedPlace => ({ place: { kind: "project", id: bare(p.id), workspaceId: id }, name: `${name} › ${p.name}` }))];
+    return [{ place: { kind: "workspace", id }, name }, ...w.projects.map((p): NamedPlace => ({ place: { kind: "project", id: bare(p.id), workspaceId: id }, name: `${name} › ${p.name}`, ...(p.sharedFrom ? { shared: true } : {}) }))];
   }).filter(({ place }) => { const at = `${place.kind}/${place.id}`; if (seen.has(at)) return false; seen.add(at); return true; });
 }
 

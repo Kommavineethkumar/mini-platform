@@ -22,7 +22,7 @@
 .creative-app .library-door-art { flex: none; display: inline-flex; }
 .creative-app .library-door-art > span {
   display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink);
-  box-shadow: 0 0 0 2px var(--c-card-c, var(--raised)); /* style-ok: the ring parts tiles that overlap, it is no raised shadow */
+  box-shadow: 0 0 0 2px var(--raised); /* style-ok: the ring parts tiles that overlap, it is no raised shadow */
   transition: transform var(--dur-fast) var(--ease);
 }
 .creative-app .library-door-art > span + span { margin-inline-start: calc(var(--sp-1) * -1); }

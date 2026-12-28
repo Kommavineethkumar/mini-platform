@@ -19,7 +19,7 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "The plan of an event minute by minute for everybody who helps: what is on now and next with the time left, who does it and where, move everything that is still to come when it runs late, tick off what is done, print it and copy it.",
     has: ["What is on now and next, with the time left", "One press moves the rest when it runs late", "Your own parts, with a reminder before each"],
     next: ["Add a phone number to each person", "Show the plan of each place side by side", "Add a list of what to bring"] },
-  { id: "support", name: "Support", group: "Team", find: "customer service helpdesk tickets inbox complaints questions answers replies faq knowledge base canned response", icon: "headset",
+  { id: "support", name: "Support", group: "Team", find: "customer service helpdesk tickets inbox complaints questions answers replies faq knowledge base canned response", icon: "support",
     text: "For a few people who answer customers together: each request with who asks, what they wrote and who answers, the longest wait first, all that was said with a box to reply in, saved answers that everybody can use in a reply, and a page with how many came in each week, what they were about and how soon the first reply went out.",
     has: ["Who waits for an answer, the longest first", "Saved answers that fit, one press from a reply", "How many each week, and what they are about"],
     next: ["Add the product each request is about", "Let me attach a picture to a reply", "Show which hours of the day are the busiest"] },
@@ -31,4 +31,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "Hire somebody together: each job has who decides and what we look for, each candidate has interviews with a person and a time, and after each one that person says yes or no and why. Show who still has to answer, decide with a reason, and keep who has to be told.",
     has: ["Everybody says what they think before they see the others", "An offer or Not now, with who decided and why", "The next candidate gets the same interviews"],
     next: ["Add the questions we ask in each interview", "Count how candidates found us on a chart", "Add a short task that candidates send back"] },
+  { id: "helpers", name: "Helpers", group: "Team", find: "volunteers volunteering sign up signup sheet who can help helping parents school fair club scouts church charity community association places bring reserve", icon: "heart",
+    text: "For a school, a club or any group where many people help now and then: what there is to do, when, and how many people it takes. Everybody puts their own name down with one press, whoever comes when all places are taken is in reserve, and I see at once where people are still needed. Say thank you to everybody who helped.",
+    has: ["Put your name down, or say you can't come", "Where people are still needed, to copy into a chat", "Plan the same day again with every job on it"],
+    next: ["Let somebody bring children or friends along", "Show each day as a page to print for the door", "Add what each helper has to bring"] },
 ];

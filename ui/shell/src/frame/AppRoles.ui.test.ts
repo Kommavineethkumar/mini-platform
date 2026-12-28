@@ -13,7 +13,7 @@ import { AppRolesDialog } from "./AppRolesDialog";
 type Entry = { value: unknown; seq: number; tomb?: true };
 type Op = { op: string; id: string; value?: unknown; ifSeq?: number };
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
-const portal = vi.hoisted(() => ({ members: [] as unknown[], can: "manage" as string | null, entries: {} as Record<string, unknown>, seq: 1, sent: [] as unknown[][], path: "", down: false, say: null as string | null }));
+const portal = vi.hoisted(() => ({ members: [] as unknown[], project: [] as unknown[], can: "manage" as string | null, entries: {} as Record<string, unknown>, seq: 1, sent: [] as unknown[][], path: "", down: false, say: null as string | null }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return { ...m, api: { ...m.api, portal: async (_a: string, method: string, path: string, body?: { ops: Op[] }) => {
@@ -31,6 +31,7 @@ vi.mock("../api/client", async (orig) => {
       for (const o of must(body).ops) entries[o.id] = o.op === "del" ? { value: null, seq: ++portal.seq, tomb: true } : { value: o.value, seq: ++portal.seq };
       return { rejected: [] };
     }
+    if (path === "projects/p1/members") return { members: structuredClone(portal.project) };
     return path.startsWith("workspaces/ws/members") ? { members: structuredClone(portal.members) } : { members: path.includes("role=owner") ? [{ userId: "u_olga", name: "Olga", role: "owner" }] : [] };
   } } };
 });
@@ -46,8 +47,10 @@ const pick = async (label: string, option: string) => {
   await act(async () => { must(choice(label)).click(); }); await flush();
   await act(async () => { must([...document.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.textContent?.startsWith(option))).click(); }); await flush(60);
 };
+const press = async (label: string) => { await act(async () => { must([...must(dialog()).querySelectorAll("button")].find((b) => b.textContent === label)).click(); }); await flush(60); };
+const scopeIn = (project: boolean): CollabScope => { const s = must(statusScope.peek()) as CollabScope; return project ? { ...s, kind: "project", projectId: "acc/p1", label: { ...s.label, project: "Hiring" } } as CollabScope : s; };
 const ALL = "What everyone in Design can do";
-const open = async (key = "k1") => { let was = false; await act(async () => { was = openWhoCanDo({ scope: must(statusScope.peek()) as CollabScope, appId: "local.crm", name: "CRM", key }); }); await flush(); return was; };
+const open = async (key = "k1", project = false) => { let was = false; await act(async () => { was = openWhoCanDo({ scope: scopeIn(project), appId: "local.crm", name: "CRM", key }); }); await flush(); return was; };
 
 beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
@@ -113,6 +116,39 @@ describe("who can do what in an app somebody made", () => {
     expect(text()).toContain("Mini could not read who can do what");
     portal.down = false; await act(async () => { must([...must(dialog()).querySelectorAll("button")].find((b) => b.textContent === "Try again")).click(); }); await flush();
     expect(choice(ALL)).toBeTruthy();
+  });
+  it("keeps the records to the people of the project the app is open in, and takes that back", async () => {
+    portal.members = [...portal.members, P("u_dee", "Dee", "member"), P("u_eli", "Eli", "member")];
+    portal.project = [P("u_me", "Ben", "manager"), P("u_cal", "Cal", "member"), P("u_vic", "Vic", "viewer")];
+    await open("k1", true);
+    expect(portal.path).toBe("orgs/org/collab/workspace/ws/local.crm/k1.sharing");
+    expect(text()).toContain("Ben, Cal and Vic. Whoever joins Hiring later is let in here");
+    await pick("What Eli can do", "Can add");
+    await press("Only Hiring");
+    expect(portal.sent.at(-1)).toMatchObject([{ op: "set", id: "roles", value: { all: "none" } }, { op: "set", id: "role-u_cal", value: { can: "edit" } }, { op: "del", id: "role-u_eli" }, { op: "set", id: "role-u_vic", value: { can: "view" } }]);
+    expect(rows()).toEqual(["Asha: Can manage", "Ben (you): Can manage", "Olga: Can manage", "Cal: Can change everything", "Dee: Same as everyone", "Eli: Same as everyone", "Vic: Can look"]);
+    expect(must(choice(ALL)).textContent).toContain("Cannot see it");
+    expect(text()).not.toContain("Only Hiring");
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(60);
+    expect(rows()).toContain("Eli: Can add"); expect(rows()).toContain("Cal: Same as everyone");
+    expect(must(choice(ALL)).textContent).toContain("Can change everything");
+  });
+  it("offers to let in who joined the project since, and leaves out who was left out", async () => {
+    portal.members = [...portal.members, P("u_dee", "Dee", "member"), P("u_eli", "Eli", "member"), P("u_fay", "Fay", "member")];
+    portal.project = [P("u_me", "Ben", "manager"), P("u_cal", "Cal", "member"), P("u_dee", "Dee", "member"), P("u_eli", "Eli", "member")];
+    const at = (can: string) => ({ value: { can, name: "x" }, seq: 3 });
+    portal.entries = { ...portal.entries, roles: { value: { all: "none", owner: { id: "u_me", name: "Ben" } }, seq: 2 }, "role-u_cal": at("add"), "role-u_eli": at("none") };
+    await open("k1", true);
+    expect(text()).toContain("Dee is in Hiring and cannot see it");
+    await press("Let them see it");
+    expect(portal.sent.at(-1)).toMatchObject([{ op: "set", id: "roles", value: { all: "none" } }, { op: "set", id: "role-u_dee", value: { can: "edit" } }]);
+    expect(toasts.value.at(-1)?.text).toBe("Dee can see the records in CRM now");
+    expect(text()).not.toContain("is in Hiring");
+  });
+  it("offers nothing for a project where it changes nothing", async () => {
+    portal.project = [P("u_me", "Ben", "manager")];
+    await open("k1", true);
+    expect(text()).not.toContain("Hiring");
   });
   it("opens for nobody's own workspace, and for no key that is not one", async () => {
     expect(await open("../x")).toBe(false);

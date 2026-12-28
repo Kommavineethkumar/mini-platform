@@ -77,10 +77,14 @@ export interface Draft {
   copyOf?: string;
   /** The teammate's app, and its version, that this one is a copy of, so that it can be suggested back (core/teamSuggest.ts). */
   fromTeam?: import("./teamBase").TeamOrigin;
+  /** The app that this one is built together with, and the version of it that this one has (core/teamOwn.ts). */
+  build?: import("./teamBase").BuildOrigin;
   /** The app in another workspace that this one was copied from, and its version then (core/carry.ts). */
   carried?: import("./carried").CarriedFrom;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
+  /** Ideas for this app that the person turned down, by what they are about (core/nextIdeas.ts). They are not offered again. */
+  passed?: string[];
   /** This app doesn't keep to the rules that the team has for its apps (core/teamRules.ts). */
   noTeamRules?: true;
   /** The app style it is made in (core/vibe/styles.ts), until there is an app: its page says it from then on. */
