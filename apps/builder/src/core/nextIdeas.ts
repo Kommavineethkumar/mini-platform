@@ -233,8 +233,8 @@ export function nextIdeas(input: NextInput): Idea[] {
   const planned = written(nextOf(input.plan).filter((n) => plainAsk(n.ask) && n.why.length <= 160), "planned")
     .filter((n) => !askedAbout.has(n.topic) && !TOPICS[n.topic]?.has(r));
   const basic: Fit[] = basicIdeas(r).map((i) => ({ ...i, topic: i.id === "reminders" ? "remind" : i.id }))
-    // Tables say which of their dates are worth a reminder, and on a board the person puts things in order.
-    .filter((i) => (i.topic !== "remind" || r.tables.length === 0) && (i.topic !== "sort" || !TOPICS.board?.has(r)));
+    // Tables say which of their dates are worth a reminder, and sorting them helps once there are many (above).
+    .filter((i) => (i.topic !== "remind" || r.tables.length === 0) && (i.topic !== "sort" || r.tables.length === 0));
   const use = fromUse(r, input.rows, input.today), shape = fromShape(r, input).filter((i) => !askedAbout.has(i.topic));
   // What is lost or cannot be used at all comes before anything new, one at a time; the rest of what is missing for anyone comes last.
   const broken = basic.filter((i) => i.id === "remember" || i.id === "icon-names" || i.id === "field-labels")

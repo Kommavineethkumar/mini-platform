@@ -121,7 +121,7 @@ const keepsList = (r: Read): boolean =>
 export const hasSearch = (r: Read): boolean => /type\s*=\s*["']?search/.test(r.body) || /(search|filter|find)/i.test(r.text) || /\.filter\([\s\S]{0,120}(includes|indexof|tolowercase)\(/i.test(r.script) && /(query|search|term|filter)/i.test(r.script);
 export const hasSort = (r: Read): boolean => /\.sort\(/.test(r.script) && /(sort|order|newest|oldest|a[–-]z)/i.test(r.text);
 const deletes = (r: Read): boolean => /(delete|remove)/i.test(r.text) || /aria-label\s*=\s*["'][^"']*(delete|remove)/i.test(r.html) || /\.splice\(|\.filter\([^)]*!==/i.test(r.script);
-const hasUndo = (r: Read): boolean => /\bundo\b/i.test(r.text) || /\bundo\b/i.test(r.script) || /\bconfirm\(/.test(r.script);
+const hasUndo = (r: Read): boolean => /\bundo\b/i.test(r.text) || /(?:\b|_|[a-z])[Uu]ndo|\.restore\s*\(|\bconfirm\s*\(/.test(r.script);
 const hasCount = (r: Read): boolean => /\.length\b[\s\S]{0,80}(textcontent|innertext|\$\{)/i.test(r.script) || /\b(total|count|items?|entries)\b/i.test(r.text) && /\.length/.test(r.script);
 const hasEmpty = (r: Read): boolean => /\b(empty|nothing (here|yet)|no [a-z]+ yet|add your first|get started)\b/i.test(`${r.text} ${r.script}`);
 const takesInput = (r: Read): boolean => tags(r.body, "input").length + tags(r.body, "textarea").length > 0;
@@ -194,7 +194,7 @@ const RULES: readonly Rule[] = [
   {
     id: "sort",
     ask: "Let me sort the list",
-    find: (r) => (keepsList(r) && takesInput(r) && remembers(r) && !hasSort(r) ? "The list stays in the order things were added." : null),
+    find: (r) => (keepsList(r) && takesInput(r) && remembers(r) && !/\.sort\s*\(/.test(r.script) ? "The list stays in the order things were added." : null),
   },
   {
     id: "edit",

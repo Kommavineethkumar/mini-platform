@@ -156,7 +156,7 @@ try {
     assert.match(await builder.getByRole("textbox", { name: "Describe your app" }).inputValue(), /^Make an app for this idea/);
   });
 
-  await check("Builder: Make it, then a follow-up already asked for is not offered again", async () => {
+  await check("Builder: Make it, then one press makes an idea, which is not offered again", async () => {
     // As with the menus, a press made just as the shell brings the frame forward can be taken by the shell: press again
     // until Builder has left its Start screen.
     for (let i = 0; i < 4 && !(await builder.locator(".bd-working").count()); i++) {
@@ -166,15 +166,16 @@ try {
     // The turn's own line first: until it is in, the stage can still be the build's placeholder.
     await builder.getByText("I made a trip planner.").waitFor({ timeout: 30000 });
     await builder.frameLocator('iframe[title="Your app"]').locator("h1").waitFor({ timeout: 15000 });
-    const chips = builder.getByRole("group", { name: "Ideas for a next change" });
-    await chips.getByRole("button", { name: "Add a search box" }).waitFor();
-    await chips.getByRole("button", { name: "Add a search box" }).click();
-    await builder.getByRole("textbox", { name: "Ask for a change" }).press("Enter");
-    await builder.locator(".bd-turn-ask", { hasText: "Add a search box" }).waitFor();
-    await chips.waitFor({ timeout: 30000 });
+    const ideas = builder.getByRole("region", { name: "Ideas for this app" });
+    const row = ideas.getByRole("listitem").first();
+    await row.waitFor();
+    const ask = (await row.locator(".bd-next-ask").textContent()).trim();
+    await row.getByRole("button", { name: `Make it: ${ask}` }).click();
+    await builder.locator(".bd-turn-ask", { hasText: ask }).waitFor();
+    await ideas.waitFor({ timeout: 30000 });
     await builder.locator('.bd-turn[aria-busy="true"]').waitFor({ state: "detached", timeout: 30000 });
-    assert.equal(await chips.getByRole("button", { name: "Add a search box" }).count(), 0);
-    assert.ok(await chips.getByRole("button").count() > 0, "other follow-ups are still offered");
+    assert.equal(await ideas.locator(".bd-next-ask", { hasText: ask }).count(), 0);
+    assert.ok(await ideas.getByRole("listitem").count() > 0, "other ideas are still offered");
   });
 
   // ---------------------------------------------------------------- Builder -> Creative and Canvas: Send to…
