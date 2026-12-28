@@ -124,11 +124,16 @@ const AFRESH = /\b(?:start(?:ing)?\s+(?:over|again|fresh)|from\s+scratch|redo\s+
 const SMALL_WORDS = new Set(["the", "a", "an", "of", "to", "and", "or", "in", "on", "for", "with", "this", "that", "your", "my", "is", "it", "new"]);
 
 const stem = (w: string): string => (w.length > 4 ? w.replace(/(?:ies|y)$/, "i").replace(/(?:es|s)$/, "") : w.length > 3 ? w.replace(/s$/, "") : w);
-const wordsOf = (s: string): string[] => words(s).split(" ").filter((w) => w && !SMALL_WORDS.has(w)).map(stem);
+const allWords = (s: string): string[] => words(s).split(" ").filter(Boolean).map(stem);
+/** The words that tell one name from another. A button called "New" has no other. */
+const wordsOf = (s: string): string[] => {
+  const all = allWords(s), telling = all.filter((w) => !SMALL_WORDS.has(w));
+  return telling.length ? telling : all;
+};
 
 /** The sentences of the ask and its plan that take something out, as sets of words. */
 function taken(said: string): Set<string>[] {
-  return said.split(/[.;!?\n]+|\bbut\b|,?\s+(?:and\s+)?(?=\b(?:keep|leave)\b)/i).filter((s) => TAKES.test(s) && !KEEPS.test(s)).map((s) => new Set(wordsOf(s)));
+  return said.split(/[.;!?\n]+|\bbut\b|,?\s+(?:and\s+)?(?=\b(?:keep|leave)\b)/i).filter((s) => TAKES.test(s) && !KEEPS.test(s)).map((s) => new Set(allWords(s)));
 }
 /** Whether one of `names` is said in a sentence that takes something out: every word of a short name, most of a long one. */
 const isTaken = (asked: readonly Set<string>[], names: readonly string[]): boolean =>

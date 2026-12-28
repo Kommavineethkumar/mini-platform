@@ -492,7 +492,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     const lostIn = (html: string): Lost[] => (app && about ? lostBetween(app.html, html, about) : []);
     let settled = false;
     if (app && !small && problems.length === 0) {
-      const back = await putBack(request, sent, reply, candidate, lostIn, notes, style);
+      const back = await putBack(request, sent, reply, candidate, lostIn, Boolean(passed && triesOf.has(request)), notes, style);
       if (back.settled) settled = true;
       if (back.candidate) {
         candidate = back.candidate;
@@ -788,11 +788,13 @@ async function putBack(
   reply: string,
   candidate: Candidate,
   lostIn: (html: string) => Lost[],
+  /** The app passed its worked example before this change. */
+  passed: boolean,
   notes: string[],
   style: Style | undefined,
 ): Promise<{ candidate?: Candidate; settled?: boolean }> {
   const broken = async (c: Candidate): Promise<Lost[]> =>
-    (await inspect(request, c)).tried.map((p) => ({ kind: "dead", what: "", told: `The example the app was made with came out right before the change and does not any more. ${p.message}` }));
+    !passed ? [] : (await inspect(request, c)).tried.map((p) => ({ kind: "dead", what: "", told: `The example the app was made with came out right before the change and does not any more. ${p.message}` }));
   const lost = [...lostIn(candidate.html), ...(await broken(candidate))];
   if (lost.length === 0) return {};
   const messages = repairMessages(sent, reply, { kind: "lost", text: lostText(lost) });

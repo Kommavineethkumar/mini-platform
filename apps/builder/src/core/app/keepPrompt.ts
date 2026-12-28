@@ -34,7 +34,7 @@ export const lostText = (lost: readonly Lost[]): string =>
   ].join("\n");
 
 /** The ask behind "Put it back", for the chat box. */
-export const putBackAsk = (gone: readonly string[]): string => `Put back ${andList(gone)}, the way it was. Keep everything else as it is now.`;
+export const putBackAsk = (gone: readonly string[]): string => `Put back ${andList(gone)}, as before. Keep everything else as it is now.`;
 
 const PUTS_BACK = /\b(?:put|bring|get|add|give)\b.{0,80}\b(?:back|again)\b|\b(?:restore|reinstate)\b|\b(?:missing|disappeared|vanished|gone|went|lost)\b|\bused\s+to\b/i;
 const MAX_BEFORE_CHARS = 9000;
