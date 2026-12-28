@@ -202,6 +202,7 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   hotel: () => import("./pages/hotel"),
   garage: () => import("./pages/garage"),
   jobs: () => import("./pages/jobs"),
+  clientwork: () => import("./pages/clientwork"),
   clienttrips: () => import("./pages/clienttrips"),
   notices: () => import("./pages/notices"),
   matches: () => import("./pages/matches"),

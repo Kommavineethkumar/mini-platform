@@ -253,6 +253,9 @@ the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.
 The nineteenth is **Product roadmap** (what customers ask for, what comes when, what is in each release, and who is told when it is there), for a
 product team. Bugs and feedback stays the place for what is broken and who mends it, and Launch check for whether everything is ready on the day.
 User research stays the place for conversations, findings and votes.
+The twentieth is **Client work** (each client with the jobs that come back every month or year, the papers still missing, and the last day), for
+an accountant's office or any other that does the same work for many clients. Whoever does a job does not check it: somebody else says that it is
+right or what has to change. Sending it in starts the next one with the same papers; when two people send it in at once, one next one stays.
 For a small construction firm there is **Site diary** (which crews were on each building site, what they did with photos, what held them up, and
 the materials a site still needs). Faults to put right stay in Site visits, and crews are planned in Branch shifts.
 

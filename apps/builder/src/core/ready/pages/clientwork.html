@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Client work</title>
+<style>
+/*together*/
+.index { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.part { padding: 10px 10px 2px; font-size: 12px; }
+.index button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.index button:hover { background: var(--faint); }
+.index button[aria-current] { background: var(--accent-soft); }
+.index strong { display: block; overflow-wrap: anywhere; }
+#find { width: 220px; }
+#job-name, #client-name { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+#job-stage { color: var(--accent); }
+.words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.verdict { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--accent-soft); }
+h3 { font-size: 16px; }
+.row { flex-wrap: wrap; gap: 8px 12px; }
+.row > .grow { flex-basis: 200px; overflow-wrap: anywhere; }
+.when h2 { padding: 14px 0 2px; font-size: 13px; }
+.when:first-child h2 { padding-top: 0; }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Client work</h1><p class="sub">From the papers to the day it is sent in</p></div><button class="button primary" type="button" id="new" data-mini-needs="add jobs">New job</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a client of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="work">To do</button>
+    <button type="button" role="tab" data-view="days">Deadlines</button>
+    <button type="button" role="tab" data-view="clients">Clients</button>
+  </nav>
+  <div class="head"><h2 class="grow" id="list-name"></h2><div class="whose" id="whose"></div><input class="field" id="find" type="search" placeholder="Find a client or a job" aria-label="Find a client or a job"></div>
+  <div class="panel empty" id="none"><h2 id="none-name"></h2><p id="none-why"></p></div>
+
+  <section class="view" id="both">
+    <div class="panes" id="panes">
+      <section class="panel pane-index" aria-label="List"><ul class="index" id="index"></ul></section>
+      <section class="panel pane-detail" id="job" aria-labelledby="job-name">
+        <button class="button quiet back" type="button">Back</button>
+        <div><h2 id="job-name"></h2><p id="job-stage"></p><p class="sub" id="job-where"></p></div>
+        <div class="words" id="job-note"></div>
+        <div class="toolbar" id="job-acts"></div>
+        <div class="verdict" id="verdict"></div>
+        <div id="papers"></div>
+        <div id="log-box"><h3 class="head">What happened</h3><ul class="list" id="log"></ul></div>
+      </section>
+      <section class="panel pane-detail" id="client" aria-labelledby="client-name">
+        <button class="button quiet back" type="button">Back</button>
+        <div><h2 id="client-name"></h2><p class="sub" id="client-where"></p></div>
+        <div class="words" id="client-note"></div>
+        <div class="toolbar" id="client-acts"></div>
+        <div id="client-jobs"></div>
+      </section>
+    </div>
+  </section>
+  <section class="view" data-tab="days" hidden><div class="panel" id="days"></div></section>
+  <p class="sub">Whoever can open this app can read everything in it. It sends nothing to a client or an office: you do, and say so here.</p>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"clients":{"one":"client","many":"clients","title":"client","fields":{"client":"text!","kind":"choice: Company | One person | Association","who":"text","contact":"text","email":"email","phone":"text","note":"long","left":"yesno"},"labels":{"client":"name","who":"who looks after them","contact":"who to talk to","note":"good to know","left":"no longer a client"}},
+ "jobs":{"one":"job","many":"jobs","title":"job","fields":{"job":"text!","client":"link!: clients","due":"date!","ask":"date","ends":"text","comes":"choice: Only once | Every month | Every 3 months | Every year","who":"text","checks":"text","look":"choice: Somebody else checks it | Nobody else checks it","agree":"yesno","note":"long","state":"choice: With us | To check | To change | Checked | With the client | Client agrees | Done","asked":"text","sentOn":"text","ref":"text","sent":"files","after":"text"},"labels":{"job":"what is it?","due":"last day","ask":"papers from the client by","ends":"for the time up to","comes":"does it come back?","who":"who does it","checks":"who checks it","look":"a second look","agree":"the client has to agree first","sentOn":"sent in on","ref":"number or name of the receipt","sent":"what was sent"}},
+ "papers":{"one":"paper","many":"papers","title":"paper","fields":{"job":"link!: jobs","paper":"text!","done":"yesno","on":"text","file":"files","note":"text"},"labels":{"paper":"what do we need from the client?","done":"it is here"}},
+ "steps":{"one":"step","many":"steps","title":"what","fields":{"job":"link!: jobs","what":"text!","who":"text","day":"text","said":"long"},"labels":{"said":"what has to change?"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { clients: mini.table("clients"), jobs: mini.table("jobs"), papers: mini.table("papers"), steps: mini.table("steps") };
+const PARTS = { clients: [["jobs", "client"]], jobs: [["papers", "job"], ["steps", "job"]] };
+const WHO = { clients: ["who"], jobs: ["who", "checks"], steps: ["who"] };
+const HOLDS = { clients: "who", jobs: (j) => (j.state === "To check" ? "checks" : "who") };
+const QUIET = {}, MOMENTS = { jobs: { ends: "date", sentOn: "date" } };
+const NOBODY = "Nobody else checks it";
+const CHECK = {
+  jobs: (v) => (v.ask && v.due && v.ask > v.due ? "The papers have to be here before the last day." : v.look !== NOBODY && v.who && v.who.trim().toLowerCase() === v.checks.trim().toLowerCase() ? "Somebody else than who does it has to check it." : !editing.sending ? "" : !v.sentOn ? "Choose the day it was sent in." : stageOf(get("jobs", editing.id)) !== stageOf(editing.opened) ? `It is ${stageOf(get("jobs", editing.id)).toLowerCase()} by now.` : ""),
+  steps: (v) => (v.said ? "" : "Write what has to change."),
+};
+
+//together
+
+/** The form with only these fields. `set` fills in what the app knows. */
+function ask(table, shown, { set = {}, words = "Save", is, ...more }) {
+  QUIET[table] = Object.keys(SAID[table].fields).filter((f) => !shown.includes(f));
+  edit(table, more);
+  if (is) { editing[is] = true; $("editor-remove").hidden = $("editor-board").hidden = true; }
+  for (const [name, value] of Object.entries(set)) $("editor-fields").querySelector(`[name="${name}"]`).value = value;
+  $("editor-save").textContent = words;
+}
+
+// ---- How far a job is ----
+const early = (a, b) => a.createdAt - b.createdAt;
+const clientOf = (j) => get("clients", j.client);
+const nameFor = (j) => clientOf(j)?.client || "A client who is gone";
+const papersOf = (j) => partsOf("papers", "job", j.id).sort((a, b) => a.done - b.done || early(a, b));
+const missing = (j) => papersOf(j).filter((p) => !p.done);
+const stepsOf = (j) => partsOf("steps", "job", j.id).sort(early);
+const isSent = (j) => j.state === "Done";
+const STAGES = ["To change", "To check", "To send in", "To show the client", "To do", "Waits for papers", "With the client"];
+function stageOf(j) {
+  if (j.state === "With us") return missing(j).length ? "Waits for papers" : "To do";
+  if (j.state === "Client agrees" || (j.state === "Checked" && !j.agree)) return "To send in";
+  return isSent(j) ? "Sent in" : j.state === "Checked" ? "To show the client" : j.state;
+}
+/** Whose turn it is. */
+const turnOf = (j) => (j.state === "To check" ? j.checks : j.who);
+const byDay = (a, b) => a.due.localeCompare(b.due) || nameFor(a).localeCompare(nameFor(b));
+const dueWords = (j) => (isSent(j) ? (j.sentOn ? `sent in ${nearly(j.sentOn)}` : "") : `${daysTo(j.due) < 0 ? "was due" : "due"} ${nearly(j.due)}`);
+const upToWords = (j) => j.ends && `up to ${asDate(j.ends).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+const papersWords = (j) => { const n = missing(j).length; return n && !isSent(j) && `${count(n, "paper")} missing${j.asked ? `, asked ${nearly(j.asked)}` : ""}`; };
+let find = "";
+const fits = (...parts) => { const all = line(...parts).toLowerCase(); return find.toLowerCase().split(/\s+/).every((w) => all.includes(w)); };
+const fitsJob = (j) => fits(j.job, nameFor(j), j.who, j.checks, j.ref, stageOf(j));
+const openJobs = () => rows("jobs").filter((j) => !isSent(j) && forMe(turnOf(j)) && fitsJob(j)).sort(byDay);
+const runs = (j) => may("edit", "jobs", j?.id);
+
+/**
+ * A step is a record of its own, so what somebody else says at the same time stays. One Undo takes back all of it.
+ * With `was` the form has saved the state already: a second change of the same job would be lost when somebody else is first.
+ */
+function move(j, state, what, { values = {}, said = "", also, was: before } = {}) {
+  const was = before || TABLES.jobs.get(j.id);
+  // Somebody else was first.
+  if (!before && was.state !== j.state) { redraw(); undoToast(`${nameFor(j)}: it is ${stageOf(was).toLowerCase()} by now`); return false; }
+  const now = before ? j : TABLES.jobs.update(j.id, { state, ...values }, j), step = add("steps", { job: j.id, what, who: me(), day: today(), said }), made = also?.();
+  redraw();
+  undoToast(line(what, short(nameFor(j)), made && `the next one is due ${nearly(made.due)}`), () => { takeBack([["jobs", was, now]]); TABLES.steps.remove(step.id); if (made) drop(made.id); });
+  return true;
+}
+
+// ---- The next one ----
+const MONTHS = { "Every month": 1, "Every 3 months": 3, "Every year": 12 };
+/** The same day some months on. The last day of a month stays the last day. */
+function later(date, n) {
+  if (!date) return "";
+  const d = asDate(date), last = addDays(date, 1).endsWith("-01"), to = new Date(d.getFullYear(), d.getMonth() + n + 1, 0, 12);
+  if (!last) to.setDate(Math.min(d.getDate(), to.getDate()));
+  return dayOf(to);
+}
+let made = "";
+const nextDue = (j) => MONTHS[j.comes] && !clientOf(j)?.left && !rows("jobs").some((x) => x.after === j.id);
+/** Starts the next one with the same people and papers. */
+function next(j) {
+  if (!nextDue(j)) return null;
+  const n = MONTHS[j.comes];
+  const { job, client, comes, who, checks, look, agree, note } = j, to = add("jobs", { job, client, comes, who, checks, look, agree, note, due: later(j.due, n), ask: later(j.ask, n), ends: later(j.ends, n), after: j.id });
+  for (const p of partsOf("papers", "job", j.id).sort(early)) add("papers", { job: to.id, paper: p.paper, note: p.note });
+  made = to.id;
+  return to;
+}
+function drop(id) { if (TABLES.jobs.get(id)) { for (const p of partsOf("papers", "job", id)) TABLES.papers.remove(p.id); TABLES.jobs.remove(id); } }
+/** Two people sent the same one in at once: the first of the two next ones stays. */
+function onlyOne() {
+  const mine = made && TABLES.jobs.get(made);
+  if (mine && rows("jobs").some((x) => x.after === mine.after && x.id !== mine.id && (x.createdAt - mine.createdAt || (x.id < mine.id ? -1 : 1)) < 0)) { made = ""; drop(mine.id); }
+}
+
+// ---- One job ----
+const JOB = ["job", "client", "due", "ask", "ends", "comes", "who", "checks", "look", "agree", "note"], SENDING = ["sentOn", "ref", "sent"], CLIENT = ["client", "kind", "who", "contact", "email", "phone", "note"];
+const newClient = (then, title) => ask("clients", CLIENT, { given: { who: runs() ? me() : "" }, title, then });
+const newJob = (c) => withOwn("clients", (then) => newClient(then, "First, who is the client?"), (made) => { const id = c?.id || made, who = id && TABLES.clients.get(id)?.who; ask("jobs", JOB, { given: { ...(id && { client: id }), who: who || "" }, title: c ? `New job for ${c.client}` : "New job", why: "One that comes back starts again by itself when it is sent in. A new client is added under Clients first.", then: open }); });
+/** Several papers in one go, each once. */
+const addPapers = (j) => ask("papers", ["paper"], { given: { job: j.id }, title: "Papers from the client", why: "Put a comma between several.", words: "Add", then: (p) => {
+  const have = papersOf(j).filter((x) => x.id !== p.id).map((x) => x.paper.toLowerCase()), names = p.paper.split(",").map((x) => x.trim()).filter((x) => x && !have.includes(x.toLowerCase()) && have.push(x.toLowerCase()));
+  if (!names.length) { TABLES.papers.remove(p.id); return undoToast("It is on the list already"); }
+  if (names[0] !== p.paper) TABLES.papers.update(p.id, { paper: names[0] });
+  for (const paper of names.slice(1)) add("papers", { job: j.id, paper });
+} });
+/** The list of the last job that is called the same, for whoever it was. */
+const likeIt = (j) => rows("jobs").filter((x) => x.id !== j.id && x.job.trim().toLowerCase() === j.job.trim().toLowerCase() && papersOf(x).length).sort((a, b) => (b.client === j.client) - (a.client === j.client) || early(b, a))[0];
+function takeList(j, from) {
+  const all = partsOf("papers", "job", from.id).sort(early).map((p) => add("papers", { job: j.id, paper: p.paper, note: p.note }));
+  redraw();
+  undoToast(`${count(all.length, "paper")} added`, () => { for (const p of all) TABLES.papers.remove(p.id); });
+}
+const here = (p, done) => changeAll("papers", [[p.id, { done, on: done ? today() : "" }]], done && `Here: ${short(p.paper)}`);
+function paperRow(j, p) {
+  const name = may("edit", "papers", p.id) ? named(button(p.paper, "press", () => ask("papers", ["paper", "file", "note"], { id: p.id, then: (now, was) => { if (now.file.length > was.file.length && !now.done) here(now, true); } }), `paper ${p.id}`), `Change ${p.paper}`) : p.paper;
+  const box = ticker("papers", p, p.paper, () => here(p, !p.done));
+  named(box, `It is here: ${p.paper}`);
+  return make("li", "item row", box, make("div", "grow", name, make("p", "sub", line(p.done && `here since ${nearly(p.on)}`, p.note))), p.file.length > 0 && miniFile(p.file, true));
+}
+function nextStep(j, stage) {
+  const on = (words, name, press) => runs(j) && button(words, name, press, words), mine = isMe(j.who), checker = !mine && (!j.checks || isMe(j.checks) || !me());
+  const n = missing(j).length, mail = (name) => on("Copy a mail", name, () => copyText(`To ${nameFor(j)}`, letter(j)));
+  const ready = (name) => (j.look === NOBODY ? on("It is done", name, () => move(j, "Checked", "Done, without a second look")) : on("Ready to check", name, () => move(j, "To check", "Ready to check")));
+  const back = (words) => on(words, "", () => ask("steps", ["said"], { given: { job: j.id, what: words, who: me(), day: today() }, title: words, why: `${nameFor(j)}: ${j.job}`, words: "Send it back", then: (s) => {
+    const was = TABLES.jobs.get(j.id), now = TABLES.jobs.update(j.id, { state: "To change" });
+    undoToast(`${words}: ${short(nameFor(j))}`, () => { takeBack([["jobs", was, now]]); TABLES.steps.remove(s.id); });
+  } }));
+  const last = stepsOf(j).filter((s) => s.said).pop();
+  return {
+    "Waits for papers": [`${count(n, "paper")} still to come`, line(j.ask && `Asked for by ${nearly(j.ask)}`, j.asked ? `last asked ${nearly(j.asked)}` : "not asked yet"), [mail("primary"), on("They were asked", "", () => changeAll("jobs", [[j.id, { asked: today() }]], `Asked: ${short(nameFor(j))}`, j)), ready("quiet")]],
+    "To do": [papersOf(j).length ? "Every paper is here" : "Ready to begin", papersOf(j).length ? "" : "If you need papers from the client, add them below.", [ready("primary")]],
+    "To check": [`${j.checks || "Somebody else"} checks it`, mine ? `You did this one, so ${j.checks || "somebody else"} looks at it.` : `${j.who || "Somebody"} did it.`, checker ? [on("It is right", "primary", () => move(j, "Checked", "Checked")), back("Something to change")] : mine && [on("Not ready after all", "quiet", () => move(j, "With us", "Taken back"))]],
+    "To change": ["Something has to change", last && `${last.who || "Somebody"}: ${last.said}`, [ready("primary")]],
+    "To show the client": ["Now the client has to agree", "Send it as you always do, then say so here.", [on("The client has it", "primary", () => move(j, "With the client", "Sent to the client")), mail("")]],
+    "With the client": [`${nameFor(j)} has it`, "", [on("They agree", "primary", () => move(j, "Client agrees", "The client agrees")), back("They want changes"), mail("quiet")]],
+    "To send in": ["Ready to send in", `${j.agree ? "The client agrees. " : ""}The last day ${daysTo(j.due) < 0 ? "was" : "is"} ${nearly(j.due)}.`, [on("It is sent in", "primary", () => sendIn(j))]],
+    // Whoever ticks it on the Board or on Schedule gives no day, and starts no next one.
+    "Sent in": [j.sentOn ? `Sent in ${nearly(j.sentOn)}` : "It is done", line(j.ref && `Receipt ${j.ref}`, j.sentOn > j.due && "after the last day"), [j.sent.length > 0 && miniFile(j.sent, true), nextDue(j) && on("Start the next one", "", () => { const to = next(j); redraw(); undoToast(`The next one is due ${nearly(to.due)}`, () => drop(to.id)); }), on("Open it again", "quiet", () => move(j, "Checked", "Opened again"))]],
+  }[stage];
+}
+const sendIn = (j) => ask("jobs", SENDING, { id: j.id, is: "sending", set: { sentOn: today(), state: "Done" }, title: "It is sent in", why: `${nameFor(j)}: ${j.job}`, then: (now, was) => {
+  move(now, "Done", "Sent in", { was, also: () => next(now) });
+  save("job", j.id);
+} });
+function drawJob(j) {
+  const stage = stageOf(j), papers = papersOf(j), steps = stepsOf(j), from = !papers.length && likeIt(j);
+  $("job-name").textContent = j.job;
+  $("job-stage").textContent = line(stage, dueWords(j));
+  $("job-where").replaceChildren(button(nameFor(j), "press", () => openClient(clientOf(j)), "its client"), [upToWords(j), j.comes !== "Only once" && j.comes.toLowerCase()].filter(Boolean).map((w) => ` · ${w}`).join(""));
+  $("job-note").replaceChildren(j.note ? mini.long(j.note) : "");
+  $("job-note").hidden = !j.note;
+  $("job-acts").replaceChildren(taker("jobs", j.id, j.who, j.job, () => changeAll("jobs", [[j.id, { who: me() }]], `Yours: ${short(nameFor(j))}`, j), "I do it"), ...[...talk("jobs", j), changer("Change", "quiet", "jobs", j.id, () => ask("jobs", isSent(j) ? [...JOB, ...SENDING] : JOB, { id: j.id }), "change")]);
+  const [title, why, acts] = nextStep(j, stage);
+  $("verdict").replaceChildren(make("div", "", make("h3", "", title), why && make("p", "sub words", why)), make("div", "toolbar", ...(acts || []).filter(Boolean)));
+  $("papers").replaceChildren(make("div", "head", make("h3", "grow", papers.length ? `Papers: ${papers.length - missing(j).length} of ${papers.length} here` : "No papers are asked for"), from && adder(`Same as ${nameFor(from)}`, "", "papers", () => takeList(j, from), "same"), !isSent(j) && adder("Add papers", "quiet", "papers", () => addPapers(j), "papers")), make("ul", "list", ...papers.map((p) => paperRow(j, p))));
+  $("log-box").hidden = !steps.length;
+  $("log").replaceChildren(...steps.reverse().map((s) => make("li", "item", make("div", "grow", s.what, make("p", "sub", line(s.who, nearWords(s.day))), s.said && make("div", "words", mini.long(s.said))))));
+}
+const letter = (j) => {
+  const c = clientOf(j) || {}, all = missing(j), show = j.state === "Checked" || j.state === "With the client";
+  return [`Hello${c.contact ? ` ${c.contact}` : ""},`, "", ...(show ? [`Here is your ${j.job}${j.ends ? ` ${upToWords(j)}` : ""}. Please look through it and tell us whether you agree.`] : [`For your ${j.job}${j.ends ? ` ${upToWords(j)}` : ""} we still need:`, ...all.map((p) => `- ${p.paper}${p.note ? ` (${p.note})` : ""}`), "", `Please send ${all.length === 1 ? "it" : "them"}${j.ask && daysTo(j.ask) > 0 ? ` by ${dateWords(j.ask)}` : " as soon as you can"}.`]), `The last day to send it in is ${dateWords(j.due)}.`, "", me()].join("\n").trim();
+};
+
+// ---- Clients ----
+const jobsOf = (c) => partsOf("jobs", "client", c.id).sort((a, b) => isSent(a) - isSent(b) || (isSent(a) ? b.sentOn.localeCompare(a.sentOn) : byDay(a, b)));
+const nextOf = (c) => jobsOf(c).find((j) => !isSent(j));
+const allClients = () => rows("clients").filter((c) => forMe(c.who) && fits(c.client, c.contact, c.who, c.note, ...jobsOf(c).map((j) => j.ref))).sort((a, b) => a.left - b.left || a.client.localeCompare(b.client));
+function drawClient(c) {
+  const jobs = jobsOf(c);
+  $("client-name").textContent = c.client;
+  $("client-where").textContent = line(c.left && "No longer a client", c.kind, c.contact, c.email, c.phone);
+  $("client-note").replaceChildren(c.note ? mini.long(c.note) : "");
+  $("client-note").hidden = !c.note;
+  $("client-acts").replaceChildren(taker("clients", c.id, c.who, c.client, () => changeAll("clients", [[c.id, { who: me() }]], `Yours: ${short(c.client)}`, c), "I look after them"), ...talk("clients", c), changer("Change", "quiet", "clients", c.id, () => ask("clients", [...CLIENT, "left"], { id: c.id }), "change client"));
+  $("client-jobs").replaceChildren(make("div", "head", make("h3", "grow", jobs.length ? count(jobs.length, "job") : "No job yet"), !c.left && adder("New job", "", "jobs", () => newJob(c), "client job")), make("ul", "list", ...upTo(`jobs ${c.id}`, jobs, (j) => jobRow(j, false))));
+}
+const jobRow = (j, whose) => make("li", "item row", make("div", "grow", button(whose ? nameFor(j) : j.job, "press", () => open(j), `go ${j.id}`), make("p", !isSent(j) && daysTo(j.due) < 0 ? "bad" : "sub", line(whose && j.job, dueWords(j), papersWords(j), isSent(j) && j.ref))), make("span", isSent(j) ? "state good" : "sub", stageOf(j)), person(turnOf(j)));
+
+// ---- The lists ----
+function drawLists() {
+  const clients = view === "clients", all = clients ? allClients() : openJobs(), any = rows(clients ? "clients" : "jobs").some((r) => clients || !isSent(r)), days = view === "days";
+  const at = clients ? all.find((c) => c.id === load("client", "")) || all[0] : TABLES.jobs.get(load("job", "")) || all[0];
+  // One that is sent in, or somebody else's, stays open until another is pressed.
+  $("list-name").textContent = clients ? count(all.filter((c) => !c.left).length, "client") : all.length ? `${count(all.length, "job")} under way` : "Nothing to do";
+  $("find").hidden = !any;
+  $("new").textContent = clients ? "New client" : "New job";
+  $("none").hidden = all.length > 0;
+  $("both").hidden = days || !(all.length || (at && !clients && !find));
+  $("days").hidden = !all.length;
+  $("none-name").textContent = any ? "Nothing found" : clients ? "No clients yet" : "No job is under way";
+  $("none-why").textContent = any ? (mine && !find ? (me() ? "Nothing here is yours." : "Type your name to see what is yours.") : "Try fewer words.") : clients ? "Press New client, then give them a job." : "Press New job. The first one asks who the client is.";
+  $("job").hidden = clients || !at;
+  $("client").hidden = !clients || !at;
+  mini.viewing?.(at && !days ? (clients ? "clients" : "jobs") : undefined, at?.id);
+  if (days) return drawDays(all);
+  const items = clients ? all.map((c) => { const j = nextOf(c); return [c, c.left ? "No longer clients" : "", c.client, j ? line(j.job, dueWords(j)) : "Nothing under way", c.who]; })
+    : [...all].sort((a, b) => STAGES.indexOf(stageOf(a)) - STAGES.indexOf(stageOf(b)) || byDay(a, b)).map((j) => [j, stageOf(j), nameFor(j), line(j.job, dueWords(j)), turnOf(j)]);
+  let part = "";
+  $("index").replaceChildren(...upTo(view, items, ([r, now, name, more, who]) => {
+    const el = button("", "", () => (clients ? openClient(r) : open(r)), `open ${r.id}`);
+    el.className = "";
+    el.append(make("span", "grow", make("strong", "", name), make("span", !clients && daysTo(r.due) < 0 ? "bad" : "sub", more)), face(who));
+    if (r.id === at?.id) el.setAttribute("aria-current", "true");
+    const head = now !== part && make("li", "part sub", now);
+    part = now;
+    return [head, make("li", "", el)].filter(Boolean);
+  }).flat());
+  if (at) (clients ? drawClient : drawJob)(at);
+}
+/** Every last day, the late ones first, then week by week and month by month. */
+function drawDays(all) {
+  const groupOf = (j) => { const n = daysTo(j.due); return n < 0 ? "Late" : n < 7 ? "In the next 7 days" : n < 14 ? "The week after" : asDate(j.due).toLocaleDateString(undefined, { month: "long", year: "numeric" }); };
+  const [some, more] = firstOf("days", all), groups = [...new Set(some.map(groupOf))];
+  $("days").replaceChildren(...groups.map((g) => make("section", "when", make("h2", "", `${g} (${all.filter((j) => groupOf(j) === g).length})`), make("ul", "list", ...some.filter((j) => groupOf(j) === g).map((j) => jobRow(j, true))))), ...more);
+}
+
+const openPane = () => { $("panes").dataset.view = "detail"; find = $("find").value = ""; };
+function open(j) { save("job", j.id); openPane(); show("work"); scrollTo(0, 0); }
+function openClient(c) { if (!c) return; save("client", c.id); openPane(); show("clients"); scrollTo(0, 0); }
+function openRecord(table, r) { if (table === "clients") return openClient(r); const j = table === "jobs" ? r : TABLES.jobs.get(r.job); if (j) open(j); }
+for (const el of document.querySelectorAll(".back")) el.addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector('#index [aria-current]')?.focus(); });
+$("find").addEventListener("input", (e) => { find = e.target.value.trim(); redraw(); });
+$("new").addEventListener("click", () => (view === "clients" ? newClient(openClient) : newJob()));
+
+// ---- For Mini ----
+const forWidget = (j) => !j.demo && !isSent(j) && !["Waits for papers", "With the client"].includes(stageOf(j)) && (!me() || isMe(turnOf(j)) || !turnOf(j));
+const widget = (own) => {
+  const list = own("jobs").filter(forWidget).sort(byDay), soon = own("jobs").filter((j) => !isSent(j)).sort(byDay)[0];
+  return { label: "Client work", caption: list.length ? `${count(list.length, "job")} for you` : soon ? `Next: ${nameFor(soon)}, ${dueWords(soon)}` : "Nothing under way", ...(list.length ? {} : { value: "0" }), items: list.slice(0, 5).map((j) => ({ title: nameFor(j), subtitle: line(j.job, dueWords(j)), badge: stageOf(j), table: "jobs", record: j.id })) };
+};
+const reminders = (own) => {
+  const at9 = (date) => +new Date(`${date}T09:00`), soon = at9(today()) > Date.now() ? today() : inDays(1);
+  return own("jobs").filter((j) => !isSent(j)).flatMap((j) => {
+    const say = (date, text) => date && { at: at9(date), text: `${text}: ${nameFor(j)}, ${j.job}` };
+    return [
+      j.state === "To check" && isMe(j.checks) && say(soon, "Yours to check"),
+      ...(isMe(j.who) || (!j.who && runs(j)) ? [missing(j).length && j.state === "With us" && say(j.ask, "Papers are due today"), say(addDays(j.due, -7), "One week left"), say(j.due, "The last day is today")] : []),
+    ].filter(Boolean);
+  });
+};
+function draw() { onlyOne(); drawWhose($("whose")); drawLists(); }
+
+// ---- Examples ----
+TABLES.clients.examples([
+  { id: "c1", client: "Corner Books", kind: "Company", who: "Ana Costa", contact: "Lena", email: "lena@example.com", note: "Sends papers on the last day. A call helps." },
+  { id: "c2", client: "Harbour Foods", kind: "Company", who: "Tom Reed", contact: "Jonas" },
+  { id: "c3", client: "Mira Olsen", kind: "One person", who: "Ana Costa", contact: "Mira" },
+  { id: "c4", client: "Rowing club", kind: "Association", who: "Tom Reed", contact: "Ines" },
+]);
+TABLES.jobs.examples([
+  { id: "j1", job: "VAT return", client: "c1", due: inDays(9), ask: inDays(2), comes: "Every 3 months", who: "Ana Costa", checks: "Tom Reed", agree: true, asked: inDays(-3), state: "With us" },
+  { id: "j2", job: "VAT return", client: "c2", due: inDays(9), comes: "Every 3 months", who: "Tom Reed", checks: "Ana Costa", state: "To check" },
+  { id: "j3", job: "Payroll", client: "c2", due: inDays(4), comes: "Every month", who: "Tom Reed", checks: "Ana Costa", state: "Checked" },
+  { id: "j4", job: "Tax return", client: "c3", due: inDays(33), ask: inDays(12), comes: "Every year", who: "Ana Costa", checks: "Tom Reed", agree: true, state: "With us" },
+  { id: "j5", job: "Yearly accounts", client: "c4", due: inDays(61), comes: "Every year", who: "", checks: "", agree: true, state: "With us" },
+]);
+TABLES.papers.examples([["j1", "Bank statements", true], ["j1", "Bills we paid"], ["j1", "Card receipts"], ["j2", "Bank statements", true], ["j4", "Bank interest for the year"], ["j4", "Rent received"]].map(([job, paper, done = false], n) => ({ id: `p${n}`, job, paper, done, on: done ? inDays(-1) : "" })));
+TABLES.steps.examples([{ job: "j2", what: "Ready to check", who: "Tom Reed", day: inDays(-1) }, { job: "j3", what: "Checked", who: "Ana Costa", day: today() }]);
+redraw();
+</script>
+</body>
+</html>
