@@ -101,7 +101,7 @@ body { --h1: #2f7d4f; --h2: #b4532a; --h3: #2b62b8; --paper: 11%; }
         <div class="panel-head"><h2 id="agreed-title">What we agreed</h2><button class="button quiet" type="button" id="older" hidden></button></div>
         <ul class="list" id="agreed"></ul>
         <p class="sub" id="agreed-none">Turn a note into an action with its Move button, or write one here.</p>
-        <form class="agree" id="agree" autocomplete="off"><input class="field" id="agree-text" maxlength="200" aria-label="What to do" placeholder="What to do"><input class="field" id="agree-who" list="people" maxlength="30" aria-label="Who does it" placeholder="Who"><input class="field" id="agree-due" type="date" aria-label="By when"><button class="button">Add</button></form>
+        <form class="agree" id="agree" autocomplete="off"><input class="field" id="agree-text" maxlength="200" aria-label="What to do" placeholder="What to do"><input class="field" id="agree-who" list="people" maxlength="30" aria-label="Who does it" placeholder="Who"><input class="field" id="agree-due" type="date" aria-label="By when"><button type="submit" class="button">Add</button></form>
       </section>
     </div>
   </section>
@@ -125,21 +125,21 @@ body { --h1: #2f7d4f; --h2: #b4532a; --h3: #2b62b8; --paper: 11%; }
   <label class="label">What you look back at<input class="field" id="sf-name" maxlength="80" placeholder="The spring fair"></label>
   <label class="label">Date<input class="field" id="sf-date" type="date"></label>
   <p class="form-error" id="sf-error" role="alert" hidden></p>
-  <div class="toolbar"><button class="button danger" type="button" id="sf-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button class="button primary" id="sf-save"></button></div>
+  <div class="toolbar"><button class="button danger" type="button" id="sf-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button type="submit" class="button primary" id="sf-save"></button></div>
 </form></dialog>
 <dialog class="dialog" id="note-form" aria-labelledby="nf-title"><form autocomplete="off">
   <h2 id="nf-title">Change the note</h2>
   <label class="label">Note<textarea class="field" id="nf-text" maxlength="600"></textarea></label>
   <label class="label">Who wrote it<input class="field" id="nf-who" list="people" maxlength="30"></label>
   <p class="form-error" id="nf-error" role="alert" hidden></p>
-  <div class="toolbar"><button class="button danger" type="button" id="nf-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button class="button primary">Save</button></div>
+  <div class="toolbar"><button class="button danger" type="button" id="nf-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button type="submit" class="button primary">Save</button></div>
 </form></dialog>
 <dialog class="dialog" id="action-form" aria-labelledby="af-title"><form autocomplete="off">
   <h2 id="af-title"></h2>
   <label class="label">What to do<textarea class="field" id="af-text" maxlength="200"></textarea></label>
   <div class="form-grid"><label class="label">Who does it<input class="field" id="af-who" list="people" maxlength="30"></label><label class="label">By when<input class="field" id="af-due" type="date"></label></div>
   <p class="form-error" id="af-error" role="alert" hidden></p>
-  <div class="toolbar"><button class="button danger" type="button" id="af-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button class="button primary">Save</button></div>
+  <div class="toolbar"><button class="button danger" type="button" id="af-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button><button type="submit" class="button primary">Save</button></div>
 </form></dialog>
 <dialog class="dialog" id="move" aria-labelledby="move-title"><h2 id="move-title">Move this note</h2><p class="sub" id="move-text"></p><div class="choices" id="move-to"></div><div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" data-close>Cancel</button></div></dialog>
 <dialog class="dialog" id="sum" aria-labelledby="sum-title"><h2 id="sum-title">Summary</h2><textarea class="field" id="sum-text" readonly aria-label="The summary as text"></textarea><p class="sub" id="sum-said" role="status"></p><div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" data-close>Close</button><button class="button primary" type="button" id="sum-copy">Copy</button></div></dialog>

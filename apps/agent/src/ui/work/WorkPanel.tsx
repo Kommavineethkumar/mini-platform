@@ -4,13 +4,13 @@
 import { Button, Field, Icon, LinkButton, Pill, Segmented, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BASIS_WORDS, indicatorOf, readRule, valueIn } from "../../core/harness/indicators";
+import { BASIS_WORDS, valueIn } from "../../core/harness/indicators";
 import { inUse } from "../../core/harness/kept";
 import { sayNumber, standOf } from "../../core/harness/numbers";
 import { panelLine, signsNow, STANDS, wayTo, type Seen } from "../../core/harness/glance";
 import type { RequestCheck } from "../../core/harness/request";
 import { TIMES, timeWords } from "../../core/harness/time";
-import type { Fill, Indicator, PanelPart, Sign, Target, Tone, WorkNote, WorkSpec, WorkState } from "../../core/harness/types";
+import type { Fill, PanelPart, Target, Tone, WorkNote, WorkSpec, WorkState } from "../../core/harness/types";
 import { openAppView } from "../common";
 import type { Setup } from "../../core/setups";
 import type { Controller, UiState } from "../controller";

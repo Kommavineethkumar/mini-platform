@@ -646,7 +646,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
         <div class="gutter">{secondClock && <ClockHead clock={secondClock} />}</div>
         {/* Hidden from screen readers: each column below says its own date, today and its count. The second clock's button stays. */}
         {days.map((d, i) => (
-          // biome-ignore lint/a11y/useKeyWithClickEvents: D opens the day the keyboard is on (keys.ts).
+          // D opens the day the keyboard is on (keys.ts).
           <div key={d} class={`day-head${d === today ? " today" : ""}${onOpenDay ? " opens" : ""}`} aria-hidden="true" title={onOpenDay ? `Open ${dayLabel(d)} (D)` : undefined} onClick={onOpenDay && (() => onOpenDay(d))}>
             <span class="dow">{dayName(d)}</span>
             <span class="dom">{new Date(d).getDate()}</span>

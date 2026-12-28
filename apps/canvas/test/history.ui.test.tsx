@@ -535,7 +535,7 @@ describe("putting back only what was picked", () => {
     expect(document.body.textContent).toContain("Put back 1 item");
     const r = await openBoard();
     expect(r.get(R)?.value).toEqual(rect);
-    expect((r.get(F1)?.value as BoxShape).x).toBe(50);
+    expect((r.get(F1)?.value as BoxShape | undefined)?.x).toBe(50);
     r.close();
     await click("Undo");
     await tick(60);

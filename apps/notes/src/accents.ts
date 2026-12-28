@@ -2,7 +2,7 @@
 // the letter alone. Scripts whose marks are part of
 // the word (Tamil, Hindi, Arabic) are left as they are written. No view.
 
-const ACCENTED = /[\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff]/, EACH = new RegExp(ACCENTED, "g");
+const ACCENTED = /[\u00c0-\u024f\u1e00-\u1eff]|[\u0300-\u036f]/, EACH = new RegExp(ACCENTED, "g");
 
 let plain: Map<string, string> | undefined, dressed: Map<string, string> | undefined;
 function tables(): { plain: Map<string, string>; dressed: Map<string, string> } {

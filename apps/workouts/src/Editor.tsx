@@ -62,7 +62,8 @@ export function Editor(p: EditorProps) {
     setSwapping(null);
     const old = exercises.get(item.ex);
     if (!old || e.id === item.ex) return;
-    const last = await p.onKnow(e), done = item.sets.filter((s) => isWhole(old.kind, s.v)), left = Math.max(1, item.sets.length - done.length), key = `i${Date.now().toString(36)}`;
+    await p.onKnow(e);
+    const done = item.sets.filter((s) => isWhole(old.kind, s.v)), left = Math.max(1, item.sets.length - done.length), key = `i${Date.now().toString(36)}`;
     const fresh: OpenItem = { key, ex: e.id, sets: Array.from({ length: left }, () => ({ v: {} })) };
     change((list) => list.flatMap((x) => (x.key !== item.key ? [x] : done.length ? [{ ...x, sets: done }, fresh] : [fresh])));
     desk.tell(`${e.name} in place of ${old.name}.`, () => change((list) => { const at = list.findIndex((x) => x.key === key), rest = list.filter((x) => x.key !== key); return at < 0 ? list : done.length ? rest.map((x) => (x.key === item.key ? item : x)) : [...rest.slice(0, at), item, ...rest.slice(at)]; }));

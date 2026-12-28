@@ -168,7 +168,7 @@ export async function changeAsked(input: unknown, by: Asking, room: ChangeRoom |
   if ("message" in when) return { changed: false, message: when.message };
   if (from === null) return { changed: false, message: NOT_FROM };
   // A place that an older Schedule kept in the notes leaves them once either of the two is changed (where.ts).
-  const old = was.where === undefined && !!whereOf(was) && (typeof ask.where === "string" || typeof ask.notes === "string") ? withWhere(was, whereOf(was)) : was;
+  const old = was.where === undefined && whereOf(was) && (typeof ask.where === "string" || typeof ask.notes === "string") ? withWhere(was, whereOf(was)) : was;
   const { notes: had, ...rest } = typeof ask.where === "string" ? withWhere(old, ask.where) : old, next: ScheduleEvent = { ...rest, ...when };
   const notes = typeof ask.notes === "string" ? cleanNotes(ask.notes) : had;
   if (notes) next.notes = notes;

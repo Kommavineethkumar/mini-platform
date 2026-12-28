@@ -130,7 +130,6 @@ export { dockRect };
 /** The microphone is on for Voice (or the retired Voice Island): the shell's own indicator says so. */
 const voiceMicLive = () => { const m = micActive.peek(); return !!m && (m.appId === VOICE_ID || m.appId === VOICE_ISLAND_ID); };
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
 
 export function IslandHost() {
   const app = takeoverApp(apps.value);

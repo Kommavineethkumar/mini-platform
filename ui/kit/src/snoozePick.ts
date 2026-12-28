@@ -5,7 +5,7 @@
 // A page can also stay away until it changes. Then the date and time are the latest it stays away, and it may have none.
 //
 // Times are local (Date), like the clock the person sees.
-import { isWeekdays, latestAhead, nextRepeat, readRepeat, repeatSaid, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
+import { isWeekdays, latestAhead, nextRepeat, readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { WEEKDAYS, daysSaid } from "@mini/types/reminderDays";
 
 const pad = (n: number) => String(n).padStart(2, "0");
