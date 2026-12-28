@@ -3,7 +3,7 @@
 // internet, and a broken file says so. Then an app too big to add to Mini is said to be.
 //   CHROME=/path/to/chromium node tools/e2e/builder-documents.e2e.mjs [--binary target/debug/mini] [--out DIR]
 // Not exercised: a model writing the app (a stand-in on this computer answers with a fixed page).
-import { BUILDER, check, must, plan, run, team, until, words, written } from "./builder-rig.mjs";
+import { BUILDER, check, must, plan, run, team, until, written } from "./builder-rig.mjs";
 
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Bills</title></head><body><main class="page"><h1>Bills</h1>
 <label class="button">Add a bill<input id="file" type="file" hidden></label><ul id="list" class="list"></ul></main>
@@ -53,6 +53,9 @@ await run(async () => {
   let dialogs = 0, before = 0;
   asha.view.on("request", (r) => { const u = new URL(r.url()); if (/^https?:$/.test(u.protocol) && !["127.0.0.1", "localhost"].includes(u.hostname)) away.push(u.href); });
   asha.view.on("dialog", (d) => { dialogs++; void d.dismiss(); });
+  // The viewer is closed to the page it stands in; here it is opened, to be read and pressed.
+  await asha.view.addInitScript(() => { const attach = Element.prototype.attachShadow; Element.prototype.attachShadow = function (o) { return attach.call(this, { ...o, mode: "open" }); }; });
+  await asha.view.reload();
   const preview = () => until("the preview", async () => { for (const f of asha.view.frames()) if (f.parentFrame() === asha.frame(BUILDER) && await f.locator("#file").count().catch(() => 0)) return f; return null; });
   const open = async (name, mimeType, buffer) => {
     const f = await preview();
@@ -66,22 +69,23 @@ await run(async () => {
   await asha.build("An app for our bills, with the paper of each", [plan("Bills"), written("Bills", page)], 1);
   await check("a PDF opens in the preview, its page drawn, with no link to press", async () => {
     const view = await open("July.pdf", "application/pdf", pdf("Water bill for July"));
-    await until("the page", async () => (await view.locator("canvas").count()) > 0 && (await words(view)).includes("Water bill for July"));
+    await view.getByText("Water bill for July").first().waitFor({ state: "attached" });
+    must(await view.locator("canvas").count() > 0, "no page is drawn");
     must(await view.locator("a[href^='http']").count() === 0, "there is a link in it");
     await asha.picture("1-pdf");
     await close(view);
   });
   await check("a Word file opens with its words as text and its picture, and its worker ends with the window", async () => {
     const view = await open("Plan.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", word);
-    await until("its words", async () => (await words(view)).includes("Move in on Monday"));
-    must((await words(view)).includes("<img src=x onerror=alert(1)>"), "what looks like a page is not shown as words");
+    await view.getByText("Move in on Monday").waitFor();
+    await view.getByText("<img src=x onerror=alert(1)>").waitFor();
     await until("its picture", () => view.locator("img[alt='The desk']").evaluate((i) => i.naturalWidth === 1));
     await asha.picture("2-word");
     await close(view);
   });
   await check("a broken file says so", async () => {
     const view = await open("Broken.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", Buffer.from("PK\x03\x04 no more"));
-    await until("the sentence", async () => (await words(view)).includes("This file is damaged"));
+    await view.getByText("This file is damaged").waitFor();
     await close(view);
   });
   await check("nothing was asked of the internet, and nothing in a file ran", async () => { must(away.length === 0, away.join(" ")); must(dialogs === 0, "a dialog came up"); });

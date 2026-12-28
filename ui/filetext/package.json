@@ -4,7 +4,9 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/show/officeWorker.ts"
+  ],
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
