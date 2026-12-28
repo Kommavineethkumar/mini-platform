@@ -3,6 +3,7 @@
 // with, and says what to show and nothing from a record. So the Portal holds the pins to the app's own levels, as it does the records:
 // somebody who does not see the records is not given the pin, and is not told of it here. What it shows is worked out in this window from
 // the records themselves, all of them, with the person's own access. Only the app in `PAGES` is answered, for a project of the person's.
+import { isArchived } from "@mini/types/archivedRecords";
 import * as MINI from "@mini/types/appIds";
 import { APP_PINS, NO_APP_PINS, type AppPin, type AppPinChanged, type AppPinsRead, type PinApp, type PinWhat } from "@mini/types/appPins";
 import type { Context } from "@mini/types";
@@ -53,7 +54,7 @@ const pinned = (sources: readonly Source[], project: string) => sources
   .flatMap((s) => [...s.pins.entries.values()].flatMap((e) => { const what = readPin(s.app, project, e); return what ? [{ source: s, entry: e, what }] : []; }))
   .sort((a, b) => a.entry.at - b.entry.at || (a.entry.id < b.entry.id ? -1 : 1)).slice(0, APP_PINS.pins);
 
-const recordsOf = (list: List, shared: Shared): PinRecord[] => [...list.entries.values()].flatMap((e) => {
+const recordsOf = (list: List, shared: Shared): PinRecord[] => [...list.entries.values()].filter((e) => !isArchived(e.value)).flatMap((e) => {
   const now = settled(e, shared), r = toRecord(shared.kind, now), added = (now.value as { createdAt?: unknown } | null)?.createdAt;
   return r ? [{ ...r, at: typeof added === "number" && Number.isFinite(added) ? added : e.at }] : [];
 });

@@ -1,6 +1,7 @@
 // What people see of a meeting over the records an app shares (teamMeet.ts has the rules, docs/design/builder-app-meetings.md the
 // why). Mini draws it over the app: the question what to go through, a bar at the foot of the page while it goes on, and what came
 // of it. The bar never covers a window of the app's own that somebody works in, and never moves a person who is writing.
+import { isArchived } from "@mini/types/archivedRecords";
 import { listen, titleOf, whenOf, type TableWords } from "./teamBar";
 import { COMMENT_CHARS, type TeamRecords } from "./teamRecords";
 import { isRunning, leftOf, markedLater, MEET_LIMITS, meetingValue, movedTo, newMeeting, readMeeting, stepFrom, sumOf, sumText, type Meeting } from "./teamMeet";
@@ -400,7 +401,7 @@ export function mountMeetings(team: MeetTeam, doc: Document, app: MeetApp, chang
     const records = team.records(), out: Choice[] = [];
     const add = (key: string, label: string, table: string, ids: readonly string[]) => { if (ids.length) out.push({ key, label, table, many: ids.length, ids: ids.slice(0, MEET_LIMITS.records) }); };
     const seenTables = new Map<string, string[]>();
-    for (const table of app.tables) seenTables.set(table, records.filter((r) => r.table === table).sort((a, b) => Number(a.value.createdAt ?? 0) - Number(b.value.createdAt ?? 0)).map((r) => r.id));
+    for (const table of app.tables) seenTables.set(table, records.filter((r) => r.table === table && !isArchived(r.value)).sort((a, b) => Number(a.value.createdAt ?? 0) - Number(b.value.createdAt ?? 0)).map((r) => r.id));
     for (const l of lists.values()) {
       const have = new Set(seenTables.get(l.table) ?? []), ids = l.ids.filter((id) => have.has(id));
       if (l.el && !(l.el.isConnected && l.el.getClientRects().length)) continue;

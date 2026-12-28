@@ -379,6 +379,25 @@ describe("the window in an app of another language", () => {
     expect(p.shown()).toContain("Gelöscht: Kunde");
   });
 
+  it("archives in one press, says so when it is opened, and brings it back in one", async () => {
+    const p = await open(SILENT, SEED, { table: "timeEntries", record: "t1" });
+    const stored = () => p.kv.get("tb:timeentries:t1") as Record<string, unknown>;
+    expect(p.shown()).not.toContain("Archived");
+    p.press("Archive");
+    await vi.waitFor(() => expect(stored()).toMatchObject({ what: "Garden plan", customer: "c1", hours: 3, "~:old": { by: "" } }), { timeout: 3000 });
+    await p.at("timeEntries", "t1");
+    expect(p.shown()).toMatch(/Archived on \w+/);
+    expect(() => p.press("Archive")).toThrow("no button");
+    // The one it belongs to still has it, last and by its name with the word.
+    await p.at("customers", "c1");
+    expect(p.shown()).toContain("Garden plan (Archived)");
+    await p.at("timeEntries", "t1");
+    p.press("Bring back");
+    await vi.waitFor(() => expect(stored()).not.toHaveProperty("~:old"), { timeout: 3000 });
+    await p.at("timeEntries", "t1");
+    expect(p.shown()).not.toContain("Archived");
+  });
+
   it("has every text in each language Mini has words for, with the same places to fill", () => {
     expect(WINDOW_LANGUAGES).toEqual(WORD_LANGUAGES);
     const holes = (t: string) => [...t.matchAll(/\{\d\}/g)].map((m) => m[0]).sort().join();

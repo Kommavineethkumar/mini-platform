@@ -32,7 +32,7 @@ const TABLES = {
 };
 const CLIENTS = [{ id: "c2", name: "Birch" }, { id: "c1", name: "Alder" }];
 
-let mini: { table(name: string): { all(): unknown[] }; keepFile?: (f: unknown) => Promise<unknown>; fileUrl?: (f: unknown) => Promise<string>; viewFile?: (...a: unknown[]) => boolean } | undefined;
+let mini: { table(name: string): { all(): unknown[]; get?(id: string): unknown }; keepFile?: (f: unknown) => Promise<unknown>; fileUrl?: (f: unknown) => Promise<string>; viewFile?: (...a: unknown[]) => boolean } | undefined;
 let viewed: unknown[][] = [];
 const load = () =>
   new Function("mini", `${blocksFor(Object.keys(BLOCKS).map((n) => `${n}();`).join(""))}\nreturn { ${Object.keys(BLOCKS).join(", ")} };`)(mini) as Blocks;
@@ -53,7 +53,7 @@ let b: Blocks;
 beforeEach(() => {
   document.head.innerHTML = "";
   document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><form id="form"><div id="host"></div><button id="save">Save</button></form>`;
-  mini = { table: () => ({ all: () => CLIENTS }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }), fileUrl: async () => "data:image/png;base64,AA==", viewFile: (...a) => { viewed.push(a); return true; } };
+  mini = { table: () => ({ all: () => CLIENTS, get: () => null }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }), fileUrl: async () => "data:image/png;base64,AA==", viewFile: (...a) => { viewed.push(a); return true; } };
   viewed = [];
   host = $("#host");
   b = load();

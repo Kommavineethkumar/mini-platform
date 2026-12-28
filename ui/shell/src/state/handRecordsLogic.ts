@@ -2,6 +2,7 @@
 // which of them are with somebody, and what one says once somebody else has it. An app keeps a person in a field by name, as text, so
 // this is about names: whose they are, and where they say that work waits for that person. A record that only says who did something
 // is what happened, and stays as it is. Pure. What is read and written is handRecords.ts.
+import { isArchived } from "@mini/types/archivedRecords";
 import { atLeast, isOwn, levelOf, type TeamLevel, type TeamRoles } from "@mini/sdk/team-roles";
 import type { AppField, AppRecordKind } from "@mini/types/appRecords";
 import { saysDone, statusFieldOf } from "@mini/types/recordLinks";
@@ -92,8 +93,8 @@ export function heldIn({ of, entries, can }: TableRead, isThem: (name: string) =
   if (!fields.length) return [];
   return entries.flatMap((e): HeldRecord[] => {
     const v = settled(e, of).value;
-    // The app's own examples are nobody's work.
-    if (!isObj(v) || v.demo === true || isOver(of.kind, v) || !mayChange(can, e, me)) return [];
+    // The app's own examples are nobody's work, and what is archived waits for nobody.
+    if (!isObj(v) || v.demo === true || isArchived(v) || isOver(of.kind, v) || !mayChange(can, e, me)) return [];
     const named = fields.filter((f) => swapped(v[f.name], isThem, "") !== null).map((f) => f.name), title = v[of.kind.title];
     return named.length ? [{ of, id: e.id, title: typeof title === "string" && title.trim() ? title.replace(/\s+/g, " ").trim().slice(0, 160) : `${of.kind.one.charAt(0).toUpperCase()}${of.kind.one.slice(1)} without a name`, fields: named }] : [];
   }).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));

@@ -2,6 +2,7 @@
 // Mini draws it, not the app, so every app says it the same way and no app can leave it out. Nothing is drawn where there is
 // nothing to share with. The app may say where it goes with an element marked `data-mini-team`; otherwise it is the first
 // thing on the page. Plain DOM: this runs inside a page that has no framework.
+import { isArchived } from "@mini/types/archivedRecords";
 import type { SharedTo } from "@mini/types/sharedItem";
 import type { RecordLinks } from "@mini/types/recordLinks";
 import { namedIn, namePicker, type NamePicker } from "./atNames";
@@ -349,7 +350,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     if (panel === "talks" && s.talk) {
       const last = new Map(team.comments().map((c) => [`${c.table}/${c.id}`, c])), find = (at.text?.() ?? "").trim().toLowerCase();
       // Where something was said comes first, then what changed last: the record someone wants to say something about is often that one.
-      const all = team.records().filter((r) => (s.readOnly ? last.has(`${r.table}/${r.id}`) : true) && (!find || titleOf(r.table, r.value, app.words).toLowerCase().includes(find)))
+      const all = team.records().filter((r) => (s.readOnly || (!find && isArchived(r.value)) ? last.has(`${r.table}/${r.id}`) : true) && (!find || titleOf(r.table, r.value, app.words).toLowerCase().includes(find)))
         .map((r) => ({ ...r, said: last.get(`${r.table}/${r.id}`) })).sort((a, b) => Number(!!b.said) - Number(!!a.said) || (b.said?.at ?? b.at) - (a.said?.at ?? a.at));
       return {
         icon: "team", text: "Comments", more: s.notice ?? (all.length ? everyone : find ? "Nothing here has that in its name." : "There is nothing to comment on yet."),

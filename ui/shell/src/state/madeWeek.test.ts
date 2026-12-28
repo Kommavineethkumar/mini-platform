@@ -31,6 +31,11 @@ describe("a week in a made app", () => {
     const past = [change("r1", 24, "Done", "Done"), change("r2", 24, "Done", "Done"), change("r1", 22, "Doing", "Done"), change("r3", 22, null, "Done"), change("r2", 15, "New", "Done")];
     expect(names(madeWeek(OF, all, past, WEEK, NOW))).toEqual([["New one"], ["Door", "New one"], []]);
   });
+  it("has what is archived among the finished, and never as late", () => {
+    const old = { "~:old": { at: at(23), by: "Kim" } };
+    const all = [entry("r1", { name: "Door", status: "Done", ...old }, at(22)), entry("r2", { name: "Fan", due: "2026-12-15", createdAt: at(10), ...old })];
+    expect(names(madeWeek(OF, all, null, WEEK, NOW))).toEqual([[], ["Door"], []]);
+  });
   it("tells a week that is over as it ended, also when the work is finished by now", () => {
     const all = [entry("r1", { name: "Door", status: "Done", due: "2026-12-17" }, at(23)), entry("r2", { name: "Fan", due: "2026-12-22" }), entry("r3", { name: "Later", due: "2026-12-15", createdAt: at(22) })];
     expect(names(madeWeek(OF, all, null, "2026-12-14", NOW))).toEqual([[], [], ["Door"]]);

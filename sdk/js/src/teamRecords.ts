@@ -9,6 +9,7 @@
 // to join counts for that round only, so turning sharing on again asks everyone again.
 //
 // `key` is made once per app and travels in its package, so two apps that happen to have the same id never share a room.
+import { ARCHIVED } from "@mini/types/archivedRecords";
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
 import { NO_LINKS, linksOf, linksRoom, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
@@ -747,7 +748,12 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       void keepClashes(addClash(clashing, { table: t, id, op: "del", mine: gone.get(k) ?? there.value, fields: [], ...who }));
       return true;
     }
-    if (!there) { void keepClashes(addClash(clashing, { table: t, id, op: "set", mine: value, fields: wantedIn(base, value), ...who })); return true; }
+    if (!there) {
+      // Archiving something that somebody removed meanwhile has nothing left to do.
+      const wanted = wantedIn(base, value);
+      if (wanted.some((f) => f !== ARCHIVED)) void keepClashes(addClash(clashing, { table: t, id, op: "set", mine: value, fields: wanted, ...who }));
+      return true;
+    }
     const { send, fields } = takeApart(base, value, there.value), tried = joins.get(k), times = tried && Date.now() - tried.at < 60_000 ? tried.times + 1 : 1;
     // Somebody may be changing it at this very moment too: then it is taken apart once more, a few times at most.
     if (send && times > 3) { joins.delete(k); return false; }

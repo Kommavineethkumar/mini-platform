@@ -29,7 +29,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
+  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}.mk-old ul{display:grid;gap:4px;max-height:50vh;margin:0;padding:0;overflow:auto;list-style:none}.mk-old li .button{justify-content:flex-start;width:100%;text-align:start}.mk-old .toolbar{justify-content:flex-end}"),
 };
 
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
@@ -63,7 +63,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     off.addEventListener("click", () => {
       const held = [];
       for (const other of Object.keys(s.all)) for (const x of miniSpec(other).fields)
-        if (x.type === "link" && x.need && x.more.trim().toLowerCase() === s.key.toLowerCase()) held.push(...mini.table(other).all().filter((n) => n[x.name] === id && n.demo === opened.demo).map(() => other));
+        if (x.type === "link" && x.need && x.more.trim().toLowerCase() === s.key.toLowerCase()) held.push(...[...mini.table(other).all(), ...(mini.table(other).archived ? mini.table(other).archived() : [])].filter((n) => n[x.name] === id && n.demo === opened.demo).map(() => other));
       if (held.length) return form.error((held.length === 1 ? "1 record in " : held.length + " records in ") + held[0].replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase() + (held.length === 1 ? " still belongs to this. Move or remove it first." : " still belong to this. Move or remove them first."));
       try {
         const gone = table.remove(id);
@@ -123,7 +123,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     p.fill = () => {
       const was = p.want || e.value, to = f.type === "link" ? miniSpec(f.more) : null, list = to ? mini.table(to.key).all().map((x) => [String(x.id), String(miniPlain(x[to.title]) || "")]).sort((a, b) => inOrder.compare(a[1], b[1])) : f.type === "yesno" ? [["true", f.label], ["false", "Not " + f.label.toLowerCase()]] : f.more.split("|").map((x) => x.trim()).filter(Boolean).map((x) => [x, x]);
       const all = [["", f.type === "yesno" ? "All" : f.label + ": all"], ...list];
-      if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? f.label + ": not here any more" : p.want]);
+      if (p.want && !all.some((x) => x[0] === p.want)) all.push([p.want, f.type === "link" ? titleOf(f, p.want) || f.label + ": not here any more" : p.want]);
       const key = JSON.stringify(all);
       if (e.miniKey === key) {
         if (p.want) e.value = p.want;
@@ -144,7 +144,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     if (!views.select.value) try { localStorage.setItem(where, JSON.stringify(sort)); } catch {}
     changed();
   });
-  const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
+  const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), old = miniEl("button", "button quiet", "", { type: "button", "aria-haspopup": "dialog" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
   const show = (s) => {
     box.value = s.q || "";
     for (const p of picks) {
@@ -170,7 +170,26 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     changed();
     box.focus();
   });
-  line.append(says, views.keys, clear);
+  line.append(says, old, views.keys, clear);
+  // Finished work that was put away is not among the records of the page. A search says that it has some, and opens it from here.
+  let away = [];
+  old.addEventListener("click", () => {
+    const open = (x) => mini.showRecord(s.key, x.id);
+    if (away.length === 1) return open(away[0]);
+    const d = miniEl("dialog", "dialog mk-old", null, { "aria-labelledby": "mini-old-title" }), list = miniEl("ul"), end = miniEl("div", "toolbar"), off = miniEl("button", "button", "Cancel", { type: "button" });
+    for (const x of away.slice(0, 100)) {
+      const li = miniEl("li"), b = miniEl("button", "button quiet", String(miniPlain(x[s.title]) || "Untitled"), { type: "button" });
+      b.addEventListener("click", () => { d.close(); open(x); });
+      li.append(b);
+      list.append(li);
+    }
+    off.addEventListener("click", () => d.close());
+    d.addEventListener("close", () => { d.remove(); old.focus(); });
+    end.append(off);
+    d.append(miniEl("h2", "", "Archived", { id: "mini-old-title" }), list, end);
+    document.body.append(d);
+    d.showModal();
+  });
   line.hidden = true;
   const sum = o.total ? miniEl("p", "mk-sum") : null;
   box.addEventListener("input", () => {
@@ -191,12 +210,16 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       for (const p of picks) if (!typing || !p.e.miniKey) p.fill();
       views.sync();
       names = new Map();
-      const asked = flat(box.value).split(/\s+/).filter(Boolean), out = records.filter((x) => {
+      const asked = flat(box.value).split(/\s+/).filter(Boolean), fits = (x) => {
         if (picks.some((p) => p.e.value && String(x[p.f.name] ?? (p.f.type === "yesno" ? false : "")) !== p.e.value)) return false;
         if (!asked.length) return true;
         const text = flat(s.fields.map((f) => f.type === "link" ? titleOf(f, x[f.name]) : /^(files?|yesno)$/.test(f.type) ? "" : Array.isArray(x[f.name]) ? x[f.name].join(" ") : miniPlain(x[f.name]) ?? "").join(" ") + " " + (o.words ? o.words(x) : ""));
         return asked.every((w) => text.includes(w));
-      });
+      }, out = records.filter(fits);
+      api.active = asked.length > 0 || picks.some((p) => p.e.value !== "");
+      away = api.active && table.archived && mini.showRecord ? table.archived().filter(fits) : [];
+      old.hidden = !away.length;
+      old.textContent = "Archived" + ": " + away.length;
       const down = sort.startsWith("-") ? -1 : 1;
       out.sort((a, b) => {
         if (!sort) return (b.createdAt || 0) - (a.createdAt || 0);
@@ -205,10 +228,9 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
         return down * (typeof x === "number" && typeof y === "number" ? x - y : inOrder.compare(String(x), String(y)));
       });
       names = null;
-      api.active = asked.length > 0 || picks.some((p) => p.e.value !== "");
       const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
       views.shown(out);
-      el.hidden = records.length < 2 && !on && !saved;
+      el.hidden = records.length < 2 && !on && !saved && !(table.archived && table.archived().length);
       line.hidden = !on && !saved;
       const text = !api.active ? "" : out.length ? out.length + " of " + records.length : "Nothing matches" + (box.value.trim() ? ' "' + box.value.trim() + '"' : "") + ".";
       if (says.textContent !== text) says.textContent = text;

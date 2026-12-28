@@ -2,6 +2,7 @@
 // shows, read by Mini's window as the person, from the room the app keeps its records in (`mini.shared.look`, `find`). The app that asks
 // gets a name, a kind, how far its work is and a date or two, and never the rest of the record. It hears when a table it asked about was written
 // by anyone, so a card shows the change soon after. Loaded with the first question.
+import { isArchived } from "@mini/types/archivedRecords";
 import type { CollabScope, Context, MiniEvent } from "@mini/types";
 import { parseCoreDoc, type CoreEntry } from "@mini/types/coreRoom";
 import { type Looked, RECORD_LIMITS, type RecordCard, type RecordChoice, type RecordDate, type RecordRef } from "@mini/types/recordCard";
@@ -86,7 +87,7 @@ export async function lookFor(app: Asker, context: Context | undefined, refs: re
   }));
 }
 
-/** Records by a few words of their names, or the ones changed last where nothing was typed. `missed`: an app's records could not be read. */
+/** Records by a few words of their names, or the ones changed last where nothing was typed (none that are archived). `missed`: an app's records could not be read. */
 export async function findFor(app: Asker, context: Context | undefined, query: string, limit: number): Promise<{ records: RecordCard[]; missed: boolean } | null> {
   if (!mayUseRecords(app)) { console.warn(`[mini] ${REFUSED}`); return null; }
   const scope = recordsPlace(context);
@@ -95,7 +96,7 @@ export async function findFor(app: Asker, context: Context | undefined, query: s
   let missed = false;
   const tables = await sharedTables().catch(() => { missed = true; return []; });
   const rows = (await Promise.all(tables.map(async (t) => {
-    try { return (await rowsOf(scope, t)).flatMap(real).map((e) => ({ t, e, title: plain(recordName(t, e.value)) })); }
+    try { return (await rowsOf(scope, t)).flatMap(real).filter((e) => words.length > 0 || !isArchived(e.value)).map((e) => ({ t, e, title: plain(recordName(t, e.value)) })); }
     catch (e) { missed ||= !roomClosed(e); return []; }
   }))).flat().filter(({ t, title }) => { const there = `${title} ${plain(`${t.one} ${t.many} ${t.app}`)}`; return words.every((w) => there.includes(w)); });
   const near = (title: string): number => (!words.length || title.startsWith(words.join(" ")) ? 0 : words.every((w) => title.includes(w)) ? 1 : 2), at = (v: Record<string, unknown>, e: CoreEntry) => (typeof v.updatedAt === "number" ? v.updatedAt : e.at);

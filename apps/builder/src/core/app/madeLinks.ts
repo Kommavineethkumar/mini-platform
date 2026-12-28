@@ -118,6 +118,7 @@ export function linkAnswers(cfg: LinkWorkerConfig, tools: ReturnType<typeof reco
         return `${titled(t, r)}${other ? `, ${other}` : ""}`.slice(0, 120 - which.length) + which;
       };
       for (const r of kept(t, shared ? await shared(t.name) : await store.load(t.name))) {
+        if (tools.old(r)) continue; // finished and out of the way, as on the app's own page
         for (const f of fields) {
           const start = r[f.day], day = dayOf(start), end = f.until ? r[f.until] : null, last = dayOf(end);
           if (!day || day > to || (day < from && last < from)) continue;

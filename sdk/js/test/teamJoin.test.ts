@@ -14,6 +14,16 @@ describe("taking two changes apart", () => {
     expect(takeApart(base, { ...base, stage: "Won" }, { ...base, stage: "Won" })).toEqual({ fields: [] });
     expect(takeApart(base, { ...base, owner: "Kim" }, { ...base, stage: "Lost" })).toEqual({ send: { name: "Acme", stage: "Lost", owner: "Kim" }, fields: [] });
   });
+  it("asks nothing about archiving: twice is once, and between away and back the last one has it", () => {
+    const old = (at: number, by: string) => ({ "~:old": { at, by } });
+    expect(takeApart(base, { ...base, ...old(1, "Kim") }, { ...base, ...old(2, "Sam") })).toEqual({ fields: [] });
+    expect(takeApart(base, { ...base, ...old(1, "Kim") }, { ...base, stage: "Won" })).toEqual({ send: { ...base, stage: "Won", ...old(1, "Kim") }, fields: [] });
+    const away = { ...base, ...old(1, "Kim") };
+    expect(takeApart(away, { ...base, owner: "Kim" }, { ...away, stage: "Won" })).toEqual({ send: { ...base, stage: "Won", owner: "Kim" }, fields: [] });
+    expect(takeApart(away, base, { ...base, ...old(5, "Sam") })).toEqual({ send: base, fields: [] });
+    // What else both changed is still asked.
+    expect(takeApart(base, { ...base, ...old(1, "Kim"), stage: "Won" }, { ...base, ...old(2, "Sam"), stage: "Lost" })).toEqual({ fields: ["stage"] });
+  });
   it("keeps the photos both added to one field, without what either took away", () => {
     const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => ({ id, name: `${id}.jpg`, type: "image/jpeg", size: 10 }));
     const was = { name: "Wall", photos: [a, b] };

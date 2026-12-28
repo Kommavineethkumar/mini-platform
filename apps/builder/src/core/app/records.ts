@@ -985,7 +985,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         return undefined;
       };
       const other = (held ?? scan)(f, v, from?.id);
-      if (other) no(f, new Error(`There is already ${/^[aeiou]/i.test(t.one) ? "an" : "a"} ${t.one} with the ${say(f)} "${text(v, 60, false)}"${f.name !== t.title && title(t, other) ? `: ${title(t, other)}` : ""}.`));
+      if (other) no(f, new Error(`There is already ${/^[aeiou]/i.test(t.one) ? "an" : "a"} ${t.one} with the ${say(f)} "${text(v, 60, false)}"${f.name !== t.title && title(t, other) ? `: ${title(t, other)}` : ""}${old(other) ? ", which is archived" : ""}.`));
     }
     if (!tell && JSON.stringify(out).length > limits.record) throw new Error(`This ${t.one} is too long to keep.`);
     return along(t, out, from);
@@ -1106,6 +1106,17 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     const set = (r: AppRecord): AppRecord => (r === to ? r : { ...r, ...along(t, Object.fromEntries(t.fields.filter((f) => !f.works && !equal(r[f.name], to[f.name])).map((f) => [f.name, r[f.name]])), to) });
     return { ...got, to: set(got.to), ...(got.next ? { next: set(got.next) } : {}), ...(got.stays ? { stays: set(got.stays) } : {}) };
   };
+  /** When a record was archived and by whom (archived.ts); null where it was not. */
+  const old = (r: AppRecord): { at: number; by: string } | null => {
+    const v = (r as Record<string, unknown>)["~:old"] as { at?: unknown; by?: unknown } | null | undefined;
+    return v && typeof v === "object" && typeof v.at === "number" ? { at: v.at, by: typeof v.by === "string" ? v.by : "" } : null;
+  };
+  /** The record archived by `by`, or with null brought back. Nothing else about it changes. */
+  const shelve = (r: AppRecord, by: string | null): AppRecord => {
+    const now = Date.now();
+    const { ["~:old"]: _was, ...own } = r as AppRecord & Record<string, unknown>;
+    return { ...own, ...(by === null ? {} : { "~:old": { at: now, by } }), updatedAt: now } as AppRecord;
+  };
   /** Whether a record of any table points at this one. */
   const linked = (tables: TableSpec[], t: TableSpec, id: string, rowsOf: Rows): boolean =>
     tables.some((o) => {
@@ -1116,7 +1127,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest };
+  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest, old, shelve };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */
@@ -1568,8 +1579,10 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
       const all = (t: TableSpec) => {
         const some = real ? Array.from(samples.of(t.name).values()) : [];
-        return (some.length ? [...Array.from(live(t.name).values()), ...some].sort(tools.order) : inOrder(t.name)).map((r) => copy(r, t));
+        return (some.length ? [...Array.from(live(t.name).values()), ...some].sort(tools.order) : inOrder(t.name)).filter((r) => !tools.old(r)).map((r) => copy(r, t));
       };
+      /** The ones that are out of the way (archived.ts), the last one archived first. */
+      const shelf = (t: TableSpec) => Array.from(rowsOf(t.name)).filter((r) => tools.old(r)).sort((a, b) => (tools.old(b)?.at ?? 0) - (tools.old(a)?.at ?? 0));
       /** What removed records held that the app's own copy, which Undo puts back, does not have: fields taken away, and old names. */
       const away = new Map<string, Record<string, unknown>>();
       /** The records that this page removed, for as long as an Undo can bring them back. */
@@ -1745,8 +1758,31 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           else if (drop && isSample(t.name, drop)) samples.drop(t.name, drop);
           return copy(r, t);
         });
+        /** Out of the way, or back. An example is tried out in place, as with any other change. */
+        const put = (id: unknown, on: boolean) => {
+          const from = one(t.name, id);
+          if (!from) throw new Error(`This ${t.one} is not there any more.`);
+          if (!!tools.old(from) === on) return copy(from, t);
+          const r = tools.shelve(from, on ? me() : null);
+          if (isSample(t.name, id)) samples.put(t.name, r);
+          else if (real) save(t, r, from);
+          else {
+            examples.get(t.name)?.set(r.id, r);
+            tell(t.name);
+          }
+          return copy(r, t);
+        };
         return Object.freeze({
           all: () => all(t),
+          /** Finished work out of the way: not in `all()` any more, found by `get` and `archived`, brought back as it was. */
+          archive: asked((id: unknown) => put(id, true)),
+          unarchive: asked((id: unknown) => put(id, false)),
+          archived: () => shelf(t).map((r) => copy(r, t)),
+          /** When this one was archived and by whom, or null. */
+          archivedAt: (id: unknown) => {
+            const r = one(t.name, id);
+            return r ? tools.old(r) : null;
+          },
           get: (id: unknown) => {
             // One that was joined into another is that one now: a link or a hand-over from before still finds it.
             const r = one(t.name, id) ?? one(t.name, nowId(t.name, id));
@@ -1795,7 +1831,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const own = Array.from(rows.get(t.name)?.values() ?? []).filter((r) => r.mine !== false).sort(tools.order);
             const out = tools.start(t, given, me(), own[own.length - 1] ?? null);
             for (const f of t.fields) {
-              const list = f.type === "link" ? Array.from(live(f.table ?? "")?.values() ?? []) : [];
+              const list = f.type === "link" ? Array.from(live(f.table ?? "")?.values() ?? []).filter((r) => !tools.old(r)) : [];
               // What the last one belonged to may be gone; and where there is only one it can be, that is the one.
               if (f.type === "link" && f.start === "last" && !list.some((r) => r.id === out[f.name])) delete out[f.name];
               if (f.required && list.length === 1 && out[f.name] === undefined) out[f.name] = list[0]?.id;
@@ -1913,7 +1949,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         for (const t of cfg.tables)
           if (t.repeats)
             for (const r of rows.get(t.name)?.values() ?? []) {
-              if (!often(t, r)) continue;
+              if (!often(t, r) || tools.old(r)) continue;
               const key = `${t.name}/${r.id}`;
               if (!isDone(t, r)) seenOpen.add(key);
               else if (seenOpen.has(key) || r.updatedAt - r.createdAt > 3_600_000) late.set(key, [t, r.id]);
@@ -2356,7 +2392,7 @@ export function recordManifestActions(ns: string, app: string, tables: readonly 
         title: `List ${t.many} in ${app}`,
         description: `The ${t.many} kept in ${app}, with ${t.fields.map(named).join(", ")}. Narrow them with the filters; "total" says how many match.${team ? ` When they are shared, these are the workspace's own, the same for everyone in it, and a name in one may be a teammate's.` : ""}`,
         input: listInput(tables, t),
-        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Said when the records are shared with the workspace, and whether they may be older ones" } } },
+        output: { type: "object", "x-record": recordWords(t, team), properties: { items: { type: "array", items: record }, total: { type: "integer" }, note: { type: "string", description: "Says when the records are the workspace's, may be older, or some are archived" } } },
         sideEffect: "none",
         handler: "worker",
       },
@@ -2605,6 +2641,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       }
       // Who added a shared record. A field of that name is the app's own.
       if (out.addedBy === undefined && typeof r.addedBy === "string") out.addedBy = r.addedBy;
+      if (out.archived === undefined && tools.old(kept)) out.archived = true;
       return out;
     };
 
@@ -2647,6 +2684,10 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         }
       }
       let out = own.filter((r) => tests.every((test) => test(r)));
+      // Out of the way for the Agent too, unless it looks for something. It hears that there are more. Mini's own search asks for all of them.
+      const old = find.length > 0 || q["~:old"] === true ? 0 : out.filter((r) => tools.old(r)).length;
+      if (old > 0) out = out.filter((r) => !tools.old(r));
+      const more = old > 0 ? { note: [fresh.note, `${old} archived ${old === 1 ? `${t.one} is` : `${t.many} are`} not in this list. Use find to search ${old === 1 ? "it" : "them"} too.`].filter(Boolean).join(" ") } : {};
       if (find.length > 0)
         out = out.filter((r) => {
           const { id: _id, createdAt: _added, updatedAt: _changed, ...words } = show(r, linked, true); // times are numbers: "17" would be found in every one
@@ -2672,7 +2713,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const count = (v: unknown, or: number, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), max) : or);
       const skip = count(q.skip, 0, cfg.rows);
       const limit = Math.max(1, count(q.limit, cfg.page, cfg.pageMax));
-      return { items: out.slice(skip, skip + limit).map((r) => show(r, linked, false)), total: out.length, ...fresh };
+      return { items: out.slice(skip, skip + limit).map((r) => show(r, linked, false)), total: out.length, ...fresh, ...more };
     };
 
     /** An input field this table does not have is said, not dropped: the caller may think it was kept. */

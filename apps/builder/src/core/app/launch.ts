@@ -204,12 +204,13 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     };
     const find = (wanted: string[]) => own
       .filter((r) => {
-        if (wanted.length === 0) return true;
+        // Archived ones are out of the way until someone looks for something.
+        if (wanted.length === 0) return !tools.old(r);
         const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f) : "") : said(f, r, linked))).join(" "));
         return wanted.every((w) => hay.includes(w));
       })
       .map((r) => ({ r, n: at(tools.title(t, r)) }))
-      .sort((a, b) => b.n - a.n || b.r.updatedAt - a.r.updatedAt || (a.r.id < b.r.id ? -1 : 1))
+      .sort((a, b) => Number(!!tools.old(a.r)) - Number(!!tools.old(b.r)) || b.n - a.n || b.r.updatedAt - a.r.updatedAt || (a.r.id < b.r.id ? -1 : 1))
       .map((x) => x.r);
     return { own, find: (q: string) => find(fold(q).split(/\s+/).filter(Boolean)), found: find(wanted), card: (r: AppRecord) => card(t, r, linked, copy && (copy.live() ? "now" : "kept")) };
   };
@@ -234,6 +235,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       .filter(Boolean)
       .join(" \u00b7 ");
     const tags = [
+      ...(tools.old(r) ? ["Archived"] : []),
       ...filled.filter((x) => x.f.type === "choice" && x.f.name !== t.title).map((x) => one(x.v, 40)),
       ...filled.filter((x) => x.f.type === "yesno" && r[x.f.name] === true).map((x) => label(x.f)),
     ].filter(Boolean).slice(0, 3).map((text) => ({ text }));

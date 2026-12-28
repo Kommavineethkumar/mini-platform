@@ -783,7 +783,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
+              "description": "Says when the records are the workspace's, may be older, or some are archived"
             }
           }
         },
@@ -1203,7 +1203,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
+              "description": "Says when the records are the workspace's, may be older, or some are archived"
             }
           }
         },

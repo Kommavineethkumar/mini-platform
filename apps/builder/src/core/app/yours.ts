@@ -181,7 +181,7 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
       const replied = new Set(said ? [...(rows.get(said.table)?.values() ?? [])].map((a) => a[said.by]) : []);
       const ends = !!said || k.status.length + k.ticks.length + k.days.length > 0;
       for (const r of rows.get(t.name)?.values() ?? []) {
-        if (r.demo) continue;
+        if (r.demo || tools.old(r)) continue;
         const asks = io.asks(t.name, r.id);
         if (!asks && (finished(t, k, r) || replied.has(r.id))) continue;
         const as = names(k, r);
@@ -223,7 +223,9 @@ export function yourRecords(tools: ReturnType<typeof recordTools>) {
     // What has no day comes after what has one, the oldest first.
     return out.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due) || a.r.createdAt - b.r.createdAt);
   };
-  return { list, when, away, of };
+  /** Whether a record says of itself that it is over: what the Records window offers to archive (docs/design/builder-app-archive.md). */
+  const over = (t: TableSpec, all: TableSpec[], r: AppRecord): boolean => finished(t, of(t, all), r);
+  return { list, when, away, of, over };
 }
 
 const CSS = [
