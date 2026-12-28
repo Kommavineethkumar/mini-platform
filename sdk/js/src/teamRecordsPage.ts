@@ -10,7 +10,7 @@ import { isRecord, sameData } from "./protocol";
 import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import type { OwnFiles } from "./teamFiles";
 import type { TeamReads } from "./teamJoin";
-import { offerNames } from "./teamNames";
+import { namesFor, offerNames } from "./teamNames";
 import { pastWindow } from "./teamPastView";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
@@ -106,6 +106,8 @@ export interface PageStore {
   changeShared?(table: string, id: string, record: PageRecord | null): Promise<void>;
   /** Who uses the shared records and may change them; nobody while they are private. */
   people?(): { name: string; me: boolean }[];
+  /** The teammates' names to choose from in this field, when it is one that says who does something. */
+  names?(table: string, field: string): string[];
   /** What is said about one shared record: how much, and a way to Mini's own comments on it. Null where nobody can comment or read any. */
   comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void; /** Opens who changed it and what it was before. Missing where that is not kept. */ history?(): void } | null;
   /** `fn` hears when this person handed a shared record to a teammate, by name, or took it back (null). For the field that says who does it. */
@@ -336,5 +338,6 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
-  return { ...store, missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
+  const words = o.words;
+  return { ...store, names: (t, field) => namesFor(team, words?.[t] && { [t]: words[t] }, field), missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };
 }

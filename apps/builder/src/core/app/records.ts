@@ -899,6 +899,8 @@ export interface RecordStore {
   /** A store the workspace shares: one change, settled only when the workspace has it. Null removes. */
   /** Who uses the shared records: for an app that gives work to someone. */
   people?(): { name: string; me: boolean }[];
+  /** The teammates' names to choose from in this field, when it is one that says who does something. */
+  names?(table: string, field: string): string[];
   /** What teammates said about one shared record: how much, and a way to Mini's own comments on it. Null where there are none to have. */
   comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null;
   /** This person handed a shared record on, by the teammate's name, or took it back (null). */
@@ -962,6 +964,8 @@ export interface RecordsIo {
   limit(): number;
   sharing(): { workspace: string; rows: number; problem?: string; me?: { id: string; name: string } } | null;
   may(what: May, table: string, id?: string): boolean;
+  /** The teammates' names to choose from in this field; none where it is not for a person, or the records are not shared. */
+  names?(table: string, field: string): string[];
   /** All of it or nothing: what was saved before something went wrong is taken back. The app redraws once. */
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
@@ -1572,6 +1576,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           limit: () => store?.sharing?.()?.rows ?? cfg.rows,
           sharing: () => store?.sharing?.() ?? null,
           may: (what, name, id) => store?.may?.(what, name, id) ?? true,
+          names: (name, field) => store?.names?.(name, field) ?? [],
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
           reports: { own: ownReports, shared: () => store?.reports?.() ?? null },

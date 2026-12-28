@@ -10,7 +10,7 @@ import { makeReady } from "../src/core/ready";
 import type { AppDraft, Draft } from "../src/core/types";
 import { office } from "./office";
 
-const TABLES = '<script type="application/json" data-mini-tables>{"people":{"one":"person","many":"people","title":"name","fields":{"name":"text!","email":"email","mobile":"text","badge":"text unique","boss":"link: people","vip":"yesno"}},"deals":{"one":"deal","title":"name","fields":{"name":"text!","stage":"choice: New | Talking | Won","value":"number","due":"date","who":"link: people","notes":"long"}},"bills":{"one":"bill","title":"no","fields":{"no":"text!","payer":"link!: people"}}}</script>';
+const TABLES = '<script type="application/json" data-mini-tables>{"people":{"one":"person","many":"people","title":"name","fields":{"name":"text!","email":"email","mobile":"text","badge":"text unique","boss":"link: people","vip":"yesno"}},"deals":{"one":"deal","title":"name","fields":{"name":"text!","stage":"choice: New | Talking | Won","value":"number","due":"date","who":"link: people","notes":"long","owner":"text"}},"bills":{"one":"bill","title":"no","fields":{"no":"text!","payer":"link!: people"}}}</script>';
 const page = `<!doctype html><html><head><title>Deals</title></head><body><main class="page"><div id="top"></div><ul id="list"></ul><input id="name"><button id="add">Add</button></main>${TABLES}<script>
 const deals = mini.table("deals"), people = mini.table("people"), list = document.getElementById("list");
 window.api = { deals, people, draws: 0 };
@@ -372,6 +372,15 @@ describe("while a workspace shares the records", () => {
     await h.press("Change 2 deals");
     await wait(() => expect(kim.list()).toBe("One:Won,Two:Won"));
     await wait(() => expect(theirs.all().map((d) => d.value)).toEqual([7, null]));
+    // Whose they are: the teammates' names, and not where a field is for something else.
+    await h.press("Change a field");
+    h.choose("Field to change", "Name");
+    expect(h.dialog().querySelector("datalist")).toBeNull();
+    h.choose("Field to change", "Owner");
+    expect([...h.dialog().querySelectorAll("datalist option")].map((o) => (o as HTMLOptionElement).value)).toEqual(["Kim", "Sam"]);
+    h.type("Owner", "Kim");
+    await h.press("Change 2 deals");
+    await wait(() => expect(theirs.all().map((d) => d.owner)).toEqual(["Kim", "Kim"]));
     const vi_ = o.person("Vi", "viewer");
     await says(vi_, "Sam shares"); vi_.press("Open the shared records"); await says(vi_, "You can look");
     await wait(() => expect(vi_.list()).toBe("One:Won,Two:Won"));

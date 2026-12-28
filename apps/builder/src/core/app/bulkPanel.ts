@@ -18,6 +18,7 @@ export const BULK_CSS = [
   ".bar p{margin-right:var(--sp-2)}",
   ".act{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-35);border-radius:var(--r-lg);background:var(--accent-soft,transparent)}",
   ".act select,.act input,.act textarea{flex:1 1 160px;width:auto;max-width:260px}",
+  ".act .with{display:flex;flex:1 1 160px;max-width:260px}",
   ".act p{flex:1 1 340px}",
   ".act p.all{flex-basis:100%}",
   ".act textarea{min-height:36px}",
@@ -429,7 +430,11 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       }
       const type = f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : f.type === "email" ? "email" : "text";
       const box = el("input", { class: "v", type, "aria-label": name, ...(f.type === "number" ? { inputmode: "decimal" } : {}), placeholder: to ? `Name of the ${to.one}` : f.type === "list" ? "One, two" : "", oninput: () => typed(box.value), onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === "Enter") act.querySelector<HTMLButtonElement>("[data-go]")?.click(); } });
-      return box;
+      const names = f.type === "text" ? (io.names?.(t.name, f.name) ?? []) : [];
+      if (names.length === 0) return box;
+      // Whose work it is: a teammate's name spelled as they are called, and anyone else's can still be typed.
+      box.setAttribute("list", "names");
+      return el("span", { class: "with" }, box, el("datalist", { id: "names" }, ...names.map((value) => el("option", { value }))));
     };
 
     // ---- the screen
