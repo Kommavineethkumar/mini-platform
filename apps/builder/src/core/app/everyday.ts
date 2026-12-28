@@ -161,7 +161,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   box.addEventListener("input", changed);
   el.classList.add("mk-find");
   el.setAttribute("role", "search");
-  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, line);
+  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, ...views.more, line);
   const value = (x) => {
     const n = sort.replace(/^-/, ""), v = miniPlain(x[n]);
     return v === null || v === undefined || v === "" ? null : v;
@@ -186,6 +186,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       });
       api.active = words.length > 0 || picks.some((p) => p.e.value !== "");
       const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
+      views.shown(out);
       el.hidden = records.length < 2 && !on && !saved;
       line.hidden = !on && !saved;
       const text = !api.active ? "" : out.length ? out.length + " of " + records.length : "Nothing matches" + (box.value.trim() ? ' "' + box.value.trim() + '"' : "") + ".";

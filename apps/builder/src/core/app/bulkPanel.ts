@@ -4,7 +4,7 @@
 //
 // One closed function, serialised with `toString()` into the window's file: nothing outside its own body.
 import type { recordBulk, Twins } from "./bulk";
-import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
+import type { AppRecord, Move, RecordsIo, SomeRecords, TableField, TableSpec } from "./records";
 import type { OutAsk } from "./takeOutPanel";
 
 export const BULK_CSS = [
@@ -67,6 +67,8 @@ export interface PanelUi {
   num(n: number): string;
   count(n: number, t: TableSpec): string;
   capital(s: string): string;
+  /** Closes the window: back to the app. */
+  close(): void;
   label(f: TableField): string;
   said(err: unknown): string;
   breathe(): Promise<void>;
@@ -112,9 +114,11 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   let words = "";
   let by: { f: TableField; down: boolean } | null = null;
   let form: "" | "change" | "delete" = "";
+  /** Opened from the app's own list (`mini.several`): these records in that order, until all of the table are asked for. */
+  let picked: { ids: string[]; all: boolean } | null = null;
   const table = (word = "", bad = false) => {
-    if (!io.any(t.name)) t = full()[0] ?? t;
-    if (!io.any(t.name)) return ui.home();
+    if (!io.any(t.name) && !picked) t = full()[0] ?? t;
+    if (!io.any(t.name) && !picked) return ui.home();
     // What names a record first, then the rest as the app has them.
     const fields = [...t.fields.filter((f) => f.name === t.title), ...t.fields.filter((f) => f.name !== t.title)];
     const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "record" || f.type === "url" ? 160 : 130);
@@ -140,7 +144,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     });
     const head = el("div", { class: "line head", role: "row", style: `${cols};min-width:${least}px` }, el("div", { class: "t", role: "columnheader" }, every), ...heads);
     const rows = el("div", { class: "rows", role: "rowgroup" });
-    const none = el("p", { class: "none sub", hidden: true }, `No ${t.one} matches.`);
+    const none = el("p", { class: "none sub", hidden: true });
     const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many) }, head, rows, none);
 
     // ---- drawing: only the rows that are in sight
@@ -181,21 +185,38 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       });
     });
 
+    /** What there is to search: the table's records, or the ones the app's list showed. */
+    const base = () => {
+      const all = io.rows(t.name);
+      if (!picked || picked.all) return all;
+      const now = new Map(all.map((r) => [r.id, r]));
+      return picked.ids.flatMap((id) => now.get(id) ?? []);
+    };
+    /** The ticked ones this person may do that to: of shared records, some may be only their own. */
+    const mine = (what: "edit" | "remove") => [...ticked].filter((id) => io.may(what, t.name, id));
     /** What the search and the ticks come to, in words, and what can be done with the ticked ones. */
     const ticks = () => {
-      const total = io.rows(t.name).length;
+      const all = io.rows(t.name).length;
+      const total = base().length;
       const inside = shown.reduce((n, r) => n + (ticked.has(r.id) ? 1 : 0), 0);
       const away = ticked.size - inside;
       every.checked = inside > 0 && inside === shown.length;
       every.indeterminate = inside > 0 && inside < shown.length;
       every.setAttribute("aria-label", words.trim() ? `Tick all ${num(shown.length)} that match` : `Tick all ${num(total)}`);
-      const others = [...ticked].filter((id) => !io.may("edit", t.name, id)).length;
-      const problem = io.sharing()?.problem ?? (others > 0 ? `You can change the ${t.many} you added. ${num(others)} of the ticked ones ${are(others, "is", "are")} not yours.` : undefined);
-      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : count(total, t)) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
+      const change = mine("edit").length;
+      const go = mine("remove").length;
+      const others = ticked.size - change;
+      const problem = io.sharing()?.problem ?? (change + go === 0 ? `You can change the ${t.many} you added. ${ticked.size === 1 ? "The ticked one is not yours" : "None of the ticked ones is yours"}.` : undefined);
+      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : `${count(total, t)}${total < all ? ", as in the app" : ""}`) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
-        ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }), button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") })]),
+        ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [
+          change > 0 && button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }),
+          go > 0 && button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") }),
+        ].filter((b) => b !== false)),
+        ...(total < all ? [button(`Show all ${num(all)}`, () => { if (picked) picked.all = true; fresh(); sheet.focus(); })] : []),
         ...(shown.length + ticked.size === 0 ? [] : [button("Print or save", takeOut)]),
-        ...(ticked.size === 0 ? [] : [button("Untick all", () => { ticked.clear(); ticks(); sheet.focus(); })]));
+        ...(ticked.size === 0 ? [] : [button("Untick all", () => { ticked.clear(); ticks(); sheet.focus(); })]),
+        ...(ticked.size > 0 && !problem && others > 0 ? [el("p", { class: "sub" }, `${num(others)} of them ${are(others, "is not yours, so it stays as it is", "are not yours, so they stay as they are")}.`)] : []));
       if (ticked.size === 0 || problem) form = "";
       draw(true);
       fill();
@@ -214,11 +235,12 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       ui.takeOut({ t, back: () => table(), choices: [
         ...(ticked.size > 0 ? [{ label: ticked.size === 1 ? "the ticked one" : `the ${num(ticked.size)} ticked`, ids: inOrder(all.filter((r) => ticked.has(r.id))) }] : []),
         ...(find && shown.length > 0 && shown.length < all.length ? [{ label: shown.length === 1 ? `the one that matches “${find}”` : `the ${num(shown.length)} that match “${find}”`, ids: shown.map((r) => r.id), about: `${shown.length === 1 ? "that matches" : "that match"} “${find}”` }] : []),
+        ...(!find && shown.length > 0 && shown.length < all.length ? [{ label: shown.length === 1 ? "the one shown in the app" : `the ${num(shown.length)} shown in the app`, ids: shown.map((r) => r.id) }] : []),
         { label: `all ${count(all.length, t)}`, ids: inOrder(all) },
       ] });
     };
     const fresh = () => {
-      let list = bulk.search(t, io.rows(t.name), words);
+      let list = bulk.search(t, base(), words);
       if (by) list = bulk.sort(list, by.f, by.down);
       const was = shown[at]?.id;
       shown = list;
@@ -235,6 +257,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       sheet.setAttribute("aria-rowcount", String(shown.length + 1));
       rows.setAttribute("style", `height:${shown.length * high}px;min-width:${least}px`);
       none.hidden = shown.length > 0;
+      none.textContent = words.trim() ? `No ${t.one} matches.` : `No ${t.one} is left here.`;
       rows.hidden = shown.length === 0;
       ticks();
     };
@@ -307,7 +330,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       work(false, sheet, bar);
       form = "";
       bulk.changed();
-      if (problem || !io.any(t.name)) return table(problem, true);
+      if (problem || (!io.any(t.name) && !picked)) return table(problem, true);
       fresh();
       say();
       sheet.focus({ preventScroll: true });
@@ -318,13 +341,15 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     let drawn = "";
     const fill = () => {
       act.hidden = form === "" || ticked.size === 0;
+      const ids = mine(form === "delete" ? "remove" : "edit");
       if (act.hidden) {
         drawn = "";
         return;
       }
       if (form === "delete") {
-        const plan = bulk.remove(t, ticked);
-        const n = ticked.size - plan.left.length;
+        const may = (table: string, id: string) => io.may("edit", table, id);
+        const plan = bulk.remove(t, ids, may);
+        const n = ids.length - plan.left.length;
         const more = [
           plan.links > 0 && `${num(plan.links)} ${are(plan.links, "link to them is", "links to them are")} emptied.`,
           plan.left.length > 0 && `${count(plan.left.length, t)} ${are(plan.left.length, "stays", "stay")}, because ${tools.or([...new Set(plan.left.map((l) => l.message))]).replace(" or ", " and ")} must have one.`,
@@ -334,13 +359,14 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         act.replaceChildren(el("p", {}, n > 0 ? `Delete ${count(n, t)}?${more ? ` ${more}` : ""}` : more),
           ...(n > 0 ? [button(`Delete ${count(n, t)}`, () => {
             // Worked out again now: a link may have come or gone since this was drawn.
-            const now = bulk.remove(t, ticked);
-            const gone = ticked.size - now.left.length;
+            const ids = mine("remove");
+            const now = bulk.remove(t, ids, may);
+            const gone = ids.length - now.left.length;
             return run(`Deleting ${count(gone, t)}`, `${count(gone, t)} ${are(gone, "was", "were")} deleted.${now.left.length > 0 ? ` ${num(now.left.length)} ${are(now.left.length, "stays", "stay")}, because other records must have ${are(now.left.length, "it", "them")}.` : ""}`, now.moves);
           }, "stop")] : []), button("Cancel", () => { open(""); sheet.focus(); }));
         return;
       }
-      const many = ticked.size > 1;
+      const many = ids.length > 1;
       const open_ = fields.filter((f) => bulk.canSet(f) && !(many && f.unique));
       const only = many ? fields.filter((f) => bulk.canSet(f) && f.unique) : [];
       if (!set || !open_.includes(set.f)) {
@@ -357,13 +383,14 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         const problem = el("p", { class: "all bad", role: "alert", hidden: true });
         const apply = button("", () => {
           try {
-            const plan = bulk.change(t, ticked, f, now.v);
+            const ids = mine("edit");
+            const plan = bulk.change(t, ids, f, now.v);
             const n = plan.moves.filter((m) => m.from).length;
             const next = plan.moves.length - n;
             const value = tools.blank(now.v) ? "empty" : bulk.show(f, plan.moves[0]?.to?.[f.name] ?? now.v).slice(0, 80);
             const tail = `${plan.already > 0 ? ` ${num(plan.already)} had that already.` : ""}${leftWords(plan.left)}`;
             if (n > 0) return void run(`Changing ${count(n, t)}`, `${label(f)} is now ${value} in ${count(n, t)}.${next > 0 ? ` The next ${next === 1 ? "one is" : `${num(next)} are`} added.` : ""}${tail}`, plan.moves);
-            problem.textContent = plan.left.length > 0 ? tail.trim() : `${are(ticked.size, "It has", "They all have")} that already.`;
+            problem.textContent = plan.left.length > 0 ? tail.trim() : `${are(ids.length, "It has", "They all have")} that already.`;
           } catch (err) {
             problem.textContent = ui.said(err);
           }
@@ -386,7 +413,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     /** The button says how many, and that an empty value empties them. */
     const words_ = () => {
       const go = act.querySelector<HTMLButtonElement>("[data-go]");
-      if (go && set) go.textContent = tools.blank(set.v) ? `Empty it in ${count(ticked.size, t)}` : `Change ${count(ticked.size, t)}`;
+      const n = count(mine("edit").length, t);
+      if (go && set) go.textContent = tools.blank(set.v) ? `Empty it in ${n}` : `Change ${n}`;
     };
     const start = (f: TableField): unknown => (f.type === "choice" ? f.options?.[0] : f.type === "yesno" ? true : "");
     const control = (f: TableField, v: unknown, typed: (v: unknown) => void): HTMLElement => {
@@ -422,17 +450,17 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       fresh();
     } });
     const others = full();
-    ui.show("Look after many at once", [
+    ui.show(picked ? `Select several ${t.many}` : "Look after many at once", [
       note,
       el("div", { class: "row" },
-        others.length > 1 && el("div", { class: "pick" }, choose("Show", others.map((o) => ({ label: ui.capital(o.many), value: o })), others.indexOf(t), (o) => {
+        others.length > 1 && !picked && el("div", { class: "pick" }, choose("Show", others.map((o) => ({ label: ui.capital(o.many), value: o })), others.indexOf(t), (o) => {
           pick(o);
           table();
         })),
         find,
-        bulk.marks(t).length > 0 && button(`Find the same ${t.one} twice`, () => twice())),
+        bulk.marks(t).length > 0 && !picked && button(`Find the same ${t.one} twice`, () => twice())),
       bar, act, sheet,
-    ], [button("Back", () => {
+    ], [picked ? button("Done", () => ui.close()) : button("Back", () => {
       onChange = null;
       ui.home();
     })], true);
@@ -548,8 +576,16 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   };
 
   return {
-    open: () => {
-      // As it was left, but with nothing ticked from before.
+    /** `some`: the app's own list as it stands, with what it searches and how it sorts. */
+    open: (some?: SomeRecords) => {
+      // As it was left, but with nothing ticked from before, and with nothing left over from another way in.
+      const spec = some && io.tables.find((o) => o.name === some.table);
+      if (spec) t = spec;
+      if (spec || picked) {
+        words = "";
+        by = null;
+      }
+      picked = spec ? { ids: some.ids, all: false } : null;
       ticked.clear();
       form = "";
       table();

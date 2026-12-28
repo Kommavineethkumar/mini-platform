@@ -247,6 +247,7 @@ function drawList(name, v) {
   const found = all
     .filter((r) => holds(r) && Object.entries(now.picks).every(([words, x]) => !x || filterOf(v.filters[words])(r) === x))
     .sort(v.sort);
+  now.views.shown(found);
   const box = $(`${name}-list`);
   box.hidden = found.length === 0;
   // A long list is drawn a part at a time: it is drawn again at every change.

@@ -188,17 +188,19 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
 const r = String.raw;
 const css = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-views[hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
+  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-views[hidden],[data-k=several][hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
 );
 
 /**
  * `savedViews(o)`: `select` picks a view, `keys` are the buttons for the one at hand. `now()` says what the list shows, `show(state)`
  * makes it so without drawing, `words(state)` says it for a person, `draw()` draws the app again, `clear()` takes the search and
  * filters off. A ready-made page gives its `list` and `bar` in their place. Call `sync()` before the list is worked out and `look(on)` after; `on`: something is searched or picked.
+ * `shown(records)` tells what the list shows, for "Select several" (`more`), which opens Mini's window with just those.
  */
 export const VIEWS_BLOCK = r`function savedViews(o) {
   miniCss("views", ${css});
   const api = typeof mini !== "undefined" && mini.views ? mini.views(o.table) : null, where = "app:view:" + (o.at || o.table), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const several = typeof mini !== "undefined" && mini.several ? mini.several(o.table) : null, more = several ? [several.key] : [];
   const select = miniEl("select", "field mk-views", null, { "aria-label": "View", "data-k": "view", hidden: "" }), keys = miniEl("span", "cluster mk-view-keys");
   if (o.list) {
     // A page's own search and filters: list has text, picks by name and what a view holds; bar has their controls.
@@ -216,7 +218,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     bar.addEventListener("change", () => { list.held = {}; }, true);
     box.addEventListener("input", () => { list.text = box.value; o.draw(); });
     bar.prepend(select);
-    bar.append(keys);
+    bar.append(...more, keys);
   }
   let at = "", took = "", stood = null, first = null, drawn = "", newer = false;
   try { at = String(JSON.parse(localStorage.getItem(where)) || ""); } catch {}
@@ -307,7 +309,8 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   });
   if (api) api.onChange(() => o.draw());
   return {
-    select, keys,
+    select, keys, more,
+    shown: (records) => { if (several) several.look(records); },
     leave: () => { o.clear(); hold(""); },
     sync: () => {
       if (!first) first = now();

@@ -938,6 +938,18 @@ export interface Move {
   to: AppRecord | null;
 }
 
+/** Some records of one table, in the order the app's own list shows them. */
+export interface SomeRecords {
+  table: string;
+  ids: string[];
+}
+/** `mini.several("leads")`: the button that opens Mini's window to select several of what a list shows, and change them together. */
+export interface Several {
+  key: HTMLButtonElement;
+  /** What the list shows now. The button is there only when that is more than one record and this person may change any. */
+  look(records: { id?: unknown; demo?: unknown }[]): void;
+}
+
 /** What Mini's own Records panel (recordsPanel.ts) works on: the person's records, never the examples. */
 export interface RecordsIo {
   tables: TableSpec[];
@@ -1107,7 +1119,7 @@ function inScript(value: unknown): string {
 }
 
 /** Adds `mini.table(name)`: every record is read before the app's script starts, so the app reads them without waiting. */
-function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => void) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper) {
+function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, makeFiles: ((host: CapHost, queue: SaveQueue) => ReturnType<typeof fileKeeper>) | null, panel: ((io: RecordsIo) => (table: string) => Several | null) | null, viewer: typeof fileViewer | null, needs: typeof needsMarks, makeViews: typeof viewKeeper) {
   const mb = win.__mb as { plug?: (plug: Plug, before?: (host: CapHost) => Promise<void>) => void; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const { queue, read, no, say } = mb.saving;
@@ -1503,7 +1515,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         onChange: () => () => undefined,
       };
       // Records that could not be read are not missing: a copy or a clean start would treat them so.
-      if (panel && loaded)
+      const several =
+        panel && loaded &&
         panel({
           tables: cfg.tables,
           tools,
@@ -1535,6 +1548,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         },
         ...(files ? { keepFile: (file: unknown) => files?.keep(file).catch((err) => { throw no(err); }), fileUrl, viewFile } : {}),
         people: () => store?.people?.() ?? [],
+        // The way from a list to Mini's window for many at once (recordsPanel.ts): Mini's own blocks draw it. Null: there is none.
+        several: (name: unknown) => {
+          const t = byName(String(name));
+          return (t && several && several(t.name)) || null;
+        },
         // The saved views of one table's list (views.ts): Mini's own blocks draw them.
         views: (name: unknown) => {
           const t = byName(String(name));
