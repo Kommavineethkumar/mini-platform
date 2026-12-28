@@ -28,6 +28,8 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     ".look.whole img{max-width:none;max-height:none}",
     "pre{flex:1;margin:0;padding:16px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}",
     ".sheet{flex:1;padding:0 16px 16px}",
+    // The two buttons that go to the next file stand over a picture, and beside words.
+    ".many :is(pre,.sheet){padding-inline:64px}",
     "table{border-collapse:collapse;font-size:12px;user-select:text;-webkit-user-select:text}",
     "th,td{padding:6px 12px 6px 0;border-bottom:1px solid var(--border,var(--hair));text-align:start;vertical-align:top;max-width:24rem;overflow-wrap:anywhere}",
     "th{position:sticky;top:0;background:var(--page,var(--card,Canvas));color:var(--muted);font-weight:500;white-space:nowrap}",
@@ -45,7 +47,7 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     ":is(button,a,.hold):focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}",
     ":is(.hold,.look):focus-visible{outline-offset:-2px}",
     "@media (pointer:coarse){button,a.save{min-height:44px}button.icon{width:44px}}",
-    "@media (max-width:560px){dialog{width:100vw;height:100dvh;border:0;border-radius:0}.sheet{padding:0 12px 12px}}",
+    "@media (max-width:560px){dialog{width:100vw;height:100dvh;border:0;border-radius:0}.sheet{padding:0 12px 12px}.many :is(pre,.sheet){padding-inline:12px}.many button.turn{inset-block:auto 12px}}",
   ].join("\n");
   const ICONS = { close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", save: "M12 4v11m-5-4.5 5 5 5-5M5 20h14", file: "M7 3h7l5 5v13H7zM14 3v5h5" };
   const NS = "http://www.w3.org/2000/svg";
@@ -233,6 +235,7 @@ export function fileViewer(doc: Document, address: (file: KeptFile) => Promise<s
     name.title = f.name;
     about.textContent = [sized(f.size), files.length > 1 ? `${at + 1} of ${files.length}` : ""].filter(Boolean).join(" · ");
     back.hidden = next.hidden = files.length < 2;
+    stage.classList.toggle("many", files.length > 1);
     save.hidden = true;
     save.removeAttribute("href");
     hold.removeAttribute("tabindex");
