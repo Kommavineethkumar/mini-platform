@@ -4,13 +4,16 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { viewParamsCommand } from "./viewParams";
 import { isViewParamsCommand } from "@mini/types";
 
-beforeAll(() => {
+beforeAll(async () => {
   const mem = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
   vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } });
   vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" });
-});
+  // The whole store is read here once, so that reading it is not part of what the first test is timed on.
+  await import("./store");
+  await import("../frame/bridge");
+}, 60_000);
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, statusText: "OK", text: async () => "{}" })); });
 afterEach(() => { vi.useRealTimers(); });
 
