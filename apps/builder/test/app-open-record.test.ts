@@ -234,6 +234,30 @@ describe("an app without it", () => {
   });
 });
 
+describe("a long text in Mini's window", () => {
+  const NOTES = "# Visit\n- cups\n- see https://example.com/menu";
+  const seed = { "tb:customers:c1": rec("c1", { name: "Bo Lind", stage: "Regular", notes: NOTES }) };
+  it("shows its headings, lists and links, and is changed with the buttons above it", async () => {
+    const p = await open(SILENT, seed, { table: "customers", record: "c1" });
+    const text = p.dialog().querySelector(".mini-long");
+    expect([...text.children].map((e: any) => e.localName)).toEqual(["h3", "ul"]);
+    expect(text.querySelector("a").getAttribute("role")).toBe("link");
+    p.press("Edit");
+    const field = p.dialog().querySelector("textarea");
+    expect(field.value).toBe(NOTES);
+    field.setSelectionRange(3, 3);
+    p.press("Heading");
+    expect(field.value).toBe(NOTES.slice(2));
+    p.dialog().querySelector("form").dispatchEvent(new (p.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await vi.waitFor(() => expect(p.kv.get("tb:customers:c1")).toMatchObject({ notes: NOTES.slice(2) }));
+  });
+  it("has the names of its buttons in the app's language", async () => {
+    const p = await open(SILENT, seed, { table: "customers", record: "c1" }, page(SILENT).replace("<html>", '<html lang="de">'));
+    p.press("Bearbeiten");
+    expect(p.dialog().querySelector(".mini-bar button").getAttribute("aria-label")).toBe("Überschrift");
+  });
+});
+
 describe("what arrives from outside", () => {
   it("a record that is gone is said, after a moment for one that was only just added", async () => {
     const p = await open(SILENT, SEED);

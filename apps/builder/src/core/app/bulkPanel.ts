@@ -186,7 +186,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         ...fields.map((f) => {
           const said = bulk.show(f, bulk.value(t, r, f)).slice(0, 200);
           // One that cannot be worked out says what is in the way.
-          const text = said || (f.works ? tools.unworked(t, r, f.name) : "");
+          // On one line, a heading of a long text is its words.
+          const text = (f.type === "long" ? said.replace(/^ {0,3}#{1,3}[ \t]+/gm, "") : said) || (f.works ? tools.unworked(t, r, f.name) : "");
           return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", { ...(text.length > 14 ? { title: text } : {}), ...(said ? {} : { class: "sub" }) }, text));
         }));
     };
