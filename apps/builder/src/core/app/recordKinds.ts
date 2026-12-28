@@ -25,6 +25,13 @@ const SAME: Record<string, string> = {
 };
 /** A table called this says nothing about what is in it: its words for one of them do. */
 const VAGUE = new Set(["item", "entry", "record", "row", "data", "list", "thing", "main", "table", "log"]);
+/** Says nothing about what is kept, so it is no name to agree on. */
+export const vagueKind = (kind: string): boolean => VAGUE.has(kind);
+/** The other words for a kind that mean just the same: "customer" → "customer", "client". None for people, who are each called what they are. */
+export const otherWords = (kind: string): string[] => {
+  const others = kind === "person" ? [] : Object.keys(SAME).filter((w) => SAME[w] === kind);
+  return others.length ? [kind.replace(/-/g, " "), ...others.map((w) => (w === "to-do" ? w : w.replace(/-/g, " ")))] : [];
+};
 const KEEPS_S = /(?:ss|us|is|news|series|species)$/;
 
 const single = (word: string): string => {

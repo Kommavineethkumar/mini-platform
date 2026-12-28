@@ -11,6 +11,7 @@ import helpers from "../src/core/ready/pages/helpers";
 import incident from "../src/core/ready/pages/incident";
 import interviews from "../src/core/ready/pages/interviews";
 import launch from "../src/core/ready/pages/launch";
+import oncall from "../src/core/ready/pages/oncall";
 import purchases from "../src/core/ready/pages/purchases";
 import runsheet from "../src/core/ready/pages/runsheet";
 import shifts from "../src/core/ready/pages/shifts";
@@ -56,7 +57,7 @@ const hands = (win: Window) => {
 
 describe("the ready-made apps for a team", () => {
   it("are found by the words people use for them", () => {
-    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
+    for (const [words, id] of [["onboarding", "starters"], ["readiness", "launch"], ["outage", "incident"], ["run sheet", "runsheet"], ["conference", "runsheet"], ["offboarding", "access"], ["permissions", "access"], ["purchase", "purchases"], ["month end", "purchases"], ["scorecard", "interviews"], ["stocktake", "branches"], ["takings", "daily"], ["swap", "shifts"], ["helpdesk", "support"], ["saved answers", "support"], ["agency", "signoffs"], ["revision", "signoffs"], ["volunteering", "helpers"], ["who can help", "helpers"], ["school fair", "helpers"], ["sign up sheet", "helpers"], ["on call", "oncall"], ["standby", "oncall"], ["shift handover", "oncall"]] as const) expect(findReady(words)[0]?.id, words).toBe(id);
     expect(READY.filter((r) => TEAMS.includes(r))).toHaveLength(TEAMS.length);
   });
   it.each(TEAMS.map((t) => t.id))("%s keeps its records in tables a team can share, with a place for who uses it", async (id) => {
@@ -138,12 +139,12 @@ describe("the ready-made apps for a team", () => {
     }, seed);
   });
   it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
-    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]]] as const) {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [oncall, ["Shifts", "Handed over", "Now"]], [runsheet, ["All events", "The day"]], [access, ["Who has what", "Requests"]], [purchases, ["Month end", "Spent", "Requests"]], [interviews, ["To do", "Jobs", "Candidates"]], [support, ["Trends", "Saved answers", "Requests"]], [helpers, ["Who helped", "Help wanted"]], [signoffs, ["To do", "Clients", "Work"]], [branches, ["Running low", "On the way", "History", "Stock"]], [daily, ["One branch", "Last 8 weeks", "Week"]], [shifts, ["Needs somebody (2)", "My shifts", "Week"]]] as const) {
       await use(page, async (by) => {
         (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
         for (const tab of tabs) await by.press(tab);
         const left = [...by.win.document.querySelectorAll("main button, main input")].filter((el) => !el.closest("[hidden], [data-mini-needs]") && !(el as unknown as HTMLButtonElement).disabled).map((el) => (el.getAttribute("aria-label") || el.textContent || "").trim());
-        expect(left.filter((x) => /^(Change|Set a|Say what|Make an|They|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|I can|Put me|Same again|Plan it again|\d+ min)/.test(x))).toEqual([]);
+        expect(left.filter((x) => /^(Change|Set a|Say what|Make an|They|Take|Keep|Approve|Send back|It is|Ask|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|I can|Put me|Same again|Plan it|Lead it|Write|Take over|\d+ min)/.test(x))).toEqual([]);
       }, { "app:me": JSON.stringify("Tom Reed") });
     }
   });
@@ -233,9 +234,10 @@ describe("the ready-made apps for a team", () => {
     const dates = (page: Parameters<typeof composePage>[0]) => { const tables = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(composePage(page).html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>; return Object.entries(tables).flatMap(([name, t]) => Object.entries(t.fields).filter(([, type]) => /^date/.test(type)).map(([field]) => `${name}.${field}`)); };
     expect(dates(launch)).toEqual(["launches.day", "areas.due"]);
     expect(dates(starters)).toEqual(["starters.start", "steps.due"]);
-    expect(dates(incident)).toEqual(["incidents.start", "incidents.end", "todos.due"]);
+    expect(dates(incident)).toEqual(["incidents.start", "incidents.end", "incidents.review", "todos.due"]);
     expect(dates(runsheet)).toEqual(["events.day", "lines.at"]);
     expect(dates(helpers)).toEqual(["jobs.at"]);
+    expect(dates(oncall)).toEqual(["shifts.start"]);
     for (const page of [branches, daily]) expect(dates(page)).toEqual([]);
     expect(dates(shifts)).toEqual(["shifts.starts"]);
   });
@@ -312,6 +314,63 @@ describe("the ready-made apps for a team", () => {
       await by.press("Back to now");
       expect(by.text("#calm h2")).toBe("Everything is working");
     });
+  });
+  it("has others who help, somebody else who leads on, and a look back that is planned and written", { timeout: 60_000 }, async () => {
+    await use(incident, async (by) => {
+      await by.press("Something is wrong");
+      await by.fill({ title: "The phones are silent", lead: "Ana Costa" });
+      await by.press("I can help");
+      await by.fill({ doing: "The line outside" });
+      expect(by.text("#helps")).toBe("Also on itTRTom Reed \u00b7 The line outside");
+      await by.press("Lead it from here");
+      expect(by.text("#facts")).toContain("Tom Reed");
+      expect(by.all("#line .said")[0]).toBe("Tom Reed leads from here. Before that it was Ana Costa.");
+      await by.press("Undo");
+      expect(by.text("#facts")).toContain("Ana Costa");
+      expect(by.text("#back")).toBe("");
+      await by.press("Over");
+      await by.press("Plan it");
+      await by.fill({ review: `${day(1)}T10:00` });
+      expect(by.text("#back-said")).toMatch(/^Together tomorrow/);
+      await by.press("Back to now");
+      expect(by.text("#calm h2")).toBe("Everything is working");
+      await by.press(by.all("#running button").find((x) => /^Look back tomorrow.*The phones are silent$/.test(x)) ?? "Look back");
+      await by.press("Write it down");
+      await by.fill({ cause: "A cable", better: "A second line" });
+      expect(by.all("#back-said p")).toEqual(["Why it happened\nA cable", "What to do better\nA second line"]);
+      await by.press("Back to now");
+      expect(by.all("#running button")).toEqual([]);
+    }, { "app:me": JSON.stringify("Tom Reed") });
+  });
+  it("says who is on call, and gives what is open to the next one", { timeout: 60_000 }, async () => {
+    const at = (hours: number) => { const d = new Date(Date.now() + hours * 3600000), two = (n: number) => String(n).padStart(2, "0"); return `${d.toLocaleDateString("sv")}T${two(d.getHours())}:${two(d.getMinutes())}`; };
+    await use(oncall, async (by) => {
+      const plan = async (who: string, from: number, to: number, days = "1") => { await by.press("Add shifts"); await by.fill({ who, start: at(from), end: at(to), days }); };
+      await plan("Ana Costa", -7, 0.5);
+      expect(by.text("#duty h2")).toBe("Ana Costa");
+      expect(by.text("#examples")).toBe("");
+      await plan("Tom Reed", 0.5, 8);
+      await plan("Ben Hall", 10, 18, "2");
+      await by.press("Shifts");
+      expect(by.all("#ahead .bad")).toHaveLength(2);
+      await by.press("Handed over");
+      expect(by.text("#past-none")).toMatch(/^Each shift/);
+      await by.press("Now");
+      await by.press("Add what is open");
+      await by.fill({ what: "Ring the provider", who: "Ana Costa" });
+      await by.press("Take over from Ana");
+      expect(by.text("#duty h2")).toBe("Tom Reed");
+      expect(by.text("#points")).toContain("Tom Reed");
+      await by.press("Undo");
+      expect(by.text("#duty h2")).toBe("Ana Costa");
+      expect(by.text("#points")).toContain("Ana Costa");
+      await by.press("Take over from Ana");
+      await by.press("Write what you hand over");
+      await by.fill({ note: "The provider rings back at noon" });
+      expect(by.text("#duty")).toContain("Change what you hand over");
+      await by.press("Handed over");
+      expect(by.text("#past")).toMatch(/Ana Costa.*Nothing was written down/);
+    }, { "app:me": JSON.stringify("Tom Reed") });
   });
   it("tries an example out without making the others go", { timeout: 60_000 }, async () => {
     await use(incident, async (by) => {
@@ -464,6 +523,22 @@ describe("the ready-made apps for a team", () => {
       expect(by.text("#say-error")).toBe("Tom Reed answered this first: Approved.");
       expect(buys.all()[0]?.state).toBe("Approved");
     });
+  });
+
+  it("asks for a new yes when one person said yes to an amount while another made it more", { timeout: 60_000 }, async () => {
+    await use({ ...purchases, html: purchases.html.replace("redraw();\n</script>", "window.kept = TABLES;\nredraw();\n</script>") }, async (by) => {
+      const { buys } = (by.win as unknown as { kept: { buys: { all(): { id: string }[]; update(id: string, v: object): void } } }).kept;
+      await by.press("Spent"); await by.press("Add a budget");
+      await by.fill({ name: "Office", owner: "Tom Reed", monthly: "300" });
+      await by.press("Ask to buy");
+      await by.fill({ what: "Desk lamp", cost: "40", askedBy: "Mina Park" });
+      // Both were away: the yes was to 40, and 90 arrives beside it.
+      buys.update(buys.all()[0]?.id ?? "", { state: "Approved", asked: 40, answeredBy: "Tom Reed", cost: 90 }); await drawn();
+      expect(by.text("#buy")).toBe("");
+      expect(by.text("#waiting")).toMatch(/Desk lamp.*Mina Park asks.*Tom Reed said yes to \$40/);
+      await by.press("Approve: Desk lamp");
+      expect(by.text("#buy")).toMatch(/Desk lamp.*Tom Reed said yes.*\$90/);
+    }, { "app:me": JSON.stringify("Tom Reed") });
   });
 
   it("closes a month with its list, keeps what it adds up to, and starts the next one the same", { timeout: 60_000 }, async () => {

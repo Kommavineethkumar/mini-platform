@@ -6,6 +6,7 @@
 // team's, so anyone who may write there can take a line out.
 import type { CollabEntry } from "@mini/types";
 import { cleanNote } from "./appnotes";
+import { type Called, callLine } from "./teamHabits";
 import { isRecord, line, newId, ownerOf } from "./teamText";
 
 /** A few lines are read every time; a long list is read by no one. */
@@ -69,5 +70,13 @@ export const rulesLine = (rules: readonly Pick<TeamRule, "text">[]): string =>
 /** Above the box in an app. */
 export const keepsLine = (team: string, n: number, off: boolean): string =>
   off ? `${team}'s rules are off in this app` : `Keeps to ${n === 1 ? "the rule" : `the ${n} rules`} for ${team}'s apps`;
+/** On Start: the colour, and the first of what the team agreed on. */
+export function habitsLine(rules: readonly Pick<TeamRule, "text">[], calls: readonly Called[], colour: string): string {
+  const said = rulesLine([...rules, ...calls.map((c) => ({ text: callLine(c) }))]);
+  return [colour && `New apps are ${colour.toLowerCase()}`, said].filter(Boolean).join(". ");
+}
 /** The ask that brings an app made before a rule in line with it. */
 export const IN_LINE_ASK = "Go through our team's rules for apps and change what doesn't keep to them. Leave everything else as it is.";
+/** With the words that the app has now, so that none is left. */
+export const inLineWith = (found: readonly { say: string; said: string }[]): string =>
+  found.length ? `${IN_LINE_ASK}\nOn its screens, ${found.map((f) => `say “${f.say}” where it says “${f.said}”`).join(", ")}.` : IN_LINE_ASK;

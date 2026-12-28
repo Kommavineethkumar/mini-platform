@@ -70,3 +70,13 @@ export async function handOver(api: Pick<BoardApi, "updateTask">, t: Task, to: A
   if (saved?.id !== t.id || (saved.assignee ?? null) !== to) throw new Error("Board could not confirm who has this task now. Check it before trying again.");
   return saved;
 }
+
+/** Why a task could not be given: a teammate was first. Null for every other refusal. */
+export function firstWords(e: unknown, t: Pick<Task, "title">, people: readonly Person[], meId: string): string | null {
+  const d = (e as { code?: string; detail?: { reason?: string; field?: string; current?: unknown } } | null)?.detail;
+  if ((e as { code?: string } | null)?.code !== "conflict" || d?.reason !== "field_conflict" || d.field !== "assignee") return null;
+  const id = typeof d.current === "string" && d.current.startsWith("user:") ? d.current.slice(5) : null;
+  if (id === meId) return `“${t.title}” is with you already.`;
+  const name = id && (namesById(people, meId).get(id) ?? null);
+  return name ? `${name} was first: “${t.title}” is with them now.` : d.current ? `A teammate was first: “${t.title}” is with somebody else now.` : `A teammate changed who has “${t.title}”. Nobody has it now.`;
+}

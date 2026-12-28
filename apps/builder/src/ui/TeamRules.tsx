@@ -1,31 +1,34 @@
 // "Rules for <team>'s apps" (core/teamRules.ts): on Start what they are, and the window where anyone there adds or removes one. In
-// an app, its maker can also turn them off for that app, or have it brought in line with them.
+// an app, its maker can also turn them off for that app, or have it brought in line with them. The team's words and colour are in
+// the same window (TeamHabits.tsx).
 import { ago, Banner, Button, Checkbox, Chip, ChipGroup, Dialog, Field, IconButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { hasNote, MAX_NOTE_CHARS } from "../core/appnotes";
-import { MAX_RULES, RULE_STARTERS, rulesLine, type TeamRule, type TeamRules as Rules } from "../core/teamRules";
+import { colourName, otherwiseLine, type TeamHabits } from "../core/teamHabits";
+import { habitsLine, MAX_RULES, RULE_STARTERS, type TeamRule, type TeamRules as Rules } from "../core/teamRules";
 import { TeamGone } from "./TeamGone";
+import { type Shown, TeamColourPart, TeamWordsPart } from "./TeamHabits";
 import "./TeamApps.css";
 
-export interface TeamRulesProps { team: string; rules: Rules; canWrite: boolean }
+export interface TeamRulesProps { team: string; rules: Rules & TeamHabits & Shown; canWrite: boolean }
 
 export function TeamRulesNote({ team, rules, canWrite, onOpen }: TeamRulesProps & { onOpen: () => void }) {
-  const all = rules.rules();
-  if (!all.length && !canWrite) return null;
+  const line = habitsLine(rules.rules(), rules.calls(), colourName(rules.colour()?.hex));
+  if (!line && !canWrite) return null;
   return (
     <section class="bd-apps bd-team-rules" aria-labelledby="bd-team-rules-h">
       <div class="bd-apps-head">
         <h2 id="bd-team-rules-h" class="bd-apps-h">Rules for {team}'s apps</h2>
-        <Button size="sm" kind="ghost" label={`${all.length ? canWrite ? "See or change" : "See" : "Add"} the rules for ${team}'s apps`} onClick={onOpen}>{all.length ? canWrite ? "See or change" : "See them" : "Add rules"}</Button>
+        <Button size="sm" kind="ghost" label={`${line ? canWrite ? "See or change" : "See" : "Add"} the rules for ${team}'s apps`} onClick={onOpen}>{line ? canWrite ? "See or change" : "See them" : "Add rules"}</Button>
       </div>
-      <p class="muted small">{all.length ? `${rulesLine(all)}.` : `Say what every app made in ${team} should have in common, like how dates are written.`}</p>
+      <p class="muted small">{line ? `${line}.` : `Say what every app made in ${team} should have in common, like its colour or what a customer is called.`}</p>
     </section>
   );
 }
 
 export interface TeamRulesDialogProps extends TeamRulesProps {
   /** The person's app that is open: whether it keeps to the rules, and a way to bring it in line. */
-  app?: { name: string; keeps: boolean; onKeep: (keeps: boolean) => void; onInLine?: () => void };
+  app?: { name: string; keeps: boolean; onKeep: (keeps: boolean) => void; /** What it says that the team says otherwise. */ says?: readonly { say: string; said: string }[]; onInLine?: () => void; /** It could have the team's colour, and has another. */ onColour?: () => void };
   onClose: () => void;
 }
 
@@ -34,10 +37,11 @@ export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRul
   const all = rules.rules(), full = all.length >= MAX_RULES;
   const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string>(), [gone, setGone] = useState<string>();
   const add = useRef<HTMLDivElement>(null);
-  const run = async (work: () => Promise<void>): Promise<boolean> => {
+  // What went wrong is said where it was asked: at the top, or under the words.
+  const run = async (work: () => Promise<void>, say: (text?: string) => void = setError): Promise<boolean> => {
     if (busy) return false;
-    setBusy(true); setError(undefined);
-    try { await work(); return true; } catch (e) { setError(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); return false; } finally { setBusy(false); }
+    setBusy(true); say(undefined);
+    try { await work(); return true; } catch (e) { say(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); return false; } finally { setBusy(false); }
   };
   const toField = () => add.current?.querySelector("input")?.focus();
   const send = () => { if (text.trim()) void run(() => rules.addRule(text)).then((went) => { if (went) { setText(""); setGone(undefined); toField(); } }); };
@@ -64,7 +68,7 @@ export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRul
       {gone && <TeamGone key={gone} text={gone} busy={busy} onBack={undo} />}
       {canWrite && (full ? <p class="muted small">{MAX_RULES} rules is the most a team keeps. Remove one to add another.</p> : (
         <div class="bd-rules-add" ref={add}>
-          <Field ariaLabel="A new rule" value={text} onInput={(v) => setText(v.slice(0, MAX_NOTE_CHARS))} onEnter={send} placeholder="For example: say technician, not user" width="100%" />
+          <Field ariaLabel="A new rule" value={text} onInput={(v) => setText(v.slice(0, MAX_NOTE_CHARS))} onEnter={send} placeholder="For example: put the newest first" width="100%" />
           <Button disabled={busy || !text.trim()} onClick={send}>Add rule</Button>
         </div>
       ))}
@@ -73,10 +77,18 @@ export function TeamRulesDialog({ team, rules, canWrite, app, onClose }: TeamRul
           {ideas.map((s) => <Chip key={s} size="sm" onClick={() => { setText(s); toField(); }}>{s}</Chip>)}
         </ChipGroup>
       )}
-      {app && all.length > 0 && (
+      <TeamWordsPart team={team} habits={rules} canWrite={canWrite} busy={busy} run={run} />
+      <TeamColourPart team={team} habits={rules} canWrite={canWrite} busy={busy} run={run} />
+      {app && (all.length > 0 || rules.calls().length > 0 || app.onColour) && (
         <div class="bd-rules-app">
-          <Checkbox checked={app.keeps} onChange={app.onKeep} label={`Keep to them in ${app.name || "this app"}`} sub="From your next change on. Turn this off for an app that has to be different." />
-          {app.keeps && app.onInLine && <Button size="sm" title="Puts the ask in the box, for you to send" onClick={app.onInLine}>Bring this app in line…</Button>}
+          {(all.length > 0 || rules.calls().length > 0) && <Checkbox checked={app.keeps} onChange={app.onKeep} label={`Keep to them in ${app.name || "this app"}`} sub="From your next change on. Turn this off for an app that has to be different." />}
+          {app.keeps && Boolean(app.says?.length) && <p class="small">{otherwiseLine(team, app.says ?? [])}</p>}
+          {app.keeps && (
+            <div class="bd-soft">
+              {app.onInLine && (all.length > 0 || Boolean(app.says?.length)) && <Button size="sm" title="Puts the ask in the box, for you to send" onClick={app.onInLine}>Bring this app in line…</Button>}
+              {app.onColour && <Button size="sm" onClick={app.onColour}>Use the team's colour</Button>}
+            </div>
+          )}
         </div>
       )}
     </Dialog>

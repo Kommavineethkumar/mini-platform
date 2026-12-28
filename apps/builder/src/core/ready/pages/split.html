@@ -131,7 +131,7 @@ const $ = (id) => document.getElementById(id);
 const VIEWS = ["costs", "even", "people"];
 const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "TRY", "BRL", "MXN", "NGN", "KES", "ZAR"];
 const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR" };
-const here = REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+const here = REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };

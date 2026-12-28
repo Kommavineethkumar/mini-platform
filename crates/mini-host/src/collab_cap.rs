@@ -126,7 +126,7 @@ fn normalize_room_response(
     } else {
         scope["workspaceId"] = json!(raw_scope_id);
     }
-    json!({
+    let mut out = json!({
         "live": true,
         "room": room,
         "scope": scope,
@@ -135,7 +135,12 @@ fn normalize_room_response(
         "arrangement": arrangement,
         "role": role,
         "features": features,
-    })
+    });
+    // How far this person goes with the shared records of an app made in Mini (CONTRACT § 5), as the Portal says it.
+    if let Some(can) = raw["made"]["can"].as_str() {
+        out["made"] = json!({ "can": can });
+    }
+    out
 }
 
 /// Converts either a map `{ id: { value, seq, by, at, tomb? } }` or an array `[{ id, value, ... }]` into a clean live entries array.

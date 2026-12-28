@@ -75,11 +75,11 @@ const clock = (at) => (at ? new Date(at).toLocaleTimeString(undefined, { hour: "
 const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : asDate(day(at)).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of this computer's place, until the person picks another. It is kept with the records (CASH), so teammates read the same amounts.
+// The money of where the person is, until the person picks another. It is kept with the records (CASH), so teammates read the same amounts.
 const CURRENCIES = { US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", GB: "GBP", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", BR: "BRL", MX: "MXN", ZA: "ZAR", NG: "NGN", KE: "KES", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", TR: "TRY", ID: "IDR", PH: "PHP", SG: "SGD", AE: "AED", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", IE: "EUR", PT: "EUR", AT: "EUR", BE: "EUR", FI: "EUR", GR: "EUR" };
 let coin = "";
 const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && Object.values(CURRENCIES).includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
-const currency = () => (coin ||= cash()[0]?.currency || load("currency", CURRENCIES[(navigator.language || "").split("-").pop()] || "USD"));
+const currency = () => (coin ||= cash()[0]?.currency || load("currency", CURRENCIES[window.miniHome?.country || navigator.language.slice(-2)] || "USD"));
 const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", currency: currency(), ...(n % 1 ? {} : { maximumFractionDigits: 0 }) }).format(n);
 //#end
 const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
@@ -681,7 +681,9 @@ function draw() {
     start.textContent = $("add").textContent;
   }
   $("add").hidden = (!!page && !both) || !!v.quick || (!!start && !start.hidden) || !mini.can("add", v.table);
-  $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
+  const eg = $("examples");
+  eg.hidden = !!page || !rows(MAIN).some((r) => r.demo);
+  eg.textContent = mini.can("add", MAIN) ? (eg.dataset.own ??= eg.textContent) : "These are examples. What your team adds shows here.";
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
   if (both) $(view).hidden = false;

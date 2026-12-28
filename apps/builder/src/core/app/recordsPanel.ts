@@ -174,6 +174,8 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
   const say = () => {
     const some = io.tables.some((t) => io.any(t.name));
     wordsOf(button).textContent = some ? "Records" : "Bring in from a spreadsheet";
+    // A person who may only look has nothing to bring.
+    button.hidden = !some && !!io.sharing()?.problem;
     wordsOf(reports).textContent = "Reports";
     // Of no records there is nothing to say.
     reports.hidden = !some;
@@ -292,7 +294,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const doc = win.document;
   const { tools } = io;
   const sheets = kit.sheets(cfg.limits);
-  const columns = kit.columns(win.navigator.language || "en");
+  const columns = kit.columns((win as { miniHome?: { dates?: string } }).miniHome?.dates || win.navigator.language || "en");
   const cells = kit.cells(tools, columns);
   const writer = kit.writer(tools, cfg.kind);
   const book = kit.book(tools, io.tables, cfg.brought);
