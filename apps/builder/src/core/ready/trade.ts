@@ -313,7 +313,9 @@ const accounts: ReadySpec = {
   },
   pages: {
     accounts: { sub: js("(r) => line(r.owner, stays(r) && spoken(r))"), quick: ["health"], figures: js('(r) => { const next = nextOf(r), value = worth(r); return [...(next ? [["Renews", dateWords(next.renewsOn), next.status]] : []), ...(value ? [["Worth", money(value), "a year"]] : [])]; }'), facts: ["why", "contact"], texts: ["about"],
-      lists: [{ table: "followups", by: "account", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing to do for them." }, { table: "meetings", by: "account", sort: js('newestFirst("date")'), empty: "No meeting yet." }, { table: "renewals", by: "account", sort: js('newestFirst("renewsOn")'), empty: "Add what they buy, and when it renews." }] },
+      lists: [{ table: "followups", by: "account", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing to do for them." }, { table: "meetings", by: "account", sort: js('newestFirst("date")'), empty: "No meeting yet." }, { table: "renewals", by: "account", sort: js('newestFirst("renewsOn")'), empty: "Add what they buy, and when it renews." }],
+      others: { kind: "request", many: "requests", ask: ["Do your customers ask for help in {app}?", "What each one asked for then stands here, as far as you may see it there."], person: js('(r) => (r.contact || "").split(/[,;(@\\d]/)[0]'), by: ["from", "customer", "client", "askedBy"], over: ["Done"],
+        sub: js("(v) => line(v.came && dateWords(v.came.slice(0, 10)), v.topic, v.who || v.takenBy)"), sort: js('(a, b) => String(b.values.came || "").localeCompare(String(a.values.came || ""))'), empty: "They have not asked for anything." } },
     meetings: { sub: js('(r) => line(nameOf("accounts", r.account), dateWords(r.date))'), facts: ["who"], texts: ["said"], lists: [{ table: "followups", by: "meeting", sort: js('(a, b) => a.done - b.done || byDate("due")(a, b)'), empty: "Nothing agreed yet." }] },
   },
   tones: { "At risk": "hot", Left: "calm" },
@@ -336,6 +338,7 @@ const ownerOf = (r) => (r.account && TABLES.accounts.get(r.account)?.owner) || "
 const lastMet = (account) => linked("meetings", "account", account.id).filter((m) => daysTo(m.date) <= 0).sort(newestFirst("date"))[0]?.date;
 const quiet = (account) => -daysTo(lastMet(account) || dayOf(new Date(account.createdAt)));
 const spoken = (account) => { const date = lastMet(account); return date ? \`last spoken \${dateWords(date)}\` : "not spoken yet"; };`),
+  hands: { accounts: "owner", followups: "who" },
   fresh: { meetings: js("() => ({ date: today() })"), followups: js("(given) => ({ account: TABLES.meetings.get(given.meeting)?.account })"), renewals: js('() => ({ comesBack: "Every year" })') },
   check: { renewals: js('(v) => (v.yearlyValue < 0 ? "What it is worth cannot be below zero." : "")') },
   widget: js(`(own) => {
@@ -377,8 +380,8 @@ const spoken = (account) => { const date = lastMet(account); return date ? \`las
   },
   plan: {
     who: "A small team that looks after customers they already have: customer success, account managers, an agency.",
-    features: ["Add, edit and remove accounts, renewals, meetings and follow-ups, with Undo", "Search finds what was said in a meeting too", "See the accounts at risk first, with why and when somebody last spoke to them", "Write down a meeting, and add what was agreed right there with who and by when", "See what renews next with what it is worth; a renewed one comes back a year later by itself", "Filter the accounts by who looks after them, and by who nobody has spoken to for 30 days"],
-    rules: ["Last spoken is the newest meeting up to today", "An account is worth what its open renewals say; one the customer said no to counts until its day", "The line at the top counts no account that left"],
+    features: ["Add, edit and remove accounts, renewals, meetings and follow-ups, with Undo", "Search finds what was said in a meeting too", "See the accounts at risk first, with why and when somebody last spoke to them", "Write down a meeting, and add what was agreed right there with who and by when", "See what renews next with what it is worth; a renewed one comes back a year later by itself", "Filter the accounts by who looks after them, and by who nobody has spoken to for 30 days", "See on an account what they asked for in the app where the team answers customers, once the person allowed it; a press opens it there"],
+    rules: ["Last spoken is the newest meeting up to today", "An account is worth what its open renewals say; one the customer said no to counts until its day", "The line at the top counts no account that left", "A request is from an account when it is from its name or from who to call there", "An account handed over in Mini has the new owner"],
     widget: "what to do next for customers, soonest first", doneWhen: ["Setting a renewal to Renewed adds the next one a year later, not started", "A follow-up added on a meeting is on its account's page too"],
   },
 };
