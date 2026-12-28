@@ -5,7 +5,8 @@ import type { CollabScope, Context } from "@mini/types";
 import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, linkEntryOf, linkTo, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
-import { appLine, changesFor, type MadeAction, type MadeTable, madeTables, tableOf } from "@mini/sdk/madeRecords";
+import { anyName, appLine, changesFor, type MadeAction, type MadeTable, madeTables, recordName, tableOf } from "@mini/sdk/madeRecords";
+import { everyoneSees, readRoles } from "@mini/sdk/team-roles";
 import { api, HostError } from "../api/client";
 import { scopeFor } from "./collabScope";
 import { alongside, settled } from "./appRecordsModel";
@@ -36,7 +37,9 @@ const named = (t: SharedTable): SharedTable => (t.moved ? { ...t, fields: t.fiel
 /** An entry of a table with every field under the name it has now. */
 export const asNow = (t: MadeTable, e: CoreEntry): CoreEntry => settled(e, { kind: t, ...(t.moved ? { moved: t.moved } : {}) });
 let known: Promise<SharedTable[]> | null = null;
-eventTaps.add((ev) => { if (ev.type === "apps.changed" || ev.type === "events.lagged") known = null; });
+/** Whether all may see an app's records, as last read (`everyoneMaySee`). */
+const seen = new Map<string, { at: number; all: Promise<boolean> }>();
+eventTaps.add((ev) => { if (ev.type === "apps.changed" || ev.type === "events.lagged") { known = null; seen.clear(); } });
 /** Every table that an app here shares with its workspace. */
 export function sharedTables(): Promise<SharedTable[]> {
   known ??= api.actions().then((list) => madeTables(list as unknown as MadeAction[]).filter((t): t is SharedTable => !!t.team).map(named));
@@ -56,6 +59,21 @@ export async function readRecord(scope: CollabScope, table: SharedTable, id: str
   const e = (await readTeamRoom(scope, table.appId, recordsRoom(table.team, table.table))).find((x) => x.id === id), now = e && asNow(table, e);
   return now && isObj(now.value) ? { ...now, value: now.value } : null;
 }
+
+/**
+ * Whether everyone in the workspace may see an app's records, by what its team chose in "Who can do what". What Mini writes where they all
+ * read, such as a task on the Board, says a record's name only then. No answer counts as no. Kept for a moment: many cards ask at once.
+ */
+export function everyoneMaySee(scope: CollabScope, t: SharedTable): Promise<boolean> {
+  const key = JSON.stringify([scope.key, t.appId, t.team]), have = seen.get(key);
+  if (have && Date.now() - have.at < 20_000) return have.all;
+  const all = readTeamRoom(scope, t.appId, `${t.team}.sharing`).then((list) => everyoneSees(readRoles(Object.fromEntries(list.map((e) => [e.id, e])))), () => false);
+  if (seen.size > 200) seen.clear();
+  seen.set(key, { at: Date.now(), all });
+  return all;
+}
+/** What a record is called where the whole workspace reads: its name, or "A request" while somebody there may not see it. */
+export const nameForAll = async (scope: CollabScope, t: SharedTable, value: unknown): Promise<string> => ((await everyoneMaySee(scope, t)) ? recordName(t, value) : anyName(t));
 
 const LOOK_ONLY = "You can look at this and not change it.";
 /** The team chose who can do what with an app's records, and this is past what this person may. Asking again changes nothing. */

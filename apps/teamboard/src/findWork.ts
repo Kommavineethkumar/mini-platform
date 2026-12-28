@@ -172,10 +172,11 @@ const MADE_MOST = 20;
  * The records that made apps share with the workspace, by a word of their name. Only while something is typed, for that is all such an
  * app can be asked, and only for a team: what is found is what everyone in the workspace can open.
  */
-const madeSources = (actions: unknown): Source[] => madeProviders(actions).slice(0, MADE_MOST).map(({ appId, action }) => ({ app: appId, asks: (a) => (a.q && a.place.team ? [{
+const madeSources = (actions: unknown): Source[] => madeProviders(actions).slice(0, MADE_MOST).map(({ appId, appName, action }) => ({ app: appId, asks: (a) => (a.q && a.place.team ? [{
   action, input: { query: a.q, limit: MOST },
+  // A task is read by everyone on the board: where not all of them may see the record, the task says only its app. The person sees which it is.
   // The word for how it stands tells two of the same name apart; without one, what it is does.
-  read: (out) => (parseLinkedAnswer(out) ?? []).map((r) => (recordOfKey(r.key) ? thing(a.place, appId, { [SHARED_PARAM]: r.key }, r.title, words(r.state?.label ?? r.kind)) : null)),
+  read: (out) => (parseLinkedAnswer(out) ?? []).map((r) => (recordOfKey(r.key) ? thing(a.place, appId, { [SHARED_PARAM]: r.key }, r.limited ? `A record in ${appName}` : r.title, words([...(r.limited ? [r.title] : []), r.state?.label ?? r.kind].join(" · "))) : null)),
 }] : []) }));
 
 /** What a typed or pasted text is, when it is a web address: the page, or why it cannot be one. Null for words. */

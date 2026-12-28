@@ -17,7 +17,7 @@ img.cv-art[data-part="bottom"] { object-position: 50% 100%; }
 .cv-broken { display: flex; align-items: center; justify-content: center; background-color: var(--fill2); color: var(--muted); }
 
 /* On a card: a band across its top, taller on a detailed card, a slim strip on a compact one, where a picture would say nothing. */
-.t-cover { --cv-h: 60px; position: absolute; inset: 0 0 auto; height: var(--cv-h); overflow: hidden; border-radius: var(--c-card-r, var(--r-md)) var(--c-card-r, var(--r-md)) 0 0; pointer-events: none; }
+.t-cover { --cv-h: 60px; position: absolute; inset: 0 0 auto; height: var(--cv-h); overflow: hidden; border-top-left-radius: var(--c-card-r, var(--r-md)); border-top-right-radius: var(--c-card-r, var(--r-md)); pointer-events: none; }
 .task:has(> .t-cover) { --cv-h: 60px; position: relative; padding-top: calc(var(--cv-h) + var(--sp-2)); }
 [data-size="detailed"] :is(.t-cover, .task:has(> .t-cover)) { --cv-h: 112px; }
 [data-size="detailed"] .task:has(> .t-cover) { padding-top: calc(var(--cv-h) + var(--sp-25)); }

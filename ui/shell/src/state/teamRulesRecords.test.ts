@@ -115,6 +115,14 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("a record that becomes something", () => {
+  it("goes by what it is, and not by its name, while somebody there may not see it", async () => {
+    room(APP, LEADS.replace(/\.t-.*$/, ".sharing")).roles = { value: { all: "edit", owner: { id: "u_ben", name: "Ben" } }, seq: ++portal.seq, by: "u_ben", at: 5 };
+    room(APP, LEADS.replace(/\.t-.*$/, ".sharing"))["role-u_vic"] = { value: { can: "none", name: "Vic" }, seq: ++portal.seq, by: "u_ben", at: 5 };
+    old("r1"); rule("won", WON); await readyForRecords();
+    await saves({ r1: { ...said("r1"), stage: "Won" } }); await settle();
+    expect(portal.bodies).toMatchObject([{ title: "Send the contract: A lead" }]);
+    expect(JSON.stringify([portal.bodies, runs()])).not.toContain("Acme");
+  });
   it("has the rule run once, as whoever did it, and everyone sees what it did", async () => {
     old("r1"); rule("won", WON); await readyForRecords();
     await saves({ r1: { ...said("r1"), stage: "Won" } }); await settle();

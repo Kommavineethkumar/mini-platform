@@ -25,13 +25,14 @@ const html = (tables: object = TABLES) => `<!doctype html><html><head><title>Crm
 const draft = (tables: object = TABLES): Draft => ({ ...draftOf("live"), id: ID, name: "Crm", teamKey: TEAM, app: { html: html(tables), header: { name: "Crm", description: "Leads", icon: "users", permissions: [] }, turns: [], head: 0 } }) as unknown as Draft;
 
 type Rows = Record<string, Record<string, object>>;
-function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = shared !== null) {
+function answers(shared: Rows | null, mine: Rows = {}, d = draft(), joined = shared !== null, levels?: object) {
   const text = unzipStored(installPackage(d))["worker.js"] ?? "";
   const table = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<unknown>>;
   const kv = new Map<string, unknown>(Object.entries(mine).flatMap(([t, rows]) => Object.entries(rows).map(([id, v]) => [`tb:${t}:${id}`, { id, createdAt: 1, updatedAt: 1, ...v }] as const)));
   const cap = async (c: string, op: string, a: Record<string, unknown> = {}) => {
     if (c === "collab.room") {
       if (!shared) return { live: false, entries: [] };
+      if (a.room === `${TEAM}.sharing` && levels) return { live: true, entries: Object.entries(levels).map(([id, value]) => ({ id, value, seq: 1, by: "u", at: 1 })) };
       const t = /^k3y9k3y9\.t-(.+)$/.exec(String(a.room))?.[1];
       const rows = a.room === `${TEAM}.sharing` ? { sharing: { on: true, by: { id: "u", name: "Sam" }, at: 1 } } : t ? (shared[t] ?? {}) : {};
       return { live: true, entries: Object.entries(rows).map(([id, value]) => ({ id, value, seq: 1, by: "u", at: 1 })) };
@@ -150,6 +151,13 @@ describe("the dates, for Schedule", () => {
 });
 
 describe("what a shared record is called", () => {
+  it("found by its name, it says so when not everyone may see it, since a task is read by the whole board", async () => {
+    const said = async (levels: object) => ((await answers(ROWS, {}, draft(), true, { sharing: { on: true, by: { id: "u", name: "Sam" }, at: 1 }, ...levels }).call("linked.items", { query: "acme" })) as { items: { limited?: true }[] }).items.map((i) => i.limited);
+    expect(await said({})).toEqual([undefined]);
+    expect(await said({ roles: { all: "view" }, "role-b": { can: "edit" } })).toEqual([undefined]);
+    expect(await said({ roles: { all: "none" } })).toEqual([true]);
+    expect(await said({ roles: { all: "edit" }, "role-v": { can: "none" } })).toEqual([true]);
+  });
   it("to the Board, for the records on its tasks, and to no other app, and to the Board in nobody's run", async () => {
     const a = answers(ROWS), ask = { keys: ["record:leads:a"] };
     expect(await a.call("linked.items", ask, { kind: "app", appId: "dev.mini.teamboard" })).toMatchObject({ items: [{ title: "Acme", state: { label: "Talking" } }], live: true });

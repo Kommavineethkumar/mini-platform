@@ -10,7 +10,7 @@ import { appLine, recordName, tableOf, upper } from "@mini/sdk/madeRecords";
 import { allFrames, post, type FrameCtx } from "../frame/bridge";
 import { readTeamRoom, roomClosed } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
-import { asNow, mayUseRecords, recordsPlace, type SharedTable, sharedTables } from "./madeRecords";
+import { asNow, everyoneMaySee, mayUseRecords, recordsPlace, type SharedTable, sharedTables } from "./madeRecords";
 import { appById, eventTaps } from "./store";
 
 type Asker = { id: string; firstParty?: boolean };
@@ -22,7 +22,7 @@ function choicesOf(field: NonNullable<ReturnType<typeof statusFieldOf>>): Record
   return field.kind === "yesno" ? [{ label: "Not done", value: false, done: false }, { label: "Done", value: true, done: true }]
     : field.options.flatMap((o) => { const label = appLine(o, 60); return label ? [{ label, value: o, done: saysDone(o) }] : []; });
 }
-export function cardOf(t: SharedTable, id: string, value: Record<string, unknown>, mayChange: boolean): RecordCard {
+export function cardOf(t: SharedTable, id: string, value: Record<string, unknown>, mayChange: boolean, all = true): RecordCard {
   const field = statusFieldOf(t.fields), choices = field ? choicesOf(field) : [], said = field && value[field.name];
   const now: StatusValue | null = field?.kind === "yesno" ? said === true : typeof said === "string" && said ? said : null, is = choices.find((c) => c.value === now);
   const dates = t.fields.flatMap((f): RecordDate[] => {
@@ -30,7 +30,7 @@ export function cardOf(t: SharedTable, id: string, value: Record<string, unknown
     return m?.[1] ? [{ label: upper(f.words), day: m[1], ...(m[2] ? { time: m[2] } : {}) }] : [];
   }).slice(0, RECORD_LIMITS.dates);
   return {
-    app: t.appId, key: recordKeyOf({ table: t.table, id }), appName: t.app, title: recordName(t, value), kind: upper(t.one), dates,
+    app: t.appId, key: recordKeyOf({ table: t.table, id }), appName: t.app, title: recordName(t, value), kind: upper(t.one), dates, ...(all ? {} : { limited: true as const }),
     ...(field ? { status: { field: field.name, value: now, label: is?.label ?? appLine(now, 60), done: is?.done ?? false, choices: mayChange ? choices : [] } } : {}),
   };
 }
@@ -75,7 +75,7 @@ export async function lookFor(app: Asker, context: Context | undefined, refs: re
     if (!on || !t) { const here = appById.peek().get(r.app); return { ...r, is: here?.enabled ? "closed" : "noApp" }; }
     watch(from, scope, t);
     try {
-      const row = (await rowsOf(scope, t)).filter((e) => e.id === on.id).flatMap(real)[0], card = row ? cardOf(t, on.id, row.value, scope.capabilities.canWrite) : null;
+      const row = (await rowsOf(scope, t)).filter((e) => e.id === on.id).flatMap(real)[0], card = row ? cardOf(t, on.id, row.value, scope.capabilities.canWrite, await everyoneMaySee(scope, t)) : null;
       keep(scope, r, card);
       return card ? { ...r, is: "here", record: card } : { ...r, is: "gone" };
     } catch (e) {
@@ -99,7 +99,7 @@ export async function findFor(app: Asker, context: Context | undefined, query: s
     catch (e) { missed ||= !roomClosed(e); return []; }
   }))).flat().filter(({ t, title }) => { const there = `${title} ${plain(`${t.one} ${t.many} ${t.app}`)}`; return words.every((w) => there.includes(w)); });
   const near = (title: string): number => (!words.length || title.startsWith(words.join(" ")) ? 0 : words.every((w) => title.includes(w)) ? 1 : 2), at = (v: Record<string, unknown>, e: CoreEntry) => (typeof v.updatedAt === "number" ? v.updatedAt : e.at);
-  const records = rows.sort((a, b) => near(a.title) - near(b.title) || at(b.e.value, b.e) - at(a.e.value, a.e)).slice(0, most).map(({ t, e }) => cardOf(t, e.id, e.value, scope.capabilities.canWrite));
+  const records = await Promise.all(rows.sort((a, b) => near(a.title) - near(b.title) || at(b.e.value, b.e) - at(a.e.value, a.e)).slice(0, most).map(async ({ t, e }) => cardOf(t, e.id, e.value, scope.capabilities.canWrite, await everyoneMaySee(scope, t))));
   return { records, missed };
 }
 const plain = (s: string): string => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();

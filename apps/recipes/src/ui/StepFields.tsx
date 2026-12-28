@@ -168,11 +168,9 @@ function FoundField({ value, onChange, label, hint, error, required, place }: { 
   const lists = place.lists ?? [], known = lists.some((l) => l.value === value);
   if (!lists.length && value === undefined) return <div><div class="lbl">{label}{required && <span class="rc-need"> (required)</span>}</div><div class={error ? "hint rc-err" : "hint"}>First add a step before this one that finds things, like “Find my open to-dos”.</div></div>;
   return (
-    <>
-      <Select label={required ? `${label} (required)` : label} value={value ?? NONE} hint={under(hint, error)} invalid={!!error}
-        options={[...(value === undefined ? [{ value: NONE, label: "Choose…" }] : []), ...lists.map((l) => ({ value: l.value, label: `The ${thingsOf(l.key)} step ${l.step + 1} finds` })), ...(value !== undefined && !known ? [{ value, label: `Use “${pathWords(wholePath(value) ?? "", place.words)}”` }] : [])]}
-        onChange={(v) => { if (v !== NONE) onChange(v); }} />
-    </>
+    <Select label={required ? `${label} (required)` : label} value={value ?? NONE} hint={under(hint, error)} invalid={!!error}
+      options={[...(value === undefined ? [{ value: NONE, label: "Choose…" }] : []), ...lists.map((l) => ({ value: l.value, label: `The ${thingsOf(l.key)} step ${l.step + 1} finds` })), ...(value !== undefined && !known ? [{ value, label: `Use “${pathWords(wholePath(value) ?? "", place.words)}”` }] : [])]}
+      onChange={(v) => { if (v !== NONE) onChange(v); }} />
   );
 }
 
@@ -193,10 +191,8 @@ function ChoiceField({ f, value, place, offers, hint, error, onChange }: { f: St
     ...(at < 0 && value !== undefined ? [{ value: KEPT, label: text ? `Use “${pathWords(text, place.words)}”` : String(value) }] : []),
   ];
   return (
-    <>
-      <Select label={f.required ? `${f.label} (required)` : f.label} value={at >= 0 ? String(at) : value === undefined ? NONE : KEPT} options={options} hint={under(hint, error)} invalid={!!error}
-        onChange={(v) => { if (v !== KEPT) onChange(v === NONE ? undefined : v.startsWith("{{") ? v : set[Number(v)]?.value); }} />
-    </>
+    <Select label={f.required ? `${f.label} (required)` : f.label} value={at >= 0 ? String(at) : value === undefined ? NONE : KEPT} options={options} hint={under(hint, error)} invalid={!!error}
+      onChange={(v) => { if (v !== KEPT) onChange(v === NONE ? undefined : v.startsWith("{{") ? v : set[Number(v)]?.value); }} />
   );
 }
 

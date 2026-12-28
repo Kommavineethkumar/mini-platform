@@ -154,7 +154,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
         <p class="sub" id="names-empty">No names yet. Write or paste them, one on each line.</p>
       </section>
       <div style="display:grid;gap:16px">
-        <form class="panel" id="add-form" autocomplete="off"><label class="label" for="add-names">Add people, one name on each line</label><textarea class="field" id="add-names" rows="4" maxlength="4000"></textarea><button class="button primary">Add</button></form>
+        <form class="panel" id="add-form" autocomplete="off"><label class="label" for="add-names">Add people, one name on each line</label><textarea class="field" id="add-names" rows="4" maxlength="4000"></textarea><button type="submit" class="button primary">Add</button></form>
         <section class="panel" aria-labelledby="group-title"><h2 id="group-title">This group</h2>
           <label class="label">Name of the group<input class="field" id="group-name" maxlength="50"></label>
           <div class="toolbar"><button class="button" type="button" id="new-group">New group</button><button class="button quiet danger" type="button" id="drop-group">Remove group</button></div></section>
@@ -203,7 +203,6 @@ function icon(kind, words) {
   return box.firstChild;
 }
 const count = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
-const list = typeof Intl.ListFormat === "function" ? new Intl.ListFormat(undefined, { type: "conjunction" }) : { format: (a) => a.join(", ") };
 
 // ---- Days ------------------------------------------------------------------------------------
 
@@ -240,7 +239,6 @@ function write(change) {
   if (Object.keys(s.m).length || Object.keys(s.n).length || s.note) g.days[day] = s; else delete g.days[day];
   keep();
 }
-const isHere = (k) => k === "h" || k === "l";
 function tallyOf(g, key) {
   const s = sheet(g, key), t = { h: 0, l: 0, a: 0, e: 0, none: 0 };
   for (const p of g.people) t[s.m[p.id] || "none"] += 1;

@@ -7,7 +7,7 @@ import { fileName, LINES_FIRST, lineKey, NEW, pageOf, pageText, periods, periodT
 import { paperFile, paperOf, paperPaste } from "../src/sharePaper";
 import { summaryOf } from "../src/weekSummary";
 
-const at = (m: number, d: number, h = 12) => new Date(2026, m - 1, d, h).getTime(), NOW = at(12, 26), DAY = 86_400_000;
+const at = (m: number, d: number, h = 12) => new Date(2026, m - 1, d, h).getTime(), NOW = at(12, 26);
 const body = (done: string, next = "", way = "") => `## Completed\n${done || "None"}\n\n## Up next\n${next || "None"}\n\n## Blockers\n${way || "None"}`;
 const post = (id: string, who: string, when: number, text: string, health: Update["health"] = "on_track"): Update => ({ id, createdAt: when, health, body: text, author: { id: who, name: who[0]!.toUpperCase() + who.slice(1) } as Update["author"] });
 const feed = [post("3", "asha", at(12, 24), body("- Shipped the importer\n- Wrote <b>help</b>", "- Plan the call", "- No keys"), "at_risk"), post("2", "ben", at(12, 22), body("- Ran interviews")), post("1", "asha", at(11, 3), body("- Drew the screens"))];

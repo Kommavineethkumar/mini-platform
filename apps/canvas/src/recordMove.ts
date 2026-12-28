@@ -40,9 +40,11 @@ export async function setStatus(t: RecordThing, field: string, to: string, from:
   if (!r.ok) throw new NotSet(r.why, r.moved === true);
 }
 
+/** What a board keeps of its name: a board is read by everyone it is shared with, and not all of them may see the record. */
+export const keptTitle = (r: RecordCard): string => oneTitle(r.limited ? `A record in ${r.appName}` : r.title);
 /** The card of a record, as it goes on this board. */
 export const recordThing = (r: RecordCard, here: ThingPlace, shared: ThingPlace | null): RecordThing =>
-  keptOn({ kind: "record", app: r.app, key: r.key, from: r.appName, title: oneTitle(r.title), place: { workspace: here.workspace } }, shared) as RecordThing;
+  keptOn({ kind: "record", app: r.app, key: r.key, from: r.appName, title: keptTitle(r), place: { workspace: here.workspace } }, shared) as RecordThing;
 /** What these records are called, each by its app and key, for ones that came as a link. */
 export async function recordNames(things: readonly RecordThing[]): Promise<ReadonlyMap<string, RecordCard>> {
   const looked = !recordsHere() ? null : await mini.shared.look(things.map(({ app, key }) => ({ app, key }))).catch(() => null);

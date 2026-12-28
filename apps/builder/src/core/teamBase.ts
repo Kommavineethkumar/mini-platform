@@ -1,5 +1,7 @@
 // Which version of a teammate's app a copy of it started from. By itself, because a draft is read in places that open no team.
 
+import { isRecord } from "./teamText";
+
 /** A version of an app shown to the team: the app's key there, the version's number and the sha of its page. */
 export interface TeamBase { app: string; number: number; version: string }
 
@@ -29,4 +31,27 @@ export function readOrigin(raw: unknown, deep = MAX_BEFORE): TeamOrigin | undefi
   if (!base) return undefined;
   const { page, at, before } = raw as Record<string, unknown>, first = deep > 0 ? readOrigin(before, deep - 1) : undefined;
   return { ...base, ...(typeof page === "string" && page.length <= MAX_PAGE ? { page } : {}), ...(typeof at === "string" && SHA.test(at) ? { at } : {}), ...(first ? { before: first } : {}) };
+}
+
+/** The version of the app built together that this app has everything of. `number` is its number there. */
+export interface BuildOrigin extends TeamOrigin {
+  /** The workspace or project that it is built in. In another one there is nobody to build it with. */
+  in?: string;
+  /** The turn at which this app was the same as that one: what was asked for after it is not there yet. */
+  step?: string;
+  /** What a teammate made that was put into this app, and at which version of it. */
+  has?: { version: string; at: string }[];
+  /** The person kept their own where a teammate had changed the same part. */
+  left?: true;
+  before?: BuildOrigin;
+}
+/** How many of the teammates' changes it remembers. */
+export const MAX_HAS = 12;
+/** From storage. */
+export function readBuild(raw: unknown, deep = MAX_BEFORE): BuildOrigin | undefined {
+  const base = readOrigin(raw, 0);
+  if (!base || !isRecord(raw)) return undefined;
+  const has = Array.isArray(raw.has) ? raw.has.flatMap((h) => (isRecord(h) && typeof h.version === "string" && SHA.test(h.version) && typeof h.at === "string" && SHA.test(h.at) ? [{ version: h.version, at: h.at }] : [])).slice(-MAX_HAS) : [];
+  const before = deep > 0 ? readBuild(raw.before, deep - 1) : undefined;
+  return { ...base, ...(typeof raw.in === "string" && raw.in.length <= 200 ? { in: raw.in } : {}), ...(typeof raw.step === "string" && raw.step.length <= 80 ? { step: raw.step } : {}), ...(has.length ? { has } : {}), ...(raw.left === true ? { left: true as const } : {}), ...(before ? { before } : {}) };
 }

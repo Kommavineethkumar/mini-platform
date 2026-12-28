@@ -96,7 +96,7 @@ export function Picker({ field, view, found, x, y, up, offers, onClose }: { fiel
     <Popover x={x} y={y} up={up} width={Math.min(WIDTH, window.innerWidth - 16)} role="dialog" label={`Colour ${found.text}`} ownPlace onClose={close}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape gives up here, where any other way out keeps the colour; a press beside the controls stays inside */}
       <div class="cp" tabIndex={-1} data-own-escape="" onKeyDown={(e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); e.stopPropagation(); onClose(false, null); }} style={{ "--c": hexNow, "--solid": solid, "--hue": hexOf(fromHsv({ h: hsv.h, s: 1, v: 1, a: 1 })) }}>
-        {/* biome-ignore lint/a11y/useSemanticElements: it goes two ways, and a native range goes one */}
+        {/* It goes two ways, and a native range goes one */}
         <div ref={plane} class="cp-plane" role="slider" tabIndex={0} aria-label="How strong and how light" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hsv.s * 100)} aria-valuetext={`Strong ${percent(hsv.s)}, light ${percent(hsv.v)}`} onKeyDown={step}
           onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.focus(); e.currentTarget.setPointerCapture?.(e.pointerId); drag(e); }}
           onPointerMove={(e) => { if (e.buttons & 1 && e.currentTarget.hasPointerCapture?.(e.pointerId)) drag(e); }}>
@@ -109,7 +109,7 @@ export function Picker({ field, view, found, x, y, up, offers, onClose }: { fiel
             <input type="range" class="cp-alpha" min={0} max={100} step={1} value={Math.round(hsv.a * 100)} aria-label="How solid" aria-valuetext={percent(hsv.a)} onInput={(e) => go({ a: Number(e.currentTarget.value) / 100 })} />
           </div>
         </div>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears that the box was entered and left */}
+        {/* It only hears that the box was entered and left */}
         <div class="cp-value" onFocusIn={(e) => { if (e.target instanceof HTMLInputElement) e.target.select(); }} onFocusOut={() => setTyped(null)}>
           <TextField ariaLabel="Value" mono value={typed ?? text} onInput={type} onEnter={close} invalid={typed !== null && !readColour(typed) && !readColour(`#${typed.trim()}`)} />
         </div>

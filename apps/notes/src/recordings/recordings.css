@@ -63,7 +63,7 @@
 .notes .rec-note { margin: 0; padding: 0 var(--sp-35) var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
 .notes .rec-why { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-35); }
 .notes .rec-why > div { flex: 1; min-width: 0; }
-.notes .rec-why strong { font-size: var(--fs-title); font-weight: var(--fw-semi); }
+.notes .rec-why strong { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .notes .rec-why p { margin: var(--sp-05) 0 var(--sp-25); color: var(--muted); line-height: var(--lh); text-wrap: pretty; }
 .notes .rec-tile { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--fill2); color: var(--muted); }
 .notes .panes:has(> .rec-bar) > :is(textarea.body, .preview) { padding-bottom: 104px; } /* style-ok: the last lines can be scrolled clear of the bar */

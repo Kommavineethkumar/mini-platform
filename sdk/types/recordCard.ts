@@ -23,7 +23,7 @@ export interface RecordStatus {
 }
 /** One of its dates: "Call", a day, and a time where it has one. */
 export interface RecordDate { label: string; day: string; time?: string }
-export interface RecordCard extends RecordRef { appName: string; title: string; /** What it is, in the app's word: "Lead". */ kind: string; status?: RecordStatus; dates: RecordDate[] }
+export interface RecordCard extends RecordRef { appName: string; title: string; /** What it is, in the app's word: "Lead". */ kind: string; status?: RecordStatus; dates: RecordDate[]; /** Not everyone in the workspace may see it: what everyone reads keeps its app, and not its title. */ limited?: true }
 
 /**
  * `gone`: it was deleted, or taken back. `closed`: its table is not shared here (any more), or not with this person. `noApp`: its app is off or
@@ -63,7 +63,7 @@ export function parseRecordCard(raw: unknown): RecordCard | null {
     return label ? [{ label, day: d.day, ...(typeof d.time === "string" && /^\d{2}:\d{2}$/.test(d.time) ? { time: d.time } : {}) }] : [];
   }).slice(0, RECORD_LIMITS.dates);
   return {
-    ...ref, title, kind, appName, dates,
+    ...ref, title, kind, appName, dates, ...(raw.limited === true ? { limited: true as const } : {}),
     ...(s && typeof s.field === "string" && /^[A-Za-z]\w{0,39}$/.test(s.field) ? { status: { field: s.field, value: status(s.value) ? s.value : null, label: line(s.label, 60), done: s.done === true, choices } } : {}),
   };
 }

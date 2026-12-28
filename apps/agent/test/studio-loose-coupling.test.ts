@@ -185,7 +185,8 @@ describe("16-subset loose-coupling matrix across Agent, Canvas, Creative, and Bu
         expect(personalKinds.includes("app"), `${label} canvas offers app`).toBe(subset.has("builder"));
         expect(personalKinds.includes("session"), `${label} canvas offers session`).toBe(subset.has("creative"));
         expect(personalKinds.includes("work"), `${label} canvas offers work`).toBe(subset.has("agent"));
-        expect(offeredKinds(mesh.offeredActions, true), `${label} shared canvas`).toEqual([]);
+        // A record of a team's app is for all of them to see, and needs none of these apps.
+        expect(offeredKinds(mesh.offeredActions, true), `${label} shared canvas`).toEqual(["record"]);
 
         const here = { workspace: "ws_1" };
         const appCard: Thing = { kind: "app", id: draftId, title: "Launch Tracker", place: here };

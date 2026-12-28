@@ -58,6 +58,7 @@ import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from 
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
 import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesLine } from "../core/app/crossApp";
+import { changeCatalog } from "../core/app/crossChange";
 import { readRecordSets } from "../core/app/recordsPrompt";
 import type { ListedSharedSet } from "../core/app/sharedData";
 import { readSiteCalls, type SiteCall } from "../core/app/siteCalls";
@@ -94,6 +95,7 @@ import { canGoForwardTo, canGoTo, canRedo, canUndo, commit, goForwardTo, goTo, r
 import { failedWords } from "../core/app/failedWords";
 import { noAnswerWords } from "../core/app/noAnswer";
 import { withAnswer } from "../core/app/planread";
+import { answerText, askedText, type PlanQuestion } from "../core/app/questions";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
@@ -172,6 +174,7 @@ import type { HeldRows } from "../core/keptRows";
 import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
+import { useTeamBuild } from "./useTeamBuild";
 
 /** The Builder's tools, in the order of the side nav. */
 export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
@@ -211,6 +214,7 @@ const loadTeamSame = () => import("./TeamSame");
 const loadTeamRules = () => import("./TeamRules");
 const loadTeamView = () => import("./TeamAppView");
 const loadTeamDialog = () => import("./TeamDialog");
+const loadBuildTogether = () => import("./BuildTogether");
 // The html app engine and the smoke run load on the first ask, not with Builder's first frame.
 const loadEngine = () => import("../core/app/engine");
 const loadSmoke = () => import("./usePreview");
@@ -472,9 +476,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   /** The test is on show (ui/TestFix.tsx), and the last change came from it: what it did is said there. */
   const [testing, setTesting] = useState(false);
   const [byTest, setByTest] = useState(false);
-  // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
-  const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
+  // A question first: what Builder asked in place of making the app, with the answers tapped so far. What is sent next answers it too.
+  const [planAsk, setPlanAsk] = useState<{ ask: string; questions: PlanQuestion[]; picks: (string | undefined)[]; project?: string } | null>(null);
   // Projects (Labs): the project the next app is for, from a press in it, else the one Mini says the person is in. The note by the box can
   // be dismissed for one app. What the project is for waits by the new app's id until its first version is kept.
   const [startedFor, setStartedFor] = useState<ForProject | null>(null);
@@ -1126,7 +1130,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     outcome.current = null;
     declined.current = false;
     const [engine, web, calls, sharedSets] = await Promise.all([loadEngine(), webSaved(), siteCalls(), recordSets(base.id)]);
-    const catalog = readCatalog(loadedActions, base.id);
+    const catalog = readCatalog(loadedActions, base.id), changes = changeCatalog(loadedActions, base.id);
     // Make an app from this: what the app is made from goes along until its first version is there, also after a reload.
     const material = base.app ? undefined : (await origins.find(base.projectId))?.material;
     // Watch it work: a new turn starts with no places; the file the edits are read against is the version being changed.
@@ -1186,7 +1190,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Mini draws the app's icon and pictures itself, and looks at them, while the app is written.
         draw: true,
         drawIcon: true,
-        // One question when the request cannot be built sensibly without it; never a second one once it is answered or skipped.
+        // One or two questions when the request says too little to build it well; never again once they are answered or skipped.
         // Never for a session's turn: the group is watching the stage, so Builder chooses.
         clarify: !answered && !tgRun,
         ...(answered?.question ? { answered: answered.question } : {}),
@@ -1239,6 +1243,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // Cross-app data: the other apps' read-only actions on this Mini, and the same Allow / Not now before an app that
         // reads from them is kept.
         ...(catalog.length ? { actions: catalog } : {}),
+        ...(changes.length ? { changes } : {}),
         // Website data the person saved, asked about the same way.
         ...(web.length ? { web } : {}),
         ...(calls.length ? { calls } : {}),
@@ -1266,8 +1271,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ...(modelStatus?.contextWindow ? { contextWindow: modelStatus.contextWindow } : {}),
       });
       if (!live()) return;
-      if (result.question) {
-        setPlanAsk({ ask, question: result.question, ...(base.projectId ? { project: base.projectId } : {}) });
+      if (result.questions) {
+        setPlanAsk({ ask, questions: result.questions, picks: [], ...(base.projectId ? { project: base.projectId } : {}) });
         outcome.current = "unsent";
         asked = true;
       } else if (result.committed) {
@@ -1468,11 +1473,23 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     send(ask);
   };
   const send = (ask: string) => {
-    // Plan first: with a question waiting, what is sent is its answer. It goes with the first words, and no second question may come.
-    const waiting = planAsk;
+    // With a question waiting, what is sent is its answer.
     const now = currentDraft.current ?? draft;
-    if (waiting && !now.app && waiting.project === now.projectId) { void runAsk(withAnswer(waiting.ask, ask), currentDraft.current ?? draft, undefined, { question: waiting.question }); return; }
-    void runAsk(ask, currentDraft.current ?? draft);
+    if (planAsk && !now.app && planAsk.project === now.projectId) answerFirst(planAsk.picks, ask);
+    else void runAsk(ask, now);
+  };
+  /** The answers go with the first words, and no second question may come. With no answer at all Builder decides. */
+  const answerFirst = (picks: readonly (string | undefined)[], typed = "") => {
+    if (!planAsk) return;
+    const answers = answerText(planAsk.questions, picks, typed);
+    void runAsk(answers ? withAnswer(planAsk.ask, answers) : planAsk.ask, currentDraft.current ?? draft, undefined, answers ? { question: askedText(planAsk.questions) } : {});
+  };
+  /** A tapped answer. The one that leaves nothing open makes the app; until then another tap changes it. */
+  const pickAnswer = (at: number, choice: string) => {
+    if (!planAsk) return;
+    const picks = planAsk.questions.map((_, i) => (i === at ? choice : planAsk.picks[i]));
+    if (picks.every(Boolean)) answerFirst(picks);
+    else setPlanAsk({ ...planAsk, picks });
   };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   // What was changed by hand and not kept yet is kept first, so the change is made on the app as it looks.
@@ -2026,11 +2043,17 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     // The app has it, whether or not its maker's thanks arrives.
     void team.setUsed(from, (next.app?.head ?? 0) + 1, both).catch(() => {});
   };
+  // One app that several people build: what the others added or made, and this person's own, between their app and the one they all have.
+  const teamBuild = useTeamBuild({ team, ...(working && draft.app ? { draft } : {}), now: () => ({ draft: currentDraft.current, busy: Boolean(runCtl.current) }), ...(running && working ? { asking: running.ask } : {}), update: (d) => { setProblem(undefined); update(d); }, store: host.store });
+  const [builders, setBuilders] = useState(false);
+  const buildMod = useLazy(loadBuildTogether, teamBuild.on);
+  /** Opens this person's own of an app that is built together, or makes it. */
+  const buildWith = async (app: TeamApp) => { const id = await teamBuild.join(app); setTeamKey(null); if (currentDraft.current?.projectId !== id || !working) await openApp(id); };
   // Nothing that was open for one workspace or project stays open for another.
   const hadTeam = useRef(false);
   useEffect(() => {
     if (team) { hadTeam.current = true; return; }
-    setTeamDialog(null);
+    setTeamDialog(null); setBuilders(false);
     // The change being written for a teammate's app is for the team that has the app, not for the next one.
     if (hadTeam.current) setOthers(null);
     hadTeam.current = false;
@@ -2531,7 +2554,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const from = await host.store.project(id);
       const taken = (apps ?? []).map((a) => a.name);
       const fresh = await host.store.create(duplicateName(from.name, taken), from.blueprint);
-      const { projectId: _p, id: _i, copyOf: _c, ...rest } = from;
+      const { projectId: _p, id: _i, copyOf: _c, build: _b, ...rest } = from;
       await host.store.save({ ...rest, projectId: fresh.projectId, id: fresh.id, name: fresh.name });
       if (fresh.projectId) await keptRows.copy(id, fresh.projectId);
       if (fresh.projectId) setDuplicated({ id: fresh.projectId, name: fresh.name });
@@ -2783,9 +2806,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}`}>
         {teamViewMod && team
-          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} together={teamWith && teamKey === teamLook} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onCarry={carryTeamApp} onDo={doComment} onOpen={setTeamKey} own={ownVersion} {...(!atStart && originBase && !originBehind && originBase.app === teamKey ? { copy: originBase } : {})} {...(apps && !apps.some((a) => team.keyOf(a.id) === teamKey) ? { onStop: (a: TeamApp) => team.takeBack(a.key) } : {})} onUse={(from, page, both) => (from.of ? takeSuggested : takeNewer)(from, page, both)}
+          ? <teamViewMod.TeamAppView key={teamKey} team={team} appKey={teamKey} onBuild={buildWith} together={teamWith && teamKey === teamLook} theme={theme} back={teamParent?.name ?? (atStart ? "Apps" : "Back")} onBack={() => setTeamKey(teamParent?.key ?? null)} onCopy={copyTeamApp} onCarry={carryTeamApp} onDo={doComment} onOpen={setTeamKey} own={ownVersion} {...(!atStart && originBase && !originBehind && originBase.app === teamKey ? { copy: originBase } : {})} {...(apps && !apps.some((a) => team.keyOf(a.id) === teamKey) ? { onStop: (a: TeamApp) => team.takeBack(a.key) } : {})} onUse={(from, page, both) => (from.of ? takeSuggested : takeNewer)(from, page, both)}
               {...(!atStart && working && teamUi.card?.key === teamKey ? { onChange: changeTeam, onWords: wordsIn, worded } : {})} />
           : <Loading what="Getting your team's apps…" />}
+      </div>
+    );
+  }
+
+  if (!atStart && working && teamBuild.look && buildMod && draft.app) {
+    const shownAs = team?.list().find((a) => a.key === draft.build?.app);
+    return (
+      <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}`}>
+        <buildMod.BuildLook key={JSON.stringify(teamBuild.look)} ui={teamBuild} look={teamBuild.look} card={{ key: draft.build?.app ?? "", name: shownAs?.name ?? activeTitle }} theme={theme} onBack={() => teamBuild.onLook(null)} />
       </div>
     );
   }
@@ -2858,7 +2890,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             startTyped.current.set(startKey, ""); startTyped.current.set(id, text); keptWords.put(START_WORDS, "");
             setArrivalProblem(undefined); setArrival({ id, from: "team", title: a.by, prefill: text, asked: a.id });
           } }) } : {})}
-          {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} {...(host.openView ? { onAll: () => host.openView?.({ app: "core", view: "library", params: { made: "all", at: Date.now() } }) } : {})} />}
+          {...(team && (teamShelfMod || teamAsksMod || teamRulesMod) ? { team: <>{teamShelfMod && <teamShelfMod.TeamShelf team={team.name} built={(key) => Boolean(team.built(key))} canWrite={team.canWrite()} waits={(key) => { const h = team.hand(key); return Boolean(h && !h.next); }} apps={withoutHanded(team.list(), team).filter((a) => !a.of || !team.list().some((b) => b.key === a.of?.app))} said={(key) => ({ versions: team.suggested(key).filter((x) => !x.used).length, all: team.comments(key).length, fresh: teamUi.fresh(key), since: teamUi.since(key), good: team.answers(key).filter((x) => x.good && x.version === team.list().find((y) => y.key === key)?.version).length })} onOpen={openShown} {...(host.openView ? { onAll: () => host.openView?.({ app: "core", view: "library", params: { made: "all", at: Date.now() } }) } : {})} />}
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onAnswer={answerAsked}
               about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => { setOthers(null); setAppsNotice((n) => n === NOT_HERE ? undefined : n); }} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
@@ -2921,6 +2953,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}
+        {buildMod && teamBuild.on && <buildMod.BuildBar ui={teamBuild} busy={Boolean(running)} onPeople={() => setBuilders(true)} onEnd={() => { void teamBuild.stop(); }} />}
         {/* Trail (Labs): one calm strip under the app's name: where its work has been, and at most one thing to do about it
             (an older version on the board or in the review session, else notes that came back). ui/AroundThisApp.tsx. */}
         {trailLab && <AroundThisApp narrow={narrow} path={keptTrail.length > 0 || whereIs.chip ? trailView(keptTrail, activeTitle, shownHere, whereIs.chip) : null}
@@ -2964,7 +2997,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           )}
           <Thread key={chatKey} docked={docked} told={testing && byTest} apart={narrow && side === "app"} {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} turns={draft.app?.turns ?? []} head={draft.app?.head ?? -1} running={running} problem={problem}
             {...(planAsk && !draft.app && planAsk.project === draft.projectId
-              ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
+              ? { question: { ask: planAsk.ask, questions: planAsk.questions, picks: planAsk.picks, onPick: pickAnswer, onSkip: () => answerFirst(planAsk.picks) } }
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => void sendWithModel(unsent.ask) } : {}) } } : {})}
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
@@ -3070,7 +3103,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 : unsent
                   ? <FailedStage message={unsent.message} retry={() => send(unsent.ask)}
                       edit={() => fillBox(splitPointed(unsent.ask).said)} />
-                  : <EmptyStage asked={Boolean(planAsk)} stopped={stoppedFirst !== undefined && stoppedFirst === draft.projectId} docked={docked} />}
+                  : <EmptyStage asked={planAsk?.questions.length} stopped={stoppedFirst !== undefined && stoppedFirst === draft.projectId} docked={docked} />}
           </div>
           {/* App first: the row under the app. The box to ask is in the middle of it (Thread, docked). */}
           {appFirst && versions > 0 && (
@@ -3108,10 +3141,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           <teamDialogMod.TeamDialog key={teamDialog} name={activeTitle} team={team.name} number={versionNow} waiting={draft.projectId ? team.waitingFor(draft.projectId) : []} {...(teamUi.card ? { shown: teamUi.card } : {})}
             behind={Boolean(teamUi.card && draft.app?.turns[draft.app.head]?.sha !== teamUi.card.version)} {...(teamUi.card ? { since: newSince(draft.app, teamUi.card) } : {})} {...(draft.app ? { app: draft.app } : {})} comments={teamUi.comments} answers={teamUi.answers} picks={teamUi.picks} onGoTo={(i) => { setTeamDialog(null); versionTo(i); }} suggested={teamUi.suggested} {...(teamUi.hand ? { hand: teamUi.hand } : {})} {...(teamUi.carries ? { carries: teamUi.carries } : {})}
             onHand={handOver} given={Boolean(givenVersion(draft))} onKeep={() => (teamUi.card ? team.keepHand(teamUi.card.key) : Promise.resolve())} {...(origin ? { origin: { app: origin, note: whatChanged(draft.app), ...(originNewer && originBase ? { behind: originBase.number } : {}) }, doing } : {})} onTry={(a) => { setTeamDialog(null); if (a.key !== teamUi.card?.key) setTeamKey(a.key); }} canWrite={team.canWrite()} busy={Boolean(running)}
+            {...(!draft.build || teamBuild.on ? { building: teamBuild.on, onBuild: async () => { if (teamBuild.on) { setTeamDialog(null); setBuilders(true); } else await teamBuild.start(); } } : {})}
             onShow={showToTeam} {...(teamUi.tell ? { onTell: () => { setTeamDialog(null); teamUi.tell?.(); } } : {})} onSee={(together) => { const key = teamUi.card?.key ?? null; setTeamDialog(null); setTeamLook(key); setTeamWith(Boolean(together)); setTeamKey(key); }} onStop={() => (teamUi.card ? team.takeBack(teamUi.card.key) : Promise.resolve())}
             onChange={(list: TeamComment[]) => { setTeamDialog(null); askComments(list); }} onWords={wordsIn} worded={worded}
             onDone={(c, done) => team.setDone(c.id, done)} onReply={(c, text) => (teamUi.card ? team.reply(teamUi.card, c, text) : Promise.resolve())} onClose={() => setTeamDialog(null)} />
         )}
+        {builders && buildMod && teamBuild.on && !teamBuild.ended && <buildMod.BuildPeople ui={teamBuild} name={activeTitle} maker={Boolean(teamUi.card && teamUi.card.key === draft.build?.app)} busy={Boolean(running)} onClose={() => setBuilders(false)} />}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
           <AppDetails {...(madeFrom ? { origin: <OriginRow origin={madeFrom} {...(openOrigin(madeFrom) ? { onOpen: openOrigin(madeFrom) } : {})} /> } : {})} name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, names: views.names, onScreen: showScreen } : {})}

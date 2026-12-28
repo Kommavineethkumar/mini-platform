@@ -112,18 +112,23 @@ event or a button is gone, when the app no longer runs or its worked example fai
 
 The parts models most often get wrong by hand are supplied whole (`core/app/blocks.ts`): `fields` (an edit form drawn from the
 app's own table declaration, with errors beside the field they name), `board` (lanes with counts; drag with a mouse, a Move menu
-for touch and keyboard, `[` and `]` on a card), `month` (a calendar with the week start of the person's language, "2 more" on a
-full day, a list of days where there is little room), `chart` (bars, a line or shares of a total, on a round axis, each value
+for touch and keyboard, `[` and `]` or Alt and an arrow on a card), `month` (a calendar with the week start of the person's
+language, "2 more" on a full day, a list of days where there is little room; with `onMove`, drag to another day, and Alt and an
+arrow for a day or a week), `chart` (bars, a line or shares of a total, on a round axis, each value
 readable by pointer, arrow keys and screen reader), `picker` (a filter) and `undoToast`. The signatures are `HELPER_SIGNATURES`
 in `look.ts`; the `board` and `dashboard` structures show where each goes.
 
 - **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
   lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back
   to the model with a change, and an app gets the current ones each time it is published. All six with the pieces they share are
-  about 35 KB in that page, one alone 3 to 11 KB. The prompts for a change and for the review say these functions are Mini's.
+  about 40 KB in that page, one alone 3 to 14 KB. The prompts for a change and for the review say these functions are Mini's.
 - **Drawing again** is calling again: the block redraws in place, and `miniKeep` puts the focus (by `data-k`) and the sideways
   scroll back. `fields` is the exception in meaning: a call starts the form again from its values, so an app calls it when the
   form opens.
+- **Moving** is one thing in both (`miniDrag`, `miniMoved`). The block says where a record went and offers Undo, unless the app
+  shows a toast of its own; Undo calls `onMove` again with the old value, or the function `onMove` gave back. Ctrl or Cmd and Z
+  presses the Undo that is showing. Several key presses in a row are one move. `month` works out the new values itself: a
+  time of day stays, and an `end` moves along. While something is held over the calendar's arrows, the month turns.
 - **Text** from records goes in through `textContent` and attributes only. No block calls `mini` in a way that asks for anything:
   `fields` reads linked records and keeps a chosen file, which the declared table already allows.
 - **Style.** Kit classes first. The few rules a block needs of its own (`mk-…`) are put in once, after the kit and before the

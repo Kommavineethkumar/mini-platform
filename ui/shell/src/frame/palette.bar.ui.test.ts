@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 // Consolidated Palette UI suite (bar, answers, copycall, flows, paste call, reel, undo) using paletteRecallHarness.
-import { api } from "../api/client";
 import { labBar, labBarAnswers, labCopyCall, labReel, labWipe } from "../state/labs";
 import { lassoSelection } from "../state/lasso";
 import { launcherChanges } from "../state/launcherUndo";
@@ -33,7 +32,7 @@ import { SHELL_KEYS } from "@mini/types/shellKeys";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { usePaletteRecallEnv, mockApp as app, must, flush } from "./paletteRecall.fixture";
+import { usePaletteRecallEnv } from "./paletteRecall.fixture";
 
 const mockApi = vi.hoisted(() => ({
   actions: async () => [] as unknown[],
