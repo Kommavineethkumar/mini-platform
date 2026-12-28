@@ -149,7 +149,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       while (cfg.own && !handler && Date.now() < until) await wait(50);
       // Opened again meanwhile: only the last press counts.
       if (mine !== turn) return;
-      if (record && handler) {
+      // One that is out of the way opens in Mini's window, which says so and brings it back.
+      if (record && handler && !mini().table(t.name).archivedAt?.(record.id)) {
         const back = mini().front?.();
         try {
           if ((await handler(record, cfg.names[t.name] ?? t.name)) !== false) return sheet?.close();
@@ -171,6 +172,36 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       },
       // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
       showRecord: (table: unknown, record: unknown) => void open({ table: String(table), record: String(record) }),
+      // Beside Remove in the form of the ready-made apps: puts this record out of the way, or brings it back. It is drawn here, since their
+      // pages are near the usual size. Where a form has no Remove it is not there either. `toast` is the page's own: what happened, and how to take it back.
+      archiver: (remove: HTMLElement, table: string, id: string | undefined, toast: (said: string, undo: () => void) => void) => {
+        const t = cfg.tables.find((o) => o.name === (cfg.sets[table] ?? table.toLowerCase())), at = t && mini().table(t.name);
+        if (!t || !at?.archive) return;
+        let button = remove.nextElementSibling as HTMLElement | null;
+        if (!button?.dataset.archiver) {
+          button = win.document.createElement("button");
+          button.className = "button quiet";
+          button.setAttribute("type", "button");
+          button.dataset.archiver = "1";
+          remove.after(button);
+        }
+        const it = button;
+        it.hidden = true;
+        // The page may hide its Remove a line later.
+        queueMicrotask(() => { it.hidden = !id || remove.hidden; });
+        if (!id) return;
+        const back = () => void at.unarchive?.(id), old = at.archivedAt?.(id);
+        it.textContent = words.say(old ? "Bring back" : "Archive");
+        it.onclick = () => {
+          it.closest("dialog")?.close();
+          try {
+            if (old) return back();
+            toast(`${words.say("Archived")}: ${words.title(t, at.archive?.(id) as AppRecord)}`, back);
+          } catch (err) {
+            fail(err);
+          }
+        };
+      },
     };
   });
 }

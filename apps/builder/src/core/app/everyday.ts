@@ -29,7 +29,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:999 1 180px;width:auto;min-width:0}.mk-find>select{flex:1 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}.mk-old ul{display:grid;gap:4px;max-height:50vh;margin:0;padding:0;overflow:auto;list-style:none}.mk-old li .button{justify-content:flex-start;width:100%;text-align:start}.mk-old .toolbar{justify-content:flex-end}"),
+  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:999 1 180px;width:auto;min-width:0}.mk-find>select{flex:1 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-find>.mk-sum{flex:1 0 100%;margin:0;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mk-find>.mk-sum[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}.mk-found.none{gap:8px 12px;padding:8px 0;color:var(--text);font-size:14px}.mk-found.none .button{padding:0 12px;font-size:14px}"),
 };
 
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
@@ -157,7 +157,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     if (!views.select.value) try { localStorage.setItem(where, JSON.stringify(sort)); } catch {}
     changed();
   });
-  const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), old = miniEl("button", "button quiet", "", { type: "button", "aria-haspopup": "dialog" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
+  const line = miniEl("div", "mk-found"), says = miniEl("span", "", "", { role: "status" }), clear = miniEl("button", "button quiet", "Clear", { type: "button" });
   const switched = typeof recordViews === "function", ways = (as) => { if (switched) miniWay(s.key, as, true); };
   if (switched) document.addEventListener("mini-way", () => { if (el.isConnected) changed(); });
   const show = (s) => {
@@ -186,26 +186,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
     changed();
     box.focus();
   });
-  line.append(says, old, views.keys, clear);
-  // Finished work that was put away is not among the records of the page. A search says that it has some, and opens it from here.
-  let away = [];
-  old.addEventListener("click", () => {
-    const open = (x) => mini.showRecord(s.key, x.id);
-    if (away.length === 1) return open(away[0]);
-    const d = miniEl("dialog", "dialog mk-old", null, { "aria-labelledby": "mini-old-title" }), list = miniEl("ul"), end = miniEl("div", "toolbar"), off = miniEl("button", "button", "Cancel", { type: "button" });
-    for (const x of away.slice(0, 100)) {
-      const li = miniEl("li"), b = miniEl("button", "button quiet", String(miniPlain(x[s.title]) || "Untitled"), { type: "button" });
-      b.addEventListener("click", () => { d.close(); open(x); });
-      li.append(b);
-      list.append(li);
-    }
-    off.addEventListener("click", () => d.close());
-    d.addEventListener("close", () => { d.remove(); old.focus(); });
-    end.append(off);
-    d.append(miniEl("h2", "", "Archived", { id: "mini-old-title" }), list, end);
-    document.body.append(d);
-    d.showModal();
-  });
+  line.append(says, views.old, views.keys, clear);
   line.hidden = true;
   const sum = o.total ? miniEl("p", "mk-sum") : null;
   box.addEventListener("input", () => {
@@ -233,9 +214,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
         return asked.every((w) => text.includes(w));
       }, out = records.filter(fits);
       api.active = asked.length > 0 || picks.some((p) => p.e.value !== "");
-      away = api.active && table.archived && mini.showRecord ? table.archived().filter(fits) : [];
-      old.hidden = !away.length;
-      old.textContent = "Archived" + ": " + away.length;
+      views.away(api.active, fits);
       const down = sort.startsWith("-") ? -1 : 1;
       out.sort((a, b) => {
         if (!sort) return (b.createdAt || 0) - (a.createdAt || 0);

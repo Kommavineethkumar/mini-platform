@@ -199,7 +199,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
 const r = String.raw;
 const css = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
+  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-view-keys:empty{display:none}.mk-views[hidden],[data-k=several][hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}.mk-old ul{display:grid;gap:4px;max-height:50vh;margin:0;padding:0;overflow:auto;list-style:none}.mk-old li .button{justify-content:flex-start;width:100%;text-align:start}.mk-old .toolbar{justify-content:flex-end}",
 );
 
 /**
@@ -213,6 +213,33 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   const api = typeof mini !== "undefined" && mini.views ? mini.views(o.table) : null, where = "app:view:" + (o.at || o.table), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const several = typeof mini !== "undefined" && mini.several ? mini.several(o.table) : null, more = several ? [several.key] : [];
   const select = miniEl("select", "field mk-views", null, { "aria-label": "View", "data-k": "view", hidden: "" }), keys = miniEl("span", "cluster mk-view-keys");
+  // Finished work that was put away is not among the records of the page. A search says that it has some, and opens it from here.
+  const old = miniEl("button", "button quiet", "", { type: "button", "aria-haspopup": "dialog", hidden: "" });
+  let put = [];
+  old.addEventListener("click", () => {
+    const open = (x) => mini.showRecord(o.table, x.id), title = miniSpec(o.table).title;
+    if (put.length === 1) return open(put[0]);
+    const d = miniEl("dialog", "dialog mk-old", null, { "aria-labelledby": "mini-old-title" }), list = miniEl("ul"), end = miniEl("div", "toolbar"), off = miniEl("button", "button", "Cancel", { type: "button" });
+    for (const x of put.slice(0, 100)) {
+      const li = miniEl("li"), b = miniEl("button", "button quiet", String(miniPlain(x[title]) || "Untitled"), { type: "button" });
+      b.addEventListener("click", () => { d.close(); open(x); });
+      li.append(b);
+      list.append(li);
+    }
+    off.addEventListener("click", () => d.close());
+    d.addEventListener("close", () => { d.remove(); old.focus(); });
+    end.append(off);
+    d.append(miniEl("h2", "", "Archived", { id: "mini-old-title" }), list, end);
+    document.body.append(d);
+    d.showModal();
+  });
+  const away = (on, fits) => {
+    const table = on && typeof mini !== "undefined" && mini.showRecord && mini.table(o.table);
+    put = table && table.archived ? table.archived().filter(fits) : [];
+    old.hidden = !put.length;
+    old.textContent = "Archived" + ": " + put.length;
+    return put;
+  };
   if (o.list) {
     // A page's own search and filters: list has text, picks by name and what a view holds; bar has their controls.
     const { list, bar } = o, box = bar.querySelector("input"), said = (s) => Object.values(s.by || {});
@@ -230,7 +257,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     bar.addEventListener("change", () => { list.held = {}; }, true);
     box.addEventListener("input", () => { list.text = box.value; o.draw(); });
     bar.prepend(select);
-    bar.append(...more, keys);
+    bar.append(...more, old, keys);
   }
   let at = "", took = "", stood = null, first = null, drawn = "", newer = false;
   try { at = String(JSON.parse(localStorage.getItem(where)) || ""); } catch {}
@@ -327,8 +354,14 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
   });
   if (api) api.onChange(() => o.draw());
   return {
-    select, keys, more,
-    shown: (records) => { if (several) several.look(records); if (typeof mini !== "undefined" && mini.listing) mini.listing(o.table, records, (o.bar || select.parentElement)?.parentElement); },
+    select, keys, more, old, away,
+    shown: (records) => {
+      if (o.list) {
+        const asked = o.list.text.toLowerCase().split(/\s+/).filter(Boolean);
+        away(asked.length, (x) => { const text = Object.entries(x).map(([k, v]) => /^(id|createdAt|updatedAt)$/.test(k) ? "" : Array.isArray(v) ? v.join(" ") : miniPlain(v) ?? "").join(" ").toLowerCase(); return asked.every((w) => text.includes(w)); });
+      }
+      if (several) several.look(records); if (typeof mini !== "undefined" && mini.listing) mini.listing(o.table, records, (o.bar || select.parentElement)?.parentElement);
+    },
     leave: () => { o.clear(); hold(""); },
     sync: () => {
       if (!first) first = now();
@@ -367,4 +400,4 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     },
   };
 }`;
-export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniCss", "picker", "undoToast"];
+export const VIEWS_NEEDS: readonly string[] = ["miniEl", "miniSpec", "miniPlain", "miniCss", "picker", "undoToast"];

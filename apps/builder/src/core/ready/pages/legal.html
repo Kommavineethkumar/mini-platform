@@ -87,7 +87,7 @@ const GOES = "Goes on until somebody cancels", NO_END = "Has no last day";
 function ask(table, shown, { set = {}, words = "Save", is, ...more }) {
   QUIET[table] = Object.keys(SAID[table].fields).filter((f) => !shown.includes(f));
   edit(table, more);
-  if (is) { editing[is] = true; $("editor-remove").hidden = $("editor-archive").hidden = $("editor-board").hidden = true; }
+  if (is) { editing[is] = true; $("editor-remove").hidden = $("editor-board").hidden = true; }
   const at = (name) => $("editor-fields").querySelector(`[name="${name}"]`);
   for (const [name, value] of Object.entries(set)) at(name).value = value;
   if (at("signedOn")) at("signedOn").type = "date";

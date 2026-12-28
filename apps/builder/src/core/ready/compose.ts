@@ -115,7 +115,6 @@ const EDITOR = `
     <fieldset id="editor-fields"></fieldset>
     <div class="toolbar">
       <button class="button danger" type="button" id="editor-remove">Remove</button>
-      <button class="button quiet" type="button" id="editor-archive">Archive</button>
       <span class="grow"></span>
       <button class="button quiet" type="button" id="editor-cancel">Cancel</button>
       <button class="button primary" id="editor-save">Save</button>

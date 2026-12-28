@@ -250,7 +250,7 @@ function drawHelps(i) {
 /** What was learned, once it is over. What is decided there goes under To do after. */
 const isHeld = (i) => !!(i.well || i.better);
 function drawBack(i) {
-  const ask = (words, name, ...fields) => changer(words, name, "incidents", i.id, () => { edit("incidents", { id: i.id, title: "Look back", why: i.title }); only(...fields); $("editor-remove").hidden = $("editor-archive").hidden = true; }, words);
+  const ask = (words, name, ...fields) => changer(words, name, "incidents", i.id, () => { edit("incidents", { id: i.id, title: "Look back", why: i.title }); only(...fields); $("editor-remove").hidden = true; }, words);
   $("back").hidden = !isOver(i);
   $("back-acts").replaceChildren(...[!isHeld(i) && ask(i.review ? "Change the time" : "Plan it", "quiet", "review"), ask(isHeld(i) ? "Change what we learned" : "Write it down", isHeld(i) ? "quiet" : "", "cause", "well", "better")].filter(Boolean));
   const said = [["Why it happened", i.cause], ["What went well", i.well], ["What to do better", i.better]].filter(([, x]) => x);

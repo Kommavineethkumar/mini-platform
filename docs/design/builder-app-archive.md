@@ -13,7 +13,7 @@ and the model is told nothing of it.
 | Putting it on and taking it off, what the page and the Agent get | `recordTools` and the table in `apps/builder/src/core/app/records.ts` |
 | Many at once, the archived ones apart, the offer | `bulk.ts`, `bulkPanel.ts`, `recordsPanel.ts` |
 | One record | `openRecord.ts` |
-| In an app's own form | `editor` in `everyday.ts`; the ready-made apps' `app.txt` and `together.txt` |
+| In an app's own form | `editor` in `everyday.ts`; for the ready-made apps `mini.archiver` in `openRecord.ts`, since their pages are near the usual size |
 | Beside a search | the finder in `everyday.ts` |
 
 ## What it is
@@ -30,7 +30,7 @@ An older version of the app keeps the mark and goes on showing the record.
 ## On the screen
 
 - **A record** opened in Mini's window has **Archive** at the bottom. An archived one says "Archived by Asha on 3 January" on top, with
-  **Bring back**. The form that a record is changed in, in the app itself, has **Archive** beside Remove. Under "what belongs to it" the archived ones come last and say so.
+  **Bring back**. It opens there also from a search in an app with a page of its own for a record. The form that a record is changed in, in the app itself, has **Archive** beside Remove. Under "what belongs to it" the archived ones come last and say so.
 - **A search** in an app's list says "Archived: 3" where archived ones match too. One opens at once, several are listed by name.
 - **The Records window**: the table has **Archive** while rows are ticked, and **Archived (12)** goes to those, with the day and the
   name, the last one first, to search, bring back or delete. Each act is one step with one Undo. Undo leaves one alone that somebody

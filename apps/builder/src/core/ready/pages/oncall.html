@@ -109,7 +109,7 @@ function takeOver(s) {
 function handOver(s) {
   edit("shifts", { id: s.id, title: "What the next one should know", why: "They see it when their shift begins. What is still open goes along by itself." });
   only("note");
-  $("editor-remove").hidden = $("editor-archive").hidden = true;
+  $("editor-remove").hidden = true;
 }
 function addShifts(who) {
   const start = who ? now() : shifts().reduce((at, s) => (s.end > at ? s.end : at), now()), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
