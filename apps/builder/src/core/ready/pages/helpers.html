@@ -30,6 +30,8 @@
 .places .state { margin-inline-start: 6px; }
 .places .face[data-none] { color: transparent; }
 .need { color: var(--wait); }
+.changed { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+.changed p { margin: 0; }
 .more { display: grid; gap: 12px; margin: 12px 0 2px 106px; }
 .more .note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .names { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; }
@@ -78,7 +80,7 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"jobs":{"one":"job","many":"jobs","title":"what","fields":{"what":"text!","at":"datetime!","until":"text","needed":"number!","where":"text","lead":"text","for":"text","note":"long"},"labels":{"what":"what is to do","at":"starts","until":"ends","needed":"how many people","lead":"who to ask","for":"what it is for","note":"good to know"}},
- "names":{"one":"helper","many":"helpers","title":"title","fields":{"title":"text!","job":"link!: jobs","who":"text!","note":"text","state":"choice: Coming | Can't come","since":"text"},"labels":{"who":"who helps","note":"anything to add","state":"are they coming"}}}
+ "names":{"one":"helper","many":"helpers","title":"title","fields":{"title":"text!","job":"link!: jobs","who":"text!","note":"text","state":"choice: Coming | Can't come","since":"text","agreed":"text"},"labels":{"agreed":"what they said yes to","who":"who helps","note":"anything to add","state":"are they coming"}}}
 </script>
 <script>
 // ---- What this app keeps ----
@@ -87,7 +89,8 @@ const PARTS = { jobs: [["names", "job"]] };
 const WHO = { jobs: ["lead"], names: ["who"] };
 const HOLDS = { jobs: "lead" };
 // "since" is when somebody said yes: whoever was first has the place.
-const QUIET = { names: ["title", "job", "since"] };
+// "agreed" is the time and the place they said yes to: when the job moves, they are asked again.
+const QUIET = { names: ["title", "job", "since", "agreed"] };
 const MOMENTS = { jobs: { until: "time" } };
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const CHECK = {
@@ -123,14 +126,18 @@ const mineIn = (j) => goes(j).filter((n) => isMe(n.who));
 const said = (j) => mineIn(j).length > 0;
 /** Something else one said yes to at the same time. */
 const clashOf = (j) => once("said", () => coming().filter(said)).find((x) => x.id !== j.id && ms(x.at) < endOf(j) && ms(j.at) < endOf(x));
+/** The time and the place of a job, as one said yes to them, and whether they are others now. */
+const asked = (j) => [j.at, j.until || "", (j.where || "").trim()].join("|");
+const moved = (n, j) => !!n && n.state === "Coming" && !!n.agreed && n.agreed !== asked(j);
+const atFirst = (n) => { const [at, until, where] = n.agreed.split("|"); return inWords({ at, until, where }); };
 const list = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 function help(j) {
-  const given = { job: j.id, title: j.what, state: "Coming", since: new Date().toISOString() };
+  const given = { job: j.id, title: j.what, state: "Coming", since: new Date().toISOString(), agreed: asked(j) };
   if (!me()) return signUp({ given, title: `Help with ${short(j.what)}`, why: "Everybody who uses this app can see the names.", then: (n) => { save("me", n.who); redraw(); } });
   // Beside a line that somebody else wrote, each word of yours is a new one, so that the order of who came first holds.
   const all = partsOf("names", "job", j.id).filter((n) => isMe(n.who)), was = all.every((n) => may("edit", "names", n.id)) && all[0];
-  if (was) return changeAll("names", [[was.id, { state: "Coming", since: given.since }]], `You help with ${short(j.what)}`);
+  if (was) return changeAll("names", [[was.id, { state: "Coming", since: given.since, agreed: given.agreed }]], `You help with ${short(j.what)}`);
   const n = add("names", { ...given, who: me() });
   undoToast(placesOf(j).reserve.some((x) => x.id === n.id) ? "All places are taken. You are in reserve" : `You help with ${short(j.what)}`, () => TABLES.names.remove(n.id));
 }
@@ -141,29 +148,47 @@ function cannot(j) {
   const n = add("names", { job: j.id, title: j.what, who: mine[0].who, state: "Can't come", since });
   undoToast(words, () => TABLES.names.remove(n.id));
 }
+/** The new time suits them too. A line that you can't change gets your own word beside it, and the place stays yours. */
+function stillFine(n, j) {
+  const words = isMe(n.who) ? `You still help with ${short(j.what)}` : `${n.who} still comes`, agreed = asked(j);
+  if (may("edit", "names", n.id)) return changeAll("names", [[n.id, { agreed }]], words);
+  const own = add("names", { job: j.id, title: j.what, who: n.who, state: "Coming", since: new Date().toISOString(), agreed });
+  undoToast(words, () => TABLES.names.remove(own.id));
+}
 /** Somebody new on the list comes. That they can't is said later, on their name. */
 const signUp = (options) => { edit("names", options); $("editor-fields").querySelector('[name="state"]').closest(".label").hidden = true; };
-const addName = (j) => signUp({ given: { job: j.id, title: j.what, since: new Date().toISOString() }, title: `Who helps with ${short(j.what)}?`, why: "Also somebody who does not use this app. Everybody who does can see the name." });
+const addName = (j) => signUp({ given: { job: j.id, title: j.what, since: new Date().toISOString(), agreed: asked(j) }, title: `Who helps with ${short(j.what)}?`, why: "Also somebody who does not use this app. Everybody who does can see the name." });
 /** Whoever comes after all is behind the ones who said yes meanwhile. */
-const comesAgain = (n, was) => { if (was && was.state !== n.state) TABLES.names.update(n.id, { since: new Date().toISOString() }); };
-/** The job is called what it is called now, also on the lines of its helpers. */
-const renamed = (j, was) => { if (was && was.what !== j.what) for (const n of partsOf("names", "job", j.id)) if (may("edit", "names", n.id)) TABLES.names.update(n.id, { title: j.what }); };
+const comesAgain = (n, was) => { if (was && was.state !== n.state) TABLES.names.update(n.id, { since: new Date().toISOString(), agreed: asked(TABLES.jobs.get(n.job)) }); };
+/** The job is called what it is called now, also on the lines of its helpers. Whoever moves it has said that the new time suits them. */
+function renamed(j, was) {
+  if (!was) return;
+  for (const n of partsOf("names", "job", j.id)) {
+    const now = { ...(was.what !== j.what && { title: j.what }), ...(isMe(n.who) && n.agreed === asked(was) && asked(was) !== asked(j) && { agreed: asked(j) }) };
+    if (Object.keys(now).length && may("edit", "names", n.id)) TABLES.names.update(n.id, now);
+  }
+  if (goes(j).some((n) => moved(n, j))) opened = j.id;
+}
+const askAgain = (j) => goes(j).filter((n) => moved(n, j));
+const newTime = (j) => `Hello ${list(askAgain(j).map((n) => n.who))},\n\n${j.what} has changed. It is now ${inWords(j)}. Can you still help? Please say so in Helpers${j.lead ? `, or tell ${j.lead}` : ""}.`;
 const sameAgain = (j) => edit("jobs", { given: { what: j.what, at: `${addDays(isOver(j) && addDays(dayIn(j), 7) < today() ? today() : dayIn(j), 7)}${j.at.slice(10)}`, until: j.until, needed: j.needed, where: j.where, lead: j.lead, for: j.for, note: j.note }, title: "The same again", why: "The same job on another day, with nobody on it yet.", then: showJob });
 
 // ---- What you said yes to ----
 let waited = load("reserve", []);
 const inWords = (j) => line(nearWords(dayIn(j)), times(j), j.where);
+const mineOf = (j) => mineIn(j).at(-1);
+const changed = (j) => moved(mineOf(j), j) && make("div", "changed", make("p", "", `This has changed. You said yes to ${atFirst(mineOf(j))}.`), (may("add", "names") || may("edit", "names", mineOf(j).id)) && named(button("That suits me too", "", () => stillFine(mineOf(j), j), `fine ${j.id}`), `That suits me too: ${j.what}`));
 const leave = (j) => (may("add", "names") || may("edit", "names", mineIn(j)[0].id)) && named(button("I can't come", "", () => cannot(j), `off ${j.id}`), `I can't come: ${j.what}`);
 function drawYours() {
   const spareIn = (x) => placesOf(x).reserve.some((n) => isMe(n.who)), all = coming().filter(said).sort((a, b) => spareIn(a) - spareIn(b)), box = $("yours"), j = all[0];
   box.hidden = !j;
   if (!j) return box.replaceChildren();
   const p = placesOf(j), spare = spareIn(j), others = p.in.filter((n) => !isMe(n.who)).map((n) => n.who), free = !spare && waited.includes(j.id);
-  box.replaceChildren(...[make("span", "sub", spare ? "You are in reserve for" : "You help next"), make("h2", "", j.what), make("p", "when", inWords(j)),
+  box.replaceChildren(...[make("span", "sub", spare ? "You are in reserve for" : "You help next"), make("h2", "", j.what), make("p", "when", inWords(j)), changed(j),
     make("p", "", spare ? "All places are taken. If somebody cannot come, you are in." : free ? "A place came free, so you are in." : others.length ? `With ${list(others.slice(0, 6))}${others.length > 6 ? ` and ${others.length - 6} more` : ""}.` : p.left ? `${count(p.left, "more person is", "more people are")} needed.` : "You do this one alone."),
     j.lead && !isMe(j.lead) && make("p", "sub", `Ask ${j.lead} when something is not clear.`), j.note && make("div", "note", mini.long(j.note)),
     make("div", "toolbar", leave(j)),
-    all.length > 1 && make("ul", "list", ...all.slice(1).map((x) => make("li", "item", make("div", "grow", make("strong", "", x.what), make("p", "sub", line(inWords(x), spareIn(x) && "in reserve"))), leave(x))))].filter(Boolean));
+    all.length > 1 && make("ul", "list", ...all.slice(1).map((x) => make("li", "item", make("div", "grow", make("strong", "", x.what), make("p", "sub", line(inWords(x), spareIn(x) && "in reserve")), changed(x)), leave(x))))].filter(Boolean));
 }
 /** Which ones one waits for: once a place is free, the card above says so. */
 function keepWaiting() {
@@ -181,7 +206,7 @@ function showJob(j) { opened = j.id; if (about && !same(about, j.for)) about = "
 function placeRow(j, p) {
   const shown = p.in.slice(0, 12), none = Math.min(p.left, Math.max(0, 12 - shown.length));
   return make("div", "places", ...shown.map((n) => { const f = face(n.who); f.title = n.who; return f; }), ...Array.from({ length: none }, () => face("")),
-    make("span", `state ${p.left ? "need" : "good"}`, p.left ? `${p.left} more needed` : "Enough people"), p.reserve.length > 0 && make("span", "sub", `and ${p.reserve.length} in reserve`));
+    make("span", `state ${p.left ? "need" : "good"}`, p.left ? `${p.left} more needed` : "Enough people"), askAgain(j).length > 0 && make("span", "sub need", `${askAgain(j).length} to ask again`), p.reserve.length > 0 && make("span", "sub", `and ${p.reserve.length} in reserve`));
 }
 function helperLine(n, off) {
   const words = make("span", off ? "off" : "", n.who);
@@ -199,6 +224,8 @@ function jobRow(j) {
     isOpen && make("div", "more", j.note && make("div", "note", mini.long(j.note)),
       p.in.length + p.off.length + p.reserve.length > 0 && make("ul", "names", ...p.in.map((n) => helperLine(n)), ...p.off.map((n) => helperLine(n, true))),
       p.reserve.length > 0 && make("div", "", make("p", "sub", "In reserve, in this order"), make("ul", "names", ...p.reserve.map((n) => helperLine(n)))),
+      askAgain(j).length > 0 && make("div", "changed", make("p", "", `${list(askAgain(j).map((n) => (isMe(n.who) ? "You" : n.who)))} said yes before this changed.`), make("p", "sub", "They see it when they open this app. To tell them now, write @ and their name in a comment, or send them a message."),
+        make("div", "acts", button("Copy a message", "", () => copyText("Tell them", newTime(j)), `again-text ${j.id}`), ...askAgain(j).filter((n) => !isMe(n.who) && may("edit", "names", n.id)).slice(0, 12).map((n) => button(`${n.who} still comes`, "quiet", () => stillFine(n, j), `still ${n.id}`)))),
       make("div", "acts", adder("Add a name", "", "names", () => addName(j), `add ${j.id}`), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id, then: renamed }), `change ${j.id}`), adder("Same again", "quiet", "jobs", () => sameAgain(j), `again ${j.id}`), ...talk("jobs", j))));
 }
 const uses = () => [...new Map(coming().filter((j) => j.for).map((j) => [j.for.trim().toLowerCase(), j.for.trim()])).values()].sort((a, b) => a.localeCompare(b));
