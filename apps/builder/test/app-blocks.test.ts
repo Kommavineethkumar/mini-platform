@@ -787,6 +787,9 @@ describe("what the ready-made apps call", () => {
     expect(press(upTo("all", all, row))).toEqual([100, "Show 100 more of 130", "more all"]);
     expect(press(upTo("all", all, row))).toEqual([200, "Show 30 more of 30", "more all"]);
     expect(upTo("all", all, row)).toHaveLength(230);
+    // Rows of a table: the button stands in a row of its own, as wide as the table.
+    const line = () => document.createElement("tr"), last = upTo("table", all, line as unknown as typeof row).at(-1) as HTMLElement;
+    expect([last.tagName, last.firstElementChild?.tagName, last.querySelector("td > button")?.textContent]).toEqual(["TR", "TD", "Show 100 more of 130"]);
     expect(again).toHaveBeenCalledTimes(2);
   });
 });

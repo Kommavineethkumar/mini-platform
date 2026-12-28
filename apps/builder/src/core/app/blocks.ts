@@ -931,9 +931,9 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   return (key, all, draw) => {
     const left = all.length - (drawn[key] = drawn[key] || 100), parts = all.slice(0, drawn[key]).flatMap((x) => draw(x));
     if (left <= 0) return parts;
-    const item = miniEl(parts[0].tagName === "LI" ? "li" : "div"), more = miniEl("button", "button quiet", "Show " + Math.min(left, 100) + " more of " + left, { type: "button", "data-key": "more " + key });
+    const tag = parts[0].tagName, item = miniEl({ LI: "li", TR: "tr" }[tag] || "div"), more = miniEl("button", "button quiet", "Show " + Math.min(left, 100) + " more of " + left, { type: "button", "data-key": "more " + key });
     more.addEventListener("click", () => { drawn[key] += 100; again(); });
-    item.append(more);
+    (tag === "TR" ? item.appendChild(miniEl("td", "", null, { colspan: "99" })) : item).append(more);
     return [...parts, item];
   };
 }`,
