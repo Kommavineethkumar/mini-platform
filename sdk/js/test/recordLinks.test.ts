@@ -114,6 +114,17 @@ it("asked again, a field that says how it was answered waits again", () => {
   expect(approvalValue(none, "asked", "Approved")).toEqual({ field: "stage", value: "New" });
 });
 
+it("an approval finds its option in the app's own language, and under the word a person gave it", () => {
+  for (const options of [["Entwurf", "Zur Freigabe", "Genehmigt", "Änderungen nötig"], ["Borrador", "Pendiente", "Aprobado", "Requiere cambios"], ["Черновик", "На согласовании", "Согласовано", "На доработку"], ["ड्राफ़्ट", "लंबित", "स्वीकृत", "बदलाव चाहिए"], ["下書き", "承認待ち", "承認済み", "差し戻し"], ["草稿", "待审批", "已批准", "需修改"]]) {
+    const f = [{ name: "status", type: "choice", options }];
+    expect([approvalValue(f, "asked", options[0]), approvalValue(f, "approved"), approvalValue(f, "changes")].map((v) => v?.value)).toEqual(options.slice(1));
+  }
+  const named = [{ name: "stage", type: "choice", options: ["Draft", "With Sara", "Good to go", "Once more"], was: { Pending: "With Sara", Approved: "Good to go", "Needs changes": "Once more" } }];
+  expect((["asked", "approved", "changes"] as const).map((s) => approvalValue(named, s, "Draft")?.value)).toEqual(["With Sara", "Good to go", "Once more"]);
+  // Turned down is no yes, and a word that only holds one is neither.
+  for (const no of ["Abgelehnt", "Nicht genehmigt", "Rechazado", "Отклонено", "却下", "不批准"]) expect(approvalValue([{ name: "status", type: "choice", options: ["Neu", no] }], "approved")).toBeNull();
+});
+
 describe("an approval, person by person", () => {
   const value = { name: "Acme", total: 3 }, me = { id: "ben" }, sara = { id: "sara" };
   const kept = { v: 1, state: "asked", by: "Sara Lind", to: ["Ben Ode"], note: "Is the price right?", from: "sara", ask: "m1", people: [{ id: "priya", name: "Priya Shah", said: "good", at: 5, mark: markOf(value) }, { id: "ben", name: "Ben Ode" }] };

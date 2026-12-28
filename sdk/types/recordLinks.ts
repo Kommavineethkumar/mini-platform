@@ -277,12 +277,31 @@ export function agree(field: StatusField, board: BoardColumns, value: unknown, c
 }
 
 /** The option of a choice that says someone approved the record, asked for changes or has still to say, for a table that keeps that itself. */
-const APPROVED = /^(?:approved|accepted|agreed|signed off|ok|okay|yes)$/;
-const CHANGES = /^(?:needs changes|changes needed|changes requested|needs work|rework|sent back|to fix)$/;
-const WAITS = /^(?:(?:waiting|awaiting|waits|pending|needs|to|for|in|under)?(?: for)? ?(?:approval|review|approve)|pending|requested|submitted|asked)$/;
+const APPROVED = new RegExp(`^(?:${[
+  "approved|accepted|agreed|signed off|ok|okay|yes",
+  "genehmigt|freigegeben|akzeptiert|angenommen|approuvée?|validée?|acceptée?|aprobad[oa]|aceptad[oa]|aprovad[oa]|aceit[oa]|approvat[oa]|accettat[oa]|goedgekeurd|akkoord|geaccepteerd",
+  "godkän[dt]|godkendt|godkjent|accepterad|zatwierdzon[eya]|zaakceptowan[eya]|onaylandı|kabul edildi|(?:одобрен|утвержден|утверждён|согласован|принят)[оаы]?|disetujui|đã (?:duyệt|phê duyệt)|được duyệt",
+  "स्वीकृत|मंज़ूर|मंजूर|அங்கீகரிக்கப்பட்டது|ఆమోదించబడింది|معتمدة?|تمت الموافقة|承認済み?|承認|승인|승인됨|승인 완료|已?(?:批准|核准)|审批通过|已通过",
+].join("|")})$`, "u");
+const CHANGES = new RegExp(`^(?:${[
+  "needs changes|changes needed|changes requested|needs work|rework|sent back|to fix",
+  "änderungen (?:nötig|erforderlich|gewünscht)|überarbeiten|zu überarbeiten|zurückgegeben|à (?:modifier|corriger|revoir)|modifications demandées|requiere cambios|necesita cambios|cambios solicitados|por corregir|precisa de (?:alterações|ajustes)|alterações solicitadas|devolvid[oa]",
+  "da (?:modificare|correggere|rivedere)|modifiche richieste|aanpassen|aanpassing nodig|wijzigingen nodig|behöver ändras|ändringar krävs|skal rettes|må endres|do poprawy|düzeltilecek|düzeltme gerekli|на доработку|на доработке|нужны правки|perlu (?:revisi|perubahan|diperbaiki)|cần (?:sửa|chỉnh sửa)",
+  "बदलाव चाहिए|सुधार चाहिए|மாற்றங்கள் தேவை|మార్పులు అవసరం|يحتاج إلى تعديل|تحتاج إلى تعديل|要修正|修正依頼|差し戻し|差戻し|수정 필요|수정 요청|需要?修改|待修改|已?退回",
+].join("|")})$`, "u");
+const WAITS = new RegExp(`^(?:${[
+  "(?:waiting|awaiting|waits|pending|needs|to|for|in|under)?(?: for)? ?(?:approval|review|approve)|pending|requested|submitted|asked",
+  "wartet auf (?:freigabe|genehmigung)|zur (?:freigabe|genehmigung|prüfung)|in prüfung|beantragt|eingereicht|en attente(?: d['’](?:approbation|accord)| de validation)?|à (?:valider|approuver)|demandée?|pendiente(?: de (?:aprobación|aprobar))?|por aprobar|en revisión|solicitad[oa]",
+  "pendente|aguardando aprovação|em (?:análise|aprovação)|in attesa(?: di approvazione)?|da approvare|richiest[oa]|wacht op (?:goedkeuring|akkoord)|ter goedkeuring|aangevraagd|väntar på godkännande|afventer godkendelse|venter på godkjenning|oczekuje(?: na (?:zatwierdzenie|akceptację))?|do (?:zatwierdzenia|akceptacji)",
+  "onay bekliyor|onayda|на (?:согласовании|утверждении|одобрении)|ожидает (?:одобрения|согласования|утверждения)|menunggu persetujuan|chờ (?:duyệt|phê duyệt)|स्वीकृति लंबित|लंबित|ஒப்புதலுக்கு காத்திருக்கிறது|ఆమోదం కోసం వేచి ఉంది|بانتظار الموافقة|في انتظار الموافقة",
+  "承認待ち|申請中|審査中|승인 대기(?:중| 중)?|승인 요청|待(?:批准|审批|審批|审核|審核)|审批中|審批中",
+].join("|")})$`, "u");
+/** Whether an option says so, or did under the word it had before a person gave it another. */
+const saysSo = (f: Pick<StatusFieldFrom, "was"> | null | undefined, what: RegExp, o: unknown): boolean =>
+  typeof o === "string" && (what.test(plain(o)) || Object.entries(f?.was ?? {}).some(([old, now]) => now === o && what.test(plain(old))));
 /** The field of a table that says whether somebody approved the record. */
 export const approvalFieldOf = (fields: readonly StatusFieldFrom[]): (StatusFieldFrom & { options: readonly string[] }) | null => {
-  const f = fields.find((x) => x.type === "choice" && x.options?.some((o) => APPROVED.test(plain(o))));
+  const f = fields.find((x) => x.type === "choice" && x.options?.some((o) => saysSo(x, APPROVED, o)));
   return f?.options ? { ...f, options: f.options } : null;
 };
 /**
@@ -290,7 +309,7 @@ export const approvalFieldOf = (fields: readonly StatusFieldFrom[]): (StatusFiel
  * before: it waits, where it has an option for that, else it goes back to its first one.
  */
 export function approvalValue(fields: readonly StatusFieldFrom[], state: RecordApproval["state"], now?: unknown): { field: string; value: string } | null {
-  const f = approvalFieldOf(fields), is = (what: RegExp) => f?.options.find((o) => what.test(plain(o))), said = (o: unknown) => typeof o === "string" && (APPROVED.test(plain(o)) || CHANGES.test(plain(o)));
+  const f = approvalFieldOf(fields), is = (what: RegExp) => f?.options.find((o) => saysSo(f, what, o)), said = (o: unknown) => saysSo(f, APPROVED, o) || saysSo(f, CHANGES, o);
   const value = state === "approved" ? is(APPROVED) : state === "changes" ? is(CHANGES) : is(WAITS) ?? (said(now) ? f?.options.find((o) => !said(o)) : undefined);
   return f && value !== undefined && value !== now ? { field: f.name, value } : null;
 }
