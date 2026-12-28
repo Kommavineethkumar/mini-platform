@@ -88,8 +88,8 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"starters":{"one":"starter","many":"starters","title":"name","fields":{"name":"text!","role":"text","start":"date!","buddy":"text","lead":"text","note":"long"},"labels":{"name":"who is starting","role":"what they will do","start":"first day","lead":"their lead","note":"good to know"}},
- "steps":{"one":"step","many":"steps","title":"step","fields":{"starter":"link!: starters","step":"text!","by":"choice: Buddy | Lead | The new person | Somebody else","who":"text","due":"date!","done":"yesno","doneBy":"text"},"labels":{"by":"who does it","who":"name of somebody else","due":"by when"}},
- "usual":{"one":"usual step","many":"usual steps","title":"step","fields":{"step":"text!","by":"choice: Buddy | Lead | The new person | Somebody else","who":"text","days":"number!"},"labels":{"by":"who does it","who":"name of somebody else","days":"days after the first day (-7 is a week before)"}}}
+ "steps":{"one":"step","many":"steps","title":"step","fields":{"starter":"link!: starters","step":"text!","by":"choice: Buddy | Lead | The new person | Somebody else","who":"text","due":"date!","done":"yesno","doneBy":"text"},"labels":{"by":"who does it","who":"a name, for somebody in particular","due":"by when"}},
+ "usual":{"one":"usual step","many":"usual steps","title":"step","fields":{"step":"text!","by":"choice: Buddy | Lead | The new person | Somebody else","who":"text","days":"number!"},"labels":{"by":"who does it","who":"a name, for somebody in particular","days":"days after the first day (-7 is a week before)"}}}
 </script>
 <script>
 // ---- What this app keeps ----------------------------------------------------------------
@@ -110,7 +110,8 @@ const phaseOf = (days) => PHASES.findIndex(([, from, to]) => days >= from && day
 const between = (from, to) => Math.round((asDate(to) - asDate(from)) / 86400000);
 const stepsOf = (s) => partsOf("steps", "starter", s.id).sort((a, b) => a.due.localeCompare(b.due) || a.createdAt - b.createdAt);
 /** Who does a step: the buddy and the lead are looked up, so another buddy takes over by itself. */
-const doer = (step, s) => ({ Buddy: s?.buddy, Lead: s?.lead, "The new person": s?.name }[step.by] ?? step.who) || "";
+// A name goes first: whoever took a step in the inbox is written there.
+const doer = (step, s) => step.who || { Buddy: s?.buddy, Lead: s?.lead, "The new person": s?.name }[step.by] || "";
 const doerWords = (step, s) => doer(step, s) || { Buddy: "No buddy yet", Lead: "No lead yet" }[step.by] || "Nobody yet";
 const isLate = (step) => !step.done && daysTo(step.due) < 0;
 /** Settled in: past the first month with nothing left to do. */

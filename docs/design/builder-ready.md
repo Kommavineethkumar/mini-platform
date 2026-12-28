@@ -128,6 +128,9 @@ after) and **Event day** (the plan minute by minute, with what is on now and one
   team and from the records, and a part nobody has says so.
 - **What nobody has can be taken with one press** ("Take it", "Be the buddy"), and what somebody may not do is not offered to them: buttons
   carry `data-mini-needs`, and the names, boxes and states of records ask `mini.can` where Mini has it. What was said stays readable.
+- **Mini's own apps work on them too**. What is planned is kept as a date, so it stands on Schedule;
+  when something was said is kept as text, so it doesn't. What ends has a state with "Over" or a yes or no called `done`, which the Board can
+  set, and the app never expects that its own button was pressed. A name in `who`, `lead` or `buddy` goes before anything the app would say.
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 

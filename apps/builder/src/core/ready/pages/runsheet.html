@@ -73,7 +73,7 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"events":{"one":"event","many":"events","title":"name","fields":{"name":"text!","day":"date!","place":"text"},"labels":{"name":"what is it","place":"where"}},
- "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"datetime"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
+ "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"text"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
 </script>
 <script>
 // ---- What this app keeps ----------------------------------------------------------------
@@ -81,6 +81,7 @@ const TABLES = { events: mini.table("events"), lines: mini.table("lines") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { events: [["lines", "event"]] };
 const WHO = { lines: ["who"] };
+// The time as it was planned is kept as text, so that Schedule shows each part once.
 const QUIET = { lines: ["event", "done", "planned"] };
 const CHECK = { lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minutes <= 1440) ? "Give the minutes as a number from 0 to 1440." : "") };
 
@@ -164,7 +165,7 @@ function lineRow(x, isLate) {
 }
 /** Everything that is still to come starts earlier or later. The first time as planned stays beside it. */
 function move(ahead, n) {
-  changeAll("lines", ahead.map((x) => { const at = later(x.at, n); return [x.id, { at, planned: (x.planned || x.at) === at ? null : x.planned || x.at }]; }), `${count(ahead.length, "part")} ${Math.abs(n)} min ${n > 0 ? "later" : "earlier"}`);
+  changeAll("lines", ahead.map((x) => { const at = later(x.at, n); return [x.id, { at, planned: (x.planned || x.at) === at ? "" : x.planned || x.at }]; }), `${count(ahead.length, "part")} ${Math.abs(n)} min ${n > 0 ? "later" : "earlier"}`);
 }
 function asText(e, all) {
   return [line(e.name, dateWords(e.day), e.place), "", ...all.map((x) => `${clock(x.at)} ${line(x.what, x.minutes && lasts(x.minutes), x.who, x.where, x.note.replace(/\s*\n\s*/g, " "))}`)].join("\n");
@@ -183,7 +184,7 @@ function newEvent() {
 function changeEvent(id) {
   edit("events", { id, then: (e, was) => {
     const by = Math.round((asDate(e.day) - asDate(was.day)) / 86400000), all = by ? linesOf(e) : [], on = (at) => at && `${addDays(at.slice(0, 10), by)}${at.slice(10)}`;
-    if (all.length) changeAll("lines", all.map((x) => [x.id, { at: on(x.at), planned: on(x.planned) || null }]), "The plan moved with the day");
+    if (all.length) changeAll("lines", all.map((x) => [x.id, { at: on(x.at), planned: on(x.planned) || "" }]), "The plan moved with the day");
   } });
 }
 function addLine() {

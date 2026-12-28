@@ -138,6 +138,27 @@ describe("the ready-made apps for a team", () => {
       }, { "app:me": JSON.stringify("Tom Reed") });
     }
   });
+  it("puts on Schedule what is planned, not each time something was said", () => {
+    const dates = (page: Parameters<typeof composePage>[0]) => { const tables = JSON.parse(/data-mini-tables[^>]*>([\s\S]*?)<\/script>/.exec(composePage(page).html)?.[1] ?? "{}") as Record<string, { fields: Record<string, string> }>; return Object.entries(tables).flatMap(([name, t]) => Object.entries(t.fields).filter(([, type]) => /^date/.test(type)).map(([field]) => `${name}.${field}`)); };
+    expect(dates(launch)).toEqual(["launches.day", "areas.due"]);
+    expect(dates(starters)).toEqual(["starters.start", "steps.due"]);
+    expect(dates(incident)).toEqual(["incidents.start", "incidents.end", "todos.due"]);
+    expect(dates(runsheet)).toEqual(["events.day", "lines.at"]);
+  });
+  it("says how long an incident took when its task on the Board was what ended it", async () => {
+    const { win, close } = await openApp(composePage(incident).html.replace("const STAGES =", "window.kept = TABLES;\nconst STAGES ="), { "app:me": JSON.stringify("Tom Reed") });
+    try {
+      const { incidents } = (win as unknown as { kept: { incidents: { add(v: object): { id: string }; update(id: string, v: object): void } } }).kept;
+      const ago = new Date(Date.now() - 90 * 60_000), two = (n: number) => String(n).padStart(2, "0");
+      const made = incidents.add({ title: "The printer is off", level: "Slow or odd", start: `${ago.toLocaleDateString("sv")}T${two(ago.getHours())}:${two(ago.getMinutes())}`, state: "Looking into it" });
+      incidents.update(made.id, { state: "Over" });
+      await drawn();
+      const by = hands(win);
+      await by.press("Past");
+      expect(by.text("#past")).toMatch(/The printer is off.*1 h 30 min/);
+      expect(by.text("#sums")).not.toMatch(/NaN|Invalid/);
+    } finally { await close(); }
+  });
   it("keeps the usual list as it was changed, also before anybody was added", { timeout: 60_000 }, async () => {
     await use(starters, async (by) => {
       await by.press("The usual list");
