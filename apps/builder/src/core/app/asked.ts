@@ -67,6 +67,7 @@ export function undoManifestAction(ns: string, app: string): Record<string, unkn
     input: { type: "object", properties: { changeId: { type: "string", pattern: "^[a-z0-9]{8,40}$", description: "Which change, from the \"undo\" of its answer" } }, required: ["changeId"], additionalProperties: false },
     output: { type: "object", properties: { restored: { type: "integer", description: "Records that are as they were before" }, leftCount: { type: "integer", description: "Records left alone, because they were changed since" }, message: { type: "string" } } },
     sideEffect: "local",
+    card: { undo: { state: "no", note: "Ask for the change again" } },
     handler: "worker",
   };
 }

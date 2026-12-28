@@ -1889,6 +1889,12 @@
           }
         },
         "sideEffect": "local",
+        "card": {
+          "undo": {
+            "state": "no",
+            "note": "Ask for the change again"
+          }
+        },
         "handler": "worker"
       },
       {
