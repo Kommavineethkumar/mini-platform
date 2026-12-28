@@ -152,6 +152,6 @@ export function parcelOf(body: NoteBody, key: string): MoveParcel {
     stays: [...(body.team ? ["Comments", "Earlier versions"] : []), ...some(other.files, "file it links to", "files it links to")],
     mine: body.revs.length ? ["Earlier versions"] : [], pictures, linksHere, body,
     ...(body.team && !fitsPast(n) ? { copyOnly: "It is too long to bring back after a move, so it can only be copied." } : {}),
-    ...(fitsTeam(n, linksHere) ? {} : { notTeam: "It is too long to share with everyone. You can have it there for yourself." }),
+    ...(fitsTeam(n, linksHere) ? {} : { notTeam: "This note is too long to share with everyone." }),
   };
 }

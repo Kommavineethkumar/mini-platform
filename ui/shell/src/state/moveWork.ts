@@ -47,7 +47,7 @@ export const followedWords = (title: string, place: string) => `${quote(title)} 
 export const MOVES_KEY = "mini.moves.v1";
 const GOING_MAX = 20, MOVED_MAX = 300;
 /** A copy or move that began. It is taken away once it ended, so what is still here was cut off: asked again, the same token makes no second copy. */
-export interface Going { token: string; app: string; key: string; mark: string; from: Context; to: Context; team: boolean }
+export interface Going { token: string; app: string; key: string; mark: string; from: Context; to: Context; team: boolean; /** Where the pictures that came are, by where they were. */ pictures?: Record<string, string> }
 /** Where a moved thing is now, for a link that still names the old place. Its name is kept too, since a link in a note is a name. */
 export interface Moved { app: string; key: string; title: string; from: Context; to: Context; toKey: string }
 interface Kept { going: Going[]; moved: Moved[] }
@@ -62,7 +62,7 @@ export function readMoves(): Kept {
   const list = (x: unknown) => (Array.isArray(x) ? x.filter(isObj) : []);
   if (!isObj(v)) return { going: [], moved: [] };
   return {
-    going: list(v.going).filter((g) => texts(g, ["token", "app", "key", "mark"]) && isPlace(g.from) && isPlace(g.to)) as unknown as Going[],
+    going: list(v.going).filter((g) => texts(g, ["token", "app", "key", "mark"]) && isPlace(g.from) && isPlace(g.to) && (g.pictures === undefined || isObj(g.pictures))) as unknown as Going[],
     moved: list(v.moved).filter((m) => texts(m, ["app", "key", "title", "toKey"]) && isPlace(m.from) && isPlace(m.to)) as unknown as Moved[],
   };
 }
@@ -71,7 +71,7 @@ function save(k: Kept): void {
 }
 
 /** The one that was cut off, when this is the same thing, unchanged, to the same place: its token finds the copy that may be there already. */
-export const goingAs = (g: Omit<Going, "token">): Going | undefined =>
+export const goingAs = (g: Omit<Going, "token" | "pictures">): Going | undefined =>
   readMoves().going.find((x) => x.app === g.app && x.key === g.key && x.mark === g.mark && x.team === g.team && sameContext(x.from, g.from) && sameContext(x.to, g.to));
 export function noteGoing(g: Going): void { const k = readMoves(); save({ ...k, going: [...k.going.filter((x) => x.token !== g.token), g] }); }
 export function endGoing(token: string): void { const k = readMoves(); if (k.going.some((x) => x.token === token)) save({ ...k, going: k.going.filter((x) => x.token !== token) }); }
