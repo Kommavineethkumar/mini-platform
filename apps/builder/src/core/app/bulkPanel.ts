@@ -112,7 +112,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     if (!io.any(t.name)) return ui.home();
     // What names a record first, then the rest as the app has them.
     const fields = [...t.fields.filter((f) => f.name === t.title), ...t.fields.filter((f) => f.name !== t.title)];
-    const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "url" ? 160 : 130);
+    const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "record" || f.type === "url" ? 160 : 130);
     const cols = `grid-template-columns:40px ${fields.map((f) => `minmax(${wide(f)}px,${wide(f)}fr)`).join(" ")}`;
     const least = 40 + fields.reduce((n, f) => n + wide(f), 0);
     const high = win.matchMedia?.("(pointer:coarse)").matches ? 44 : 36;

@@ -403,7 +403,8 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
   const coerce = (val: unknown, kind: string): string | number | boolean | null => {
     if (val === null || val === undefined) return null;
     if (kind === "text") {
-      const s = Array.isArray(val) ? val.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : String(val);
+      // A record of another app (`{ ref, name }`) goes by its name.
+      const s = Array.isArray(val) ? val.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : typeof val === "object" ? String((val as { name?: unknown }).name ?? "") : String(val);
       // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters from shared row values
       const out = s.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, cfg.textMax);
       return out || null;

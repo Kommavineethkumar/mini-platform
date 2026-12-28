@@ -11,6 +11,8 @@
 // Pure: no DOM at module level. The boot functions are serialised with `toString()`, so none may reference anything outside its body.
 import type { RepairProblem } from "./prompt";
 import { kindOf, kindWords } from "./recordKinds";
+import { tablesOf } from "./records";
+import { linkedKinds } from "./sharedRecordLinks";
 import { type SharedBootHost, runnableScripts, sharedDataCalls, stripComments } from "./sharedData";
 
 /** `mini.records` as a call or feature check. */
@@ -34,10 +36,12 @@ export function usedRecordKinds(html: string): { kinds: string[]; words: Record<
       else loose = true;
     }
   }
+  // A field that holds a record of another app looks for its kind too (sharedRecordLinks.ts).
+  for (const kind of linkedKinds(tablesOf(html))) words[kind] = kind;
   return { kinds: [...new Set(Object.values(words))].sort(), words, loose };
 }
 
-export const usesRecords = (html: string): boolean => html.includes("records") && RECORDS_USE.test(stripComments(runnableScripts(html)));
+export const usesRecords = (html: string): boolean => (html.includes("records") && RECORDS_USE.test(stripComments(runnableScripts(html)))) || linkedKinds(tablesOf(html)).length > 0;
 
 export function recordKindProblems(html: string): RepairProblem[] {
   if (!usesRecords(html)) return [];

@@ -9,6 +9,7 @@
 // functions below are serialised into the page with `toString()`: none may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
 import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+import { readOfferedSharedData } from "./sharedData";
 
 /** `mini.onOpen` as a call or a test, never `somemini.onOpen`. */
 export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
@@ -27,6 +28,8 @@ interface OpenBootConfig {
   tables: TableSpec[];
   /** The names as the app wrote them: `TableSpec.name` is in lower case. */
   names: Record<string, string>;
+  /** What another app calls each table: the id of its set (sharedData.ts), when that is not the table's name. */
+  sets: Record<string, string>;
   /** The app's script uses `mini.onOpen`, so its answer is waited for. */
   own: boolean;
   /** How long a record that was only just added may take to reach the page (ms). */
@@ -49,7 +52,7 @@ function namesOf(html: string): Record<string, string> {
  */
 export function openRecordBootSource(tables: readonly TableSpec[], html: string): string {
   if (tables.length === 0) return "";
-  const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
+  const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), sets: Object.fromEntries(readOfferedSharedData(html, tables).sets.flatMap((s) => (s.from.kind === "table" && s.from.table !== s.id ? [[s.id, s.from.table] as const] : []))), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
   const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   return `(${bootOpenRecord.toString()})(window,${json},(${recordWords.toString()})(tools),(${recordSheet.toString()}));`;
 }
@@ -93,7 +96,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
+type Api = { table(name: string): TableApi; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -107,7 +110,8 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
     const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
     const open = async (at: OpenedAt) => {
       const mine = ++turn;
-      const t = cfg.tables.find((o) => o.name === String(at.table).toLowerCase());
+      const asked = String(at.table);
+      const t = cfg.tables.find((o) => o.name === (Object.hasOwn(cfg.sets, asked) ? cfg.sets[asked] : asked.toLowerCase()));
       if (!t || typeof at.record !== "string" || !at.record || at.record.length > 200) return;
       // The app's script runs first: its `mini.onOpen` may only be there after it has started.
       await wait(0);
@@ -173,6 +177,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     ".pick{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2,8px)}",
     ".pick>span{flex:1;min-width:8rem;overflow-wrap:anywhere}",
     "[hidden]{display:none!important}",
+    "button.from{width:100%;font-weight:400;text-align:start;background:var(--page,transparent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
     ":is(button,input,select,textarea):focus-visible{outline:2px solid var(--accent,Highlight);outline-offset:2px}",
     ".box{display:grid;gap:var(--sp-1,4px)}",
     ".box.tick{display:flex;align-items:center;gap:var(--sp-2,8px)}",
@@ -274,6 +279,10 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     return b;
   };
 
+  type Other = { ref?: string; name?: string } | null;
+  /** The records of other apps that a field looks for (sharedRecordLinks.ts), when this page can look for them. */
+  const others = (f: TableField) => (f.type === "record" ? mini().records?.(String(f.kind)) : undefined);
+
   const view = (t: TableSpec, r: AppRecord) => {
     const body = el("div", "", "body");
     const list = el("dl");
@@ -291,6 +300,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       const dd = el("dd");
       if (f.type === "link") dd.append(button(v, () => go(tables.find((o) => o.name === f.table) as TableSpec, String(r[f.name])), "link"));
       else if (f.type === "file") dd.append(fileLine(r[f.name] as Kept, t.fields.filter((o) => o.type === "file").map((o) => r[o.name])));
+      else if ((r[f.name] as Other)?.ref && others(f)?.show) dd.append(button(v, () => void others(f)?.show?.(r[f.name] as Other), "link"));
       else dd.textContent = v;
       list.append(el("dt", words.label(f)), dd);
     }
@@ -370,6 +380,26 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         body.append(box);
         return;
       }
+      const from = others(f);
+      if (from?.pick) {
+        let now = v as Other;
+        const pick = button("", async () => {
+          const got = await from.pick?.(now);
+          if (got !== undefined) now = got;
+          paint();
+          pick.focus();
+        }, "from");
+        const paint = () => { pick.textContent = now?.name || `Choose ${words.an(words.label({ name: String(f.kind).replace(/-/g, "_") } as TableField).toLowerCase())}`; };
+        paint();
+        pick.id = `f${i}`;
+        name.id = `n${i}`;
+        pick.setAttribute("aria-labelledby", `n${i} f${i}`);
+        pick.setAttribute("aria-haspopup", "dialog");
+        box.append(name, pick);
+        given.set(f.name, { was: v, now: () => now });
+        body.append(box);
+        return;
+      }
       let field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
       if (f.type === "choice" || f.type === "link") {
         const pick = doc.createElement("select");
@@ -399,7 +429,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         box.append(field, name);
         given.set(f.name, { was: v === true, now: () => (field as HTMLInputElement).checked });
       } else {
-        const text = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : String(v);
+        const text = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : f.type === "record" ? String((v as Other)?.name ?? "") : String(v);
         field.value = text;
         box.append(name, field);
         given.set(f.name, { was: field.value, now: () => field.value });

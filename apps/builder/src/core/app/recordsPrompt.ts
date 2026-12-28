@@ -48,7 +48,7 @@ const HOW = [
   '- A row is { ref, id, name, app, appName, values, fields }. `name` is always there. `values` holds the fields by id, but another app names its fields its own way: look a field up in `values` and show it only when it is there, or show `fields` ({ id, name, kind, value }) as they come.',
   '- `info.state` is "looking", "none", "choose", "ready", "asks", "gone" or "problem". When it is not "ready", show `info.says` in place of the list with one button that calls `customers.choose()`: Mini draws the choice and asks the person. When it is "ready" and `info.says` is not empty, show that sentence small above the list. Never write your own words for these.',
   '- Never call choose() when the app opens, only from a press: "Choose where customers come from". Keep a quiet way to it in the app\'s More menu too.',
-  '- To remember which one a record of this app is about, keep its `ref`, `name` and `appName` in fields of your own table (`customerRef: "text"`, `customer: "text"`). Show the kept name when that record is not in `rows` now, and the live name when it is.',
+  '- To remember which one a record of this app is about, give your table the field `"customer": "record: customer"`: it holds { ref, name } or null, and `customers.pick(visit.customer)` lets the person look one up from a press. No list of your own is needed for that, and no field for its ref.',
   "- In Builder's preview it gives three sample records (`info.sample` is true). They are not real: never save one by yourself.",
 ];
 
@@ -65,7 +65,7 @@ export function recordsPlanText(ask: string, sets: readonly ListedSharedSet[] = 
     "RECORDS THE PERSON'S OTHER APPS KEEP",
     'The new app can list and pick from these, live and read only, with `mini.records("<kind>")`. The person chooses the app and Mini asks them once.',
     ...kindLines(shown, sets),
-    "- When the request needs one of these kinds only to pick from, show or count (a visit is for a customer, an invoice for a client), do not plan a second list of them: name the call in DATA, say which field of the app's own records keeps the picked one, and put \"Choose where customers come from\" where the list is empty.",
+    "- When the request needs one of these kinds only to pick from, show or count (a visit is for a customer, an invoice for a client), do not plan a second list of them: name the call in DATA, keep the picked one in a field \"record: customer\" of the app's own table, and put \"Choose where customers come from\" where the list is empty.",
     "- When keeping that kind is what the new app is for, keep it in a table of its own as usual. Leave this out when the request is about none of them.",
   ].join("\n");
 }
