@@ -421,6 +421,20 @@ describe("what is new since this person was last here", () => {
     expect(k.news()[0]).not.toHaveProperty("gone");
     expect(k.news()[0]).not.toHaveProperty("back");
   });
+  it("two people who put the same record back at once both get what they asked for, and neither is told of a lost change", async () => {
+    const o = office(), sam = o.person("sam"), kim = o.person("kim"), lee = o.person("lee");
+    const s = await sam.open(), k = await kim.open(), l = await lee.open();
+    await s.share({ copy: false });
+    await s.store("deals").set("a", { name: "Acme", createdAt: 1 }); await pass(10);
+    await k.join(); await l.join(); await pass(5000);
+    await s.store("deals").remove("a"); await pass(1000);
+    await Promise.all([k.putBack("deals", "a"), l.putBack("deals", "a")]); await pass(1000);
+    for (const x of [s, k, l]) expect(await rowsOf(x)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+    for (const x of [k, l]) expect(x.state().notice).toBeUndefined();
+    // A change of one's own that is lost later is still said.
+    await Promise.all([k.store("deals").set("a", { name: "K", createdAt: 1 }), l.store("deals").set("a", { name: "L", createdAt: 1 })].map((x) => x.catch(() => {}))); await pass(1000);
+    expect([k, l].filter((x) => x.state().notice)).toHaveLength(1);
+  });
   it("whoever removed a record hears that it was put back, and never of the removal", async () => {
     const { kim, s, k } = await two();
     await k.store("deals").remove("a"); await pass(5000);

@@ -500,6 +500,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   type Lost = [table: string, id: string, value: RecordValue, why: string];
   let lost: Lost[] = [];
   const lostSubs = new Set<(...l: Lost) => void>();
+  /** Records being put back from here. When somebody else does it first there is nothing to say: it is back, as asked. */
+  const backing = new Set<string>();
   const tellLost = () => {
     if (!lostSubs.size) return;
     const now = lost;
@@ -528,7 +530,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       room.subscribe("presence", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
       // The change on this device was not kept: what it said is not what the record was.
-      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); notice = CHANGED_FIRST; call(stateSubs); });
+      room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k)) notice = CHANGED_FIRST; call(stateSubs); });
       // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
       room.subscribe("refused", (e) => {
         for (const w of e.writes) {
@@ -1066,8 +1068,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (!w?.gone || w.gone.by === team?.self?.id || room.get(id)) return;
       if (level() === "add" && !isOwn(w.value, w.gone.by, team?.self?.id ?? "")) throw new Error(OWN_ONLY);
       // Only while it is gone: someone may have put it back and gone on with it a moment ago.
+      const k = `${t}/${id}`;
+      backing.add(k);
       try { await room.update(id, w.value, { ifSeq: 0 }); }
       catch (e) { if (e instanceof CollabConflictError) return; throw plain(e); }
+      finally { setTimeout(() => backing.delete(k), 0); }
     },
     onLost(cb) { lostSubs.add(cb); queueMicrotask(tellLost); return () => { lostSubs.delete(cb); }; },
     onState(cb) { stateSubs.add(cb); return () => { stateSubs.delete(cb); }; },
