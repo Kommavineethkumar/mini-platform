@@ -113,7 +113,7 @@ before use; the rest is changed by asking.
 
 ## Made for a team
 
-Most apps can be shared; seven are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; eight are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
 after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
@@ -121,7 +121,8 @@ who says yes, who sets it up, everything to take away when somebody leaves, and 
 keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
 candidate, what everybody thinks, and what is decided and why). The seventh is **Support** (who asks for help and who answers, everything that
 was said, the answers worth keeping, and whether it gets better from week to week). It sends nothing: a reply is copied to paste where the
-person wrote.
+person wrote. The eighth is **Purchases** (who asks to buy something, who says yes, what each budget has left, and the list that closes the month).
+It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
   sharing from the line at the top, who added what, comments, handing over, mentions, the Agent and search.
