@@ -613,6 +613,21 @@ fn merged_input(base: Option<&Value>, own: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Does this write to an app's own storage change what a small live view of an app made in Builder shows? Its page saves with no action,
+/// so nothing else says so. Such an app keeps each record under `tb:` (apps/builder/src/core/app/records.ts `RECORD_PREFIX`) and the summary
+/// it writes itself under `ls:app:widget`. Any other write (a draft, where a list was scrolled to) wakes nothing.
+pub(crate) fn writes_records(args: &Value) -> bool {
+    let is = |k: &str| k.starts_with("tb:") || k == "ls:app:widget";
+    args["key"].as_str().is_some_and(is)
+        || args["entries"].as_object().is_some_and(|m| m.keys().any(|k| is(k)))
+        || args["keys"].as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(is))
+}
+
+/// Is this one of the rooms an app made in Builder keeps the records in that a team shares: `<key>.t-<table>`, or who may see them?
+pub(crate) fn holds_records(room: &str) -> bool {
+    room.split_once('.').is_some_and(|(_, what)| what.starts_with("t-") || what == "sharing")
+}
+
 /// Run one action as a widget feed: the app's own worker under the claim when it can, else through the dispatcher.
 async fn run_action(state: &S, app: &InstalledApp, def: &WidgetDef, action_app: Option<&str>, action: &str, input: Value, ctx: &Context) -> (MiniResult<Value>, RunStats) {
     let actor = Actor::App { app_id: app.id.clone() };
@@ -1254,6 +1269,18 @@ mod tests {
         let due = hub.due_keys();
         assert_eq!(due.len(), 1, "only the app that changed while its widget was hidden");
         assert!(due[0].contains("#a/w/"));
+    }
+
+    #[test]
+    fn only_a_made_apps_records_bring_its_view_forward() {
+        for args in [json!({ "key": "tb:leads:a" }), json!({ "entries": { "x": 1, "tb:leads:a": {} } }), json!({ "keys": ["tb:leads:a"] }), json!({ "key": "ls:app:widget" })] {
+            assert!(writes_records(&args), "{args}");
+        }
+        for args in [json!({}), json!({ "key": "tbl" }), json!({ "entries": { "ls:draft": 1 } }), json!({ "keys": [] }), json!({ "key": "draft", "value": "tb:leads" })] {
+            assert!(!writes_records(&args), "{args}");
+        }
+        assert!(holds_records("k3y9.t-leads") && holds_records("k3y9.sharing"));
+        assert!(!holds_records("board") && !holds_records("k3y9.comments") && !holds_records("t-leads"));
     }
 
     #[tokio::test]

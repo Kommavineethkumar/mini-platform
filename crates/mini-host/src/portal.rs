@@ -2144,6 +2144,9 @@ fn emit_collab(state: &S, event: &OrgEvent, account: &str, org: &str, me: Option
                 .and_then(|t| t.rsplit_once('/'))
                 .map(|(_, r)| r)
                 .unwrap_or_default();
+            if crate::widgetrt::holds_records(room) {
+                state.widgets.touched(app);
+            }
             if !room.is_empty() {
                 let (scope_kind, raw_scope) = if let Some(pid) = event.project_id.as_deref() {
                     ("project", pid)
