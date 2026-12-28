@@ -11,6 +11,7 @@ import { lockPage } from "./app/lockPage";
 import { bootRealUse } from "./app/realPreview";
 import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
+import { SAMPLES_KEY, samplesAtStartSource } from "./app/sampleRecords";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
 import { calledUses } from "./app/uses";
@@ -278,7 +279,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const test = o.test && !o.smoke ? `\n(${inScript(bootTest.toString())})(window, ${asJson({ ...screens, ...o.test })}, ${inScript(screenTabs.toString())}, ${asJson(TEXT_VARS)});` : "";
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${room}\n${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
+  const boot = `${room}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
   const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;

@@ -80,6 +80,10 @@ with what you put in while trying the app; when the app is in your Mini, switch 
 tick some and press `Copy to your Mini`. What you put in stays when Builder closes, until `Start over` under `More`
 ([more](../design/builder-saved-data.md)).
 
+**Sample records.** An app that keeps records can be filled with made-up ones, to see it in use: press `Records` in the app, then
+`Fill it with samples`, or pick `With sample data` in Builder. Each is marked `Sample`, only you see them, and `Clear samples` takes
+them all away and leaves your own. No AI model is needed ([how it works](../design/builder-samples.md)).
+
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
 something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
