@@ -4,6 +4,7 @@
 // here is frozen at load.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LABS } from "./labs";
+import { labTold } from "./labsTold";
 import { sayLine } from "./commons";
 import { gateLine } from "./sayIt";
 import { PRESSES, SWIPES } from "./gesturesModel";
@@ -23,28 +24,28 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Labs cards", () => {
   it("name only this computer's keys", () => {
     on("windows");
-    for (const l of LABS) expect(`${l.sentence} ${l.where}`, l.id).not.toMatch(MAC_ONLY);
-    expect(lab("bar").where).toBe("Command bar (Ctrl+K)");
-    expect(lab("reel").where).toBe("Command bar (Ctrl+K): Alt+↑ or Alt+↓, or roll the word");
-    expect(lab("zoomout").where).toBe('Command bar: "Zoom out to the desk", or Ctrl+Shift+D');
-    expect(lab("glide").where).toContain("Ctrl+Tab,");
-    expect(lab("glide").sentence).toMatch(/^Hold Ctrl and tap Tab/);
-    expect(lab("fledge").sentence).toContain("its own icon in the taskbar,");
-    expect(lab("hyper").sentence).toContain("(Ctrl+Alt+Shift+Win held together");
-    expect(lab("closedtabs").sentence).toContain("the way Ctrl+Shift+T does");
+    for (const l of LABS) expect(`${labTold(l).sentence} ${labTold(l).where}`, l.id).not.toMatch(MAC_ONLY);
+    expect(labTold(lab("bar")).where).toBe("Command bar (Ctrl+K)");
+    expect(labTold(lab("reel")).where).toBe("Command bar (Ctrl+K): Alt+↑ or Alt+↓, or roll the word");
+    expect(labTold(lab("zoomout")).where).toBe('Command bar: "Zoom out to the desk", or Ctrl+Shift+D');
+    expect(labTold(lab("glide")).where).toContain("Ctrl+Tab,");
+    expect(labTold(lab("glide")).sentence).toMatch(/^Hold Ctrl and tap Tab/);
+    expect(labTold(lab("fledge")).sentence).toContain("its own icon in the taskbar,");
+    expect(labTold(lab("hyper")).sentence).toContain("(Ctrl+Alt+Shift+Win held together");
+    expect(labTold(lab("closedtabs")).sentence).toContain("the way Ctrl+Shift+T does");
     on("mac");
-    expect(lab("bar").where).toBe("Command bar (⌘K)");
-    expect(lab("glide").sentence).toMatch(/^Hold Control and tap Tab/);
-    expect(lab("fledge").sentence).toContain("its own icon in the Dock,");
-    expect(lab("reel").where).toBe("Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word");
-    expect(lab("hyper").sentence).toContain("(⌃⌥⇧⌘ held together");
+    expect(labTold(lab("bar")).where).toBe("Command bar (⌘K)");
+    expect(labTold(lab("glide")).sentence).toMatch(/^Hold Control and tap Tab/);
+    expect(labTold(lab("fledge")).sentence).toContain("its own icon in the Dock,");
+    expect(labTold(lab("reel")).where).toBe("Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word");
+    expect(labTold(lab("hyper")).sentence).toContain("(⌃⌥⇧⌘ held together");
   });
   it("Copy as call says to hold a key only where holding it does something", () => {
     on("windows");
-    expect(lab("copycall").sentence).toBe("Press Show commands in the command bar's footer (Ctrl+Shift+.) to see the command line behind each one, ready to copy.");
-    expect(lab("copycall").where).toBe("Command bar (Ctrl+K) and top-bar actions, with Show commands");
+    expect(labTold(lab("copycall")).sentence).toBe("Press Show commands in the command bar's footer (Ctrl+Shift+.) to see the command line behind each one, ready to copy.");
+    expect(labTold(lab("copycall")).where).toBe("Command bar (Ctrl+K) and top-bar actions, with Show commands");
     on("mac");
-    expect(lab("copycall").sentence).toMatch(/^Hold Option in the command bar or over an app's top-bar actions, or press Show commands/);
+    expect(labTold(lab("copycall")).sentence).toMatch(/^Hold Option in the command bar or over an app's top-bar actions, or press Show commands/);
   });
 });
 

@@ -197,7 +197,9 @@
 .bd-turn-next > .chip.mini-chip[data-size] { gap: var(--sp-15); }
 /* Plan first: the plan a turn was made from, closed until asked for. One quiet line; it opens in place. */
 /* What follows the question lines up with its words, not with the mark. */
-.bd-turn-hint, .bd-turn-skip { padding-left: calc(var(--sp-35) + var(--sp-2)); }
+.bd-turn-hint, .bd-turn-skip, .bd-first-a { padding-left: calc(var(--sp-35) + var(--sp-2)); }
+.bd-first-q { display: flex; flex-direction: column; gap: var(--sp-15); }
+.bd-first-q + .bd-first-q { margin-top: var(--sp-1); }
 .bd-turn-plan { padding-left: calc(var(--sp-35) + var(--sp-05)); font-size: var(--fs-sm); color: var(--muted); }
 .bd-turn-plan > summary { display: flex; align-items: center; gap: var(--sp-1); list-style: none; width: fit-content; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-sm); cursor: pointer; }
 .bd-turn-plan > summary::-webkit-details-marker { display: none; }

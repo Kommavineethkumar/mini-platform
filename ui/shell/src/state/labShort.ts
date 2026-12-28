@@ -1,7 +1,7 @@
 // What each lab does, in one short plain line: the first thing its row on the Labs page says (pages/settings/Labs.tsx). A lab's own
 // name is the design hub's and often a picture ("Cairn", "Stain"), and its full sentence can be long; this line is for a person
 // who has never seen either. Say what the person gets, in everyday words, in 100 characters or fewer. A lab with no line here
-// shows the first sentence of its own `sentence`, so a new lab whose first sentence is already short needs nothing.
+// says its `sentence` in its own entry (state/labs.ts) and shows the first of it, so a new lab whose first sentence is short needs nothing.
 // Keyed by lab id, in order (tools/sorted-lines.mjs); no imports, so tests and search can read it anywhere.
 export const LAB_SHORT: Readonly<Record<string, string>> = {
   // sorted:begin
@@ -487,4 +487,4 @@ export function firstSentence(text: string): string {
   return /^[\s\S]*?[.!?](?=\s+["“]?[A-Z])/.exec(text)?.[0] ?? text;
 }
 /** The line a lab's row opens with. */
-export const labShort = (lab: { id: string; sentence: string }): string => LAB_SHORT[lab.id] ?? firstSentence(lab.sentence);
+export const labShort = (lab: { id: string; sentence?: string }): string => LAB_SHORT[lab.id] ?? firstSentence(lab.sentence ?? "");

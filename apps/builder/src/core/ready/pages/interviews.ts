@@ -12,6 +12,7 @@ VIEWS:
 STYLE: ${STYLES.interviews}
 FEATURES:
 - Add a job with who decides, how many people, a date and what is looked for
+- Keep the CV and a link to the work of each candidate
 - Give each candidate interviews: what it is about, who talks to them, when and where
 - The next candidate gets the same interviews with one press, so everybody is asked about the same things
 - After an interview say Strong yes, Yes, No or Strong no, with what speaks for them and what is in doubt

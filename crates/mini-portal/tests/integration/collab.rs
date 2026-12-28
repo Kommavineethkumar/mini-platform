@@ -1500,7 +1500,10 @@ fn a_made_apps_levels_hold_for_every_writer() {
         let (status, body) = p.get(&path, &vera);
         assert_eq!((status, body["error"]["detail"]["code"].as_str()), (403, Some("collab_forbidden")), "{room} {body}");
     }
-    assert_eq!(send(&leads, &vera, set("r3", mine(&vera_id, 1))), no);
+    // Said of the request and not of each change in it, so that a Mini keeps what waits for when the records are theirs again.
+    let (status, body) = ops(&p, &leads, &vera, set("r3", mine(&vera_id, 1)));
+    assert_eq!((status, &body["error"]["detail"]), (403, &json!({"code": "collab_forbidden", "can": "none"})), "{body}");
+    assert_eq!(p.ok(p.get(&leads, &c.rahul))["entries"].get("r3"), None);
     let seen = p.ok(p.get(&control, &vera));
     assert_eq!(seen["made"], json!({"can": "none"}));
     assert!(seen["entries"].as_object().unwrap().keys().all(|k| ["sharing", "roles"].contains(&k.as_str()) || k.ends_with(&vera_id)), "{seen}");

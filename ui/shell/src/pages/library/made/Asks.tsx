@@ -16,7 +16,7 @@ export function Asks({ app, scope }: PartProps) {
     if (counts && scope.account) void readUse(scope.account, app.id).then((u) => { if (up) setUse(u); }, () => { /* the page is as good without it */ });
     return () => { up = false; };
   }, [app.id, scope.account, counts]);
-  if (!asks) return null;
+  if (!asks || app.retired) return null;
   return (
     <section class="made-part" aria-labelledby="made-asks-h">
       <h2 id="made-asks-h">{app.mine ? "How it is going" : "Something wrong or missing?"}</h2>
