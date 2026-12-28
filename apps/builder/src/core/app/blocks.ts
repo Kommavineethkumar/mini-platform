@@ -996,6 +996,8 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (k === "record") return plain ? v.name : other(after(f)[0], v);
     return k === "url" && !plain ? say.link(v) : String(v);
   };
+  // One that cannot be worked out says what is in the way ("Amount is empty"). An older Mini has no words for it.
+  const why = (f, r) => { const at = kind(f) === "worked" && host && host.table(name); return at && at.reason ? at.reason(r, f) : ""; };
   return all[name] = {
     has, label, renamed, shown,
     words: (f) => kind(f) === "choice" ? after(f) : null,
@@ -1003,7 +1005,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     worked: (r) => more.filter((f) => kind(f) === "worked" && shown(f, r)).slice(0, 2).map((f) => label(f) + " " + shown(f, r)).join(" · "),
     addedChoices: more.filter((f) => kind(f) === "choice"),
     lines: (r, own, texts) => {
-      const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r)];
+      const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r) || why(f, r)];
       return [...own.map((x) => typeof x !== "string" ? [has(x[0]) ? label(x[0]) : x[0], x[1](r)] : names.length ? one(names.shift()) : ["", ""]), ...names.map(one)].filter((x) => x[1]);
     },
   };
