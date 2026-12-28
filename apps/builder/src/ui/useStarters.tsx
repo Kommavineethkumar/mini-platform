@@ -38,6 +38,8 @@ export interface TeamStarters {
 }
 
 const wordsOf = (e: unknown, or: string) => (e instanceof Error && e.message ? e.message : or);
+/** Said before a starter goes to others. */
+export const SHARED_ALONG = "Words and examples written into the app itself go along, so check them first.";
 const WIDTH = 460, PICTURE = WIDTH - 40;
 
 /** Its name and what it is for. Shared by keeping one and by changing the words of one. */
@@ -87,7 +89,7 @@ function KeepStarter({ draft, kept, was, theme, teamLabel, onKeep, onClose }: {
         {teamLabel && (
           <Checkbox size="sm" label={`Also share with ${teamLabel}`} checked={share} onChange={setShare} />
         )}
-        <p class="muted small">A starter is a copy. What you put in your app stays out of it.</p>
+        <p class="muted small">A starter is a copy. What you put in your app stays out of it.{share && ` ${SHARED_ALONG}`}</p>
         {problem && <p class="bd-own-wrong" role="alert">{problem}</p>}
       </div>
     </Dialog>
@@ -136,8 +138,7 @@ export function useStarters(kv: KvLike | null, theme: "light" | "dark", shown: b
   }, [book]);
   const readTeam = useCallback(async (id: string): Promise<StarterKept> => {
     if (!teamBook) throw new Error("Not connected to an organisation.");
-    const { row, html, header, plan } = await teamBook.read(id);
-    const kept: StarterKept = { html, header, plan };
+    const { row, ...kept } = await teamBook.read(id), { header } = kept;
     const named = row.name !== header.name ? withChoices(kept, { name: row.name }) : kept;
     return "problem" in named ? kept : { ...kept, ...named };
   }, [teamBook]);
