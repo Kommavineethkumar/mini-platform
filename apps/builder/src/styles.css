@@ -248,11 +248,11 @@ p.bd-going { margin: var(--sp-2) var(--sp-3) 0; text-wrap: pretty; }
 .bd-pin-row > .bd-pin-n { margin-top: var(--sp-05); }
 .bd-pin-row > .mini-ib { flex: none; color: var(--muted); }
 .bd-pin-go { display: grid; flex: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.bd-pin-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; font-size: var(--fs-sm); line-height: var(--lh); }
 .bd-pin-go:disabled { cursor: default; }
 .bd-pin-go:hover:not(:disabled) .bd-pin-said { text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 3px; }
 .bd-pin-go:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-pin-of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bd-pin-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; font-size: var(--fs-sm); line-height: var(--lh); }
 .bd-tweaks { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bd-tweak { min-height: var(--hit-sm); padding: 0 var(--sp-2); border-radius: var(--r-pill); border: 1px solid var(--hair2); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .bd-tweak:hover:not(:disabled) { background: var(--hover); }
