@@ -67,14 +67,14 @@ const newestFirst = (field) => (a, b) => (b[field] || "").localeCompare(a[field]
 const total = (records, of) => records.reduce((n, r) => n + (of(r) || 0), 0);
 //#end
 //#time
-// With a time: "2026-03-31T09:00".
+// A date with a time is kept as "2026-03-31T09:00".
 const day = (at) => (at || "").slice(0, 10);
 const clock = (at) => (at ? written(new Date(at), { hour: "numeric", minute: "2-digit" }) : "");
 /** "Monday, 28 December": the heading of one day in a list. */
 const dayGroup = (at) => (daysTo(day(at)) === 0 ? "Today" : daysTo(day(at)) === 1 ? "Tomorrow" : written(asDate(day(at)), { weekday: "long", day: "numeric", month: "long" }));
 //#end
 //#money
-// The money of where the person is, until they pick another. Kept with the records (CASH): one for the team.
+// The money of where the person is, until the person picks another. Kept with the records (CASH), so teammates read the same amounts.
 const PLACE = placeMoney();
 let coin = "";
 const cash = () => CASH.flatMap(rows).filter((r) => !r.demo && PLACE.all.includes(r.currency)).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
@@ -243,7 +243,7 @@ function row(table, r, from) {
     box.addEventListener("change", () => tick(table, r));
     li.append(make("label", "tick-box", box));
   }
-  // At the end where there is a box to tick.
+  // In front, or at the end where there is a box to tick.
   const lead = show.lead?.(r, from);
   if (lead && !ticks) li.append(lead);
   if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
@@ -435,7 +435,7 @@ function madeView(v) {
   const at = (r) => (r[date] || "").slice(0, 10);
   const over = (r) => Boolean(SHOW[table].done && SHOW[table].done(r));
   const picks = v.only && v.only.map((x) => kept.was?.[by]?.[x[by]] ?? x[by]);
-  // Late only where the app can tell what is over.
+  // What is late shows only where the app can tell that it is over.
   const near = (r) => at(r) !== "" && daysTo(at(r)) <= v.days && (daysTo(at(r)) >= 0 || Boolean(v.soon && SHOW[table].done)) && !(v.soon && over(r));
   const byTitle = (a, b) => over(a) - over(b) || titleOf(table, a).localeCompare(titleOf(table, b), undefined, { numeric: true });
   const base = {
@@ -463,7 +463,7 @@ function madeSummary({ table, by, date, sum, money: isMoney }, all, at, over) {
   let bars = [...groups].map(([label, some]) => ({ label, value: add(some) }));
   if (by && !ordered) bars = bars.sort((a, b) => b.value - a.value).slice(0, 12);
   if (date && bars.length) {
-    // The last twelve months with something in, and those between.
+    // The last twelve months there is something in, and the empty ones between them.
     const months = [...groups.keys()].sort(), last = asDate(`${months[months.length - 1]}-01`);
     bars = Array.from({ length: 12 }, (_, i) => dayOf(new Date(last.getFullYear(), last.getMonth() - 11 + i, 1)).slice(0, 7)).filter((m) => m >= months[0])
       .map((m) => ({ label: written(asDate(`${m}-01`), { month: "short", year: "numeric" }), value: add(groups.get(m) || []) }));
@@ -514,6 +514,7 @@ function drawRecord() {
   const why = TABLES[table].why(id);
   $("record-why").replaceChildren(...(why ? [`${why.text} `, ...(mini.can("edit", table, id) ? [button("Undo", "quiet link", () => why.undo())] : [])] : []));
 //#end
+  // The choices people change most; the rest is under Edit.
   $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
     const options = keeps(table).words(field);
     if (!options.includes(r[field])) options.push(r[field]);
@@ -527,6 +528,7 @@ function drawRecord() {
     return tint(select, r[field], true);
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*//*#press*/, quick(table, r, { most: 3, words: true })/*#end*/);
 //#acts
+  // The next steps. One that asks for a reason opens the comments.
   if (mini.can("edit", table, id)) $("record-quick").prepend(...(about.acts?.(r) || []).map(([words, values, why], i) => {
     const b = button(words, i ? "" : "primary", () => { change(table, id, values); if (why) mini.comments?.(table, id)?.open(); });
     b.dataset.key = `act ${i}`;
@@ -540,6 +542,7 @@ function drawRecord() {
     b.hidden = !(b.onclick = said?.[name]);
   }
   $("record-open").textContent = n ? count(n, "comment", "comments") : "Comment";
+  // When it is due and whom Mini reminds, while the records are shared.
   const due = mini.reminder?.(table, id), remind = $("record-remind");
   remind.hidden = !(remind.onclick = due?.remind);
   $("record-due").textContent = due?.line || "";
@@ -656,7 +659,7 @@ function tellMini() {
   if (Object.keys(TABLES).every((t) => own(t).length === 0) && !load("widget", null)) return;
   save("widget", widget(own));
 //#remind
-  // At nine on the day, unless that is over.
+  // At nine on the day; none for a date set later than that.
   const at = (date) => +new Date(`${date}T09:00`);
   save("reminders", reminders(own)
     .filter((x) => x.date >= today() && at(x.date) > x.set)

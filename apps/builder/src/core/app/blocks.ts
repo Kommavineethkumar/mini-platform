@@ -177,16 +177,22 @@ export const BLOCKS: Readonly<Record<string, string>> = {
   const t = find(tableName);
   if (!t) throw new Error('This app has no table called "' + tableName + '".');
   const table = host && host.table ? host.table(tableName) : {}, given = values || {}, id = given.id, from = !id && table.start ? table.start(given) : given;
-  const draft = host && host.draft ? host.draft(tableName, id, given) : null;
+  const draft = host && host.draft ? host.draft(tableName, id, given) : null, old = id && table.older ? table.older(id) : {};
   let box = [...el.children].find((n) => n.hasAttribute("data-mini-fields"));
   if (!box) el.prepend(box = miniEl("div", "form-grid whole", null, { "data-mini-fields": "" }));
-  const form = el.closest("form"), foot = miniEl("p", "form-error whole", "", { role: "alert" }), nodes = [];
+  const form = el.closest("form"), foot = miniEl("p", "form-error whole", "", { role: "alert" }), nodes = [], top = miniEl("p", "sub whole", "Some of this does not fit what is asked for now. It can stay as it is.");
   if (form) form.noValidate = true;
   foot.hidden = true;
+  const as = (f) => JSON.stringify(f.raw()) === JSON.stringify(f.was);
+  const hint = (f) => {
+    if (f.old) f.old.hidden = !as(f) || !f.err.hidden;
+    top.hidden = !all.some((o) => o.old && as(o));
+  };
   const mark = (f, message) => {
     if (f.err.textContent !== message) f.err.textContent = message;
     f.err.hidden = !message;
     if (message) f.input.setAttribute("aria-invalid", "true"); else f.input.removeAttribute("aria-invalid");
+    hint(f);
   };
   for (const name of Object.keys(t.fields)) {
     const out = skip && skip.includes(name);
@@ -300,10 +306,16 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       }
       row.append(f.err);
     }
+    const e = old[name];
+    if (e) {
+      row.append(f.old = miniEl("span", "sub", e.message + (e.was ? " It was “" + e.was + "” before." : ""), { id: id + "-o" }));
+      input.setAttribute("aria-describedby", id + "-e " + id + "-o");
+    }
     if (type === "url") input.addEventListener("change", () => { if (/^[^\s:\/@]+\.[^\s:\/@]{2,}(\/\S*)?$/.test(input.value.trim())) input.value = "https://" + input.value.trim(); });
     const typed = () => {
       f.typed = true;
       f.said = "";
+      hint(f);
       keep();
       if (f.err.textContent || ((type === "text" || type === "long") && input.value.length > 400)) look();
     };
@@ -349,7 +361,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const shut = el.closest("dialog");
     if (!draft || (shut && !shut.open)) return;
     const v = {}, w = {};
-    for (const f of all) if (JSON.stringify(f.raw()) !== JSON.stringify(f.was)) { v[f.name] = f.raw(); w[f.name] = f.was; }
+    for (const f of all) if (!as(f)) { v[f.name] = f.raw(); w[f.name] = f.was; }
     if (Object.keys(v).length) draft.keep(v, w); else draft.drop();
   };
   const back = miniEl("div", "whole mk-draft", null, { role: "status" });
@@ -362,8 +374,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       if (f.input.tagName === "SELECT" && f.input.value !== v[f.name]) f.set(now);
       if (moved) f.err.after(f.note = miniEl("span", "sub", "Changed meanwhile" + (f.type === "yesno" || f.type === "link" ? "" : f.type === "file" || f.far ? (f.was && f.was.name ? " to " + '"' + f.was.name + '"' : "") : f.was ? " to " + '"' + String(f.was).slice(0, 80) + '"' : ". It is empty there") + ". Saving puts yours back."));
       f.typed = true;
+      hint(f);
     }
-    if (!all.some((f) => JSON.stringify(f.raw()) !== JSON.stringify(f.was))) { draft.drop(); return; }
+    if (all.every(as)) { draft.drop(); return; }
     const day = new Date(at), ago = Math.round((new Date().setHours(12, 0, 0, 0) - new Date(at).setHours(12, 0, 0, 0)) / 864e5), time = day.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const off = miniEl("button", "button quiet", "Start over", { type: "button" });
     back.hidden = false;
@@ -386,8 +399,9 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     });
   };
   box.classList.toggle("mk-many", nodes.length > 5);
+  for (const f of all) hint(f);
   const starts = miniStarts({ el, all, id, table: tableName, host, given: fixed || given, made: given.createdAt, blank: id && table.start ? table.start({}) : {}, title: t.title, after: () => { look(); keep(); } });
-  miniKeep(el, () => box.replaceChildren(back, starts.top, ...nodes, foot, starts.foot));
+  miniKeep(el, () => box.replaceChildren(back, ...(top.hidden ? [] : [top]), starts.top, ...nodes, foot, starts.foot));
   if (draft && draft.kept) bring(draft.kept.v, draft.kept.w, draft.kept.at);
   return {
     read: () => {
@@ -397,7 +411,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
       return asked();
     },
     focus: () => { if (all[0]) all[0].input.focus(); },
-    dirty: () => all.some((f) => f.busy || JSON.stringify(f.raw()) !== JSON.stringify(f.was)),
+    dirty: () => all.some((f) => f.busy || !as(f)),
     drop: () => { if (draft) draft.drop(); },
     keep,
     drafts: Boolean(draft),

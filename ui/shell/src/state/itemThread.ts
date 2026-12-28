@@ -299,11 +299,13 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
   try { await changeEntry(item, id, then(message, by)); return { message, noted: null }; } catch (e) { return { message, noted: explain(e) }; }
 }
 
-/** What became of something said. `warning`: it went, and there is something the person should still know. `later`: it could not get out. */
-export type Said = { ok: true; warning?: string; later?: true } | { ok: false; message: string; later?: true };
+/** What became of something said. `warning`: it went, and there is something the person should still know. `later`: it could not get out. `there`: it went before, in other words. */
+export type Said = { ok: true; warning?: string; later?: true } | { ok: false; message: string; later?: true; there?: true };
 /** No connection, or no answer in time: the same message can go again. */
 const noWayOut = (e: unknown): boolean => e instanceof TypeError || (e instanceof HostError && (e.code === "upstream_error" || e.code === "timeout"));
-const notSaid = (e: unknown): Said => ({ ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e), ...(noWayOut(e) ? { later: true } : {}) });
+/** The Portal has a message with this `clientId`, and it says something else. */
+export const saidBefore = (e: unknown): boolean => e instanceof HostError && e.status === 409 && (e.detail as { code?: unknown } | undefined)?.code === "client_id_reused";
+const notSaid = (e: unknown): Said => ({ ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e), ...(noWayOut(e) ? { later: true } : {}), ...(saidBefore(e) ? { there: true } : {}) });
 
 /** Send what is in the composer. Without a connection it waits and goes by itself (waitingComments.ts); a refused one stays the draft. */
 export async function sendComment(t: Thread, d: Draft): Promise<Said> {

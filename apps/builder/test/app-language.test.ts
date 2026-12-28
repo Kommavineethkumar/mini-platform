@@ -8,7 +8,7 @@ import { appKitCss, appKitStyle } from "../src/core/app/kit";
 import { isRightToLeft, languageBoot, languageCss, pageLanguage, wordsFor } from "../src/core/app/language";
 import { placeText } from "../src/core/app/prompt";
 import { readTables, RECORD_LIMITS, recordTools } from "../src/core/app/records";
-import { actionWords, KIT_WORDS, translate, WORD_LANGUAGES, wordsOf } from "../src/core/app/words";
+import { actionWords, KIT_ERRORS, KIT_WORDS, translate, WORD_LANGUAGES, wordsOf } from "../src/core/app/words";
 import { buildAppDoc } from "../src/core/preview";
 import { columnReader } from "../src/core/sheet";
 
@@ -129,7 +129,7 @@ describe("Mini's own words in a made app", () => {
   it("are there in full for every language, with what goes before and after a name kept apart from it", () => {
     for (const code of WORD_LANGUAGES) {
       const { words, errors } = wordsOf(code) ?? { words: new Map<string, string>(), errors: [] };
-      expect([code, words.size, errors.length]).toEqual([code, KIT_WORDS.length, 36]);
+      expect([code, words.size, errors.length]).toEqual([code, KIT_WORDS.length, KIT_ERRORS.length]);
       expect(words.get("Save")).toBeTruthy();
       expect(actionWords(code).map(([, list]) => list.length > 0 && list.every(Boolean))).toEqual([true, true, true, true, true, true, true]);
       const out = translate(source, code);
@@ -144,6 +144,19 @@ describe("Mini's own words in a made app", () => {
     expect(said("The Betrag must be a number.")).not.toMatch(/must/);
     expect(said("The $1 $& must be a number.")).toContain("$1 $&");
     expect(said("Something else.")).toBe("Something else.");
+  });
+
+  it("say what an older record would have to have now", () => {
+    for (const code of WORD_LANGUAGES) {
+      const said = runInNewContext(`${translate("const x = err => err.message;", code)}; miniSaid`) as (m: string) => string;
+      for (const [m, own] of [['"Weg" is not a stufe. Use Neu, Alt or Fertig.', ["Stufe", "Weg"]], ["The stufe must be yes or no.", ["Stufe"]], ['There is no stufe called "Weg".', ["Stufe", "Weg"]], ["The stufe must be an email address, like name@example.com.", ["Stufe"]]] as const) {
+        for (const w of own) expect(said(m), code).toContain(w);
+        expect(said(m), code).not.toMatch(/ is not | must | called |\$\d/);
+      }
+      const form = translate(BLOCKS.fields ?? "", code);
+      expect(form).toContain("miniSaid(e.message)");
+      for (const w of ['" It was “"', '"” before."', "Some of this does not fit"]) expect(form, code).not.toContain(w);
+    }
   });
 
   it("say what does not fit a field, for every check a list can have", () => {
