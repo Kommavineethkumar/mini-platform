@@ -34,7 +34,7 @@ export function renamed<T extends RuleWords>(r: T, tables: readonly TableHere[])
   };
   return {
     ...r,
-    when: when && "field" in when ? ("value" in when ? set(when, when) : named(when, when)) : r.when,
+    when: when && "field" in when ? (when.is === "becomes" ? set(when, when) : named(when, when)) : r.when,
     does: r.does.map((s): Step => (s.do === "other" ? other(s) : s.do === "set" ? set(s, s) : s.do === "record" ? { ...s, fields: s.fields.map((f) => set(s, f)) } : s)),
   };
 }
