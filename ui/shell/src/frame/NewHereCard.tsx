@@ -88,8 +88,8 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
         {appsMissing.value.length > 0 && <Button size="sm" disabled={addingApps.value} onClick={() => void addTeamApps()}>{addingApps.value ? "Adding…" : addAllWords(appsMissing.value)}</Button>}
         {/* The list of people says who to ask about what too, so one of the two is enough here. */}
         {others ? <Button size="sm" onClick={() => openTeam()}>Meet your team</Button> : asks.value.length > 0 && <Button size="sm" onClick={() => openAsk(scope)}>See who to ask</Button>}
-        {/* Nothing here to open, read or ask about yet: say once what a team does in Mini. */}
-        {nothingYet && <Button size="sm" onClick={() => openCanDo()}>See what your team can do</Button>}
+        {/* Nothing here to open, read or ask about yet: say once what a team does in Mini. Somebody who may only look finds what is theirs to do there, whatever else is here. */}
+        {(nothingYet || !scope.capabilities.canWrite) && <Button size="sm" onClick={() => openCanDo()}>{scope.capabilities.canWrite ? "See what your team can do" : "See what you can do here"}</Button>}
         {notSaidYet.value && <Button size="sm" onClick={() => openTeam({ write: true })}>Introduce yourself</Button>}
         {explained(teamWords.value ?? []).length > 0 && <Button size="sm" onClick={() => openWords()}>Look up the words we use</Button>}
         <Button size="sm" kind="ghost" onClick={() => { gotIt(); keepHomeFocus(); }}>Got it</Button>

@@ -28,6 +28,8 @@ export interface CollabScopeLike {
   /** Human names for the pill and announcements. */
   label: { workspace: string; project?: string; org?: string };
   role: CollabRoleLike;
+  /** A guest of the organisation, whatever their role in this place says. */
+  guest?: boolean;
   capabilities: CollabCapabilitiesLike;
   self?: { id: string; name: string };
 }
@@ -200,7 +202,7 @@ export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: b
   const parts = [scopeWords(scope)];
   if (state === "personal") parts.push("only you can see it");
   else {
-    parts.push(state === "edit" ? `you can edit as ${scope.role}` : state === "readonly" ? `view only as ${scope.role}` : "working in my personal copy");
+    parts.push(state === "edit" ? `you can edit as ${scope.role}` : state === "readonly" ? `view only as ${scope.guest ? "guest" : scope.role}` : "working in my personal copy");
     parts.push(peopleWords(o.people ?? 0));
   }
   if (o.offline) parts.push("offline");
@@ -244,6 +246,8 @@ export interface CollabStatusPillProps {
   askWhom?: string;
   /** Show who can see and change what is here. For read-only roles it stands in place of `askWhom`: it says why, and whom to ask. */
   onWho?: () => void;
+  /** Show what somebody with a read-only role can still do here. Offered to them alone. */
+  onCanDo?: () => void;
   /** A readable name for what a peer is editing (`peer.editing` is an id). */
   editingLabel?: (id: string, peer: CollabPeerLike) => string | undefined;
   /** Controlled popover (e.g. opened by a `PresenceStack` overflow button). Uncontrolled when left out. */
@@ -352,7 +356,7 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
       <div class="collab-pop-title" id={titleId}>{scopeWords(scope)}</div>
       {state === "personal"
         ? <p>Only you can see and change this workspace.</p>
-        : <p>{collabRoleWords(scope.role)} {collabCapabilityWords(scope.capabilities)}</p>}
+        : <p>{collabRoleWords(scope.guest ? "guest" : scope.role)} {collabCapabilityWords(scope.capabilities)}</p>}
       {state === "copy" && <p>You are working in your personal copy. Your changes stay with you until you go back to the team.</p>}
       {offline
         ? <p>You are offline. {!p.waiting ? "Changes are" : p.waiting === 1 ? "1 change is" : `${p.waiting} changes are`} kept here and sent when the connection is back.</p>
@@ -380,9 +384,10 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
             : <p class="collab-pop-none">No one else has this open.</p>}
         </>
       )}
-      {state !== "personal" && (p.onWho || p.onPersonalCopy || p.onFork) && (
+      {state !== "personal" && (p.onWho || (readOnly && p.onCanDo) || p.onPersonalCopy || p.onFork) && (
         <div class="collab-pop-actions">
           {p.onWho && <button type="button" class="btn" onClick={act(p.onWho)}>{readOnly ? "Who can change this…" : "Who can see this…"}</button>}
+          {readOnly && p.onCanDo && <button type="button" class="btn" onClick={act(p.onCanDo)}>What you can do here…</button>}
           {p.onPersonalCopy && (
             <button type="button" class="btn" onClick={act(() => p.onPersonalCopy!(state !== "copy"))}>
               {state === "copy" ? "Back to team" : "Switch to my personal copy"}

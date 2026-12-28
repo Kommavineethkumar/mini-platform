@@ -5,6 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { closeTeam, teamSheet } from "../state/aboutStore";
 import { rankItems } from "../state/rank";
+import { readAnew } from "../state/sameRead";
 import { canDoSheet, closeCanDo, openCanDo, teamJobs } from "../state/canDoStore";
 import { awaySheet, closeAway } from "../state/coverStore";
 import { rulesSheet } from "../state/teamRulesOpen";
@@ -12,7 +13,7 @@ import { closeGoals, goalsSheet } from "../state/goalsStore";
 import { closeDiscussions, discussionSheet } from "../state/itemDiscussions";
 import { peopleOpen } from "../state/peopleHere";
 import { sharedForgot, sharedInfos, sharedRef, sharedSaid, sharedViews } from "../state/sharedItems";
-import { apps, contexts, focusedId, layout, paletteOpen } from "../state/store";
+import { apps, contexts, focusedId, layout, paletteOpen, paletteSeed } from "../state/store";
 import { activitySheet, closeActivity } from "../state/teamActivity";
 import { lookAlone, resetAloneForTests } from "../state/teamSize";
 import { closeShelf, shelfSheet } from "../state/teamShelf";
@@ -35,15 +36,15 @@ const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const row = (title: string) => must([...must(dialog()).querySelectorAll<HTMLButtonElement>(".team-list button")].find((b) => b.textContent?.startsWith(title)));
 const groups = () => teamJobs.value.map((g) => [g.title, ...g.jobs.map((j) => j.title)]);
 const offered = () => paletteCommands().some((c) => c.name === "canDo" && c.available?.() !== false);
-const be = (role: string, workspace = "acc/ws") => {
+const be = (role: string, workspace = "acc/ws", org = "member") => {
   contexts.value = { active: workspace === "acc/ws" ? { account: "acc", org: "org", workspace } : { workspace }, local: [{ id: "local:me", name: "Mine" }],
-    accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }] } as never;
+    accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: org, workspaces: [{ id: "acc/ws", name: "Design", role, projects: [] }] }] }] } as never;
 };
 const ASHA = { userId: "u_asha", name: "Asha", role: "admin" }, ME = { userId: "u_me", name: "Ben", role: "member" };
 
 beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
-  resetAloneForTests(); portal.members = [ME, ASHA]; be("member");
+  resetAloneForTests(); readAnew(); portal.members = [ME, ASHA]; be("member");
   act(() => render(h(CanDoDialog, {}), root)); await flush();
 });
 afterEach(() => { act(() => { closeCanDo(); closeTeam(); closeAway(); closeGoals(); closeDiscussions(); closeActivity(); closeShelf(); closeWhoSees(); closeAsk(); peopleOpen.value = false; paletteOpen.value = false; render(null, root); }); root.remove(); contexts.value = null; layout.value = { ...layout.value, items: [] }; });
@@ -112,12 +113,40 @@ describe("What your team can do", () => {
     expect(groups().flat()).not.toContain("Say you are going away");
     expect(groups().flat()).toContain("Find out who to ask");
   });
-  it("tells somebody who may only look what they can read", () => {
-    act(() => be("viewer"));
-    expect(groups()[0]).toEqual(["Work together", "Find what your team talks about", "See who is here now", "Open what your team works from", "See what happens here by itself", "See what everyone was asked"]);
+  it("tells somebody who may only look what they can read, and what is theirs to write", () => {
+    act(() => { apps.value = [{ id: "dev.mini.notes", enabled: true, manifest: { id: "dev.mini.notes", name: "Notes", version: "1", contributes: {} } }] as never; be("viewer"); });
+    expect(groups()).toEqual([
+      ["Open and read", "Find what your team talks about", "See what changed", "See what you are working toward", "Open what your team works from", "See what everyone was asked", "See what happens here by itself"],
+      ["Write", "Write a note for yourself", "Write to a teammate"],
+      ["Know your team", "See who is here now", "Meet your team", "Find out who to ask", "Check who can see this"],
+    ]);
     act(() => openCanDo());
+    expect(must(dialog()).getAttribute("aria-label")).toBe("What you can do in Design");
+    expect(must(must(dialog()).querySelector(".look-only p")).textContent).toBe("You are a viewer in Design, so you can look, but not change anything. An admin of the workspace can change that.");
+    expect([...must(dialog()).querySelectorAll("button")].map((x) => x.textContent)).not.toContain("Try new things for teams…");
     act(() => row("See what happens here by itself").click());
     expect(rulesSheet.value).not.toBeNull();
+    act(() => { apps.value = []; });
+  });
+  it("starts a note of their own in the command bar", () => {
+    act(() => { apps.value = [{ id: "dev.mini.notes", enabled: true, manifest: { id: "dev.mini.notes", name: "Notes", version: "1", contributes: {} } }] as never; be("viewer"); openCanDo(); });
+    act(() => row("Write a note for yourself").click());
+    expect([dialog(), paletteOpen.value, paletteSeed.value]).toEqual([null, true, "new note "]);
+    act(() => { apps.value = []; paletteSeed.value = ""; });
+  });
+  it("offers a guest no message, and says that they are one", () => {
+    act(() => be("viewer", "acc/ws", "guest"));
+    expect(groups().flat()).not.toContain("Write to a teammate");
+    act(() => openCanDo());
+    expect(must(must(dialog()).querySelector(".look-only p")).textContent).toContain("You are a guest of Acme.");
+    act(() => must([...must(dialog()).querySelectorAll("button")].find((x) => x.textContent === "Ask for access…")).click());
+    expect(seeSheet.value?.ask).toBe(true);
+  });
+  it("is called by what it holds, wherever it is offered", () => {
+    const title = () => must(paletteCommands().find((c) => c.name === "canDo")).title;
+    expect(title()).toBe("What your team can do here…");
+    act(() => be("viewer"));
+    expect(title()).toBe("What you can do here…");
   });
 
   it("opens Labs at the switches for a team", () => {

@@ -2,4 +2,4 @@
 .can-do > .db { display: flex; flex-direction: column; gap: var(--sp-2); }
 .can-do-head { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); }
 /* The way to more keeps to the left, away from Close. */
-.can-do > .df > .btn:first-child { margin-inline-end: auto; }
+.can-do > .df > .btn.flush:first-child { margin-inline-end: auto; }
