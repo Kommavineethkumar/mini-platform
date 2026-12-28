@@ -71,7 +71,7 @@ THE PAGE
 
 DESIGN
 Make it look designed for its subject, not like a filled-in template. LOOK in the brief says what is seen first and names one signature element: build that well, from the app's own data, as inline SVG or CSS, and keep everything around it quiet.
-- Rank: one thing on a screen is largest (.result.big, or the signature), the next level is headings and key figures, the rest is body text. At most four text sizes. A label is small, its value is large.
+- Rank: one thing on a screen is largest (.result.big, or the signature), the next level is headings and key figures, the rest is body text. At most five text sizes. A label is small, its value is large.
 - Content first: values, pictures and lists open the page. Forms are in a dialog, settings behind More. At 1280px the first screen is well filled and nothing is stretched to fill it; at 390px it is one column, buttons wrap under the title, and wide tables become rows.
 - Boxes: a .panel is for a thing that stands apart. Never a panel in a panel, and not everything in one: key figures go in a .stat-row on the page, and the one lead thing may have .panel.lead-panel.
 - Rows: a .mark-tile, or another small mark that says something; .two-line with the name over its details; on the far side one value or one .tag; one action, the rest in a menu. Numbers in a column line up with .digits.

@@ -11,7 +11,7 @@
 
 /** Colours by meaning and by kind, for `data-tone`. test/app-look.test.ts holds each to 4.5:1 as text on every ground, and on its own fill. */
 export const TONES = {
-  blue: ["#2459d6", "#8ab2ff"],
+  blue: ["#1f52c9", "#8ab2ff"],
   teal: ["#0b6b64", "#4fd1bf"],
   green: ["#236232", "#7fd492"],
   amber: ["#855000", "#f0b357"],

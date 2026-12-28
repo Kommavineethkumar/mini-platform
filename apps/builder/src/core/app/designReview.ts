@@ -30,10 +30,11 @@ export function designFindings(seen: SeenScreens): string[] {
     const drawn = wide.boxes.some((b) => b.name.startsWith("drawing") && b.w >= 120 && b.h >= 80);
     if (wide.fields >= 5) out.push(`${wide.fields} fields stand open on the first screen. Show what the app holds first, and move adding and changing into a dialog.`);
     if (!drawn && body > 0 && (sizes[0] ?? 0) < body * 1.7) out.push(`Nothing stands out: the largest text is ${sizes[0]}px and most of it is ${body}px. Give the main value or the signature element real size.`);
-    if (sizes.length > 6) out.push(`${sizes.length} text sizes are in use (${sizes.join(", ")}px). Keep to four.`);
+    // The kit's own are five (title, heading, body, label, tag), and the main value and a drawing's numbers may each add one.
+    if (sizes.length > 7) out.push(`${sizes.length} text sizes are in use (${sizes.join(", ")}px). Give your own parts the size of the title, a heading, the body or a .sub line instead of one more.`);
     if (wide.nested > 0) out.push(`${wide.nested} ${wide.nested === 1 ? "panel sits" : "panels sit"} inside another panel. Take the inner frame away.`);
     if (wide.bottom > 0 && wide.bottom < wide.height * 0.5) out.push(`Everything ends at ${wide.bottom}px of ${wide.height}, so the lower half is bare. Let the main content use the room.`);
-    const caps = wide.texts.filter((t) => /[A-Z]{3}/.test(t.text) && t.text === t.text.toUpperCase() && t.text.split(" ").length > 1);
+    const caps = wide.texts.filter((t) => t.text === t.text.toUpperCase() && /[A-Z]{2,}[^A-Z]+[A-Z]{2,}/.test(t.text));
     if (caps.length > 0) out.push(`"${caps[0].text}" is written all in capitals. Use sentence case.`);
   }
   const narrow = seen.narrow;
