@@ -359,6 +359,8 @@ const SAVE_KEEP_MS = 2_000;
 const LEAVING_MS = 1_000;
 /** How long such a copy waits before another view may send it: the host gives a request up after 30 s. */
 const SAVE_KEPT_FOR_MS = 30_000;
+/** With more people than this in a room, a newcomer waits for the next beat of each. */
+const ANSWER_PEERS = 20;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const validId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 256;
 
@@ -2066,6 +2068,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   let visible = true;
   let beat: ReturnType<typeof setInterval> | null = null;
   let presenceTimer: ReturnType<typeof setTimeout> | null = null;
+  let answerTimer: ReturnType<typeof setTimeout> | null = null;
   let lastPresence = -Infinity;
   const canBeat = () => presenceMs > 0 && !!scope.self && !!driver.presence && !closed && visible && canRead();
   const sendPresence = () => {
@@ -2087,6 +2090,14 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const stopBeat = () => {
     if (beat) { clearInterval(beat); beat = null; }
     if (presenceTimer) { clearTimeout(presenceTimer); presenceTimer = null; }
+    if (answerTimer) { clearTimeout(answerTimer); answerTimer = null; }
+  };
+  /** Somebody who just came sees who is here at once, not at each one's next beat. Not in a crowd, where everybody would answer everybody. */
+  const answer = () => {
+    if (answerTimer || !beat || peers.size > ANSWER_PEERS) return;
+    const asked = Date.now();
+    // Those who come together are answered once, and not all of the room answers in the same moment.
+    answerTimer = setTimeout(() => { answerTimer = null; if (lastPresence <= asked) sendPresence(); }, Math.max(lastPresence + 1000 - asked, 100 + Math.random() * 400));
   };
   const peerDeadline = (s: string) => (seenAt.get(s) ?? 0) + COLLAB_LIMITS.peerSilenceMs;
   const armPeer = (s: string) => {
@@ -2103,6 +2114,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     seenAt.set(p.session, Date.now());
     armPeer(p.session);
     emit("presence", { peers: [...peers.values()], joined: isNew ? [peer] : [], left: [] });
+    if (isNew) answer();
     postStatus();
   }
   function peerGone(s: string) {
