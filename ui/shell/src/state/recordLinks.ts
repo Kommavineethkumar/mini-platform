@@ -9,7 +9,7 @@
 // Never in a circle: each side is changed only while the two do not agree (`agree`), and this window's own change then finds them agreeing.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { type CoreEntry, parseCoreDoc } from "@mini/types/coreRoom";
-import { agree, columnFor, keptLink, linksRoom, readRecordTask, recordKeyOf, recordOfKey, type RecordAt, type RecordTask, statusFieldOf, statusFor, taskEntry } from "@mini/types/recordLinks";
+import { agree, approvalEntry, columnFor, keptLink, linksRoom, readRecordTask, recordKeyOf, recordOfKey, type RecordAt, type RecordTask, statusFieldOf, statusFor, taskEntry } from "@mini/types/recordLinks";
 import { recordName } from "@mini/sdk/madeRecords";
 import { api, HostError } from "../api/client";
 import { readTeamRoom, writeTeamRoom } from "./coreRooms";
@@ -192,6 +192,9 @@ async function recordsHeard(ev: MiniEvent, app: string, team: string, name: stri
   }
   // The task stays: it is the team's work, and says itself that what it was made of is gone.
   for (const id of doc.gone) if (task(id)) await keepTask(scope, table, { table: name, id }, null);
+  // Nobody is asked about a record that is gone, and nothing says how that stood.
+  const asked = doc.gone.flatMap((id) => links.find((e) => e.id === approvalEntry({ table: name, id })) ?? []);
+  if (asked.length) await writeTeamRoom(scope, app, linksRoom(team), session, asked.map((e) => ({ op: "del", id: e.id, ifSeq: e.seq })));
 }
 const boardWith = (scope: CollabScope, link: RecordTask): CollabScope =>
   (link.project && teamOfRow({ account: scope.account ?? "", org: scope.orgId ?? "", note: { workspaceId: scope.workspaceId, projectId: link.project } as never })) || scope;

@@ -156,6 +156,10 @@
       "types": "./src/history.ts",
       "default": "./src/history.ts"
     },
+    "./atNames": {
+      "types": "./src/atNames.ts",
+      "default": "./src/atNames.ts"
+    },
     "./madeRecords": {
       "types": "./src/madeRecords.ts",
       "default": "./src/madeRecords.ts"
