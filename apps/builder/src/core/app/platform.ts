@@ -89,7 +89,7 @@ export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
   },
   {
     label: "Added from Mini",
-    text: `mini.inbox(function (text) { ... }) lets the Agent, search and shortcuts hand the app one line of text ("Add to" the app). Mini calls the function once for each waiting line when the app starts and each time it is opened again. Only for free text the app has to make sense of itself, since the Agent already adds records with their fields. Handle the text exactly like something the person typed: make a new item from it, save, redraw, and put it on the page with textContent. Call it once, after the app has loaded its data: if (typeof mini !== "undefined" && mini.inbox) mini.inbox(addFromMini).`,
+    text: `mini.inbox(function (text) { ... }) lets the Agent, search and shortcuts hand the app one line of text ("Add to" the app). Mini calls the function once for each waiting line when the app starts and each time it is opened again. Only for free text the app has to make sense of itself, since the Agent already adds records with their fields. Handle it exactly like something the person typed. Call it once, after the app has loaded its data: if (typeof mini !== "undefined" && mini.inbox) mini.inbox(addFromMini).`,
   },
   // Reading from other apps (crossApp.ts): the ids in the code become the manifest's `actions.invoke` list, and the person is asked.
   { label: "Other apps", text: CROSS_APP_PLATFORM_ROW.prompt.replace(/^Other apps' data: /, "") },
