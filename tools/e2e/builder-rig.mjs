@@ -70,7 +70,9 @@ const llm = createServer((q, s) => {
   let b = "";
   q.on("data", (d) => { b += d; });
   q.on("end", () => {
-    const body = JSON.parse(b), text = /You draw (app icons|the pictures)/.test(b) ? "@@OK" : next.shift() ?? "@@OK";
+    const body = JSON.parse(b), asked = JSON.stringify(body.messages ?? b);
+    // A larger change to an app is planned first. A check that has no plan of its own among its answers gets a plain one.
+    const text = /You draw (app icons|the pictures)/.test(b) ? "@@OK" : asked.includes("write a short change plan") && !next[0]?.startsWith("CHANGE:") ? "CHANGE: as asked.\n" : next.shift() ?? "@@OK";
     if (!body.stream) { s.writeHead(200, { "content-type": "application/json" }); return s.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })); }
     s.writeHead(200, { "content-type": "text/event-stream" });
     const send = (o) => s.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "stand-in", choices: [o] })}\n\n`);
@@ -138,7 +140,7 @@ export async function person(name, portalUrl, invite, at) {
         return (await words(f.locator("header").first())).includes(`Version ${version}`);
       }, 30000);
     },
-    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await words(box()))); },
+    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); const ask = frame(BUILDER).getByRole("dialog", { name: "Share this version?" }); await until("the Share window", async () => { if (await ask.count()) await ask.getByRole("button", { name: "Share", exact: true }).click({ timeout: 1000 }).catch(() => {}); return view.getByRole("dialog").first().isVisible(); }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await words(box()))); },
     picture: async (file, of = view) => { await sleep(300); await of.screenshot({ path: join(out, `${file}.png`) }); },
   };
   people.push(self);

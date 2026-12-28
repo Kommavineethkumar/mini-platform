@@ -9,11 +9,11 @@ import { parseCoreDoc, type CoreEntry } from "@mini/types/coreRoom";
 import { recordKeyOf, recordsRoom } from "@mini/types/recordLinks";
 import type { RecordWhen } from "@mini/types/ruleRecords";
 import type { Rule } from "@mini/types/teamRules";
-import { recordName } from "@mini/sdk/madeRecords";
+import { recordName, tableOf } from "@mini/sdk/madeRecords";
 import { readTeamRoom } from "./coreRooms";
 import { heardOps } from "./heardOps";
 import { teamOfRow } from "./itemDiscussions";
-import { byRule, readRecord, recordAt, ruledHere, sharedTables } from "./madeRecords";
+import { asNow, byRule, readRecord, recordAt, ruledHere, sharedTables } from "./madeRecords";
 import { toast } from "./store";
 import { SETTLE_MAX_MS, SETTLE_MS, eachRule, rulesFor, runRule, see } from "./teamRulesRun";
 import { RECORD_RULES_KEY } from "./teamRulesOpen";
@@ -39,8 +39,13 @@ interface Copy extends Room { head: number; had: Map<string, Fields> }
 /** The tables that rules wait for a change in, as last heard. */
 const copies = new Map<string, Copy>();
 const keyOf = (r: Room): string => JSON.stringify([r.scope.key, r.app, r.team, r.table]);
+/** What the app calls its fields now: a rule names one by that, and a record may still have it under the name from before. */
+async function named(r: Room, entries: CoreEntry[]): Promise<CoreEntry[]> {
+  const t = tableOf(await sharedTables(), r.app, r.table);
+  return t?.moved ? entries.map((e) => asNow(t, e)) : entries;
+}
 async function read(r: Room): Promise<{ copy: Copy; entries: CoreEntry[] }> {
-  const entries = await readTeamRoom(r.scope, r.app, recordsRoom(r.team, r.table));
+  const entries = await named(r, await readTeamRoom(r.scope, r.app, recordsRoom(r.team, r.table)));
   return { copy: { ...r, head: Math.max(0, ...entries.map((e) => e.seq)), had: new Map(entries.flatMap((e) => (isObj(e.value) ? [[e.id, e.value] as const] : []))) }, entries };
 }
 const recordRules = (rules: readonly Rule[]): RecordRule[] => rules.filter((r): r is RecordRule => r.when.on === "record");
@@ -102,7 +107,7 @@ async function hear(ev: MiniEvent): Promise<void> {
   const r: Room = { scope, app: m[1], team: m[2], table: m[3] }, key = keyOf(r), copy = copies.get(key), mine = e.mine === true && !byRule(data.session);
   const rules = rulesOn(await rulesFor(scope), r.app, r.table);
   if (!rules.length) { copies.delete(key); return; }
-  if (Array.isArray(data.ops)) { const doc = parseCoreDoc(data); await take(r, doc.entries, doc.gone, doc.head, rules, mine); }
+  if (Array.isArray(data.ops)) { const doc = parseCoreDoc(data); await take(r, await named(r, doc.entries), doc.gone, doc.head, rules, mine); }
   // A lot was written at once: the notice only says so.
   else { await again(r, copy, rules, mine); return; }
   if (!copy && rules.some((x) => x.when.is === "becomes")) copies.set(key, (await read(r)).copy);

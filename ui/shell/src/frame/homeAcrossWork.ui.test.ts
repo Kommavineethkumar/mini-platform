@@ -87,7 +87,7 @@ it("lists what is the person's in every workspace, and each row says where it is
   // Each place is asked in its own context, and a Portal only for what is the person's.
   expect(calls.map((c) => [c.action, c.context])).toEqual(expect.arrayContaining([[TASKS, { workspace: "local:me" }], [DATES, { workspace: "local:me" }], [DATES, DESIGN]]));
   expect(calls).toHaveLength(3);
-  expect(asked.sort()).toEqual(["GET orgs/org/notifications?apps=1&news=1&away=1", "GET orgs/org/tasks?assignee=me"]);
+  expect(asked.sort()).toEqual(["GET orgs/org/notifications?apps=1&news=1&away=1&keeping=1", "GET orgs/org/tasks?assignee=me"]);
 });
 
 it("tells an app that asks for it who is asking, and only in a team's workspace", async () => {

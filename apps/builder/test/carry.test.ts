@@ -9,7 +9,9 @@ import { CARRIED_KEY, copiesOf, type KvAll, parcelOf, takeApp, type TakeInput } 
 import { revive } from "../src/core/edit";
 import { movedTo, named } from "../src/core/naming";
 import { Store } from "../src/core/persist";
+import { givenVersion } from "../src/core/published";
 import type { Draft } from "../src/core/types";
+import { forLocalInstall } from "../src/ui/PublishMenu";
 import worker from "../src/worker";
 
 const memory = (fail = "") => {
@@ -119,6 +121,53 @@ describe("builder.app.take.v1", () => {
     for (const bad of [{ onto: "gone" }, { onto: 3 as unknown as string }, { onto: project, from: { ...input.from, app: "other" } }, { onto: project, from: { ...input.from, workspace: "acct/ws" } }]) {
       await expect(takeApp(kv, { ...input, ...bad })).rejects.toMatchObject({ code: "not_found" });
     }
+  });
+});
+
+describe("going on with a shared app (same)", () => {
+  const same = { id: "com.acme.tally-a1b2c3", version: "1.0.4", teamKey: "k3y9k3y9" };
+  const next = (d: Draft) => forLocalInstall(d, "ffffff");
+  it("keeps the app's id, name, version and shared records, so what is sent next is its next version", async () => {
+    const { kept, kv } = memory();
+    await takeApp(kv, await parcelInput(await made()));
+    const out = await takeApp(kv, await parcelInput(await made(), { same }), 7), mine = draftAt(kept, out.project);
+    expect(out).toMatchObject({ name: "Tally", number: 1 });
+    expect(mine).toMatchObject({ id: same.id, version: "1.0.4", teamKey: same.teamKey, name: "Tally" });
+    expect(mine.carried).toBeUndefined();
+    // People have this version, so it is not one that can still change.
+    expect(givenVersion(mine)?.version).toBe("1.0.4");
+    expect(next(mine)).toMatchObject({ id: same.id, version: "1.0.5", teamKey: same.teamKey });
+  });
+  it("opens the app that is here already as it is, with what was changed in it", async () => {
+    const { kept, kv } = memory();
+    const { project } = await takeApp(kv, await parcelInput(await made(), { same }));
+    const store = new Store(kv), there = await store.project(project);
+    await store.save(withApp(there, await commit(there.app, { html: page("My next one"), ask: "Mine", status: "done" })));
+    expect(await takeApp(kv, await parcelInput(await made(), { same }))).toEqual({ project, name: "Tally", number: 2 });
+    expect(draftAt(kept, project).app?.html).toContain("My next one");
+    expect(await new Store(kv).projects()).toHaveLength(1);
+  });
+  it("brings the one here up to a newer version, and Undo has what was here", async () => {
+    const { kept, kv } = memory();
+    const { project } = await takeApp(kv, await parcelInput(await made(), { same }));
+    const out = await takeApp(kv, await parcelInput(await made(page("Priya changed it")), { same: { ...same, version: "1.0.12" } }));
+    const mine = draftAt(kept, project);
+    expect(out).toMatchObject({ project, number: 2 });
+    expect(mine).toMatchObject({ id: same.id, version: "1.0.12", teamKey: same.teamKey });
+    expect(mine.app?.html).toContain("Priya changed it");
+    expect(next(mine).version).toBe("1.0.13");
+    if (!mine.app) throw new Error("no app");
+    expect(undo(mine.app).html).toContain("Tally");
+  });
+  it("leaves out a key it cannot read, and refuses an app without an id or a version", async () => {
+    const { kept, kv } = memory();
+    const out = await takeApp(kv, await parcelInput(await made(), { same: { ...same, teamKey: "../other" } }));
+    expect(draftAt(kept, out.project).teamKey).not.toBe("../other");
+    const before = kept.size;
+    for (const bad of [{ id: "x", version: "1.0.0" }, { id: "../up.x", version: "1.0.0" }, { id: same.id, version: "new" }, null]) {
+      await expect(takeApp(kv, await parcelInput(await made(), { same: bad as never }))).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    expect(kept.size).toBe(before);
   });
 });
 

@@ -566,7 +566,7 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   }
   if (uses.tables) {
     const team = teamKeyFor(d, uses), ns = namespaceOf(d.id);
-    out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables) : []), ...linkManifestActions(ns, name, uses.tables, team));
+    out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables, team) : []), ...linkManifestActions(ns, name, uses.tables, team));
   }
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {

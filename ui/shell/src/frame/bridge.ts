@@ -153,6 +153,8 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["links.of", (re) => ({ type: "links.result", re, links: [] })],
   ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
   ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],
+  ["appRecords.read", (re) => ({ type: "appRecords.read.result", re, read: { state: "none" } })],
+  ["appRecords.change", (re) => ({ type: "appRecords.change.result", re, answer: { ok: false, says: "It could not be changed." } })],
   ["places.read", (re) => ({ type: "places.read.result", re, answer: { ok: false, reason: "refused" } })],
   ["places.look", (re) => ({ type: "places.look.result", re, answer: { ok: false, reason: "refused" } })],
   ["places.take", (re) => ({ type: "places.take.result", re, answer: { ok: false, reason: "refused" } })],

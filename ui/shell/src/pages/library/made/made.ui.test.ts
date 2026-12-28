@@ -127,6 +127,22 @@ describe("one app", () => {
     await press("Made in Sales");
     expect(document.activeElement?.textContent).toBe("Lunch picker");
   });
+  it("says who looks after it, and offers to change that only to whoever may", async () => {
+    const says = (owner: object, can: object, offer?: object) => vi.spyOn(api, "portal").mockImplementation((async (_: string, __: string, path: string) => path === "health" ? { features: ["app.keeping"] } : path.includes("/keeping") ? { packageId: "com.asha.lunch", name: "Lunch picker", owner, isOwner: false, can, offer } : {}) as never);
+    says({ id: "u1", name: "Asha", here: true }, {});
+    await open({ made: "com.asha.lunch" });
+    const part = () => root.querySelector('[aria-labelledby="made-keeper-h"]');
+    expect(part()?.textContent).toBe("Looked after byAsha");
+    act(() => render(null, root));
+    says({ id: "u1", name: "Asha", here: false }, { handOver: true });
+    await open({ made: "com.asha.lunch" });
+    expect(part()?.textContent).toContain("Asha looked after this app, and has left");
+    expect(button("Change who looks after Lunch picker, or retire it")).toBeTruthy();
+    act(() => render(null, root));
+    says({ id: "u1", name: "Asha", here: true }, { answer: true }, { to: { id: "me", name: "Ravi" }, by: { id: "u1", name: "Asha" }, note: "", mine: false });
+    await open({ made: "com.asha.lunch" });
+    expect([...(part()?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["Answer"]);
+  });
   it("lets the person try one before adding it, sealed off, and forgets it all when it starts again", async () => {
     const asked = vi.spyOn(api, "listedSource").mockResolvedValue({ source: SOURCE });
     await open({ made: "com.asha.lunch" });

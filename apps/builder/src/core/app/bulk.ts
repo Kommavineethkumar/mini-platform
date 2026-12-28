@@ -153,7 +153,7 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
         const next = tools.make([...tables], t, { [f.name]: to }, from, over, true);
         // Only this field: the others are not even written down again.
         if (same(next[f.name], from[f.name])) plan.already++;
-        else plan.moves.push({ table: t.name, from, to: { ...from, [f.name]: next[f.name], updatedAt: Date.now() } });
+        else plan.moves.push({ table: t.name, from, to: { ...from, ...tools.along(t, { [f.name]: next[f.name] }, from), updatedAt: Date.now() } });
       } catch (err) {
         plan.left.push({ id, message: said(err) });
       }
@@ -277,8 +277,9 @@ export function recordBulk(tools: Tools, tables: readonly TableSpec[], rowsOf: (
     const going = new Set(others.map((r) => r.id));
     const edits = new Map<string, Move>();
     const edit = (table: string, r: AppRecord, fields: Record<string, unknown>) => {
-      const had = edits.get(`${table}:${r.id}`);
-      edits.set(`${table}:${r.id}`, { table, from: r, to: { ...(had?.to ?? r), ...fields, updatedAt: Date.now() } });
+      const now = edits.get(`${table}:${r.id}`)?.to ?? r;
+      const spec = tables.find((o) => o.name === table);
+      edits.set(`${table}:${r.id}`, { table, from: r, to: { ...now, ...(spec ? tools.along(spec, { ...fields }, now) : fields), updatedAt: Date.now() } });
     };
     if (Object.keys(filled).length > 0) edit(t.name, kept, filled);
     let links = 0;

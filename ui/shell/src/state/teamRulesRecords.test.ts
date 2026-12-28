@@ -14,7 +14,7 @@ const table = vi.hoisted(() => (app: string, name: string, one: string, many: st
     output: { type: "object", "x-record": { one, many, title: "name", ...(team ? { team } : {}), fields }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } },
   { id: `${app}.${name}.add.v1`, appId: app, sideEffect: "write", input: { type: "object", properties: {}, required } },
 ]);
-const APPS = vi.hoisted(() => ({ on: true }));
+const APPS = vi.hoisted(() => ({ on: true, /** The names that fields of the leads had before. */ moved: undefined as Record<string, string[]> | undefined }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const down = () => { if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); };
@@ -55,7 +55,7 @@ vi.mock("../api/client", async (orig) => {
     return { task: structuredClone(t), comments: [], standing: { done: t.column === "done", columnName: NAMES[t.column] } };
   };
   const actions = async () => (APPS.on ? [
-    ...table("local.pipeline", "leads", "Lead", "Leads", "k3y9k3y9", { name: "text", stage: "choice", source: "choice", paid: "yesno", call: "date", owner: "text" }, { stage: ["New", "Talking", "Won", "Lost"], source: ["Website", "Friend"] }),
+    ...table("local.pipeline", "leads", "Lead", "Leads", "k3y9k3y9", { name: "text", stage: "choice", source: "choice", paid: "yesno", call: "date", owner: "text" }, { stage: ["New", "Talking", "Won", "Lost"], source: ["Website", "Friend"] }).map((a) => (APPS.moved && a.output ? { ...a, output: { ...a.output, "x-record": { ...a.output["x-record"], moved: APPS.moved } } } : a)),
     ...table("local.visits", "visits", "Visit", "Visits", "v1s1ts00", { name: "text", day: "date", host: "text", state: "choice" }, { state: ["Planned", "Done"] }, ["name", "day"]),
     ...table("local.mine", "things", "Thing", "Things", null, { name: "text" }, {}),
   ] : []);
@@ -103,7 +103,7 @@ effect(() => { for (const t of toasts.value) if (!told.includes(t.text)) told.pu
 const anew = () => { resetRulesForTests(); resetRecordRulesForTests(); };
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") }); linksSettle.ms = 10; localStorage.clear(); anew(); APPS.on = true;
+  vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") }); linksSettle.ms = 10; localStorage.clear(); anew(); APPS.on = true; APPS.moved = undefined;
   for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
   Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, me: "u_ben", viewer: false, down: false, bodies: [], short: false });
   // The window's two ears, as main.tsx wires them.
@@ -123,6 +123,15 @@ describe("a record that becomes something", () => {
     // Saved again with nothing new about its stage, it did not become Won.
     await saves({ r1: { ...said("r1"), source: "Friend" } }); await settle();
     expect(titles()).toHaveLength(1);
+  });
+  it("counts too when it stands under the name the field had before, and a change is kept under both", async () => {
+    APPS.moved = { stage: ["phase"] }; for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
+    old("r1", { stage: undefined, phase: "Talking" }); rule("won", WON); await readyForRecords();
+    await saves({ r1: { ...said("r1"), phase: "Won" } }); await settle();
+    expect(portal.bodies).toHaveLength(1);
+    const place = here();
+    expect(await setRecord(place, APP, "record:leads:r1", { stage: "Lost" }, { stage: "Won" })).toMatchObject({ ok: true, was: { stage: "Won" } });
+    expect(said("r1")).toMatchObject({ stage: "Lost", phase: "Lost" });
   });
   it("is seen to in one Mini: not in a teammate's, nor again in this person's other computer", async () => {
     old("r1"); rule("won", WON); await readyForRecords();

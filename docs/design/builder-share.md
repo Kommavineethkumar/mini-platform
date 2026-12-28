@@ -39,6 +39,38 @@ the inbox one press adds it, for that person only, and the end offers Open and w
 | An admin is asked | They get "Ravi asks to share an app", see who would get it and what it can use, and say yes, or no with a reason. The sender hears the answer in the inbox |
 | Someone outside | **Send as a file** saves the app as a file. It holds the app and never records. The other person chooses the file in Library › More › Install from file |
 
+## Who looks after an app
+
+A shared app has one owner, the person who shared it first. The app's page in the Library and its settings say who that is, under
+**Looked after by**. The owner sends its next versions. Handing over a *draft* in Builder is something else: whoever carries on there
+gets an app of their own (`builder-team-apps.md`). Here it stays the very app: the id, the versions and everybody's records are the same.
+
+| What happens | How it goes |
+| --- | --- |
+| The owner moves on | **Hand over** asks one person, with a note. They find "Asha asks you to look after Team lunch" in the inbox. It changes hands when they say yes, and not before; the owner can take the question back |
+| The owner has left | The admins where it is shared get a row, "Asha left, so who looks after Team lunch". An admin takes it on at once, or asks someone. The app works as before meanwhile, and its page says that nobody sends new versions |
+| Someone is removed, with their work given to a teammate | The apps go to that teammate too, who is told |
+| The next owner changes it | **Open in Builder** brings that very app into their Builder: the same id, version and shared records. What they send is an update for everyone who has it. When their copy is not the newest, they update first |
+| The old owner opens Share | It says who looks after the app now. A version sent some other way waits for an admin, as from anybody else |
+| Nobody should use it any more | **Retire** takes it out of the Library and stops new versions, with a reason and the app to use instead, when there is one. People who have it are told, and keep it with every record |
+| Someone needs the records later | **Retired here**, at the foot of the Library, still has the app. Adding it opens the same shared records |
+| It was a mistake | **Bring it back**, in one press, by the owner or an admin where it is shared |
+
+Retiring is not deleting. Nothing on anyone's computer is touched, and shared records stay in the workspace. **Stop sharing** is
+smaller: it is for one place, and says nothing to the people who have the app.
+
+| Part | Where |
+| --- | --- |
+| Who may do what, the inbox rows, what happens when someone leaves | `crates/mini-portal/src/service/app_keeping.rs` |
+| The window, the row and the banner, the retired list | `KeepApp.tsx`, `KeepLine.tsx`, `RetiredApps.tsx`, `keepModel.ts` in `ui/shell/src/pages/library/` |
+| Bringing the very app into another Builder | `ui/shell/src/frame/CustomiseApp.tsx` (`carryOn`), `same` in `apps/builder/src/core/carry.ts` |
+
+- Only someone who can share its updates everywhere the app is shared can look after it. The list offers nobody else.
+- An app that is also shared in another organisation, or with everyone, does not change hands from here: the window says why.
+- What its shared records are kept under is read from the installed package by the host (`builder_team_key`). Without it the next
+  version would open empty for everybody.
+- A Portal that does not know this says nothing, and the window's parts are not shown (`app.keeping` in `GET /health`).
+
 ## How it works
 
 | Part | Where |

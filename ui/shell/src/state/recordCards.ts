@@ -10,7 +10,7 @@ import { appLine, recordName, tableOf, upper } from "@mini/sdk/madeRecords";
 import { allFrames, post, type FrameCtx } from "../frame/bridge";
 import { readTeamRoom, roomClosed } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
-import { mayUseRecords, recordsPlace, type SharedTable, sharedTables } from "./madeRecords";
+import { asNow, mayUseRecords, recordsPlace, type SharedTable, sharedTables } from "./madeRecords";
 import { appById, eventTaps } from "./store";
 
 type Asker = { id: string; firstParty?: boolean };
@@ -42,7 +42,7 @@ const reading = new Map<string, Promise<CoreEntry[]>>();
 function rowsOf(scope: CollabScope, t: SharedTable): Promise<CoreEntry[]> {
   const room = recordsRoom(t.team, t.table), key = JSON.stringify([scope.key, t.appId, room]), have = reading.get(key);
   if (have) return have;
-  const now = readTeamRoom(scope, t.appId, room).finally(() => { if (reading.get(key) === now) reading.delete(key); });
+  const now = readTeamRoom(scope, t.appId, room).then((all) => all.map((e) => asNow(t, e))).finally(() => { if (reading.get(key) === now) reading.delete(key); });
   reading.set(key, now);
   return now;
 }

@@ -14,6 +14,7 @@ mod agent_services;
 mod announcements;
 mod api;
 mod app_servers;
+mod app_keeping;
 mod app_sharing;
 mod appconfig;
 mod blocked_escalation;

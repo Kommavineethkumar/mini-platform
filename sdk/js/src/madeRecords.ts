@@ -34,6 +34,8 @@ export interface MadeTable {
   team?: string;
   /** The fields a new record cannot be without. */
   required?: string[];
+  /** The names a field had before, the last one first; none for one that was of another kind too: only the app can tell what it holds. */
+  moved?: Record<string, string[]>;
 }
 
 const TYPES: ReadonlySet<string> = new Set(["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list"]);
@@ -71,7 +73,8 @@ export function madeTables(actions: readonly MadeAction[]): MadeTable[] {
     });
     if (!one || !many || !fields.some((f) => f.name === title) || fields.some((f) => f.name === "createdAt" || f.name === "updatedAt")) continue;
     const needs = (adds.get(`${a.appId} ${besideList(a.id, "add")}`) ?? []).filter((n): n is string => fields.some((f) => f.name === n));
-    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}) });
+    const earlier = Object.entries(isRecord(said.moved) ? said.moved : {}).flatMap(([f, olds]) => (fields.some((x) => x.name === f) && Array.isArray(olds) ? [[f, olds.filter((o): o is string => typeof o === "string" && NAME.test(o)).slice(0, 8)] as const] : []));
+    out.push({ appId: a.appId, app: appLine(a.appName) || upper(a.appId.split(".").pop() ?? a.appId), table: m[1].split(".").pop() ?? "", one, many, title, list: a.id, fields, ...(typeof said.team === "string" && TEAM.test(said.team) ? { team: said.team } : {}), ...(needs.length ? { required: needs } : {}), ...(earlier.length ? { moved: Object.fromEntries(earlier) } : {}) });
   }
   return out.sort((a, b) => a.app.localeCompare(b.app));
 }

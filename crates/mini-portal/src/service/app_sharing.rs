@@ -215,7 +215,7 @@ pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<Value>
     for (listing, mut row) in tx.listing_notices(org, &user.id)? {
         let Some(l) = tx.listing_by_id(&listing)? else { continue };
         let holds = match row["kind"].as_str().map(ListingNoticeKind::parse).transpose()? {
-            Some(ListingNoticeKind::Shared) => packages::listing_visible(tx, user, &l)?,
+            Some(ListingNoticeKind::Shared) => packages::listing_visible(tx, user, &l)? && !app_keeping::is_retired(tx, Some(org), &l.package_id)?,
             // While the place's bot is checking it, there is nothing for a person to do yet.
             Some(ListingNoticeKind::Review) => l.status == ListingStatus::Pending && !vibe::bot_has_it(tx, &l)? && perm::can(tx, user, Perm::Approve, &target(l.scope_kind, l.scope_id.as_deref()))?,
             Some(ListingNoticeKind::Decided) => matches!(l.status, ListingStatus::Approved | ListingStatus::Rejected | ListingStatus::Blocked)

@@ -3,7 +3,7 @@
 // The rows are the Portal's own (`GET /orgs/{org}/notifications`); nothing here invents a notification type.
 
 import * as MINI from "@mini/types/appIds";
-import { addressParts, appNotificationWords, isAppNotification, isOwnNotice, isThanks, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
+import { addressParts, appNotificationWords, isAppNotification, isKeepingNotification, isOwnNotice, isThanks, notificationWords, type AppKeepingNotification, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
 import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
@@ -94,7 +94,7 @@ export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
 
 /** Whether a notification waits on this person: it is given to them, so it comes first and no mute keeps it back. */
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
-  if (isAppNotification(n)) return n.kind === "time_away" || (n.kind === "announcement" ? n.confirm : n.kind === "app_review");
+  if (isAppNotification(n)) return n.kind === "time_away" || (n.kind === "announcement" ? n.confirm : n.kind === "app_review" || n.kind === "app_offer" || n.kind === "app_alone");
   switch (n.kind) {
     case "message": case "task": return isOwnNotice(n) || (!isThanks(n) && (handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null || asksHowOf(n, me)));
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
@@ -224,7 +224,8 @@ export function placeFrom(at: PlaceIds | undefined, to: PlaceIds, words: string,
 
 /** An app nobody here can name is left out of the button's words. */
 const openInApp = (appId: string, words?: NoteWords): string => { const name = words?.app(appId)?.trim(); return name ? `Open in ${name}` : "Open"; };
-const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "time_away" ? (n.asks ? "Answer" : "Choose someone else") : n.kind === "announcement" ? (n.confirm ? "Read and confirm" : "Read it") : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
+const KEEPING_OPENS: Record<AppKeepingNotification["kind"], string> = { app_offer: "Answer", app_passed: "See the app", app_declined: "Choose someone else", app_given: "See the app", app_alone: "Choose someone", app_retired: "See what changes" };
+const openLabelOf = (n: InboxNote, words?: NoteWords): string => (isDiscussion(n) || leadsTo(n, words) ? openInApp(discussed(n)?.appId ?? leadsTo(n, words)?.app ?? "core", words) : n.kind === "time_away" ? (n.asks ? "Answer" : "Choose someone else") : n.kind === "announcement" ? (n.confirm ? "Read and confirm" : "Read it") : n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isKeepingNotification(n) ? KEEPING_OPENS[n.kind] : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
 /** How a row words the answer to a hand-over, before the title: "Ben has", "Ben gave back", "Ben took back", "Ben finished", "Ben said “Looks good” to". */
 const CAME: Record<Outcome["came"], string> = { taken: "has", returned: "gave back", retaken: "took back", finished: "finished", looked: "said “Looks good” to", help: "can help with", track: "is on track with", slow: "has a new date for", stuck: "is stuck on" };
@@ -359,8 +360,15 @@ export type PresenceBook = ReadonlyMap<string, Teammate & { scope: string; accou
 export interface PresenceEvent {
   account?: unknown; orgId?: unknown; mine?: unknown;
   scope?: { kind?: unknown; workspaceId?: unknown; projectId?: unknown };
-  data?: { session?: unknown; bye?: unknown; peer?: { id?: unknown; name?: unknown } };
+  /** `ago`: how long (ms) before this it was heard, for who was here already when this window or its host began to listen. */
+  data?: { session?: unknown; bye?: unknown; ago?: unknown; peer?: { id?: unknown; name?: unknown } };
 }
+
+/** When a heartbeat was heard: now, or as long ago as it says. */
+export const heardAt = (ev: PresenceEvent, now: number): number => {
+  const ago = ev.data?.ago;
+  return typeof ago === "number" && ago > 0 ? now - Math.min(ago, PRESENCE_TTL_MS) : now;
+};
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -376,7 +384,9 @@ export function applyPresence(book: PresenceBook, ev: PresenceEvent, now: number
   const key = `${account}|${org}|${workspace}|${project}|${id}`;
   const next = new Map(book);
   if (ev.data?.bye === true) { next.delete(key); return next; }
-  next.set(key, { id, name: str(ev.data?.peer?.name).trim() || "A teammate", seenAt: now, scope: key, account, org, workspace, project });
+  const seenAt = heardAt(ev, now);
+  if ((book.get(key)?.seenAt ?? 0) > seenAt) return book;
+  next.set(key, { id, name: str(ev.data?.peer?.name).trim() || "A teammate", seenAt, scope: key, account, org, workspace, project });
   return next;
 }
 

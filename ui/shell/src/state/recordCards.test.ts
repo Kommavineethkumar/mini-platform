@@ -49,6 +49,11 @@ describe("a record as a card", () => {
       status: { field: "status", value: "Talking", label: "Talking", done: false, choices: [{ label: "New", value: "New", done: false }, { label: "Talking", value: "Talking", done: false }, { label: "Won", value: "Won", done: true }] },
     } });
   });
+  it("shows what stands under the name a field had before, and nothing of one that only the app can tell", async () => {
+    portal.actions = [table({ moved: { status: ["stage"], call: ["when"], meet: [] } })]; tell({ type: "apps.changed" });
+    lead("r1", { status: undefined, stage: "Talking", when: "2026-12-30", meet: "2027-01-04T14:30" });
+    expect(await one()).toMatchObject({ is: "here", record: { status: { field: "status", value: "Talking" }, dates: [{ label: "Call", day: "2026-12-30" }] } });
+  });
   it("offers no change to somebody who may only look", async () => {
     contexts.value = tree("viewer"); lead("r1");
     expect(await one()).toMatchObject({ is: "here", record: { status: { label: "New", choices: [] } } });

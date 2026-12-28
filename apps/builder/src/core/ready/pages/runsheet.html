@@ -9,14 +9,14 @@
 
 /* What is on and what comes next, to be read while walking past. */
 .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
-.on { display: grid; align-content: start; gap: 6px; padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--card); }
-.on h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.on { display: grid; align-content: start; gap: 6px; padding: 20px; border-width: 1px; border-style: solid; background: var(--card); }
+.on h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .on .left { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .on .label-words { color: var(--muted); font-size: 13px; }
-.on.first { border-color: var(--accent); background: var(--accent-soft); }
+.on.first { border-color: color-mix(in srgb, var(--accent) 18%, transparent); background: linear-gradient(color-mix(in srgb, var(--accent) 12%, var(--card)), color-mix(in srgb, var(--accent) 4%, var(--card))); }
 .on.next h2 { font-size: 18px; }
-.on .bar { height: 6px; margin-top: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
-.on .bar i { display: block; height: 100%; width: calc(var(--part) * 1%); border-radius: 3px; background: var(--accent); }
+.on .bar { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--rest); overflow: hidden; }
+.on .bar i { display: block; height: 100%; width: calc(var(--part) * 1%); border-radius: 4px; background: color-mix(in srgb, var(--accent) 75%, var(--card)); }
 .shift { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .shift .button { min-height: 34px; padding: 0 12px; font-variant-numeric: tabular-nums; }
 
@@ -29,7 +29,7 @@
 .day .was { display: block; color: var(--wait); font-size: 12px; }
 .row .box { margin-top: 2px; }
 .row .press { min-height: 24px; font-weight: 600; line-height: 22px; }
-.row[data-on] { background: var(--accent-soft); box-shadow: -12px 0 var(--accent-soft), 12px 0 var(--accent-soft); }
+.row[data-on] { border-top-color: transparent; margin-inline: -12px; padding-inline: 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
 .row[data-done] :is(time, .press) { color: var(--muted); font-weight: 400; }
 .row[data-done] .press { text-decoration: line-through; }
 .row .note { color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -73,20 +73,21 @@
 <!--together-->
 <script type="application/json" data-mini-tables>
 {"events":{"one":"event","many":"events","title":"name","fields":{"name":"text!","day":"date!","place":"text"},"labels":{"name":"what is it","place":"where"}},
- "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"datetime"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
+ "lines":{"one":"part of the plan","many":"parts of the plan","title":"what","fields":{"event":"link!: events","what":"text!","at":"datetime!","minutes":"number","who":"text","where":"text","note":"long","done":"yesno","planned":"text"},"labels":{"what":"what happens","at":"starts","minutes":"minutes it takes","who":"who does it","note":"good to know"}}}
 </script>
 <script>
-// ---- What this app keeps ----------------------------------------------------------------
+// ---- What this app keeps ----
 const TABLES = { events: mini.table("events"), lines: mini.table("lines") };
 /** What goes with a record when it is removed, the fields with a name of a person, and the ones the app sets itself. */
 const PARTS = { events: [["lines", "event"]] };
 const WHO = { lines: ["who"] };
+// The time as it was planned is kept as text, so that Schedule shows each part once.
 const QUIET = { lines: ["event", "done", "planned"] };
 const CHECK = { lines: (v) => (v.minutes != null && !(v.minutes >= 0 && v.minutes <= 1440) ? "Give the minutes as a number from 0 to 1440." : "") };
 
 //together
 
-// ---- One event --------------------------------------------------------------------------
+// ---- One event ----
 const ms = (at) => +new Date(at);
 const later = (at, minutes) => timeOf(new Date(ms(at) + minutes * 60000));
 const linesOf = (e) => partsOf("lines", "event", e.id).sort((a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt);
@@ -158,19 +159,19 @@ function lineRow(x, isLate) {
     make("div", "", make("time", "", clock(x.at)), x.minutes ? make("div", "lasting", lasts(x.minutes)) : "", x.planned && x.planned !== x.at && make("span", "was", `was ${clock(x.planned)}`)),
     ticker("lines", x, x.what),
     make("div", "", nameOf("lines", x, x.what), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("p", "note", x.note)),
-    x.done ? person(x.who) : taker("lines", x.id, x.who, x.what, () => changeAll("lines", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)));
+    x.done ? person(x.who) : taker("lines", x.id, x.who, x.what, () => changeAll("lines", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)), onBoard("lines", x));
   li.toggleAttribute("data-done", x.done);
   return li;
 }
 /** Everything that is still to come starts earlier or later. The first time as planned stays beside it. */
 function move(ahead, n) {
-  changeAll("lines", ahead.map((x) => { const at = later(x.at, n); return [x.id, { at, planned: (x.planned || x.at) === at ? null : x.planned || x.at }]; }), `${count(ahead.length, "part")} ${Math.abs(n)} min ${n > 0 ? "later" : "earlier"}`);
+  changeAll("lines", ahead.map((x) => { const at = later(x.at, n); return [x.id, { at, planned: (x.planned || x.at) === at ? "" : x.planned || x.at }]; }), `${count(ahead.length, "part")} ${Math.abs(n)} min ${n > 0 ? "later" : "earlier"}`);
 }
 function asText(e, all) {
   return [line(e.name, dateWords(e.day), e.place), "", ...all.map((x) => `${clock(x.at)} ${line(x.what, x.minutes && lasts(x.minutes), x.who, x.where, x.note.replace(/\s*\n\s*/g, " "))}`)].join("\n");
 }
 
-// ---- Events -----------------------------------------------------------------------------
+// ---- Events ----
 /** A new event starts with the plan of the one before, on its own day. */
 function newEvent() {
   const last = rows("events").filter((e) => !e.demo).sort((a, b) => b.createdAt - a.createdAt)[0], plan = last ? linesOf(last) : [];
@@ -183,7 +184,7 @@ function newEvent() {
 function changeEvent(id) {
   edit("events", { id, then: (e, was) => {
     const by = Math.round((asDate(e.day) - asDate(was.day)) / 86400000), all = by ? linesOf(e) : [], on = (at) => at && `${addDays(at.slice(0, 10), by)}${at.slice(10)}`;
-    if (all.length) changeAll("lines", all.map((x) => [x.id, { at: on(x.at), planned: on(x.planned) || null }]), "The plan moved with the day");
+    if (all.length) changeAll("lines", all.map((x) => [x.id, { at: on(x.at), planned: on(x.planned) || "" }]), "The plan moved with the day");
   } });
 }
 function addLine() {
@@ -222,7 +223,7 @@ const widget = (own) => {
 const reminders = (own) => own("lines").filter((x) => !x.done && isMe(x.who)).map((x) => ({ at: ms(x.at) - 600000, text: `In 10 minutes: ${line(x.what, x.where)}` }));
 function draw() { drawDay(); drawNow(); drawEvents(); }
 
-// ---- Examples ---------------------------------------------------------------------------
+// ---- Examples ----
 // The day of the example is today and in full swing, whatever the time is, so that Now and Next show how they work.
 {
   const near = new Date(Math.floor(Date.now() / 900000) * 900000), at = (minutes) => timeOf(new Date(+near + minutes * 60000));

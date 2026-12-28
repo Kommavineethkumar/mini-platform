@@ -58,7 +58,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
 /** The rules each block needs beside the kit's, as a string literal for its source. They dress a made app, not Mini. */
 const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}select.field{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;color:var(--text);font-size:14px;overflow-wrap:anywhere}'),
+  fields: JSON.stringify('[data-mini-fields]>.label{align-content:start}[data-mini-fields]>.mk-yes{align-content:end}:root.dark [data-mini-fields]{color-scheme:dark}.dialog:has(.mk-many){width:min(600px,calc(100vw - 32px))}select.field{appearance:none;-webkit-appearance:none;padding-inline-end:32px;background:linear-gradient(45deg,transparent 50%,var(--muted) 50%) right 18px center/5px 5px no-repeat,linear-gradient(135deg,var(--muted) 50%,transparent 50%) right 13px center/5px 5px no-repeat,var(--card);text-overflow:ellipsis}select.field:dir(rtl){background-position:left 13px center,left 18px center}.mk-check{display:flex;align-items:center;gap:8px;min-height:var(--field,40px);color:var(--text);font-size:14px;cursor:pointer}.mk-check input{appearance:none;-webkit-appearance:none;display:grid;place-content:center;flex:none;width:18px;height:18px;margin:0;border:1.5px solid var(--muted);border-radius:5px;background:var(--card);cursor:pointer}.mk-check input:checked{border-color:var(--accent);background:var(--accent)}.mk-check input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid var(--on-accent);border-width:0 2px 2px 0;transform:rotate(45deg)}.mk-file{display:flex;align-items:center;gap:8px;min-height:64px;color:var(--text);font-size:14px;overflow-wrap:anywhere}.mk-in{position:absolute;width:1px;height:1px;opacity:0}.mk-drop{position:relative;display:flex;align-items:center;justify-content:center;min-height:64px;padding:8px 12px;border:1px dashed var(--muted);border-radius:var(--radius,8px);color:var(--muted);font-size:14px;text-align:center;cursor:pointer}.mk-drop:hover,.mk-over .mk-drop{border-color:var(--accent);color:var(--text)}.mk-over .mk-drop{background:var(--accent-soft)}.mk-drop:focus-within{outline:2px solid var(--accent);outline-offset:2px}.mk-drop[hidden],.mk-file[hidden]{display:none}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   board: JSON.stringify('.mk-lanes *{text-wrap:wrap}.mk-lanes .list,.mk-card,.mk-open{display:block}.mk-card+.mk-card{margin-top:8px}.mk-card{user-select:none;-webkit-user-select:none}.mk-card:not([data-move]){cursor:default}.mk-open{width:100%;border-radius:6px;outline-offset:0;min-height:28px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;text-align:start;cursor:pointer;overflow-wrap:anywhere}.mk-open:hover{text-decoration:underline}span.mk-open{cursor:inherit;text-decoration:none}.mk-top{display:flex;align-items:center;gap:8px}.mk-top h2,.mk-foot .sub{flex:1;min-width:0;overflow-wrap:anywhere}.mk-foot{display:flex;align-items:center;gap:8px;min-height:28px}.mk-move{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:28px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;text-align:center;text-align-last:center;cursor:pointer}.mk-move:hover{color:var(--text);border-color:var(--muted)}.mk-move option{background:var(--card);color:var(--text)}.mk-ghost{position:fixed;z-index:60;margin:0;pointer-events:none;box-shadow:0 12px 40px rgba(0,0,0,.2);list-style:none}.mk-lifted{opacity:.4}.lanes.mk-lanes{display:flex;gap:12px}.mk-lanes .lane{flex:1 0 78%}@media (min-width:761px){.lanes.mk-lanes{scroll-snap-type:none}.mk-lanes .lane{flex-basis:200px}}.mk-said{position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);font-size:1px;line-height:1px;text-overflow:ellipsis;white-space:nowrap}@media (prefers-reduced-motion:no-preference){.mk-card{transition:border-color 150ms,opacity 150ms}}'),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
@@ -123,28 +123,36 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     } else {
       const cap = miniEl("label", "", text, { for: id });
       if (need) cap.append(miniEl("span", "", " (required)", { "aria-hidden": "true" }));
-      row.append(cap, input);
-      if (type === "file") {
-        const line = miniEl("span", "mk-file"), what = miniEl("span", "grow", "", { role: "status" }), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + label });
+      row.append(cap);
+      if (type !== "file") row.append(input);
+      else {
+        const drop = miniEl("label", "mk-drop"), line = miniEl("div", "mk-file"), what = miniEl("span", "grow", "", { role: "status" }), off = miniEl("button", "button quiet", "Remove", { type: "button", "aria-label": "Remove the " + label });
+        input.className = "mk-in";
+        drop.append(input, miniEl("span", "", "Choose a file or drop it here"));
         const paint = () => {
-          what.textContent = f.busy ? "Adding the file" : f.file ? f.file.name : "";
-          line.hidden = !f.busy && !f.file;
+          drop.hidden = Boolean(f.busy || f.file);
+          line.hidden = !drop.hidden;
           off.hidden = !f.file || f.busy;
+          what.replaceChildren(f.busy ? "Adding the file" : f.file ? miniFile(f.file, true) : "");
         };
-        off.addEventListener("click", () => { f.file = null; paint(); input.focus(); });
-        input.addEventListener("change", async () => {
-          const chosen = input.files && input.files[0];
-          if (!chosen) return;
+        const take = async (chosen) => {
+          if (!chosen || f.busy) return;
           mark(f, "");
           f.busy = true;
           paint();
           try { f.file = await host.keepFile(chosen); } catch (err) { mark(f, err.message); }
           f.busy = false;
-          input.value = "";
           paint();
-        });
+        };
+        off.addEventListener("click", () => { f.file = null; paint(); input.focus(); });
+        input.addEventListener("change", () => { const chosen = input.files && input.files[0]; input.value = ""; take(chosen); });
+        const over = (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); row.classList.toggle("mk-over", e.type === "dragover"); };
+        row.addEventListener("dragover", over);
+        row.addEventListener("dragleave", over);
+        row.addEventListener("drop", (e) => { over(e); if (e.dataTransfer) take(e.dataTransfer.files[0]); });
+        row.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files[0]) { e.preventDefault(); take(e.clipboardData.files[0]); } });
         line.append(what, off);
-        row.append(line);
+        row.append(drop, line);
         paint();
       }
       row.append(f.err);
@@ -559,6 +567,21 @@ export const BLOCKS: Readonly<Record<string, string>> = {
  * declaration has them, so one that was added, renamed or hidden by hand (core/fieldsEdit.ts) changes the whole app by itself.
  */
 export const COMPOSED: Readonly<Record<string, string>> = {
+  /** A record's file: a picture small, or its name. A press opens it large in Mini's viewer (fileView.ts), which goes on to the others in `all`. */
+  miniFile: r`function miniFile(v, small, all) {
+  miniCss("file", ".mk-see{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:28px;padding:0;border:0;border-radius:var(--radius,8px);background:none;color:inherit;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}.mk-see:hover{text-decoration:underline}.mk-see.mk-doc{color:var(--accent)}.mk-see img{display:block;max-width:100%;max-height:240px;border-radius:var(--radius,8px)}.mk-see.mk-small img{flex:none;width:48px;height:48px;object-fit:cover}");
+  const host = typeof mini === "undefined" ? null : mini, el = miniEl("button", "mk-see" + (small ? " mk-small" : ""), v.name, { type: "button", "aria-label": "Open " + v.name });
+  if (!host || !host.viewFile) return miniEl("span", "", v.name);
+  el.addEventListener("click", (e) => { e.stopPropagation(); host.viewFile(v, all); });
+  if (!/^image\//.test(v.type)) { el.classList.add("mk-doc"); return el; }
+  const seen = miniFile.seen = miniFile.seen || {}, show = (src) => {
+    const img = miniEl("img", "", null, { alt: small ? "" : v.name, src });
+    seen[v.id] = src;
+    if (small) el.prepend(img); else el.replaceChildren(img);
+  };
+  if (seen[v.id]) show(seen[v.id]); else host.fileUrl(v).then(show, () => undefined);
+  return el;
+}`,
   tableFields: r`function tableFields(name, say) {
   const all = tableFields.all = tableFields.all || {}, had = all[name];
   if (had) return had;
@@ -567,18 +590,6 @@ export const COMPOSED: Readonly<Record<string, string>> = {
   const renamed = (f) => t.labels && t.labels[f], after = (f) => String(t.fields[f]).replace(/^[^:]*:/, "").split("|").map((w) => w.trim());
   const label = (f) => renamed(f) || (f.charAt(0).toUpperCase() + f.slice(1).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase());
   const more = (t.added || []).filter(has), long = (f) => kind(f) === "long";
-  const file = (v) => {
-    if (!v || !host || !host.fileUrl) return v ? v.name : "";
-    const a = miniEl("a", "", v.name, { download: v.name });
-    host.fileUrl(v).then((src) => {
-      a.href = src;
-      if (!/^image\//.test(v.type)) return;
-      const img = miniEl("img", "", null, { alt: v.name, src });
-      img.style.cssText = "display:block;max-width:100%;max-height:240px;border-radius:var(--radius,8px)";
-      a.replaceChildren(img);
-    }, (e) => { a.textContent = v.name + ": " + e.message; });
-    return a;
-  };
   const shown = (f, r, plain) => {
     const v = r[f], k = kind(f);
     if (k === "yesno") return v ? "Yes" : "No";
@@ -588,7 +599,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });
     if (k === "link") return say.name(after(f)[0], v);
     if (k === "list") return v.join(", ");
-    if (k === "file") return plain ? v.name : file(v);
+    if (k === "file") return plain ? v.name : miniFile(v, false, Object.keys(t.fields).filter((x) => kind(x) === "file").map((x) => r[x]));
     return k === "url" && !plain ? say.link(v) : String(v);
   };
   return all[name] = {
@@ -608,11 +619,12 @@ export const COMPOSED: Readonly<Record<string, string>> = {
 /** What each block calls. */
 export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   miniCss: ["miniEl"],
-  fields: ["miniEl", "miniCss", "miniKeep"],
+  miniFile: ["miniEl", "miniCss"],
+  fields: ["miniEl", "miniCss", "miniKeep", "miniFile"],
   board: ["miniEl", "miniCss", "miniKeep"],
   month: ["miniEl", "miniCss", "miniKeep", "miniDay", "miniWide"],
   chart: ["miniEl", "miniCss", "miniKeep", "miniWide"],
-  tableFields: ["miniEl"],
+  tableFields: ["miniEl", "miniFile"],
   picker: ["miniEl", "miniCss", "miniKeep"],
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,

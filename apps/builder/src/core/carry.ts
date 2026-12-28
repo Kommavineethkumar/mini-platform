@@ -9,6 +9,7 @@ import { commit, MAX_SOURCE_BYTES, reviveHeader, snapshotSha, withApp } from "./
 import { packDraft } from "./app/pack";
 import { deriveCaps } from "./app/permissions";
 import { sanitize } from "./app/sanitize";
+import { isTeamKey } from "./app/team";
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type CarriedFrom, readCarried, readTooks, sameApp, type Took, type TookAt } from "./carried";
 import { MAX_NAME } from "./draftCreate";
@@ -16,6 +17,7 @@ import { duplicateName } from "./duplicateName";
 import { revive } from "./edit";
 import { lookOf, namingOf, withNaming } from "./naming";
 import { type KvLike, withRow } from "./persist";
+import { sentEntry, withSent } from "./published";
 import { together } from "./teamMerge";
 import type { AppDraft, Draft } from "./types";
 import { uniqueId } from "./visual";
@@ -110,6 +112,9 @@ export interface TakeInput extends Known {
   at?: string;
   /** Put this together with what was changed here, instead of on top of it. */
   both?: boolean;
+  /** Not a copy: the very app, for whoever looks after it now (docs/design/builder-share.md, "Who looks after an app"). It keeps its id,
+   *  its version and what its shared records are kept under, so what is sent next is an update for everybody who has it. */
+  same?: { id: string; version: string; teamKey?: string };
 }
 export interface TakeOutput { project: string; name: string; number: number }
 export interface CopyRow {
@@ -195,6 +200,40 @@ function fits(app: AppDraft, shared: Shared | undefined, input: { header?: unkno
   return Boolean(page && bothOf(app, shared, page));
 }
 
+/** The app with this id here, when there is one. One at a time, as in `copiesOf`. */
+async function madeHere(kv: KvLike, list: unknown, id: string): Promise<(Draft & { app: AppDraft; projectId: string }) | undefined> {
+  for (const { id: project } of projectRows(list)) {
+    const kept = await kv.get(projectKey(project));
+    if (!kept || typeof kept !== "object" || (kept as { id?: unknown }).id !== id) continue;
+    const draft = revive(kept, DEFAULT_BLUEPRINT);
+    if (draft.app) return { ...draft, app: draft.app, projectId: project };
+  }
+  return undefined;
+}
+interface Same { id: string; version: string; teamKey?: string }
+function readSame(raw: unknown): Same | undefined {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof Same, unknown>>;
+  if (typeof s.id !== "string" || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(s.id) || s.id.length > 100 || typeof s.version !== "string" || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(s.version)) return undefined;
+  return { id: s.id, version: s.version, ...(isTeamKey(s.teamKey) ? { teamKey: s.teamKey } : {}) };
+}
+const partsOf = (v: string) => v.split(".", 3).map((n) => Number.parseInt(n, 10) || 0);
+const olderThan = (a: string, b: string) => { const x = partsOf(a), y = partsOf(b), i = x.findIndex((n, at) => n !== y[at]); return i >= 0 && x[i] < y[i]; };
+
+/** The very app in this Builder, at the version people have. Undefined when the one here is that far already, or further: it is opened as it is. */
+async function carriedOn(here: (Draft & { app: AppDraft; projectId: string }) | undefined, same: Same, page: { header: AppHeader; html: string }, look: { name: string; about: string; icon?: IconChoice }, now: number): Promise<(Draft & { projectId: string }) | undefined> {
+  if (here && !olderThan(here.version, same.version)) return undefined;
+  const { header, html } = page, icon = look.icon ? { icon: look.icon } : {};
+  const app = await commit(here?.app, {
+    html, header, status: "done", at: now, ask: `Go on with ${look.name}, version ${same.version}.`,
+    say: `This is the app that people have. Change what you like, then share it: everyone who has ${look.name} gets that as an update, and their records stay.`,
+  });
+  const base: Draft = here ?? { ...draftOf(DEFAULT_BLUEPRINT), id: same.id };
+  const draft = { ...withApp({ ...base, name: look.name, version: same.version, ...(look.about ? { description: look.about } : {}), ...icon, ...(same.teamKey ? { teamKey: same.teamKey } : {}) }, app), projectId: here?.projectId ?? uniqueId() };
+  // What people have is this version, so the next one that is sent gets the number after it.
+  const turn = draft.app?.turns[draft.app.head]?.id;
+  return turn ? { ...draft, sent: withSent(here?.sent, { ...await sentEntry(draft, turn, undefined, now), out: ["shared"] }) } : draft;
+}
+
 /** Storage that writes several values together or not at all (`storage.kv` `setMany`), so that nothing is half made. */
 export interface KvAll extends KvLike { setAll(entries: Record<string, unknown>): Promise<void> }
 
@@ -213,7 +252,13 @@ export async function takeApp(kv: KvAll, raw: unknown, now = Date.now()): Promis
   const sha = await snapshotSha(html), carried: CarriedFrom = { ...from, version: sha }, took = { from: { ...from, page: sha } satisfies Took, page: html };
 
   let draft: Draft & { projectId: string };
-  if (input.onto !== undefined) {
+  if (input.same !== undefined) {
+    const same = readSame(input.same);
+    if (!same) throw failed("invalid_input", "This app could not be read, so nothing was opened.");
+    const here = await madeHere(kv, list, same.id), on = await carriedOn(here, same, page, { name, about, icon }, now);
+    if (!on) return { project: here?.projectId ?? "", name: here?.name ?? name, number: (here?.app.head ?? 0) + 1 };
+    draft = on;
+  } else if (input.onto !== undefined) {
     const onto = typeof input.onto === "string" ? input.onto : "", kept = onto && projectRows(list).some((r) => r.id === onto) ? await kv.get(projectKey(onto)) : null;
     const copy = kept ? revive(kept, DEFAULT_BLUEPRINT) : null;
     // Only a copy of that very app, or the app it was copied from.
