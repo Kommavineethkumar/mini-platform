@@ -159,7 +159,7 @@ export const LOOK_CSS: readonly string[] = [
   `.view-tabs>button[aria-selected="true"]{${RAISED};color:var(--text)}`,
   `body .mk-pick{padding:4px;border-color:transparent;border-radius:14px;background:${wash(8)}}`,
   "body .mk-pick button{border-radius:10px}",
-  `body .mk-pick button[aria-checked=true]{${RAISED}}`,
+  `body .mk-pick button[aria-checked=true]{${RAISED};color:var(--text)}`,
   // Lanes are quiet troughs in the page and the cards in them stand out.
   `.lane{padding:12px;border-color:transparent;background:${wash(6)}}`,
   `.tile{padding:12px 14px;border-color:transparent;border-radius:16px;background:var(--card);box-shadow:0 1px 2px ${shade(8)},0 8px 18px -14px ${shade(40)}}`,
