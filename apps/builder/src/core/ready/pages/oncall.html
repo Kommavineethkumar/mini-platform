@@ -136,7 +136,7 @@ function drawNow() {
   const last = [turn, ...on].map((s) => s && before(s)).find((s) => s?.note);
   $("handed").hidden = !last;
   $("handed-by").textContent = last ? `What ${first(last.who)} handed over` : "";
-  $("handed-note").textContent = last?.note || "";
+  $("handed-note").replaceChildren(last ? mini.long(last.note) : "");
   const all = open(), done = rows("points").filter((p) => p.done && Date.now() - p.updatedAt < 86400000);
   $("points").replaceChildren(...upTo("points", [...all, ...done], pointRow));
   $("points-none").hidden = all.length + done.length > 0;
@@ -172,7 +172,7 @@ function drawAhead() {
 }
 function drawPast() {
   const at = now(), all = shifts().filter((s) => s.end <= at).reverse().slice(0, 60);
-  $("past").replaceChildren(...all.map((s) => make("li", "item", make("div", "grow", person(s.who), make("p", "sub", line(nearWords(dayIn(s.start)), hours(s))), make("p", s.note ? "note" : "sub", s.note || "Nothing was written down")), changer(s.note ? "Change" : "Write it down", "quiet", "shifts", s.id, () => handOver(s), `past ${s.id}`))));
+  $("past").replaceChildren(...all.map((s) => make("li", "item", make("div", "grow", person(s.who), make("p", "sub", line(nearWords(dayIn(s.start)), hours(s))), s.note ? make("div", "note", mini.long(s.note)) : make("p", "sub", "Nothing was written down")), changer(s.note ? "Change" : "Write it down", "quiet", "shifts", s.id, () => handOver(s), `past ${s.id}`))));
   $("past-none").hidden = all.length > 0;
 }
 

@@ -115,9 +115,9 @@ function watch(ctx: FrameCtx | undefined, scope: CollabScope, t: SharedTable): v
   mine.set(room, { scope, app: t.appId, table: t.table });
   watched.set(ctx, mine);
 }
-/** A table was written, by this person or a teammate; or something may have been missed, or an app came or went (`keys` absent: any of them). */
+/** A table was written, by this person or a teammate; or something may have been missed, or the team is in reach again, or an app came or went (`keys` absent: any of them). */
 function onEvent(ev: MiniEvent): void {
-  const all = ev.type === "portal.resync" || ev.type === "events.lagged" || ev.type === "apps.changed";
+  const all = ev.type === "portal.resync" || ev.type === "events.lagged" || ev.type === "apps.changed" || (ev.type === "portal.feed" && ev.open === true);
   if (!all && ev.type !== "portal.collab.ops") return;
   const room = isObj(ev.target) && typeof ev.target.id === "string" ? ev.target.id : "";
   // A read that was on its way may hold the record from before this.

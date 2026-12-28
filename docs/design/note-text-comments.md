@@ -61,4 +61,4 @@ Naming a teammate also reaches them when Notes is closed (`apps/notes/src/notice
 * Comments are started in Write or Split. In Preview the shortcut works when the chosen words stand in the text only once.
 * Only open comments are edited. The new wording of a suggestion is not: delete it and suggest again, so nobody accepts other words than the ones they read.
 * A change accepted in Preview goes in as a ticked box does there: with no text box on screen, Undo does not reach it.
-* One team keeps up to 2,000 entries. When that is nearly used up, comments resolved over a month ago and those of deleted notes can be cleared.
+* One team keeps up to 2,000 entries. Comments on a note go when the note is deleted for good: at once where it cannot be brought back, with **Delete for good** in "Recently deleted", and at the next deletion once its 30 days are over. When the room is nearly used up, comments resolved over a month ago and those of deleted notes can be cleared.

@@ -516,7 +516,7 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
         if (own.size >= max) throw new Error(`This app can keep ${max} ${t.many}. Remove some first.`);
         const now = Date.now();
         const last = made.get(t.name) ?? Array.from(own.values()).reduce((n, r) => Math.max(n, r.createdAt), 0);
-        const r = { ...tools.rules(t, tools.make(tables, t, tools.start(t, input), null, rowsOf, false, held.get(t.name)?.find), null), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
+        const r = tools.act(t, null, { ...tools.rules(t, tools.make(tables, t, tools.start(t, input), null, rowsOf, false, held.get(t.name)?.find), null), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord, "", input);
         own.set(r.id, r);
         held.get(t.name)?.note(r);
         made.set(t.name, r.createdAt);
@@ -530,7 +530,7 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
         const got = tools.roll(t, from, to, (k) => own.get(k));
         if (got.next && own.size >= max) throw new Error(`This app can keep ${max} ${t.many}. Remove some first.`);
         const early = got.drop && !tools.linked(tables, t, got.drop, rowsOf) ? got.drop : undefined;
-        const r = got.drop && !early ? (got.stays ?? to) : got.to;
+        const r = got.drop && !early ? (got.stays ?? got.to) : got.to;
         for (const x of got.next ? [r, got.next] : [r]) {
           own.set(x.id, x);
           held.get(t.name)?.note(x);

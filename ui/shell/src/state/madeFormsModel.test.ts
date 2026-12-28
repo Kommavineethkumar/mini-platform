@@ -120,6 +120,20 @@ describe("a form and its app over time", () => {
 });
 
 describe("filling one in", () => {
+  it("goes by the app's own checks and starts, also for somebody without the app", () => {
+    const says = { count: { checks: [{ op: ">=", to: { number: 1 } }, { op: "<=", to: { number: 5 } }], start: 2 }, back: { checks: [{ op: ">=", to: { field: "day" } }] }, size: { start: "L", was: { Large: "L" } }, tell: { start: true }, gone: { start: "x" }, day: { start: "whenever" } };
+    const t = table({ fields: [f("request", "text"), f("count", "number"), f("day", "date"), f("back", "date"), f("size", "choice", { options: ["S", "L"] }), f("tell", "yesno")] });
+    const e = madeFormOf({ table: "requests", name: "All", about: "", asks: t.fields.map((x) => ({ id: x.name, label: x.words, need: x.name === "request" })) }, { ...t, says: says as never }, [t], { by: ASHA, at: 1 });
+    // As the room gives it to a teammate: what fits no field is left out.
+    const [got] = readMadeForms([entry(ID, JSON.parse(JSON.stringify(e)))], APP, KEY) as [MadeForm];
+    expect(Object.keys(got.into.says ?? {})).toEqual(["count", "back", "size", "tell"]);
+    const wrong = (a: Record<string, string>) => madeAnswerProblems(got, { request: "x", ...a }, "2026-12-28");
+    expect(wrong({ count: "9", day: "2027-01-05", back: "2027-01-02" })).toEqual({ count: "The count must be from 1 to 5.", back: "The back cannot be before the day." });
+    expect(wrong({ count: "3", day: "2027-01-05", back: "2027-01-07" })).toEqual({});
+    // What is left out stays the app's to fill in (madeRecords.ts `freshRecord`); a box that is not ticked says no.
+    expect(answerFields(got, { request: "x" }, "Asha")).toEqual({ request: "x", tell: false });
+    expect(answerFields(got, { request: "x", count: "4", size: "S" }, "Asha")).toEqual({ request: "x", count: 4, size: "S", tell: false });
+  });
   const kinds = table({ fields: [f("request", "text"), f("mail", "email"), f("site", "url"), f("count", "number"), f("start", "datetime"), f("day", "date"), f("agree", "yesno"), f("size", "choice", { options: ["S", "L"] }), f("askedBy", "text")] });
   const all = (): MadeForm => form(madeFormOf({ table: "requests", name: "All", about: "", asks: kinds.fields.slice(0, 8).map((x) => ({ id: x.name, label: x.words, need: x.name === "request" })) }, kinds, [kinds], { by: ASHA, at: 1 }));
   it("says why an answer does not fit its field, and nothing of one left out", () => {

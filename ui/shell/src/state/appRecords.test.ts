@@ -5,18 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Context, ContextsTree, InstalledApp, MiniEvent } from "@mini/types";
 import type { FrameCtx } from "../frame/bridge";
 import { made } from "./appRecordsFixture";
+import { freshRecord } from "./madeRecords";
 
 const h = vi.hoisted(() => ({
   rooms: new Map<string, { head: number; entries: Record<string, { value?: unknown; seq: number; by: string; at: number; tomb?: boolean }>; can?: string }>(),
   notYours: false, calls: [] as string[], fail: null as null | ((method: string, path: string) => void), kv: {} as Record<string, unknown>,
-  posts: [] as [unknown, { type: string; [k: string]: unknown }][], frames: [] as unknown[], central: new Map<string, (ctx: unknown, msg: unknown) => void>(), installed: [] as unknown[],
+  posts: [] as [unknown, { type: string; [k: string]: unknown }][], frames: [] as unknown[], central: new Map<string, (ctx: unknown, msg: unknown) => void>(), installed: [] as unknown[], actions: [] as unknown[],
 }));
 const roomOf = (path: string) => { const u = new URL(path, "http://x"), [, , , , , , room = "", ops] = u.pathname.split("/"); return { id: `${u.searchParams.get("app_id")}/${room}`, ops: ops === "ops", since: Number(u.searchParams.get("since") ?? 0) }; };
 vi.mock("../api/client", async (o) => {
   const real = await o<typeof import("../api/client")>();
   return {
     ...real,
-    req: async (method: string, path: string, body?: { ops: { id: string; value: unknown; ifSeq?: number }[] }) => {
+    req: async (method: string, path: string, body?: { ops: { op?: string; id: string; value: unknown; ifSeq?: number }[] }) => {
       h.calls.push(`${method} ${path.split("?")[0]}`);
       h.fail?.(method, path);
       const { id, ops, since } = roomOf(path), r = h.rooms.get(id);
@@ -24,17 +25,17 @@ vi.mock("../api/client", async (o) => {
       const made = r.can ? { made: { can: r.can } } : {};
       if (!ops) return since ? { head: r.head, ...made, ops: Object.entries(r.entries).filter(([, e]) => e.seq > since).map(([k, e]) => ({ op: e.tomb ? "del" : "set", id: k, ...e })) } : { head: r.head, ...made, entries: structuredClone(r.entries) };
       const applied: unknown[] = [], rejected: unknown[] = [];
-      body?.ops.forEach((op, i) => { if (h.notYours) { rejected.push({ i, code: "not_yours" }); return; } if (op.ifSeq !== undefined && (r.entries[op.id]?.seq ?? 0) !== op.ifSeq) { rejected.push({ i, code: "conflict" }); return; } r.entries[op.id] = { value: op.value, seq: ++r.head, by: "u", at: 2 }; applied.push({ i, seq: r.head }); });
+      body?.ops.forEach((op, i) => { if (h.notYours) { rejected.push({ i, code: "not_yours" }); return; } if (op.ifSeq !== undefined && (r.entries[op.id]?.seq ?? 0) !== op.ifSeq) { rejected.push({ i, code: "conflict" }); return; } r.entries[op.id] = { value: op.value, seq: ++r.head, by: "u", at: 2, ...(op.op === "del" ? { tomb: true } : {}) }; applied.push({ i, seq: r.head }); });
       return { applied, rejected };
     },
-    api: { ...real.api, portal: async () => ({ members: [{ userId: "u", name: "Me" }, { userId: "v", name: "Asha" }] }), appToken: async (id: string) => { h.calls.push(`token ${id}`); return { token: id }; }, capAs: async (_t: string, _c: string, op: string) => (op === "get" ? { value: h.kv["team/v1/in-use"] } : { keys: Object.keys(h.kv) }) },
+    api: { ...real.api, actions: async () => h.actions, portal: async () => ({ members: [{ userId: "u", name: "Me" }, { userId: "v", name: "Asha" }] }), appToken: async (id: string) => { h.calls.push(`token ${id}`); return { token: id }; }, capAs: async (_t: string, _c: string, op: string) => (op === "get" ? { value: h.kv["team/v1/in-use"] } : { keys: Object.keys(h.kv) }) },
   };
 });
 vi.mock("../frame/bridge", async (o) => ({ ...(await o<object>()), allFrames: () => h.frames, handleCentrally: (t: string, fn: (ctx: unknown, msg: unknown) => void) => { h.central.set(t, fn); }, post: (ctx: unknown, m: { type: string }) => { h.posts.push([ctx, m]); } }));
 vi.mock("./takeStore", () => ({ appsIn: async () => h.installed }));
 const { HostError } = await import("../api/client");
 const { changeRecord, onRecordsEvent, placeFor, readRecords, resetAppRecordsForTests, sharedHere, sharedToAdd, wireAppRecords } = await import("./appRecords");
-const { contexts } = await import("./store");
+const { contexts, eventTaps } = await import("./store");
 
 const TABLES = "dev.mini.tables", SPACE: Context = { account: "acc", org: "acme", workspace: "acc/w" };
 const tree = (role: "member" | "viewer" | "guest" = "member"): ContextsTree => ({
@@ -50,14 +51,14 @@ const no = (status: number) => { throw new HostError(status, { code: "x", messag
 const event = (ops: unknown[] | undefined, head: number, over: Partial<MiniEvent> = {}): MiniEvent => ({ type: "portal.collab.ops", account: "acc", orgId: "acme", scope: { kind: "workspace", workspaceId: "w" }, target: { id: ROOM }, data: { head, ...(ops ? { ops } : {}) }, ...over }) as unknown as MiniEvent;
 
 beforeEach(() => {
-  h.notYours = false; h.calls = []; h.posts = []; h.fail = null; h.kv = {}; h.rooms.clear();
+  h.notYours = false; h.calls = []; h.posts = []; h.fail = null; h.kv = {}; h.actions = []; h.rooms.clear();
   h.installed = [app("local.repairs", "Repair desk"), app("dev.mini.board", "Board")];
   share("local.repairs");
   h.rooms.set(ROOM, { head: 2, entries: { r1: { value: { name: "Printer", status: "New", note: "kept" }, seq: 1, by: "v", at: 1 }, r2: { value: { name: "Lamp", status: "Done", demo: true }, seq: 2, by: "v", at: 1 } } });
   contexts.value = tree();
   h.frames = [];
 });
-afterEach(() => { vi.useRealTimers(); resetAppRecordsForTests(); });
+afterEach(() => { vi.useRealTimers(); resetAppRecordsForTests(); for (const tap of eventTaps) tap({ type: "apps.changed" } as never); });
 const kinds = async (ctx = frame()) => { const place = placeFor(ctx); return place ? (await sharedHere(place))?.map((s) => s.kind.appName) ?? null : "nowhere"; };
 
 describe("who is answered", () => {
@@ -196,6 +197,23 @@ describe("changing one", () => {
     expect(h.rooms.get(ROOM)?.entries.r1?.value).toEqual({ name: "Printer", status: "Done", takenBy: "Asha", note: "kept" });
     expect((await readRecords(frame(), OF)).records[0]?.fields.status).toBe("Done");
   });
+  it("finishes one that comes back as the app does, with what the app does by itself, and says no where the app would", async () => {
+    const TEAM = "k3y1k3y1", room = `local.repairs/${TEAM}.t-repairs`, x = { team: TEAM, rules: { "status: Done": { name: "Printer, fixed" } }, says: { cost: { checks: [{ op: "<=", to: { number: 50 } }] } }, repeats: { field: "code", date: "due", status: "status", done: ["Done"], open: "New", clear: { cost: null } } };
+    const actions = made({}, TEAM).map((a) => (a.output && "x-record" in (a.output as object) ? { ...a, output: { ...(a.output as object), "x-record": { ...(a.output as { "x-record": object })["x-record"], ...x } } } : a));
+    h.installed = [app("local.repairs", "Repair desk", actions)];
+    h.actions = actions.map((a) => ({ ...a, id: `local.${a.id}`, appId: "local.repairs", appName: "Repair desk", sideEffect: "none", input: { properties: { status: { enum: ["New", "Done"] } } }, output: { ...(a.output as object), properties: { items: { items: { properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } }));
+    for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
+    h.rooms.set(`local.repairs/${TEAM}.sharing`, { head: 1, entries: { sharing: { value: { on: true }, seq: 1, by: "v", at: 1 } } });
+    for (const r of ["comments", "links"]) h.rooms.set(`local.repairs/${TEAM}.${r}`, { head: 0, entries: {} });
+    h.rooms.set(room, { head: 4, entries: { r1: { value: { name: "Printer", status: "New", due: "2031-03-03", code: "Every week", cost: 9 }, seq: 4, by: "v", at: 1 } } });
+    expect(await changeRecord(frame(), { ...OF, record: "r1", fields: { cost: 80 } })).toEqual({ ok: false, says: "The cost must be 50 or less." });
+    expect(await set({ status: "Done" }, { status: "New" })).toEqual({ ok: true });
+    const kept = () => Object.fromEntries(Object.entries(h.rooms.get(room)?.entries ?? {}).filter(([, e]) => !e.tomb).map(([k, e]) => [k, e.value]));
+    expect(kept()).toMatchObject({ r1: { name: "Printer, fixed", status: "Done", code: "Does not repeat" }, r1_r2: { name: "Printer", status: "New", due: "2031-03-10", code: "Every week", cost: null } });
+    expect((await readRecords(frame(), OF)).records.map((r) => r.id)).toEqual(["r1", "r1_r2"]);
+    expect(await set({ status: "New" }, { status: "Done" })).toEqual({ ok: true });
+    expect(kept()).toEqual({ r1: expect.objectContaining({ name: "Printer", status: "New" }) });
+  });
   /** The room as it stands once a teammate has written to it. */
   const ahead = () => {
     const room = h.rooms.get(ROOM);
@@ -266,6 +284,16 @@ it("answers a view's messages by their id", async () => {
   expect(by.get("a")).toMatchObject({ type: "appRecords.kinds.result", kinds: [{ app: "local.repairs", many: "repairs" }] });
   expect(by.get("b")).toMatchObject({ type: "appRecords.change.result", answer: { ok: true } });
   expect(by.get("c")).toMatchObject({ kinds: [] });
+});
+
+describe("a new record", () => {
+  it("starts with what the app's own form starts with, unless something else is said", () => {
+    const f = (name: string, type: string, more = {}) => ({ name, words: name, type, ...more });
+    const t = { title: "name", fields: [f("name", "text"), f("count", "number"), f("size", "choice", { options: ["S", "L"] }), f("tell", "yesno"), f("kind", "choice", { options: ["A", "B"] })], moved: { count: ["pieces"] }, says: { count: { start: 2 }, size: { start: "L" }, tell: { start: true } } } as never;
+    const by = { id: "u_asha", name: "Asha" };
+    expect(freshRecord(t, { name: "x" }, by, 5)).toMatchObject({ name: "x", count: 2, pieces: 2, size: "L", tell: true, kind: "A", createdAt: 5, addedBy: "Asha", addedById: "u_asha" });
+    expect(freshRecord(t, { name: "x", count: 4, tell: false }, by, 5)).toMatchObject({ count: 4, pieces: 4, tell: false, size: "L" });
+  });
 });
 
 describe("adding to an app's records from the launcher", () => {

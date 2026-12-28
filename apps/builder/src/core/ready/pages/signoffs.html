@@ -304,7 +304,7 @@ function drawClients() {
     const all = piecesOf(c);
     return make("section", "panel", make("h3", "", nameOf("clients", c, c.client)), leadOf(c), make("p", "sub", line(c.closed && "Finished", c.says && `${c.says} signs off`, c.rounds && `${count(c.rounds, "round")} in the price`)), c.note && make("p", "note", c.note),
       make("p", "", stageCount(all) || "Nothing yet"),
-      make("div", "toolbar", !c.closed && named(button("See the work", "", () => { save("client", c.id); show("work"); }, `see ${c.id}`), `See the work for ${c.client}`), all.length > 0 && named(button("Copy where it stands", "quiet", () => copyText(`Where it stands: ${c.client}`, standing(c)), `stand ${c.id}`), `Copy where it stands for ${c.client}`), ...talk("clients", c)));
+      make("div", "toolbar", !c.closed && named(button("See the work", "", () => { save("client", c.id); show("work"); }, `see ${c.id}`), `See the work for ${c.client}`), all.length > 0 && named(button("Copy where it stands", "quiet", () => copyText(`Where it stands: ${c.client}`, () => standing(c)), `stand ${c.id}`), `Copy where it stands for ${c.client}`), ...talk("clients", c)));
   }));
 }
 const newClient = () => edit("clients", { given: { rounds: 2, lead: me() }, then: (c) => { save("client", c.id); show("work"); } });

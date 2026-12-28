@@ -25,6 +25,7 @@ One data block in the app's own page, so history, undo, edits and the review of 
 - `one` is one of them in words, `many` (optional) several, `title` the field that names a record.
 - A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
   `list`, `file`, `files`, or `worked: price times amount`, which works itself out and is never kept (`builder-worked-out.md`). `!` means it must be given. A choice left out is its first option.
+- A `long` text takes headings, lists, links and teammates' names as a person types them: `builder-app-long-text.md`.
 - `checks` and `defaults` (optional) say what a number, a date or a text has to fit and what a new record starts with: `builder-app-forms.md`.
 - `unique` after a text, number, date, datetime, email or url ("text! unique") means no two records have the same value: a SKU, a
   serial number. Text is compared trimmed and without case, blanks are not compared, and a record keeps a value it already shared.
@@ -128,7 +129,44 @@ to "Every year" (`sdk/types/recordRepeat.ts`). The app puts it in its form like 
 - `mini.table("visits").next(id)` gives the page the record that came after, for a line such as "Back on 5 January".
 
 It needs a date and a choice with a finished answer among its options. Where one is missing, the check `app.tables` says which. A person can hide or
-rename the fields in Fields; the eight answers keep their words. The Data window in Builder's preview changes a record as it is, without a next one.
+rename the fields in Fields; the eight answers keep their words in the record, and an app in another language shows them in that language. The Data window in Builder's preview changes a record as it is, without a next one.
+
+## What happens by itself
+
+A table says beside its fields what a record gets when it reaches a stage (`sdk/types/recordRules.ts`):
+
+```json
+"rules": {
+  "stage: Won": { "owner": "me", "followUp": "in 3 days", "note?": "Send the contract" },
+  "stage: Lost": { "followUp": "" }
+}
+```
+
+On the left stands a choice and one of its words, or a yesno and `yes` or `no`. On the right stand the fields that are set. A `?` after a name
+means only where that field is empty.
+
+- **What it can set.** A person or a next step: words, `"me"` for whoever made the change, or `"same as askedBy"` for another field of the record.
+  A date: `"today"`, `"in 3 days"`, `"in 2 working days"`, `"1 week after signed"`, `"2 days before due"`. A choice: one of its words. `""` empties a field.
+- **It is part of the change.** The person's stage and what follows from it are saved together, so nobody ever sees half of it. What the person
+  puts in the same change stays as they put it. What a rule sets starts no other rule, so nothing can go round in circles.
+- **It is the same whoever moves the record:** the page, the Agent, a job, a change to several at once, somebody with no connection, a task moved on the Board, a date moved in Schedule, a record changed in Tables. It is always done
+  as that person, so somebody who may not change the record sets nothing either. `"me"` is a name only where records are shared; in an app of
+  one's own, for the Agent and for a job, that field stays as it is.
+- **People see why.** Mini says it at the foot of the page to the one who made the change, "Stage became Won, so Owner is Priya and Follow up is 31 December 2026.",
+  with Undo. Later, Mini's own window of the record says it, and `mini.table("deals").why(id)` gives the page the same words and an `undo()`.
+- **Undo puts back what was set and leaves the stage.** A field somebody changed since stays as they left it, and is no longer spoken of.
+- **Going straight back,** within a minute, as after a card dropped in the wrong column, puts back what the first move set.
+- **Not done by it:** the maker's examples and samples, an import, a copy put back, and the app's own Undo. Those put a record as it was.
+- **With `checks` and `defaults`** ([builder-app-forms.md](builder-app-forms.md)). A value that would not pass a check is left out; the person's change and the rest go through.
+  Undo may put back a day that has passed since. What a new record starts with counts as filled in.
+- **Offline.** What an app set by itself never asks anybody a question. Where a teammate wrote something in the same field meanwhile, theirs stays.
+
+What was set is kept beside the record as `_auto` (names that start with `_` are Mini's own). No list, export or action shows it. Fields by hand
+keeps a rule in step: a word typed over still counts, a hidden field is passed over until it is back, and a word that can no longer be chosen takes its rule along.
+The Data window in Builder's preview changes a record as it is, and sets nothing. When the Agent changes many at once, each one does it; new ones it brings in do not.
+
+Of the ready-made apps, Request desk ("In progress" puts your name on a request nobody has), Reading log and Job search (the day it was finished, or applied for)
+work this way, and the page of a record says why. Another one says it in the same words, in the `rules` of its table (`core/ready/spec.ts`).
 
 ## Not here yet
 

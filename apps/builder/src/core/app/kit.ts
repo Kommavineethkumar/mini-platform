@@ -21,6 +21,7 @@
 // Pure: no DOM, no Preact.
 
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
+import { STILL_CSS } from "./calm";
 import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, TONE_VARS_CSS } from "./kitLook";
 import { ROOM_CSS } from "./kitRoom";
 import { languageCss, pageLanguage } from "./language";
@@ -61,12 +62,14 @@ const BASE_CSS = [
   "p{margin:0}",
   // A tick box is 18px and answers a press 5px around it (28px in all). `:where` lets any rule of the app's win.
   ':where(input[type="checkbox"],input[type="radio"]){position:relative;flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent)}',
+  // On Linux the browser draws an empty one white, also in the dark.
+  ':where(input[type="checkbox"]:not(:checked,:indeterminate),input[type="radio"]:not(:checked)){appearance:none;border:1.5px solid var(--muted);border-radius:4px;background:var(--card)}',
+  ':where(input[type="radio"]:not(:checked)){border-radius:50%}',
   ':where(input[type="checkbox"],input[type="radio"])::before{content:"";position:absolute;inset:-5px}',
   ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
   // The browser's own placeholder grey is under 3:1 on a card.
   "::placeholder{color:var(--muted)}",
   "[hidden]{display:none!important}",
-  "@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}}",
 ];
 
 /** The fill of the chosen row: neutral, as Mini's own lists have it. */
@@ -394,7 +397,8 @@ export function appKitCss(html?: string): string {
 /** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page). */
 export function appKitStyle(html?: string): string {
   const room = html === undefined ? "" : languageCss(pageLanguage(html));
-  return `<style ${APP_KIT_ATTR}>\n${sizesByText(`${appKitCss(html)}${room ? `\n${room}` : ""}`)}\n</style>`;
+  // What stops motion is no part of a style: it is for every app, also one made before styles.
+  return `<style ${APP_KIT_ATTR}>\n${sizesByText(`${appKitCss(html)}${room ? `\n${room}` : ""}\n${STILL_CSS.join("\n")}`)}\n</style>`;
 }
 
 // ---- helpers for the app's script -----------------------------------------------------------------

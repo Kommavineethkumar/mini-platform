@@ -182,6 +182,47 @@ describe("when it does not go through", () => {
   });
 });
 
+describe("all of an app's items whose keys start alike", () => {
+  const DEAL = "Acme renewal", KEY = "record:deals:a", RID = discussionEntryId(CANVAS, KEY);
+  const under = (bound: object = team) => sharedGone({ appId: CANVAS, viewId: "main", key: "record:", bound: bound as never }, true);
+  const put = (name: string, id: string, value: Record<string, unknown>) => room(name).set(id, { value: { v: 1, view: "main", ...value }, seq: ++portal.head, by: "u_leo", at: 1 });
+  function records() {
+    line("u_priya", KEY, DEAL); line("u_me", KEY, DEAL); line("u_priya");
+    put("shelf", RID, { app: CANVAS, key: KEY, title: DEAL, by: "u_leo", byName: "Leo", at: 5, pos: 1 });
+    put("items", RID, { app: CANVAS, key: KEY, title: DEAL, conversation: "c1", count: 2, lastSeq: 2, lastAt: 9, lastBy: "u_leo", lastByName: "Leo" });
+    // Another app's, with a key that starts the same.
+    put("shelf", discussionEntryId("dev.mini.files", KEY), { app: "dev.mini.files", key: KEY, title: "Files' own", by: "u_leo", byName: "Leo", at: 5, pos: 2 });
+  }
+
+  it("leave together, and what the app has besides and what other apps have stays", async () => {
+    records(); await start(); under(); await pass(); await pass(EVERY_MS);
+    expect(held()).not.toContain(DEAL);
+    expect(seen()).toEqual([[TITLE, ["priya changed a card"]]]);
+    expect(shelfRows.value.map((r) => r.title)).toEqual(["Files' own"]);
+    expect(room("items").get(RID)?.value).toMatchObject({ title: NO_LONGER_SHARED, conversation: "c1" });
+    expect(localStorage.getItem("mini.taken.owed.v1")).toBeNull();
+  });
+
+  it("are not written about where the team has none, and what waits to be told of one is not sent", async () => {
+    await start();
+    sharedDid("p", "handed it over", { appId: CANVAS, viewId: "main", key: KEY, title: DEAL, bound: team as never }); did("changed a card");
+    under(); await pass(EVERY_MS * 2);
+    expect(held()).not.toContain(DEAL);
+    expect(seen()).toEqual([[TITLE, ["You changed a card"]]]);
+    expect(portal.writes).toHaveLength(1);
+  });
+
+  it("are tried again after a restart, with no key and no name kept for it", async () => {
+    records(); await start(); portal.down = true; under(); await pass();
+    expect(localStorage.getItem("mini.taken.owed.v1")).not.toMatch(/deals|Acme/);
+    resetTakenBackForTests(); resetActivityForTests(); resetShelfForTests(); contexts.value = null; await pass();
+    portal.down = false; contexts.value = tree(); await pass();
+    expect(held()).not.toContain(DEAL);
+    expect(held()).toContain("Files' own");
+    expect(localStorage.getItem("mini.taken.owed.v1")).toBeNull();
+  });
+});
+
 it("this window calls the discussion by its new name at once", async () => {
   other("items", { conversation: "c1", count: 2, lastSeq: 2, lastAt: 9, lastBy: "u_leo", lastByName: "Leo" });
   await start(); gone(); await pass();

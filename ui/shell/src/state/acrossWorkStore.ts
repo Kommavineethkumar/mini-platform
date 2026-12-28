@@ -4,7 +4,7 @@
 // Everything is read as the person and through their own access: each organisation's Portal is asked for their tasks and what waits on them,
 // a personal workspace's Board for its tasks, and the apps they or their team made for the dates they know. Nothing of one workspace is sent
 // to another, and nothing is written down: it lives in memory until Mini closes, and goes with a workspace that is no longer the person's.
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { findDatesProviders } from "@mini/sdk/dates";
 import type { Context } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
@@ -35,7 +35,9 @@ const TASKS_MAX = 500;
 const APPS_ASKED = 4, DAYS_AHEAD = 7;
 
 interface Org { key: string; account: string; org: string; name: string }
-const orgs = computed<Org[]>(() => (contexts.value?.accounts ?? []).flatMap((a) => a.orgs.map((o) => ({ key: `${a.id}|${bare(o.id)}`, account: a.id, org: o.id, name: o.name }))));
+/** The accounts that are signed in, with where the person is in each. */
+export const signedInTree = computed(() => contexts.value && { ...contexts.value, accounts: contexts.value.accounts.filter((a) => a.status !== "signed_out") });
+const orgs = computed<Org[]>(() => (signedInTree.value?.accounts ?? []).flatMap((a) => a.orgs.map((o) => ({ key: `${a.id}|${bare(o.id)}`, account: a.id, org: o.id, name: o.name }))));
 const orgKey = (at: { account: string; org: string }): string => `${at.account}|${bare(at.org)}`;
 
 interface Known {
@@ -48,24 +50,40 @@ interface Known {
 }
 const NOTHING: Known = { asks: new Map(), tasks: new Map(), records: new Map() };
 const known = signal<Known>(NOTHING);
+let watching = false;
+/** What was read of a place goes when the person leaves it or signs out of it. From the first read on. */
+function keepToPlaces(): void {
+  if (watching) return;
+  watching = true;
+  effect(() => {
+    const t = signedInTree.value;
+    if (!t) return;
+    const orgKeys = new Set(orgs.value.map((o) => o.key)), ids = new Set([...t.local, ...t.accounts.flatMap((a) => a.orgs.flatMap((o) => o.workspaces))].map((w) => w.id));
+    const was = known.peek(), keep = <T,>(m: ReadonlyMap<string, Said<T>>, here: (key: string) => boolean) => new Map([...m].filter(([key]) => here(key)));
+    const next: Known = { asks: keep(was.asks, (k) => orgKeys.has(k)), tasks: keep(was.tasks, (k) => orgKeys.has(k) || ids.has(k)), records: keep(was.records, (k) => ids.has(k.slice(0, k.indexOf("|")))) };
+    if (next.asks.size < was.asks.size || next.tasks.size < was.tasks.size || next.records.size < was.records.size) known.value = next;
+  });
+}
 
 // ------------------------------------------------------------------ what is shown
 
 /** What waits on the person: the organisation in front from the inbox, which is live, and every other one as it was last read, without what they snoozed or muted. */
 const asks = computed(() => {
   const front = inboxTeam.value, frontKey = front ? orgKey(front) : "", live = !!front && !(inboxLoading.value && !inboxItems.value.length);
-  const others = [...known.value.asks].flatMap(([key, s]) => (key === frontKey && live ? [] : s.rows));
+  // Said of an organisation the person is in now. The rows of one they left go a moment later (keepToPlaces).
+  const mine = new Set(orgs.value.map((o) => o.key));
+  const others = [...known.value.asks].flatMap(([key, s]) => ((key === frontKey && live) || !mine.has(key) ? [] : s.rows));
   const { heard } = keepBack(holdApps(putAway(others, snoozes.value, snoozeNow.value).here, appChoices.value, noteWords).heard, mutes.value, (account) => noteWords.me?.(account));
   const all = [...(live ? inboxHeard.value : []), ...heard];
-  return group(contexts.value, all, now.value, noteWords).filter((g) => g.id === "yours").flatMap((g) => g.items);
+  return group(signedInTree.value, all, now.value, noteWords).filter((g) => g.id === "yours").flatMap((g) => g.items);
 });
 
 /** Every row, and what could not be read, in words. Read only while the section is drawn (acrossDayStore.ts). */
 export const acrossWork = computed(() => {
   const { tasks, records } = known.value, all = <T,>(m: ReadonlyMap<string, Said<T>>): T[] => [...m.values()].flatMap((s) => s.rows);
-  const list = workRows({ tree: contexts.value, active: activeContext.value, asks: asks.value, tasks: all(tasks), records: all(records), now: now.value, today: dayKey(now.value) });
+  const list = workRows({ tree: signedInTree.value, active: activeContext.value, asks: asks.value, tasks: all(tasks), records: all(records), now: now.value, today: dayKey(now.value) });
   const lost = [...orgs.value.filter((o) => known.value.asks.get(o.key)?.ok === false || tasks.get(o.key)?.ok === false).map((o) => o.name),
-    ...[...tasks].flatMap(([key, s]) => (s.ok || !isPersonalWorkspaceId(key) ? [] : [placeIn(contexts.value, activeContext.value, { workspace: key })?.name ?? ""]))].filter(Boolean);
+    ...[...tasks].flatMap(([key, s]) => (s.ok || !isPersonalWorkspaceId(key) ? [] : [placeIn(signedInTree.value, activeContext.value, { workspace: key })?.name ?? ""]))].filter(Boolean);
   return { ...list, note: unreadWords(lost) };
 });
 
@@ -116,6 +134,7 @@ export async function readWork(places: readonly Place[], appsIn: (p: Place) => P
     const lost = places.filter((_, i) => !made[i]).map((p) => recordKey(p.context, ""));
     const records = new Map([...was.records].filter(([key]) => lost.some((l) => key.startsWith(l))));
     for (const [key, s] of next(was.records, made.flatMap((m) => m ?? []))) records.set(key, s);
+    keepToPlaces();
     known.value = { asks, tasks: next(was.tasks, [...given.filter(([key]) => mine.has(key)), ...own]), records };
   };
 }

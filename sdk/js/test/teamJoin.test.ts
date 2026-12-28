@@ -39,6 +39,14 @@ describe("taking two changes apart", () => {
     const { fields } = takeApart(base, { name: "Acme", owner: "" }, { ...base, stage: "Lost" });
     expect(fields).toEqual(["stage"]);
   });
+  it("asks nothing about what the app set by itself, nor about why", () => {
+    const auto = { did: [{ field: "stage", from: "New", at: 5, set: { owner: { was: "", is: "Kim" } } }] };
+    const mine = { ...base, stage: "Won", owner: "Kim", _auto: auto };
+    expect(takeApart(base, mine, { ...base, owner: "Dana" })).toMatchObject({ send: { stage: "Won", owner: "Dana" }, fields: [] });
+    expect(takeApart(base, mine, { ...base, stage: "Lost", _auto: { did: [] } })).toMatchObject({ fields: ["stage"] });
+    // Typed over since: that is this person's own word again.
+    expect(takeApart(base, { ...mine, owner: "Lee" }, { ...base, owner: "Dana" })).toMatchObject({ fields: ["owner"] });
+  });
 });
 
 describe("what is kept until the person chooses", () => {

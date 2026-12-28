@@ -144,5 +144,11 @@ describe("a view with a card hears of a change", () => {
     expect(portal.posted).toEqual([]);
     tell({ type: "portal.resync", account: "acc" });
     expect(portal.posted).toEqual([[canvas, { type: "shared.changed" }]]);
+    // The team went out of reach and came back.
+    portal.posted = [];
+    tell({ type: "portal.feed", account: "acc", open: false });
+    expect(portal.posted).toEqual([]);
+    tell({ type: "portal.feed", account: "acc", open: true });
+    expect(portal.posted).toEqual([[canvas, { type: "shared.changed" }]]);
   });
 });

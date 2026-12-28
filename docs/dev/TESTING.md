@@ -173,6 +173,9 @@ await t.portal.start("newer");         // after t.portal.stop()
   each of those: the older page may just lack the button that the test presses, and only what somebody loses is a fault.
 * An app's own page as each version has it, one beside the other: `page-of.ts`, used in `apps/tables/test/older-and-newer.integration.test.ts`
   and in Board's.
+* What only Mini's window does (rules, request forms, due dates, a record and its Board task) is in `ui/shell/src/state/olderAndNewer.e2e.test.ts`.
+  Two computers of one person, one of them from before: `await t.join({ name: "Laptop", sameAs: "Kim", mini: "older" })`, used in
+  `apps/builder/test/own-devices.integration.test.ts`.
 * Without `MINI_E2E_OLDER` such a test is skipped (`hasOlder`), so CI does not run it: run it when you change what people share.
 * `MINI_E2E_OLDER_BINARY` names the older binary where it is not in that folder's own `target/debug`. Never build two checkouts into one
   `CARGO_TARGET_DIR`: Cargo takes the crates of one for the other's, and both binaries are then the same version.

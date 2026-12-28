@@ -6,8 +6,10 @@
 //
 // `LOOK_CSS` draws the kit's own classes the way Mini's app icons are drawn: one colour in light tones, lit from the top left, big
 // round corners, and soft shadows in the colour itself where a grey line would be. Only an app whose style is `soft` (look.ts) gets
-// it, so nothing made before it changes. All motion is opacity and transform, and the kit's reduced-motion rule (kit.ts) stops it.
+// it, so nothing made before it changes. All motion is opacity and transform, and `STILL_CSS` (calm.ts) stops it.
 // Pure: no DOM, no Preact.
+
+import { OPEN_CSS } from "./calm";
 
 /** Colours by meaning and by kind, for `data-tone`. test/app-look.test.ts holds each to 4.5:1 as text on every page and card, and on its own fill. */
 export const TONES = {
@@ -79,6 +81,7 @@ export const LOOK_PARTS_CSS: readonly string[] = [
   ".wait-row:nth-child(3n){width:86%}",
   '.button[aria-busy="true"]{pointer-events:none}',
   '.button[aria-busy="true"]::before{content:"";width:14px;height:14px;border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%;animation:kit-turn 700ms linear infinite}',
+  ...OPEN_CSS,
   "[data-new]{animation:kit-new 360ms cubic-bezier(.2,.8,.2,1)}",
   "@keyframes kit-wait{from{opacity:1}to{opacity:.45}}",
   "@keyframes kit-turn{to{transform:rotate(1turn)}}",
@@ -211,10 +214,4 @@ export const LOOK_CSS: readonly string[] = [
   ".toast{border-radius:16px}",
   // On a narrow window the title goes to a second line before a button does, and its words stay whole. A field there is wide and goes under it.
   "@media (max-width:520px){.page>header.toolbar>.grow{flex-basis:auto}.page>header.toolbar:not(:has(.field))>.grow{flex-basis:min-content}.page>header.toolbar .button:not(.icon){padding-inline:12px}h1{font-size:26px}.stat-row{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-row>:nth-child(odd){padding-inline-start:0;border-inline-start:0}}",
-  ".dialog[open]{animation:kit-open 200ms cubic-bezier(.2,.8,.2,1)}",
-  ".dialog[open]::backdrop{animation:kit-fade 200ms ease-out}",
-  ".menu-list{animation:kit-open 130ms cubic-bezier(.2,.8,.2,1)}",
-  "section[data-tab]{animation:kit-fade 180ms ease-out}",
-  "@keyframes kit-open{from{opacity:.2;transform:translateY(8px) scale(.985)}}",
-  "@keyframes kit-fade{from{opacity:.2}}",
 ];

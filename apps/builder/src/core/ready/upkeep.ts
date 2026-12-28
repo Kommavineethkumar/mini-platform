@@ -91,15 +91,15 @@ const visits: ReadySpec = {
   const all = rows("fixes"), check = all.filter((r) => r.state === "To check").length, due = rows("places").filter((p) => daysTo(nextVisit(p)) <= 7).length;
   return line(\`\${all.filter((r) => !over(r)).length} to fix\`, check && \`\${check} to check\`, \`\${count(due, "visit", "visits")} due this week\`);
 }`),
-  helpers: js(`/** Your name, once shared. */
-const named = () => mini.people?.().find((p) => p.me)?.name || "";
+  // Said here and not in the page, which is close to the usual size. `named`: your name, once the app is shared. `nextVisit`: the day
+  // planned, or the last visit and the days between two.
+  helpers: js(`const named = () => mini.people?.().find((p) => p.me)?.name || "";
 const over = (r) => r.state === "To check" || r.state === "Done";
 const planned = (v) => v.result === "Planned";
 const visitsTo = (place) => linked("visits", "place", place.id).sort(newestFirst("date"));
 const lastOf = (place) => visitsTo(place).find((v) => !planned(v));
 const plannedAt = (place) => visitsTo(place).findLast(planned);
 const openAt = (place) => linked("fixes", "place", place.id).filter((r) => !over(r)).length;
-/** The day planned, or the last visit and the days between two. */
 function nextVisit(place) {
   const next = plannedAt(place)?.date, last = lastOf(place)?.date;
   if (next || !place.checkEvery) return next;

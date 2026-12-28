@@ -275,7 +275,7 @@ function withBlockersAll(s: PersonalState, tasks: Task[]): Task[] {
   const out: Task[] = [];
   for (const t of tasks) {
     const depIds = depsByTask.get(t.id);
-    if (!depIds || !depIds.length) {
+    if (!depIds?.length) {
       out.push({ ...t, blockedBy: [], blocked: false });
       continue;
     }
@@ -350,7 +350,7 @@ const withProgress = (s: PersonalState, m: Milestone): Milestone => {
 /** O(T + M) milestone progress aggregation in a single pass over tasks. */
 function milestonesWithProgress(s: PersonalState): Milestone[] {
   const list = s.milestones;
-  if (!list || !list.length) return [];
+  if (!list?.length) return [];
   const counts = new Map<string, { total: number; done: number }>();
   for (let i = 0; i < s.tasks.length; i++) {
     const t = s.tasks[i];
