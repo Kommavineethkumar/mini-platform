@@ -127,7 +127,7 @@ function jobRow(j) {
   const [first] = ticksOf(j, day), late = isLate(j, day), ahead = day > today();
   const box = ticker("jobs", { ...j, done: !!first }, j.job, () => tick(j, day));
   box.disabled = ahead || (first ? !ticksOf(j, day).every(({ r }) => may("edit", "ticks", r.id)) : !may("add", "ticks"));
-  const li = make("li", "item", box, make("div", "grow", nameOf("jobs", j, j.job), j.how && make("p", "sub note", j.how), first ? make("p", "sub", line(first.who, at(day, first.time))) : (j.by || late) && make("p", late ? "bad" : "sub", line(day < today() ? "Not done" : j.by && `By ${at(day, j.by)}`))), first?.who && face(first.who));
+  const li = make("li", "item", box, make("div", "grow", nameOf("jobs", j, j.job), j.how && make("div", "sub note", mini.long(j.how)), first ? make("p", "sub", line(first.who, at(day, first.time))) : (j.by || late) && make("p", late ? "bad" : "sub", line(day < today() ? "Not done" : j.by && `By ${at(day, j.by)}`))), first?.who && face(first.who));
   li.toggleAttribute("data-done", !!first);
   return li;
 }
@@ -164,7 +164,7 @@ const isFresh = (n) => !!me() && may("add", "reads") && isDue(n) && !isMe(n.adde
 const notes = () => rows("notes").sort((a, b) => (a.day || "").localeCompare(b.day || "") || a.createdAt - b.createdAt);
 function noteRow(n, key) {
   const seen = readBy(n);
-  const li = make("li", "item long", ticker("notes", n, n.what), make("div", "grow", nameOf("notes", n, n.what), n.detail && make("p", "note", n.detail), make("p", "sub", line(n.from && `From ${n.from}`, n.phone, n.day && n.day > today() && `Not before ${nearly(n.day)}`)), make("p", "sub", line(n.addedBy && `Left by ${n.addedBy}`, dayOf(new Date(n.createdAt)) === today() ? brief(n.createdAt) : nearWords(dayOf(new Date(n.createdAt))), seen.length && `Read by ${seen.join(", ")}`))),
+  const li = make("li", "item long", ticker("notes", n, n.what), make("div", "grow", nameOf("notes", n, n.what), n.detail && make("div", "note", mini.long(n.detail)), make("p", "sub", line(n.from && `From ${n.from}`, n.phone, n.day && n.day > today() && `Not before ${nearly(n.day)}`)), make("p", "sub", line(n.addedBy && `Left by ${n.addedBy}`, dayOf(new Date(n.createdAt)) === today() ? brief(n.createdAt) : nearWords(dayOf(new Date(n.createdAt))), seen.length && `Read by ${seen.join(", ")}`))),
     n.done ? person(n.who, "Whoever was here") : taker("notes", n.id, n.who, n.what, () => changeAll("notes", [[n.id, { who: me() }]], `Yours: ${short(n.what)}`), "Take it", "Whoever is here", `${key} ${n.id}`), ...(n.done ? [] : talk("notes", n)));
   li.toggleAttribute("data-done", n.done);
   return li;

@@ -60,7 +60,7 @@ h3 { font-size: 16px; }
       <section class="panel pane-detail" id="one" aria-labelledby="one-name">
         <button class="button quiet back" type="button" id="back">Back</button>
         <div><h2 id="one-name"></h2><p class="far" id="one-stage"></p><p class="sub" id="one-where"></p></div>
-        <p class="note" id="one-brief"></p>
+        <div class="note" id="one-brief"></div>
         <div class="toolbar" id="one-acts"></div>
         <div id="one-shot"></div>
         <div class="verdict" id="verdict"></div>
@@ -187,7 +187,7 @@ function drawOne(p) {
   $("one-name").textContent = p.piece;
   $("one-stage").textContent = line(stage, r && stage !== "Signed off" && `Round ${all.length}`);
   $("one-where").replaceChildren(...[clientName(p), dueWords(p), roundWords(p) && make("span", extra(p) ? "bad" : "", roundWords(p))].filter(Boolean).flatMap((x, i) => (i ? [" \u00b7 ", x] : [x])));
-  $("one-brief").textContent = p.brief;
+  $("one-brief").replaceChildren(p.brief ? mini.long(p.brief) : "");
   $("one-brief").hidden = !p.brief;
   $("one-acts").replaceChildren(makerOf(p), ...[...talk("pieces", p), changer("Change", "quiet", "pieces", p.id, () => edit("pieces", { id: p.id }), "change")].filter(Boolean));
   $("one-shot").hidden = !r?.file;
@@ -205,7 +205,7 @@ function drawOne(p) {
     "Signed off": [`Signed off by ${r?.saidBy || says}`, line(dateWords(r?.saidOn), `Round ${all.length}`), () => [button("Copy the sign-off", "", () => copyText(p.piece, proof(p)), "proof"), act("Open it again", "quiet", () => change(r, { state: "With the client", said: "", saidBy: "", saidOn: "" }, "Open again"))]],
   }[stage];
   $("verdict").className = `verdict ${stage === "Signed off" ? "good" : ""}`;
-  $("verdict").replaceChildren(make("div", "", make("h3", "", title), r?.said && stage === "Signed off" && make("p", "words", r.said), why && make("p", "sub", why)), make("div", "toolbar", acts(), r && pageLink(r)));
+  $("verdict").replaceChildren(make("div", "", make("h3", "", title), r?.said && stage === "Signed off" && make("div", "words", mini.long(r.said)), why && make("p", "sub", why)), make("div", "toolbar", acts(), r && pageLink(r)));
 
   $("one-wishes").hidden = !wants.length && stage !== "Changes to make";
   $("one-wishes").replaceChildren(make("div", "head", make("h3", "grow", stage === "Signed off" ? "What they wanted changed" : "What they want changed"), adder("Add a change", "quiet", "wishes", () => edit("wishes", { given: { piece: p.id, who: p.who } }), "wish")), make("ul", "wishes", wants.map((w) => make("li", "", ticker("wishes", w, w.wish), make("span", `grow ${w.done ? "was" : ""}`, nameOf("wishes", w, w.wish)), taker("wishes", w.id, w.who, w.wish, () => changeAll("wishes", [[w.id, { who: me() }]], `Yours: ${short(w.wish)}`))))));
@@ -302,7 +302,7 @@ function drawTodo() {
 function drawClients() {
   $("clients").replaceChildren(...upTo("clients", rows("clients").sort((a, b) => a.closed - b.closed || a.client.localeCompare(b.client)), (c) => {
     const all = piecesOf(c);
-    return make("section", "panel", make("h3", "", nameOf("clients", c, c.client)), leadOf(c), make("p", "sub", line(c.closed && "Finished", c.says && `${c.says} signs off`, c.rounds && `${count(c.rounds, "round")} in the price`)), c.note && make("p", "note", c.note),
+    return make("section", "panel", make("h3", "", nameOf("clients", c, c.client)), leadOf(c), make("p", "sub", line(c.closed && "Finished", c.says && `${c.says} signs off`, c.rounds && `${count(c.rounds, "round")} in the price`)), c.note && make("div", "note", mini.long(c.note)),
       make("p", "", stageCount(all) || "Nothing yet"),
       make("div", "toolbar", !c.closed && named(button("See the work", "", () => { save("client", c.id); show("work"); }, `see ${c.id}`), `See the work for ${c.client}`), all.length > 0 && named(button("Copy where it stands", "quiet", () => copyText(`Where it stands: ${c.client}`, () => standing(c)), `stand ${c.id}`), `Copy where it stands for ${c.client}`), ...talk("clients", c)));
   }));

@@ -147,7 +147,7 @@ function aboutOf(p) {
   return mini.records && p.about.ref ? Object.assign(button(p.about.name, "press", () => mini.records("incident").show(p.about), `about ${p.id}`), { className: "press about" }) : make("span", "sub", p.about.name);
 }
 function pointRow(p) {
-  const li = make("li", "item", ticker("points", p, p.what), make("div", "grow", nameOf("points", p, p.what), p.detail && make("p", "sub note", p.detail), aboutOf(p)), p.done ? person(p.who) : taker("points", p.id, p.who, p.what, () => changeAll("points", [[p.id, { who: me() }]], `Yours: ${short(p.what)}`)), ...(p.done ? [] : talk("points", p)));
+  const li = make("li", "item", ticker("points", p, p.what), make("div", "grow", nameOf("points", p, p.what), p.detail && make("div", "sub note", mini.long(p.detail)), aboutOf(p)), p.done ? person(p.who) : taker("points", p.id, p.who, p.what, () => changeAll("points", [[p.id, { who: me() }]], `Yours: ${short(p.what)}`)), ...(p.done ? [] : talk("points", p)));
   li.toggleAttribute("data-done", p.done);
   return li;
 }
