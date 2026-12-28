@@ -35,6 +35,7 @@ import { SHOW_RECORD } from "./sharedRecordLinks";
 import { isEnglish, pageLanguage, wordsFor } from "./language";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
 import { quickActs, quickPlans } from "./quickActs";
+import { tongueOf } from "./quickTongue";
 import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
 import { pagelessSource } from "./sources";
@@ -706,7 +707,8 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   const base = (more: string) => `(${appWorkerTable.toString()})(${data(config)},(${reminderTools.toString()}),(${widgetDataOf.toString()})${more})`;
   let table = base("");
   if (config.tables) {
-    const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS, quick: isEnglish(pageLanguage(app.html)) ? quickPlans(config.tables.tables) : {} };
+    const tongue = tongueOf(wordsFor(pageLanguage(app.html)));
+    const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS, quick: isEnglish(pageLanguage(app.html)) || tongue ? quickPlans(config.tables.tables, tongue) : {} };
     const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     const live = liveWorkerConfig(namespaceOf(d.id), d.id, config.name, config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.

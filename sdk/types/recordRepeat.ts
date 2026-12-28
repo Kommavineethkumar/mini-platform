@@ -114,6 +114,7 @@ export function repeatRules() {
   const DAY = "_repeatDay";
   /** What an import wrote on the record it brought in: the next one was made here (apps/builder/src/core/app/broughtIn.ts). */
   const IMPORT = "broughtIn";
+  // "~:s.": what was done of its steps (recordSteps.ts), which the next one has still to do.
   const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", IMPORT, DAY, "~:old", "_auto", "~:joined"];
   const two = (n: number) => String(n).padStart(2, "0");
   const parts = (v: unknown) => {
@@ -152,7 +153,7 @@ export function repeatRules() {
     const to = nextDate(done[plan.field], done[plan.date], now, done[DAY]);
     if (!to) return null;
     const out: Record<string, unknown> = {};
-    for (const k of Object.keys(done)) if (names.includes(k) || !META.includes(k)) out[k] = done[k];
+    for (const k of Object.keys(done)) if (names.includes(k) || (!META.includes(k) && !k.startsWith("~:s."))) out[k] = done[k];
     for (const k of Object.keys(plan.clear)) if (names.includes(k)) out[k] = Array.isArray(plan.clear[k]) ? [] : plan.clear[k];
     out[plan.status] = plan.open;
     const was = parts(done[plan.date]), is = parts(to.date), other = plan.span ? parts(done[plan.span]) : null;

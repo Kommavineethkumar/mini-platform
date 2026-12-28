@@ -46,6 +46,7 @@ export const KIT_ERRORS: readonly string[] = [
   '^There is a template called "(.+)" already\\.$', "^Give the template a name\\.$",
   // From before a rule (records.ts `older`), and what a value must be.
   '^"([\\s\\S]*)" is not an? (.+?)\\. Use [\\s\\S]+\\.$', "^The (.+) must be yes or no\\.$", '^There is no (.+?) called "([\\s\\S]*)"\\.$',
+  "^Still to do before this (.+) is finished: ([\\s\\S]+)\\.$",
 ];
 
 // Each in the order of KIT_WORDS, then KIT_ERRORS.
@@ -72,7 +73,8 @@ Einiges davon passt nicht zu dem, was jetzt verlangt wird. Es kann so bleiben.| 
 Von Hand|Anheften|Angeheftet|Lösen|Oben anheften|Nach oben|Nach unten|Ganz nach oben|Ganz nach unten|Zum Verschieben ziehen oder drücken| angeheftet| gelöst| verschoben, |. Alle in | sehen diese Reihenfolge.|
 $1: bitte ausfüllen.|$1: bitte ausfüllen.|$1: „$2“ gibt es schon.|$1: bitte eine Zahl eingeben.|$1: bitte ein Datum eingeben.|$1: bitte Datum und Uhrzeit eingeben.|$1: bitte eine E-Mail-Adresse eingeben.|$1: zu lang zum Speichern.|Seit dem Öffnen geändert: $1. Noch einmal speichern, um stattdessen Ihre Angaben zu nehmen.|$1: nicht mehr vorhanden.|Mehr als $1 passen nicht hinein ($2). Bitte zuerst einige entfernen.|Eine Ansicht namens „$1“ gibt es schon.|Bitte der Ansicht einen Namen geben.|
 $1: von $2 bis $3.|$1: mindestens $2.|$1: mindestens $2.|$1: mehr als $2.|$1: höchstens $2.|$1: höchstens $2.|$1: weniger als $2.|$1: darf nicht in der Vergangenheit liegen.|$1: muss in der Zukunft liegen.|$1: darf nicht in der Zukunft liegen.|$1: muss in der Vergangenheit liegen.|$1: nicht vor „$2“.|$1: nach „$2“.|$1: nicht nach „$2“.|$1: vor „$2“.|$1: von $2 bis $3 Zeichen (jetzt: $4).|$1: mindestens $2 Zeichen (jetzt: $3).|$1: mehr als $2 Zeichen (jetzt: $3).|$1: höchstens $2 Zeichen (jetzt: $3).|$1: weniger als $2 Zeichen (jetzt: $3).|Eine Vorlage „$1“ gibt es schon.|Bitte der Vorlage einen Namen geben.|
-$2: „$1“ steht nicht mehr zur Auswahl.|$1: bitte Ja oder Nein.|$1: „$2“ gibt es nicht.`,
+$2: „$1“ steht nicht mehr zur Auswahl.|$1: bitte Ja oder Nein.|$1: „$2“ gibt es nicht.|
+Vor dem Abschluss noch zu tun ($1): $2.`,
   fr: `Séparez par des virgules|Sans titre|Aucun pour le moment|Choisissez|Aucun|N’existe plus| (obligatoire)|Choisir|aucun choix|
 Supprimer|Supprimer : |Choisissez un fichier ou déposez-le ici|Ajout du fichier|Un instant : | est en cours d’ajout.|
  → |Non défini|Déplacer : ||Déplacer|Rien ici|
@@ -95,7 +97,8 @@ Une partie ne correspond pas à ce qui est demandé maintenant. Vous pouvez la l
 À la main|Épingler|Épinglé|Détacher|Épingler en haut|Monter|Descendre|Tout en haut|Tout en bas|Faites glisser pour déplacer, ou appuyez| : épinglé| : détaché| : déplacé, |. Tout le monde dans | voit cet ordre.|
 $1 : à remplir.|$1 : à remplir.|$1 : « $2 » existe déjà.|$1 : saisissez un nombre.|$1 : saisissez une date.|$1 : saisissez une date et une heure.|$1 : saisissez une adresse e-mail.|$1 : trop long pour être enregistré.|Modifié depuis l’ouverture : $1. Enregistrez de nouveau pour garder votre version.|$1 : n’existe plus.|Cette application peut contenir $1 éléments ($2). Supprimez-en d’abord.|Une vue nommée « $1 » existe déjà.|Donnez un nom à la vue.|
 $1 : de $2 à $3.|$1 : au moins $2.|$1 : au moins $2.|$1 : plus de $2.|$1 : au plus $2.|$1 : au plus $2.|$1 : moins de $2.|$1 : pas dans le passé.|$1 : doit être dans le futur.|$1 : pas dans le futur.|$1 : doit être dans le passé.|$1 : pas avant « $2 ».|$1 : après « $2 ».|$1 : pas après « $2 ».|$1 : avant « $2 ».|$1 : de $2 à $3 caractères (actuellement: $4).|$1 : au moins $2 caractères (actuellement: $3).|$1 : plus de $2 caractères (actuellement: $3).|$1 : au plus $2 caractères (actuellement: $3).|$1 : moins de $2 caractères (actuellement: $3).|Il y a déjà un modèle « $1 ».|Donnez un nom au modèle.|
-$2 : « $1 » ne fait pas partie des choix.|$1 : répondez par oui ou non.|$1 : « $2 » n’existe pas.`,
+$2 : « $1 » ne fait pas partie des choix.|$1 : répondez par oui ou non.|$1 : « $2 » n’existe pas.|
+Reste à faire avant de terminer ($1) : $2.`,
   es: `Sepáralos con comas|Sin título|Todavía no hay|Elige una opción|Ninguno|Ya no existe| (obligatorio)|Elegir|nada elegido|
 Eliminar|Eliminar: |Elige un archivo o suéltalo aquí|Añadiendo el archivo|Un momento: | todavía se está añadiendo.|
  → |Sin definir|Mover: ||Mover|No hay nada aquí|
@@ -118,7 +121,8 @@ Algo de esto no se ajusta a lo que se pide ahora. Puede quedarse así.| Antes: �
 A mano|Fijar|Fijado|Quitar la fijación|Fijar arriba|Subir|Bajar|Mover al principio|Mover al final|Arrastra para mover o pulsa|: fijado|: ya no está fijado|: movido, |. Todos en | ven este orden.|
 $1: falta rellenarlo.|$1: falta rellenarlo.|$1: ya existe «$2».|$1: escribe un número.|$1: escribe una fecha.|$1: escribe una fecha y una hora.|$1: escribe un correo electrónico.|$1: demasiado largo para guardarlo.|Ha cambiado desde que lo abriste: $1. Guarda otra vez para usar tu versión.|$1: ya no existe.|Esta aplicación puede guardar $1 ($2). Elimina algunos primero.|Ya hay una vista llamada «$1».|Ponle un nombre a la vista.|
 $1: de $2 a $3.|$1: al menos $2.|$1: al menos $2.|$1: más de $2.|$1: como máximo $2.|$1: como máximo $2.|$1: menos de $2.|$1: no puede estar en el pasado.|$1: debe estar en el futuro.|$1: no puede estar en el futuro.|$1: debe estar en el pasado.|$1: no antes de «$2».|$1: después de «$2».|$1: no después de «$2».|$1: antes de «$2».|$1: de $2 a $3 caracteres (ahora: $4).|$1: al menos $2 caracteres (ahora: $3).|$1: más de $2 caracteres (ahora: $3).|$1: como máximo $2 caracteres (ahora: $3).|$1: menos de $2 caracteres (ahora: $3).|Ya hay una plantilla llamada «$1».|Ponle un nombre a la plantilla.|
-$2: «$1» no está entre las opciones.|$1: responde sí o no.|$1: no existe «$2».`,
+$2: «$1» no está entre las opciones.|$1: responde sí o no.|$1: no existe «$2».|
+Falta por hacer antes de terminar ($1): $2.`,
   pt: `Separe com vírgulas|Sem título|Ainda não há|Escolha uma opção|Nenhum|Não existe mais| (obrigatório)|Escolher|nada escolhido|
 Remover|Remover: |Escolha um arquivo ou solte aqui|Adicionando o arquivo|Um momento: | ainda está sendo adicionado.|
  → |Não definido|Mover: ||Mover|Nada aqui|
@@ -141,7 +145,8 @@ Parte disto não corresponde ao que é pedido agora. Pode ficar assim.| Antes: �
 À mão|Fixar|Fixado|Desafixar|Fixar no topo|Mover para cima|Mover para baixo|Mover para o início|Mover para o fim|Arraste para mover ou pressione|: fixado|: desafixado|: movido, |. Todos em | veem esta ordem.|
 $1: falta preencher.|$1: falta preencher.|$1: já existe “$2”.|$1: digite um número.|$1: digite uma data.|$1: digite data e hora.|$1: digite um e-mail.|$1: longo demais para salvar.|Mudou desde que você abriu: $1. Salve de novo para usar a sua versão.|$1: não existe mais.|Este app guarda até $1 ($2). Remova alguns primeiro.|Já existe uma visão chamada “$1”.|Dê um nome à visão.|
 $1: de $2 a $3.|$1: pelo menos $2.|$1: pelo menos $2.|$1: mais de $2.|$1: no máximo $2.|$1: no máximo $2.|$1: menos de $2.|$1: não pode estar no passado.|$1: deve estar no futuro.|$1: não pode estar no futuro.|$1: deve estar no passado.|$1: não antes de “$2”.|$1: depois de “$2”.|$1: não depois de “$2”.|$1: antes de “$2”.|$1: de $2 a $3 caracteres (agora: $4).|$1: pelo menos $2 caracteres (agora: $3).|$1: mais de $2 caracteres (agora: $3).|$1: no máximo $2 caracteres (agora: $3).|$1: menos de $2 caracteres (agora: $3).|Já existe um modelo chamado “$1”.|Dê um nome ao modelo.|
-$2: “$1” não está entre as opções.|$1: responda sim ou não.|$1: não existe “$2”.`,
+$2: “$1” não está entre as opções.|$1: responda sim ou não.|$1: não existe “$2”.|
+Falta fazer antes de concluir ($1): $2.`,
   it: `Separa con virgole|Senza titolo|Ancora nessuno|Scegli|Nessuno|Non esiste più| (obbligatorio)|Scegli|nessuna scelta|
 Rimuovi|Rimuovi: |Scegli un file o trascinalo qui|Aggiunta del file in corso|Un momento: | si sta ancora aggiungendo.|
  → |Non impostato|Sposta: ||Sposta|Niente qui|
@@ -164,7 +169,8 @@ Qualcosa qui non corrisponde a ciò che viene chiesto ora. Può restare così.| 
 A mano|Fissa|Fissato|Non fissare più|Fissa in alto|Sposta su|Sposta giù|Sposta in cima|Sposta in fondo|Trascina per spostare o premi|: fissato|: non più fissato|: spostato, |. Tutti in | vedono questo ordine.|
 $1: da compilare.|$1: da compilare.|$1: “$2” esiste già.|$1: inserisci un numero.|$1: inserisci una data.|$1: inserisci data e ora.|$1: inserisci un indirizzo e-mail.|$1: troppo lungo da salvare.|Modificato da quando l’hai aperto: $1. Salva di nuovo per usare la tua versione.|$1: non esiste più.|Questa app può contenere $1 elementi ($2). Prima rimuovine alcuni.|C’è già una vista chiamata “$1”.|Dai un nome alla vista.|
 $1: da $2 a $3.|$1: almeno $2.|$1: almeno $2.|$1: più di $2.|$1: al massimo $2.|$1: al massimo $2.|$1: meno di $2.|$1: non può essere nel passato.|$1: deve essere nel futuro.|$1: non può essere nel futuro.|$1: deve essere nel passato.|$1: non prima di «$2».|$1: dopo «$2».|$1: non dopo «$2».|$1: prima di «$2».|$1: da $2 a $3 caratteri (ora: $4).|$1: almeno $2 caratteri (ora: $3).|$1: più di $2 caratteri (ora: $3).|$1: al massimo $2 caratteri (ora: $3).|$1: meno di $2 caratteri (ora: $3).|Esiste già un modello “$1”.|Dai un nome al modello.|
-$2: “$1” non è tra le scelte.|$1: rispondi sì o no.|$1: “$2” non esiste.`,
+$2: “$1” non è tra le scelte.|$1: rispondi sì o no.|$1: “$2” non esiste.|
+Da fare prima di completare ($1): $2.`,
   nl: `Scheid met komma’s|Zonder titel|Nog geen|Kies er een|Geen|Bestaat niet meer| (verplicht)|Kiezen|niets gekozen|
 Verwijderen|Verwijderen: |Kies een bestand of sleep het hierheen|Bestand wordt toegevoegd|Een moment: | wordt nog toegevoegd.|
  → |Niet ingesteld|Verplaatsen: ||Verplaatsen|Hier staat niets|
@@ -187,7 +193,8 @@ Een deel hiervan past niet bij wat nu wordt gevraagd. Het mag zo blijven.| Eerst
 Met de hand|Vastzetten|Vastgezet|Losmaken|Bovenaan vastzetten|Omhoog|Omlaag|Helemaal naar boven|Helemaal naar onder|Sleep om te verplaatsen of druk| vastgezet| losgemaakt| verplaatst, |. Iedereen in | ziet deze volgorde.|
 $1: vul dit in.|$1: vul dit in.|$1: “$2” bestaat al.|$1: vul een getal in.|$1: vul een datum in.|$1: vul een datum en tijd in.|$1: vul een e-mailadres in.|$1: te lang om te bewaren.|Gewijzigd sinds je dit opende: $1. Sla nog een keer op om jouw versie te gebruiken.|$1: bestaat niet meer.|Deze app kan $1 items bewaren ($2). Verwijder er eerst een paar.|Er is al een weergave met de naam “$1”.|Geef de weergave een naam.|
 $1: van $2 tot en met $3.|$1: minstens $2.|$1: minstens $2.|$1: meer dan $2.|$1: hoogstens $2.|$1: hoogstens $2.|$1: minder dan $2.|$1: mag niet in het verleden liggen.|$1: moet in de toekomst liggen.|$1: mag niet in de toekomst liggen.|$1: moet in het verleden liggen.|$1: niet vóór ‘$2’.|$1: na ‘$2’.|$1: niet na ‘$2’.|$1: vóór ‘$2’.|$1: van $2 tot en met $3 tekens (nu: $4).|$1: minstens $2 tekens (nu: $3).|$1: meer dan $2 tekens (nu: $3).|$1: hoogstens $2 tekens (nu: $3).|$1: minder dan $2 tekens (nu: $3).|Er is al een sjabloon met de naam “$1”.|Geef het sjabloon een naam.|
-$2: “$1” staat niet bij de keuzes.|$1: ja of nee.|$1: “$2” bestaat niet.`,
+$2: “$1” staat niet bij de keuzes.|$1: ja of nee.|$1: “$2” bestaat niet.|
+Nog te doen voor het afronden ($1): $2.`,
   sv: `Skilj åt med kommatecken|Utan namn|Inga än|Välj|Ingen|Finns inte längre| (krävs)|Välj|inget valt|
 Ta bort|Ta bort: |Välj en fil eller släpp den här|Lägger till filen|Ett ögonblick: | läggs fortfarande till.|
  → |Inte angivet|Flytta: ||Flytta|Inget här|
@@ -210,7 +217,8 @@ En del av detta stämmer inte med det som efterfrågas nu. Det kan vara kvar som
 För hand|Fäst|Fäst överst i listan|Lossa|Fäst överst|Flytta upp|Flytta ned|Flytta överst|Flytta nederst|Dra för att flytta, eller tryck| fästes| lossades| flyttades, |. Alla i | ser den här ordningen.|
 $1: måste fyllas i.|$1: måste fyllas i.|$1: ”$2” finns redan.|$1: skriv ett tal.|$1: skriv ett datum.|$1: skriv datum och tid.|$1: skriv en e-postadress.|$1: för långt att spara.|Ändrat sedan du öppnade: $1. Spara igen för att använda din version.|$1: finns inte längre.|Appen rymmer $1 poster ($2). Ta bort några först.|Det finns redan en vy som heter ”$1”.|Ge vyn ett namn.|
 $1: från $2 till $3.|$1: minst $2.|$1: minst $2.|$1: mer än $2.|$1: högst $2.|$1: högst $2.|$1: mindre än $2.|$1: får inte ligga i det förflutna.|$1: måste ligga i framtiden.|$1: får inte ligga i framtiden.|$1: måste ligga i det förflutna.|$1: inte före ”$2”.|$1: efter ”$2”.|$1: inte efter ”$2”.|$1: före ”$2”.|$1: från $2 till $3 tecken (nu: $4).|$1: minst $2 tecken (nu: $3).|$1: mer än $2 tecken (nu: $3).|$1: högst $2 tecken (nu: $3).|$1: mindre än $2 tecken (nu: $3).|Det finns redan en mall som heter ”$1”.|Ge mallen ett namn.|
-$2: ”$1” finns inte bland valen.|$1: svara ja eller nej.|$1: ”$2” finns inte.`,
+$2: ”$1” finns inte bland valen.|$1: svara ja eller nej.|$1: ”$2” finns inte.|
+Kvar att göra innan det är klart ($1): $2.`,
   pl: `Rozdziel przecinkami|Bez nazwy|Jeszcze nic|Wybierz|Brak|Już nie istnieje| (wymagane)|Wybierz|nic nie wybrano|
 Usuń|Usuń: |Wybierz plik lub upuść go tutaj|Dodawanie pliku|Chwileczkę: | – trwa dodawanie.|
  → |Nie ustawiono|Przenieś: ||Przenieś|Nic tu nie ma|
@@ -233,7 +241,8 @@ Część z tego nie pasuje do tego, co jest teraz wymagane. Może tak zostać.| 
 Ręcznie|Przypnij|Przypięte|Odepnij|Przypnij na górze|W górę|W dół|Na samą górę|Na sam dół|Przeciągnij, aby przenieść, lub naciśnij|: przypięto|: odpięto|: przeniesiono, |. Wszyscy w | widzą tę kolejność.|
 $1: uzupełnij to pole.|$1: uzupełnij to pole.|$1: „$2” już istnieje.|$1: wpisz liczbę.|$1: wpisz datę.|$1: wpisz datę i godzinę.|$1: wpisz adres e-mail.|$1: za długie, aby zapisać.|Zmieniono od otwarcia: $1. Zapisz ponownie, aby użyć swojej wersji.|$1: już nie istnieje.|Aplikacja mieści $1 pozycji ($2). Najpierw usuń kilka.|Widok o nazwie „$1” już istnieje.|Nadaj widokowi nazwę.|
 $1: od $2 do $3.|$1: co najmniej $2.|$1: co najmniej $2.|$1: więcej niż $2.|$1: najwyżej $2.|$1: najwyżej $2.|$1: mniej niż $2.|$1: nie może być w przeszłości.|$1: musi być w przyszłości.|$1: nie może być w przyszłości.|$1: musi być w przeszłości.|$1: nie wcześniej niż „$2”.|$1: później niż „$2”.|$1: nie później niż „$2”.|$1: wcześniej niż „$2”.|$1: od $2 do $3 zn. (teraz: $4).|$1: co najmniej $2 zn. (teraz: $3).|$1: więcej niż $2 zn. (teraz: $3).|$1: najwyżej $2 zn. (teraz: $3).|$1: mniej niż $2 zn. (teraz: $3).|Szablon „$1” już istnieje.|Nadaj szablonowi nazwę.|
-$2: „$1” nie ma na liście do wyboru.|$1: wybierz tak lub nie.|$1: „$2” nie istnieje.`,
+$2: „$1” nie ma na liście do wyboru.|$1: wybierz tak lub nie.|$1: „$2” nie istnieje.|
+Do zrobienia przed zakończeniem ($1): $2.`,
   tr: `Virgülle ayırın|Adsız|Henüz yok|Seçin|Yok|Artık yok| (zorunlu)|Seç|seçilmedi|
 Kaldır|Kaldır: |Dosya seçin veya buraya bırakın|Dosya ekleniyor|Bir dakika: | hâlâ ekleniyor.|
  → |Ayarlanmadı|Taşı: ||Taşı|Burada bir şey yok|
@@ -256,7 +265,8 @@ Bunun bir kısmı şimdi istenenlere uymuyor. Olduğu gibi kalabilir.| Önceden:
 Elle|Sabitle|Sabitlendi|Sabitlemeyi kaldır|En üste sabitle|Yukarı taşı|Aşağı taşı|En üste taşı|En alta taşı|Taşımak için sürükleyin veya basın|: sabitlendi|: sabitleme kaldırıldı|: taşındı, |. Şu çalışma alanındaki herkes: |. Hepsi bu sırayı görür.|
 $1: doldurulmalı.|$1: doldurulmalı.|$1: “$2” zaten var.|$1: bir sayı yazın.|$1: bir tarih yazın.|$1: tarih ve saat yazın.|$1: bir e-posta adresi yazın.|$1: kaydetmek için çok uzun.|Açtığınızdan beri değişti: $1. Kendi sürümünüzü kullanmak için yeniden kaydedin.|$1: artık yok.|Bu uygulama $1 kayıt tutabilir ($2). Önce birkaçını kaldırın.|“$1” adlı bir görünüm zaten var.|Görünüme bir ad verin.|
 $1: $2 ile $3 arasında.|$1: en az $2.|$1: en az $2.|$1: $2 değerinden fazla.|$1: en fazla $2.|$1: en fazla $2.|$1: $2 değerinden az.|$1: geçmişte olamaz.|$1: gelecekte olmalı.|$1: gelecekte olamaz.|$1: geçmişte olmalı.|$1: “$2” değerinden önce olamaz.|$1: “$2” değerinden sonra olmalı.|$1: “$2” değerinden sonra olamaz.|$1: “$2” değerinden önce olmalı.|$1: $2–$3 karakter (şu an: $4).|$1: en az $2 karakter (şu an: $3).|$1: $2 karakterden fazla (şu an: $3).|$1: en fazla $2 karakter (şu an: $3).|$1: $2 karakterden az (şu an: $3).|“$1” adlı bir şablon zaten var.|Şablona bir ad verin.|
-$2: “$1” seçenekler arasında yok.|$1: evet ya da hayır olmalı.|$1: “$2” bulunamadı.`,
+$2: “$1” seçenekler arasında yok.|$1: evet ya da hayır olmalı.|$1: “$2” bulunamadı.|
+Bitirmeden önce yapılacaklar ($1): $2.`,
   ru: `Через запятую|Без названия|Пока пусто|Выберите|Нет|Больше не существует| (обязательно)|Выбрать|не выбрано|
 Удалить|Удалить: |Выберите файл или перетащите сюда|Файл добавляется|Подождите: | ещё добавляется.|
  → |Не задано|Переместить: ||Переместить|Здесь пусто|
@@ -279,7 +289,8 @@ $2: “$1” seçenekler arasında yok.|$1: evet ya da hayır olmalı.|$1: “$2
 Вручную|Закрепить|Закреплено|Открепить|Закрепить вверху|Выше|Ниже|В самый верх|В самый низ|Перетащите или нажмите| – закреплено| – откреплено| – перемещено, |. Все в | видят этот порядок.|
 $1: заполните поле.|$1: заполните поле.|$1: «$2» уже есть.|$1: введите число.|$1: введите дату.|$1: введите дату и время.|$1: введите адрес почты.|$1: слишком длинно для сохранения.|Изменилось, пока было открыто: $1. Сохраните ещё раз, чтобы оставить свой вариант.|$1: больше не существует.|Приложение вмещает записей: $1 ($2). Сначала удалите некоторые.|Вид «$1» уже есть.|Дайте виду название.|
 $1: от $2 до $3.|$1: не меньше $2.|$1: не меньше $2.|$1: больше $2.|$1: не больше $2.|$1: не больше $2.|$1: меньше $2.|$1: не может быть в прошлом.|$1: должно быть в будущем.|$1: не может быть в будущем.|$1: должно быть в прошлом.|$1: не раньше, чем «$2».|$1: позже, чем «$2».|$1: не позже, чем «$2».|$1: раньше, чем «$2».|$1: от $2 до $3 симв. (сейчас: $4).|$1: не меньше $2 симв. (сейчас: $3).|$1: больше $2 симв. (сейчас: $3).|$1: не больше $2 симв. (сейчас: $3).|$1: меньше $2 симв. (сейчас: $3).|Шаблон «$1» уже есть.|Дайте шаблону название.|
-$2: «$1» нет среди вариантов.|$1: ответьте да или нет.|$1: «$2» не существует.`,
+$2: «$1» нет среди вариантов.|$1: ответьте да или нет.|$1: «$2» не существует.|
+Осталось сделать перед завершением ($1): $2.`,
   id: `Pisahkan dengan koma|Tanpa judul|Belum ada|Pilih salah satu|Tidak ada|Sudah tidak ada| (wajib)|Pilih|belum dipilih|
 Hapus|Hapus: |Pilih file atau letakkan di sini|Menambahkan file|Tunggu sebentar: | masih ditambahkan.|
  → |Belum diatur|Pindahkan: ||Pindahkan|Belum ada apa-apa|
@@ -302,7 +313,8 @@ Sebagian dari ini tidak sesuai dengan yang diminta sekarang. Boleh dibiarkan sep
 Manual|Sematkan|Disematkan|Lepas sematan|Sematkan di atas|Naikkan|Turunkan|Pindahkan ke paling atas|Pindahkan ke paling bawah|Seret untuk memindahkan, atau tekan| disematkan| dilepas dari sematan| dipindahkan, |. Semua orang di | melihat urutan ini.|
 $1: harus diisi.|$1: harus diisi.|$1: “$2” sudah ada.|$1: isi dengan angka.|$1: isi dengan tanggal.|$1: isi dengan tanggal dan jam.|$1: isi dengan alamat email.|$1: terlalu panjang untuk disimpan.|Berubah sejak Anda membukanya: $1. Simpan lagi untuk memakai versi Anda.|$1: sudah tidak ada.|Aplikasi ini memuat $1 catatan ($2). Hapus beberapa dulu.|Sudah ada tampilan bernama “$1”.|Beri nama tampilan ini.|
 $1: dari $2 sampai $3.|$1: minimal $2.|$1: minimal $2.|$1: lebih dari $2.|$1: maksimal $2.|$1: maksimal $2.|$1: kurang dari $2.|$1: tidak boleh di masa lalu.|$1: harus di masa depan.|$1: tidak boleh di masa depan.|$1: harus di masa lalu.|$1: tidak boleh sebelum “$2”.|$1: harus setelah “$2”.|$1: tidak boleh setelah “$2”.|$1: harus sebelum “$2”.|$1: dari $2 sampai $3 karakter (sekarang: $4).|$1: minimal $2 karakter (sekarang: $3).|$1: lebih dari $2 karakter (sekarang: $3).|$1: maksimal $2 karakter (sekarang: $3).|$1: kurang dari $2 karakter (sekarang: $3).|Sudah ada templat bernama “$1”.|Beri nama templat ini.|
-$2: “$1” tidak ada dalam pilihan.|$1: jawab ya atau tidak.|$1: “$2” tidak ada.`,
+$2: “$1” tidak ada dalam pilihan.|$1: jawab ya atau tidak.|$1: “$2” tidak ada.|
+Masih harus dilakukan sebelum selesai ($1): $2.`,
   vi: `Phân cách bằng dấu phẩy|Chưa đặt tên|Chưa có gì|Chọn một mục|Không có|Không còn nữa| (bắt buộc)|Chọn|chưa chọn|
 Xóa|Xóa: |Chọn tệp hoặc thả vào đây|Đang thêm tệp|Chờ một chút: | vẫn đang được thêm.|
  → |Chưa đặt|Chuyển: ||Chuyển|Chưa có gì ở đây|
@@ -325,7 +337,8 @@ Một số phần ở đây không khớp với yêu cầu hiện tại. Có th�
 Sắp xếp bằng tay|Ghim|Đã ghim|Bỏ ghim|Ghim lên đầu|Chuyển lên|Chuyển xuống|Chuyển lên đầu|Chuyển xuống cuối|Kéo để di chuyển, hoặc nhấn|: đã ghim|: đã bỏ ghim|: đã di chuyển, |. Mọi người trong | đều thấy thứ tự này.|
 $1: cần điền.|$1: cần điền.|$1: “$2” đã có.|$1: hãy nhập một số.|$1: hãy nhập ngày.|$1: hãy nhập ngày và giờ.|$1: hãy nhập địa chỉ email.|$1: quá dài để lưu.|Đã thay đổi từ khi bạn mở: $1. Lưu lần nữa để dùng bản của bạn.|$1: không còn nữa.|Ứng dụng này chứa được $1 mục ($2). Hãy xóa bớt trước.|Đã có chế độ xem tên “$1”.|Hãy đặt tên cho chế độ xem.|
 $1: từ $2 đến $3.|$1: ít nhất $2.|$1: ít nhất $2.|$1: nhiều hơn $2.|$1: nhiều nhất $2.|$1: nhiều nhất $2.|$1: ít hơn $2.|$1: không được ở quá khứ.|$1: phải ở tương lai.|$1: không được ở tương lai.|$1: phải ở quá khứ.|$1: không được trước “$2”.|$1: phải sau “$2”.|$1: không được sau “$2”.|$1: phải trước “$2”.|$1: từ $2 đến $3 ký tự (hiện có: $4).|$1: ít nhất $2 ký tự (hiện có: $3).|$1: nhiều hơn $2 ký tự (hiện có: $3).|$1: nhiều nhất $2 ký tự (hiện có: $3).|$1: ít hơn $2 ký tự (hiện có: $3).|Đã có mẫu tên “$1”.|Hãy đặt tên cho mẫu.|
-$2: “$1” không có trong các lựa chọn.|$1: hãy chọn có hoặc không.|$1: không có “$2”.`,
+$2: “$1” không có trong các lựa chọn.|$1: hãy chọn có hoặc không.|$1: không có “$2”.|
+Còn phải làm trước khi hoàn tất ($1): $2.`,
   hi: `अल्पविराम से अलग करें|बिना नाम|अभी कोई नहीं|एक चुनें|कोई नहीं|अब मौजूद नहीं| (ज़रूरी)|चुनें|कुछ नहीं चुना|
 हटाएँ|हटाएँ: |फ़ाइल चुनें या यहाँ छोड़ें|फ़ाइल जोड़ी जा रही है|एक पल रुकें: | अभी जोड़ा जा रहा है।|
  → |तय नहीं|दूसरी जगह ले जाएँ: ||ले जाएँ|यहाँ कुछ नहीं है|
@@ -348,7 +361,8 @@ $2: “$1” không có trong các lựa chọn.|$1: hãy chọn có hoặc khô
 अपने क्रम में|पिन करें|पिन किया हुआ|पिन हटाएं|सबसे ऊपर पिन करें|ऊपर ले जाएं|नीचे ले जाएं|सबसे ऊपर ले जाएं|सबसे नीचे ले जाएं|ले जाने के लिए खींचें या दबाएं| को पिन किया गया| का पिन हटाया गया| को ले जाया गया, |. | में सभी को यही क्रम दिखता है.|
 $1: यह भरना ज़रूरी है।|$1: यह भरना ज़रूरी है।|$1: “$2” पहले से मौजूद है।|$1: कोई संख्या लिखें।|$1: तारीख लिखें।|$1: तारीख और समय लिखें।|$1: ईमेल पता लिखें।|$1: सहेजने के लिए बहुत लंबा है।|आपके खोलने के बाद बदला गया: $1। अपना वाला रखने के लिए फिर से सहेजें।|$1: अब मौजूद नहीं।|इस ऐप में $1 रिकॉर्ड रह सकते हैं ($2)। पहले कुछ हटाएँ।|“$1” नाम का दृश्य पहले से है।|दृश्य को एक नाम दें।|
 $1: $2 से $3 तक।|$1: कम से कम $2।|$1: कम से कम $2।|$1: $2 से अधिक।|$1: अधिक से अधिक $2।|$1: अधिक से अधिक $2।|$1: $2 से कम।|$1: बीते समय में नहीं हो सकता।|$1: आने वाले समय में होना चाहिए।|$1: आने वाले समय में नहीं हो सकता।|$1: बीते समय में होना चाहिए।|$1: “$2” से पहले नहीं।|$1: “$2” के बाद।|$1: “$2” के बाद नहीं।|$1: “$2” से पहले।|$1: $2 से $3 वर्ण (अभी: $4)।|$1: कम से कम $2 वर्ण (अभी: $3)।|$1: $2 वर्ण से अधिक (अभी: $3)।|$1: अधिक से अधिक $2 वर्ण (अभी: $3)।|$1: $2 वर्ण से कम (अभी: $3)।|“$1” नाम का टेम्पलेट पहले से है।|टेम्पलेट को नाम दें।|
-$2: “$1” विकल्पों में नहीं है।|$1: हाँ या नहीं चुनें।|$1: “$2” मौजूद नहीं है।`,
+$2: “$1” विकल्पों में नहीं है।|$1: हाँ या नहीं चुनें।|$1: “$2” मौजूद नहीं है।|
+पूरा करने से पहले यह करना बाकी है ($1): $2।`,
   ta: `காற்புள்ளியால் பிரிக்கவும்|பெயரில்லை|இன்னும் எதுவும் இல்லை|ஒன்றைத் தேர்ந்தெடுக்கவும்|எதுவுமில்லை|இப்போது இல்லை| (கட்டாயம்)|தேர்ந்தெடு|எதுவும் தேர்ந்தெடுக்கவில்லை|
 நீக்கு|நீக்கு: |கோப்பைத் தேர்ந்தெடுக்கவும் அல்லது இங்கே விடவும்|கோப்பு சேர்க்கப்படுகிறது|சற்றுப் பொறுக்கவும்: | இன்னும் சேர்க்கப்படுகிறது.|
  → |அமைக்கப்படவில்லை|நகர்த்து: ||நகர்த்து|இங்கே எதுவும் இல்லை|
@@ -371,7 +385,8 @@ $2: “$1” विकल्पों में नहीं है।|$1: ह�
 கைமுறை வரிசை|பின் செய்|பின் செய்யப்பட்டது|பின்னை நீக்கு|மேலே பின் செய்|மேலே நகர்த்து|கீழே நகர்த்து|முதலிடத்திற்கு நகர்த்து|கடைசிக்கு நகர்த்து|நகர்த்த இழுக்கவும் அல்லது அழுத்தவும்| பின் செய்யப்பட்டது| பின் நீக்கப்பட்டது| நகர்த்தப்பட்டது, |. | இல் உள்ள அனைவரும் இந்த வரிசையைப் பார்க்கிறார்கள்.|
 $1: இதை நிரப்பவும்.|$1: இதை நிரப்பவும்.|$1: “$2” ஏற்கனவே உள்ளது.|$1: ஓர் எண்ணை உள்ளிடவும்.|$1: தேதியை உள்ளிடவும்.|$1: தேதியையும் நேரத்தையும் உள்ளிடவும்.|$1: மின்னஞ்சல் முகவரியை உள்ளிடவும்.|$1: சேமிக்க முடியாத அளவு நீளமாக உள்ளது.|நீங்கள் திறந்த பிறகு மாறியவை: $1. உங்களுடையதைப் பயன்படுத்த மீண்டும் சேமிக்கவும்.|$1: இப்போது இல்லை.|இந்தச் செயலியில் $1 பதிவுகள் வரை இருக்கலாம் ($2). முதலில் சிலவற்றை நீக்கவும்.|“$1” என்ற காட்சி ஏற்கனவே உள்ளது.|காட்சிக்கு ஒரு பெயர் கொடுக்கவும்.|
 $1: $2 முதல் $3 வரை.|$1: குறைந்தது $2.|$1: குறைந்தது $2.|$1: $2-ஐ விட அதிகம்.|$1: அதிகபட்சம் $2.|$1: அதிகபட்சம் $2.|$1: $2-ஐ விடக் குறைவு.|$1: கடந்த காலமாக இருக்கக்கூடாது.|$1: எதிர்காலமாக இருக்க வேண்டும்.|$1: எதிர்காலமாக இருக்கக்கூடாது.|$1: கடந்த காலமாக இருக்க வேண்டும்.|$1: “$2”-க்கு முன் இருக்கக்கூடாது.|$1: “$2”-க்குப் பின் இருக்க வேண்டும்.|$1: “$2”-க்குப் பின் இருக்கக்கூடாது.|$1: “$2”-க்கு முன் இருக்க வேண்டும்.|$1: $2 முதல் $3 எழுத்துகள் (இப்போது: $4).|$1: குறைந்தது $2 எழுத்துகள் (இப்போது: $3).|$1: $2 எழுத்துகளுக்கு மேல் (இப்போது: $3).|$1: அதிகபட்சம் $2 எழுத்துகள் (இப்போது: $3).|$1: $2 எழுத்துகளுக்குக் குறைவு (இப்போது: $3).|“$1” என்ற வார்ப்புரு ஏற்கனவே உள்ளது.|வார்ப்புருவுக்குப் பெயரிடவும்.|
-$2: “$1” தேர்வுகளில் இல்லை.|$1: ஆம் அல்லது இல்லை எனத் தேர்ந்தெடுக்கவும்.|$1: “$2” இல்லை.`,
+$2: “$1” தேர்வுகளில் இல்லை.|$1: ஆம் அல்லது இல்லை எனத் தேர்ந்தெடுக்கவும்.|$1: “$2” இல்லை.|
+முடிப்பதற்கு முன் செய்ய வேண்டியவை ($1): $2.`,
   te: `కామాలతో వేరు చేయండి|పేరు లేదు|ఇంకా ఏమీ లేవు|ఒకటి ఎంచుకోండి|ఏదీ కాదు|ఇప్పుడు లేదు| (తప్పనిసరి)|ఎంచుకోండి|ఏదీ ఎంచుకోలేదు|
 తీసివేయి|తీసివేయి: |ఫైల్‌ను ఎంచుకోండి లేదా ఇక్కడ వదలండి|ఫైల్ జోడించబడుతోంది|ఒక్క క్షణం: | ఇంకా జోడించబడుతోంది.|
  → |సెట్ చేయలేదు|తరలించు: ||తరలించు|ఇక్కడ ఏమీ లేదు|
@@ -394,7 +409,8 @@ $2: “$1” தேர்வுகளில் இல்லை.|$1: ஆம் �
 చేతితో అమర్చిన క్రమం|పిన్ చేయండి|పిన్ చేయబడింది|పిన్ తీసివేయండి|పైన పిన్ చేయండి|పైకి తరలించండి|కిందికి తరలించండి|మొదటికి తరలించండి|చివరికి తరలించండి|తరలించడానికి లాగండి లేదా నొక్కండి| పిన్ చేయబడింది| పిన్ తీసివేయబడింది| తరలించబడింది, |. | లోని అందరికీ ఈ క్రమం కనిపిస్తుంది.|
 $1: దీన్ని పూరించండి.|$1: దీన్ని పూరించండి.|$1: “$2” ఇప్పటికే ఉంది.|$1: ఒక సంఖ్యను నమోదు చేయండి.|$1: తేదీని నమోదు చేయండి.|$1: తేదీ, సమయాన్ని నమోదు చేయండి.|$1: ఇమెయిల్ చిరునామాను నమోదు చేయండి.|$1: సేవ్ చేయడానికి చాలా పొడవుగా ఉంది.|మీరు తెరిచినప్పటి నుండి మారినవి: $1. మీది ఉపయోగించడానికి మళ్లీ సేవ్ చేయండి.|$1: ఇప్పుడు లేదు.|ఈ యాప్‌లో $1 రికార్డులు ఉండవచ్చు ($2). ముందు కొన్నింటిని తీసివేయండి.|“$1” అనే వీక్షణ ఇప్పటికే ఉంది.|వీక్షణకు ఒక పేరు ఇవ్వండి.|
 $1: $2 నుండి $3 వరకు.|$1: కనీసం $2.|$1: కనీసం $2.|$1: $2 కంటే ఎక్కువ.|$1: గరిష్ఠంగా $2.|$1: గరిష్ఠంగా $2.|$1: $2 కంటే తక్కువ.|$1: గతంలో ఉండకూడదు.|$1: భవిష్యత్తులో ఉండాలి.|$1: భవిష్యత్తులో ఉండకూడదు.|$1: గతంలో ఉండాలి.|$1: “$2” కంటే ముందు ఉండకూడదు.|$1: “$2” తర్వాత ఉండాలి.|$1: “$2” తర్వాత ఉండకూడదు.|$1: “$2” కంటే ముందు ఉండాలి.|$1: $2 నుండి $3 అక్షరాలు (ఇప్పుడు: $4).|$1: కనీసం $2 అక్షరాలు (ఇప్పుడు: $3).|$1: $2 అక్షరాల కంటే ఎక్కువ (ఇప్పుడు: $3).|$1: గరిష్ఠంగా $2 అక్షరాలు (ఇప్పుడు: $3).|$1: $2 అక్షరాల కంటే తక్కువ (ఇప్పుడు: $3).|“$1” అనే టెంప్లేట్ ఇప్పటికే ఉంది.|టెంప్లేట్‌కు పేరు ఇవ్వండి.|
-$2: “$1” ఎంపికలలో లేదు.|$1: అవును లేదా కాదు ఎంచుకోండి.|$1: “$2” లేదు.`,
+$2: “$1” ఎంపికలలో లేదు.|$1: అవును లేదా కాదు ఎంచుకోండి.|$1: “$2” లేదు.|
+పూర్తి చేయడానికి ముందు చేయాల్సినవి ($1): $2.`,
   ar: `افصل بينها بفواصل|بلا عنوان|لا شيء بعد|اختر واحدًا|لا شيء|لم يعد موجودًا| (مطلوب)|اختر|لم يتم الاختيار|
 إزالة|إزالة: |اختر ملفًا أو أفلته هنا|تجري إضافة الملف|لحظة من فضلك: | ما زال قيد الإضافة.|
  ← |غير محدد|نقل: ||نقل|لا شيء هنا|
@@ -417,7 +433,8 @@ $2: “$1” ఎంపికలలో లేదు.|$1: అవును లే�
 ترتيب يدوي|تثبيت|مثبّت|إلغاء التثبيت|تثبيت في الأعلى|نقل لأعلى|نقل لأسفل|نقل إلى البداية|نقل إلى النهاية|اسحب للنقل أو اضغط|: تم التثبيت|: أُلغي التثبيت|: تم النقل، |. كل من في | يرى هذا الترتيب.|
 $1: يجب ملؤه.|$1: يجب ملؤه.|$1: «$2» موجود بالفعل.|$1: أدخل رقمًا.|$1: أدخل تاريخًا.|$1: أدخل التاريخ والوقت.|$1: أدخل عنوان بريد إلكتروني.|$1: أطول من أن يُحفظ.|تغيّر منذ أن فتحته: $1. احفظ مرة أخرى لاستخدام نسختك.|$1: لم يعد موجودًا.|يتسع هذا التطبيق إلى $1 ($2). أزل بعضها أولًا.|توجد طريقة عرض باسم «$1» بالفعل.|أعطِ طريقة العرض اسمًا.|
 $1: من $2 إلى $3.|$1: $2 على الأقل.|$1: $2 على الأقل.|$1: أكثر من $2.|$1: $2 على الأكثر.|$1: $2 على الأكثر.|$1: أقل من $2.|$1: لا يمكن أن يكون في الماضي.|$1: يجب أن يكون في المستقبل.|$1: لا يمكن أن يكون في المستقبل.|$1: يجب أن يكون في الماضي.|$1: ليس قبل «$2».|$1: بعد «$2».|$1: ليس بعد «$2».|$1: قبل «$2».|$1: من $2 إلى $3 حرفًا (الآن: $4).|$1: $2 حرفًا على الأقل (الآن: $3).|$1: أكثر من $2 حرفًا (الآن: $3).|$1: $2 حرفًا على الأكثر (الآن: $3).|$1: أقل من $2 حرفًا (الآن: $3).|يوجد قالب باسم «$1» بالفعل.|أعطِ القالب اسمًا.|
-$2: “$1” ليس ضمن الخيارات.|$1: اختر نعم أو لا.|$1: “$2” غير موجود.`,
+$2: “$1” ليس ضمن الخيارات.|$1: اختر نعم أو لا.|$1: “$2” غير موجود.|
+المتبقي قبل الإنهاء ($1): $2.`,
   ja: `カンマで区切ってください|無題|まだありません|選んでください|なし|もうありません|（必須）|選ぶ|未選択|
 削除|削除：|ファイルを選ぶか、ここにドロップ|ファイルを追加しています|少しお待ちください：|を追加しています。|
  → |未設定|移動：||移動|ここには何もありません|
@@ -440,7 +457,8 @@ $2: “$1” ليس ضمن الخيارات.|$1: اختر نعم أو لا.|$1: 
 手動の順序|ピン留め|ピン留め済み|ピン留めを外す|一番上にピン留め|上へ移動|下へ移動|先頭へ移動|末尾へ移動|ドラッグで移動、または押す|をピン留めしました|のピン留めを外しました|を移動しました、|。| の全員にこの順序で表示されます。|
 $1：入力してください。|$1：入力してください。|$1：「$2」はすでにあります。|$1：数字を入力してください。|$1：日付を入力してください。|$1：日付と時刻を入力してください。|$1：メールアドレスを入力してください。|$1：長すぎて保存できません。|開いたあとに変更されました：$1。自分の内容にするには、もう一度保存してください。|$1：もうありません。|このアプリに入るのは $1 件までです（$2）。先にいくつか削除してください。|「$1」という表示はすでにあります。|表示に名前を付けてください。|
 $1：$2～$3。|$1：$2以上。|$1：$2以上。|$1：$2より大きい値。|$1：$2以下。|$1：$2以下。|$1：$2未満。|$1：過去にはできません。|$1：未来にしてください。|$1：未来にはできません。|$1：過去にしてください。|$1：「$2」より前にはできません。|$1：「$2」より後にしてください。|$1：「$2」より後にはできません。|$1：「$2」より前にしてください。|$1：$2～$3文字 (現在: $4)。|$1：$2文字以上 (現在: $3)。|$1：$2文字より多く (現在: $3)。|$1：$2文字以下 (現在: $3)。|$1：$2文字未満 (現在: $3)。|「$1」というひな形はすでにあります。|ひな形に名前を付けてください。|
-$2:「$1」は選択肢にありません。|$1:「はい」か「いいえ」を選んでください。|$1:「$2」はありません。`,
+$2:「$1」は選択肢にありません。|$1:「はい」か「いいえ」を選んでください。|$1:「$2」はありません。|
+完了する前にすることが残っています（$1）：$2。`,
   ko: `쉼표로 구분하세요|제목 없음|아직 없음|하나를 선택하세요|없음|더 이상 없음| (필수)|선택|선택 안 됨|
 삭제|삭제: |파일을 선택하거나 여기에 놓으세요|파일을 추가하는 중|잠시만요: | 추가 중입니다.|
  → |설정 안 됨|이동: ||이동|여기에 아무것도 없습니다|
@@ -463,7 +481,8 @@ $2:「$1」は選択肢にありません。|$1:「はい」か「いいえ」�
 직접 정한 순서|고정|고정됨|고정 해제|맨 위에 고정|위로 이동|아래로 이동|맨 위로 이동|맨 아래로 이동|끌어서 옮기거나 누르세요|: 고정함|: 고정 해제함|: 옮김, |. | 의 모든 사람이 이 순서로 봅니다.|
 $1: 입력하세요.|$1: 입력하세요.|$1: “$2”은(는) 이미 있습니다.|$1: 숫자를 입력하세요.|$1: 날짜를 입력하세요.|$1: 날짜와 시간을 입력하세요.|$1: 이메일 주소를 입력하세요.|$1: 너무 길어서 저장할 수 없습니다.|연 뒤에 변경됨: $1. 내 내용으로 바꾸려면 다시 저장하세요.|$1: 더 이상 없습니다.|이 앱에는 $1개까지 저장할 수 있습니다($2). 먼저 몇 개를 삭제하세요.|“$1”(이)라는 보기가 이미 있습니다.|보기 이름을 입력하세요.|
 $1: $2~$3.|$1: $2 이상.|$1: $2 이상.|$1: $2 초과.|$1: $2 이하.|$1: $2 이하.|$1: $2 미만.|$1: 과거일 수 없습니다.|$1: 미래여야 합니다.|$1: 미래일 수 없습니다.|$1: 과거여야 합니다.|$1: ‘$2’보다 앞설 수 없습니다.|$1: ‘$2’ 이후여야 합니다.|$1: ‘$2’보다 늦을 수 없습니다.|$1: ‘$2’ 이전이어야 합니다.|$1: $2~$3자 (현재: $4).|$1: $2자 이상 (현재: $3).|$1: $2자 초과 (현재: $3).|$1: $2자 이하 (현재: $3).|$1: $2자 미만 (현재: $3).|“$1” 템플릿이 이미 있습니다.|템플릿 이름을 입력하세요.|
-$2: “$1”은(는) 선택할 수 있는 항목이 아닙니다.|$1: 예 또는 아니요를 선택하세요.|$1: “$2”이(가) 없습니다.`,
+$2: “$1”은(는) 선택할 수 있는 항목이 아닙니다.|$1: 예 또는 아니요를 선택하세요.|$1: “$2”이(가) 없습니다.|
+완료하기 전에 할 일이 남았습니다($1): $2.`,
   zh: `用逗号分隔|未命名|还没有|请选择|无|已不存在|（必填）|选择|未选择|
 移除|移除：|选择文件或拖到这里|正在添加文件|请稍等：|还在添加。|
  → |未设置|移动：||移动|这里还没有内容|
@@ -486,7 +505,8 @@ $2: “$1”은(는) 선택할 수 있는 항목이 아닙니다.|$1: 예 또는
 手动排序|置顶|已置顶|取消置顶|置顶显示|上移|下移|移到最前|移到最后|拖动可移动，或按下| 已置顶| 已取消置顶| 已移动，|。| 中的所有人都会看到此顺序。|
 $1：请填写。|$1：请填写。|$1：“$2”已存在。|$1：请输入数字。|$1：请输入日期。|$1：请输入日期和时间。|$1：请输入电子邮箱地址。|$1：太长，无法保存。|打开后已有更改：$1。再次保存即可使用你的内容。|$1：已不存在。|此应用最多可保存 $1 条（$2）。请先移除一些。|已有名为“$1”的视图。|请为视图命名。|
 $1：$2 到 $3。|$1：至少 $2。|$1：至少 $2。|$1：大于 $2。|$1：最多 $2。|$1：最多 $2。|$1：小于 $2。|$1：不能是过去的时间。|$1：必须是将来的时间。|$1：不能是将来的时间。|$1：必须是过去的时间。|$1：不能早于“$2”。|$1：必须晚于“$2”。|$1：不能晚于“$2”。|$1：必须早于“$2”。|$1：$2 到 $3个字 (现在: $4)。|$1：至少 $2个字 (现在: $3)。|$1：大于 $2个字 (现在: $3)。|$1：最多 $2个字 (现在: $3)。|$1：小于 $2个字 (现在: $3)。|已有名为“$1”的模板。|请为模板命名。|
-$2：“$1”不在可选项中。|$1：请选择是或否。|$1：“$2”不存在。`,
+$2：“$1”不在可选项中。|$1：请选择是或否。|$1：“$2”不存在。|
+完成之前还需要做（$1）：$2。`,
 };
 /** Whether Mini's own words are there in the language `code` (`de`). */
 export const hasWords = (code: string): boolean => Object.hasOwn(SAID, code);

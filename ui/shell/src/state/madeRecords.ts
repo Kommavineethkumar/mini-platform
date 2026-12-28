@@ -6,6 +6,7 @@ import type { CoreAnswer, CoreEntry } from "@mini/types/coreRoom";
 import { commentsRoom, linkEntryOf, linkTo, linksRoom, recordKeyOf, recordOfKey, recordsRoom, type RecordAt } from "@mini/types/recordLinks";
 import { repeatRules } from "@mini/types/recordRepeat";
 import { ruleTools, type RuleValue } from "@mini/types/recordRules";
+import { STEP_KEY, stepPlanOf, stepRules } from "@mini/types/recordSteps";
 import { misfit, type Says, startsWith } from "@mini/types/recordSays";
 import { recordTimes, type RecordTimes } from "@mini/types/recordTimes";
 import type { RecordFields, RecordSet } from "@mini/types/sharedItem";
@@ -34,7 +35,7 @@ export const ruledHere = (app: string, id: string, seq: number): boolean => rule
 /** `rule`: a team's rule does it, not the person. */
 export interface Doer { rule?: boolean }
 /** `away`: Mini could not reach the team, so it may still be done later. */
-export type RecordDone = RecordSet & { away?: true };
+export type RecordDone = RecordSet & { away?: true; /** Something has to be done first, before it can be finished. */ steps?: true };
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Without the fields that were of another kind before: only the app can tell what those hold. */
@@ -100,6 +101,13 @@ export const refused = (scope: CollabScope, app: string, table: string, id: stri
   misfit(t.says, t.fields, to, [from, before.get(placeOf(scope, app, table, id)) ?? from]);
 type Ops = Parameters<typeof writeTeamRoom>[4];
 const rules = repeatRules(), acts = ruleTools();
+/** What has to be done before a record of this table is finished, as the app's own page holds it (sdk/types/recordSteps.ts). */
+const stepsOf = (t: MadeTable) => stepRules(() => stepPlanOf(t.fields, t.steps), STEP_KEY);
+/** Why it cannot be finished yet, or nothing. */
+function stepsLeft(t: MadeTable, from: Record<string, unknown> | null, to: Record<string, unknown>, was?: Record<string, unknown>): string {
+  const left = stepsOf(t).left(t.table, from, to, was);
+  return left.length ? stepsOf(t).why(t.one, left) : "";
+}
 interface Comes { value: Record<string, unknown>; next?: { id: string; value: Record<string, unknown> }; drop?: { id: string; seq: number } }
 /**
  * With what the app does by itself at a stage (sdk/types/recordRules.ts), as the app's own page does it: in the same change, as the person (`me`).
@@ -116,6 +124,9 @@ function byItself(table: SharedTable, me: string, from: Record<string, unknown> 
     out = acts.act(table.rules?.map((r) => ({ ...r, set: r.set.filter((s) => s.field in types && !no.has(s.field) && known(s.to)) })), types, from, to, me, given);
     for (const [name, says] of Object.entries(table.says ?? {}))
       if (misfit({ [name]: says }, table.fields, out, [to])) for (const f of [name, ...(says.checks ?? []).flatMap((c) => ("field" in c.to ? [c.to.field] : []))]) no.add(f);
+    // What it does by itself does not finish one either while there is something left to do first.
+    const status = stepsLeft(table, to, out) && stepsOf(table).plan(table.table)?.status;
+    if (status) no.add(status);
   }
   return out === to ? to : { ...out, ...alongside(Object.fromEntries(table.fields.filter((f) => !same(out[f.name], to[f.name])).map((f) => [f.name, out[f.name] ?? null])), table.moved) };
 }
@@ -133,9 +144,11 @@ async function rolled(scope: CollabScope, table: SharedTable, id: string, from: 
   const got = rules.roll(plan, names, { ...acts.plain(from), id }, { ...to, id }, (k) => (after && k === after.id ? { ...after.value, id: k } : undefined));
   /** As it is kept: what this set goes under the names those fields had before as well. */
   const kept = (r: Record<string, unknown>) => ({ ...bare(r), ...alongside(Object.fromEntries(names.filter((n) => JSON.stringify(r[n]) !== JSON.stringify(to[n])).map((n) => [n, r[n] ?? null])), table.moved) });
-  if (got.drop && after) return (await untouched(scope, table, after.id)) ? { value: kept(got.to), drop: { id: after.id, seq: after.seq } } : { value: to };
+  // A next one where somebody has begun with its steps stays too.
+  const begun = got.drop && after && stepsOf(table).of(table.table, after.value)?.some((s) => s.at !== null);
+  if (got.drop && after) return !begun && (await untouched(scope, table, after.id)) ? { value: kept(got.to), drop: { id: after.id, seq: after.seq } } : { value: to };
   if (!got.next || !scope.self) return { value: kept(got.to) };
-  return { value: kept(got.to), next: { id: got.next.id, value: { ...kept(got.next), ...(names.includes("addedBy") ? {} : { addedBy: scope.self.name, addedById: scope.self.id }) } } };
+  return { value: kept(got.to), next: { id: got.next.id, value: { ...kept(got.next), ...stepsOf(table).again(to), ...(names.includes("addedBy") ? {} : { addedBy: scope.self.name, addedById: scope.self.id }) } } };
 }
 /** A record as it is kept: its id is its key, and the Portal says when it was changed. */
 const bare = ({ id: _id, updatedAt: _at, ...value }: Record<string, unknown>): Record<string, unknown> => value;
@@ -176,6 +189,8 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
       for (const f of emptied) delete value[f];
       const why = refused(scope, app, table.table, now.id, table, value, now.value);
       if (why) return no(why);
+      const first = stepsLeft(table, now.value, value, before.get(placeOf(scope, app, table.table, now.id)));
+      if (first) return { ...no(first), steps: true };
       const room = recordsRoom(table.team, table.table), as = doer.rule ? ruleSession : session;
       const comes = await comesBack(scope, table, now.id, now.value, value);
       const r = await keepComing(comes, now.id, now.seq, times, (ops) => writeTeamRoom(scope, table.appId, room, as, ops));
@@ -226,6 +241,8 @@ export async function addRecord(scope: CollabScope, app: string, table: string, 
     if (!scope.capabilities.canWrite || !scope.self) return no(LOOK_ONLY);
     const now = Date.now(), id = doer.id ?? newRecordId(now), value = freshRecord(t, set, scope.self, now), why = misfit(t.says, t.fields, value, []);
     if (why) return no(why);
+    const first = stepsLeft(t, null, value);
+    if (first) return no(first);
     const done = { ok: true as const, key: recordKeyOf({ table, id }), name: String(set[t.title]) };
     const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), doer.rule ? ruleSession : session, [{ op: "set", id, value: recordTimes().sent(id, value), ifSeq: 0 }]);
     if (r?.applied[0]) { if (doer.rule) wroteIt(t.appId, id, r.applied[0].seq); return { ...done, seq: r.applied[0].seq }; }

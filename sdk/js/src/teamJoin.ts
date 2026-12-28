@@ -3,6 +3,7 @@
 // by itself, and only what both of them changed is kept here until this person says which of the two stays.
 import { ARCHIVED, isArchived } from "@mini/types/archivedRecords";
 import type { Acted } from "@mini/types/recordRules";
+import { STEP_KEY } from "@mini/types/recordSteps";
 import { mergeFields } from "./collab";
 import { isRecord, sameData } from "./protocol";
 import type { RecordValue } from "./teamRecords";
@@ -95,6 +96,8 @@ export function takeApart(from: RecordValue, made: RecordValue, theirs: RecordVa
   for (const f of Object.keys(theirs)) {
     const all = joinFiles(from[f], made[f], theirs[f]) ?? joinWords(from[f], made[f], theirs[f]);
     if (all) { mine[f] = all; base[f] = theirs[f]; }
+    // Both did the same step before the record is finished (sdk/types/recordSteps.ts): it is done, by whoever was first.
+    else if (f.startsWith(STEP_KEY) && !sameData(from[f] ?? null, made[f] ?? null) && !sameData(from[f] ?? null, theirs[f] ?? null)) mine[f] = base[f] = theirs[f];
   }
   // Archived by both, or by one and brought back by the other: nothing to ask, the last one to say so has it.
   if (changedIn(from, made).includes(ARCHIVED) && changedIn(from, theirs).includes(ARCHIVED)) {
@@ -149,7 +152,7 @@ export const wantedIn = (base: RecordValue | undefined, mine: RecordValue): stri
  * as they wanted.
  */
 export function asksOf(c: Clash, now: RecordValue | undefined, name: string, as: TeamReads = AS_STORED): TeamClash[] {
-  const shown = (names: readonly string[]) => [...new Set(names.map(as.field))];
+  const shown = (names: readonly string[]) => [...new Set(names.map((n) => (n.startsWith(STEP_KEY) ? "steps" : as.field(n))))];
   const at = { table: c.table, id: c.id, by: name || c.name, at: c.at };
   if (c.op === "del") return now ? [{ ...at, key: keyOf(c), kind: "removed", value: now, changed: shown(changedIn(c.mine, now)) }] : [];
   if (!now) return c.fields.length ? [{ ...at, key: keyOf(c), kind: "gone", value: c.mine, mine: c.mine, changed: shown(c.fields) }] : [];

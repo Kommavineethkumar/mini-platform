@@ -501,6 +501,46 @@ mini.onOpen((r, table) => {
   const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
   openRecord(...(on[0] || [table, r.id]));
 });
+//#hands
+/** Handed over in Mini: the name follows. Taken back, so does the former one, unless it was changed since. */
+const gave = new Map();
+mini.handed?.((table, id, to) => {
+  const field = HANDS[table], now = TABLES[table]?.get(id)?.[field] ?? "", was = gave.get(id);
+  if (!field || !TABLES[table].get(id) || !keeps(table).has(field) || (!to && was?.to !== now)) return;
+  if (to) gave.set(id, { to, had: now }); else gave.delete(id);
+  change(table, id, { [field]: to || was.had });
+});
+//#end
+//#others
+/** For comparing names. */
+const plainly = (name) => ` ${String(name || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim()} `;
+const stateIn = (x) => String(x.values.state || x.values.status || ""), overIn = (o, x) => o.over.includes(stateIn(x));
+const found = {};
+let allOthers = "";
+for (const [table, o] of Object.entries(OTHERS)) o.from.watch((all, info) => { found[table] = { all, info }; redraw(); });
+/** What is from `r`, by its name or its person's. Of two names that fit, the longer counts. */
+function fromThem(table, r) {
+  const o = OTHERS[table], own = plainly(titleOf(table, r)), person = plainly(o.person(r)), known = rows(table).map((x) => plainly(titleOf(table, x))).filter((x) => x.trim()).sort((a, b) => b.length - a.length);
+  return found[table].all.filter(({ values }) => {
+    const who = plainly(values[o.by.find((f) => values[f])]), named = known.find((x) => who.includes(x));
+    return named ? named === own : person.trim().includes(" ") && who.includes(person);
+  }).sort((a, b) => overIn(o, a) - overIn(o, b) || o.sort(a, b));
+}
+function othersOf(table, r) {
+  const o = OTHERS[table], { info } = found[table] || {};
+  if (!info || info.sample || r.demo || ["looking", "none"].includes(info.state)) return [];
+  const apps = [...new Set(info.sources.map((x) => x.appName))].join(" or "), no = `no ${o.many}`;
+  if (["choose", "asks"].includes(info.state)) return load(no, false) ? [] : [make("section", "panel", make("h2", "", o.ask[0].replace("{app}", apps)), make("p", "sub", o.ask[1]), make("div", "toolbar",
+    button("Look there", "", () => o.from.choose()), button("No, thanks", "quiet", () => { save(no, true); redraw(); })))];
+  const all = fromThem(table, r), some = allOthers === r.id ? all : all.slice(0, 5), says = info.says || (all.length ? "" : o.empty);
+  return [make("section", "panel", make("div", "toolbar", make("h2", "grow", capital(o.many)), make("span", "sub", apps)), all.length ? make("ul", "list", ...some.map((x) => {
+    const open = make("button", "open", make("span", "name", x.name), make("span", "sub", o.sub(x.values)));
+    open.dataset.key = `other ${x.ref}`;
+    open.addEventListener("click", async () => { const why = await o.from.open({ ref: x.ref, name: x.name }); if (why) undoToast(why); });
+    return make("li", `item row${overIn(o, x) ? " done" : ""}`, open, make("span", "ends", tag(stateIn(x))));
+  })) : null, says && make("p", "sub", says), all.length > some.length ? button(`Show all ${all.length}`, "", () => { allOthers = r.id; redraw(); }) : null)];
+}
+//#end
 function drawRecord() {
   const { table, id } = page;
   const r = TABLES[table].get(id);
@@ -548,6 +588,7 @@ function drawRecord() {
   remind.hidden = !(remind.onclick = due?.remind);
   $("record-due").textContent = due?.line || "";
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
+  Object.assign($("record-steps").dataset, { miniRecord: id, miniSteps: table });
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);
   $("record-facts").replaceChildren(
@@ -572,6 +613,9 @@ function drawRecord() {
 //#end
     return make("section", "panel", head, ...(all.length ? firstOf(id + l.table, l.table, all, { from: table }) : [make("p", "sub", l.empty)]));
   }));
+//#others
+  $("record-lists").append(...othersOf(table, r));
+//#end
 //#notes
   const notes = about.lists?.find((l) => l.notes);
   $("notes").hidden = !notes;
@@ -634,7 +678,8 @@ $("editor-form").addEventListener("submit", (e) => {
     $("editor").close();
     if (then) edit(then.table, null, { ...then.given, [then.by]: added.id });
   } catch (err) {
-    form.error(err.message);
+    if (err.shown) $("editor").close();
+    else form.error(err.message);
   }
 });
 $("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").close(); });

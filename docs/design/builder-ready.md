@@ -112,9 +112,14 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   Four of them are for work that goes from one person to another: `acts` on a page (buttons for the next step of a record, as "Fixed", then
   "Sign off" or "Send back"; one can go on to the comments for the reason), `own` (fields the app fills in itself, so the form does not ask),
   `stays` on a linked list (its records stay when the page's record is removed), and `fresh`, which is told what the form was opened with.
+  Two are for what happens outside the app: `hands` (the field that says whose a record is, by table: it follows when the record is handed over
+  in Mini, whoever had it before, and goes back when the hand-over is taken back; Mini tells the app only for whoever may change the record), and
+  `others` on a page (what another app keeps about this record, found by the names it goes by, only read, and asked for once).
 - **Customer accounts is for a team that looks after customers it already has.** An account has its health, renewals, meetings and follow-ups. A
   renewal set to Renewed adds the next one a year later (`Renewed` is one of the words in `sdk/types/recordLinks.ts` that finish a record), and a
   follow-up added on a meeting takes that meeting's account.
+  Its page shows the requests of that customer from whichever app keeps them (Support, or a made app): the ones from the account's name or from
+  who to call there, open ones first. Each person sees what they may see in that app, and nothing is copied into the account.
 - **Site visits is the base for people who look after places.** A visit can be planned for a day to come; what is found on it is a repair
   with photos that keeps its place and its visit. A repair goes To fix → To check → Done in an app that is shared, with Send back in between,
   and straight to Done for one person. Who signed it off is written down. It is a courtesy, not a lock: whoever fixed it can sign it off too.
@@ -251,6 +256,12 @@ homes, and Front desk for what a desk does every day.
 For people who plan trips for others there is **Client trips** (each trip with its bookings, which one is on hold until when, the papers of the
 travellers, and the changes the client must hear of). Mini's own Trips app is for people who go together; here the client and the travellers are
 not in the app. It books, pays and sends nothing: the plan and each change are copied for the client, without prices and notes.
+There is also **Lab samples** (every sample from the door to the report: what to measure in it, the values, and who checked them), for a small
+lab that measures water, food, soil or parts for others. Whoever measured a value does not check it, and a value somebody has looked at is never
+written over: it is measured again, and both stay. What is normal is copied into each measurement, so a later change leaves old results alone.
+Beside it is **Shared machines** (who has which machine and when), for a lab or a workshop. It is the page of Rooms with other words and
+examples, exchanged when the page is built (`pages/machines.ts`), so what is put right in one is right in both. A word that is no longer there fails
+a test. Equipment log stays for what is lent and brought back, and Shared machines is for what is booked ahead.
 
 For whoever plans training for others there is **Courses** (the next dates of each course and who comes, a waiting list whose first gets the place that comes free, who came,
 what they thought and what should change, and who has to do a course again): a few people plan and many
@@ -262,6 +273,13 @@ brings the kit). An answer holds for the time and place it was given for, so whe
 asked first, and somebody who asked for a full car moves up when a seat gets free. A parent can answer for a child. Fees and who belongs to a
 team stay in Members and fees, whose groups give each team its players; pitches are booked in Rooms, and what the club lends is in the Equipment
 log.
+
+Then **Car workshop** (`garage.ts`: which cars are here and what each one waits for, a customer's yes to more work with its price, parts on
+their way, the hours still free in the next seven days, and each car with what was done, what its owner turned down and what is due next), for
+whoever repairs cars, vans or bikes that come in. How far a car is, is worked out from what is still open, so nobody keeps a stage by hand; work
+found on the way counts only once somebody wrote down who said yes, and a car can't be ready while that is open. Parts taken from the shelf have
+the fields Field jobs has, so Branch stock takes them off the same way; a part on its way is a record of its own and leaves no stock. Lifts and
+bays are rooms: Rooms books them. Field jobs stays the place for work at the customer's.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once,
