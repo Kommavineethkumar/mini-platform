@@ -1,28 +1,32 @@
 // What teammates asked everybody in a workspace or project and this person has not answered yet: polls (pollsStore.ts) and look backs
 // (lookBackStore.ts). The inbox lists them for every place of the team it shows (frame/InboxEveryone.tsx), and the bell counts them. A
-// row goes when it is answered or written, when it closes, or when the person takes it out; Home keeps showing it.
+// row goes when it is answered or written, when it closes, or when the person takes it out; Home keeps showing it. Beside these stand the
+// events a teammate put this person on in Schedule (inboxInvites.ts): asked of them by name, and answered here the same way.
 //
 // The place in front is followed by askedRoom.ts. The others are read when the inbox opens, and again when something is asked there.
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
+import * as MINI from "@mini/types/appIds";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { looksOf, type Looked } from "@mini/types/lookBacks";
 import { pollsOf, type Counted } from "@mini/types/teamPolls";
 import { RULE_VIA } from "@mini/types/teamRules";
+import type { Answer } from "../../../../apps/schedule/src/replies";
 import { askedRoom, entriesNow, nameIn, needNames } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { scopeFor } from "./collabScope";
 import { readCoreRoom, roomClosed } from "./coreRooms";
 import { inboxOpen, inboxTeam } from "./inbox";
+import { INVITE_ROOMS, answerInvite, invitesHere, invitesOf, readInvites, resetInvitesForTests, type Invite } from "./inboxInvites";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
 import { openLooks, waitsForWords } from "./lookBackStore";
 import { answerPoll, openPolls, waitsForMe } from "./pollsStore";
 import { seenEnds } from "./seenEnds";
 import { now } from "./sidebar";
-import { contexts, eventTaps, switchContext, toast } from "./store";
+import { connection, contexts, eventTaps, openView, switchContext, toast } from "./store";
 
-type What = { kind: "poll"; poll: Counted } | { kind: "look"; look: Looked };
+type What = { kind: "poll"; poll: Counted } | { kind: "look"; look: Looked } | { kind: "invite"; invite: Invite };
 export type EveryoneAsk = What & { key: string; scope: CollabScope; /** Who asks, by the name the place has for them. */ by: string; /** A team rule asks: nobody chose to, so whoever set it off is asked too. */ rule: boolean; via?: string | undefined; asked: number; until?: number | undefined };
 
 // ------------------------------------------------------------------ what every place holds
@@ -66,15 +70,16 @@ async function readPlace(scope: CollabScope): Promise<void> {
 /** Places read at one time. */
 const AT_ONCE = 4;
 export async function refreshEveryone(): Promise<void> {
-  const left = places.peek().filter((s) => !isFront(s));
-  await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let s = left.shift(); s; s = left.shift()) await readPlace(s); }));
+  // The polls of the place in front are followed already (askedRoom.ts); its Schedule is not.
+  const left = places.peek().flatMap((s) => [...(isFront(s) ? [] : [() => readPlace(s)]), () => readInvites(s)]);
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (let go = left.shift(); go; go = left.shift()) await go(); }));
 }
 
 // ------------------------------------------------------------------ what waits for this person
 
 /** What was taken out of the inbox without an answer, on this computer. Opened again, or asked anew, it is another one. */
 const skipped = seenEnds("mini.inbox.skipped.v1");
-const markOf = (a: EveryoneAsk): string => JSON.stringify([a.key, a.scope.self?.id, a.kind === "poll" ? a.poll.poll.seq : a.look.look.seq]);
+const markOf = (a: EveryoneAsk): string => JSON.stringify([a.key, a.scope.self?.id, a.kind === "poll" ? a.poll.poll.seq : a.kind === "look" ? a.look.look.seq : a.invite.start]);
 
 /** The answers being sent, what stopped one, and what was answered from here while its place has not been read again. */
 const sending = signal<ReadonlyMap<string, readonly number[]>>(new Map()), stopped = signal<ReadonlyMap<string, string>>(new Map()), sent = signal<ReadonlySet<string>>(new Set());
@@ -88,15 +93,22 @@ function asksIn(scope: CollabScope, entries: Entries, t: number): EveryoneAsk[] 
   return [
     ...pollsOf(all, t).open.map((poll): EveryoneAsk => ({ kind: "poll", poll, ...row(poll.poll) })).filter((a) => a.kind === "poll" && (waitsForMe(a.poll, scope) || sending.value.has(a.key))),
     ...looksOf(all, t).open.filter((l) => waitsForWords(l, scope)).map((look): EveryoneAsk => ({ kind: "look", look, ...row(look.look) })),
-  ].filter((a) => (a.rule || (a.kind === "poll" ? a.poll.poll.by : a.look.look.by) !== me) && !sent.value.has(a.key) && !skipped.has(markOf(a)));
+  ].filter((a) => (a.rule || byOf(a) !== me) && !sent.value.has(a.key) && !skipped.has(markOf(a)));
 }
-/** The newest first. Nothing while Mini is locked or shown to others: the words are a teammate's. */
+/** Who asks, by the id the Portal has for them. */
+const byOf = (a: EveryoneAsk): string => (a.kind === "poll" ? a.poll.poll.by : a.kind === "look" ? a.look.look.by : a.invite.host.id);
+/** The events that wait for this person, the soonest first. */
+const invitesAt = (scope: CollabScope, t: number): EveryoneAsk[] => invitesOf(scope, t).map((invite): EveryoneAsk => ({
+  kind: "invite", invite, key: `invite ${scope.key} ${invite.eventId} ${invite.day}`, scope, by: nameIn(scope, invite.host.id, invite.host.name), rule: false, asked: invite.start, until: invite.start,
+})).filter((a) => !skipped.has(markOf(a)));
+/** Events to answer, the soonest first, and then what was asked of everybody, the newest first. Nothing while Mini is locked or shown to others: the words are a teammate's. */
 export const everyoneAsks = computed<EveryoneAsk[]>(() => {
   void now.value;
   const front = askedRoom.value, t = Date.now();
   if (lockedNow.value || audienceContext.value.presenting) return [];
-  return places.value.flatMap((scope) => asksIn(scope, front?.scope.key === scope.key && (front.status === "ready" || front.entries.size) ? front.entries : rooms.value.get(scope.key) ?? new Map(), t))
-    .sort((a, b) => b.asked - a.asked || (a.key < b.key ? -1 : 1));
+  const invites = places.value.flatMap((scope) => invitesAt(scope, t)).sort((a, b) => a.asked - b.asked || (a.key < b.key ? -1 : 1));
+  return [...invites, ...places.value.flatMap((scope) => asksIn(scope, front?.scope.key === scope.key && (front.status === "ready" || front.entries.size) ? front.entries : rooms.value.get(scope.key) ?? new Map(), t))
+    .sort((a, b) => b.asked - a.asked || (a.key < b.key ? -1 : 1))];
 });
 export const skipAsk = (a: EveryoneAsk): void => skipped.add([markOf(a)]);
 /** It is in the inbox again. */
@@ -129,23 +141,51 @@ export async function answerAsk(a: EveryoneAsk, picked: readonly number[]): Prom
   return true;
 }
 
-/** Opens the poll with what others picked, or the look back to write in. One of another place opens there. */
+/** As Schedule names them, in the order they are offered. */
+export const ANSWERS: readonly Answer[] = ["yes", "maybe", "no"];
+const SAID: Record<Answer, string> = { yes: "You said you are coming.", maybe: "You said maybe.", no: "You said you can’t come." };
+/** Answers an event where it is listed, the way Schedule itself does. True once there is nothing left to answer; else `askState` says why not. */
+export async function answerComing(a: EveryoneAsk, answer: Answer): Promise<boolean> {
+  if (a.kind !== "invite" || sending.peek().has(a.key)) return false;
+  const { scope, key } = a;
+  stopped.value = having(stopped, key, undefined);
+  sending.value = having(sending, key, [ANSWERS.indexOf(answer)]);
+  const { why, gone, back } = await answerInvite(scope, a.invite, answer);
+  sending.value = having(sending, key, undefined);
+  if (gone && why) { toast(why, { icon: "warn", private: true }); return true; }
+  if (why || !back) { stopped.value = having(stopped, key, `Not sent. ${why ?? ""}`.trim()); return false; }
+  toast(SAID[answer], { icon: "check", private: true, action: "Undo", undo: true, onAction: () => void back().then((no) => { if (no) toast(`Not taken back. ${no}`, { icon: "warn" }); }) });
+  return true;
+}
+
+/** Opens the event in Schedule, the poll with what others picked, or the look back to write in. One of another place opens there. */
 export async function openAsk(a: EveryoneAsk): Promise<void> {
   const { scope } = a;
   inboxOpen.value = false;
   if (!isFront(scope)) await switchContext({ ...(scope.account ? { account: scope.account } : {}), ...(scope.orgId ? { org: scope.orgId } : {}), workspace: scope.workspaceId, ...(scope.projectId ? { project: scope.projectId } : {}) });
   const at = activeTeamScope.peek();
   if (at?.key !== scope.key) return;
-  if (a.kind === "poll") openPolls(at, { at: a.poll.poll.key }); else openLooks(at, { at: a.look.look.id, write: true });
+  if (a.kind === "invite") openView({ appId: MINI.schedule, viewId: "main", params: { eventId: a.invite.eventId, day: a.invite.day } });
+  else if (a.kind === "poll") openPolls(at, { at: a.poll.poll.key }); else openLooks(at, { at: a.look.look.id, write: true });
 }
 
 // ------------------------------------------------------------------ staying up to date
 
 function onEvent(ev: MiniEvent): void {
   if (ev.type === "portal.resync" || ev.type === "events.lagged") { if (inboxOpen.peek()) void refreshEveryone(); return; }
-  if (ev.type !== "portal.collab.ops" || (ev.target as { id?: unknown } | undefined)?.id !== `${CORE}/asked`) return;
+  if (ev.type !== "portal.collab.ops") return;
+  const room = (ev.target as { id?: unknown } | undefined)?.id, invite = INVITE_ROOMS.has(room);
+  if (!invite && room !== `${CORE}/asked`) return;
   const at = places.peek().find((s) => eventIn(ev, s));
-  if (at && !isFront(at)) void readPlace(at);
+  if (at && invite) readSoon(at);
+  else if (at && !isFront(at)) void readPlace(at);
+}
+/** A Schedule somebody is working in changes many times in a row: it is read once it is quiet for a moment. */
+const soon = new Map<string, ReturnType<typeof setTimeout>>();
+const SOON = 1500;
+function readSoon(scope: CollabScope): void {
+  clearTimeout(soon.get(scope.key));
+  soon.set(scope.key, setTimeout(() => { soon.delete(scope.key); void readInvites(scope); }, SOON));
 }
 let wired = false;
 /** Safe to call again. */
@@ -155,9 +195,14 @@ export function wireEveryone(): void {
   eventTaps.add(onEvent);
   // The place that was in front is known, and stays so when another one comes there.
   effect(() => { const r = askedRoom.value; if (r?.status === "ready") untracked(() => keep(r.scope.key, r.entries)); });
+  // The Schedule of the place in front, so that the bell counts what waits there before the inbox is opened.
+  effect(() => {
+    const key = activeTeamScope.value?.key, at = places.value.find((s) => s.key === key);
+    if (at && invitesHere.value && connection.value === "online") untracked(() => void readInvites(at));
+  });
   effect(() => { if (inboxOpen.value && places.value.length) untracked(() => void refreshEveryone()); });
-  effect(() => { const all = everyoneAsks.value; untracked(() => { for (const a of all) needNames(a.scope, [a.kind === "poll" ? a.poll.poll.by : a.look.look.by]); }); });
+  effect(() => { const all = everyoneAsks.value; untracked(() => { for (const a of all) needNames(a.scope, [byOf(a)]); }); });
 }
 
 /** For tests: forget everything this window holds. */
-export function resetEveryoneForTests(): void { rooms.value = new Map(); reading.clear(); sending.value = new Map(); stopped.value = new Map(); sent.value = new Set(); skipped.again(); }
+export function resetEveryoneForTests(): void { rooms.value = new Map(); reading.clear(); sending.value = new Map(); stopped.value = new Map(); sent.value = new Set(); skipped.again(); for (const t of soon.values()) clearTimeout(t); soon.clear(); resetInvitesForTests(); }
