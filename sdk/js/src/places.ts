@@ -35,7 +35,7 @@ export interface MiniPlaces {
   /** Open "Move or copy to another workspace" for the item `key`, by the person's press. The shell and this app's worker do the rest. False when it did not open. */
   move(item: { key: string; title?: string }): Promise<boolean>;
   /** An item this app does not find here any more: when the person moved it, Mini opens it where it is now. Ask only on their press. */
-  follow(item: { key?: string; title?: string }): Promise<boolean>;
+  follow(item: { key?: string; title?: string; /** The key of what it was a part of, when only that was moved: a task's board. */ within?: string }): Promise<boolean>;
 }
 
 const COUNT_TIMEOUT_MS = 3000;
@@ -120,7 +120,7 @@ export function makePlaces(ask: (type: string, payload: Record<string, unknown>,
   return {
     canMove: () => work({ act: "may" }),
     move: ({ key, title }) => work({ act: "open", key, ...(title ? { title } : {}) }),
-    follow: ({ key, title }) => work({ act: "follow", ...(key ? { key } : {}), ...(title ? { title } : {}) }),
+    follow: ({ key, title, within }) => work({ act: "follow", ...(key ? { key } : {}), ...(title ? { title } : {}), ...(within ? { within } : {}) }),
     async count() {
       try {
         const { count } = await ask("places.count", {}, COUNT_TIMEOUT_MS);

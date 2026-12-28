@@ -12,7 +12,7 @@ import { bothWords, doneWords, followedWords, movedFrom, type MovePlace, movePla
 import { onlyYou } from "../state/projectsStore";
 import { openShared } from "../state/sharedItems";
 import { visibleFrames } from "../state/frames";
-import { activeContext, contexts, toast } from "../state/store";
+import { activeContext, contexts, refreshContexts, toast } from "../state/store";
 import { placeWords } from "../state/pagesAcrossWords";
 import { type FrameCtx, handleCentrally, post } from "./bridge";
 import { carry, giveOf, undoCarry } from "./moveWorkRun";
@@ -50,8 +50,9 @@ async function open(frame: FrameCtx, at: Context, ask: WorkAsk & { key: string }
 
 function follow(app: string, at: Context, ask: WorkAsk): boolean {
   const went = movedFrom(app, at, ask), tree = contexts.peek();
-  // Only to a place that is still theirs, whatever this device wrote down once.
-  const place = went && tree ? [...(movePlaces(tree, at)?.to ?? []), ...(movePlaces(tree, went.to)?.to ?? [])].find((p) => sameContext(p.context, went.to)) : undefined;
+  // Only to a place that is still theirs, whatever this device wrote down once. What became a project there is in that workspace.
+  const there = went ? { ...went.to, project: undefined } : undefined;
+  const place = went && tree ? [...(movePlaces(tree, at)?.to ?? []), ...(movePlaces(tree, went.to)?.to ?? [])].find((p) => sameContext(p.context, there)) : undefined;
   if (!went || !tree) return false;
   const name = place?.name ?? tree.local.find((w) => w.id === went.to.workspace)?.name;
   if (!name) return false;
@@ -69,15 +70,18 @@ export async function goWork(to: MovePlace, team: boolean, move: boolean): Promi
   workCard.value = { ...card, error: undefined, busy: move ? "move" : "copy" };
   const { app, from } = card, place = placeWords(now.name), context = now.context;
   let went: Awaited<ReturnType<typeof carry>>;
-  try { went = await carry(app, parcel, from, context, { team, move }); } catch (e) {
+  try { went = await carry(app, parcel, from, context, { team, move, fromName: card.places.from.name }); } catch (e) {
     workCard.value = { ...card, busy: undefined, error: `Nothing was ${move ? "moved" : "copied"}. ${explain(e)}` };
     return false;
   }
+  // It made a project there, or put one away here: the lists of them say so at once.
+  const lists = () => { if (went.at !== context || parcel.away) void refreshContexts().catch(() => {}); };
+  lists();
   const half = move && !went.left;
   toast(half ? bothWords(went.title, place, went.why ?? "") : doneWords(went.title, place, move), {
     icon: half ? "warn" : move ? "move" : "copy", private: true, ttl: 12_000, action: "Undo", undo: true,
-    onAction: () => { void undoCarry(app, parcel, from, context, went, team, place).then((words) => { if (words) toast(words, { icon: "warn", private: true }); }); },
-    second: { label: `Open in ${place}`, run: () => { openShared(app, went.key, undefined, context); } },
+    onAction: () => { void undoCarry(app, parcel, from, context, went, team, place).then((words) => { lists(); if (words) toast(words, { icon: "warn", private: true }); }); },
+    second: { label: `Open in ${place}`, run: () => { openShared(app, went.key, undefined, went.at); } },
   });
   return true;
 }

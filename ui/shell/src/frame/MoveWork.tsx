@@ -3,7 +3,7 @@
 // will have it there, what goes along, and what stays. Mounted once, in FrameOverlays; moveWorkFrames.ts does what its buttons say.
 import { useState } from "preact/hooks";
 import { Button, Dialog, Icon, RadioGroup, Segmented } from "@mini/kit";
-import { audienceWords, heldWords, type MovePlace, moveNotes } from "../state/moveWork";
+import { audienceWords, closedWords, heldWords, type MovePlace, moveNotes } from "../state/moveWork";
 import { otherApps } from "../state/otherWorkspace";
 import { appById } from "../state/store";
 import { closeWork, goWork, type WorkCard, workCard } from "./moveWorkFrames";
@@ -27,11 +27,11 @@ function Panel({ card }: { card: WorkCard }) {
   const [picked, pick] = useState<MovePlace | undefined>(to.length === 1 ? to[0] : undefined);
   const chosen = picked && !missing(picked) ? picked : undefined;
   const [team, setTeam] = useState(false), [all, showAll] = useState(false);
-  const everyone = !!chosen?.team && chosen.write && team && !parcel?.notTeam;
+  const everyone = !!chosen?.team && chosen.write && (team || !!parcel?.onlyTeam) && !parcel?.notTeam, closed = closedWords(parcel, chosen);
   const goes = [...(everyone ? [] : parcel?.mine ?? []), ...(parcel?.goes ?? [])], stays = [...(everyone ? parcel?.mine ?? [] : []), ...(parcel?.stays ?? [])];
   const go = (move: boolean) => { if (chosen && parcel) void goWork(chosen, everyone, move).then((done) => { if (done) closeWork(); }); };
-  const words = audienceWords(chosen ?? from), notes = parcel ? moveNotes(parcel, from, chosen, everyone) : [];
-  const ready = !!chosen && !!parcel && !busy;
+  const words = audienceWords(chosen ?? from), notes = closed ? [closed] : parcel ? moveNotes(parcel, from, chosen, everyone) : [];
+  const ready = !!chosen && !!parcel && !busy && !closed;
   if (card.no) return (
     <Dialog title="Move or copy to another workspace" sub={card.title} width={440} onClose={closeWork} footer={<Button kind="primary" onClick={closeWork}>Close</Button>}>
       <p class="mvw-no">{card.no}</p>
@@ -59,9 +59,9 @@ function Panel({ card }: { card: WorkCard }) {
       </RadioGroup>}
       {!all && to.length > SHOWN && <Button size="sm" kind="ghost" onClick={() => showAll(true)}>{`Show all ${to.length}`}</Button>}
       {to.length === 1 && !chosen && <p class="plc-note">{`${to[0]?.name} doesn’t have ${app?.manifest.name ?? "this app"}, so it can’t go there.`}</p>}
-      {chosen?.team && chosen.write && <div class="mvw-who">
+      {chosen?.team && chosen.write && !closed && <div class="mvw-who">
         <span class="mvw-label">Who can see it there</span>
-        {parcel?.notTeam ? <small>{`${words.me}. ${parcel.notTeam}`}</small> : <Segmented kind="choice" label="Who can see it there" value={everyone ? "team" : "me"} onChange={(v) => { if (!busy) setTeam(v === "team"); }} items={[{ value: "me", label: words.me }, { value: "team", label: words.team }]} />}
+        {parcel?.onlyTeam ? <small>{`${words.team}. ${parcel.onlyTeam}`}</small> : parcel?.notTeam ? <small>{`${words.me}. ${parcel.notTeam}`}</small> : <Segmented kind="choice" label="Who can see it there" value={everyone ? "team" : "me"} onChange={(v) => { if (!busy) setTeam(v === "team"); }} items={[{ value: "me", label: words.me }, { value: "team", label: words.team }]} />}
       </div>}
       {goes.length + stays.length > 0 && <dl class="plc-words">
         {goes.length > 0 && <><dt>Goes along</dt><dd>{listWords(goes)}</dd></>}

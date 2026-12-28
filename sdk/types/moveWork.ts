@@ -53,13 +53,22 @@ export interface MoveParcel {
   linksHere: number;
   /** Why it can only be copied. */
   copyOnly?: string;
+  /** Why it can't be only the person's in a team workspace: there it is for everyone or not at all. */
+  onlyTeam?: string;
+  /** What becomes of it there, said before the press: when it is only the person's, and when it is for everyone. */
+  becomes?: { me?: string; team?: string };
+  /** What a move does here, when it does not end in "Recently deleted". */
+  away?: string;
   /** Read by the same app's `take` alone. */
   body: unknown;
 }
 export interface GiveInput { key: string; rooms?: RoomRows }
-export interface TakeInput { token: string; from: Context; parcel: Pick<MoveParcel, "key" | "title" | "kind" | "body">; /** Everyone in the team workspace has it there; without it, only the person. */ team?: boolean; /** Where each of its pictures is there, by where it was. */ pictures?: Record<string, string>; rooms?: RoomRows }
-/** `mark`: the thing as it was put there. */
-export interface TakeOutput { key: string; title: string; mark: string; writes?: RoomWrite[] }
+export interface TakeInput { token: string; from: Context; parcel: Pick<MoveParcel, "key" | "title" | "kind" | "body">; /** Everyone in the team workspace has it there; without it, only the person. */ team?: boolean; /** Where each of its pictures is there, by where it was. */ pictures?: Record<string, string>; /** What the person calls the workspace it comes from. */ fromName?: string; rooms?: RoomRows }
+/**
+ * `mark`: the thing as it was put there. `project`: the project it became there, as that workspace's contexts name it. `parts`: what is
+ * in it kept its own keys, so a link to one of its parts is good there too.
+ */
+export interface TakeOutput { key: string; title: string; mark: string; project?: string; parts?: true; writes?: RoomWrite[] }
 /** `me`: the person as the team knows them, for what the team keeps of a thing somebody took away. */
 export interface LeaveInput { key: string; mark: string; token: string; me?: { id: string; name: string }; rooms?: RoomRows }
 export interface BackInput { key: string; token: string; rooms?: RoomRows }
@@ -69,7 +78,8 @@ export interface StepOutput { done: true; writes?: RoomWrite[] }
 
 /** What an app's view asks: whether there is anywhere to go, for the window, or where a thing that is not here went. */
 export type WorkAct = "may" | "open" | "follow";
-export interface WorkAsk { act: WorkAct; key?: string; title?: string }
+/** `within`: the key of the thing it was a part of, for one that Mini does not know by itself: a task of a board that moved. */
+export interface WorkAsk { act: WorkAct; key?: string; title?: string; within?: string }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const TOKEN = /^[a-z0-9]{16,40}$/;
@@ -108,20 +118,22 @@ export function readWrites(v: unknown): RoomWrite[] | null {
 export function readMoveParcel(v: unknown): MoveParcel | null {
   if (!isObj(v)) return null;
   const key = parseSharedKey(v.key), mark = line(v.mark, 200), copyOnly = line(v.copyOnly, 200), notTeam = line(v.notTeam, 200), mine = lines(v.mine);
+  const onlyTeam = line(v.onlyTeam, 200), away = line(v.away, 200), became = isObj(v.becomes) ? v.becomes : {}, me = line(became.me, 200), team = line(became.team, 200);
   const pictures = Array.isArray(v.pictures) ? [...new Set(v.pictures.filter(isPath))].slice(0, 60) : [];
   if (!key || !mark || v.body === undefined) return null;
   return {
     key, title: line(v.title, 120) || "Untitled", kind: line(v.kind, 24) || "item", shared: v.shared === true, mark, goes: lines(v.goes), stays: lines(v.stays),
     linksHere: typeof v.linksHere === "number" && v.linksHere > 0 ? Math.floor(v.linksHere) : 0, ...(mine.length ? { mine } : {}), ...(pictures.length ? { pictures } : {}),
-    ...(copyOnly ? { copyOnly } : {}), ...(notTeam ? { notTeam } : {}), body: v.body,
+    ...(copyOnly ? { copyOnly } : {}), ...(notTeam ? { notTeam } : {}), ...(onlyTeam ? { onlyTeam } : {}), ...(away ? { away } : {}),
+    ...(me || team ? { becomes: { ...(me ? { me } : {}), ...(team ? { team } : {}) } } : {}), body: v.body,
   };
 }
 export function parseWorkAsk(d: Record<string, unknown>): WorkAsk | null {
   if (d.act === "may") return { act: "may" };
-  const key = d.key === undefined ? undefined : parseSharedKey(d.key), title = line(d.title, 120);
-  if (key === null) return null;
+  const key = d.key === undefined ? undefined : parseSharedKey(d.key), within = d.within === undefined ? undefined : parseSharedKey(d.within), title = line(d.title, 120);
+  if (key === null || within === null) return null;
   if (d.act === "open") return key ? { act: "open", key, ...(title ? { title } : {}) } : null;
-  return d.act === "follow" && (key || title) ? { act: "follow", ...(key ? { key } : {}), ...(title ? { title } : {}) } : null;
+  return d.act === "follow" && (key || title) ? { act: "follow", ...(key ? { key } : {}), ...(title ? { title } : {}), ...(key && within ? { within } : {}) } : null;
 }
 
 // ---------------------------------------------------------------- the worker's side
@@ -137,7 +149,8 @@ export function readTake(input: unknown, here: Context): TakeInput {
   if (!isObj(input) || !isMoveToken(input.token) || typeof from?.workspace !== "string" || !p || !parseSharedKey(p.key) || p.body === undefined) throw refuse("invalid_input", "That is not something Mini can bring here.");
   if (mayCopyTo(from, here) !== "yes") throw refuse("forbidden", "That can't come to this workspace.");
   const pictures = isObj(input.pictures) ? Object.fromEntries(Object.entries(input.pictures).filter((e): e is [string, string] => isPath(e[0]) && isPath(e[1]))) : undefined;
-  return { token: input.token, from, ...(pictures ? { pictures } : {}), parcel: { key: String(p.key), title: line(p.title, 120) || "Untitled", kind: line(p.kind, 24), body: p.body }, ...(input.team === true ? { team: true } : {}), ...(isObj(input.rooms) ? { rooms: input.rooms as RoomRows } : {}) };
+  const fromName = line(input.fromName, 120);
+  return { token: input.token, from, ...(fromName ? { fromName } : {}), ...(pictures ? { pictures } : {}), parcel: { key: String(p.key), title: line(p.title, 120) || "Untitled", kind: line(p.kind, 24), body: p.body }, ...(input.team === true ? { team: true } : {}), ...(isObj(input.rooms) ? { rooms: input.rooms as RoomRows } : {}) };
 }
 /** Said by `leave` when the thing was changed after it was given: it stays, and the window says that it is in both places. */
 export const changedSince = (what: string): Error => refuse("conflict", `The ${what} was changed while it was being moved, so it stays here too.`);

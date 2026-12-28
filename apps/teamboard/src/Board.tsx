@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
 import { openTeamRules } from "./ViaPill";
+import { MOVE_WORK_LABEL, followMoved, moveBoard, useCanMoveBoard } from "./moveAway";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
@@ -27,7 +28,7 @@ import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
-import { taskLinkKey } from "./linkedTasks";
+import { isBoardKey, taskLinkKey } from "./linkedTasks";
 import { AssigneeMark, BlockedPill, BotRun, LabelPill, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
@@ -341,6 +342,7 @@ const activeInspectionScope = (ctx: Ctx) => {
 };
 
 export function Board({ ctx }: { ctx: Ctx }) {
+  const mayMove = useCanMoveBoard(ctx);
   // in a local workspace there is no portal: the board is the personal one, kept in storage.kv on this device
   const personal = !inOrganisation(ctx);
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
@@ -974,10 +976,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }), [personal]);
   // A task that was linked to, or a request form a teammate linked to: Mini opened this board where the link says it is, and gives only its
   // key. A person's own and a team's have keys of their own, and one is never taken for the other.
-  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (isBoardKey(key)) return; if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
   const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-  const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
+  /** `pressed`: the person asked for this task just now, so where its board was moved to may open. A layout that comes back by itself never takes them there. */
+  const missing = (id: string, pressed: boolean) => {
+    openRows.current?.forget(id);
+    void (pressed ? followMoved(id, personal) : Promise.resolve(false)).then((went) => { if (!went) unfound(); });
+  };
   /**
    * The project of a row's task that is not on this board: sidebar rows span the projects of this workspace. Null when it is not
    * on any other. Only a still-assigned exact card counts for one of mine; any other open task is asked of the portal itself.
@@ -997,11 +1003,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // Beside a draft: the board to show a pressed task on, in a pane of its own.
   const elsewhere = useRef<(id: string, row: RowKind) => Promise<Context | null>>(async () => null);
   elsewhere.current = async (id, row) => {
-    if (personal) { missing(id); return null; }
+    if (personal) { missing(id, true); return null; }
     try {
       const at = await Promise.race([projectOf(id, row), new Promise<never>((_, late) => setTimeout(late, WHERE_MS))]);
       if (at) return boardContext(at.project);
-      missing(id);
+      missing(id, true);
     } catch { unfound(); } // the portal may just be out of reach: the row stays
     return null;
   };
@@ -1082,7 +1088,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     // This board may have been read before the task was added somewhere else in Mini, so it is read again before saying so.
     const notHere = () => {
-      if (reread === "read") missing(id);
+      if (reread === "read") missing(id, !!row);
       else if (reread) mini.ui.toastError("This board could not be read just now, so that task was not found. Try again.");
       else void load(true).then((read) => {
         if (!current() || liveBoardApi.current !== api) return;
@@ -2648,7 +2654,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
   // A menu this long keeps what brings tasks in and out under one name.
-  const moreRows = [data, data, data && planning.known, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
+  const movable = mayMove && !!data && data.tasks.length > 0;
+  const moreRows = [data, data, data && planning.known, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal, movable].filter(Boolean).length + 2;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
@@ -2792,6 +2799,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && can.write && <MenuItem icon="upload" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
           {data && tasks.length > 0 && <MenuItem icon="download" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {data && !personal && mayShareHere(mini) && <MenuItem icon="share" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
+          {movable && <MenuItem icon="move" onClick={() => { closeMore(); if (!keepPendingAdd()) void moveBoard(personal, data?.board.project?.name ?? "", sheetHeld() ? "draft" : waitsHere ? "waiting" : null); }}>{MOVE_WORK_LABEL}</MenuItem>}
           </MenuGroup>
           {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && !personal && can.restore && <MenuItem icon="trash" onClick={() => { closeMore(); setGoneOpen(true); }}>Recently deleted…</MenuItem>}
