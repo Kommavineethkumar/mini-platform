@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
 import { resetCollab, setAppCollabMode } from "./collabScope";
 import { apps, contexts, toasts } from "./store";
-import { MESSAGES, afterReport, backWords, closedWords, noteUnsent, parseUnsent, refusedWords, sentWords, unsentClosed, wireUnsent, type Unsent } from "./unsent";
+import { MESSAGES, afterReport, backWords, closedWords, goneWords, noteUnsent, parseUnsent, refusedWords, sentWords, unsentClosed, wireUnsent, type Unsent } from "./unsent";
 
 const open = vi.hoisted(() => ({ apps: new Set<string>(), launched: [] as string[] }));
 const host = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -125,6 +125,26 @@ describe("what is said", () => {
     contexts.value = tree(); vi.advanceTimersByTime(10_000); // a refreshed tree is no news
     expect(said()).toEqual([]);
     expect(open.launched).toEqual([CHORES]);
+  });
+  it("says what is held for a project that was taken from its person, once, and only when the Portal said so", () => {
+    const P = "j:acc/org/ws/p1", withProject = (status?: "online" | "offline", has = true) => {
+      const t = tree({ status });
+      (t.accounts[0].orgs[0].workspaces[0].projects as unknown[]) = has ? [{ id: "p1", name: "Launch", role: "member" }] : [];
+      return t;
+    };
+    contexts.value = withProject("offline");
+    noteUnsent(CHORES, P, offline(2)); noteUnsent(CHORES, TEAM, offline(1));
+    stop = wireUnsent();
+    contexts.value = withProject("online"); vi.advanceTimersByTime(1000);
+    expect(said()).toEqual([]);
+    contexts.value = withProject("online", false);
+    expect(said()).toEqual([goneWords(2, "Chores", "Launch")]);
+    expect(said()[0]).toBe("2 changes you made offline in Chores were not sent: Launch is no longer open to you. They are kept on this device and go out if you get Launch back.");
+    contexts.value = withProject("online", false); vi.advanceTimersByTime(1000);
+    expect(said()).toHaveLength(1);
+    // Signed out of the account: no word from the Portal about the place.
+    toasts.value = []; contexts.value = withProject("online"); contexts.value = { ...tree(), accounts: [] };
+    expect(said()).toEqual([]);
   });
   it("is quiet where opening the app would not send them: another workspace, a personal copy, a viewer, an open app", () => {
     noteUnsent(CHORES, TEAM, offline(2));

@@ -145,6 +145,15 @@ describe("who can do what in an app somebody made", () => {
     expect(toasts.value.at(-1)?.text).toBe("Dee can see the records in CRM now");
     expect(text()).not.toContain("is in Hiring");
   });
+  it("names the workspace the records are in, and who in a project two workspaces share does not see them", async () => {
+    portal.project = [P("u_me", "Ben", "member"), P("u_cal", "Cal", "member"), P("u_zed", "Zed", "manager"), P("u_ana", "Ana", "member")];
+    const s = scopeIn(true);
+    await act(async () => { openWhoCanDo({ scope: { ...s, sharedFrom: "Studio" }, appId: "local.crm", name: "CRM", key: "k1" }); }); await flush();
+    expect(must(choice(ALL)).textContent).toContain("Can change everything");
+    expect(text()).not.toContain("Studio");
+    expect(rows().map((r) => r.split(":")[0])).toEqual(["Asha", "Ben (you)", "Olga", "Cal", "Vic"]);
+    expect(text()).toContain("Ana and Zed are in Hiring but not in Design, so these records are not shown to them.");
+  });
   it("offers nothing for a project where it changes nothing", async () => {
     portal.project = [P("u_me", "Ben", "manager")];
     await open("k1", true);
