@@ -19,6 +19,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .tb-head-row:has(> .tb-viewonly) > .tb-head-count { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 .tb-head-done { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
+@media (max-width: 760px) { .tb-head-row .tb-word { display: none; } } /* the hand and the clock alone, with their names for a screen reader */
 /* "2 of 9 done" says how many there are too; "9 tasks" stands in for it in a narrow pane. */
 @media (min-width: 481px) { .tb-head-count:has(~ .tb-head-done) { display: none; } }
 /* With teammates here a narrow head has no room for the count: their list was squeezed to an arrow and Recent activity lay over the inbox. */

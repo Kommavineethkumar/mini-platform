@@ -4,6 +4,7 @@
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AppHost, appBootSource, FLUSH_MS, VALUE_MAX } from "../src/core/app/runtime";
+import { widgetData } from "../src/core/app/surfaces";
 import { SAVE_LIMITS } from "../src/core/app/saving";
 
 interface Shim {
@@ -517,6 +518,25 @@ describe("app runtime: a value that another open copy of the app changed", () =>
     await soon();
     expect([a.local.getItem("a"), a.local.getItem("b"), a.local.getItem("c"), a.local.getItem("app:widget"), a.local.length]).toEqual([null, "1", "3", "{}", 3]);
     expect(a.heard.map(([k]) => k).sort()).toEqual(["a", "c"]);
+  });
+
+  it("keeps of a long widget only what Home can show, and the app reads back what it wrote", async () => {
+    const host = shared({}), a = await copyOf(host);
+    const items = Array.from({ length: 900 }, (_, i) => ({ title: `Request ${i}`, record: `r${i}`, table: "leads" })), points = Array.from({ length: 400 }, (_, i) => [`Day ${i}`, i]);
+    const list = JSON.stringify({ items, label: "Open requests" }), chart = JSON.stringify({ points, chart: "bar" });
+    const shown = async (v: string) => { a.local.setItem("app:widget", v); await a.flush(); return String(host.kv.get("ls:app:widget")); };
+    for (const v of [list, chart]) {
+      const kept = await shown(v);
+      expect(a.local.getItem("app:widget")).toBe(v);
+      expect(kept.length).toBeLessThan(2000);
+      expect(widgetData(kept, "Desk")).toEqual(widgetData(v, "Desk"));
+    }
+    // A short one, and one that is no widget, stay as the app wrote them. So does every other key.
+    const words = "not JSON ".repeat(400);
+    for (const v of ['{ "value": 3 }', words]) expect(await shown(v)).toBe(v);
+    a.local.setItem("all", list);
+    await a.flush();
+    expect(host.kv.get("ls:all")).toBe(list);
   });
 });
 

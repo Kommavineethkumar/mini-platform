@@ -113,6 +113,30 @@ describe("an app without it", () => {
     expect(p.shown()).toContain("Time entryGarden plan");
   });
 
+  it("in a meeting it leaves the bar of the meeting in reach, says when somebody is editing, and closes with Escape", async () => {
+    const p = await open(SILENT, SEED), html = p.win.document.documentElement, modals = vi.fn();
+    const proto = p.win.HTMLDialogElement.prototype as any, modal = proto.showModal;
+    proto.showModal = function () { modals(); modal.call(this); };
+    const escape = () => { p.dialog().dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); };
+    const editing = () => p.win.document.querySelector("mini-record")?.hasAttribute("data-editing");
+    await p.at("customers", "c1");
+    escape();
+    // Without a meeting it is a modal window, and Escape is the browser's.
+    expect(p.shown()).toContain("Bo Lind");
+    p.press("Close");
+    html.setAttribute("data-mini-meeting", "in");
+    await p.at("customers", "c1");
+    expect(modals).toHaveBeenCalledTimes(1);
+    expect(p.dialog().open).toBe(true);
+    expect(editing()).toBe(false);
+    p.press("Edit");
+    expect(editing()).toBe(true);
+    escape();
+    expect([editing(), p.shown()?.includes("Bo Lind")]).toEqual([false, true]);
+    escape();
+    expect(p.shown()).toBeNull();
+  });
+
   it("Edit changes only what was changed, and says what does not fit", async () => {
     const p = await open(SILENT, SEED, { table: "customers", record: "c1" });
     p.press("Edit");

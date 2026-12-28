@@ -120,6 +120,9 @@ to "Every year" (`sdk/types/recordRepeat.ts`). The app puts it in its form like 
 - **Opened again, the next one goes,** as long as nobody touched it, wrote under it or linked to it. Otherwise it stays, and so does its answer.
 - It is the same from the page, the Agent, a job, and a change to several at once, and as the person: somebody who may
   not change the record makes no next one either. Adding or importing a record that is already done makes none.
+  An import that sets a record that is here to done makes the next one, and taking the import back takes both back.
+- **The same name, another time.** A finished one and the one after it have the same title. Whoever names it (the Agent, a link, a row of an
+  import) means the newest, or the one with the row's date, and the search for the same one twice counts them as one (`newest` in `core/app/records.ts`).
 - **Finished with an earlier version of the app, or of Mini,** a record is done and still says how often. Whoever has the app open and may change it
   makes the next one three seconds later, or as soon as the app is opened. The next one says it was added by whoever added the first.
 - `mini.table("visits").next(id)` gives the page the record that came after, for a line such as "Back on 5 January".

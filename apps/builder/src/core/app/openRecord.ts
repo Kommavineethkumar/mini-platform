@@ -164,6 +164,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     ":host{all:initial}",
     "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
     "dialog[open]{display:flex;flex-direction:column}",
+    "dialog[open]:not(:modal){position:fixed;inset:0 0 var(--mini-dock,0px);margin:auto;max-height:calc(100vh - var(--mini-dock,0px) - 2rem);z-index:39}", // style-ok: under the bar of the meeting, over the app
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
     "footer{flex-wrap:wrap}",
     "footer:empty{display:none}",
@@ -249,6 +250,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   /** The way here: a press on a linked record goes one further, Back one less. */
   let trail: Array<{ t: TableSpec; id: string }> = [];
   let editing = false;
+  /** It was opened during a meeting, so it is no modal window. */
+  let beside = false;
+  const meeting = () => doc.documentElement.getAttribute("data-mini-meeting") === "in";
   let stop: Array<() => void> = [];
   const nameOf = (table: string, id: string): string => {
     const t = tables.find((o) => o.name === table);
@@ -279,7 +283,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const put = (...parts: HTMLElement[]) => {
     dialog.replaceChildren(...parts);
     if (!holder.isConnected) doc.body.append(holder);
-    if (!dialog.open) dialog.showModal();
+    // In a meeting the bar at the foot of the page leads on from here, so this window leaves it in reach and the keyboard where it is.
+    if (!dialog.open) { beside = meeting(); if (beside) dialog.open = true; else dialog.showModal(); }
+    holder.toggleAttribute("data-editing", editing);
   };
   const go = (t: TableSpec, id: string) => {
     trail.push({ t, id });
@@ -622,12 +628,18 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (editing) edit(at.t, r);
     else {
       view(at.t, r);
-      root.getElementById("title")?.focus();
+      if (!meeting()) root.getElementById("title")?.focus();
     }
   }
 
   // The app's own shortcuts and "press outside to close" are for its page, not for what is typed and pressed in here.
   for (const type of ["keydown", "keyup", "keypress", "input", "change", "submit", "click", "pointerdown", "mousedown", "paste"]) dialog.addEventListener(type, (e) => e.stopPropagation());
+  // Beside a meeting it is no modal window, and Escape is then not the browser's to answer.
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || !beside) return;
+    e.preventDefault();
+    if (editing) { editing = false; draw(); } else close();
+  });
   dialog.addEventListener("cancel", (e) => {
     e.preventDefault();
     if (editing) { editing = false; draw(); } else close();
