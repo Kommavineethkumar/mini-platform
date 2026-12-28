@@ -36,7 +36,7 @@ import { foldPointed, listFull, notePin, onOneLine, pinNext, pinOfComment, point
 import { beforeOf, compareOn } from "../core/compare";
 import { testsRetold } from "../core/app/jobTests";
 import { RETEXT_SAY, retext, retextAsk, retextPointed, wordsOn, type Retext } from "../core/words";
-import { ideasOn } from "../core/ideas";
+import { type Idea, ideasOn, MAX_IDEAS } from "../core/ideas";
 import { MAX_PASSED, nextIdeas } from "../core/nextIdeas";
 import type { StarterChoices } from "../core/starterChoices";
 import { READY_SAY, READY_SAY_EMPTY, makeReady, readyAsk, readyFrom, readyName } from "../core/ready";
@@ -185,6 +185,7 @@ import type { SheetPlan, SheetRows } from "../core/fromSheet";
 import type { HeldRows } from "../core/keptRows";
 import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
+import { useGained } from "./useGained";
 import { useJobTests, withTestsRun } from "./useJobTests";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 import { type HeldAsk, useOwnCopy } from "./useOwnCopy";
@@ -2787,9 +2788,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const firstPlan = draft.app?.turns[0]?.plan;
   const used = useUsedRows(ideasLab && !running, { rows: host.rows, installed: host.installed, onShown: host.onShown }, { project: draft.projectId, id: draft.id, html: appHtml, live: livePage(draft) });
   // An app that began ready-made has asks of its own to go on with (core/ready).
-  const ideas = useMemo(() => {
+  const gained = useGained(running ? undefined : draft.app, draft.passed);
+  const ownIdeas = useMemo(() => {
     const next = freshFollowUps(readyFrom(draft.app?.turns ?? [])?.next ?? [], turnAsks.split("\n"));
-    if (!ideasLab) return next.length > 0 ? next.map((ask) => ({ key: ask, id: "follow-up" as const, ask, why: "" })) : undefined;
+    if (!ideasLab) return next.length > 0 ? next.filter((ask) => !draft.passed?.includes(ask)).map((ask) => ({ key: ask, id: "follow-up" as const, ask, why: "" })) : undefined;
     if (!appHtml) return [];
     return nextIdeas({
       html: appHtml, asked: turnAsks.split("\n"), ready: next, passed: draft.passed ?? [], ...(firstPlan ? { plan: firstPlan } : {}),
@@ -2798,6 +2800,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       calendar: readCatalog(loadedActions).some((a) => a.id === "schedule.events.list.v1"),
     });
   }, [ideasLab, appHtml, turnAsks, firstPlan, used, draft.passed, loadedActions]);
+  const ideas = useMemo(() => (gained ? [gained.idea, ...(ownIdeas ?? [])].slice(0, MAX_IDEAS) : ownIdeas), [gained, ownIdeas]);
+  /** What needs no model is done at once, as a step of its own; anything else is asked for like a change the person types. */
+  const makeIdea = (idea: Idea): boolean => {
+    if (!gained || idea.key !== gained.idea.key) return false;
+    void keepFields(gained.html, idea.ask);
+    return true;
+  };
   /** An idea turned down stays away from this app, also after Builder was closed. */
   const passIdea = (key: string, down: boolean) => {
     const d = currentDraft.current;
@@ -3180,7 +3189,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
             {...(cutOff && !unsent && !planAsk ? { cutOff: { ask: cutOff.ask, ...(cutOff.why ? { why: cutOff.why } : {}), ...(draft.app ? { words: cutWords(cutOff, false), onGoOn: () => void goOn(), onDiscard: unfinished.letGo } : {}) } } : {})}
             {...(cutShortAt !== undefined && cutShortAt === versionOf(draft) ? { cutShort: true } : {})}
-            onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(ideasLab ? { onPass: passIdea } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)} onFixLeft={send}
+            onSend={sendPointed} {...(ideas ? { ideas } : {})} onMakeIdea={makeIdea} {...(ideasLab || gained ? { onPass: passIdea } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)), onPin: (path: string) => { setSide("app"); setOpenPin((o) => ({ key: (o?.key ?? 0) + 1, path })); } } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)} onFixLeft={send}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}

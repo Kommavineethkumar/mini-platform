@@ -46,7 +46,7 @@ export function workExample(row: FieldRow, rows: readonly FieldRow[], records: r
   const real = records.find((r) => kept.every((f) => !tools.blank(r[f.id])));
   const some: Record<string, unknown> = {};
   let n = 0;
-  for (const f of kept) some[f.id] = real?.[f.id] ?? (f.type === "number" ? [12.5, 4, 3][n++ % 3] : f.type === "date" ? inDays(10) : f.type === "datetime" ? `${inDays(10)}T09:00` : f.type === "choice" ? f.options?.[0]?.word || f.label : f.type === "email" ? "sam@example.com" : f.type === "url" ? "example.com" : f.label);
+  for (const f of kept) some[f.id] = real?.[f.id] ?? (f.type === "number" ? (isShift(w.op) ? [14, 4, 3] : [12.5, 4, 3])[n++ % 3] : f.type === "date" ? inDays(10) : f.type === "datetime" ? `${inDays(10)}T09:00` : f.type === "choice" ? f.options?.[0]?.word || f.label : f.type === "email" ? "sam@example.com" : f.type === "url" ? "example.com" : f.label);
   const got = tools.work({ fields: rowFields(rows) as TableField[] }, some as AppRecord) as Record<string, unknown>;
   const day = (v: string) => { const d = new Date(`${v.slice(0, 10)}T12:00`); return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); };
   const side = (s: RowSide): string => {

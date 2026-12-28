@@ -10,7 +10,7 @@
 // Pure: no DOM at module level, no Preact.
 import type { DraftHold } from "./drafts";
 import { pageLanguage, wordsFor } from "./language";
-import type { AppRecord, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
+import type { AppRecord, RecordDueHere, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { readOfferedSharedData } from "./sharedData";
 import { type WindowWords, windowWords } from "./windowWords";
 
@@ -115,7 +115,7 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -367,11 +367,12 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (sums.length) s.append(el("span", sums.join(" · "), "more"));
       body.append(s);
     }
-    const where = mini().links?.(t.name, r.id);
-    if (where?.task || where?.approval) {
+    const where = mini().links?.(t.name, r.id), due = mini().reminder?.(t.name, r.id);
+    if (where?.task || where?.approval || due?.line) {
       const s = el("section");
       s.append(el("h3", say("With your team")));
-      const { task, approval: a } = where;
+      const task = where?.task, a = where?.approval;
+      if (due?.line) s.append(el("span", due.line, "more"));
       if (task) s.append(el("span", task.who ? say("On the Board: {0}, with {1}", task.column, task.who) : say("On the Board: {0}", task.column), "more"));
       const by = a?.by || say("Someone");
       if (a) s.append(el("span", a.state === "asked" ? (a.to?.length ? say("Waiting for approval from {0}", a.to.join(", ")) : say("Waiting for approval")) : `${a.state === "approved" ? say("{0} approved it", by) : say("{0} asked for changes", by)}${a.note ? `: ${a.note}` : ""}`, "more"));
@@ -385,6 +386,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (said?.hand) foot.append(button(say("Hand to a teammate…"), () => said.hand?.()));
     // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
     if (where?.board) foot.append(button(where.task ? say("Open its task") : say("Add to the Board"), () => where.board?.()));
+    if (due?.remind) foot.append(button(say("Reminders…"), () => due.remind?.()));
     if (said?.history) foot.append(button(say("History"), () => said.history?.()));
     if (mini().can?.("edit", t.name, r.id) ?? true) foot.append(button(say("Edit"), () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || say("{0} without a name", words.cap(t.one))), body, foot);

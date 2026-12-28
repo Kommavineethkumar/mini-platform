@@ -2050,6 +2050,7 @@ the record's discussion and the room of answers. All of it is written as the per
 | Something is said in that discussion, from the inbox too | the same words into `<key>.comments`, as that person's | only the workspace's own open channel, by its title; not what an agent wrote, nor a question; only by someone who may change the records |
 | "I have this" in the inbox | their name into the record's field for who has it | the field is empty or has the name of whoever handed it over; `setRecord` |
 | An ask for approval, its answers, its end (`recordApproval.ts`) | `approval:<table>:<id>` in `<key>.links`: how it stands, names and their words; and the table's own option for it | only the answers of the people asked; written with `ifSeq`, and only when it says something else. For somebody who may only look, the Mini of whoever asked writes it |
+| A record with a date is due (`ui/shell/src/state/recordDue.ts`, [made-app-due-dates.md](made-app-due-dates.md)) | the record's title and its app into the person's own reminders; `due-<userId>` in the workspace's `told` room, a mark with no words | in the Mini of whoever hears, after one of their devices wrote the mark (`ifSeq`); only that person writes their entry |
 
 Tests: `ui/shell/src/state/recordTalk.test.ts`, `recordApproval.test.ts`, `sdk/js/test/atNames.test.ts`, `teamBar.test.ts`.
 

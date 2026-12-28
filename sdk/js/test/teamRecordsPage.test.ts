@@ -234,3 +234,26 @@ describe("the page's store", () => {
     expect(said).toHaveLength(3);
   });
 });
+
+describe("when a shared record is due", () => {
+  const words = { leads: { one: "lead", title: "name", fields: [{ name: "name", type: "text" }, { name: "due", type: "date" }, { name: "visit", type: "date" }, { name: "owner", type: "text" }] } };
+  const team = (o: object) => ({ state: () => ({ using: "team", offline: false, opening: false, ...o }), checked: Promise.resolve(), me: () => ({ id: "s", name: "Sam Hill" }), people: () => [{ id: "s", name: "Sam Hill" }, { id: "b", name: "Ben Ode" }],
+    store: () => ({ subscribe: () => () => {} }),
+    records: () => [{ table: "leads", id: "a", value: { name: "Acme", due: "2099-01-02", owner: "Ben Ode" }, at: 1 }, { table: "leads", id: "v", value: { name: "Vera", visit: "2099-01-03" }, at: 1 }, { table: "leads", id: "n", value: { name: "None" }, at: 1 }] }) as unknown as TeamRecords;
+  const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {} } as PageStore;
+  const store = (o: object, ask = vi.fn()) => pageStore(own, team(o), ["leads"], undefined, undefined, { at: () => {}, can: () => true, hand: () => {}, onHanded: () => {}, ask }, undefined, undefined, undefined, words);
+  it("the page can say so, with whom Mini reminds, and open the person's own choice", () => {
+    const ask = vi.fn(), page = store({}, ask), due = page.due?.("leads", "a");
+    expect(due?.line).toMatch(/^Due on .*2099.*\. Mini reminds Ben on the day\.$/);
+    due?.remind?.(); expect(ask).toHaveBeenCalledWith({ table: "leads", id: "a" }, "remind");
+    // A plain date reminds nobody by itself, and can be asked for.
+    expect(page.due?.("leads", "v")).toEqual({ line: "", remind: expect.any(Function) });
+    expect([page.due?.("leads", "n"), page.due?.("leads", "gone"), page.due?.("other", "a")]).toEqual([null, null, null]);
+    expect(page.reminded?.()).toEqual([{ title: "Acme", day: "2099-01-02" }]);
+  });
+  it("private records are the app's own to remind of", () => {
+    expect([store({ using: "mine" }).due?.("leads", "a"), store({ using: "mine" }).reminded?.()]).toEqual([null, []]);
+    expect(store({ opening: true }).reminded?.()).toBeNull();
+    expect(store({ offline: true }).due?.("leads", "a")).toEqual({ line: expect.stringContaining("Due on") });
+  });
+});

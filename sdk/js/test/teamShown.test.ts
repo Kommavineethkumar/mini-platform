@@ -134,3 +134,27 @@ describe("handing one over", () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("asking for something else of Mini's", () => {
+  it("opens it for a record that is on show already, whatever Mini said as it was put away", () => {
+    const s = setup();
+    s.shown.at("page", on); s.info(key, true, ["board", "remind"]); s.sent.length = 0;
+    s.shown.ask(on, "remind");
+    // The answer to the record being taken off show, before the one to it being shown anew.
+    s.info(key, false);
+    expect(s.say).not.toHaveBeenCalled();
+    s.info(key, true, ["board", "remind"]);
+    expect(s.sent.slice(2)).toEqual([["shared.ask", { act: "remind" }]]);
+  });
+  it("is there for someone who may only look, when Mini says so", () => {
+    const s = setup({ readOnly: true });
+    s.shown.ask(on, "remind"); s.info(key, false, ["board", "remind"]);
+    expect(s.sent).toContainEqual(["shared.ask", { act: "remind" }]);
+  });
+  it("says that an older Mini cannot do it", () => {
+    const s = setup();
+    s.shown.ask(on, "remind"); s.info(key, true, ["approve", "board"]);
+    expect(s.say).toHaveBeenCalledWith("This Mini cannot do that yet. Update Mini and try again.");
+    expect(s.sent.some(([t]) => t === "shared.ask")).toBe(false);
+  });
+});

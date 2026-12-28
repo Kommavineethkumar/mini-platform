@@ -24,6 +24,7 @@ import type { InboxItem, NoteWords } from "./inboxLogic";
 import { resetYoursForTests, saidThere, setYours, tidyYours, wireYours, yours } from "./itemYours";
 import { yoursRows } from "./itemYoursLogic";
 import { CORE } from "./layout";
+import { remindSheet } from "./recordDueOpen";
 import { selfWindowId } from "./runtimeBus";
 import { onShowIn, openShared, sharedAsked, sharedInfos, sharedRef, sharedViews, type SharedView } from "./sharedItems";
 import { appById, contexts, eventTaps, openView } from "./store";
@@ -258,8 +259,8 @@ const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
     const e = entryOf(v), { capabilities: { canWrite }, ...scope } = talkScope(v);
     out.set(sharedRef(v.scope.key, v.appId, v.key), {
       ...infoFor(e, canWrite || offIndex(v) !== undefined, e ? readSeq(scope, e.conversation) : 0, scope.self?.id),
-      // Whoever may only look can still open the task a record has.
-      ...(recordOfKey(v.key) ? { asks: canWrite ? ["approve", "board"] : ["board"] } : {}),
+      // Whoever may only look can still open the task a record has, and choose when they hear that it is due.
+      ...(recordOfKey(v.key) ? { asks: canWrite ? ["approve", "board", "remind"] : ["board", "remind"] } : {}),
     });
   }
   return out;
@@ -422,6 +423,7 @@ export function wireDiscussions(): void {
     untracked(() => {
       sharedAsked.value = null;
       if (ask.act === "board") { void import("./recordBoard").then((m) => m.recordToBoard(ask.view)); return; }
+      if (ask.act === "remind") { remindSheet.value = { scope: ask.view.scope, app: ask.view.appId, key: ask.view.key }; return; }
       openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}), ...(ask.note ? { note: ask.note } : {}) } : ask.act === "approve" ? { look: true } : {});
     });
   });

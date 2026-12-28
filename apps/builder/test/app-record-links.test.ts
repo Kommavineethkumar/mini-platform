@@ -252,7 +252,7 @@ describe("what the Agent and other apps get", () => {
     const run = worker(kv);
     const { item } = await run("jobs.add", { what: "Mow", customer: "acme" });
     expect(item).toMatchObject({ customer: "Acme", customerRef: ACME });
-    expect([...kv.values()].at(-1)).toMatchObject({ customer: { ref: ACME, name: "Acme" } });
+    expect([...kv].filter(([k]) => k.startsWith("tb:")).at(-1)?.[1]).toMatchObject({ customer: { ref: ACME, name: "Acme" } });
     await expect(run("jobs.add", { what: "Dig", customer: "Twin" })).rejects.toThrow('There are 2 called "Twin". Give the ref of the right one: local.crm/customers/c3 or local.crm/customers/c4.');
     expect((await run("jobs.add", { what: "Rake", customer: "Someone new" })).item).toMatchObject({ customer: "Someone new" });
   });
