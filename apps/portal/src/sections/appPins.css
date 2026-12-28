@@ -1,7 +1,8 @@
-/* A list or a number from one of the team's apps, on a project's Home (AppPins.tsx). Numbers sit side by side, lists take the wider cards. */
+/* A list or a number from one of the team's apps, on a project's Home (AppPins.tsx). Numbers sit side by side, a list has a row to itself unless a number follows it. */
 .pt-pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: var(--sp-25); margin: 0; padding: 0; list-style: none; }
-.pt-pin { grid-column: span 2; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-25) var(--sp-3); }
+.pt-pin { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-25) var(--sp-3); }
 .pt-pin-small { grid-column: span 1; justify-content: space-between; }
+.pt-pin:not(.pt-pin-small):has(+ .pt-pin-small) { grid-column: span 2; }
 @container (max-width: 420px) { .pt-pins { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .pt-pin-head { display: flex; align-items: flex-start; gap: var(--sp-1); }
@@ -9,6 +10,7 @@
 .pt-pin-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05); border-radius: var(--r-md); }
 .pt-pin-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pt-pin-name > :first-child { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.pt-pin-small .pt-pin-name > :first-child { line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .pt-pin-name > :last-child, .pt-pin-total { font-size: var(--fs-meta); }
 .pt-pin-total { flex: none; align-self: flex-start; padding-block-start: .1em; }
 .pt-pin-open:hover, .pt-pin-rows button:hover { background: var(--hover); }

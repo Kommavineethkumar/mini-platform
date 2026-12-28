@@ -47,7 +47,7 @@ function Pins({ row, project, today }: { row: ProjectRow; project: string; today
   });
   const away = pins.some((p) => p.state === "offline");
   return (
-    <Section title="From the team’s apps" right={apps.length > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setAdding(true)}>Add</Button>}>
+    <Section title="From the team’s apps" right={apps.length > 0 && <Button size="sm" kind="ghost" icon="plus" haspopup="dialog" onClick={() => setAdding(true)}>Add</Button>}>
       {!pins.length ? <p class="muted pt-team-note">Show a list or a number from an app your team made.</p> : (
         <ul class="pt-pins" aria-label={`From the team’s apps in ${row.name}`}>
           {pins.map((p) => <PinCard key={`${p.app} ${p.id}`} pin={p} today={today} busy={busy} onOpen={openApp} onOff={() => void takeOff(p)} />)}
@@ -67,8 +67,8 @@ function PinCard({ pin: p, today, busy, onOpen, onOff }: { pin: AppPin; today: s
     <li class={`mini-group pt-pin${number || (why && !p.rows) ? " pt-pin-small" : ""}`}>
       <div class="pt-pin-head">
         <button type="button" class="pt-pin-open" onClick={() => onOpen(p)} aria-label={[p.label, number ? numberWords(p.value) : total, `Open ${p.appName}`].filter(Boolean).join(". ")}>
-          <PackageIcon id={p.app} name={p.appName} size={22} />
-          <span class="pt-pin-name"><span class="ell" title={p.label}>{p.label}</span><span class="muted ell" title={p.appName}>{p.appName}</span></span>
+          {!number && <PackageIcon id={p.app} name={p.appName} here size={22} />}
+          <span class="pt-pin-name"><span class={number ? "" : "ell"} title={p.label}>{p.label}</span><span class="muted ell" title={p.appName}>{p.appName}</span></span>
           {total && !number && <span class="muted num pt-pin-total">{total}</span>}
         </button>
         {p.mine && <IconButton icon="x" size={14} label={`Take ${p.label} off this page`} disabled={busy} onClick={onOff} />}

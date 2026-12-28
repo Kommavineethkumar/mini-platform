@@ -79,7 +79,7 @@ export function parseAppPins(raw: unknown): AppPinsRead {
     state: raw.state, pins: list(raw.pins, APP_PINS.pins, parsePin),
     apps: list(raw.apps, APP_PINS.apps, (a): PinApp | null => {
       if (!isObj(a) || !isAppId(a.app)) return null;
-      const appName = appWords(a.appName), offers = list(a.offers, APP_PINS.offers, (o): PinOffer | null => { const what = parsePinWhat(o), label = isObj(o) ? appWords(o.label, 200) : ""; return what?.app === a.app && label && isObj(o) ? { ...what, label, ...(o.on === true ? { on: true } : {}) } : null; });
+      const appName = appWords(a.appName), offers = list(a.offers, APP_PINS.offers, (o): PinOffer | null => { const what = parsePinWhat(o), label = isObj(o) ? appWords(o.label, 200) : ""; return what && what.app === a.app && label && isObj(o) ? { ...what, label, ...(o.on === true ? { on: true } : {}) } : null; });
       return appName && offers.length ? { app: a.app, appName, offers } : null;
     }),
   };

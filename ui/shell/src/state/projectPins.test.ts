@@ -233,6 +233,16 @@ describe("who learns of it", () => {
     // It is still refused the records themselves.
     expect(await readRecords(frame(), { app: DESK, table: "repairs" })).toMatchObject({ state: "none", records: [] });
   });
+  it("offers first what the app follows through its stages, whatever it declares first", async () => {
+    const desk = app(DESK, "Repair desk") as unknown as { manifest: { actions: { id: string; output?: { "x-record"?: { fields: Record<string, string> } } }[] } };
+    const notes = JSON.parse(JSON.stringify(made({}, "k3y1")).replaceAll("repair", "note").replaceAll('"local.notes', '"local.repairs')) as typeof desk.manifest.actions;
+    for (const x of notes) if (x.output?.["x-record"]) x.output["x-record"].fields = { name: "text", takenBy: "text" };
+    desk.manifest.actions = [...notes, ...desk.manifest.actions];
+    h.installed = [desk];
+    const labels = (await readPins(frame(), LAUNCH)).apps[0]?.offers.map((o) => o.label) ?? [];
+    expect(labels[0]).toBe("Open repairs");
+    expect(labels.slice(-2)).toEqual(["Newest notes", "All notes"]);
+  });
   it("does not offer fields about how to reach or pay a person", async () => {
     const manifest = JSON.parse(JSON.stringify(h.installed[0]).replaceAll("cost", "salary").replaceAll("Cost", "Salary")) as unknown;
     h.installed = [manifest];

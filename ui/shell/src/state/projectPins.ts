@@ -30,6 +30,8 @@ function pageAt(appId: string, at: Context): Page | null {
 }
 
 interface Source { app: string; appName: string; kinds: Shared[]; pins: List }
+/** What the app follows through its stages comes first: that is what the app is about, whatever order it declares things in. */
+const offersOf = (s: Source) => { const of = s.kinds.map((k) => pinOffers(k.kind)), led = (o: (typeof of)[number]) => o.some((x) => x.show === "open"); return [...of.filter(led), ...of.filter((o) => !led(o))].flat(); };
 /** The apps that share records here, with the room of their pins read. Those whose records are not for this person are left out. */
 async function sourcesIn(place: Place, all: readonly Shared[]): Promise<Source[]> {
   const byApp = new Map<string, Source>();
@@ -83,7 +85,7 @@ export async function readPins(ctx: FrameCtx, at: Context): Promise<AppPinsRead>
       if (neverRead(list)) return [{ ...base, ...now, label, many, state: "failed", value: 0 }];
       return [{ ...base, ...now, label, many, state: list.state === "ready" && !away ? "ready" : "offline", ...pinSays(now, kind.kind, recordsOf(list, kind), time) }];
     }),
-    apps: sources.filter(mayAt).map((s): PinApp => ({ app: s.app, appName: s.appName, offers: s.kinds.flatMap((k) => pinOffers(k.kind)).slice(0, APP_PINS.offers).map((o) => (on.some((p) => p.now && samePin(p.now, o)) ? { ...o, on: true as const } : o)) })),
+    apps: sources.filter(mayAt).map((s): PinApp => ({ app: s.app, appName: s.appName, offers: offersOf(s).slice(0, APP_PINS.offers).map((o) => (on.some((p) => p.now && samePin(p.now, o)) ? { ...o, on: true as const } : o)) })),
   };
 }
 
