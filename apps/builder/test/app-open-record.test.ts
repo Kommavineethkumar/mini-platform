@@ -223,6 +223,19 @@ describe("the files of a record in Mini's own window", () => {
     expect(a.dialog().querySelector("a").download).toBe("desk.png");
   });
 
+  it("several in one field stand under each other, step in the viewer, and one is taken off by its name", async () => {
+    const many = html.replace('"photo":"file"', '"photo":"files"');
+    const kept = { "tb:claims:c1": rec("c1", { what: "Taxi", receipt: null, photo: [PNG, PDF] }), [`fl:${PNG.id}:0`]: "data:image/png;base64,AAAA", [`fl:${PDF.id}:0`]: "data:application/pdf;base64,AAAA" };
+    const a = await open('mini.table("claims");', kept, undefined, many);
+    await a.at("claims", "c1");
+    expect(a.dialog().querySelectorAll("dd.files > *")).toHaveLength(2);
+    a.press("Edit");
+    a.press("Remove the file desk.png");
+    a.dialog().querySelector("form").dispatchEvent(new (a.win as any).Event("submit", { cancelable: true, bubbles: true }));
+    await settle(400);
+    expect(a.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi", receipt: null, photo: [PDF] });
+  });
+
   it("can be taken off in Edit, and only what was changed is saved", async () => {
     const a = await open('mini.table("claims");', { "tb:claims:c1": rec("c1", { what: "Taxi", receipt: PDF, photo: PNG }) }, undefined, html);
     await a.at("claims", "c1");

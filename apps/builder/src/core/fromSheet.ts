@@ -9,7 +9,7 @@ import { type OwnApp, type OwnField, type OwnType, inOrder, isStatus, namesPeopl
 import { columnReader, inferColumns, readSheetText, type Sheet, type SheetColumn, type SheetTable, sheetTable } from "./sheet";
 
 /** What a column can be, in the words of the confirm step. "Date and time" is offered only where one was found. */
-export type ColumnKind = Exclude<OwnType, "list" | "file">;
+export type ColumnKind = Exclude<OwnType, "list" | "file" | "files">;
 export const KIND_WORDS: Readonly<Record<ColumnKind, string>> = {
   text: "Text", number: "Number", date: "Date", choice: "Choice", yesno: "Yes or no", email: "Email", url: "Link", long: "Long text", datetime: "Date and time",
 };

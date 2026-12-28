@@ -123,6 +123,34 @@ describe("fields", () => {
     expect($$("[aria-invalid]")).toEqual([]);
   });
 
+  it("keeps several files in one field, one after another, takes each away, and stops at twelve", async () => {
+    const said = $("script[data-mini-tables]"), spec = JSON.parse(said.textContent ?? "{}");
+    spec.Leads.fields.scan = "files";
+    said.textContent = JSON.stringify(spec);
+    let n = 0;
+    if (mini) mini.keepFile = async (f) => ({ id: `abcdefgh${++n}`, name: (f as File).name, type: "application/pdf", size: 1 });
+    const give = (...names: string[]) => {
+      Object.defineProperty(input, "files", { value: names.map((name) => ({ name })), configurable: true });
+      input.dispatchEvent(new Event("change"));
+    };
+    const form = b.fields(host, "leads", {});
+    const input = $<HTMLInputElement>("[name=scan]");
+    expect(input.multiple).toBe(true);
+    expect(form.read().scan).toEqual([]);
+    expect(form.dirty()).toBe(false);
+    give("a.pdf", "b.pdf");
+    expect($("[data-mini-fields]").textContent).toContain("Adding file 1 of 2");
+    await vi.waitFor(() => expect(form.read().scan).toMatchObject([{ name: "a.pdf" }, { name: "b.pdf" }]));
+    expect(form.dirty()).toBe(true);
+    expect($(".mk-drop").textContent).toContain("Add more");
+    $("[aria-label='Remove the file a.pdf']").click();
+    expect(form.read().scan).toMatchObject([{ name: "b.pdf" }]);
+    give(...Array.from({ length: 12 }, (_, i) => `${i}.pdf`));
+    await vi.waitFor(() => expect(form.read().scan).toHaveLength(12));
+    expect($(".mk-drop").hidden).toBe(true);
+    expect($("[data-mini-fields]").textContent).toContain("can hold up to 12 files, so not all of them were added");
+  });
+
   it("keeps a chosen file, says so, and takes it away again", async () => {
     const form = b.fields(host, "leads", {});
     const input = $<HTMLInputElement>("[name=scan]");

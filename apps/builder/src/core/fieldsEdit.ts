@@ -6,7 +6,7 @@
 //
 // Any other page with tables can be shown, but not changed here: its script draws its fields in a way this cannot know, so the same
 // change is written as an ask for the model (`fieldsModelAsk`). Pure: no DOM, no Preact.
-import { type FieldType, readField, readTables, type TableField, type TableSpec, TABLES_ATTR } from "./app/records";
+import { type FieldType, readField, readTables, type TableField, type TableSpec, TABLES_ATTR, typeWord } from "./app/records";
 import { type FieldRow, type FieldWord, kindLabel, KINDS, type RowSide, rowProblem, usedRows, workWords } from "./fieldRows";
 import { type WorkSide, workText } from "./app/worked";
 import { tablesText, WEBSITE } from "./ready/declare";
@@ -73,7 +73,7 @@ function rowOf(html: string, tables: readonly TableSpec[], t: TableSpec, f: Tabl
   const kinds = added && f.type !== "link" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
   const stays = staysFor(html, tables, t, f, added);
   return {
-    id: f.name, label: f.label ?? plainName(f.name), type: f.type, kinds,
+    id: f.name, label: f.label ?? plainName(f.name), type: f.many ? "files" : f.type, kinds,
     ...(f.options ? { options: wordsOf(f) } : {}), ...(f.required ? { required: true } : {}), ...(f.unique ? { unique: true } : {}),
     ...(f.type === "link" ? { kindWords: `From ${tables.find((x) => x.name === f.table)?.many ?? "another list"}` } : {}),
     ...(stays ? { stays } : {}),
@@ -113,7 +113,7 @@ function typeText(row: FieldRow, words: readonly string[], was: TableField | und
     return workText({ a: side(row.work?.a), op: row.work?.op ?? "plus", b: side(row.work?.b) });
   }
   if (row.type === "choice") return `choice: ${words.join(" | ")}`;
-  const need = row.required && row.type !== "yesno" && row.type !== "file" ? "!" : "";
+  const need = row.required && row.type !== "yesno" && row.type !== "file" && row.type !== "files" ? "!" : "";
   if (row.type === "link") return `link${need}: ${was?.table ?? ""}`;
   return `${row.type}${need}${row.unique ? " unique" : ""}`;
 }
@@ -238,7 +238,7 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
 
 /** Every field each kept version of an app has or had, for `applyFields`. */
 export function takenIn(pages: readonly string[]): Set<string> {
-  return new Set(pages.flatMap((p) => readTables(p).tables.flatMap((t) => [...t.fields, ...(t.hidden ?? [])].map((f) => `${t.name}.${f.name} ${f.works ? "worked" : f.type}`))));
+  return new Set(pages.flatMap((p) => readTables(p).tables.flatMap((t) => [...t.fields, ...(t.hidden ?? [])].map((f) => `${t.name}.${f.name} ${f.works ? "worked" : typeWord(f)}`))));
 }
 
 interface Said { short: string; whole: string }

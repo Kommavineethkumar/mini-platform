@@ -46,6 +46,8 @@ export const RECORD_LIMITS = {
   text: 500,
   long: 20_000,
   list: 100,
+  /** Pictures or files in one "files" field. */
+  files: 12,
   /** Records one list action answers with, unless the caller asks for fewer or more. */
   page: 50,
   pageMax: 200,
@@ -55,6 +57,10 @@ export const RECORD_LIMITS = {
 
 export const FIELD_TYPES = ["text", "long", "number", "date", "datetime", "yesno", "choice", "link", "email", "url", "list", "file"] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
+/** The words a declaration may use: "files" is a "file" field that holds several (`TableField.many`). */
+export const TYPE_WORDS: readonly string[] = [...FIELD_TYPES, "files"];
+/** A field's kind as a declaration writes it. */
+export const typeWord = (f: Pick<TableField, "type" | "many">): string => (f.type === "file" && f.many ? "files" : f.type);
 
 export interface TableField {
   name: string;
@@ -64,6 +70,8 @@ export interface TableField {
   required: boolean;
   /** `choice`: the words it can be, in order. The first is what a new record gets when nothing is given. */
   options?: string[];
+  /** `file`: it holds several, as a list. */
+  many?: true;
   /** `link`: the table its value is a record of. */
   table?: string;
   /** No two records have the same value: "text! unique". Blanks are not compared. */
@@ -301,8 +309,8 @@ export function readField(table: string, name: string, type: unknown, free = fal
   const only = typeof type === "string" ? UNIQUE_RE.exec(type.trim()) : null;
   const m = only ? TYPE_RE.exec(`${only[1]}${only[2]}`) : typeof type === "string" ? TYPE_RE.exec(type.trim()) : null;
   const kind = m?.[1]?.toLowerCase();
-  if (!m || !(FIELD_TYPES as readonly string[]).includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${FIELD_TYPES.join(", ")}, with "!" when it is required.`;
-  const field: TableField = { name, type: kind as FieldType, required: m[2] === "!" || m[4] === "!" };
+  if (!m || !TYPE_WORDS.includes(kind ?? "")) return `${at} has the type "${plain(String(type), 60)}". Use one of ${TYPE_WORDS.join(", ")}, with "!" when it is required.`;
+  const field: TableField = { name, type: (kind === "files" ? "file" : kind) as FieldType, ...(kind === "files" ? { many: true as const } : {}), required: m[2] === "!" || m[4] === "!" };
   const more = (m[3] ?? "").trim();
   if (only) {
     if (free) return `${at} is not kept in a table, so it cannot be unique.`;
@@ -310,7 +318,7 @@ export function readField(table: string, name: string, type: unknown, free = fal
     field.unique = true;
   }
   // The Agent, an import and a tool have no file to give, so a record is never refused for the lack of one.
-  if (kind === "file") {
+  if (field.type === "file") {
     if (free) return `${at} is a file. A tool takes and gives plain values only.`;
     field.required = false;
   }
@@ -333,20 +341,20 @@ export const tablesOf = (html: string): TableSpec[] => readTables(html).tables;
 export const TABLE_USE = /(?<![\w$.])mini\s*\.\s*table(?![\w$])/;
 
 /** The planner's line about tables (platform.ts `BUILT_IN`). */
-export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${FIELD_TYPES.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique, so that no two records have the same (SKU, serial number). Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
+export const RECORDS_PLAN_TEXT = `everything the person keeps several of (tasks, leads, claims, contacts, notes) goes in a table: name it, give each field a type, say which field names a record, and link tables where one thing belongs to another. Types: ${TYPE_WORDS.join(", ")}; a choice lists its words in order, first one the default; a text or number can be unique, so that no two records have the same (SKU, serial number). Mini then lets the Agent and other apps find, add, change and remove those records with their fields, also while the app is closed, and the open app shows the change at once, so plan nothing for that. Mini's own Records button does import, export and backup: plan none. Totals are worked out from the records, never kept. Examples show only until the person adds a first record of their own, then the examples of every table go and do not come back: so a worked example either changes the examples, or adds a record and counts only what was added. ${FILES_PLAN_TEXT} A web address is a url field, which a button can open with mini.open; link is only for another record of this app. At most ${RECORD_LIMITS.tables} tables, each of ${RECORD_LIMITS.rows.toLocaleString("en")} records. Settings and single values stay in localStorage.`;
 
 /** What a planner may promise a team (docs/design/builder-team-data.md). */
 export const TEAM_PLAN_TEXT = `- A team: the person can share an app's tables with their Mini workspace, and then everyone in it sees and changes the same records. Mini draws the line that turns this on and asks each teammate, so plan no sharing, invites or sign-in. When the request is for a team or a department (requests, leave, expenses, a pipeline, stock), plan for it: everything people keep together is in tables, with fields for who it is for, who does it and its status; Mini adds who added each record by itself and knows the names of the teammates who use the app, to suggest when giving work to someone, so offer "Mine" and "Everyone" and show that name. Settings and anything saved outside a table stay with each person. There are no roles and no hidden records, so never plan pay, health or other private facts about people in such an app, and do not promise that only some may do a step. It has to work just as well for one person before anything is shared.`;
 
 /** How the builder writes tables (prompt.ts, the system prompt). */
 export const RECORDS_BUILD_TEXT = `RECORDS (everything the person keeps several of)
-Declare the tables once, before the app's script. A type is one of ${FIELD_TYPES.join(", ")}; "!" right after it: must be given ("text!", "link!: clients"). A choice left out is its first word. Never "!" on a time the app fills in: the Agent would be asked for it, and createdAt is there. "text! unique": no two records have the same (a SKU):
+Declare the tables once, before the app's script. A type is one of ${TYPE_WORDS.join(", ")}; "!" right after it: must be given ("text!", "link!: clients"). A choice left out is its first word. Never "!" on a time the app fills in: the Agent would be asked for it, and createdAt is there. "text! unique": no two records have the same (a SKU):
 <script type="application/json" ${TABLES_ATTR}>
 {"contacts":{"one":"contact","title":"name","fields":{"name":"text!","email":"email"}},
  "leads":{"one":"lead","title":"company","fields":{"company":"text!","stage":"choice: New | Talking | Won","value":"number","followUp":"date","contact":"link: contacts","notes":"long"}}}
 </script>
 Then, in the script (not async; Mini saves it):
-- const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: id, createdAt, updatedAt and all the fields. Empty is "" for text, null for a number, date or link, [] for a list. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
+- const leads = mini.table("leads"); leads.all() -> copies of the records, oldest first: id, createdAt, updatedAt and all the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
 - leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). null or "" clears a field that is not required; a choice keeps its word. Removing a record leaves links to it: clear or remove those too (the Agent cannot remove one a "link!" points at).
 - add and update throw an Error with a plain sentence when a value does not fit: show err.message where it was given. A form of your own saves with leads.update(id, values, opened), opened being the record as the form opened, so no change made meanwhile is undone.
 - leads.onChange(render): called after every change, also by the Agent or a teammate, so never call render() yourself after one. A form being typed in survives a redraw. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: draw some 100 rows and a button for more.
@@ -365,7 +373,7 @@ export function tableProblems(html: string, script: string): string[] {
   const out = [...read.problems];
   const known = new Set(read.tables.map((t) => t.name));
   const uses = TABLE_USE.test(script);
-  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile(), mini.fileUrl() or mini.viewFile(), but no table has a field of type "file". Declare one, like "receipt": "file".');
+  if (FILE_USE.test(script) && !hasFiles(read.tables)) out.push('The script uses mini.keepFile(), mini.fileUrl() or mini.viewFile(), but no table has a field of type "file" or "files". Declare one, like "receipt": "file".');
   if (uses && !read.declared) {
     out.push(`The script uses mini.table(), but the page declares no tables. Add <script type="application/json" ${TABLES_ATTR}>{ "<table>": { "one": "...", "title": "...", "fields": { ... } } }</script> before the app's script.`);
     return out;
@@ -408,7 +416,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
   };
   const blank = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
   const empty = (f: TableField): unknown =>
-    f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" ? null : "";
+    f.type === "choice" ? (f.options?.[0] ?? "") : f.type === "yesno" ? false : f.type === "list" || f.many ? [] : f.type === "number" || f.type === "date" || f.type === "datetime" || f.type === "link" || f.type === "file" ? null : "";
   const title = (t: TableSpec, r: Record<string, unknown>): string => {
     const v = r[t.title];
     return v === null || v === undefined ? "" : text(v, 120, false);
@@ -479,6 +487,12 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
       const t = tables.find((o) => o.name === f.table);
       if (!t) throw new Error(`The ${name} cannot be set.`);
       return pick(t, rowsOf(t.name), v && typeof v === "object" ? (v as { id?: unknown }).id : v).id;
+    }
+    if (f.type === "file" && f.many) {
+      const all = (Array.isArray(v) ? v : [v]).map((k) => value(tables, { ...f, many: undefined }, k, rowsOf, whole) as { id: string });
+      const once = all.filter((k, i) => all.findIndex((o) => o.id === k.id) === i);
+      if (whole && once.length > limits.files) throw new Error(`The ${name} can hold up to ${limits.files}. This has ${once.length}.`);
+      return once.slice(0, limits.files);
     }
     if (f.type === "file") {
       const k = (typeof v === "object" ? v : {}) as { id?: unknown; name?: unknown; type?: unknown; size?: unknown };
@@ -572,13 +586,15 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
   /** Whether `v` is kept the way the kind of `f` keeps a value. */
   const native = (f: TableField, v: unknown): boolean =>
     f.type === "number" ? typeof v === "number" : f.type === "yesno" ? typeof v === "boolean" : f.type === "list" ? Array.isArray(v)
-      : f.type === "file" ? !!v && typeof v === "object" && !Array.isArray(v)
+      : f.type === "file" ? !!v && typeof v === "object" && Array.isArray(v) === !!f.many
         : f.type === "date" ? /^\d{4}-\d\d-\d\d$/.test(typeof v === "string" ? v : "") : f.type === "datetime" ? /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(typeof v === "string" ? v : "")
           : typeof v === "string";
   /** `v`, put in as another kind, as a value of `f`. Undefined when it cannot be one: it is never guessed at. */
   const turn = (f: TableField, v: unknown): unknown => {
     if (v === undefined || native(f, v)) return v;
     if (blank(v)) return f.type === "choice" ? "" : empty(f);
+    // One file and several of them: the one is the first of several, and several show the first as the one.
+    if (f.type === "file" && typeof v === "object") return f.many ? [v] : native({ ...f, many: true }, v) ? (v as unknown[])[0] : undefined;
     if (f.type === "file" || (typeof v === "object" && !Array.isArray(v))) return undefined;
     const said = Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
     // A word that is none of the choices shows as it is, as one that can no longer be chosen does.
@@ -1436,7 +1452,8 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
   const properties: Record<string, unknown> = { id: { type: "string" }, createdAt: { type: "integer" }, updatedAt: { type: "integer" } };
   for (const f of t.fields) {
     if (f.type === "file") {
-      properties[f.name] = { type: ["object", "null"], properties: { name: { type: "string" }, type: { type: "string" }, size: { type: "number", description: "bytes" } } };
+      const one = { name: { type: "string" }, type: { type: "string" }, size: { type: "number", description: "bytes" } };
+      properties[f.name] = f.many ? { type: "array", items: { type: "object", properties: one } } : { type: ["object", "null"], properties: one };
       continue;
     }
     properties[f.name] = f.type === "number" ? { type: ["number", "null"] } : f.type === "yesno" ? { type: "boolean" } : f.type === "list" ? { type: "array", items: { type: "string" } } : f.type === "link" || f.type === "date" || f.type === "datetime" ? { type: ["string", "null"] } : { type: "string" };
@@ -1446,7 +1463,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
 }
 
 /** The table in the words of its declaration, for an app that offers it to the person: Recipes ("When a customer is added", apps/recipes/src/made.ts). */
-const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type])), ...earlierNames(t) });
+const recordWords = (t: TableSpec) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, typeWord(f)])), ...earlierNames(t) });
 /**
  * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
  * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.
@@ -1676,9 +1693,9 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const out: Record<string, unknown> = { id: r.id, createdAt: kept.createdAt, updatedAt: kept.updatedAt };
       for (const f of t.fields) {
         const v = r[f.name];
-        const file = f.type === "file" ? (v as { name?: unknown; type?: unknown; size?: unknown } | null) : null;
         if (f.type === "file") {
-          out[f.name] = file ? { name: file.name, type: file.type, size: file.size } : null;
+          const said = (k: { name?: unknown; type?: unknown; size?: unknown } | null) => (k ? { name: k.name, type: k.type, size: k.size } : null);
+          out[f.name] = Array.isArray(v) ? v.map(said) : said(v as Parameters<typeof said>[0]);
           continue;
         }
         out[f.name] = !whole && f.type === "long" && typeof v === "string" && v.length > cfg.preview ? `${v.slice(0, cfg.preview)}…` : v;
@@ -1728,7 +1745,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         out = out.filter((r) => {
           const { id: _id, createdAt: _added, updatedAt: _changed, ...words } = show(r, linked, true); // times are numbers: "17" would be found in every one
           for (const f of t.fields) if (f.type === "link") delete words[f.name]; // an id has any letters in it, and the name of the record stands beside it
-          const said = Object.values(words).map((v) => (Array.isArray(v) ? v.join(" ") : v && typeof v === "object" ? String((v as { name?: unknown }).name ?? "") : String(v ?? ""))).join(" ").toLowerCase();
+          const said = Object.values(words).map((v) => [v].flat().map((x) => (x && typeof x === "object" ? String((x as { name?: unknown }).name ?? "") : String(x ?? ""))).join(" ")).join(" ").toLowerCase();
           return find.every((w) => said.includes(w));
         });
       const by = typeof q.sort === "string" && (q.sort === "createdAt" || q.sort === "updatedAt" || t.fields.some((f) => f.name === q.sort)) ? q.sort : "";
