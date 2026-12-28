@@ -24,6 +24,8 @@ export interface AppView {
   may: boolean;
   /** Who made a view of the team's; nothing for the person's own. */
   by?: string;
+  /** Which version of a team's view this is: given back when it is changed, so that nobody's change is written over unseen. */
+  rev?: number;
 }
 /** The team's views as the store gives them (sdk/js/src/teamKept.ts `TeamKept`). */
 export interface TeamViews {
@@ -41,7 +43,7 @@ export interface Views {
   ready(): boolean;
   /** The workspace this person may make one for. */
   team(): string | null;
-  save(view: { id?: string; name: string; state: ViewState; team?: boolean }): Promise<string>;
+  save(view: { id?: string; name: string; state: ViewState; team?: boolean; rev?: number }): Promise<string>;
   remove(id: string): Promise<void>;
   onChange(fn: () => void): void;
 }
@@ -128,7 +130,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
   return (table) => ({
     list() {
       const all = team();
-      return [...own(table).map((v) => ({ ...v, team: false, may: true })), ...(all ? (theirs ?? []) : []).filter((v) => v.table === table).map((v) => ({ id: v.id, name: v.name, state: v.state, team: true, may: all?.may(v.id) ?? false, by: v.by }))];
+      return [...own(table).map((v) => ({ ...v, team: false, may: true })), ...(all ? (theirs ?? []) : []).filter((v) => v.table === table).map((v) => ({ id: v.id, name: v.name, state: v.state, team: true, may: all?.may(v.id) ?? false, by: v.by, rev: v.rev }))];
     },
     ready: () => !team() || theirs !== null,
     team: () => (team()?.may() ? workspace() : null),
@@ -143,7 +145,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
         const all = team();
         if (!all) throw new Error("These records are not shared.");
         free(name, id, state.at, (theirs ?? []).filter((v) => v.table === table));
-        await all.save(id, { name, table, state }, old?.rev ?? 0);
+        await all.save(id, { name, table, state }, old ? (view.rev ?? old.rev) : 0);
         if (theirs) theirs = [...theirs.filter((v) => v.id !== id), { id, name, state, table, by: old?.by ?? "", rev: old?.rev ?? 0 }];
         if (had) keep(table, own(table).filter((v) => v.id !== id));
         await ask(all);
@@ -155,7 +157,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
         const all = team();
         if (old && all) {
           try {
-            await all.remove(id, old.rev);
+            await all.remove(id, view.rev ?? old.rev);
             if (theirs) theirs = theirs.filter((v) => v.id !== id);
           } catch (err) {
             keep(table, mine);
@@ -216,13 +218,14 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     bar.prepend(select);
     bar.append(keys);
   }
-  let at = "", took = "", stood = null, first = null, drawn = "";
+  let at = "", took = "", stood = null, first = null, drawn = "", newer = false;
   try { at = String(JSON.parse(localStorage.getItem(where)) || ""); } catch {}
   const all = () => (api ? api.list() : []).filter((v) => (v.state.at || "") === (o.at || "")), one = () => all().find((v) => v.id === at) || null;
   const hold = (id) => {
     at = id;
     took = "";
     stood = null;
+    newer = false;
     try { localStorage.setItem(where, JSON.stringify(id)); } catch {}
   };
   const now = () => {
@@ -235,6 +238,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     o.show(v.state);
     took = JSON.stringify(v.state);
     stood = now();
+    newer = false;
     // A filter of the app's own is read before the list comes here.
     if (late && !same(was, stood.also)) setTimeout(o.draw, 0);
   };
@@ -243,7 +247,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     b.addEventListener("click", run);
     return b;
   };
-  const keep = (v, state) => api.save({ id: v.id, name: v.name, state, team: v.team }).then(() => { took = JSON.stringify(state); stood = now(); o.draw(); select.focus(); }, (e) => undoToast(e.message));
+  const keep = (v, state) => api.save({ id: v.id, name: v.name, state, team: v.team, rev: v.rev }).then(() => { took = JSON.stringify(state); stood = now(); newer = false; o.draw(); select.focus(); }, (e) => undoToast(e.message));
   const ask = (v) => {
     const d = miniEl("dialog", "dialog mk-view", null, { "aria-labelledby": "mini-view-title" }), f = miniEl("form"), bar = miniEl("div", "toolbar mk-end"), state = v ? v.state : now(), team = api.team();
     const name = miniEl("input", "field", null, { required: "", maxlength: 40, autocomplete: "off", "aria-label": "Name" }), label = miniEl("label", "label", "Name"), wrong = miniEl("p", "sub", "", { role: "alert" }), said = [o.words(state), v && v.by ? "Made by " + v.by : ""].filter(Boolean).join(" · ");
@@ -278,7 +282,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
     f.addEventListener("submit", (e) => {
       e.preventDefault();
       save.disabled = true;
-      api.save({ id: v ? v.id : undefined, name: name.value, state, team: open }).then((id) => {
+      api.save({ id: v ? v.id : undefined, name: name.value, state, team: open, rev: v ? v.rev : undefined }).then((id) => {
         hold(id);
         took = JSON.stringify(state);
         stood = now();
@@ -310,7 +314,11 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
       const v = at ? one() : null;
       if (v && JSON.stringify(v.state) !== took) {
         if (same(now(), stood || first)) take(v, true);
-        else if (stood) took = JSON.stringify(v.state);
+        else if (stood) {
+          // Changed by someone else under what this person picked since: they look at it before they change it for everyone.
+          took = JSON.stringify(v.state);
+          newer = true;
+        }
         else hold("");
       }
       if (at && !v && api && api.ready()) hold("");
@@ -325,14 +333,14 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
         f.hidden = false;
       }
       const on = o.list ? Boolean(o.now().q || o.now().by) : is, list = all(), v = list.find((x) => x.id === at) || null, moved = v ? !same(now(), stood) : on || (first && !same(now().sort, first.sort));
-      const key = JSON.stringify([list.map((x) => [x.id, x.name, x.team]), at, v && v.may, moved, Boolean(api)]);
+      const key = JSON.stringify([list.map((x) => [x.id, x.name, x.team]), at, v && v.may, moved, newer, Boolean(api)]);
       if (key !== drawn) {
         drawn = key;
         const group = (label, rows) => { const g = miniEl("optgroup", "", null, { label }); g.append(...rows.map((x) => miniEl("option", "", (x.id === at ? "View: " : "") + x.name, { value: x.id }))); return rows.length ? [g] : []; };
         select.replaceChildren(miniEl("option", "", v ? "Everything" : "Views", { value: "" }), ...group("Yours", list.filter((x) => !x.team)), ...group("The team's", list.filter((x) => x.team)));
         select.value = v ? v.id : "";
         select.hidden = !list.length;
-        keys.replaceChildren(...(!api ? [] : !v ? (moved ? [press("Save view", () => ask())] : []) : !moved ? (v.may ? [press("Edit view", () => ask(one()))] : []) : [...(v.may ? [press(v.team ? "Save for everyone" : "Save changes", () => keep(one(), now()))] : []), press("Save as new view", () => ask())]));
+        keys.replaceChildren(...(!api ? [] : !v ? (moved ? [press("Save view", () => ask())] : []) : !moved ? (v.may ? [press("Edit view", () => ask(one()))] : []) : [...(newer ? [press("Show the new version", () => { const x = one(); o.clear(); if (x) take(x); o.draw(); select.focus(); })] : v.may ? [press(v.team ? "Save for everyone" : "Save changes", () => keep(one(), now()))] : []), press("Save as new view", () => ask())]));
       }
       return Boolean(v || moved);
     },

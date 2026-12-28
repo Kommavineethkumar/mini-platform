@@ -10,7 +10,7 @@ const tracker: ReadySpec = {
   description: "Projects with their owner, status and tasks, and what is due this week.",
   tables: {
     projects: { one: "project", many: "projects", title: "name", fields: { name: "text!", owner: "text", status: "choice: Planned | In progress | Waiting | Done", due: "date", notes: "long" } },
-    tasks: { one: "task", many: "tasks", title: "task", fields: { task: "text!", project: "link!: projects", who: "text", due: "date", done: "yesno" } },
+    tasks: { one: "task", many: "tasks", title: "task", fields: { task: "text!", project: "link!: projects", who: "text", due: "date", repeats: "repeat: due", done: "yesno" } },
   },
   main: "projects",
   views: {
@@ -25,7 +25,7 @@ const tracker: ReadySpec = {
   },
   show: {
     projects: { lead: js('(r, from) => (from === "board" ? face(r.owner) : ring(shareDone(r)))'), sub: js("(r) => line(r.owner, tasksLeft(r))"), tag: js("(r) => r.status"), due: js("(r) => r.due"), done: js('(r) => r.status === "Done"') },
-    tasks: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "projects" && nameOf("projects", r.project), r.who)'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
+    tasks: { lead: js("(r) => face(r.who)"), sub: js('(r, from) => line(from !== "projects" && nameOf("projects", r.project), r.who, often(r.repeats))'), due: js("(r) => r.due"), done: js("(r) => r.done"), tick: js("(r) => ({ done: !r.done })"), tickWord: "Done" },
   },
   pages: {
     projects: { sub: js('(r) => r.status !== "Done" && r.due && daysTo(r.due) < 0 ? `Was due ${dateWords(r.due)}` : ""'), quick: ["status"], facts: ["owner", "due"], texts: ["notes"],
@@ -67,7 +67,7 @@ function tasksLeft(project) {
       { task: "Write the About page", project: "p1", who: "Mateo", due: on(-2), done: false },
       { task: "Take photos of the team", project: "p1", who: "Mei", due: on(3), done: false },
       { task: "Get three quotes from movers", project: "p2", who: "Jonas", due: on(0), done: false },
-      { task: "Tell the internet provider", project: "p2", who: "Jonas", due: on(6), done: false },
+      { task: "Tell everyone where the move stands", project: "p2", who: "Jonas", due: on(6), repeats: "Every week", done: false },
       { task: "Measure the meeting room", project: "p2", who: "Amara", due: on(-4), done: true },
       { task: "Write the questions", project: "p3", who: "Amara", due: on(5), done: false },
       { task: "Book the stand", project: "p4", who: "Priya", due: on(12), done: false },
@@ -75,8 +75,8 @@ function tasksLeft(project) {
   },
   plan: {
     who: "Someone who looks after several projects and wants to see where each one stands, alone or with a team.",
-    features: ["Add, edit and remove projects and tasks, with Undo", "Drag a project to another status on the board", "Open a project to change its status, read its notes and tick off its tasks", "Search projects and filter them by owner or status", "See the tasks that are late or due this week"],
-    rules: ["Due this week: a task that is not done and has a date up to 7 days from today, late ones included", "Projects are in order of their due date, finished ones last"],
+    features: ["Add, edit and remove projects and tasks, with Undo", "Drag a project to another status on the board", "Open a project to change its status, read its notes and tick off its tasks", "Search projects and filter them by owner or status", "See the tasks that are late or due this week", "Let a task come back every day, week or month"],
+    rules: ["A task that comes back: when it is done, the next one is added with its next date", "Due this week: a task that is not done and has a date up to 7 days from today, late ones included", "Projects are in order of their due date, finished ones last"],
     widget: "tasks due this week, soonest first", doneWhen: ["Ticking off a task due this week takes it off This week and lowers the number under the app's name; Undo brings it back"],
   },
 };

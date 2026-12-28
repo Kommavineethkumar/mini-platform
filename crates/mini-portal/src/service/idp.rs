@@ -599,6 +599,7 @@ fn apply_snapshot(tx: &mut Tx<'_>, user: &User, org_key: &str, body: &Value, mod
     for c in &p.losses {
         tx.remove_scope_member(MemberScope::Workspace, &c.workspace_id, &c.user_id)?;
         super::people::drop_stale_leads(tx, Some(user), &c.workspace_id, None)?;
+        super::project_shares::person_left(tx, Some(user), &c.workspace_id, &c.user_id)?;
         audit(tx, Some(&org.id), Some(user), "idp.revoke", "user", &c.user_id, json!({"eventId": event_id, "group": c.group, "workspaceId": c.workspace_id, "from": c.from}))?;
     }
     for uid in &p.removals {

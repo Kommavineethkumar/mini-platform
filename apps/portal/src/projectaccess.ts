@@ -16,6 +16,7 @@ export function reasonLabel(r: AccessReason): string {
     case "org": return isOrgRole(r.role) ? `Org ${ROLE_LABEL[r.role].toLowerCase()}` : "Organisation";
     case "workspace": return `Workspace ${role || "member"}${r.scopeName ? ` (${r.scopeName})` : ""}`;
     case "project": return `Project ${role || "member"}`;
+    case "share": return r.scopeName ? `From ${r.scopeName}` : "From another workspace";
   }
 }
 
