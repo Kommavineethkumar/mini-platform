@@ -105,9 +105,9 @@ export function SourceChip({ id, card }: { id: string; card: Card }) {
   );
 }
 
-/** O in the card keys: opens where this card came from, by whichever chip says so. False when it says nothing of that. */
+/** O in the card keys: opens where this card came from, by whichever chip says so, or the record that is on it. False when it says nothing of that. */
 export function openSourceOf(card: Element): boolean {
-  const go = card.querySelector<HTMLButtonElement>("button.card-source, button.card-task[data-from]");
+  const go = card.querySelector<HTMLButtonElement>("button.card-source, button.card-task[data-from], button.card-record-open");
   go?.click();
   return !!go;
 }

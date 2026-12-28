@@ -9,6 +9,7 @@
 // session took them up, and are not offered to another one after that.
 //
 // The old session is read with presence off, so nobody is shown in it. One that cannot be read offers nothing.
+import { withRecord } from "./cardRecord";
 import { feedbackNoteId, LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { sourceOn } from "./cardSource";
 import type { MadeCardTask } from "./cardTaskItems";
@@ -99,7 +100,7 @@ export function broughtCards(l: LastTime, me: Person, at: number): BroughtCard[]
   return l.cards.map(({ id, card: c, task }, i) => ({
     id: `l:${feedbackNoteId("creative-last", l.session, id)}`,
     // One that came along before keeps the day it was first agreed.
-    card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), ...onCard(c), last: { at: c.last?.at ?? l.at } },
+    card: { t: "card", text: c.text, lane: c.lane, by: c.by ?? me, at: at + i, ...(c.label ? { label: c.label } : {}), ...(c.about ? { about: c.about } : {}), ...onCard(c), ...withRecord(c), last: { at: c.last?.at ?? l.at } },
     ...(task && !task.from ? { task } : {}),
   }));
 }

@@ -59,6 +59,10 @@
       "types": "./src/appNamesNow.ts",
       "default": "./src/appNamesNow.ts"
     },
+    "./recordWatch": {
+      "types": "./src/recordWatch.ts",
+      "default": "./src/recordWatch.ts"
+    },
     "./sha256": {
       "types": "./src/sha256.ts",
       "default": "./src/sha256.ts"
