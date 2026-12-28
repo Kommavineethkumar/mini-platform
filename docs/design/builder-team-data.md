@@ -300,6 +300,7 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 - Shared records have two actions of their own per table: `<app>.<table>.change-shared.v1` (`external`) and
   `<app>.<table>.remove-shared.v1` (`destructive`). Other people see the result, so they are not the `local` kind that an
   agent in Full mode may do without asking: Mini asks the person every time, in every mode, unless the person made a rule.
+- `<app>.<table>.change-many-shared.v1` (`external`) does up to 50 with one question, each checked on its own (`builder-agent-records.md`).
 - The app's page answers them, or a copy of it that Mini opens out of sight, with the person's own access to the workspace. So
   an agent working for a viewer or a guest can only look, and what it adds carries that person's name.
 - They settle only once the Portal has the change. When it is known to be out of reach, nothing is sent, then or later. When it

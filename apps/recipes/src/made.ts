@@ -5,7 +5,7 @@ import { an, type MadeAction, type MadeTable, madeTables } from "@mini/sdk/madeR
 export { an, appLine, besideList, lower, type MadeAction, type MadeField, type MadeTable, type MadeType, madeTables, upper } from "@mini/sdk/madeRecords";
 
 /** Actions of a made app that Mini calls by itself (its widget, its reminders, its rows in the launcher): no step a person would pick. */
-const INNER = /\.(?:widget|reminders|launcher\.\w+)\.v1$/;
+const INNER = /\.(?:widget|reminders|launcher\.\w+|records\.undo)\.v1$/;
 
 /**
  * What the step picker calls a made app's actions, under the app's own name: "Add a customer". `null`: one it does not offer.
@@ -23,6 +23,7 @@ export function madeTitle(action: Pick<MadeAction, "id" | "appId">, tables: read
     case "remove.v1": return `Remove ${an(t.one)}`;
     case "import.v1": return `Add many ${t.many} at once`;
     case "change-shared.v1": return `Add or change a shared ${t.one}`;
+    case "change-many-shared.v1": return `Add or change many shared ${t.many}`;
     case "remove-shared.v1": return `Remove a shared ${t.one}`;
     default: return undefined;
   }

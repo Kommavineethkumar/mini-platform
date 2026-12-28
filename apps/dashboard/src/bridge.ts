@@ -97,17 +97,19 @@ const LISTS_EVERY_MS = 30_000;
 /**
  * Subscribe only while visible. Each refresh reads every tile again, so a team that keeps changing things gets one now and
  * then one every few seconds, never one per change. The last change is always followed by a refresh.
+ * What it starts with counts as such a read: a window that opens says a word to the team itself, and hears it back at once.
  */
 export function watchPortal(subscribe: (type: string, fn: (event?: unknown) => void) => () => void, refresh: () => void) {
   let off: (() => void)[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let due = Infinity, last = -Infinity;
+  let due = Infinity, last = 0;
   const stop = () => { clearTimeout(timer); timer = undefined; due = Infinity; };
   return (visible: boolean) => {
     if (!visible) {
       for (const f of off) f(); off = [];
       stop();
     } else if (!off.length) {
+      last ||= Date.now();
       const changed = (event?: unknown) => {
         const action = (event as { action?: unknown } | undefined)?.action, now = Date.now();
         const at = Math.max(now + SOON_MS, last + (typeof action === "string" && action.startsWith("collab.") ? LISTS_EVERY_MS : EVERY_MS));

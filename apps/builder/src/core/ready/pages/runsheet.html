@@ -141,7 +141,7 @@ const ms = (at) => +new Date(at);
 const later = (at, minutes) => timeOf(new Date(ms(at) + minutes * 60000));
 const linesOf = (e) => partsOf("lines", "event", e.id).sort((a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt);
 const isPast = (e) => daysTo(e.day) < 0;
-const inOrder = () => rows("events").sort((a, b) => isPast(a) - isPast(b) || (isPast(a) ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day)));
+const inOrder = () => once("in order", () => { const all = rows("events"); return [...all.filter((e) => !isPast(e)).sort((a, b) => a.day.localeCompare(b.day)), ...all.filter(isPast).sort((a, b) => b.day.localeCompare(a.day))]; });
 const current = () => TABLES.events.get(load("open", "")) || inOrder()[0];
 const byDue = (a, b) => a.done - b.done || (a.due || "9").localeCompare(b.due || "9") || a.createdAt - b.createdAt;
 /** What is due after the day itself stands under After: paying, thanking, bringing things back. */
@@ -156,7 +156,7 @@ const pointsOf = (e) => partsOf("points", "event", e.id).sort((a, b) => (a.at ||
 const phase = (e) => (isPast(e) ? "after" : daysTo(e.day) > 1 ? "before" : "day");
 const COINS = "USD EUR GBP INR AUD CAD CHF JPY CNY BRL SEK ZAR".split(" "), HERE = window.miniHome?.country || (navigator.language || "").split("-").pop();
 // Kept with the events, one for everybody.
-const currency = () => rows("events").sort((a, b) => a.demo - b.demo || a.createdAt - b.createdAt).find((e) => COINS.includes(e.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD");
+const currency = () => once("currency", () => rows("events").sort((a, b) => a.demo - b.demo || a.createdAt - b.createdAt).find((e) => COINS.includes(e.currency))?.currency || COINS.find((c) => c.slice(0, 2) === HERE) || (/^(DE|FR|ES|IT|NL|IE|AT|PT)$/i.test(HERE) ? "EUR" : "USD"));
 const money = (n) => written(n || 0, { style: "currency", currency: currency(), ...(n % 1 ? {} : { minimumFractionDigits: 0, maximumFractionDigits: 0 }) });
 const costOf = (list) => Math.round(list.reduce((n, x) => n + (x.price || 0), 0) * 100) / 100;
 /** When something ends: after its minutes, or else when the next one starts. */

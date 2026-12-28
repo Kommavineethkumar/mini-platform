@@ -168,9 +168,17 @@
       "types": "./src/atNames.ts",
       "default": "./src/atNames.ts"
     },
+    "./joinedRecords": {
+      "types": "./src/joinedRecords.ts",
+      "default": "./src/joinedRecords.ts"
+    },
     "./madeRecords": {
       "types": "./src/madeRecords.ts",
       "default": "./src/madeRecords.ts"
+    },
+    "./recordDue": {
+      "types": "./src/recordDue.ts",
+      "default": "./src/recordDue.ts"
     },
     "./linked": {
       "types": "./src/linked.ts",

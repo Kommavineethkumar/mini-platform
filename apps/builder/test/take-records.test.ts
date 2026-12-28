@@ -2,12 +2,12 @@
 // The records that go along with a copy of an app (core/takeRecords.ts): what is kept beside the copy, what stays behind, and their way
 // into the copy once it is added to Mini. docs/design/builder-carry.md
 import { describe, expect, it } from "vitest";
-import { rowTaker } from "../src/core/app/bring";
-import { kvRecordStore, RECORD_LIMITS, recordActions, recordTools, recordWorkerConfig, tablesOf } from "../src/core/app/records";
+import { recordWorkerConfig, tablesOf } from "../src/core/app/records";
 import { type KvAll, takeApp } from "../src/core/carry";
 import { revive } from "../src/core/edit";
 import { bringRows, broughtWords, previewRows, RowsStore } from "../src/core/keptRows";
 import { recordsFor } from "../src/core/takeRecords";
+import { askedActions } from "./asked-actions";
 
 const TABLES = {
   tasks: { one: "task", title: "name", fields: { name: "text!", client: "link: clients", parent: "link: tasks", state: "choice: Open | Done", photo: "file", shots: "files", hours: "number", maker: "record: customer", notes: "long" } },
@@ -43,7 +43,7 @@ function installed(id: string) {
     if (op === "getPrefix") return { entries: [...data].filter(([k]) => k.startsWith(String(a.prefix))).map(([key, value]) => ({ key, value })) };
     return {};
   } };
-  const actions = recordActions(recordWorkerConfig(id, tablesOf(html), "Jobs"), recordTools(RECORD_LIMITS), kvRecordStore, rowTaker);
+  const actions = askedActions(recordWorkerConfig(id, tablesOf(html), "Jobs"));
   return { rows: (table: string) => [...data].filter(([k]) => k.startsWith(`tb:${table}:`)).map(([, v]) => v as Record<string, unknown>), call: async (action: string, input: unknown) => { const run = actions[action]; if (!run) throw new Error(`Unknown action ${action}`); return run(input, ctx); } };
 }
 

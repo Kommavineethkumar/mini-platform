@@ -1,0 +1,6 @@
+/* When a person hears that a record of a made app is due (frame/RemindRecordDialog.tsx). */
+.remind-who { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.remind-when { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.remind-when legend { padding: 0 0 var(--sp-1); }
+.remind-when .mini-radio { align-items: center; min-height: var(--hit); }
+.remind-wait { display: flex; flex-direction: column; gap: var(--sp-2); }

@@ -37,8 +37,8 @@ Pieces are parted by commas, semicolons or new lines. "Birch, Inc." and a piece 
 | The same name | it is said in the row; Enter still adds |
 | Shared with a workspace | the `-shared` action, which Mini asks about first. There is no Undo |
 
-**Undo** is an action of its own, `<app>.launcher.undo.v1`. It is `local`, so it takes one press, and is therefore narrow: only the person, within ten
-minutes, only a record that is as it was added, and none that others belong to. The add action answers with it only when the person called it.
+**Undo** is the app's one action for taking a change back, `<app>.records.undo.v1` (`builder-agent-records.md`): for a day, only the
+person's own records, and never over a later change.
 
 ## Limits
 
