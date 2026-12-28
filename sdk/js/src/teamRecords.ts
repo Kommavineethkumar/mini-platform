@@ -1168,6 +1168,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const s = known.sharing ?? null, shared = !!team && !removed && s?.on === true;
     const canWrite = !!team && !removed && known.canWrite === true;
     const open = using === "team" && rooms ? [...rooms.values()] : [];
+    let fresh: number | undefined;
     return {
       available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", ...(host.scope().label.project ? { project: host.scope().label.project } : {}), shared,
       ...(shared && s.by.name ? { sharedBy: s.by.name } : {}),
@@ -1179,7 +1180,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       ...(notice ? { notice } : {}),
       ...((n) => (n ? { waiting: n } : {}))(waiting().length), ...((n) => (n ? { clashes: n } : {}))(clashes().length), ...(held.back ? { back: held.back } : {}),
       unsent: using === "team" ? everyRoom().reduce((n, r) => n + r.unsent().length, 0) : 0,
-      news: news().length, here: here().map((p) => p.name), talk: using === "team" && !!talk,
+      // Goes through every shared record, and most who ask for the state (once for each table an app reads) want something else.
+      get news() { fresh ??= news().length; return fresh; }, here: here().map((p) => p.name), talk: using === "team" && !!talk,
       can: using === "team" ? level() : "manage", there: level(), barred: !!team && !removed && barred(), past: using === "team" && !!rooms && known.past === true && level() !== "none",
       canSetRoles: !!team && !removed && known.can !== undefined && canWrite && (level() === "manage" || (!shared && !known.roles)),
     };
