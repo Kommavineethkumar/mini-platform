@@ -4,10 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { backId, backValue } from "../state/cover";
+import { backId, backValue, leftId, leftValue, yesId, yesValue } from "../state/cover";
 import { openGiven, resetAwayDaysForTests, wireAwayDays } from "../state/awayDays";
 import { awaySheet, openAway, resetCoverForTests, wireCover } from "../state/coverStore";
 import { __resetPeopleHereForTests } from "../state/peopleHere";
+import { readAnew } from "../state/sameRead";
 import { apps, contexts, eventTaps, layout, status, toasts } from "../state/store";
 import { myStatus, resetStatusForTests, sayStatus, statusScope, wireStatus } from "../state/teamStatus";
 import { dayAfter, statusEntryId, statusValue } from "../state/teamStatusLogic";
@@ -18,7 +19,7 @@ import { StatusHint } from "./StatusHint";
 
 const BOARD = "dev.mini.teamboard";
 type Entry = { value: unknown; seq: number; by: string; at: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, unknown>>, writes: [] as string[], asked: [] as string[], tasks: [] as object[], seq: 0, refuse: "", noPeople: false }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, unknown>>, writes: [] as string[], asked: [] as string[], tasks: [] as object[], seq: 0, refuse: "", noPeople: false, one: {} as Record<string, object>, notYours: false }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
@@ -33,6 +34,7 @@ vi.mock("../api/client", async (orig) => {
     portal.writes.push(key);
     const applied: object[] = [], rejected: object[] = [];
     (body?.ops ?? []).forEach((op, i) => {
+      if (portal.notYours && op.op === "del") { rejected.push({ i, code: "not_yours" }); return; }
       if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict", seq: room[op.id]?.seq ?? 0 }); return; }
       portal.seq++;
       if (op.op === "set") room[op.id] = { value: structuredClone(op.value), seq: portal.seq, by: "u_me", at: Date.now() }; else delete room[op.id];
@@ -44,6 +46,7 @@ vi.mock("../api/client", async (orig) => {
   const api = async (_a: string, _m: string, path: string) => {
     await Promise.resolve(); portal.asked.push(path);
     if (path.endsWith("/members")) { if (portal.noPeople) throw new m.HostError(502, { code: "upstream_error", message: "down" } as never); return { members }; }
+    if (path.startsWith("tasks/")) { const t = portal.one[path.slice(6)]; if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never); return structuredClone(t); }
     return path.startsWith("orgs/org/tasks") ? structuredClone({ tasks: portal.tasks }) : {};
   };
   return { ...m, req, api: { ...m.api, portal: api, coreSettings: async () => ({}), saveCoreSettings: async () => ({}) } };
@@ -66,7 +69,7 @@ const task = (id: string, title: string, due: string, project: object | null = n
 const show = async (quiet = false) => { await act(async () => { wireStatus(); { const a = wireCover(), b = wireAwayDays(); stop = () => { a(); b(); }; } render(h("div", {}, h(CoverCard, { quiet }), h(AwayDialog, {})), root); }); await flush(); await flush(); };
 const cards = () => [...document.querySelectorAll(".cover h2")].map((x) => x.textContent);
 /** The Portal says that a room changed, without what changed. */
-const heard = async (name: string) => { await act(async () => { for (const tap of [...eventTaps]) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: `core/${name}` } } as never); }); await flush(); await flush(); };
+const heard = async (name: string) => { await act(async () => { readAnew(); for (const tap of [...eventTaps]) tap({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: `core/${name}` } } as never); }); await flush(); await flush(); };
 const mine = (ws = "ws") => room("status", ws)[statusEntryId("u_me")]?.value as Record<string, unknown> | undefined;
 
 /** What this person may do in the workspace from now on. */
@@ -75,9 +78,9 @@ const role = (r: string) => { const t = structuredClone(contexts.value) as unkno
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   localStorage.clear(); resetStatusForTests(); resetCoverForTests(); resetAwayDaysForTests(); __resetPeopleHereForTests();
-  Object.assign(portal, { rooms: {}, writes: [], asked: [], tasks: [], seq: 0, refuse: "", noPeople: false });
+  Object.assign(portal, { rooms: {}, writes: [], asked: [], tasks: [], seq: 0, refuse: "", noPeople: false, one: {}, notYours: false });
   status.value = "online" as never; toasts.value = []; layout.value = { mode: 1, items: [] } as never;
-  apps.value = [{ id: BOARD, enabled: true, scope: { kind: "local" }, manifest: { id: BOARD, name: "Board", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }] as never;
+  apps.value = [{ id: BOARD, enabled: true, scope: { kind: "local" }, manifest: { id: BOARD, name: "Board", views: ["main", "mine"].map((id) => ({ id, title: id, slots: ["pane"] })) } }] as never;
   contexts.value = {
     active: { account: "acc", org: "org", workspace: "acc/ws" }, local: [{ id: "local:me", name: "Mine" }],
     accounts: [{ id: "acc", status: "online", user: { id: "u_me", name: "Asha" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: ["ws", "ws2"].map((id) => ({ id: `acc/${id}`, name: id === "ws" ? "Design" : "Sales", role: "member", projects: [] })) }] }],
@@ -252,6 +255,43 @@ describe("covering", () => {
     expect([cards().length, toasts.value]).toEqual([1, []]);
   });
 
+  it("has the tasks, the meetings and the duty days in one list, each opening its place, and says yes with one press", async () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, ben = { id: "u_ben", name: "Ben" }, at = start - 2 * 86_400_000 + 36_000_000;
+    benAway();
+    portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1))];
+    put("schedule", "e1", { title: "Launch review", kind: "meeting", start: at, end: at + 1_800_000, host: ben, attendees: [] }, "u_vic");
+    put("duties", "duty.a", { title: "Support", people: [ben], every: "day", start: dayAfter(Date.now(), 0), zone, name: "Ben" }, "u_vic");
+    apps.value = [...apps.value, { id: "dev.mini.schedule", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.schedule", name: "Schedule", views: [{ id: "main", title: "Main", slots: ["pane"] }] } }] as never;
+    await show();
+    await vi.waitFor(() => expect(document.querySelectorAll(".cover li").length).toBeGreaterThan(1));
+    const card = must(document.querySelector(".cover"));
+    expect(card.textContent).toMatch(/1 task, 1 meeting and \d duty days? before then|1 task and 1 meeting before then/);
+    expect(card.textContent).toContain("Launch reviewThey run it ");
+    await act(async () => { must([...card.querySelectorAll<HTMLButtonElement>("li button")].find((b) => b.textContent?.includes("Launch review"))).click(); });
+    expect(JSON.stringify(layout.value)).toContain('"eventId":"e1"');
+
+    await click("I’ll cover");
+    expect(room("starters")[yesId("u_ben", "u_me")]?.value).toEqual({ v: 1, day, tasks: ["t1"] });
+    expect(button("I’ll cover")).toBeUndefined();
+    expect(card.textContent).toContain("You said yes");
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Ben sees that you cover", action: "Undo" });
+    await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
+    expect(room("starters")[yesId("u_ben", "u_me")]).toBeUndefined();
+    expect(button("I’ll cover")).toBeDefined();
+    portal.refuse = "starters";
+    await click("I’ll cover");
+    expect(toasts.value.at(-1)?.text).toContain("Mini cannot reach your team");
+    expect(must(button("I’ll cover")).disabled).toBe(false);
+  });
+
+  it("offers nothing that would fail to somebody who can only look", async () => {
+    benAway(); portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1))]; role("viewer");
+    await show();
+    expect(cards()[0]).toMatch(/^You cover for Ben until /);
+    expect([button("I’ll cover"), button("Note something for Ben…")]).toEqual([undefined, undefined]);
+    expect(portal.writes).toEqual([]);
+  });
+
   it("keeps what an agent added to the note while the person was writing in it", async () => {
     const note = backId("u_ben", "u_me"), kept = () => room("starters")[note]?.value;
     benAway(); put("starters", note, backValue("Ana called.", "Asha"), "u_me");
@@ -309,5 +349,51 @@ describe("back again", () => {
     await click("Got it: what Ben wrote");
     expect(cards()).toEqual([]);
     expect(Object.keys(room("starters"))).toEqual([backId("u_me", "u_vic")]);
+  });
+
+  it("puts a note away also where the Portal leaves taking it out to whoever wrote it", async () => {
+    portal.notYours = true;
+    put("starters", backId("u_me", "u_ben"), backValue("Ana called.", "Ben"), "u_ben");
+    await show();
+    await click("Got it: what Ben wrote");
+    expect(cards()).toEqual([]);
+    // More that he writes later is new.
+    put("starters", backId("u_me", "u_ben"), backValue("Ana called.\nTwice.", "Ben"), "u_ben");
+    await heard("starters");
+    expect(cards()).toEqual(["Ben covered for you"]);
+  });
+
+  it("says whether the one who covers said yes, then what came of the tasks, with the note, until Got it", async () => {
+    const one = (id: string, title: string, who: string, done = false) => { portal.one[id] = { task: { id, title, assignee: `user:${who}`, assigneeLabel: "Ben" }, standing: { done } }; };
+    portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1)), task("t2", "Send the agenda", dayAfter(Date.now(), 2)), task("t3", "Order chairs", dayAfter(Date.now(), 2)), task("t4", "Deleted since", dayAfter(Date.now(), 2))];
+    await show(); await act(async () => { openAway(); }); await flush();
+    await fill("Back on", day); await fill("Who covers for you", "u_ben"); await click("Ask Ben to cover");
+    // By id alone: a title may be of a project that not everybody here can open.
+    expect(room("starters")[leftId("u_me")]?.value).toEqual({ v: 1, day, cover: { id: "u_ben", name: "Ben" }, tasks: ["t1", "t4", "t3", "t2"] });
+    expect(root.textContent).toContain("They have not answered yet");
+    put("starters", yesId("u_me", "u_ben"), yesValue(day, ["t1"]), "u_ben");
+    await heard("starters");
+    expect(root.textContent).toContain("They said yes");
+
+    put("starters", backId("u_me", "u_ben"), backValue("The venue is paid.", "Ben"), "u_ben");
+    one("t1", "Pay the venue", "u_me", true); one("t2", "Send the agenda", "u_ben"); one("t3", "Order chairs", "u_me");
+    await click("I am back"); await flush();
+    expect(cards()).toEqual(["Ben covered for you"]);
+    expect(root.textContent).toContain("1 done, 1 with Ben now, 1 still yours");
+    expect(root.textContent).toContain("The venue is paid.");
+    await click("Back to work…");
+    expect(JSON.stringify(layout.value)).toContain('"tasks":["t1","t2"]');
+    await click("Got it: what came of your tasks");
+    expect([cards(), Object.keys(room("starters"))]).toEqual([[], []]);
+  });
+
+  it("says nothing of somebody else's list, or of an absence with nobody to cover", async () => {
+    put("starters", leftId("u_me"), leftValue(day, { id: "u_ben", name: "Ben" }, ["t1"]), "u_ben");
+    await show();
+    expect(cards()).toEqual([]);
+    expect(portal.asked.filter((p) => p.startsWith("tasks/"))).toEqual([]);
+    portal.tasks = [task("t1", "Pay the venue", dayAfter(Date.now(), 1))];
+    await act(async () => { openAway(); }); await flush(); await fill("Back on", day); await click("Say you are away");
+    expect(room("starters")[leftId("u_me")]?.by).toBe("u_ben");
   });
 });

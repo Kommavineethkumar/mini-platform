@@ -5,7 +5,7 @@ import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askBackBody, finishedBody, giveBackBody, handoverBody, takeBackBody, takeBody } from "@mini/briefs/handover";
 
-const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), world: undefined as unknown, kv: new Map<string, unknown>() }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), world: undefined as unknown, kv: new Map<string, unknown>(), view: { id: "mine" } as { id: string; params?: unknown; resume?: boolean }, commands: new Set<(c: unknown) => void>() }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: {
   // As the host does it: a value goes in only over the one that was read.
   kv: { get: async (k: string, ws: string) => structuredClone(sdk.kv.get(`${ws} ${k}`)) },
@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: {
     if (swapped) sdk.kv.set(at, p.replacement.value);
     return { swapped };
   },
-  on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle() {}, openView: sdk.openView, toast: sdk.toast, toastError: sdk.toastError } } }));
+  get view() { return sdk.view; }, on: (ev: string, fn: (c: unknown) => void) => { if (ev === "command") sdk.commands.add(fn); return () => { sdk.commands.delete(fn); }; }, activeInterval: () => () => {}, ui: { setTitle() {}, openView: sdk.openView, toast: sdk.toast, toastError: sdk.toastError } } }));
 vi.mock("../src/api", async () => {
   const w = () => sdk.world as ReturnType<typeof import("./hand-world").world>;
   const bare = (s?: string) => (s ?? "").split("/").at(-1);
@@ -38,7 +38,7 @@ const press = (want: string) => doing(() => must(find(want), `button ${want}`).c
 const tick = (title: string) => doing(() => must([...document.querySelectorAll("label.mini-check")].find((l) => l.textContent?.startsWith(title))?.querySelector("input"), `box ${title}`).click());
 const group = (title: string) => document.querySelector(`section[aria-label="${title}"]`)?.textContent ?? "";
 const show = async (w: ReturnType<typeof world>) => { sdk.world = w; await doing(() => { render(<MyTasks ctx={ctx} />, root); }); };
-beforeEach(() => { sdk.kv.clear(); forgetReads(); document.body.append(root); });
+beforeEach(() => { sdk.kv.clear(); sdk.view = { id: "mine" }; forgetReads(); document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); sdk.toast.mockReset(); sdk.toastError.mockReset(); sdk.openView.mockReset(); });
 
 /** Asha handed these to Ben five days ago; `kept`: on this device. */
@@ -227,5 +227,33 @@ describe("Back to work", () => {
     await show(w); await press("More");
     expect(find("Hand over my work")).toBeDefined();
     expect(find("Back to work")).toBeUndefined();
+  });
+});
+
+describe("after somebody covered", () => {
+  /** What was due meanwhile: Page is Asha's and finished, Poster is with Ben. Neither was handed over with a note. */
+  const covered = () => { const w = world(asha); w.add("Page"); w.add("Poster", { holder: ben, by: ben }); w.add("Other", { holder: ben, by: ben }); move(w, "Page", "done"); return w; };
+  const back = (tasks: unknown) => ({ back: { at: Date.now() - 5 * DAY, tasks } });
+  it("opens with what came of the tasks Home names, and changes nothing by itself", async () => {
+    sdk.view = { id: "mine", params: back(["Page", "Poster", "Gone", 4]) };
+    const w = covered();
+    await show(w);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("What came of 2 tasks while you were away.");
+    expect(group("Finished")).toContain("Page");
+    expect(group("Given back or passed on")).toContain("Ben has it now");
+    expect(text()).toContain("1 task left out");
+    expect(text()).not.toContain("Other");
+    await press("Close");
+    expect([document.querySelector('[role="dialog"]'), w.writes()]).toEqual([null, []]);
+  });
+  it("opens the same way while My tasks is up, and not again in a window that is loaded again", async () => {
+    const w = covered();
+    sdk.view = { id: "mine", params: back(["Page"]), resume: true };
+    await show(w);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    for (const params of [null, { back: "Page" }, { back: { tasks: ["Page"] } }, back([])]) await doing(() => { for (const fn of sdk.commands) fn({ name: "view.params", args: { params } }); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await doing(() => { for (const fn of sdk.commands) fn({ name: "view.params", args: { params: back(["Page"]) } }); });
+    expect(group("Finished")).toContain("Page");
   });
 });

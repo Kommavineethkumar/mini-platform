@@ -358,12 +358,17 @@ Handing work over gives it away. Somebody who is out for a week wants it looked 
 * **What the person sees first.** Which of their open tasks, in the workspace and all its projects, are due before they are back. Nothing
   changes hands; "Hand over your work instead…" is there for whoever wants that.
 * **What the one who covers finds.** A notice, once for each absence, and a card on Home (`frame/CoverCard.tsx`) for as long as it lasts: until
-  when, the note, and the tasks that cannot wait, each one press away in its own project. Nothing waits behind this card, because it is up
-  for days. There they keep a note for when the other is back, and add to it as things come up.
-* **Back again.** "I am back" on Home ends it early, for everybody. What was noted for them stays on Home until "Got it".
+  when, the note, and one list by day of what is theirs meanwhile: the tasks that are due, the meetings the other runs and the days they are on
+  duty, each one press away in its own place (`state/coverThings.ts`). It is read with their own access from the shared schedules and the
+  duties, so a private event is never in it. "I’ll cover" tells the other that they said yes, with an Undo. Nothing waits behind this card,
+  because it is up for days. There they keep a note for when the other is back, and add to it as things come up.
+* **Back again.** "I am back" on Home ends it early, for everybody. Home then says what came of the tasks that were due
+  meanwhile ("2 done, 1 with Ben now, 1 still yours") beside what was noted for them, until "Got it". "Back to work…" opens the Board's own
+  page with those tasks (`params: { back: { at, tasks } }` for its view `mine`), where one can be asked for back.
 * **What is kept.** Who covers is part of the entry in the workspace's `status` room (`cover: { id, name, note? }`), so it counts only when the
   person who is away wrote it, and it is not told to their other workspaces, whose work it is not about. Changing the words of a status
-  keeps the cover while its end stays the same. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
+  keeps the cover while its end stays the same. Which tasks were due is `gone-tasks~<who is away>` in the `starters` room, by id alone, so any
+  computer can say what came of them. "I’ll cover" is `yes-<them>~<who covers>`. The note for later is `back-<them>~<who covered>` in the `starters` room, until "Got it".
   Everybody in the workspace can read both, and the forms say so. An older Mini shows the status without who covers.
 
 An agent can do the same for the person, who is asked first: say that they are away and who covers, read what they look after for others,

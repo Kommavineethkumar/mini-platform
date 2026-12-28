@@ -124,7 +124,16 @@ static OWN: &[Own] = &[
     or("core", "starters", "steps-", Rest, &[Days(179)]),
     or("core", "starters", "hello-", Last('~'), &[Days(59)]),
     or("core", "starters", "coming-", Last('~'), &[Days(59)]),
-    own("core", "starters", "back-", Last('~')),
+    // Whom it is for takes it out once they have read it.
+    or(
+        "core",
+        "starters",
+        "back-",
+        Last('~'),
+        &[Also::Part('~', 0)],
+    ),
+    or("core", "starters", "yes-", Last('~'), &[Also::Part('~', 0)]),
+    own("core", "starters", "gone-", Last('~')),
     or(
         "core",
         "starters",
@@ -803,6 +812,14 @@ mod tests {
             (
                 has("core", "starters", "over-usr_ana~usr_ben", json!({})),
                 "over-usr_ana~usr_ben",
+            ),
+            (
+                has("core", "starters", "back-usr_ana~usr_ben", json!({})),
+                "back-usr_ana~usr_ben",
+            ),
+            (
+                has("core", "starters", "yes-usr_ana~usr_ben", json!({})),
+                "yes-usr_ana~usr_ben",
             ),
             (
                 has(
