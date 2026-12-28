@@ -40,6 +40,7 @@ button.made-card-n:focus-visible::after { outline: var(--bw-strong) solid var(--
 .made-facts { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
 .made-facts > li { display: flex; gap: var(--sp-2); overflow-wrap: anywhere; }
 .made-facts svg { flex: none; margin-block-start: var(--sp-05); color: var(--ink2); }
+.made-use { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); font-variant-numeric: tabular-nums; }
 /* Without the app to try, what there is to know stands side by side. */
 .made-one[data-plain] { grid-template-columns: minmax(0, 1fr); }
 .made-one[data-plain] .made-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-items: start; gap: var(--sp-3); }

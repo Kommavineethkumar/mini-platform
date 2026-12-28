@@ -30,7 +30,7 @@ export function withTyped(book: TypedBook, changes: ReadonlyMap<string, string>,
 
 /** The form of "Your own list" as words to keep, and "" when nothing is filled in. `first`: the lines it starts with. */
 export function listWords(said: string, rows: readonly FieldRow[], first: readonly FieldRow[]): string {
-  const lines = (of: readonly FieldRow[]) => of.map((r) => ({ label: r.label, type: r.type, ...(r.options ? { options: r.options.map((o) => o.word) } : {}), ...(r.required ? { required: true } : {}), ...(r.unique ? { unique: true } : {}) }));
+  const lines = (of: readonly FieldRow[]) => of.map((r) => ({ label: r.label, type: r.type, ...(r.options ? { options: r.options.map((o) => o.word) } : {}), ...(r.kind ? { kind: r.kind } : {}), ...(r.required ? { required: true } : {}), ...(r.unique ? { unique: true } : {}) }));
   const now = lines(rows);
   return said.trim() || JSON.stringify(now) !== JSON.stringify(lines(first)) ? JSON.stringify({ said, rows: now }) : "";
 }
@@ -41,12 +41,12 @@ export function readListWords(text: string | undefined): { said: string; rows: F
   try { raw = JSON.parse(text ?? ""); } catch { return null; }
   if (!raw || typeof raw.said !== "string" || !Array.isArray(raw.rows) || raw.rows.length === 0 || raw.rows.length > 100) return null;
   const rows: FieldRow[] = [];
-  for (const r of raw.rows as { label?: unknown; type?: unknown; options?: unknown; required?: unknown; unique?: unknown }[]) {
-    const kind = KINDS.find((k) => k.type === r?.type)?.type;
+  for (const r of raw.rows as { label?: unknown; type?: unknown; options?: unknown; kind?: unknown; required?: unknown; unique?: unknown }[]) {
+    const kind = r?.type === "record" ? "record" : KINDS.find((k) => k.type === r?.type)?.type;
     if (!r || typeof r.label !== "string" || !kind) return null;
     const words = Array.isArray(r.options) ? r.options.filter((w): w is string => typeof w === "string").map((w) => w.slice(0, MAX_WORD)) : undefined;
     // The ids are new ones: those it had may be in use by now.
-    rows.push({ ...newRow(r.label.slice(0, MAX_LABEL), kind === "worked" ? "text" : kind, words), ...(r.required === true ? { required: true } : {}), ...(r.unique === true ? { unique: true } : {}) });
+    rows.push({ ...newRow(r.label.slice(0, MAX_LABEL), kind === "worked" ? "text" : kind, words), ...(typeof r.kind === "string" ? { kind: r.kind.slice(0, MAX_WORD) } : {}), ...(r.required === true ? { required: true } : {}), ...(r.unique === true ? { unique: true } : {}) });
   }
   return { said: raw.said, rows };
 }
