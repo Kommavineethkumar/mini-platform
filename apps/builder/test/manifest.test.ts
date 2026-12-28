@@ -12,7 +12,7 @@ describe("Builder's own manifest", () => {
     expect(manifest).toMatchObject({ schema: "mini.app/v1", id: "dev.mini.builder", name: "Builder", category: "developer", publisher: { id: "mini", name: "Mini" } });
   });
   it("asks for storage, one workspace folder, other apps' actions (to reach Agent), the project portal, a model, opening Creative or Canvas for a hand-off, a list of your apps in the sidebar, and which website data and website APIs there are, and has a page and a headless worker", () => {
-    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs", "actions.invoke", "portal.api", "model", "shell.views", "shell.sidebar", "web.data", "web.api"]);
+    expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "host.fs", "actions.invoke", "portal.api", "model", "shell.views", "shell.sidebar", "web.data", "web.api", "shared.data"]);
     expect(manifest.capabilities.every((c) => c.reason.length > 10)).toBe(true);
     expect(manifest.capabilities.every((c) => (CAPABILITY_IDS as readonly string[]).includes(c.id))).toBe(true);
     expect(manifest.capabilities[1]).toMatchObject({ roots: ["${workspace}"], mode: "rw" });
