@@ -23,6 +23,7 @@ mod project_shares;
 mod time_away;
 mod vibe;
 mod webhook_inbox;
+pub mod collab_past;
 pub mod deleted_tasks;
 
 use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
@@ -1622,6 +1623,8 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "app_keeping", hooks: &[], sql: app_keeping::SCHEMA },
     // One project shared between two workspaces, and who takes part from the second (service/project_shares.rs).
     Migration { name: "project_shares", hooks: &[], sql: project_shares::SCHEMA },
+    // What the shared records of an app made in Builder were before each change (service/collab_past.rs).
+    Migration { name: "collab_past", hooks: &[], sql: collab_past::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {

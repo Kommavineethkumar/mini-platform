@@ -9,7 +9,9 @@ import { MiniApiError } from "./errors";
 import { isRecord, sameData } from "./protocol";
 import { didWords, itemTitle, mountTeamBar, personOn, titleOfAll, type BarApp, type DidWhat, type TableWords } from "./teamBar";
 import type { OwnFiles } from "./teamFiles";
+import type { TeamReads } from "./teamJoin";
 import { offerNames } from "./teamNames";
+import { pastWindow } from "./teamPastView";
 import { openTeamRecords, type RecordStore, type RecordValue, type TeamRecords } from "./teamRecords";
 import type { TeamKept } from "./teamKept";
 import type { TeamReports } from "./teamReports";
@@ -105,7 +107,7 @@ export interface PageStore {
   /** Who uses the shared records and may change them; nobody while they are private. */
   people?(): { name: string; me: boolean }[];
   /** What is said about one shared record: how much, and a way to Mini's own comments on it. Null where nobody can comment or read any. */
-  comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void } | null;
+  comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void; /** Opens who changed it and what it was before. Missing where that is not kept. */ history?(): void } | null;
   /** `fn` hears when this person handed a shared record to a teammate, by name, or took it back (null). For the field that says who does it. */
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** The person has this record's page open, or none any more. Teammates see who has a shared one open; a private one is told to nobody. */
@@ -162,7 +164,7 @@ const byHand = (): boolean => (typeof navigator === "undefined" ? undefined : na
 const itemKey = (table: string | null) => (table && table.length <= 100 ? `records:${table}` : "records");
 
 /** One store for the page over both: the app's own while records are private, the team's while they are shared. */
-export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}): PageStore {
+export function pageStore(own: PageStore, team: TeamRecords, tables: readonly string[], did: Did = () => {}, talk?: (table: string, id: string) => void, shown?: Pick<TeamShown, "at" | "can" | "hand" | "onHanded">, kept: (on: RecordAt, was: RecordValue | undefined, now: RecordValue) => void = () => {}, mineNow: () => void = () => {}, history?: (on: RecordAt) => void): PageStore {
   /** What the page was last given of each shared record: what an edit started from. */
   const given = new Map<string, Map<string, RecordValue>>(tables.map((t) => [t, new Map()]));
   const seen = (t: string) => { const m = given.get(t) ?? new Map<string, RecordValue>(); given.set(t, m); return m; };
@@ -255,7 +257,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const s = team.state();
       if (!talk || s.using !== "team" || !s.talk || !team.records().some((r) => r.table === t && r.id === id)) return null;
       const count = team.comments(t, id).length;
-      return s.readOnly && !count ? null : { count, open: () => talk(t, id), ...(shown?.can({ table: t, id }) ? { hand: () => shown.hand({ table: t, id }) } : {}) };
+      return s.readOnly && !count ? null : { count, open: () => talk(t, id), ...(shown?.can({ table: t, id }) ? { hand: () => shown.hand({ table: t, id }) } : {}), ...(history && s.past ? { history: () => history({ table: t, id }) } : {}) };
     },
     ...(shown ? { handed: (fn) => shown.onHanded((on, to) => {
       // Somebody the app is not told of, as who may only look, goes by no name here.
@@ -289,12 +291,20 @@ const OPEN_WAIT_MS = 2500;
 /** How long Mini has to open its window for who can do what. */
 const ROLES_WAIT_MS = 3000;
 
+/** How the app reads a table's records: which stored names belong to one field, with the marks (`~name`, `~~name`) that stand beside it. */
+export function readsOf(w: TableWords[string] | undefined): TeamReads | undefined {
+  const read = w?.read;
+  if (!read) return undefined;
+  const now = new Map((w.fields ?? []).flatMap((f) => (f.was ?? []).map((old) => [old, f.name] as const)));
+  return { field: (name) => { const bare = name.replace(/^~+/, ""); return now.get(bare) ?? bare; }, read: (value) => read(value) ?? value };
+}
+
 /** Opens the app's shared records, draws the line that says who can see them, and answers with the store its page works over. */
 export async function openTeamPage(bridge: PageBridge, o: { key: string; tables: string[]; store: PageStore; words?: TableWords; open?(table: string, id: string): void; doc?: Document }): Promise<PageStore> {
   const mine = new Map<string, RecordStore>(), fields = Object.fromEntries(o.tables.map((t) => [t, (o.words?.[t]?.fields ?? []).filter((f) => f.type === "file" || f.type === "files").map((f) => f.name)]));
   let who = () => ({ id: "", name: "" });
   const { version } = bridge.init();
-  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
+  const team = await openTeamRecords(pageHost(bridge), { key: o.key, ...(version ? { version } : {}), tables: o.tables, ...(o.store.ownFiles ? { files: { fields, own: o.store.ownFiles } } : {}), reads: (t) => readsOf(o.words?.[t]), mine: (t) => { const s = mine.get(t) ?? privateSide(o.store, t, () => who()); mine.set(t, s); return s; } });
   who = team.me;
   // The shared records are the whole workspace's, also where the app is open in a project: `whole` has Mini tell it there.
   // One line for a table and never which record: the list is for all the team's apps, and what it says stays there after sharing ends.
@@ -320,9 +330,10 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     opened = () => { opened = undefined; clearTimeout(late); done(); };
     bridge.post("shared.roles", { key: o.key });
   });
-  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.());
+  const past = pastWindow(o.doc ?? document, team, { ...(o.words ? { words: o.words } : {}), tables: o.tables, did: (table, many) => did("put back", table, many) });
+  const store = pageStore(o.store, team, o.tables, did, (t, id) => talk?.(t, id), shown, (on, was, now) => kept?.(on, was, now), () => counts?.(), (on) => past.open(on));
   mountTeamBar(team, o.doc ?? document, bridge.onSharePressed, { did, roles, onTalk: (cb) => { talk = cb; }, onKept: (cb) => { kept = cb; }, onHand: (cb) => { handed = cb; }, onMine: (cb) => { counts = cb; }, onMissing: (cb) => { missing = cb; }, ...(version ? { version } : {}), ...(bridge.onNewsPressed ? { onNews: bridge.onNewsPressed } : {}), ...(o.words ? { words: o.words } : {}), ...(o.open ? { open: o.open } : {}), ...(bridge.suggest ? { suggest: () => bridge.suggest?.() ?? Promise.resolve() } : {}),
-    onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
+    onShow: (on) => shown.at("line", on ?? null), can: shown.can, hand: shown.hand, history: (on) => past.open(on), ...(bridge.onRecordPressed ? { onSent: bridge.onRecordPressed } : {}) });
   offerNames(o.doc ?? document, team, o.words);
   await Promise.race([team.opened, new Promise((r) => setTimeout(r, OPEN_WAIT_MS))]);
   return { ...store, missing: (on) => missing?.({ table: on.table, record: on.id }) ?? false };

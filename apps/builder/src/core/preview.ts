@@ -11,6 +11,7 @@ import { lockPage } from "./app/lockPage";
 import { bootRealUse } from "./app/realPreview";
 import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
+import { SAMPLES_KEY, samplesAtStartSource } from "./app/sampleRecords";
 import { runnableScript, sanitize } from "./app/sanitize";
 import { surfacesOf } from "./app/surfaces";
 import { calledUses } from "./app/uses";
@@ -34,6 +35,7 @@ import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { usesActions } from "./app/crossApp";
 import { appKitStyle, blocksFor } from "./app/kit";
+import { bootTextRoom, pageByText, sizesByText } from "./app/textRoom";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
 export interface PreviewOptions {
@@ -212,6 +214,8 @@ export interface AppPreviewOptions {
   real?: boolean;
   /** Builder says beside the app that other apps' data is a sample, so the page does not say it too. */
   noted?: boolean;
+  /** Settings, General, Text size, as a multiple of the usual size (app/textRoom.ts). An installed app hears it from Mini. */
+  textScale?: number;
 }
 
 /** How long a copy waits before its first picture, for an app that reads what it kept, and after opening each screen. */
@@ -261,6 +265,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const reach = real ? `(${inScript(bootRealUse.toString())})(window, ${asJson({ channel })}, ${samples})` : samples;
   const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
+  const room = textRoomSource(o.textScale);
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })}${o.hand ? `, (${inScript(bootHand.toString())})(window, ${asJson({ channel, attr: SOURCE_ATTR, block: HAND_ATTR, mark: MARK_ATTR, palette: paletteOf(page).map((p) => p.name) })})` : ""});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
@@ -274,17 +279,22 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const test = o.test && !o.smoke ? `\n(${inScript(bootTest.toString())})(window, ${asJson({ ...screens, ...o.test })}, ${inScript(screenTabs.toString())}, ${asJson(TEXT_VARS)});` : "";
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
+  const boot = `${room}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
   const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
 }
 
+/** What keeps an app in step with the text size (app/textRoom.ts), for the preview and the installed page. */
+export const textRoomSource = (start?: number): string => `(${inScript(bootTextRoom.toString())})(window${start && start !== 1 ? `, ${Number(start)}` : ""});`;
+
 /**
  * An html app's page (as `sanitize` leaves it) with `head` added before anything of its own, and its script run through
- * `__mb.start` with a line map. The preview and the installable package (package.ts) both build on it.
+ * `__mb.start` with a line map. The preview and the installable package (package.ts) both build on it. Its text sizes, and those
+ * of the blocks it calls, follow the text size (app/textRoom.ts).
  */
-export function appPage(page: string, head: string): string {
+export function appPage(source: string, head: string): string {
+  const page = pageByText(source);
   // sanitize() always leaves a <head>, so the additions land before the app's own styles and scripts. A script written
   // before <head> is put in the head by the parser, so the additions go just before it instead.
   const open = /<head\b[^>]*>/i.exec(page);
@@ -299,7 +309,7 @@ export function appPage(page: string, head: string): string {
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
   const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
   // The blocks it calls (an edit form, a board, a calendar; app/blocks.ts), after its own lines so those keep their numbers.
-  const blocks = blocksFor(script.body);
+  const blocks = sizesByText(blocksFor(script.body));
   return `${before}${script.body}\n${blocks ? `${blocks}\n` : ""}},${map})</script>${page.slice(script.end)}`;
 }
 
@@ -341,6 +351,7 @@ function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" 
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel) return;
     if (d.type === "theme" && (d.theme === "light" || d.theme === "dark")) setTheme(d.theme);
+    if (d.type === "text-size" && typeof d.scale === "number" && d.scale >= 0.75 && d.scale <= 1.6) root.style.setProperty("--text-scale", String(d.scale));
   });
   // `allow-modals` lets a broken app open dialogs forever (`setInterval(alert)`), and each one blocks Builder. Two dialogs in a row
   // without the person pressing anything are allowed; after that they answer at once (as Cancel) until the next press.

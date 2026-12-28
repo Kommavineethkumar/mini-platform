@@ -1,7 +1,7 @@
 // History (core/versionHistory.ts, docs/design/builder-versions.md): the open app's versions on a timeline, with the picked one
 // running beside it. Two can be compared, one can be named, and one can be put on screen again. Everything here is a look until
 // Restore is pressed: the app itself, what it has saved and what people have are not touched.
-import { Button, Dialog, Icon, IconButton, Segmented, Select } from "@mini/kit";
+import { Button, Dialog, Icon, IconButton, Segmented, Select, textScaleNow } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAX_CALLED } from "../core/app/history";
@@ -86,7 +86,7 @@ function useRested<T>(value: T): T {
 function Running({ v, theme, sample, page, name }: { v: TimelineVersion; theme: "light" | "dark"; sample?: Record<string, string>; page?: number; name: string }) {
   const place = useRef<HTMLDivElement>(null);
   const { w, h } = useBox(place);
-  const doc = useMemo(() => (v.html === undefined ? "" : buildAppDoc(v.html, { theme, ...(sample ? { kv: sample } : {}) })), [v.html, theme, sample]);
+  const doc = useMemo(() => (v.html === undefined ? "" : buildAppDoc(v.html, { theme, textScale: textScaleNow(), ...(sample ? { kv: sample } : {}) })), [v.html, theme, sample]);
   const scale = page && w > 0 && w < page ? w / page : 1;
   return (
     <div class="bd-vh-run" ref={place}>
