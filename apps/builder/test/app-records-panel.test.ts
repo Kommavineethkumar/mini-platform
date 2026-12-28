@@ -493,9 +493,9 @@ describe("while a workspace shares the records", () => {
     await k.title("Records");
     expect(k.text()).toMatch(/2 dealsSam, /);
     k.dialog().close();
-    // Opened again: nothing is left of the window that brought them in.
+    // Opened on Sam's other computer: nothing is left of the window that brought them in, and the shared records are there unasked.
     const again = o.person("Sam"), a = hand(again);
-    await says(again, "shares"); again.press("Open the shared records"); await says(again, "Shared with");
+    await says(again, "Shared with"); expect(again.bar()).not.toContain("Open the shared records");
     await wait(() => expect(again.list()).toBe("Acme:Won,Birch:New"));
     await a.open();
     await a.title("Records");

@@ -1,6 +1,7 @@
-// An app made in Builder can give a field another name, and says which names it had before. A rule that was written then still means that
-// field: it is read with the name of now, by whoever has the app as it is now. Pure.
+// An app made in Builder can give a field or an option another name, and says which names it had before. A rule that was written then still means that
+// one: it is read with the name of now, by whoever has the app as it is now. Pure.
 import type { OtherStep } from "./ruleAmounts";
+import { optionNow } from "./recordSays";
 import { type FieldSet, type RuleTable, type RuleValue, tableHere, type TableHere } from "./ruleRecords";
 import type { RuleWords, Step } from "./teamRules";
 
@@ -12,7 +13,7 @@ export const fieldFirst = (t: Pick<TableHere, "moved"> | undefined, name: string
 
 /** The rule with every field of a made app under the name it has now. */
 export function renamed<T extends RuleWords>(r: T, tables: readonly TableHere[]): T {
-  if (!tables.some((t) => t.moved)) return r;
+  if (!tables.some((t) => t.moved || t.says)) return r;
   const when = r.when.on === "record" ? r.when : null;
   /** The name and the words of now for one that has moved. */
   const at = (t: RuleTable, name: string, words: string): [string, string] => {
@@ -21,14 +22,19 @@ export function renamed<T extends RuleWords>(r: T, tables: readonly TableHere[])
   };
   const named = <F extends { field: string; words: string }>(t: RuleTable, f: F): F => { const [field, words] = at(t, f.field, f.words); return { ...f, field, words }; };
   const from = <V extends RuleValue>(v: V): V => { if (!when || typeof v !== "object" || !("from" in v)) return v; const [name, words] = at(when, v.from, v.words); return { ...v, from: name, words }; };
-  const set = <F extends FieldSet>(t: RuleTable, f: F): F => ({ ...named(t, f), value: from(f.value) });
+  /** An option by the words of now, for the field as it is called now. */
+  const worth = <V extends RuleValue>(t: RuleTable, field: string, v: V): V => {
+    const here = typeof v === "string" ? tableHere(t, tables) : undefined, options = here?.fields.find((f) => f.name === field)?.options;
+    return here && options && !options.includes(v as string) ? (optionNow(here.says, field, v) as V) : from(v);
+  };
+  const set = <F extends FieldSet>(t: RuleTable, f: F): F => { const n = named(t, f); return { ...n, value: worth(t, n.field, f.value) }; };
   const other = (s: OtherStep): OtherStep => {
     const [name, words] = when ? at(when, s.match.from, s.match.fromWords) : [s.match.from, s.match.fromWords], base = { ...named(s, s), match: { ...named(s, s.match), from: name, fromWords: words } };
-    return base.how === "to" ? { ...base, value: from(base.value) } : { ...base, by: typeof base.by === "number" ? base.by : from(base.by) };
+    return base.how === "to" ? { ...base, value: worth(s, base.field, base.value) } : { ...base, by: typeof base.by === "number" ? base.by : from(base.by) };
   };
   return {
     ...r,
-    when: when && "field" in when ? named(when, when) : r.when,
+    when: when && "field" in when ? (when.is === "becomes" ? set(when, when) : named(when, when)) : r.when,
     does: r.does.map((s): Step => (s.do === "other" ? other(s) : s.do === "set" ? set(s, s) : s.do === "record" ? { ...s, fields: s.fields.map((f) => set(s, f)) } : s)),
   };
 }

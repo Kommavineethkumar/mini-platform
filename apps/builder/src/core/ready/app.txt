@@ -242,8 +242,16 @@ function row(table, r, from) {
   const lead = show.lead?.(r, from);
   if (lead && !ticks) li.append(lead);
   if (!from && page?.id === r.id) li.setAttribute("aria-current", "true");
-  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub?.(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/);
+//#notes
+  // A note reads as it was written, with links to press, so it stands beside the button and not in it.
+  const said = show.words && mini.long(titleOf(table, r, from));
+  if (said) li.append(said);
+//#end
+  const open = make("button", "open", /*#notes*/said ? "" : /*#end*/make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub?.(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && shareBar(show.bar(r))/*#end*/);
   open.type = "button";
+//#notes
+  if (said) open.setAttribute("aria-label", line(`Change: ${short(said.querySelector("h3, h4, p, li").textContent)}`, open.textContent));
+//#end
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));
   li.append(open);
@@ -529,7 +537,7 @@ function drawRecord() {
   const texts = keeps(table).lines(r, about.texts, true);
   $("record-facts").replaceChildren(
     ...(facts.length ? [make("dl", "facts", ...facts.flatMap(([words, value]) => [make("dt", "", words), make("dd", "", value)]))] : []),
-    ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("p", "long", text))),
+    ...texts.map(([words, text]) => make("div", "", make("h2", "small", words), make("div", "long", text))),
   );
   if (!facts.length && !texts.length) $("record-facts").append(make("p", "sub", "Nothing more is written down yet."));
   $("record-facts").hidden = !facts.length && !texts.length && !!about.lists;
@@ -561,6 +569,7 @@ function drawRecord() {
 }
 //#notes
 /** A dated note is written on the page itself; pressing one opens it to change it. */
+$("note-form").prepend(mini.long($("note-text")));
 $("note-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("note-text").value.trim();

@@ -167,7 +167,7 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; seventeen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; eighteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
 somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (what to do before and who is booked for what it may cost, the day minute by minute with one press to move
@@ -190,11 +190,15 @@ The thirteenth is **Front desk** (what is done every day at opening, during the 
 left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
 The fourteenth is **Campaigns** (what goes out when and where, each piece from the first draft to a yes, the pictures with who made them and until
 when they may be used, and what it brought), for a marketing team. It publishes nothing: the words are copied to where they go out.
-The fifteenth is **Homes** (what tenants asked for until they know it is fixed, the visit agreed with them, and inspections room by room beside
+The sixteenth is **Homes** (what tenants asked for until they know it is fixed, the visit agreed with them, and inspections room by room beside
 the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.ts`) stays for places where nobody lives.
 
+The fifteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
+and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
+so whatever is written without a connection falls into its place later, and the last thing said holds.
+
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
-what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
+what is on its way from one to another, and what runs low; it takes off what Field jobs used, each part once), **Daily numbers** (each branch enters its day, and everybody sees them together
 with what is still to enter) and **Branch shifts** (who works where and when, who cannot come, who can step in, and a swap of two shifts).
 
 - **They are pages like the tools, over records.** Their tables are declared, so Mini's own parts work on them with nothing in the app:
@@ -225,6 +229,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   many said yes, who has not answered, and why it was decided so. That is a courtesy on the screen and no lock: the page says that everybody who
   uses the app can read what is written.
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
+- **They stay quick with thousands of records.** Every change by anybody draws the page again, so a page reads, sorts and groups a table once
+  for each drawing (`once`, `rows`, `partsOf`, `partsBy`, `get` in `together.txt`), never again for each row, and draws long lists a hundred at
+  a time (`upTo`, or `firstOf` where a list stands in groups). `node tools/builder-eval/big.mjs --ready <id>` says how long a new page takes
+  with 5,000 records: it should open in under a second.
 - **Two people can do the same thing at once.** In Support, whoever writes a reply hears that somebody else has the request, or replied first.
   What a record says of itself can be older than what stands with it (a teammate was offline, a task was moved on the Board), so where it
   matters the app goes by what stands with it: nobody waits for somebody whose words came last.
@@ -261,6 +269,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   who tick the same job at once count once, and somebody who was offline adds to the day instead of replacing it. Who is at the desk is read from the
   app that plans the shifts (`mini.records("shift")`) after one question; Front desk plans none itself. A message says who has read it, and the
   page says that everybody can read all of them, so nothing about a visitor's health or papers belongs there.
+- **What is read is each person's own line.** In Notices a person has one record with a line for each notice: its round and what they answered. So
+  people who may only add can say it, nobody writes over anybody else, and a notice that is sent round again gets a new round instead of a
+  time, since the clocks of two computers differ. Who has not read it is worked out from `mini.people()`, and whoever may only look puts a
+  notice away on their own computer and isn't counted. The page says that everybody can see who has read what.
 - **The shift rota of one place stays as it is** (`people.ts`). Branches, answers and swaps did not fit in it under the size limit.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 

@@ -103,3 +103,4 @@ builds, publishes or shares by this, as D31 says.
 
 - A new field that a person must fill in is not checked against the records that lack it.
 - An app opened on another computer: its chat and versions stay on the one it was made on. A copy of it is not a way to go on with it.
+  What the person keeps in the app can be on both (`builder-own-devices.md`).

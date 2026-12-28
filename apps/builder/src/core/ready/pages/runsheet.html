@@ -272,7 +272,7 @@ function todoRow(x) {
 function bookingRow(x, left) {
   const open = x.state === "Asked" || x.state === "Offer in", set = (words, name, values, said) => named(changer(words, name, "bookings", x.id, () => changeAll("bookings", [[x.id, values]], `${said}: ${short(x.name)}`), `${words} ${x.id}`), `${words}: ${x.name}`), over = left !== null && x.price != null && x.price > left;
   const li = make("li", "item book",
-    make("div", "grow", nameOf("bookings", x, x.name, offerIn), make("p", "sub", line(x.contact, x.arrives && `Arrives ${nearly(x.arrives.slice(0, 10))}, ${clock(x.arrives)}`), x.state === "Offer in" && left !== null && x.price != null && make("span", over ? "bad" : "", `${x.contact || x.arrives ? " \u00b7 " : ""}${over ? `${money(x.price - left)} more than is left` : `${money(left - x.price)} left with it`}`)), x.note && make("p", "note", x.note)),
+    make("div", "grow", nameOf("bookings", x, x.name, offerIn), make("p", "sub", line(x.contact, x.arrives && `Arrives ${nearly(x.arrives.slice(0, 10))}, ${clock(x.arrives)}`), x.state === "Offer in" && left !== null && x.price != null && make("span", over ? "bad" : "", `${x.contact || x.arrives ? " \u00b7 " : ""}${over ? `${money(x.price - left)} more than is left` : `${money(left - x.price)} left with it`}`)), x.note && make("div", "note", mini.long(x.note))),
     x.price != null && make("span", "sum", money(x.price)),
     make("span", `state ${{ Booked: "good", "Offer in": "" }[x.state] ?? "none"}`, x.state === "Booked" && x.paid ? "Booked and paid" : x.state),
     onBoard("bookings", x), person(x.who),
@@ -313,7 +313,7 @@ function lineRow(x, isLate) {
   const li = make("li", "row",
     make("div", "", make("time", "", clock(x.at)), x.minutes ? make("div", "lasting", lasts(x.minutes)) : "", x.planned && x.planned !== x.at && make("span", "was", `was ${clock(x.planned)}`)),
     ticker("lines", x, x.what),
-    make("div", "", nameOf("lines", x, x.what), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("p", "note", x.note)),
+    make("div", "", nameOf("lines", x, x.what), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("div", "note", mini.long(x.note))),
     x.done ? person(x.who) : taker("lines", x.id, x.who, x.what, () => changeAll("lines", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)), onBoard("lines", x));
   li.toggleAttribute("data-done", x.done);
   return li;
@@ -322,7 +322,7 @@ function lineRow(x, isLate) {
 function arrivalRow(x) {
   const late = !x.here && ms(x.arrives) < Date.now(), box = ticker("bookings", { ...x, done: x.here }, x.name, () => changeAll("bookings", [[x.id, { here: !x.here }]], !x.here && `Here: ${short(x.name)}`));
   const li = make("li", "row", make("div", "", make("time", "", clock(x.arrives)), make("div", "lasting", "Arrives")), named(box, `Here: ${x.name}`),
-    make("div", "", nameOf("bookings", x, x.name, offerIn), make("p", "sub", line(x.what, x.contact), late && make("span", "bad", " \u00b7 Not here yet")), x.note && make("p", "note", x.note)), person(x.who));
+    make("div", "", nameOf("bookings", x, x.name, offerIn), make("p", "sub", line(x.what, x.contact), late && make("span", "bad", " \u00b7 Not here yet")), x.note && make("div", "note", mini.long(x.note))), person(x.who));
   li.toggleAttribute("data-here", !!x.here);
   return li;
 }

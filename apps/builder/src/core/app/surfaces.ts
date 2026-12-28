@@ -28,6 +28,7 @@ import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs"
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
 import { opensLink } from "./press";
+import { hasLong, longBootSource } from "./longText";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { SHOW_RECORD } from "./sharedRecordLinks";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
@@ -157,7 +158,7 @@ export function surfacesOf(html: string): AppSurfaces {
     inbox: INBOX_USE.test(script),
     reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
-    ...(OPEN_USE.test(script) || opensLink(html) ? { links: true as const } : {}),
+    ...(OPEN_USE.test(script) || opensLink(html) || hasLong(tables) ? { links: true as const } : {}),
     ...(SEND_USE.test(script) ? { sends: true as const } : {}),
     ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
     ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
@@ -367,7 +368,7 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini
  * uses no tables, no inbox and no reminders. runtime.ts `appBootSource` appends it.
  */
 export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = "", panel = ""): string {
-  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel);
+  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel) + longBootSource(surfaces?.tables ?? []);
   if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return records;
   const config: SurfaceBootConfig = {
     inbox: surfaces.inbox,

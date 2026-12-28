@@ -161,7 +161,7 @@ function drawYours() {
   const p = placesOf(j), spare = spareIn(j), others = p.in.filter((n) => !isMe(n.who)).map((n) => n.who), free = !spare && waited.includes(j.id);
   box.replaceChildren(...[make("span", "sub", spare ? "You are in reserve for" : "You help next"), make("h2", "", j.what), make("p", "when", inWords(j)),
     make("p", "", spare ? "All places are taken. If somebody cannot come, you are in." : free ? "A place came free, so you are in." : others.length ? `With ${list(others.slice(0, 6))}${others.length > 6 ? ` and ${others.length - 6} more` : ""}.` : p.left ? `${count(p.left, "more person is", "more people are")} needed.` : "You do this one alone."),
-    j.lead && !isMe(j.lead) && make("p", "sub", `Ask ${j.lead} when something is not clear.`), j.note && make("p", "note", j.note),
+    j.lead && !isMe(j.lead) && make("p", "sub", `Ask ${j.lead} when something is not clear.`), j.note && make("div", "note", mini.long(j.note)),
     make("div", "toolbar", leave(j)),
     all.length > 1 && make("ul", "list", ...all.slice(1).map((x) => make("li", "item", make("div", "grow", make("strong", "", x.what), make("p", "sub", line(inWords(x), spareIn(x) && "in reserve"))), leave(x))))].filter(Boolean));
 }
@@ -196,7 +196,7 @@ function jobRow(j) {
     : named(adder(p.left ? "I can help" : "Put me in reserve", p.left ? "" : "quiet", "names", () => help(j), `help ${j.id}`), `${p.left ? "I can help" : "Put me in reserve"}: ${j.what}`);
   return make("li", "job", make("div", "top", make("time", "", clock(j.at), j.until && make("span", "sub", `to ${clock(`${j.at.slice(0, 11)}${j.until}`)}`)),
       make("div", "", title, isNew(j) && make("span", "new", "New"), make("p", "sub", line(j.where, !about && j.for, j.lead && `ask ${isMe(j.lead) ? "you" : j.lead}`)), other && make("p", "sub need", `You help with ${other.what} then`), placeRow(j, p)), act),
-    isOpen && make("div", "more", j.note && make("p", "note", j.note),
+    isOpen && make("div", "more", j.note && make("div", "note", mini.long(j.note)),
       p.in.length + p.off.length + p.reserve.length > 0 && make("ul", "names", ...p.in.map((n) => helperLine(n)), ...p.off.map((n) => helperLine(n, true))),
       p.reserve.length > 0 && make("div", "", make("p", "sub", "In reserve, in this order"), make("ul", "names", ...p.reserve.map((n) => helperLine(n)))),
       make("div", "acts", adder("Add a name", "", "names", () => addName(j), `add ${j.id}`), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id, then: renamed }), `change ${j.id}`), adder("Same again", "quiet", "jobs", () => sameAgain(j), `again ${j.id}`), ...talk("jobs", j))));

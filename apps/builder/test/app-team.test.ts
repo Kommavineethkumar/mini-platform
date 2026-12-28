@@ -78,9 +78,11 @@ describe("two people and one app", () => {
     expect(o.text()).not.toContain("Kim's own");
     kim.press("Open the shared records");
     await see(kim.list, "Acme:New");
+    // The page knows at once who has just joined, before the list of everybody names them.
+    const names = (p: typeof sam) => JSON.stringify((p.win as unknown as { people(): unknown }).people());
+    expect(names(kim)).toContain('{"name":"Kim","me":true}');
     kim.el("#win").click();
     await see(sam.list, "Acme:Won");
-    const names = (p: typeof sam) => JSON.stringify((p.win as unknown as { people(): unknown }).people());
     await see(() => names(sam), '[{"name":"Kim","me":false},{"name":"Sam","me":true}]');
     await see(() => names(kim), '[{"name":"Kim","me":true},{"name":"Sam","me":false}]');
     sam.add("Beta");

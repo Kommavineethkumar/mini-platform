@@ -22,7 +22,7 @@ import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
 import { fileViewer } from "./fileView";
 import { DRAFT_LIMITS, DRAFT_PREFIX, draftKeeper } from "./drafts";
-import { type FieldRules, mustGive, readRules, startsItself } from "./fieldRules";
+import { type FieldRules, fieldSays, mustGive, readRules, startsItself } from "./fieldRules";
 import { askedInput, askedOutput, type recordSums, type recordUndo, recordUndoId, sumFields, UNDO_PREFIX, undoManifestAction, undoOutput } from "./asked";
 import { BROUGHT_IN } from "./broughtIn";
 import { JOINED_FROM } from "./joined";
@@ -417,19 +417,20 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 "checks" is what fits: "1 to 5", "today or later", "after start" (a field), "3 to 20 characters". "defaults" is what a new one starts with: a value, "today", "me" (their name) or "last" (as before). Mini's forms say what does not fit and keep drafts: write neither.
 In the script (not async; Mini saves it):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, so say theirs stays. null or "" clears a field that is not required; a choice keeps its word. Links to a removed record stay: clear or remove those too.
+- leads.get(id); leads.add({ company: "Acme" }) -> the new record; leads.update(id, { stage: "Won" }) changes only those fields; leads.remove(id) -> the record; leads.restore(record) puts it back (Undo). Undo of a change: leads.restore(was, saved), from get() before and from update(); null: changed since, say theirs stays. null or "" clears one not required; a choice keeps its word. Links to a removed record stay: clear them too.
 - add and update throw an Error that says what does not fit: show err.message beside it. A form of your own saves with leads.update(id, values, opened), the record as the form opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date field that moves on, then what the next one starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}, shown on the row. When one is finished, Mini adds the next and the finished one stays: write no code for it, show open ones apart. table.next(id) -> the one that followed, or null.
-- leads.onChange(render): after every change, by anyone: never call render() after one. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw, not once a row.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids to link to; log lines too, never with add().
+- leads.onChange(render): after every change, by anyone: never call render() after one. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw.
+- Show a long text with el.append(mini.long(lead.notes)): headings, lists, links, names.
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own; they have demo: true and are never saved. Give 4 to 8 that differ, linked tables first, with ids; log lines too, never with add().
 ${FILES_BUILD_TEXT}
-- Mini's Records button imports, exports, backs up and adds sample records: write none of that.
+- Mini's Records button imports, exports, backs up and adds samples: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
 ${RECORD_LINK_TEXT}
 - Never store a total. Worked out in a record: "total": "worked: price times amount" (or plus, minus, divided by, joined with; "today days until due"; "terms days after sent" is a date). Of a list: leads.total("value", list) -> { sum, average, text: "1,240 (2 have no value)" }. leads.reason(lead, "total") -> why it is empty: show that. No settings in a table, no records in localStorage. When another copy changes a setting, window gets "storage": load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename one, change it in "fields" and add beside that "moved": {"mobile": "phone: text"} (new name: old name and type): its values stay. Another type keeps what fits it.
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>: write no sharing or sign-in, never say only they see them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
-- mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
+- mini.people() -> [{ name, me }], who uses the shared records, or []. Suggest these (<datalist>) for who does something, as text.
 - A record's page has the buttons of mini.comments("leads", id) -> { count, open(), hand?, history? }: "Comment", "Hand over", "History"; of mini.links("leads", id) -> { task, approval, board?(), approve?() }: "Add to the Board", "Ask for approval", beside task.column and approval.state ("asked", "approved", "changes"); of mini.reminder("leads", id) -> { line, remind?() }: "Reminders", beside line. Each can be null. mini.handed((table, id, name) => ...) runs after: put name in the field of who does it (null: taken back). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
 ${MADE_LINKS_BUILD_TEXT}`;
 
@@ -498,7 +499,16 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const m = /^(.+)_r(\d{1,6})$/.exec(r.id), first = m?.[1] ?? r.id, n = Number(m?.[2] ?? 1);
       if (n > (last.get(first)?.n ?? 0)) last.set(first, { n, r });
     }
-    return Array.from(last.values(), (x) => x.r);
+    // In a copy of an app its records have new ids, which say nothing of what came after what: the only one still to do is the one meant.
+    const plan = t.repeats, titles = new Map<string, AppRecord[]>();
+    for (const { r } of last.values()) {
+      const k = title(t, r).trim().toLowerCase() || r.id, had = titles.get(k);
+      if (had) had.push(r); else titles.set(k, [r]);
+    }
+    return Array.from(titles.values()).flatMap((alike) => {
+      const open = alike.length < 2 ? alike : alike.filter((r) => !plan.done.includes((r as Record<string, unknown>)[plan.status] as string | boolean));
+      return open.length === 1 ? open : alike;
+    });
   };
   /** The record `wanted` names: its id, or its title when only one record has it. */
   const pick = (t: TableSpec, rows: RowList, wanted: unknown): AppRecord => {
@@ -726,10 +736,32 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
     const each = /\b(price|cost|fee)\b/.test(name) && t.fields.some((o) => o.works?.op === "times" && "field" in o.works.a && "field" in o.works.b && [o.works.a.field, o.works.b.field].includes(f.name));
     return each ? "average" : "sum";
   };
+  /** Choices that are all kinds of money, whatever the field is called: "EUR", "₹", "USD ($)". */
+  const moneys = (options: readonly string[] | undefined) => {
+    const known = new Intl.DisplayNames("en", { type: "currency", fallback: "none" });
+    return (options?.length ?? 0) > 1 && options?.every((o) => { const m = /^(?:\p{Sc}|([A-Z]{3})(?:\s*\(?\p{Sc}\)?)?|\p{Sc}\s*\(?([A-Z]{3})\)?)$/u.exec(o.trim()), code = m?.[1] ?? m?.[2]; return m !== null && (!code || known.of(code) !== undefined); }) === true;
+  };
+  /** The field that says which money a record's amounts are in, where an app keeps more than one kind. */
+  const moneyIn = (t: Pick<TableSpec, "fields">) => t.fields.find((f) => ["choice", "text"].includes(f.type) && !f.works && ([f.name, f.label ?? ""].some((n) => /(?:currency|währung|waehrung|devise|moneda|moeda|valuta|waluta|para ?birimi|валюта|mata ?uang|loại tiền|tiền tệ|मुद्रा|நாணயம்|కరెన్సీ|عملة|通貨|통화|币种|货币)$/i.test(n.trim())) || moneys(f.options)));
+  /** Whether a number is an amount of money: not how many, how long or how good. */
+  const isMoney = (t: Pick<TableSpec, "fields">, f: TableField, deep = 0): boolean => /price|amount|cost|total|value|fee|budget|sum|paid|pay|revenue|income|expense|salary|rent|bill|invoice|deposit|balance|spen[dt]|charge|tax|preis|betrag|kosten|summe|umsatz|gebühr|miete|rechnung|prix|montant|co[uû]t|valeur|loyer|facture|precio|importe|monto|valor|factura|pre[cç]o|custo|fatura|prezzo|importo|fattura|bedrag|prijs|pris(?!m|o)|belopp|kostnad|cena|kwota|koszt|fiyat|tutar|ücret|цен|сумм|стоим|harga|biaya|giá|tiền|कीमत|राशि|मूल्य|விலை|தொகை|ధర|సొమ్ము|سعر|مبلغ|تكلفة|金額|価格|料金|费用|金额|价|가격|금액|비용/i.test(`${f.name} ${f.label ?? ""}`)
+    || (deep < 8 && !!f.works && f.works.op !== "days until" && [f.works.a, f.works.b].some((x) => { const o = "field" in x ? t.fields.find((y) => y.name === x.field) : undefined; return o?.type === "number" && isMoney(t, o, deep + 1); }));
+  /** What each currency comes to, the most used first: "250 EUR", "4,000 INR". Empty where the amounts are in one, for only those are one number. */
+  const apart = (t: Pick<TableSpec, "fields">, f: TableField, list: readonly Record<string, unknown>[], figure = (got: ReturnType<typeof total>) => got.sum, lang?: string): string[] => {
+    const by = f.type === "number" && isMoney(t, f) ? moneyIn(t) : undefined, kinds = new Map<string, { name: string; of: Record<string, unknown>[] }>();
+    if (!by) return [];
+    for (const r of list) {
+      if (typeof r[f.name] !== "number") continue;
+      const name = String(r[by.name] ?? "").trim(), had = kinds.get(name.toLowerCase());
+      if (had) had.of.push(r); else kinds.set(name.toLowerCase(), { name, of: [r] });
+    }
+    return kinds.size < 2 ? [] : [...kinds.values()].sort((a, b) => b.of.length - a.of.length || (a.name < b.name ? -1 : 1))
+      .map((k) => `${figure(total(f.name, k.of))?.toLocaleString(lang, { maximumFractionDigits: 10 }) ?? "–"} ${k.name}`.trim());
+  };
   /** A total in words: "1,240", and how many have none: "1,240 (2 have no price)". */
-  const totalWords = (f: TableField, got: { sum: number | null; count: number; missing: number }): string => {
+  const totalWords = (f: TableField, got: { sum: number | null; count: number; missing: number }, each: readonly string[] = []): string => {
     if (got.count === 0) return `No ${say(f)} yet`;
-    return `${got.sum === null ? "Too large to add up" : got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 })}${got.missing > 0 ? ` (${got.missing.toLocaleString()} ${got.missing === 1 ? "has" : "have"} no ${say(f)})` : ""}`;
+    return `${each.length > 0 ? each.join(", ") : got.sum === null ? "Too large to add up" : got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 })}${got.missing > 0 ? ` (${got.missing.toLocaleString()} ${got.missing === 1 ? "has" : "have"} no ${say(f)})` : ""}`;
   };
   /** What a table of the app's own script can ask about its numbers, in the page and in a job. */
   const counting = (t: TableSpec, all: () => AppRecord[]) => {
@@ -741,7 +773,9 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       total: (field: unknown, list?: unknown) => {
         const f = t.fields.find((x) => x.name === field && x.type === "number");
         if (!f) throw new Error(`The ${t.many} have no number called "${String(field)}".`);
-        const got = total(f.name, Array.isArray(list) ? list : all());
+        const rows = Array.isArray(list) ? list : all(), got = total(f.name, rows), each = apart(t, f, rows);
+        // Euros and rupees are no number together: the words say what each comes to.
+        if (each.length > 0) return { ...got, sum: null, average: null, lowest: null, highest: null, text: english ? totalWords(f, got, each) : each.join(", ") };
         return { ...got, text: english ? totalWords(f, got) : got.count > 0 && got.sum !== null ? got.sum.toLocaleString(undefined, { maximumFractionDigits: 10 }) : "–" };
       },
       /** Why a field that is worked out is empty in this record, or "". */
@@ -994,9 +1028,10 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   const clock = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
   /**
    * `out`, what `make` made, held against the table's "checks" (fieldRules.ts). Only what is new: a record that has been as it is
-   * for long, or a day that has passed since, is not in the way of changing something else on it.
+   * for long, or a day that has passed since, is not in the way of changing something else on it. Nor is it in the way of an Undo:
+   * `was` is the record before its last change here, and what it had then it may have again.
    */
-  const fits = <R extends Record<string, unknown>>(t: TableSpec, out: R, from: AppRecord | null, tell?: (name: string, why: string) => void): R => {
+  const fits = <R extends Record<string, unknown>>(t: TableSpec, out: R, from: AppRecord | null, tell?: (name: string, why: string) => void, was?: AppRecord): R => {
     const heard = new Set<string>();
     for (const f of t.fields)
       for (const { op, to, length } of f.rules?.all ?? []) {
@@ -1004,7 +1039,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
         const other = "field" in to ? t.fields.find((o) => o.name === to.field) : undefined;
         const w = "number" in to ? to.number : other ? out[other.name] : "field" in to ? null : clock(new Date());
         if (blank(v) || blank(w) || heard.has(f.name)) continue;
-        if (from && equal(v, from[f.name]) && (!other || equal(w, from[other.name]))) continue;
+        if ([from, was].some((r) => r && equal(v, r[f.name]) && (!other || equal(w, r[other.name])))) continue;
         const words = typeof v === "string" && !length;
         // A day against a moment: the day alone counts.
         const most = words ? Math.min(v.length, String(w).length) : 0;
@@ -1116,7 +1151,7 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
   /** The record made after this one, whether or not it is there. */
   const nextId = (id: string): string => rules?.nextId(id) ?? "";
 
-  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest };
+  return { say, text, or, same, title, pick, blank, empty, value, work, unworked, total, adding, moneyIn, isMoney, apart, totalWords, counting, settable, copy, aside, along, beside, bothFiles, over, holder, needed, make, rules: fits, start, id, order, read, roll, linked, nextId, newest };
 }
 /** The tools as an expression, for the page, the worker and jobs. Tables whose records do not come back bring no rules for it. */
 /** `kvRecordStore` for a page or a worker. */
@@ -1259,6 +1294,8 @@ export interface RecordsIo {
   apply(moves: Move[]): Promise<void>;
   /** The kept files, for an app that has some. */
   file?: { url(kept: unknown): Promise<string>; put(id: string, address: string): void; show(kept: unknown, all?: unknown): boolean };
+  /** What shows a long text (longText.ts), for an app that keeps some. */
+  long?(text: string): HTMLElement | undefined;
   /** The reports on these records (reports.ts): the person's own, and the workspace's while the records are shared. */
   reports: { own: ReportStore; shared(): ReportStore | null };
   /** The sample records (sampleRecords.ts), which are in none of the above. */
@@ -1427,7 +1464,7 @@ interface RecordBootConfig {
   together: number;
 }
 type LocalShim = { getItem(key: string): string | null; setItem(key: string, value: string): void };
-type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown> }) => Record<string, unknown>;
+type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { records?(kind: string): Partial<OthersKnown>; long?(text: string): HTMLElement }) => Record<string, unknown>;
 
 /**
  * The source the page runs before the app's script when it declares tables, or "" (runtime.ts `appBootSource` appends it).
@@ -1710,6 +1747,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       };
 
       const apis = new Map<string, unknown>();
+      /** Each record that this page changed, as it was before the last time: an Undo may put back what a check of today would refuse. */
+      const before = new Map<string, AppRecord>();
       const api = (t: TableSpec) => {
         // `opened`: the record as it was when a form opened on it. What the person did not change there is not put back over
         // what a teammate, the Agent or a job wrote since.
@@ -1729,7 +1768,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
             const both = tools.bothFiles(f, had[f.name], given[f.name], from[f.name]);
             if (both) { given[f.name] = both; joined.add(f.name); }
           }
-          const next = tools.rules(t, tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined), from);
+          const next = tools.rules(t, tools.make(cfg.tables, t, given, from, rowsOf, true, real && !sample ? held.get(t.name)?.find : undefined), from, undefined, before.get(`${t.name}/${from.id}`));
           for (const f of t.fields) if (had[f.name] !== undefined && same(next[f.name]) === same(had[f.name])) next[f.name] = from[f.name];
           tools.along(t, next, from);
           // Both changed one field: the person hears once what is there now, and saving again uses theirs.
@@ -1764,6 +1803,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const early = drop && live(t.name).get(drop);
           if (early) take(t, early);
           else if (drop && isSample(t.name, drop)) samples.drop(t.name, drop);
+          before.set(`${t.name}/${from.id}`, from);
           return copy(r, t);
         });
         return Object.freeze({
@@ -2034,6 +2074,11 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         onChange: () => () => undefined,
       };
       // Records that could not be read are not missing: a copy or a clean start would treat them so.
+      // Who has just joined may not be among the names others can choose yet. The page knows them all the same.
+      const people = () => {
+        const all = store?.people?.() ?? [], me = store?.sharing?.()?.me?.name;
+        return !me || all.some((p) => p.me) ? all : [...all, { name: me, me: true }];
+      };
       let several: ((table: string) => Several | null) | null = null;
       if (loaded) {
         const io: RecordsIo = {
@@ -2049,6 +2094,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           handOver: (name, ids, to) => store?.handOver?.(name, ids, to),
           apply,
           ...(host ? { note: { get: async () => ((await host.cap("storage.kv", "get", { key: cfg.notes })) as { value?: unknown } | null)?.value, set: (value) => host.cap("storage.kv", "set", { key: cfg.notes, value }) } } : {}),
+          long: (text) => mini().long?.(text),
           reports: { own: ownReports, shared: () => store?.reports?.() ?? null },
           ...(files ? { file: { url: fileUrl, put: files.put, show: viewFile } } : {}),
           samples: {
@@ -2099,11 +2145,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           tools,
           rows: io.rows,
           shared: () => !!store?.sharing?.(),
-          // Who has just joined may not be among the names others can choose yet. The page knows them all the same.
-          people: () => {
-            const all = store?.people?.() ?? [], me = store?.sharing?.()?.me?.name;
-            return !me || all.some((p) => p.me) ? all : [...all, { name: me, me: true }];
-          },
+          people,
           asks: (table, id) => !!(mini() as { links?(table: string, id: string): { approval?: { yours?: unknown } | null } | null }).links?.(table, id)?.approval?.yours,
           open: (table, id) => (mini() as { showRecord?(table: string, id: string): void }).showRecord?.(table, id),
           onChange: io.onChange,
@@ -2134,16 +2176,25 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           });
           const form = drafts.open(t.name, on, from, (v) => files?.saved(t, v as AppRecord));
           const r = on ? one(t.name, on) : null;
-          if (!r || !form.kept) return form;
-          // A teammate changed the files of one field meanwhile: what each added and took away holds, as when it is saved.
+          if (!form.kept) return form;
           const kept = { ...form.kept, v: { ...form.kept.v }, w: { ...form.kept.w } };
+          // Typed in an earlier version of the app: under the names that fields and words had then.
+          for (const f of t.fields) for (const of of [kept.v, kept.w]) {
+            const old = f.name in of ? undefined : f.moved?.find((o) => o.name in of && !t.fields.some((x) => x.name === o.name));
+            let v = of[old?.name ?? f.name];
+            if (f.type === "file" && v && Array.isArray(v) !== !!f.many) v = f.many ? [v] : (v as unknown[])[0] ?? null;
+            if (typeof v === "string" && f.was && Object.hasOwn(f.was, v)) v = f.was[v];
+            if (v !== undefined) of[f.name] = v;
+          }
+          if (!r) return { ...form, kept };
+          // A teammate changed the files of one field meanwhile: what each added and took away holds, as when it is saved.
           for (const f of t.fields) {
             const both = tools.bothFiles(f, kept.w[f.name], kept.v[f.name], r[f.name]);
             if (both) { kept.v[f.name] = both; kept.w[f.name] = r[f.name]; }
           }
           return { ...form, kept };
         },
-        people: () => store?.people?.() ?? [],
+        people,
         // The way from a list to Mini's window for many at once (recordsPanel.ts): Mini's own blocks draw it. Null: there is none.
         several: (name: unknown) => {
           const t = byName(String(name));
@@ -2390,7 +2441,7 @@ function recordSchema(t: TableSpec): Record<string, unknown> {
  * is added", a card of a customer in Canvas. `team`: the key its shared records are kept under, for Mini's own window. `elsewhere`: the
  * fields that hold a record of another app. They read as its name; only the app itself can choose another.
  */
-const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t) });
+const recordWords = (t: TableSpec, team?: string) => ({ table: t.name, one: t.one, many: t.many, title: t.title, fields: Object.fromEntries(t.fields.map((f) => [f.name, f.type === "record" ? "text" : typeWord(f)])), ...(t.fields.some((f) => f.type === "record") ? { elsewhere: t.fields.filter((f) => f.type === "record").map((f) => f.name) } : {}), ...(team ? { team } : {}), ...(t.repeats ? { repeats: t.repeats } : {}), ...earlierNames(t), ...fieldSays(t.fields) });
 /**
  * The names its fields had before, the last one first, for Mini's own views that read the shared records themselves
  * (ui/shell/src/state/appRecordsModel.ts). None for a field that was of another kind too: only the app can tell what it holds now.

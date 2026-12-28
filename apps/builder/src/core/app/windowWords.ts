@@ -1,6 +1,8 @@
 // What the window Mini draws around one record of a made app says (openRecord.ts), in the language of the app. It stands over the app's
 // own page, so it speaks that page's language. What the app's forms say too is taken from their list (words.ts); the rest is here.
 // `{0}` and `{1}` are the person's words or a number. A language without a list keeps the English text. Pure.
+import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
+import { LONG_WORDS } from "./longText";
 import { wordsOf } from "./words";
 
 const WINDOW_WORDS: readonly string[] = `{0} without a name|Back|Close|and {0} more|Nothing else is filled in yet.|1 comment|{0} comments|Comment|Hand to a teammate…|History|Edit|
@@ -103,7 +105,7 @@ export function windowWords(code: string): WindowWords | null {
     errors: kit.errors,
     words: {
       ...Object.fromEntries(WINDOW_WORDS.map((w, i) => [w, said[i] ?? w])),
-      ...Object.fromEntries(["Yes", "No", "Remove", "Add more", "Adding the file", "None", "Save", "Cancel", "Start over"].map((w) => [w, k(w)])),
+      ...Object.fromEntries(["Yes", "No", "Remove", "Add more", "Adding the file", "None", "Save", "Cancel", "Start over", ...REPEAT_OPTIONS, ...LONG_WORDS].map((w) => [w, k(w)])),
       "Open {0}": `${k("Open ")}{0}`,
       "Edit {0}": `${k("Edit ")}{0}`,
       "Remove the {0}": `${k("Remove the ")}{0}`,

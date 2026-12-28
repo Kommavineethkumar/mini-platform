@@ -95,6 +95,31 @@ function office() {
 const rowsOf = async (t: TeamRecords, table = "deals") => (await t.store(table).load()).sort((a, b) => (a.id < b.id ? -1 : 1));
 const settle = () => tick(30);
 
+describe("the same person on another computer", () => {
+  it("goes on with the shared records without being asked again, unless there are records of their own", async () => {
+    const o = office(), sam = await o.person("sam").open();
+    await sam.share({ copy: false });
+    const first = await o.person("kim").open();
+    expect(first.state()).toMatchObject({ using: "mine", undecided: true });
+    await first.join();
+    await sam.store("deals").set("a", { name: "Acme" });
+
+    const second = await o.person("kim").open();
+    expect(second.state()).toMatchObject({ using: "team", undecided: false });
+    expect(await rowsOf(second)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+
+    const own = await o.person("kim", "member", { mine: { deals: [{ id: "z", value: { name: "Only here" } }] } }).open();
+    expect(own.state()).toMatchObject({ using: "mine", undecided: true });
+
+    // Who went back to their own records is asked nothing here either, and is not taken along.
+    second.close();
+    own.close();
+    await first.leave();
+    await settle();
+    expect((await o.person("kim").open()).state()).toMatchObject({ using: "mine", undecided: true });
+  });
+});
+
 describe("off until someone turns it on", () => {
   it("in a personal workspace there is nothing to share and nothing is sent", async () => {
     const h = fakeCollabHost(personalScope());
