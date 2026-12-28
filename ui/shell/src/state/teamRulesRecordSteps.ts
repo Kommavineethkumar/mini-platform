@@ -3,10 +3,11 @@
 // starts from it, and can be taken back while nobody has changed it.
 import type { CollabScope } from "@mini/types";
 import type { RecordStep, RuleValue } from "@mini/types/ruleRecords";
+import { fieldNow } from "@mini/types/ruleRenamed";
 import { TITLE_MAX, madeTitle, type Actor, type Back, type RunItem, type StepDone } from "@mini/types/teamRules";
 import type { RecordFields } from "@mini/types/sharedItem";
 import { tableOf, type MadeField } from "@mini/sdk/madeRecords";
-import { type MadeWork, addRecord, dropRecord, recordScope, setRecord, sharedTables } from "./madeRecords";
+import { type MadeWork, addRecord, dropRecord, recordAt, recordScope, setRecord, sharedTables } from "./madeRecords";
 import { dayKey } from "./starterSets";
 
 const NAME_MAX = TITLE_MAX + 40;
@@ -58,7 +59,7 @@ export async function undoRecord(scope: CollabScope, b: Extract<Back, { kind: "r
   const at = recordScope(scope);
   if (!at) return false;
   if (b.kind === "record") return dropRecord(at, b.app, b.key, b.seq, { rule: true });
-  const r = await setRecord(at, b.app, b.key, { [b.field]: b.was }, { [b.field]: b.to }, { rule: true });
+  const field = fieldNow((await recordAt(b.app, b.key))?.table, b.field), r = await setRecord(at, b.app, b.key, { [field]: b.was }, { [field]: b.to }, { rule: true });
   if (!r.ok && r.away) throw new Error(r.why);
   return r.ok;
 }

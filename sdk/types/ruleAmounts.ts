@@ -5,6 +5,7 @@ import type { Actor } from "./discussionIndex";
 import { shortHash } from "./itemDiscussion";
 import { parseSharedKey } from "./sharedItem";
 import { an, fieldWords, parseField, parseTable, parseValue, type FromField, type RecordWhen, type RuleTable, type RuleValue, sameTable, tableHere, type TableHere, valueWords } from "./ruleRecords";
+import { fieldFirst } from "./ruleRenamed";
 
 /** The one record of the other app that is meant: its `field` says what the starting record says in `from`. `id`: the starting record is linked to it. */
 export interface Match { field: string; words: string; from: string; fromWords: string }
@@ -90,8 +91,9 @@ export interface Kept extends Move { id: string; seqOf: number; at: number; by: 
 export const movesRoom = (team: string): string => `${team}.moves`;
 const MOVE = "m-";
 /** What a step does, without the names it had when it was written. A step that was changed since is another one, and leaves what it did under its old words. */
-const stepSign = (s: CountStep): string => (JSON.stringify([s.app.id, s.table, s.field, s.how, typeof s.by === "number" ? s.by : s.by.from, s.match.field, s.match.from]));
-export const moveId = (rule: string, s: CountStep, app: string, key: string): string => `${MOVE}${shortHash([rule, stepSign(s), app, key].join("\u0000"))}`;
+const stepSign = (s: CountStep, t?: TableHere, src?: TableHere): string => (JSON.stringify([s.app.id, s.table, fieldFirst(t, s.field), s.how, typeof s.by === "number" ? s.by : fieldFirst(src, s.by.from), fieldFirst(t, s.match.field), fieldFirst(src, s.match.from)]));
+/** `t` and `src`: the two tables as they are now, for the names their fields had before. */
+export const moveId = (rule: string, s: CountStep, app: string, key: string, t?: TableHere, src?: TableHere): string => `${MOVE}${shortHash([rule, stepSign(s, t, src), app, key].join("\u0000"))}`;
 /** What the starting record says in the field it is matched by. */
 export const saidShort = (s: CountStep, from: Record<string, unknown>): string => shortHash(asName(from[s.match.from]));
 export const moveValue = (m: Move): Record<string, unknown> => ({ v: 1, rule: m.rule, from: m.from, said: m.said, field: m.field, to: m.to, n: m.n, state: m.state, ...(m.state === "doing" ? { was: m.was, seq: m.seq, next: m.next } : {}) });

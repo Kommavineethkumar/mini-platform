@@ -143,8 +143,9 @@ export async function setRecord(scope: CollabScope, app: string, key: string, fi
   }
 }
 
-/** A record as a rule leaves it, if nobody has changed it since `seq`. Null when somebody has; "not_yours" when it is not this person's to change. Throws while the team cannot be reached. */
-export async function writeByRule(scope: CollabScope, t: SharedTable, id: string, value: Record<string, unknown>, seq: number): Promise<number | "not_yours" | null> {
+/** A record as a rule leaves it with this in one field, if nobody has changed it since `seq`. Null when somebody has; "not_yours" when it is not this person's to change. Throws while the team cannot be reached. */
+export async function writeByRule(scope: CollabScope, t: SharedTable, row: { id: string; seq: number; value: Record<string, unknown> }, field: string, to: unknown): Promise<number | "not_yours" | null> {
+  const { id, seq } = row, value = { ...row.value, [field]: to, ...alongside({ [field]: to }, t.moved) };
   const r = await writeTeamRoom(scope, t.appId, recordsRoom(t.team, t.table), ruleSession, [{ op: "set", id, value, ifSeq: seq }]), at = r?.applied[0]?.seq;
   if (at === undefined) return r?.rejected.some((x) => x.code === "not_yours") ? "not_yours" : null;
   wroteIt(t.appId, id, at);

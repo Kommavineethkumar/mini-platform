@@ -56,7 +56,7 @@ export function RecordStepFields({ draft, s, n, place, people, nobody, who, busy
   const add = s.do === "record";
   // A number is given on from the record that starts the rule, or not at all.
   const fields = [...fieldsFor(t, not), ...(t?.fields ?? []).filter((f) => f.type === "number" && add && fromChoices(src, f).length > 0)], first = s.sets[0];
-  const gets = (x: SetDraft) => <Gets table={table} set={x} step={n} from={about ? undefined : src} people={people} nobody={nobody} who={who} place={place} busy={busy} onChange={(now) => onChange({ sets: s.sets.map((y) => (y.field === x.field ? { ...y, now } : y)) })} />;
+  const gets = (x: SetDraft) => <Gets table={table} set={x} from={about ? undefined : src} people={people} nobody={nobody} who={who} place={place} busy={busy} onChange={(now) => onChange({ sets: s.sets.map((y) => (y.field === x.field ? { ...y, now } : y)) })} />;
   const left = fields.filter((f) => !s.sets.some((x) => x.field === f.name)), own = add && t && src?.appId === t.appId ? linkTo(t, src.one) : undefined;
   // A note about a request belongs to the request that starts the rule.
   const missing = add ? t?.required?.find((r) => r !== t.title && r !== own && !fields.some((f) => f.name === r)) : undefined;

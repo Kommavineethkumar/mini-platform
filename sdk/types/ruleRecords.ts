@@ -102,7 +102,7 @@ export function withRecordPeople<T extends RecordStep>(s: T, who: (a: Actor) => 
 // ---------------------------------------------------------------- against the app as it is here
 
 /** A shared table as this person's Mini has it (sdk/js/src/madeRecords.ts `MadeTable`). */
-export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[]; /** What a link leads to. */ to?: string; /** Only the app itself can say what stands there. */ fixed?: true }[]; required?: readonly string[] }
+export interface TableHere { appId: string; app: string; table: string; one: string; many: string; title: string; fields: readonly { name: string; words: string; type: string; options?: readonly string[]; /** What a link leads to. */ to?: string; /** Only the app itself can say what stands there. */ fixed?: true }[]; required?: readonly string[]; /** The names a field had before, the last one first. */ moved?: Readonly<Record<string, readonly string[]>> }
 export const tableHere = (t: RuleTable, tables: readonly TableHere[]): TableHere | undefined => tables.find((x) => x.appId === t.app.id && x.table === t.table);
 /** The link of a new record to the one that starts the rule, which it gets by itself: a note about a request belongs to that request. */
 export function linkedByItself(t: TableHere, when: RuleTable | null, tables: readonly TableHere[]): string | undefined {

@@ -43,6 +43,12 @@ const TABLES = [
   list(SHOP, "Shop", "sales", "sale", "sales", "sell", { name: "text", product: "text", quantity: "number", paid: "yesno", status: "choice", item: "link" }, { status: { enum: ["New", "Sent", "Returned"] } }),
   list(STOCK, "Stockroom", "products", "product", "products", "stoc", { name: "text", stock: "number", state: "choice", last: "text" }, { state: { enum: ["Here", "Taken"] } }),
 ];
+/** The apps after somebody gave three fields other names in Builder. */
+const called = <T extends object>(t: T, moved: Record<string, string[]>): T => { const u = structuredClone(t) as never as { output: { "x-record": object } }; u.output["x-record"] = { ...u.output["x-record"], moved }; return u as never as T; };
+const RENAMED = [
+  called(list(SHOP, "Shop", "sales", "sale", "sales", "sell", { name: "text", what: "text", pieces: "number" }), { what: ["product"], pieces: ["count", "quantity"] }),
+  called(list(STOCK, "Stockroom", "products", "product", "products", "stoc", { name: "text", onHand: "number" }), { onHand: ["stock"] }),
+];
 const SALE = { app: { id: SHOP, name: "Shop" }, table: "sales", one: "sale", many: "sales" }, PRODUCT = { app: { id: STOCK, name: "Stockroom" }, table: "products", one: "product", many: "products" };
 const match = { field: "name", words: "name", from: "product", fromWords: "product" }, QTY = { from: "quantity", words: "quantity" };
 const take = { do: "other", ...PRODUCT, match, field: "stock", words: "stock", how: "down", by: QTY } as const;
@@ -317,6 +323,26 @@ describe("cut short", () => {
     await rest();
     expect(stock()).toBe(28);
     expect(ben.toasts().at(-1)).toBe("That is a lot at once, so your team’s rules leave the numbers in other apps as they are");
+  });
+});
+
+describe("an app that calls its fields something else now", () => {
+  it("goes on with a rule from before, and a sale from before is still followed", async () => {
+    rule(ADDED);
+    rule({ when: { on: "record", ...PRODUCT, is: "under", field: "stock", words: "stock", value: 36 }, does: [{ do: "task", title: "Order more", to: "who" }] }, "low");
+    await (await mini()).save("s1", { name: "Sale 1", product: "Blue mug", quantity: 2 }); await rest();
+    expect(stock()).toBe(38);
+    minis = []; portal.tables = RENAMED;
+    const ben = await mini();
+    await ben.save("s2", { name: "Sale 2", what: "Blue mug", pieces: 3 }); await rest();
+    // A Mini that has the app from before shows the same number.
+    expect([field("mug", "onHand"), stock()]).toEqual([35, 35]);
+    expect(runs().map((r) => r.rule).sort()).toEqual(["low", "r", "r"]);
+    await ben.save("s1", null); await rest();
+    expect([field("mug", "onHand"), stock()]).toEqual([37, 37]);
+    expect(did()).toContain("It was removed: added 2 to “on hand” of “Blue mug”, now 37");
+    await undo(ben, runs().findIndex((r) => r.steps[0]?.words.startsWith("Took 3")));
+    expect([field("mug", "onHand"), stock()]).toEqual([40, 40]);
   });
 });
 

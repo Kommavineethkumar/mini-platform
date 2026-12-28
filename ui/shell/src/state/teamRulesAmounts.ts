@@ -10,12 +10,13 @@ import { parseCoreDoc, type CoreOp } from "@mini/types/coreRoom";
 import { recordKeyOf, recordOfKey, recordsRoom } from "@mini/types/recordLinks";
 import { type CountStep, type Kept, LINKED, type Move, type OtherStep, type Row, asked, halfDone, isLine, meant, moveId, movesRoom, moveValue, nextMove, oldMoves, parseMove, plainNumber, saidShort } from "@mini/types/ruleAmounts";
 import type { Actor, Back, Rule, StepDone } from "@mini/types/teamRules";
-import { fieldWords } from "@mini/types/ruleRecords";
+import { fieldWords, tableHere } from "@mini/types/ruleRecords";
+import { fieldNow } from "@mini/types/ruleRenamed";
 import { recordName, tableOf, upper } from "@mini/sdk/madeRecords";
 import { HostError } from "../api/client";
 import { readTeamRoom, roomClosed, writeTeamRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
-import { type SharedTable, byRule, readRecord, recordAt, recordScope, setRecord, sharedTables, writeByRule } from "./madeRecords";
+import { type SharedTable, asNow, byRule, readRecord, recordAt, recordScope, setRecord, sharedTables, writeByRule } from "./madeRecords";
 import { randomWord } from "./starterValues";
 import { toast } from "./store";
 import { filled } from "./teamRulesRecordSteps";
@@ -40,7 +41,7 @@ type Source = { app: string; key: string };
 interface Want { to: string | null; n: number; said: string; why?: string; /** The record it was in is gone, and so is what was in it. */ lost?: true }
 
 const rowsOf = async (scope: CollabScope, t: SharedTable): Promise<Row[]> =>
-  (await readTeamRoom(scope, t.appId, recordsRoom(t.team, t.table))).flatMap((e) => (isObj(e.value) ? [{ id: e.id, seq: e.seq, by: e.by, value: e.value }] : []));
+  (await readTeamRoom(scope, t.appId, recordsRoom(t.team, t.table))).map((e) => asNow(t, e)).flatMap((e) => (isObj(e.value) ? [{ id: e.id, seq: e.seq, by: e.by, value: e.value }] : []));
 /** Which record is meant, or why none is. */
 function find(rows: readonly Row[], s: OtherStep, from: Record<string, unknown>): Row | string {
   const said = from[s.match.from], all = meant(rows, s, from);
@@ -86,7 +87,7 @@ async function carryNow(scope: CollabScope, task: Task): Promise<Carried> {
   for (let tries = 0; tries < TRIES; tries++) {
     if (tries > 3) await wait(60 + Math.random() * 240);
     const from = task.now ? await task.now() : null, entries = await readTeamRoom(scope, task.app, room), rows = await rowsOf(scope, t);
-    const entry = entries.find((e) => e.id === task.id), kept = entry ? parseMove(entry) : null;
+    const entry = entries.find((e) => e.id === task.id), noted = entry ? parseMove(entry) : null, kept = noted && { ...noted, field: fieldNow(t, noted.field) };
     if (!kept && (entry || !task.first)) return { state: "none", changes };
     if (kept?.state === "off" && task.first !== true) return { state: "none", changes };
     let have = kept && kept.state !== "off" ? { to: kept.to, n: kept.n } : { to: kept?.to ?? null, n: 0 };
@@ -135,7 +136,7 @@ async function carryNow(scope: CollabScope, task: Task): Promise<Carried> {
     if (mine.size > 200) for (const k of mine.keys()) { mine.delete(k); break; }
     const doing: Kept = { ...base, id: task.id, seqOf: begun, at: 0, by: "", said, to: move.to, n: move.n, state: "doing" };
     let put: number | "not_yours" | null;
-    try { put = await writeByRule(scope, t, row.id, now, row.seq); }
+    try { put = await writeByRule(scope, t, row, base.field, next); }
     catch (e) { if (!roomClosed(e)) throw e; put = "not_yours"; }
     if (put === "not_yours") {
       await book({ ...base, said, to: move.to, n: was, state: "done" }, doing).catch(() => null);
@@ -156,12 +157,17 @@ const told = (changes: readonly Change[], words: string): string => changes.map(
 const AGAIN_MS = [1500, 5000];
 const movedOf = (s: CountStep, changes: readonly Change[]): Moved[] => changes.map((c) => ({ app: s.app.id, table: s.table, id: c.id, field: s.field, seq: c.seq, was: c.was, now: c.value }));
 
+/** Where the book has it, also when a field was called something else then. */
+async function moveOf({ id, when }: Rule, s: CountStep, item: Source): Promise<string> {
+  const all = await sharedTables().catch(() => []);
+  return moveId(id, s, item.app, item.key, tableHere(s, all), when.on === "record" ? tableHere(when, all) : undefined);
+}
 /** Do such a step. `from`: the starting record as it was when the rule was looked at. */
 export async function otherOn(scope: CollabScope, s: OtherStep, rule: Rule, item: Source, from: Record<string, unknown>, who: Actor): Promise<OtherDone> {
   const at = recordScope(scope), not = (why: string): StepDone => ({ ok: false, words: `${upper(fieldWords(s.words))} in ${s.app.name} was not changed: ${why}` });
   if (!at) return not(NOT_HERE);
   if (s.how === "to") return setOther(at, s, from, who, not);
-  const id = moveId(rule.id, s, item.app, item.key), back = { kind: "count" as const, app: s.app.id, table: s.table, move: id };
+  const id = await moveOf(rule, s, item), back = { kind: "count" as const, app: s.app.id, table: s.table, move: id };
   const changes: Change[] = [];
   for (let n = 0; ; n++) try {
     let there = true;
@@ -258,7 +264,7 @@ export async function lookFollow(it: NonNullable<Owed["follow"]>, when: number):
   if (!scope || !may.length) return;
   const item = { app: it.app, key: recordKeyOf({ table: it.table, id: it.id }) };
   await eachRule(may, async ({ rule, s }) => {
-    const w = rule.when, id = moveId(rule.id, s, item.app, item.key);
+    const w = rule.when, id = await moveOf(rule, s, item);
     let title = "", gone = false;
     const now = async (): Promise<Record<string, unknown> | null> => {
       const at = await recordAt(item.app, item.key), v = at && (await readRecord(scope, at.table, it.id))?.value;
