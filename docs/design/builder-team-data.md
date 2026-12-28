@@ -304,6 +304,7 @@ People see who changed what and when, and take a mistake back without taking a t
   every device, the Agent and other apps. What one person does to one record within three minutes is one change, ten minutes at most.
 - **Who sees it**: whoever sees the records sees what happened to them. Someone who only looks is not told what was removed. Putting
   back needs the level that the change itself needs. **Delete this history…** and **Delete for good…** are for `manage`, and are in the audit log.
+  With a removed record that goes for good, the comments on it go too.
 - **A field that an update gave another name** ([builder-updates.md](builder-updates.md), "When a field changes") is told under the name it
   has now, and goes back with what the record keeps beside it (`also`), so the earlier version shows it too.
 - **Files** are told by name and go back with their record. A file that no record names is kept for a week, and the window says so when it may be gone.
