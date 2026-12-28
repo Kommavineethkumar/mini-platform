@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCollabRoom } from "@mini/kit";
 import { sharedRoom } from "./support/sharedRoom";
 import { actionId } from "../src/actionItems";
@@ -190,4 +190,68 @@ it("says who just moved a card, and does not while names are off", async () => {
   await act(async () => { await s.as(BEN).update(whenId("Till"), { ...(s.value(whenId("Till")) as When), end: addDays(TODAY, 3), at: 9 }); });
   await flush();
   expect([bar(mine, "Till")?.classList.contains("moved"), bar(quiet, "Till")?.classList.contains("moved")]).toEqual([true, false]);
+});
+
+describe("recent timeline captions belong to the current visible Names Off visit", () => {
+  async function mountMoveScreen(s: ReturnType<typeof sharedRoom>) {
+    const root = document.body.appendChild(document.createElement("div"));
+    roots.push(root);
+    const room = s.as(MIA) as unknown as Room<Item>, tasks = tasksWith();
+    const draw = (namesOff = false, current = room) => act(() => render(<Screen room={current} me={MIA} namesOff={namesOff} tasks={tasks} />, root));
+    await draw();
+    await flush();
+    return { root, draw };
+  }
+  const move = (s: ReturnType<typeof sharedRoom>, id: string, at: number, by = BEN) =>
+    act(async () => { await s.as(by).update(whenId(id), { ...(s.value(whenId(id)) as When), end: addDays(TODAY, at), by, at }); });
+
+  it("retires an already displayed name as soon as Names Off is turned on and never revives it after On", async () => {
+    const s = sharedRoom([card("Till"), when("Till", TODAY, TODAY, BEN)]), { root, draw } = await mountMoveScreen(s);
+    vi.useFakeTimers();
+    try {
+      await move(s, "Till", 9);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(true);
+      await draw(true);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(false);
+      await move(s, "Till", 10);
+      await draw(false);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(false);
+      await move(s, "Till", 11);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps each name only for its own expiry despite unrelated snapshots or a later different card's move", async () => {
+    const s = sharedRoom([card("Till"), card("Print"), when("Till", TODAY, TODAY, BEN), when("Print", TODAY, TODAY, BEN)]), { root } = await mountMoveScreen(s);
+    vi.useFakeTimers();
+    try {
+      await move(s, "Till", 9);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(true);
+      await act(() => { vi.advanceTimersByTime(1000); });
+      await move(s, "Print", 10);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(true);
+      expect(bar(root, "Print")?.classList.contains("moved")).toBe(true);
+      await act(() => { vi.advanceTimersByTime(1601); });
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(false);
+      expect(bar(root, "Print")?.classList.contains("moved")).toBe(true);
+      await act(() => { vi.advanceTimersByTime(1000); });
+      expect(bar(root, "Print")?.classList.contains("moved")).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not reuse a caption for a newer self move or a replacement room with the same card id", async () => {
+    const s = sharedRoom([card("Till"), when("Till", TODAY, TODAY, BEN)]), { root, draw } = await mountMoveScreen(s);
+    vi.useFakeTimers();
+    try {
+      await move(s, "Till", 9);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(true);
+      await move(s, "Till", 10, MIA);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(false);
+      await move(s, "Till", 11);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(true);
+      const other = sharedRoom([card("Till"), when("Till", TODAY, TODAY, BEN)], "other").as(MIA) as unknown as Room<Item>;
+      await draw(false, other);
+      expect(bar(root, "Till")?.classList.contains("moved")).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
 });

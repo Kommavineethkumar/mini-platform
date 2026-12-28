@@ -2,7 +2,7 @@
 // change is written where that date is kept (the action item, or the card's own days in the room), so it shows everywhere that says it, and
 // one press of Undo takes it back. The last day of a Board task and who has it are shown here and changed on the Board.
 import { createContext } from "preact";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { motionLevel } from "@mini/kit";
 import { actionId, ownerChoices } from "./actionItems";
 import type { CardTasks } from "./CardTask";
@@ -61,6 +61,66 @@ function useToday(): string {
   return today;
 }
 
+// Recent names are passive, local presentation receipts for a currently visible dated card, not retained room history.
+function useRecentTimelineMoves(room: Room<Item> | null, me: string, namesOff: boolean, about: readonly Entry<Item>[], byCard: ReadonlyMap<string, Row>): ReadonlyMap<string, Person> {
+  const allowed = !namesOff && motionLevel() === "full";
+  const owner = useMemo(() => ({ room, me, allowed }), [room, me, allowed]);
+  type Receipt = { by: Person; at: number; timer: ReturnType<typeof setTimeout> };
+  type Visit = { owner: typeof owner; seen: Map<string, number> | null; receipts: Map<string, Receipt> };
+  const live = useRef<Visit | null>(null);
+  const [paint, setPaint] = useState<{ owner: typeof owner; receipts: ReadonlyMap<string, Receipt> } | null>(null);
+  const visible = useMemo(() => new Map([...whensOf(about)].filter(([id]) => Boolean(byCard.get(id)?.by))), [about, byCard]);
+
+  // Retire the lifetime before another room, viewer or Names Off visit can display or expire its receipts.
+  useLayoutEffect(() => {
+    const visit: Visit = { owner, seen: null, receipts: new Map() };
+    live.current = visit;
+    setPaint(null);
+    return () => {
+      if (live.current === visit) live.current = null;
+      for (const receipt of visit.receipts.values()) clearTimeout(receipt.timer);
+      visit.receipts.clear();
+    };
+  }, [owner]);
+  useLayoutEffect(() => {
+    const visit = live.current;
+    if (!visit || visit.owner !== owner) return;
+    const before = visit.seen;
+    visit.seen = new Map([...visible].map(([id, w]) => [id, w.at]));
+    const publish = () => {
+      if (live.current === visit) setPaint({ owner, receipts: new Map(visit.receipts) });
+    };
+    let changed = false;
+    // A newer revision, a departed card or one that is no longer shown by name retires its old caption.
+    for (const [id, receipt] of visit.receipts) {
+      if (visible.get(id)?.at === receipt.at) continue;
+      clearTimeout(receipt.timer);
+      visit.receipts.delete(id);
+      changed = true;
+    }
+    if (room && allowed && before) {
+      for (const [id, w] of visible) {
+        // Only compare two observed, visible versions of the same card. A newly revealed card is not a move.
+        if (!before.has(id) || before.get(id) === w.at || w.by.id === me) continue;
+        const receipt: Receipt = { by: w.by, at: w.at, timer: setTimeout(() => {
+          if (live.current !== visit || visit.receipts.get(id) !== receipt) return;
+          visit.receipts.delete(id);
+          publish();
+        }, MOVED_MS) };
+        visit.receipts.set(id, receipt);
+        changed = true;
+      }
+    }
+    // Unrelated room updates don't cancel an earlier card's independent expiry.
+    if (changed) publish();
+  }, [owner, visible, room, allowed, me]);
+  const output = new Map<string, Person>();
+  if (allowed && paint?.owner === owner) {
+    for (const [id, r] of paint.receipts) if (visible.get(id)?.at === r.at) output.set(id, r.by);
+  }
+  return output;
+}
+
 export function useTimeline(o: TimelineArgs): TimelineHere {
   const { room, entries, board, me, here, tasks, readonly } = o;
   const today = useToday();
@@ -77,23 +137,9 @@ export function useTimeline(o: TimelineArgs): TimelineHere {
   const byCard = useMemo(() => new Map(rows.map((r) => [r.card, r] as const)), [rows]);
   const rest = useMemo(() => board.lanes.map((l) => ({ id: l.lane.id, title: l.lane.title, cards: l.cards.filter((c) => !byCard.has(c.id)) })).filter((l) => l.cards.length > 0), [board, byCard]);
 
-  // Somebody else moved a card: their name stays on it for a moment.
-  const seen = useRef<{ room: unknown; at: Map<string, number> } | null>(null);
-  const [moved, setMoved] = useState<ReadonlyMap<string, Person>>(new Map());
+  const moved = useRecentTimelineMoves(room, me.id, Boolean(o.namesOff), about, byCard);
   const now = useRef({ ...o, byCard, people });
   now.current = { ...o, byCard, people };
-  useEffect(() => {
-    const whens = whensOf(about), before = seen.current?.room === room ? seen.current.at : null;
-    seen.current = { room, at: new Map([...whens].map(([id, w]) => [id, w.at])) };
-    if (!before || !room || now.current.namesOff) return;
-    const fresh = [...whens].filter(([id, w]) => w.by.id !== me.id && before.get(id) !== w.at && now.current.byCard.has(id));
-    if (!fresh.length) return;
-    const named = fresh.filter(([id]) => now.current.byCard.get(id)?.by);
-    if (!named.length || motionLevel() !== "full") return;
-    setMoved((was) => new Map([...was, ...named.map(([id, w]) => [id, w.by] as const)]));
-    const t = setTimeout(() => setMoved((was) => { const next = new Map(was); for (const [id, w] of named) if (next.get(id) === w.by) next.delete(id); return next; }), MOVED_MS);
-    return () => clearTimeout(t);
-  }, [about, room, me.id]);
 
   const canEnd = useCallback((r: Row) => !readonly && r.keeper !== "task", [readonly]);
 
