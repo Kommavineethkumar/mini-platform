@@ -23,7 +23,7 @@ const css = {
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
   editor: JSON.stringify(".mk-edit form{display:grid;gap:16px}.mk-edit .mk-end{justify-content:flex-end}.mk-edit .mk-end>.danger{margin-inline-end:auto}"),
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}"),
+  finder: JSON.stringify(".mk-find{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}.mk-find[hidden]{display:none}.mk-find>input{flex:1 1 180px;width:auto;min-width:0}.mk-find>select{flex:0 1 auto;width:auto;max-width:100%}.mk-find>.mk-found{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:32px;color:var(--muted);font-size:12px}.mk-find>.mk-found[hidden]{display:none}.mk-found .button{min-height:32px;padding:0 8px;font-size:12px}"),
 };
 
 export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {

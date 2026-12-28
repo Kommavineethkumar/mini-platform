@@ -180,12 +180,12 @@ describe("saved views on the finder", () => {
     set(dialog().querySelector("input") as HTMLInputElement, "Birch news");
     await submit();
     expect(dialog()).toBeNull();
-    expect(views()).toEqual(["Everything", "Birch news"]);
+    expect(views()).toEqual(["Everything", "View: Birch news"]);
     expect(shown).toEqual(["Comet"]);
     expect([button("Edit view") !== undefined, button("Save view")]).toEqual([true, undefined]);
 
     open();
-    expect([select("View").selectedOptions[0]?.textContent, select("Stage").value, select("Sort").value, $<HTMLInputElement>("#find input").value, shown]).toEqual(["Birch news", "New", "company", "birch", ["Comet"]]);
+    expect([select("View").selectedOptions[0]?.textContent, select("Stage").value, select("Sort").value, $<HTMLInputElement>("#find input").value, shown]).toEqual(["View: Birch news", "New", "company", "birch", ["Comet"]]);
     set(select("View"), "", "change");
     expect([views(), select("Stage").value, shown]).toEqual([["Views", "Birch news"], "", ["Atlas", "Birch", "Comet"]]);
     open();
@@ -213,7 +213,7 @@ describe("saved views on the finder", () => {
     expect(dialog().querySelector("[role=alert]")?.textContent).toContain("already");
     set(dialog().querySelector("input") as HTMLInputElement, "All new");
     await submit();
-    expect(views()).toEqual(["Everything", "New", "All new"]);
+    expect(views()).toEqual(["Everything", "New", "View: All new"]);
     expect(shown).toEqual(["Comet", "Atlas"]);
   });
 
@@ -229,7 +229,7 @@ describe("saved views on the finder", () => {
     await vi.advanceTimersByTimeAsync(30);
     button("Undo")?.click();
     await settle();
-    expect([select("View").selectedOptions[0]?.textContent, shown]).toEqual(["Won", ["Birch"]]);
+    expect([select("View").selectedOptions[0]?.textContent, shown]).toEqual(["View: Won", ["Birch"]]);
   });
 
   it("a team's view follows the teammate who changes it, but not over what the person is doing", async () => {

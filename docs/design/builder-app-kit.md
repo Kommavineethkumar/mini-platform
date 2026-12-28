@@ -117,6 +117,8 @@ full day, a list of days where there is little room), `chart` (bars, a line or s
 readable by pointer, arrow keys and screen reader), `picker` (a filter) and `undoToast`. The signatures are `HELPER_SIGNATURES`
 in `look.ts`; the `board` and `dashboard` structures show where each goes.
 
+`finder`, which searches, filters and sorts a table, also keeps what it shows under a name: [saved views](builder-app-views.md).
+
 - **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
   lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back
   to the model with a change, and an app gets the current ones each time it is published. All six with the pieces they share are

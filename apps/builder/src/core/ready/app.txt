@@ -262,8 +262,8 @@ function startList(name, v) {
     select.dataset.filter = field;
     bar.append(select);
   }
-  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw }); // Mini's
   for (const select of bar.querySelectorAll("select")) select.addEventListener("change", () => { now.picks[select.dataset.filter] = select.value; draw(); });
+  now.views = savedViews({ table: v.table, at: name, list: now, bar, draw }); // Mini's
   $(`${name}-clear`).addEventListener("click", () => { now.views.leave(); draw(); bar.querySelector("input").focus(); });
 //#whose
   if (v.whose) $(`${name}-whose`).addEventListener("change", (e) => { save("me", e.target.value); draw(); });

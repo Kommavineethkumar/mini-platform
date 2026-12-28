@@ -186,7 +186,7 @@ export function viewKeeper(win: { addEventListener(type: "storage", fn: (e: { ke
 const r = String.raw;
 const css = JSON.stringify(
   // style-ok: the made app's styles, in the kit's own sizes (kit.ts)
-  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-views[hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
+  ".mk-views{flex:0 1 auto;width:auto;max-width:100%}.mk-view-keys{gap:8px}.mk-views[hidden]{display:none}.mk-view form{display:grid;gap:16px}.mk-view .mk-end{justify-content:flex-end}.mk-view .mk-end>.danger{margin-inline-end:auto}.mk-view p{margin:0}.mk-view [role=alert]{color:var(--danger)}",
 );
 
 /**
@@ -328,7 +328,7 @@ export const VIEWS_BLOCK = r`function savedViews(o) {
       const key = JSON.stringify([list.map((x) => [x.id, x.name, x.team]), at, v && v.may, moved, Boolean(api)]);
       if (key !== drawn) {
         drawn = key;
-        const group = (label, rows) => { const g = miniEl("optgroup", "", null, { label }); g.append(...rows.map((x) => miniEl("option", "", x.name, { value: x.id }))); return rows.length ? [g] : []; };
+        const group = (label, rows) => { const g = miniEl("optgroup", "", null, { label }); g.append(...rows.map((x) => miniEl("option", "", (x.id === at ? "View: " : "") + x.name, { value: x.id }))); return rows.length ? [g] : []; };
         select.replaceChildren(miniEl("option", "", v ? "Everything" : "Views", { value: "" }), ...group("Yours", list.filter((x) => !x.team)), ...group("The team's", list.filter((x) => x.team)));
         select.value = v ? v.id : "";
         select.hidden = !list.length;
