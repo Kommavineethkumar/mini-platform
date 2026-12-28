@@ -31,6 +31,7 @@ import { makePages } from "./pages";
 import { makeFiles } from "./fileDrop";
 import { makePhone } from "./phone";
 import { makeWords } from "./words";
+import { makeAppPins } from "./appPins";
 import { makeAppRecords } from "./appRecords";
 import { makePlaces } from "./places";
 import { makeShared } from "./shared";
@@ -732,7 +733,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       emit("sidebar", { visible: m.visible });
     });
     b.on("audience", (m) => { if (setAudience(m.audience)) emit("audience", audience); });
-    b.on("appRecords.changed", (m) => appRecords.changed(m as { app?: unknown; table?: unknown }));
+    b.on("appRecords.changed", (m) => { appRecords.changed(m as { app?: unknown; table?: unknown }); appPins.changed(); });
     b.on("team", (m) => { if (setTeam(m.team)) emit("team", team); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
@@ -1079,6 +1080,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       layoutEdit?.announce();
       shared.connected();
       appRecords.connected();
+      appPins.changed();
       pages.connected();
       files.connected();
       phone.connected();
@@ -1244,6 +1246,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
   const appRecords = makeAppRecords(requestShell);
+  const appPins = makeAppPins(requestShell);
   const places = makePlaces(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
@@ -1471,6 +1474,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     words: words.api,
     /** This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". */
     appRecords: appRecords.api,
+    appPins: appPins.api,
     places,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,

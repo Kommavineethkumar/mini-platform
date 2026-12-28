@@ -8,6 +8,8 @@ import { installedHost } from "../src/core/installedRuntime";
 import { OPEN_RECORD_USE, type OpenedAt } from "../src/core/app/openRecord";
 import { appBootSource } from "../src/core/app/runtime";
 import { surfacesOf, widgetDataOf } from "../src/core/app/surfaces";
+import { WINDOW_LANGUAGES, WINDOW_TEXTS, windowWords } from "../src/core/app/windowWords";
+import { WORD_LANGUAGES } from "../src/core/app/words";
 
 const TABLES = {
   customers: { one: "customer", title: "name", fields: { name: "text!", stage: "choice: New | Regular", vip: "yesno", tags: "list", notes: "long" } },
@@ -18,8 +20,9 @@ const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const rec = (id: string, fields: object) => ({ id, createdAt: 1, updatedAt: 1, ...fields });
 
 /** The page's boot and the app's script, over a storage and a Mini that opens it somewhere. */
-async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script), host: Record<string, unknown> = {}) {
+async function open(script: string, seed: Record<string, unknown> = {}, first?: OpenedAt, html = page(script), host: Record<string, unknown> = {}, dates = "") {
   const win = new Window();
+  if (dates) (win as any).miniHome = { dates };
   const posted: Array<{ type: string; message?: string }> = [];
   Object.defineProperty(win, "parent", { value: { postMessage: (m: { type: string }) => posted.push(m) } });
   // The window's own shadow root is closed to the page; the test holds on to it.
@@ -108,6 +111,30 @@ describe("an app without it", () => {
     expect(p.shown()).toContain("CustomerBo Lind");
     p.press("Back");
     expect(p.shown()).toContain("Time entryGarden plan");
+  });
+
+  it("in a meeting it leaves the bar of the meeting in reach, says when somebody is editing, and closes with Escape", async () => {
+    const p = await open(SILENT, SEED), html = p.win.document.documentElement, modals = vi.fn();
+    const proto = p.win.HTMLDialogElement.prototype as any, modal = proto.showModal;
+    proto.showModal = function () { modals(); modal.call(this); };
+    const escape = () => { p.dialog().dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); };
+    const editing = () => p.win.document.querySelector("mini-record")?.hasAttribute("data-editing");
+    await p.at("customers", "c1");
+    escape();
+    // Without a meeting it is a modal window, and Escape is the browser's.
+    expect(p.shown()).toContain("Bo Lind");
+    p.press("Close");
+    html.setAttribute("data-mini-meeting", "in");
+    await p.at("customers", "c1");
+    expect(modals).toHaveBeenCalledTimes(1);
+    expect(p.dialog().open).toBe(true);
+    expect(editing()).toBe(false);
+    p.press("Edit");
+    expect(editing()).toBe(true);
+    escape();
+    expect([editing(), p.shown()?.includes("Bo Lind")]).toEqual([false, true]);
+    escape();
+    expect(p.shown()).toBeNull();
   });
 
   it("Edit changes only what was changed, and says what does not fit", async () => {
@@ -299,5 +326,49 @@ describe("the files of a record in Mini's own window", () => {
     a.dialog().querySelector("form").dispatchEvent(new (a.win as any).Event("submit", { cancelable: true, bubbles: true }));
     await settle(400);
     expect(a.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi", receipt: null, photo: PNG });
+  });
+});
+
+describe("the window in an app of another language", () => {
+  const GERMAN = {
+    kunden: { one: "Kunde", title: "name", fields: { name: "text!", stufe: "choice: Neu | Stammkunde", wichtig: "yesno", termin: "date", mail: "email" } },
+    besuche: { one: "Besuch", title: "was", fields: { was: "text!", kunde: "link: kunden" } },
+  };
+  const script = 'mini.table("kunden"); mini.table("besuche");';
+  const html = `<!doctype html><html lang="de"><head><title>Laden</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(GERMAN)}</script><script>${script}</script></body></html>`;
+  const seed = {
+    "tb:kunden:k1": rec("k1", { name: "Bo Lind", stufe: "Neu", wichtig: true, termin: "2027-01-08", mail: "bo@example.com" }),
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [`tb:besuche:b${n}`, rec(`b${n}`, { was: `Besuch ${n}`, kunde: "k1" })])),
+  };
+
+  it("says what Mini draws in the app's language, and what is wrong too", async () => {
+    const p = await open(script, seed, { table: "kunden", record: "k1" }, html, {}, "de-AT");
+    expect(p.shown()).toContain("Bo Lind");
+    for (const word of ["Ja", "8. Jänner 2027", "und 2 weitere", "Bearbeiten"]) expect(p.shown()).toContain(word);
+    for (const word of ["Yes", "more", "Edit", "January"]) expect(p.shown()).not.toContain(word);
+    p.press("Bearbeiten");
+    expect(p.shown()).toContain("Bearbeiten: Bo Lind");
+    const mail = [...p.dialog().querySelectorAll("input")].find((i: any) => i.value === "bo@example.com") as any;
+    mail.value = "keine";
+    p.dialog().querySelector("form").dispatchEvent(new p.win.Event("submit", { cancelable: true }));
+    expect(p.shown()).toContain("Mail: bitte eine E-Mail-Adresse eingeben.");
+    p.press("Abbrechen");
+    p.press("Schließen");
+    expect(p.shown()).toBeNull();
+    await p.at("kunden", "weg", 2700);
+    expect(p.shown()).toContain("Gelöscht: Kunde");
+  });
+
+  it("has every text in each language Mini has words for, with the same places to fill", () => {
+    expect(WINDOW_LANGUAGES).toEqual(WORD_LANGUAGES);
+    const holes = (t: string) => [...t.matchAll(/\{\d\}/g)].map((m) => m[0]).sort().join();
+    for (const code of WINDOW_LANGUAGES) {
+      const words = windowWords(code)?.words ?? {};
+      for (const t of WINDOW_TEXTS) {
+        expect(words[t]?.trim(), `${code}: ${t}`).toBeTruthy();
+        expect(holes(words[t] ?? ""), `${code}: ${t}`).toBe(holes(t));
+      }
+    }
+    expect(windowWords("")).toBeNull();
   });
 });

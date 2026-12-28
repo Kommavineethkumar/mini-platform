@@ -110,6 +110,7 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - An app gets a random key once (`Draft.teamKey`), carried in its package, so two apps with one id never meet.
 - Rooms: `<key>.comments` holds what people say about records. `<key>.reports` holds the reports people share (`builder-app-reports.md`). `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
 - `<key>.views` holds the views the team shares ([saved views](builder-app-views.md)).
+- `<key>.meets` holds where the team's meetings are in the records ([going through them together](builder-app-meetings.md)). What is decided is a comment on the record.
 - `mini.table` is the same for the app either way. A record in a room is the record of `builder-app-records.md` without its
   `id` (the entry's own) and `updatedAt` (the time of the entry).
 - A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows

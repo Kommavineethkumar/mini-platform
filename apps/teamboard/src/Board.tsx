@@ -2611,6 +2611,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !personal && <span class="tb-sync" role="img" aria-label={syncText} title={syncText}>
         <Dot color={boardReadError || keptFrom ? "var(--warn)" : live ? "var(--ok)" : "var(--faint)"} />
       </span>}
+      {/* Beside New task, since both ask for work: among the views they put Display and More on a line of their own. */}
+      {can.write && data && !personal && <CameInButton came={asked.came} onClick={() => setFormsOpen({ start: null, came: true })} />}
+      {can.write && data && !personal && forms.list.some((f) => !f.shut) && <Button size="sm" kind="ghost" icon="hand" class="tb-ask" haspopup="dialog" label="Make a request" title={`Ask ${place || "this team"} for something`} onClick={() => setFormsOpen({ start: null })}><span class="tb-word">Make a request</span></Button>}
       <IconButton icon="mail" label="Open the inbox" onClick={() => mini.ui.openView({ view: "inbox" })} />
       {newTask}
     </>
@@ -2754,8 +2757,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
-          {can.write && data && !personal && <CameInButton came={asked.came} onClick={() => setFormsOpen({ start: null, came: true })} />}
-          {can.write && data && !personal && forms.list.some((f) => !f.shut) && <Button size="sm" kind="ghost" icon="hand" class="tb-ask" haspopup="dialog" title={`Ask ${place || "this team"} for something`} onClick={() => setFormsOpen({ start: null })}>Make a request</Button>}
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
             items={[{ value: "board", label: <><Icon name="kanban" size={14} /> Board</> }, { value: "table", label: <><Icon name="list" size={14} /> Table</> }, { value: "timeline", label: <><Icon name="clock" size={14} /> Timeline</> }, { value: "calendar", label: <><Icon name="cal" size={14} /> Calendar</> }, { value: "insights", label: <><Icon name="chart" size={14} /> Insights</> }, ...(labs.week ? [{ value: "week" as const, label: <><Icon name="columns" size={14} /> Week</> }] : [])]} />
           {data && view === "board" && !empty && <DisplayMenu rows={rowsBy} row={groupId} onRow={chooseRows} empties={empties} onEmpties={chooseEmpties} look={look} onLook={chooseLook} colors={colorsBy}

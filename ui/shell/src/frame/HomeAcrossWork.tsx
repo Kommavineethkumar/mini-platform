@@ -27,7 +27,7 @@ export function AcrossWork({ rows, more, note, open }: { rows: readonly WorkRow[
               <button type="button" class="home-row" aria-label={rowWords(r)} onClick={() => openWork(r, open)}>
                 <span class="home-row-icon"><RowIcon row={r} /></span>
                 <span class="home-row-text">
-                  <span class="home-row-title">{r.lead ? `${r.lead} ${r.title}` : r.title}</span>
+                  <span class="home-row-title">{r.lead && <><span class="ha-lead">{r.lead}</span>{" "}</>}{r.title}</span>
                   <span class="home-row-sub ha-in"><WorkspaceMosaic seed={r.place.seed} /><span>{r.place.name}{r.from && ` · ${r.from}`}</span></span>
                 </span>
                 {r.when && <span class="ha-due" data-late={r.late ? "" : undefined}>{r.when}</span>}

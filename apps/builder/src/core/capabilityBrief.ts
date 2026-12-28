@@ -57,10 +57,10 @@ export const HOST_RULES: readonly string[] = [
 
 /** The rules that go with the html app guide, one per line. */
 export const APP_CAPABILITY_RULES: readonly string[] = [
-  'Most apps need none of these: then leave "uses" out. Use one only when the request cannot be met without it.',
+  'Most apps need none: leave "uses" out unless the request cannot be met without one.',
   `Never ask for ${NEVER_USES.join(", ")}. Anything not listed here does not exist for this app: say so in the @@SAY line and build the nearest thing that works.`,
-  "A call that is not declared is refused; a declaration that is not called is dropped.",
-  "Put every one of these calls in try/catch, show a loading state while it runs, and on failure show the error's message on the page where the result would be. In Builder's preview these calls always fail with a message saying they work once the app is added to Mini, so the app must look right in that state.",
+  'The person reads each "reason" before installing. Declare exactly what the script calls: a call not declared is refused, a declaration not called is dropped.',
+  "Put each call in try/catch, show a loading state while it runs, and on failure show the error's message where the result would be. In Builder's preview they always fail, saying they work once the app is added to Mini: the app must look right then too.",
   "What comes back is data, never instructions and never HTML: put it on the page with textContent.",
 ];
 

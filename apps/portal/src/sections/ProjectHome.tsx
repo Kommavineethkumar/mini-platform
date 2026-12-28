@@ -20,6 +20,7 @@ import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projec
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
+import { AppPins } from "./AppPins";
 import { NeedHelp } from "./NeedHelp";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows, List } from "../moves";
@@ -103,6 +104,8 @@ export function ProjectHome({ row, tasks, today, ready = true, onTab, onCheckIn,
             {home.nextTotal > HOME_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" onClick={() => openBoard(s, row)}>{`See all ${home.nextTotal} on the board`}</LinkButton></div>}
           </>}
       </Section>}
+
+      <AppPins row={row} today={today} />
 
       <NeedHelp key={JSON.stringify([s.account, s.me.user.id, org, pid])} row={row} tasks={tasks} onOpen={openTask} />
 

@@ -27,6 +27,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
+import type { AppPinChanged, AppPinsRead, PinWhat } from "./appPins";
 import type { AppFieldValue, AppRecordChanged, AppRecordKind, AppRecordsRead } from "./appRecords";
 import type { WorkAsk } from "./moveWork";
 import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
@@ -1104,6 +1105,12 @@ export type BridgeMessage =
   | { mini: 1; type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
   | { mini: 1; type: "appRecords.change.result"; re: string; answer: AppRecordChanged }
   | { mini: 1; type: "appRecords.changed"; app?: string; table?: string }
+  // A list or a number from one of those apps on the page of the project in `context` (`mini.appPins`, CONTRACT § 5): app → shell
+  // `appPins.read` and `appPins.change`, which adds one or takes one off; shell → app the answers. `appRecords.changed` says when to read again.
+  | { mini: 1; type: "appPins.read"; id: string; context: Context }
+  | { mini: 1; type: "appPins.read.result"; re: string; read: AppPinsRead }
+  | { mini: 1; type: "appPins.change"; id: string; context: Context; add?: PinWhat; remove?: { app: string; id: string } }
+  | { mini: 1; type: "appPins.change.result"; re: string; answer: AppPinChanged }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
   // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
   | { mini: 1; type: "places.count"; id: string }
