@@ -124,10 +124,12 @@ export const LOOK_CSS: readonly string[] = [
   ".panel.lead-panel{box-shadow:none}",
   // A card in a card is a second frame around the same thing.
   ".panel .panel:not(.lead-panel){padding:0;border:0;border-radius:0;background:none;box-shadow:none}",
-  // Buttons: the main one is lit, the others are a light wash of the colour.
-  `.button:not(.primary,.quiet){border-color:transparent;background:color-mix(in srgb,var(--accent) 11%,var(--card))}`,
-  `.button:not(.primary,.quiet):hover{background:color-mix(in srgb,var(--accent) 16%,var(--card))}`,
+  // Buttons: the main one is lit, the others are a light wash of the colour, over whatever they stand on: also a panel in that colour.
+  `.button:not(.primary,.quiet){border-color:transparent;background:${wash(11)}}`,
+  `.button:not(.primary,.quiet):hover{background:${wash(16)}}`,
   `.button.quiet:hover{border-color:transparent;background:${wash(8)}}`,
+  // A quiet button that starts a line starts where the words above it do.
+  ":where(.head,.toolbar)>.button.quiet:first-child:not(.icon){margin-inline-start:-14px}",
   `.button.primary{border-color:transparent;background:${lit("var(--accent-lit)", "var(--accent)")};box-shadow:0 8px 18px -10px ${shade(70)}}`,
   `.button.primary:hover{background:${lit("var(--accent-lit)", "var(--accent)")};filter:brightness(1.05)}`,
   ".button:active{transform:scale(.98)}",
