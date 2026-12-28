@@ -45,7 +45,7 @@
 </head>
 <body>
 <main class="page">
-  <header class="toolbar"><div class="grow"><h1>Event day</h1><p class="sub">The plan of the day, minute by minute, for everybody who helps</p></div><button class="button primary" type="button" id="new">New event</button></header>
+  <header class="toolbar"><div class="grow"><h1>Event day</h1><p class="sub">The plan of the day, minute by minute, for everybody who helps</p></div><button class="button primary" type="button" id="new" data-mini-needs="add events">New event</button></header>
   <div data-mini-team></div>
   <p class="examples" id="examples" hidden>These are examples. They go when you add an event of your own.</p>
   <nav class="view-tabs" role="tablist" aria-label="Views">
@@ -56,12 +56,12 @@
   <section class="view" data-tab="day">
     <div class="panel empty" id="none" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
-      <h2>No event yet</h2><p>Add the event and its day. Then write down what happens when, and who does it.</p><button class="button primary" type="button" id="first">Add an event</button>
+      <h2>No event yet</h2><p>Add the event and its day. Then write down what happens when, and who does it.</p><button class="button primary" type="button" id="first" data-mini-needs="add events">Add an event</button>
     </div>
     <div class="view" id="one" hidden>
       <div class="head"><div class="grow"><h2 id="event-name"></h2><p class="sub" id="event-day"></p></div><div class="toolbar" id="acts"></div></div>
       <div class="two" id="two" aria-live="polite"></div>
-      <div class="head"><div class="shift grow" id="shift"></div><div class="whose" id="whose"></div><button class="button" type="button" id="add-line">Add to the plan</button></div>
+      <div class="head"><div class="shift grow" id="shift"></div><div class="whose" id="whose"></div><button class="button" type="button" id="add-line" data-mini-needs="add lines">Add to the plan</button></div>
       <div class="panel" id="sheet"><ol class="day" id="plan"></ol><p class="sub" id="plan-none"></p></div>
     </div>
   </section>
@@ -133,9 +133,9 @@ function drawDay() {
   const all = linesOf(e), shown = all.filter((x) => forMe(x.who)), { on, beside, late } = nowAndNext(all), now = timeOf(new Date());
   $("event-name").textContent = e.name;
   $("event-day").textContent = line(nearWords(e.day), e.place, all.length && `${all.filter((x) => x.done).length} of ${all.length} done`);
-  $("acts").replaceChildren(...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, asText(e, shown)), "copy"), button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print"), button("Change", "quiet", () => changeEvent(e.id), "change"));
+  $("acts").replaceChildren(...talk("events", e), button("Copy as text", "quiet", () => copyText(e.name, asText(e, shown)), "copy"), button("Print", "quiet", () => mini.print($("sheet"), `${e.name}, ${dateWords(e.day)}`), "print"), changer("Change", "quiet", "events", e.id, () => changeEvent(e.id), "change"));
   const ahead = all.filter((x) => !x.done && !(x === on || beside.includes(x) || late.includes(x)));
-  $("shift").hidden = !ahead.length;
+  $("shift").hidden = !ahead.length || !may("edit", "lines");
   $("shift").replaceChildren(make("span", "sub", "Move what is still to come"), ...[-5, 5, 10, 15].map((n) => named(button(`${n > 0 ? "+" : "\u2212"}${Math.abs(n)}`, "", () => move(ahead, n), `move ${n}`), `${count(Math.abs(n), "minute")} ${n > 0 ? "later" : "earlier"}`)), make("span", "sub", "min"));
   drawWhose($("whose"));
   const list = [];
@@ -154,16 +154,11 @@ function drawDay() {
 }
 const hereNow = () => { const li = make("li", "here", make("span", "", clock(new Date()))); li.id = "here"; return li; };
 function lineRow(x, isLate) {
-  const box = named(make("input", "box"), `Done: ${x.what}`);
-  box.type = "checkbox";
-  box.checked = x.done;
-  box.dataset.key = `tick ${x.id}`;
-  box.addEventListener("change", () => changeAll("lines", [[x.id, { done: !x.done }]], !x.done && `Done: ${short(x.what)}`));
   const li = make("li", "row",
     make("div", "", make("time", "", clock(x.at)), x.minutes ? make("div", "lasting", lasts(x.minutes)) : "", x.planned && x.planned !== x.at && make("span", "was", `was ${clock(x.planned)}`)),
-    box,
-    make("div", "", named(button(x.what, "press", () => edit("lines", { id: x.id }), `line ${x.id}`), `Change ${x.what}`), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("p", "note", x.note)),
-    person(x.who));
+    ticker("lines", x, x.what),
+    make("div", "", nameOf("lines", x, x.what), make("p", "sub", x.where, isLate && make("span", "bad", `${x.where ? " \u00b7 " : ""}Not ticked off yet`)), x.note && make("p", "note", x.note)),
+    x.done ? person(x.who) : taker("lines", x.id, x.who, x.what, () => changeAll("lines", [[x.id, { who: me() }]], `Yours: ${short(x.what)}`)));
   li.toggleAttribute("data-done", x.done);
   return li;
 }

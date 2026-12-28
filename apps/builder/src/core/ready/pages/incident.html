@@ -68,7 +68,7 @@
 </head>
 <body>
 <main class="page">
-  <header class="toolbar"><div class="grow"><h1>Incidents</h1><p class="sub">When something stops working: who is on it, and what everybody knows</p></div><button class="button primary" type="button" id="new">Something is wrong</button></header>
+  <header class="toolbar"><div class="grow"><h1>Incidents</h1><p class="sub">When something stops working: who is on it, and what everybody knows</p></div><button class="button primary" type="button" id="new" data-mini-needs="add incidents">Something is wrong</button></header>
   <div data-mini-team></div>
   <p class="examples" id="examples" hidden>These are examples. They go when you add an incident of your own.</p>
   <nav class="view-tabs" role="tablist" aria-label="Views">
@@ -82,7 +82,7 @@
     <div class="panel calm" id="calm" hidden>
       <span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg></span>
       <h2>Everything is working</h2><p class="sub" id="calm-since"></p>
-      <button class="button" type="button" id="first">Something is wrong</button>
+      <button class="button" type="button" id="first" data-mini-needs="add incidents">Something is wrong</button>
     </div>
     <div class="view" id="one" hidden>
       <section class="panel now" id="card" aria-labelledby="one-name">
@@ -92,14 +92,14 @@
         <p class="cause" id="cause"></p>
         <div class="toolbar" id="acts"></div>
       </section>
-      <form class="panel post" id="post" autocomplete="off">
+      <form class="panel post" id="post" data-mini-needs="add updates" autocomplete="off">
         <label class="label" for="post-text">What do you know now?</label>
         <textarea class="field" id="post-text" maxlength="1000" placeholder="What changed, what you try next"></textarea>
         <div class="toolbar"><input class="field" id="post-who" list="people" maxlength="60" aria-label="Your name" placeholder="Your name"><button class="button primary" id="post-go">Tell everybody</button><span class="sub grow" id="post-due"></span></div>
         <p class="form-error" id="post-error" role="alert" hidden></p>
       </form>
       <section class="panel"><h2>What happened</h2><ol class="line" id="line"></ol></section>
-      <section class="panel"><div class="head"><h2 class="grow">To do after</h2><button class="button" type="button" id="add-todo">Add something to do</button></div><ul class="list" id="todo"></ul><p class="sub" id="todo-none">What would keep this from happening again?</p></section>
+      <section class="panel"><div class="head"><h2 class="grow">To do after</h2><button class="button" type="button" id="add-todo" data-mini-needs="add todos">Add something to do</button></div><ul class="list" id="todo"></ul><p class="sub" id="todo-none">What would keep this from happening again?</p></section>
     </div>
   </section>
   <section class="view" data-tab="past" hidden>
@@ -190,10 +190,11 @@ function drawNow() {
   $("one-affects").textContent = i.affects;
   const fact = (name, value, large, id) => { const dd = make("dd", large ? "large digits" : "", value); if (id) dd.id = id; return make("div", "", make("dt", "", name), dd); };
   $("facts").replaceChildren(
-    fact(isOver(i) ? "It took" : "Going on for", lasts(took(i)), true, isOver(i) ? "" : "lasting"), fact("Began", whenWords(i.began)), fact("Who leads", person(i.lead)));
+    fact(isOver(i) ? "It took" : "Going on for", lasts(took(i)), true, isOver(i) ? "" : "lasting"), fact("Began", whenWords(i.began)), fact("Who leads", isOver(i) ? person(i.lead) : taker("incidents", i.id, i.lead, i.title, () => changeAll("incidents", [[i.id, { lead: me() }]], "You lead this one"), "Lead it")));
   $("stages").replaceChildren(...STAGES.map((state, n) => {
     const el = button(state, "press", () => { if (state !== i.state) tell(i, $("post-text").value.trim() || WORDS[state], state, author()), $("post-text").value = ""; }, `stage ${state}`);
     el.className = "";
+    el.disabled = !may("edit", "incidents", i.id);
     el.setAttribute("aria-pressed", String(state === i.state));
     el.toggleAttribute("data-past", n <= STAGES.indexOf(i.state));
     return el;
@@ -201,8 +202,8 @@ function drawNow() {
   $("cause").textContent = i.cause && `Why it happened: ${i.cause}`;
   $("cause").hidden = !i.cause;
   $("acts").replaceChildren(
-    ...[button(i.cause ? "Change why it happened" : "Write why it happened", "", () => edit("incidents", { id: i.id }), "cause"), button("Copy for customers", "quiet", () => copyText("For customers", forCustomers(i)), "customers"),
-      button("Copy everything", "quiet", () => copyText(i.title, asText(i)), "copy"), ...talk("incidents", i), button("Change", "quiet", () => edit("incidents", { id: i.id }), "change")].filter(Boolean).slice(i.cause || STAGES.indexOf(i.state) > 0 ? 0 : 1));
+    ...[changer(i.cause ? "Change why it happened" : "Write why it happened", "", "incidents", i.id, () => edit("incidents", { id: i.id }), "cause"), button("Copy for customers", "quiet", () => copyText("For customers", forCustomers(i)), "customers"),
+      button("Copy everything", "quiet", () => copyText(i.title, asText(i)), "copy"), ...talk("incidents", i), changer("Change", "quiet", "incidents", i.id, () => edit("incidents", { id: i.id }), "change")].filter(Boolean).slice(i.cause || STAGES.indexOf(i.state) > 0 ? 0 : 1));
   $("post").hidden = isOver(i);
   if (document.activeElement !== $("post-who") && !$("post-who").value) $("post-who").value = me();
   $("post-who").hidden = teammates().some((p) => p.me);
@@ -212,7 +213,7 @@ function drawNow() {
   $("line").replaceChildren(...said.map((u) => {
     const other = u.at.slice(0, 10) !== day;
     return make("li", "", make("time", "", clock(u.at), other && make("span", "day", dateWords(u.at.slice(0, 10)))),
-      make("div", "", u.state && make("p", "part", u.state), make("p", "said", u.text), make("p", "sub", u.who, named(button("Change", "press", () => edit("updates", { id: u.id }), `say ${u.id}`), `Change what was said at ${clock(u.at)}`))));
+      make("div", "", u.state && make("p", "part", u.state), make("p", "said", u.text), make("p", "sub", u.who, named(changer("Change", "press", "updates", u.id, () => edit("updates", { id: u.id }), `say ${u.id}`), `Change what was said at ${clock(u.at)}`))));
   }), began);
   const todos = partsOf("todos", "incident", i.id);
   $("todo").replaceChildren(...todos.map((t) => todoRow(t)));
@@ -247,12 +248,7 @@ function asText(i) {
 // ---- To do after ------------------------------------------------------------------------
 const isLate = (t) => !t.done && !!t.due && daysTo(t.due) < 0;
 function todoRow(t, withName) {
-  const box = named(make("input", "box"), `Done: ${t.text}`);
-  box.type = "checkbox";
-  box.checked = t.done;
-  box.dataset.key = `tick ${t.id}`;
-  box.addEventListener("change", () => changeAll("todos", [[t.id, { done: !t.done }]], !t.done && `Done: ${short(t.text)}`));
-  const li = make("li", "item", box, make("div", "grow", named(button(t.text, "press", () => edit("todos", { id: t.id }), `todo ${t.id}`), `Change ${t.text}`), make("p", "sub", line(withName && TABLES.incidents.get(t.incident)?.title, t.done ? "Done" : isLate(t) ? "" : nearWords(t.due)), isLate(t) && make("span", "bad", `${withName ? " \u00b7 " : ""}${count(-daysTo(t.due), "day")} late`))), person(t.who));
+  const li = make("li", "item", ticker("todos", t, t.text), make("div", "grow", nameOf("todos", t, t.text), make("p", "sub", line(withName && TABLES.incidents.get(t.incident)?.title, t.done ? "Done" : isLate(t) ? "" : nearWords(t.due)), isLate(t) && make("span", "bad", `${withName ? " \u00b7 " : ""}${count(-daysTo(t.due), "day")} late`))), t.done ? person(t.who) : taker("todos", t.id, t.who, t.text, () => changeAll("todos", [[t.id, { who: me() }]], `Yours: ${short(t.text)}`)));
   li.toggleAttribute("data-done", t.done);
   return li;
 }

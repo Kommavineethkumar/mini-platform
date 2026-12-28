@@ -126,6 +126,8 @@ after) and **Event day** (the plan minute by minute, with what is on now and one
   text, views by keyboard, and the widget and reminders.
 - **Who somebody is comes from Mini** once the app is shared (`mini.people()`); before that a name is typed once. Names are suggested from the
   team and from the records, and a part nobody has says so.
+- **What nobody has can be taken with one press** ("Take it", "Be the buddy"), and what somebody may not do is not offered to them: buttons
+  carry `data-mini-needs`, and the names, boxes and states of records ask `mini.can` where Mini has it. What was said stays readable.
 - **Each says what everybody can read.** They keep names, dates and work, and nothing about health, pay or papers.
 - **An example can be tried out.** What is added to one is an example too, so the others stay until there is something of one's own.
 

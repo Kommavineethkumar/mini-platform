@@ -93,6 +93,32 @@ function face(name) {
   return el;
 }
 const person = (name, none = "Nobody yet") => make("span", "person", face(name), make("span", name ? "" : "sub", name || none));
+/** Whether the person here may do that with a record: some teammates may only look, or only add. */
+const may = (what, table, id) => mini.can?.(what, table, id) !== false;
+/** Mini hides what somebody may not do. */
+function needs(el, what, table, id) { el.dataset.miniNeeds = `${what} ${table}`; if (id) el.dataset.miniRecord = id; return el; }
+const adder = (words, name, table, press, key) => needs(button(words, name, press, key), "add", table);
+const changer = (words, name, table, id, press, key) => needs(button(words, name, press, key), "edit", table, id);
+/** The name of a record. Pressed, it can be changed. */
+const nameOf = (table, r, words, then) => (may("edit", table, r.id) ? named(button(words, "press", () => edit(table, { id: r.id, then }), `${table} ${r.id}`), `Change ${words}`) : make("span", "", words));
+/** A box to tick a record off. */
+function ticker(table, r, words, press) {
+  const box = named(make("input", "box"), `Done: ${words}`);
+  box.type = "checkbox";
+  box.checked = r.done;
+  box.disabled = !may("edit", table, r.id);
+  box.dataset.key = `tick ${r.id}`;
+  box.addEventListener("change", press || (() => changeAll(table, [[r.id, { done: !r.done }]], !r.done && `Done: ${short(words)}`)));
+  return box;
+}
+/** Who has a part. One that nobody has can be taken with one press, once it is known who is here. */
+function taker(table, id, name, what, take, words = "Take it", none, key = id) {
+  if (name || !me() || !may("edit", table, id)) return person(name, none);
+  const el = named(button("", "press", take, `take ${key}`), `${words}: ${what}. Nobody has it yet`);
+  el.className = "person take";
+  el.append(face(""), make("span", "", words));
+  return el;
+}
 /** Everyone's or only one's own. Who that is, Mini knows once the app is shared; before that a name is typed once. */
 let mine = load("mine", false) === true;
 const forMe = (name) => !mine || isMe(name);
@@ -112,10 +138,9 @@ function drawWhose(el) {
 function talk(table, r) {
   const said = mini.comments?.(table, r.id);
   if (!said) return [];
-  return [
+  return [make("span", "talk",
     named(button(said.count ? count(said.count, "comment") : "Comment", "quiet", said.open, `talk ${r.id}`), `Comments on ${titleOf(table, r)}`),
-    said.hand && named(button("Hand over", "quiet", said.hand, `hand ${r.id}`), `Hand over ${titleOf(table, r)}`),
-  ];
+    said.hand && named(button("Hand over", "quiet", said.hand, `hand ${r.id}`), `Hand over ${titleOf(table, r)}`))];
 }
 
 // ---- Adding and editing ---------------------------------------------------------------
@@ -202,7 +227,10 @@ function redraw() {
   $("people").replaceChildren(...everyone().map((n) => new Option(n, n)));
   draw();
   tellMini();
-  if (held && document.activeElement?.dataset?.key !== held) document.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+  if (!held || document.activeElement?.dataset?.key === held) return;
+  // Something that was taken has no button any more: the keyboard stays with its record.
+  const at = document.querySelector(`[data-key="${CSS.escape(held)}"]`) || (held.startsWith("take ") && document.querySelector(`[data-key$=" ${CSS.escape(held.split(" ").pop())}"]`));
+  if (at) at.focus({ preventScroll: true });
 }
 /** The widget and the reminders, from the person's own records and never from the examples. */
 function tellMini() {

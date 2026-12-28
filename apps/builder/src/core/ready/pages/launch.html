@@ -44,7 +44,7 @@
 </head>
 <body>
 <main class="page">
-  <header class="toolbar"><div class="grow"><h1>Launch check</h1><p class="sub">Every area says if it is ready, and then you decide together</p></div><button class="button primary" type="button" id="new">New launch</button></header>
+  <header class="toolbar"><div class="grow"><h1>Launch check</h1><p class="sub">Every area says if it is ready, and then you decide together</p></div><button class="button primary" type="button" id="new" data-mini-needs="add launches">New launch</button></header>
   <div data-mini-team></div>
   <p class="examples" id="examples" hidden>These are examples. They go when you add a launch of your own.</p>
   <nav class="view-tabs" role="tablist" aria-label="Views">
@@ -55,7 +55,7 @@
   <section class="view" data-tab="check">
     <div class="panel empty" id="none" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15l-3-3c1-5 4-9 11-9 0 7-4 10-9 11z"></path><path d="M9 12H5l2-4h4M12 15v4l4-2v-4M5 16c-1 1-2 4-2 5 1 0 4-1 5-2"></path></svg>
-      <h2>Nothing to launch yet</h2><p>Add what goes out and when. A list of areas that have to be ready comes with it.</p><button class="button primary" type="button" id="first">Add a launch</button>
+      <h2>Nothing to launch yet</h2><p>Add what goes out and when. A list of areas that have to be ready comes with it.</p><button class="button primary" type="button" id="first" data-mini-needs="add launches">Add a launch</button>
     </div>
     <div class="view" id="launch" hidden>
       <section class="panel answer" aria-labelledby="launch-name">
@@ -64,7 +64,7 @@
         <div class="lamps" id="lamps" aria-hidden="true"></div>
         <div class="toolbar" id="acts"></div>
       </section>
-      <div class="head"><h2 class="grow">Areas</h2><div class="whose" id="whose"></div><button class="button" type="button" id="add-area">Add an area</button></div>
+      <div class="head"><h2 class="grow">Areas</h2><div class="whose" id="whose"></div><button class="button" type="button" id="add-area" data-mini-needs="add areas">Add an area</button></div>
       <ul class="areas" id="areas"></ul>
       <p class="sub" id="areas-none" hidden></p>
     </div>
@@ -127,12 +127,13 @@ function areaCard(a) {
     const el = button(state, a.state === state ? `said ${tone}` : "", () => (a.state === state ? say(a, "Not checked") : state === "Ready" ? say(a, state) : ask("missing", a)), `${state} ${a.id}`);
     el.setAttribute("aria-pressed", String(a.state === state));
     el.setAttribute("aria-label", `${state}: ${a.name}`);
-    if (a.state === state) el.title = "Press again to take it back";
+    el.disabled = !may("edit", "areas", a.id);
+    if (a.state === state && !el.disabled) el.title = "Press again to take it back";
     return el;
   };
   const card = make("li", "area",
-    make("h3", "", named(button(a.name, "press", () => edit("areas", { id: a.id }), `area ${a.id}`), `Change ${a.name}`)),
-    person(a.who),
+    make("h3", "", nameOf("areas", a, a.name)),
+    taker("areas", a.id, a.who, a.name, () => changeAll("areas", [[a.id, { who: me() }]], `Yours: ${short(a.name)}`)),
     a.state === "Not ready" && make("div", "other", make("p", "missing", a.missing || "Nothing written down about what is missing."), a.due && make("p", daysTo(a.due) < 0 ? "bad" : "", `${daysTo(a.due) < 0 ? "Was to be solved" : "To be solved"} by ${nearly(a.due)}`)),
     a.state !== "Not checked" && a.saidOn && make("p", "sub", `Said ${a.saidBy && a.saidBy !== a.who ? `by ${a.saidBy} ` : ""}${daysTo(a.saidOn) < -1 ? "on " : ""}${nearly(a.saidOn)}`),
     make("div", "foot", press("Ready", "yes"), press("Not ready", "no"), talk("areas", a)));
@@ -156,9 +157,9 @@ function drawCheck() {
   const ordered = areas.sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
   $("lamps").replaceChildren(...[...ordered].reverse().map((a) => { const i = make("i"); i.dataset.state = a.state; return i; }));
   $("acts").replaceChildren(...(l.decision === "Open"
-    ? [button("Go", "primary", () => ask("go", l), "go"), button("No go", "", () => ask("nogo", l), "nogo")]
-    : [button("Open it again", "", () => changeAll("launches", [[l.id, { decision: "Open", decidedBy: "", decidedOn: null, reason: "" }]], "Open again"), "again")]),
-    make("span", "grow"), ...talk("launches", l), button("Copy as text", "quiet", () => copyText(l.name, asText(l)), "copy"), button("Change", "quiet", () => edit("launches", { id: l.id }), "change"));
+    ? [changer("Go", "primary", "launches", l.id, () => ask("go", l), "go"), changer("No go", "", "launches", l.id, () => ask("nogo", l), "nogo")]
+    : [changer("Open it again", "", "launches", l.id, () => changeAll("launches", [[l.id, { decision: "Open", decidedBy: "", decidedOn: null, reason: "" }]], "Open again"), "again")]),
+    make("span", "grow"), ...talk("launches", l), button("Copy as text", "quiet", () => copyText(l.name, asText(l)), "copy"), changer("Change", "quiet", "launches", l.id, () => edit("launches", { id: l.id }), "change"));
   drawWhose($("whose"));
   const shown = ordered.filter((a) => forMe(a.who));
   $("areas").replaceChildren(...shown.map(areaCard));

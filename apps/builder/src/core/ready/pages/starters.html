@@ -50,7 +50,7 @@
 </head>
 <body>
 <main class="page">
-  <header class="toolbar"><div class="grow"><h1>New starters</h1><p class="sub">Everything somebody new needs, and who does it</p></div><button class="button primary" type="button" id="new">Somebody new</button></header>
+  <header class="toolbar"><div class="grow"><h1>New starters</h1><p class="sub">Everything somebody new needs, and who does it</p></div><button class="button primary" type="button" id="new" data-mini-needs="add starters">Somebody new</button></header>
   <div data-mini-team></div>
   <p class="examples" id="examples" hidden>These are examples. They go when you add somebody yourself; the usual list stays.</p>
   <nav class="view-tabs" role="tablist" aria-label="Views">
@@ -62,7 +62,7 @@
   <section class="view" data-tab="people">
     <div class="panel empty" id="none" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M19 8v6M22 11h-6"></path><circle cx="9" cy="7" r="4"></circle></svg>
-      <h2>Nobody is arriving yet</h2><p>Add who is starting and their first day. The usual steps come with their dates.</p><button class="button primary" type="button" id="first">Add somebody</button>
+      <h2>Nobody is arriving yet</h2><p>Add who is starting and their first day. The usual steps come with their dates.</p><button class="button primary" type="button" id="first" data-mini-needs="add starters">Add somebody</button>
     </div>
     <div class="panes" id="panes" hidden>
       <section class="panel pane-index" aria-label="Everybody"><ul class="who-list" id="everybody"></ul></section>
@@ -81,7 +81,7 @@
     <div class="panel" id="todo"></div>
   </section>
   <section class="view" data-tab="usual" hidden>
-    <div class="head"><div class="grow"><h2>The usual list</h2><p class="sub">Everybody who starts from now on gets these steps. Lists that are under way stay as they are.</p></div><button class="button" type="button" id="add-usual">Add a step</button></div>
+    <div class="head"><div class="grow"><h2>The usual list</h2><p class="sub">Everybody who starts from now on gets these steps. Lists that are under way stay as they are.</p></div><button class="button" type="button" id="add-usual" data-mini-needs="add usual">Add a step</button></div>
     <div class="panel" id="usual"></div>
   </section>
 </main>
@@ -127,14 +127,9 @@ function tick(step) {
   changeAll("steps", [[step.id, { done, doneBy: done ? me() : "" }]], done && `Done: ${short(step.step)}`);
 }
 function stepRow(step, s, withName) {
-  const box = named(make("input", "box"), `Done: ${step.step}`);
-  box.type = "checkbox";
-  box.checked = step.done;
-  box.dataset.key = `tick ${step.id}`;
-  box.addEventListener("change", () => tick(step));
-  const li = make("li", "item step", box,
-    make("div", "grow", named(button(step.step, "press", () => edit("steps", { id: step.id }), `step ${step.id}`), `Change ${step.step}`), withName && make("p", "sub", s?.name)),
-    make("span", "ends", person(doer(step, s), doerWords(step, s)), make("span", isLate(step) ? "when bad" : "when", step.done ? "Done" : isLate(step) ? `${count(-daysTo(step.due), "day")} late` : nearWords(step.due))));
+  const li = make("li", "item step", ticker("steps", step, step.step, () => tick(step)),
+    make("div", "grow", nameOf("steps", step, step.step), withName && make("p", "sub", s?.name)),
+    make("span", "ends", step.done ? person(doer(step, s), doerWords(step, s)) : taker("steps", step.id, doer(step, s), step.step, () => changeAll("steps", [[step.id, { by: "Somebody else", who: me() }]], `Yours: ${short(step.step)}`), "Take it", doerWords(step, s)), make("span", isLate(step) ? "when bad" : "when", step.done ? "Done" : isLate(step) ? `${count(-daysTo(step.due), "day")} late` : nearWords(step.due))));
   li.toggleAttribute("data-done", step.done);
   return li;
 }
@@ -164,13 +159,14 @@ function drawPeople() {
   $("one-name").textContent = s.name;
   $("one-day").textContent = dayWords(s);
   $("one-role").textContent = line(s.role, `First day ${dateWords(s.start)}`);
-  const role = (name, words) => make("span", "person", face(name), make("span", "", name || "Nobody yet", make("span", "", `, ${words}`)));
-  $("one-pair").replaceChildren(role(s.buddy, "buddy"), role(s.lead, "lead"));
+  const role = (part) => (s[part] || !me() || !may("edit", "starters", s.id) ? make("span", "person", face(s[part]), make("span", "", s[part] || "Nobody yet", make("span", "", `, ${part}`)))
+    : taker("starters", s.id, "", s.name, () => changeAll("starters", [[s.id, { [part]: me() }]], `You are the ${part} of ${short(s.name)}`), part === "buddy" ? "Be the buddy" : "Be the lead", "", `${part} ${s.id}`));
+  $("one-pair").replaceChildren(role("buddy"), role("lead"));
   $("one-note").textContent = s.note;
   $("one-note").hidden = !s.note;
   $("one-acts").replaceChildren(
-    button("Add a step", "", () => edit("steps", { given: { starter: s.id, due: daysTo(s.start) > 0 ? s.start : today(), by: "Somebody else" }, title: `A step for ${s.name}` }), "add"),
-    ...talk("starters", s), button("Copy as text", "quiet", () => copyText(`The first weeks of ${s.name}`, asText(s)), "copy"), button("Change", "quiet", () => changeStarter(s.id), "change"));
+    adder("Add a step", "", "steps", () => edit("steps", { given: { starter: s.id, due: daysTo(s.start) > 0 ? s.start : today(), by: "Somebody else" }, title: `A step for ${s.name}` }), "add"),
+    ...talk("starters", s), button("Copy as text", "quiet", () => copyText(`The first weeks of ${s.name}`, asText(s)), "copy"), changer("Change", "quiet", "starters", s.id, () => changeStarter(s.id), "change"));
   const now = phaseOf(Math.max(-1, -daysTo(s.start)));
   $("path").replaceChildren(...PHASES.map(([name], i) => {
     const mine = steps.filter((x) => phaseOf(between(s.start, x.due)) === i), left = mine.filter((x) => !x.done).length;
@@ -207,20 +203,22 @@ function drawUsual() {
   const all = rows("usual").sort(inDaysOrder);
   $("usual").replaceChildren(...(all.length
     ? PHASES.map(([name], i) => [name, all.filter((x) => phaseOf(x.days) === i)]).filter(([, some]) => some.length).map(([name, some]) => make("section", "group", make("h2", "", name), make("ul", "list", some.map((x) =>
-      make("li", "item step", make("span", "days", daysWords(x.days)), make("div", "grow", named(button(x.step, "press", () => edit("usual", { id: x.id, then: () => keepUsual(rows("usual")) }), `usual ${x.id}`), `Change ${x.step}`)), make("span", "sub", x.by === "Somebody else" ? x.who : x.by))))))
+      make("li", "item step", make("span", "days", daysWords(x.days)), make("div", "grow", nameOf("usual", x, x.step, () => keepUsual(rows("usual")))), make("span", "sub", x.by === "Somebody else" ? x.who : x.by))))))
     : [make("p", "sub", "Nothing is on the list. Add what everybody needs who starts with you.")]));
 }
 /** The list one sees is the list one has: the first change of one's own keeps the rest of it. */
 function keepUsual(was) { if (was.some((x) => x.demo)) for (const x of was) TABLES.usual.add(plain(x)); }
 
 // ---- Adding and changing ----------------------------------------------------------------
+/** The day a usual step is due. One whose day is over before somebody comes is for today, and not late from the start. */
+const dueOf = (s, days) => { const due = addDays(s.start, days); return due < today() && s.start > today() ? today() : due; };
 function newStarter() {
   const usual = rows("usual").sort(inDaysOrder);
   edit("starters", {
     given: { start: inDays(7) }, title: "Somebody new", why: usual.length ? `Comes with ${count(usual.length, "usual step")}, each with its date.` : "",
     then: (s) => {
       keepUsual(usual);
-      for (const x of usual) TABLES.steps.add({ starter: s.id, step: x.step, by: x.by, who: x.who, due: addDays(s.start, x.days) });
+      for (const x of usual) TABLES.steps.add({ starter: s.id, step: x.step, by: x.by, who: x.who, due: dueOf(s, x.days) });
       openStarter(s.id);
     },
   });

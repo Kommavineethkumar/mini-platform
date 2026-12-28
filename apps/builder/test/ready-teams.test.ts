@@ -13,8 +13,9 @@ import { openApp } from "./smokeRun";
 
 const day = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv"); };
 /** Runs a page and hands it over; what `as` finds wrong fails the test. The run that presses everything (smokeRun.ts) stays out of it. */
-async function use(page: Parameters<typeof composePage>[0], as: (by: ReturnType<typeof hands>) => Promise<void>) {
-  const { win, close } = await openApp(composePage(page).html, {});
+async function use(page: Parameters<typeof composePage>[0], as: (by: ReturnType<typeof hands>) => Promise<void>, seed: Record<string, string> = {}) {
+  // `mini.can` is asked of the window here, so that a test can say what somebody may do.
+  const { win, close } = await openApp(composePage(page).html.replace("mini.can?.(", "window.can?.("), seed);
   try { await as(hands(win)); } finally { await close(); }
 }
 /** A page draws again a moment after its records changed. */
@@ -37,7 +38,7 @@ const hands = (win: Window) => {
     el.value = value; tell(el, "input"); tell(el, "change");
   };
   return {
-    all, press, type, text: (at: string) => all(at).join("|"),
+    win, all, press, type, text: (at: string) => all(at).join("|"),
     /** Fills in the open form and sends it. */
     async fill(values: Record<string, string>) { for (const [k, v] of Object.entries(values)) type(k, v); const f = every("dialog form").find(shown); if (f) tell(f, "submit"); await drawn(); },
     async send(at: string) { tell(every(at)[0] as HTMLElement, "submit"); await drawn(); },
@@ -102,6 +103,40 @@ describe("the ready-made apps for a team", () => {
       await by.press("The usual list");
       expect(by.all("#usual .step")).toHaveLength(12);
     });
+  });
+  it("lets somebody take what nobody has with one press", { timeout: 60_000 }, async () => {
+    const seed = { "app:me": JSON.stringify("Tom Reed") };
+    await use(starters, async (by) => {
+      await by.press("Somebody new");
+      await by.fill({ name: "Mina Park", start: day(5) });
+      // The laptop is for two weeks before the first day: that is today for somebody who comes in five days, and not late.
+      expect(by.text("#everybody")).toMatch(/Mina ParkStarts in 5 days$/);
+      expect(by.all("#path .bad")).toEqual([]);
+      await by.press("Take it: Order the laptop and what goes with it. Nobody has it yet");
+      expect(by.text("#path")).toMatch(/Order the laptop and what goes with itTRTom ReedToday/);
+      await by.press("Be the buddy: Mina Park. Nobody has it yet");
+      expect(by.text("#one-pair")).toMatch(/Tom Reed, buddy/);
+      expect(by.text("#path")).not.toMatch(/No buddy yet/);
+      await by.press("Undo");
+      expect(by.text("#one-pair")).toMatch(/Be the buddy/);
+    }, seed);
+    await use(launch, async (by) => {
+      await by.press("New launch");
+      await by.fill({ name: "New website", day: day(10) });
+      await by.press("Take it: Price and terms. Nobody has it yet");
+      await by.press("Only mine");
+      expect(by.all("#areas h3")).toEqual(["Price and terms"]);
+    }, seed);
+  });
+  it("offers nothing to change to somebody who may only look", { timeout: 60_000 }, async () => {
+    for (const [page, tabs] of [[launch, ["All launches", "Check"]], [starters, ["To do", "Arriving"]], [incident, ["Past", "Now"]], [runsheet, ["All events", "The day"]]] as const) {
+      await use(page, async (by) => {
+        (by.win as unknown as { can: unknown }).can = (what: string, table: string) => { expect(["add", "edit"]).toContain(what); expect(composePage(page).html).toContain(`"${table}":{"one"`); return false; };
+        for (const tab of tabs) await by.press(tab);
+        const left = [...by.win.document.querySelectorAll("main button, main input")].filter((el) => !el.closest("[hidden], [data-mini-needs]") && !(el as unknown as HTMLButtonElement).disabled).map((el) => (el.getAttribute("aria-label") || el.textContent || "").trim());
+        expect(left.filter((x) => /^(Change|Take|Be the|Done|Ready|Not ready|Go$|No go|Add|New|Move|\d+ min)/.test(x))).toEqual([]);
+      }, { "app:me": JSON.stringify("Tom Reed") });
+    }
   });
   it("keeps the usual list as it was changed, also before anybody was added", { timeout: 60_000 }, async () => {
     await use(starters, async (by) => {
