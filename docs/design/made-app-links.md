@@ -113,6 +113,17 @@ of the answer in the discussion, and so in their inbox. Someone who may only loo
 **Taken in the inbox.** "I have this" stands with the comments. A text field for who has the record (owner, assignee, taken by…) gets their name when it is empty
 or still has the name of whoever handed it over. Somebody else's name stays.
 
+**How much an app sends** is each person's own choice, for each app and organisation, kept on their computer (`ui/shell/src/state/inboxApps.ts`; the rules
+are in `inboxAppsLogic.ts`). It is made in one window, opened from a row's "…", the app's menu, the command bar and Settings > Notifications.
+
+- *Only what is for you*, what it is when nothing was chosen: mentions, answers, what was handed over and what needs a yes. The Portal's rows, as always.
+- *Everything*: also each comment, and what teammates add. Mini makes these rows itself (`inboxAppsAll.ts`) from the shared records and comments the person can
+  read, from the moment they chose it, for two weeks each and only while the app is shared. What the Portal told already is not told twice, one person's many additions in a row are one line, and
+  "read" is kept on the computer. They need no answer, so they never count as waiting.
+- *Nothing*: unread rows wait under Muted at the end of the inbox, uncounted, and come back with another choice. Nothing is deleted, and the sender is not told.
+
+A new way for an app to tell somebody asks `appReaches(scope, app)` first, and needs no choice of its own.
+
 Not brought along: what an agent wrote for somebody, and what was written where no Mini with this ran (a phone, an older Mini), though an approval is caught
 up when the record is next on show. Asking again does not set the record's own field back.
 
