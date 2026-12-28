@@ -85,6 +85,16 @@ export interface RecipeFile {
 export const fileDefaults = (recipe: Recipe): { label: string; value: string }[] =>
   recipe.inputs.filter((i) => i.default && !OWN_THINGS.has(i.type) && !secretInput(i)).map((i) => ({ label: i.label, value: noSecrets(i.default ?? "") }));
 
+/** The values typed into a routine's inputs that a file could carry: not a password or key, nor something of the person's own. */
+const typedInto = (recipe: Recipe, r: Routine): { name: string; label: string; value: string }[] =>
+  recipe.inputs.flatMap((i) => {
+    const value: unknown = isRecord(r.inputs) ? r.inputs[i.name] : undefined;
+    return typeof value === "string" && value && !OWN_THINGS.has(i.type) && !secretInput(i) ? [{ name: i.name, label: i.label, value }] : [];
+  });
+/** Those of every routine that would go, for the person to look over first. */
+export const routineValues = (recipe: Recipe, routines: readonly Routine[] = []): { label: string; value: string }[] =>
+  shareableRoutinesOf(recipe, routines).flatMap((r) => typedInto(recipe, r).map((v) => ({ label: `${v.label}, in “${r.label}”`, value: noSecrets(v.value) })));
+
 export const secretInput = (i: RecipeInput): boolean => secretKey(i.name) || secretKey(i.label);
 
 /** "Digest: May/June" → "Digest May June.mini-recipe.json", a name every system takes. */
@@ -97,8 +107,11 @@ export function recipeFileName(title: string): string {
 export const shareableRoutinesOf = (recipe: Recipe, routines: readonly Routine[] = []): Routine[] =>
   routines.filter((r) => r.recipeId === recipe.id && !r.heartbeat && !r.note && !r.cover).slice(0, MAX_FILE_ROUTINES);
 
-/** `reader`: what the person at the other end does with it, for what is said of the things left out. */
-export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: string; routines?: readonly Routine[] }): RecipeFile {
+/**
+ * `reader`: what the person at the other end does with it, for what is said of the things left out. `routineValues`: what was
+ * typed into the routines goes along; absent, each goes without it.
+ */
+export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: string; routines?: readonly Routine[]; routineValues?: boolean }): RecipeFile {
   const reader = o.reader ?? "opens the file";
   const left: string[] = [];
   const say = (s: string) => { if (!left.includes(s)) left.push(s); };
@@ -156,15 +169,7 @@ export function makeRecipeFile(recipe: Recipe, o: { defaults: boolean; reader?: 
       continue;
     }
     if (r.botTrigger) say(`The Bot triggered after “${r.label}”. Whoever ${reader} picks one of theirs.`);
-    const cleanInputs: Record<string, string> = {};
-    if (o.defaults && isRecord(r.inputs)) {
-      for (const spec of recipe.inputs) {
-        const val = r.inputs[spec.name];
-        if (typeof val !== "string" || !val) continue;
-        if (OWN_THINGS.has(spec.type) || secretInput(spec)) continue;
-        cleanInputs[spec.name] = words(val, `the routine “${r.label}”`);
-      }
-    }
+    const cleanInputs = Object.fromEntries(o.routineValues ? typedInto(recipe, r).map((v) => [v.name, words(v.value, `the routine “${r.label}”`)]) : []);
     const cleanEventInputs = portableEvent && isRecord(r.eventInputs)
       ? Object.fromEntries(Object.entries(r.eventInputs).filter(([k, v]) => typeof v === "string" && v && recipe.inputs.some((i) => i.name === k)))
       : undefined;
