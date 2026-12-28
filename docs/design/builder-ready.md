@@ -219,6 +219,10 @@ left out in the last seven days), for a reception, a practice, a library or volu
 The fourteenth is **Campaigns** (what goes out when and where, each piece from the first draft to a yes, the pictures with who made them and until
 when they may be used, and what it brought), for a marketing team. It publishes nothing: the words are copied to where they go out.
 
+**Articles** (each article from the first idea through writer, editor and last reader, every word that changed marked, release days with the
+articles in their order, pictures with who has to be named, and corrections) is for a small publisher, a magazine or a club letter. It publishes
+nothing either.
+
 The fifteenth is **Field jobs** (who goes to which customer, who is there now, what was done with its photos, what is left for the next shift,
 and the parts from the van), for a team that works at other people's places. "I am here", "Not finished" and "Done" are entries with their time,
 so whatever is written without a connection falls into its place later, and the last thing said holds.
@@ -313,6 +317,10 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
   every answer stays, and a change that was wanted is worked into the next draft, which starts from the words of the last one. A yes
   asked for in the inbox counts the same way, for the words the draft had when it was asked. Nobody is
   offered a yes to their own piece unless they are the one who is asked, and a yes that somebody gave elsewhere is written down in their name.
+- **A last read is for exactly one text, and nobody writes over anybody.** In Articles the last read keeps a short mark of the text it was given
+  to, so a comma changed later asks for it again. What the next person changes is a version of its own, shown against the one it was written from.
+  Two versions written from the same text at once both stay: the newer one shows what the other changed, until somebody says that it is in.
+  Whoever hands in a first text has met its day, so that date goes and the release day's counts from there.
 - **What people say is a record, so two at once both count.** In Branch stock nobody writes how many there are: what came in, went out, was
   sent or was counted is added, and the app works out the rest, also from entries that arrive late. In Branch shifts "I cannot come" and "I can
   take it" are answers of their own, so somebody who may only add can say them, and whoever plans gives the shift. A swap changes both
