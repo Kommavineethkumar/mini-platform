@@ -136,7 +136,7 @@ function colourOf(name: string, p: SayPart): { ink: string; fill: string; says: 
   if (own) return { ink: `var(${own.name})`, fill: `var(${own.name})`, says: n in COLOURS ? n : `the app’s ${own.label.toLowerCase()} color` };
   if (/^#[0-9a-f]{6}$/.test(n)) return { ink: n, fill: n, says: n };
   const hex = COLOURS[n];
-  return hex ? { ink: hex, fill: n === "yellow" ? YELLOW_FILL : hex, says: n } : null;
+  return hex ? { ink: hex, fill: n === "yellow" ? YELLOW_FILL : hex, says: n } : null; // style-ok: a color by its name
 }
 
 type Scope = "text" | "background" | "corners" | "size" | "";

@@ -20,6 +20,26 @@ The ask goes to the model with a short note naming each pinned part, where it is
 “Add habit”" under them. Once the new version loads, the parts you pointed at glow briefly, so you see what changed
 without hunting for it.
 
+## Say it and it happens
+
+The box in a part's panel takes a plain ask and does it at once, with no model: "make it red", "bigger and bold", "round corners",
+"move it up", "say “Save”", "hide it". It is the change that the panel's own controls make, so it shows at once and Undo takes it back.
+The panel says what Enter will do before it is pressed ("Enter makes the text blue and bold, right away."), and **Ask Builder's AI instead**
+is beside it. `core/sayHand.ts` reads a few fixed patterns and never guesses: every word has to fit, a color that could not be read on what
+is behind it is left out, a part the app's code goes by does not move, and all else goes to the model as typed.
+
+## Several parts, each with its own words
+
+- **Add to a list, send later** (Shift+Enter) puts a part and what is said about it in a list above the chat box, up to eight. Once there is
+  a list, Enter adds to it, and Ctrl or ⌘ with Enter sends all of it. The rings on the app have the same numbers as the list.
+- Press a line to select that part again and change its words; × takes it out. Parts with no words of their own work as before beside it.
+- Send makes one change of all of them, one version and one Undo: `Make these changes:` and a line for each, `On the button “Save”: make it
+  green`. Words left in the box go along as a line of their own.
+- The places are looked for again in every version that is shown (`locate`), by place and name, for a change may have moved them.
+
+A teammate's comment on a part goes in the same list with **Change this**, with who asked for it. It was made on the version the team has, so
+the part is found in the version on screen first. Until it is, its words go along and its place does not. Comments with no part go in the box.
+
 ## References, and how it goes further
 
 - Panze, "AI App Builder Workspace (Agent + Code Editor)", https://dribbble.com/shots/27602401: the prompt and the app
@@ -43,7 +63,8 @@ characters) before they reach the ask. Commands into the frame are taken only fr
 ## Code
 
 - `apps/builder/src/core/point.ts`: the setting, pins, the ask note and its parsing, tweaks, and the in-frame pointer.
+- `apps/builder/src/core/sayHand.ts`: plain asks, done by hand; `src/ui/HandPanel.tsx` has the box.
 - `apps/builder/src/core/preview.ts`: `buildAppDoc` adds the pointer when `point` is set (never with `smoke`).
 - `apps/builder/src/ui/usePreview.ts`, `PreviewPane.tsx`: the Point button, pins and glow sent to the frame.
 - `apps/builder/src/ui/Thread.tsx`, `App.tsx`: pins above the box, quick changes, and the ask that carries them.
-- Tests: `apps/builder/test/point.test.ts`, `apps/builder/test/thread.test.tsx`.
+- Tests: `apps/builder/test/point.test.ts`, `say-hand.test.ts`, `hand.ui.test.tsx`, `thread.test.tsx`, `team-todo.test.ts`.
