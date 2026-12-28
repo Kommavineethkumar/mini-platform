@@ -164,6 +164,12 @@ describe("what a new record starts from", () => {
     expect(form.read()).toMatchObject({ name: null, kind: "Phone", cost: 300, due: day(7), notes: null });
   });
 
+  it("leaves out a choice that is what a new one has anyway", async () => {
+    await open({ values: { id: "a1", createdAt: day(0), name: "Desk 4", kind: "Laptop", notes: "By the window" } });
+    await press("Save as template");
+    expect(ticks()).toEqual(["-Name: Desk 4", "-Kind: Laptop", "+Notes: By the window"]);
+  });
+
   it("says what is missing, and removes with a way back", async () => {
     await open();
     await press("Save as template");

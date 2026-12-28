@@ -85,7 +85,7 @@ export const STARTS_BLOCK = r`function miniStarts(o) {
       const kept = v ? v.set[f.name] : undefined, x = kept !== undefined && !f.typed ? kept : held(f);
       if (x === undefined) continue;
       // Of a record that is there, its name is its own, and so is what every new one starts with anyway.
-      const on = kept !== undefined || (id ? f.name !== o.title && String(o.blank[f.name]) !== String(f.raw()) : JSON.stringify(f.raw()) !== JSON.stringify(f.was));
+      const on = kept !== undefined || (id ? f.name !== o.title && String(o.blank[f.name] ?? (f.input.tagName === "SELECT" ? f.input.options[0].value : "")) !== String(f.raw()) : JSON.stringify(f.raw()) !== JSON.stringify(f.was));
       const row = miniEl("label", "mk-check"), tick = miniEl("input", "", null, { type: "checkbox" }), said = miniEl("span", "", cap(f));
       tick.checked = on;
       said.append(miniEl("span", "sub", word(f, x)));
@@ -116,7 +116,7 @@ export const STARTS_BLOCK = r`function miniStarts(o) {
         save.focus();
       },
       gone: () => { now = ""; paint(); lay(null); },
-      back: (to) => { now = to; paint(); lay(one()); select.focus(); },
+      back: (to) => { now = to; paint(); lay(one()); if (!Object.keys(put).length) filled.textContent = ""; select.focus(); },
     });
   };
   select.addEventListener("change", () => { now = select.value; paint(); lay(one()); });
