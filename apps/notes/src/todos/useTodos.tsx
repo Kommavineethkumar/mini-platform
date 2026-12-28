@@ -12,7 +12,7 @@ import { useLabSwitch } from "../labSwitch";
 import type { NotesRefs, Ref, Sel } from "../ui/types";
 import { countTodos, setTodo, type Todo } from "./model";
 import { showTodo } from "./showTodo";
-import { TodoPage } from "./TodoPage";
+import { TodoPage } from "../later";
 import "./todos.css";
 
 export const TODOS_LAB = "labsTodos";

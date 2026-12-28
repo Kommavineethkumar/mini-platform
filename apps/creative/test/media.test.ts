@@ -6,11 +6,26 @@ import {
   cardWords, fileMedia, isCardMedia, kindText, linkAddress, linkLine, linkMedia, mediaLab, mediaLabel, mediaOf, peekOf, readTransfer,
   siteStamp, sizeText, type TransferLike,
 } from "../src/media";
-import { laneAt, noteOnce, typingIn } from "../src/mediaDrop";
+import { CODE_LINK, laneAt, makeCards, noteOnce, typingIn } from "../src/mediaDrop";
 
 const pic = { k: "picture", src: "data:image/webp;base64,UklGRg==", w: 320, h: 200, tone: "#a0b0c0" };
 const transfer = (data: Record<string, string>, files: File[] = []): TransferLike => ({
   files, types: [...Object.keys(data), ...(files.length ? ["Files"] : [])], getData: (t) => data[t] ?? "",
+});
+
+describe("making the cards", () => {
+  it("leaves out a link that may let someone in, and says so; the other things are added", async () => {
+    const added: string[] = [], said: string[] = [];
+    const add = (_lane: string, text: string) => { added.push(text); };
+    await makeCards([
+      { kind: "link", url: "https://example.com/list?access_token=abc" }, { kind: "link", url: "https://example.com/magic-link/9f3a7c2b1d8e4f60aa" }, { kind: "link", url: "https://example.com/plan?page=2" },
+    ], "ideas", add, (t) => { said.push(t); });
+    expect(added).toEqual(["example.com › plan"]);
+    expect(said.join(" ").split(CODE_LINK)).toHaveLength(2);
+  });
+  it("still shows such a link on a card that is on the board", () => {
+    expect(isCardMedia({ k: "link", url: "https://example.com/list?access_token=abc", host: "example.com" })).toBe(true);
+  });
 });
 
 describe("media on a card", () => {

@@ -414,7 +414,7 @@ ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports, backs up and fills the app with marked sample records: write none of that.
 ${OPEN_RECORD_BUILD_TEXT}
 ${RECORD_LINK_TEXT}
-- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". Keep settings with save(), not in a table, and no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename a field, give it the new name in "fields" and add beside "fields" "moved": {"mobile": "phone: text"} (new name: old name and old type): it keeps its values. Another type keeps every value that fits it.
+- Never store a total: work it out from the records, or declare it in one: "total": "worked: price times amount". No settings in a table, no records in localStorage. When another copy changes a setting, window gets a "storage" event: load() it and redraw, saving nothing. Changing an app: a new field is empty on old records, a word taken out of a choice stays on them; to rename a field, give it the new name in "fields" and add beside "fields" "moved": {"mobile": "phone: text"} (new name: old name and old type): it keeps its values. Another type keeps every value that fits it.
 - Mini lets the person share the records with their workspace, at the top or in an empty <div data-mini-team></div>: write no sharing or sign-in, never say only they see them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 ${NEEDS_BUILD_TEXT}
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
@@ -698,7 +698,13 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const olds = f.moved ?? [];
       for (const k of beside(f)) delete out[k];
       if (from && equal(out[f.name], from[f.name])) continue;
-      if (from && !blank(from[kept(f.name)])) out[kept(f.name)] = null;
+      const said = from?.[kept(f.name)];
+      if (from && !blank(said)) {
+        // Several files, kept by a later version of the app, where this one shows the first: only that one changes, the others stay.
+        const id = (k: unknown) => (k as { id?: unknown } | null)?.id;
+        const others = f.type === "file" && !f.many && Array.isArray(said) ? said.filter((k) => id(k) !== undefined && id(k) !== id(from[f.name]) && id(k) !== id(out[f.name])) : [];
+        out[kept(f.name)] = others.length > 0 ? [...(blank(out[f.name]) ? [] : [out[f.name]]), ...others].slice(0, limits.files) : null;
+      }
       let here = f;
       for (const [i, old] of olds.entries()) {
         const v = turn(old, out[here.name]);
@@ -868,7 +874,11 @@ export function recordTools(limits: typeof RECORD_LIMITS, rules: RepeatRules | n
       const first = out[kept(f.name)];
       if (v !== undefined && !native(f, v)) {
         // Of another kind than the field is now. What was put in stays beside it, whether or not it could be read as this kind.
-        if (!blank(first) && native(f, first)) v = first;
+        if (!blank(first) && native(f, first)) {
+          // A version of the app from before there could be several put in one: it is with the others.
+          const one = f.many && !blank(v) && !(first as { id?: unknown }[]).some((k) => k?.id === (v as { id?: unknown }).id) ? turn(f, v) : [];
+          v = f.many ? [...((one as unknown[] | undefined) ?? []), ...(first as unknown[])].slice(0, limits.files) : first;
+        }
         else {
           if (!blank(v) && blank(first)) out[kept(f.name)] = v;
           v = turn(f, v);
@@ -1327,26 +1337,50 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       // Listeners hear about every change once per turn, whoever made it, so an app draws from one place.
       const changed = new Set<string>();
       let drawn: () => void = () => undefined;
-      const tell = (name: string) => {
-        if (changed.size === 0)
-          queueMicrotask(() => {
-            const names = Array.from(changed);
-            changed.clear();
-            for (const n of names)
-              for (const fn of Array.from(listeners.get(n) ?? [])) {
-                try {
-                  fn(all(byName(n) as TableSpec));
-                } catch (err) {
-                  fail(err);
-                }
-              }
-            drawn();
-          });
+      let wanted = false;
+      let later: ReturnType<typeof setTimeout> | undefined;
+      let free = 0;
+      const draw = () => {
+        const names = Array.from(changed);
+        const from = Date.now();
+        changed.clear();
+        wanted = false;
+        clearTimeout(later);
+        later = undefined;
+        for (const n of names)
+          for (const fn of Array.from(listeners.get(n) ?? [])) {
+            try {
+              fn(all(byName(n) as TableSpec));
+            } catch (err) {
+              fail(err);
+            }
+          }
+        drawn();
+        // Out of sight, drawing takes a twentieth of the time at most, and what the app shows elsewhere is ten seconds old at most.
+        free = Date.now() + Math.min(10_000, Math.max(1_000, (Date.now() - from) * 20));
+      };
+      /** Every app open in the window works on one thread with the one on screen, so an app out of sight must not draw again for each change made elsewhere. */
+      const unseen = () => win.document.visibilityState === "hidden" || win.document.documentElement.hasAttribute("data-frame-hidden");
+      const tell = (name: string, elsewhere = false) => {
         changed.add(name);
+        if (wanted) return;
+        const wait = elsewhere && unseen() ? free - Date.now() : 0;
+        if (wait > 0) {
+          later ??= setTimeout(draw, wait);
+          return;
+        }
+        wanted = true;
+        queueMicrotask(draw);
       };
-      const tellAll = () => {
-        for (const t of cfg.tables) tell(t.name);
+      const tellAll = (elsewhere = false) => {
+        for (const t of cfg.tables) tell(t.name, elsewhere);
       };
+      const seen = () => {
+        if (later !== undefined && !unseen()) draw();
+      };
+      win.document.addEventListener("visibilitychange", seen);
+      const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+      if (typeof Observer === "function") new Observer(seen).observe(win.document.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
       // Once the page has all its parts. Looking asks the person nothing: an app they have not chosen is not read.
       queueMicrotask(() => {
         const heard = new Set<string>();
@@ -1598,7 +1632,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         if (!name || !id) {
           void load().then(() => {
             if (any()) settle();
-            tellAll();
+            tellAll(true);
             look();
           }, () => undefined);
           return;
@@ -1615,9 +1649,9 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         else own.delete(id);
         if (next && !real) {
           settle();
-          tellAll();
+          tellAll(true);
         }
-        tell(t.name);
+        tell(t.name, true);
         look();
       });
 

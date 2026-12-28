@@ -587,7 +587,15 @@ export function mountTeamBar(team: TeamRecords, doc: Document, onAsk?: (cb: () =
     draw();
   };
   const write = (key: string, text: string) => { drafts.set(key, text); if (box?.getAttribute("data-box") === key) box.value = text; };
-  const count = async () => { try { mine = await team.countMine(); } catch { mine = 0; } };
+  /**
+   * How many records of their own the person has, where the line says it. Counting reads every one of them, and the state changes
+   * with each change a teammate makes, in every app that is open.
+   */
+  const count = async () => {
+    const s = team.state();
+    if (panel !== "share" && !asked && !(s.shared && (s.undecided || toOpen))) return;
+    try { mine = await team.countMine(); } catch { mine = 0; }
+  };
   function draw() {
     if (gone) return;
     const s = team.state();

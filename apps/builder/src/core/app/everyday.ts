@@ -58,7 +58,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const held = [];
       for (const other of Object.keys(s.all)) for (const x of miniSpec(other).fields)
         if (x.type === "link" && x.need && x.more.trim().toLowerCase() === s.key.toLowerCase()) held.push(...mini.table(other).all().filter((n) => n[x.name] === id && n.demo === opened.demo).map(() => other));
-      if (held.length) return form.error((held.length === 1 ? "1 record in " : held.length + " records in ") + held[0].replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase() + " still belong" + (held.length === 1 ? "s" : "") + " to this. Move or remove " + (held.length === 1 ? "it" : "them") + " first.");
+      if (held.length) return form.error((held.length === 1 ? "1 record in " : held.length + " records in ") + held[0].replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase() + (held.length === 1 ? " still belongs to this. Move or remove it first." : " still belong to this. Move or remove them first."));
       try {
         const gone = table.remove(id);
         d.close();
@@ -89,7 +89,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   miniCss("finder", ${css.finder});
   const s = miniSpec(tableName), o = options || {}, table = mini.table(s.key), known = (n) => s.fields.find((f) => f.name === n), changed = () => { if (o.onChange) o.onChange(); };
   const own = o.also, base = own ? own.get() : undefined, title = known(s.title), box = miniEl("input", "field", null, { type: "search", placeholder: "Search", "aria-label": "Search " + (o.label || s.key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()), autocomplete: "off", "data-k": "q" });
-  const flat = (v) => String(v).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(), where = "app:find:" + s.key;
+  const flat = (v) => String(v).normalize("NFKD").replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u0640]/g, "").toLowerCase().replace(/ı/g, "i").normalize("NFC"), where = "app:find:" + s.key;
   const by = (o.by || s.fields.filter((f) => f.shown && f.type === "choice").slice(0, 2).map((f) => f.name)).map(known).filter((f) => f && /^(choice|link|yesno)$/.test(f.type));
   const sorts = [["", "Newest first"], [s.title, title.label + ", A to Z"]];
   if (o.skip && o.skip.includes(String(o.sort || "").replace(/^-/, ""))) sorts.unshift([o.sort, "In order"]);

@@ -63,6 +63,7 @@ is checked.**
    Mini's four (Mini standard, Compact, Friendly, Document).
 2. **Mini standard** gives every app the same calm, soft look, in a colour that suits its subject, the one its icon would have
    ([app kit](builder-app-kit.md#the-soft-look)).
+   A team can pick [one of those soft colours](builder-team-apps.md#rules-for-the-teams-apps) for all its new apps in this style.
    **Any other style** gives its colour, spacing and typeface to every app made in it, and the plan picks only the layout for the job.
    So a workspace that wants its apps in one colour sets a style, and nothing changes for one that has.
    The style's rules go to the model either way.

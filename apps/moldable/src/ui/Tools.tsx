@@ -10,6 +10,7 @@ import type { SurfaceProps } from "../services";
 import { tellTeam } from "../teamDid";
 import type { TeamViews } from "../teamViews";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ExportDialog } from "./ExportDialog";
 import { useFocusAfter } from "./hooks";
 import { MenuButton } from "./MenuButton";
 import { useNav } from "./nav";
@@ -34,6 +35,7 @@ export function Tools(p: SurfaceProps) {
   const [tools, setTools] = useState(() => session.listTools());
   const [selectedId, setSelectedId] = useState<string>();
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState<{ tool: Tool; title: string; source: string }>();
   // What a dialog asks about, with the room it was opened over: in another team it is not the same question.
   const [sharing, setSharing] = useState<{ tool: Tool; was?: TeamView; book: TeamViews }>();
   const [stopping, setStopping] = useState<{ view: TeamView; book: TeamViews }>();
@@ -175,16 +177,20 @@ export function Tools(p: SurfaceProps) {
       ))}
     </ul>
   );
-  const exportTool = async (t: Tool, title: string, source: string) => {
-    if (!p.services.exportToBuilder || !source.trim()) return;
-    setProblem("");
-    setNotice("");
+  /** The first of the script's variables that this view is for. */
+  const shownIn = (t: Tool): unknown => {
     const def = session.views.list().find((d) => d.id === `tool:${t.id}`);
     const values = session.variables();
     const fitKey = def ? Object.keys(values).find((k) => { try { return def.when(values[k]); } catch { return false; } }) : undefined;
-    const sample = fitKey ? values[fitKey] : undefined;
+    return fitKey ? values[fitKey] ?? undefined : undefined;
+  };
+  const exportTool = async (t: Tool, title: string, source: string, withData = false) => {
+    setExporting(undefined);
+    if (!p.services.exportToBuilder || !source.trim()) return;
+    setProblem("");
+    setNotice("");
     try {
-      const ok = await p.services.exportToBuilder(exportFromTool({ id: t.id, title, source }, { sample }));
+      const ok = await p.services.exportToBuilder(exportFromTool({ id: t.id, title, source }, { [withData ? "sample" : "like"]: shownIn(t) }));
       if (ok) setNotice("Opened in Builder.");
       else setProblem("Builder is not installed here. Get it in the Library.");
     } catch {
@@ -222,10 +228,11 @@ export function Tools(p: SurfaceProps) {
         {tool && (
           <ToolEditor key={tool.id} tool={tool} session={session} inspect={p.inspect} talk={p.labs?.moldTalk === true} team={teamOf(tool)}
             onDuplicate={() => void create(`${tool.id}-copy`, `${tool.title} copy`, tool.source, tool.changes)}
-            onExportToBuilder={p.services.exportToBuilder ? (title, source) => void exportTool(tool, title, source) : undefined}
+            onExportToBuilder={p.services.exportToBuilder ? (title, source) => { if (shownIn(tool) === undefined) void exportTool(tool, title, source); else setExporting({ tool, title, source }); } : undefined}
             onDelete={() => setDeleting(true)} />
         )}
       </Panel>
+      {exporting && <ExportDialog what="view" onExport={(withData) => void exportTool(exporting.tool, exporting.title, exporting.source, withData)} onClose={() => setExporting(undefined)} />}
       {deleting && tool && <ConfirmDialog title="Delete this view?" message={`"${tool.title}" will no longer appear as a tab.${team && book?.ofMine(tool.shareId) ? ` It stays shared with ${team.name} until you stop sharing it.` : ""}`} confirm="Delete view" onConfirm={() => remove(tool)} onCancel={() => setDeleting(false)} />}
       {sharing && team && sharing.book === book && <ShareView tool={sharing.tool} book={book} team={team.name} was={sharing.was} unsaved={hasDraft(session, sharing.tool.id)} onShare={share} onClose={() => setSharing(undefined)} />}
       {stopping && team && stopping.book === book && <ConfirmDialog title="Stop sharing this view?" message={`“${stopping.view.title}” leaves the list for everyone in ${team.name}. Copies people added stay with them.${stopping.view.together ? " What people put in it is cleared." : ""}`} confirm="Stop sharing" onConfirm={stop} onCancel={() => setStopping(undefined)} />}

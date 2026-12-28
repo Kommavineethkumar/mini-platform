@@ -18,7 +18,7 @@ import { pinChat } from "./chatPlace";
 import { shownRunStatus } from "./childRequests";
 import { keyLabel } from "./CommandPalette";
 import type { ChatFilter, Controller, UiState } from "./controller";
-import { DeleteConfirm } from "./DeleteConfirm";
+import { DeleteConfirm } from "../later";
 import { copyChatLink } from "./export";
 import { foundWords } from "./foundWords";
 import { KeptAnswers } from "./KeptAnswers";

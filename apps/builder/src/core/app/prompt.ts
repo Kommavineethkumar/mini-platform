@@ -3,6 +3,7 @@
 // change it on purpose or not at all. Only the current file ever goes back to the model, never
 // older turns, which keeps every request inside a small model's memory.
 // Pure: no DOM, no Preact.
+import { currencyIn } from "@mini/types/currencies";
 import { HAND_TEXT, hasHand } from "../hand";
 import { PRINT_BUILD_TEXT } from "./print";
 import { BUILD_DESIGN_TEXT, lookText, PLAN_DESIGN_TEXT, PLAN_LOOK_FORMAT, PLAN_STYLE_FORMAT } from "./design";
@@ -115,7 +116,7 @@ OUTPUT FORMAT
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
-- Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}].
+- Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence, read before installing>"}].
 - Then only the file: start with <!doctype html>, end with </html>, no fences. Past ${FILE_LIMIT_KB} KB it is cut off, so stay well under: few comments, one function for like views, no extras.
 
 HARD RULES
@@ -125,7 +126,8 @@ HARD RULES
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, or ask in a <dialog>.
-- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
+- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat) and undefined as the locale: Mini fills in the app's language and each person's country. An amount is in one named currency for everyone.
+- The app speaks the language of the request: every word on the page, the choices, the examples, the name and the description, with its tag in <html lang>. Names in code stay ASCII, so a table then says its words: "one":"Rechnung","many":"Rechnungen","labels":{"due":"Fällig am"}.
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
 MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)
@@ -137,9 +139,9 @@ MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack 
 - Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
 ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
-- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: only localStorage, load(), save(), mini.table and the other mini calls (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat); it may await, and ends with return "what it did in a few words". Let errors through (Mini tells the person), unless a failed call is itself the answer (is this site up?). A job never sees the examples; its mini.notify shows once its work is saved. A run can be late (only the latest missed time is made up), so take the day or month a report is about from mini.due, a Date (now, when the person runs it), and the time of a measurement from new Date(). Save results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch, and the person can move the time there, so the page's own text never names the time or day. A changed job keeps its id.
+- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: only localStorage, load(), save(), mini.table and the other mini calls (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat); it may await, and ends with return "what it did in a few words". Let errors through (Mini tells the person), unless a failed call is itself the answer (is this site up?). A job never sees the examples; its mini.notify shows once its work is saved. A run can be late (only the latest missed time is made up), so take the day or month a report is about from mini.due, a Date (now, when the person runs it), and the time of a measurement from new Date(). Save results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch; the person can move the time there, so the page never names it. A changed job keeps its id.
 - Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
-- Files: <input type="file"> with FileReader to read one; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
+- Files: <input type="file"> with FileReader to read one; a Blob with URL.createObjectURL and a[download] to save one.
 ${PRINT_BUILD_TEXT}
 - const note = await mini.open("https://site.example/page"), from a button press only, asks the person and opens a website; note is "" or a sentence to show. Never <a href>, window.open, or in a job or tool.
 
@@ -153,7 +155,7 @@ THE PAGE
 - Any other dialog is a <dialog class="dialog"> with a <form> whose submit handler calls preventDefault(), Save, Cancel and a .form-error. After removing anything, undoToast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
 - Use the PAGE structure in the request and the supplied controls.
-- Everyone can use it: what is pressed is a <button> (a row that opens has one round its title), a button with only a sign has an aria-label that says which ("Delete Milk"), each field has a label, colours come from the variables, never outline:none.
+- Everyone can use it: what is pressed is a <button> (a row that opens has one round its title), a button with only a sign has an aria-label that says which ("Delete Milk"), each field has a label, never outline:none.
 - Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent), var(--danger) and the tones under DESIGN, never a fixed colour.
 - Keep settings and single values under app: keys with load() and save().
 - Check the worked example before returning the file.
@@ -230,7 +232,7 @@ const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the n
 
 HOW TO WORK (think briefly, at most about 300 words of planning; then write only the brief)
 1. Understand the use case. Who is this for, and what job are they doing in real life? Name it, even when the request is two words.
-2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in.
+2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in, and plan every word of the app in it.
 3. Work the request out into the whole job, however short it is. Picture the person on the first day (a few entries), after two months (a hundred) and on a bad day (a typo, a wrong delete, something overdue), and plan what each of these needs. A small tool is one view with 3–5 linked actions, finished. Something kept over time is a table with every field the job really has (what it is, how much, when, who, what state it is in, a note), so two words like "shopping list" still give an amount, a shop or aisle and a way to clear what is bought. When the work has several kinds of things, or the person asks for a complete or full app (a CRM, hiring, stock, projects, helpdesk), plan the complete app: a table for each kind, linked; 2 to 5 views, one for each job (an overview of what needs attention, a view per main kind with its detail, a report when totals matter). Say for each list which filters it has and what comes first. Everything you plan must be finished in one file well under ${FILE_LIMIT_KB} KB, so leave out what the job does not need, extra charts, reports and settings first.
    Every app that keeps records already has these, so name them in one line and spend no more words on them: a dialog to add and edit, Remove with Undo, search, filters and sorting over a list, import, export and backup (Mini's Records button), and everything kept when it is closed. When the person needs a file in a shape of its own, plan it as a button; an export includes linked records (a candidate's notes) or says what it leaves out.
 4. Map it onto Mini (below). When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
@@ -300,12 +302,19 @@ export function briefSystemPrompt(): string {
  * `material` is what the person started the app from (core/seed.ts `materialOf`), when another app handed something over.
  */
 export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = "", background?: string, material?: string): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes) + materialText(material) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
+  const asked = fitAsk(request) + placeText() + notesText(notes) + materialText(material) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
   const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
   return [system(), { role: "user", content: content + page }];
+}
+
+/** Where the person is, said beside a request for a new app, so an amount starts in their money. Empty where Mini was not told (@mini/types/region). */
+export function placeText(country = (globalThis as { miniHome?: { country?: string } }).miniHome?.country): string {
+  const money = currencyIn(country);
+  if (!country || !money) return "";
+  return `\n\n(The person is in ${new Intl.DisplayNames("en", { type: "region" }).of(country) ?? country}. Where the request has amounts and names no currency, use ${money}.)`;
 }
 
 const materialText = (material?: string): string => (material ? `\n\n${material}` : "");
@@ -357,7 +366,7 @@ export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
+    { role: "user", content: `The person's request:\n${fitAsk(request)}${placeText()}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
   ];
 }
 

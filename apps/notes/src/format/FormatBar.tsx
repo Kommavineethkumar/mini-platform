@@ -11,7 +11,7 @@ import { caretBox, rangeBoxes, textOrigin } from "../placeView";
 import type { Ref } from "../ui/types";
 import { addressIn } from "./address";
 import { BLOCKS, blockOf, turnInto, type Block } from "./blocks";
-import { LinkField } from "./LinkField";
+import { LinkField } from "../later";
 import { link, linkAt, stateOf, toggle, toggleAtCaret, wordAt, type Mark, type Target } from "./model";
 import { useChosen } from "./useChosen";
 import { WordButton, fitting, type MoreButton } from "./WordsBar";

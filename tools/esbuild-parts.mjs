@@ -109,6 +109,9 @@ export function partsPlugin(metafile, parts, { workingDir = process.cwd(), front
   parts.forEach((p, i) => { for (const e of p.entries.map((e) => at(e.replace(ALL, "")))) byEntry.set(e, [...(byEntry.get(e) ?? []), i]); });
   // What is tied to an entry goes to whoever imports its file, so an entry that others import plainly gets a file in front of it.
   const shared = new Map([...sharedEntries(metafile)].map(([file, named]) => [at(file), named]).filter(([file]) => byEntry.has(file) || front(file)));
+  // A library that is no module (`module.exports`) runs inside a function, where an import of a part that waits as it is read cannot stand.
+  // It takes nothing from a part, so it stays as it is.
+  for (const [file, { format }] of Object.entries(metafile.inputs)) if (format === "cjs" && !shared.has(at(file))) byEntry.delete(at(file));
   const lines = (file) => (byEntry.get(file) ?? []).map((i) => `import "${PART}${i}";`).join("\n");
   return {
     name: "mini-parts",

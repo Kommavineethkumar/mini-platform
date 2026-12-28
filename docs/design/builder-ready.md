@@ -62,6 +62,9 @@ already is offered `Update the one you have` first.
   can be put back until something else is done.
 - **Storage:** Builder's own. `builder:starters` is the list and `builder:starter:<id>` each page. Every change is made on the list as it is then,
   and a list that cannot be read is not written over. 60 at most.
+- **Shared with an organisation** (`core/teamStarters.ts`): the page, its name, icon and words. The build plan stays with the person's own copy,
+  and the window says that words and examples written into the app go along before anything is sent. What was read is kept for offline use
+  until the Portal answers that it is no longer there or no longer theirs to open.
 
 ## What the Agent can do with them
 
@@ -135,9 +138,9 @@ tones `--accent-light`, `--accent-mid` and `--accent-deep`. The 24 lists share t
 
 ## Made for a team
 
-Most apps can be shared; thirteen are made for several people from the first minute. Each does a job that a team has together and that no app of
+Most apps can be shared; fourteen are made for several people from the first minute. Each does a job that a team has together and that no app of
 Mini's has: **Launch check** (every area says Ready, or Not ready and what is missing, and then it is go or no go), **New starters** (what
-somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads, what is known, and what to do
+somebody new needs before, on and after the first day, and who does it), **Incidents** (what is wrong, who leads and who helps, what is known, a look back, and what to do
 after), **Event day** (the plan minute by minute, with what is on now and one press to move the rest) and **Access desk** (who asks for a system,
 who says yes, who sets it up, everything to take away when somebody leaves, and a review where each owner says what stays). Access desk only
 keeps the record: it gives and takes nothing by itself and says so with "To do by hand". The sixth is **Interviews** (who talks to each
@@ -148,6 +151,8 @@ a few people plan and many come now and then. The ninth is **Purchases** (who as
 budget has left, and the list that closes the month). It pays and orders nothing: somebody orders it where they usually do and says here what it cost.
 The tenth is **Sign-offs** (what each client asked for, what they have seen, what they want changed, and who signed off what), for a studio, an
 agency or somebody who works alone.
+The eleventh is **On call** (who can be reached now and until when, the times nobody has, and what one shift hands over to the next). It rings
+nobody: it says whom to tell. What is still open can name an incident of the team's Incidents app, and goes along at every handover until it is done.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together
