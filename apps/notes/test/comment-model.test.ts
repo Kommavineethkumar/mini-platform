@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Person } from "@mini/sdk/conversations";
-import { MAX_TEXT, OLD_MS, ONLY_SUGGESTED, clearable, countWords, draftOf, drawn, forMe, inOrder, nameOf, piecesOf, problemWith, reworded, roomLeft, spaceOf, threadsOf, toSend, type Entry, type ThreadValue } from "../src/comments/model";
+import { MAX_TEXT, OLD_MS, ONLY_SUGGESTED, clearable, countWords, draftOf, drawn, forMe, inOrder, nameOf, ofDeleted, piecesOf, problemWith, reworded, roomLeft, spaceOf, threadsOf, toSend, type Entry, type ThreadValue } from "../src/comments/model";
 
 const T = "0011223344556677", U = "8899aabbccddeeff", R = "aaaaaaaaaaaaaaaa";
 const asha = { id: "usr_asha", name: "Asha" }, priya = { id: "usr_priya", name: "Priya" };
@@ -100,6 +100,16 @@ describe("naming a teammate", () => {
     expect(is(entry(`r.${T}.${R}`, reply(T, "On it"), 2000))).toBe(false);
     expect(is(entry(`s.${T}`, { t: "state", on: T, resolved: true, by: asha, at: 5 } as never))).toBe(false);
     expect(countWords(2, 1)).toBe("2 comments, 1 for you");
+  });
+});
+
+describe("comments on notes that are gone", () => {
+  it("are those on the note deleted now, and those on a missing note where nothing was said for a month", () => {
+    const now = OLD_MS * 3, lately = now - 1000, long = now - OLD_MS - 1, U = "cccccccccccccccc";
+    const all = [entry(`t.${T}`, thread(), lately), entry(`r.${T}.${R}`, reply(T, "Yes"), lately), entry(`t.${R}`, thread({ note: "n_b" }), long), entry(`s.${R}`, { t: "state", on: R, resolved: true, by: asha, at: 1 } as never, long), entry(`t.${U}`, thread({ note: "n_c" }), long), entry(`r.${U}.${R}`, reply(U, "Still here"), lately)];
+    expect(ofDeleted(all, "n_a", () => true, now)).toEqual([`t.${T}`, `r.${T}.${R}`]);
+    expect(ofDeleted(all, null, (id) => id === "n_a", now)).toEqual([`t.${R}`, `s.${R}`]);
+    expect(ofDeleted(all, null, () => true, now)).toEqual([]);
   });
 });
 

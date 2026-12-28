@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setAppCollabMode, resetCollab } from "./collabScope";
-import { askShared, openShared, sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedRef, sharedSaid, sharedViews } from "./sharedItems";
+import { askShared, goneTaps, openShared, sharedAsked, sharedForgot, sharedGone, sharedInfoOf, sharedInfos, sharedRef, sharedSaid, sharedViews } from "./sharedItems";
 import { apps, contexts, layout } from "./store";
 import { parseAppMessage } from "./bridgeMsg";
 
@@ -47,6 +47,25 @@ describe("what a view shows", () => {
     expect(sharedViews.value.size).toBe(0);
     setAppCollabMode(CANVAS, "team");
     expect(sharedViews.value.size).toBe(1);
+  });
+});
+
+describe("items that are taken back", () => {
+  it("are those of the place the view is in, and with `under` of the whole workspace with its projects", () => {
+    const seen: string[] = [], tap = (i: { appId: string; key: string; under?: true; scope: { kind: string } }) => { seen.push([i.scope.kind, i.appId, i.key, i.under ?? false].join(" ")); };
+    goneTaps.add(tap);
+    try {
+      const t = tree(team) as { accounts: { orgs: { workspaces: { projects: object[] }[] }[] }[] };
+      t.accounts[0]?.orgs[0]?.workspaces[0]?.projects.push({ id: "acc/p1", name: "Launch", role: "member" });
+      contexts.value = t as never;
+      const from = { appId: CANVAS, viewId: "main", bound: { ...team, project: "acc/p1" } as never };
+      sharedGone({ ...from, key: "launch" });
+      expect(seen.splice(0)).toEqual([`project ${CANVAS} launch false`]);
+      sharedGone({ ...from, key: "record:" }, true);
+      expect(seen.splice(0)).toEqual([`workspace ${CANVAS} record: true`, `project ${CANVAS} record: true`]);
+      sharedGone({ ...from, bound: { workspace: "personal" } as never, key: "record:" }, true);
+      expect(seen).toEqual([]);
+    } finally { goneTaps.delete(tap); }
   });
 });
 
@@ -117,6 +136,8 @@ describe("the messages", () => {
   it("an item taken back comes as its key and nothing else", () => {
     expect(read({ type: "shared.gone", key: "b1", title: "Launch", app: "dev.mini.files" })).toEqual({ type: "shared.gone", key: "b1" });
     for (const key of [undefined, "", 4, "a\nb"]) expect(read({ type: "shared.gone", key })).toBeNull();
+    expect(read({ type: "shared.gone", under: "record:", app: "dev.mini.files" })).toEqual({ type: "shared.gone", key: "record:", under: true });
+    for (const under of [undefined, "", 4, "a\nb"]) expect(read({ type: "shared.gone", under })).toBeNull();
   });
   it("a change may name its item, clean or not at all", () => {
     expect(read({ type: "shared.did", words: "took it", item: { key: "b1", title: " Camera ", scope: "x" } })).toEqual({ type: "shared.did", words: "took it", item: { key: "b1", title: "Camera" } });

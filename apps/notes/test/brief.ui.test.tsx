@@ -856,6 +856,14 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")).toBeNull();
   });
 
+  it("says before sharing when words of other notes go along, and names those", async () => {
+    const ada = briefPortal().user("usr_ada", "Ada", "member");
+    await mount(ada, { share: { title: "Plan", text: "# Goal\nShip it.", also: ["Budget", "Team"] } });
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("The brief also gets the words shown here from “Budget” and “Team”.");
+    await mount(ada, { share: { title: "Plan", text: "# Goal\nShip it.", also: [] } });
+    expect([...document.querySelectorAll('[role="dialog"]')].at(-1)?.textContent).not.toContain("also gets");
+  });
+
   it("identifies the section with an overlong heading before a Notes share", async () => {
     const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
     const text = `# Valid\nText.\n# ${"z".repeat(MAX_HEADING + 1)}\nSecond section.`;

@@ -18,8 +18,10 @@ const TABLE = /^[a-z][a-z0-9_]{0,39}$/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const ID = /^[^\s\u0000-\u001f\u007f]{1,150}$/;
 
+/** What the key of every shared record starts with. */
+export const RECORD = "record:";
 /** The key Mini knows a shared record by, as one of the team's items; and what one names, or null for any other item. */
-export const recordKeyOf = ({ table, id }: RecordAt): string => `record:${table}:${id}`;
+export const recordKeyOf = ({ table, id }: RecordAt): string => `${RECORD}${table}:${id}`;
 export function recordOfKey(key: unknown): RecordAt | null {
   if (typeof key !== "string" || !key.startsWith("record:")) return null;
   const cut = key.indexOf(":", 7);

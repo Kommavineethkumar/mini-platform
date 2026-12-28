@@ -15,6 +15,15 @@
 .notes .md > .md-block:last-child > .record-card { margin-bottom: 0; }
 @media (forced-colors: active) { .notes .record-card { border-color: CanvasText; } }
 
+/* The same record named among other words: its name, with the mark of a team's app in front. It breaks with the sentence. */
+.notes .md .record-mention { display: inline; min-width: 0; min-height: 0; margin: 0; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: inherit; font: inherit; font-weight: var(--fw-medium); text-align: start; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.notes .md .record-mention > svg { margin-inline-end: var(--sp-1); color: var(--muted); vertical-align: -0.1em; }
+.notes .md button.record-mention { cursor: pointer; }
+.notes .md button.record-mention:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill2); }
+.notes .md button.record-mention:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.notes .md .record-mention.gone { color: var(--muted); text-decoration: line-through; }
+@media (forced-colors: active) { .notes .md .record-mention { outline: 1px solid CanvasText; } }
+
 .record-picker .record-search { width: 100%; box-sizing: border-box; }
 .record-picker .record-list { max-height: min(46vh, 380px); overflow-y: auto; }
 .record-picker .record-list:empty { display: none; }

@@ -40,7 +40,7 @@ export function useBrief(ctx: typeof mini.context, scope: CollabScope | null) {
       briefEdits.current.delete(briefIdentity);
     }
   };
-  const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
+  const [briefShare, setBriefShare] = useState<{ title: string; text: string; also?: string[] } | null>(null);
   const closeBrief = () => { setBriefOwner(null); setBriefShare(null); };
   useEffect(() => {
     if (briefOwner !== null && !briefOpen) closeBrief();

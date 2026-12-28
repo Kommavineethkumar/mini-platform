@@ -26,6 +26,8 @@ import { linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked, type Linke
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { notePageLinks, teamCopyOf, teamNote } from "./about/pageLinks";
+import { moverOnly } from "@mini/types/moveWork";
+import { noteMentions } from "./teamrecords/mentions";
 import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dayStore, type DayStoreParts } from "./today/store";
@@ -1387,6 +1389,21 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     // A copy kept from before this person's access was taken away is not theirs to see.
     if (team && (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: team.removed }))?.value !== true) {
       await eachWindow(manyReader(ctx), await opening(ctx, team.entries), (rows) => found.offerTeam(rows.map((row) => row.value), team.name));
+    }
+    return found.answer();
+  },
+
+  // Which records of the team's own apps the notes mention (teamrecords/mentions.ts), for Mini's window alone: it shows a record's notes
+  // beside it, and tells the record's app nothing. The window hands over the team's notes as it just read them, as the person; without
+  // them the copy this device keeps counts.
+  async "notes.record.mentions.v1"(input, ctx) {
+    moverOnly(ctx);
+    if (typeof ctx.task === "string" && ctx.task) throw Object.assign(new Error("Only you can do this, in Mini's own window."), { code: "forbidden" });
+    const found = noteMentions(), team = teamCopyOf(ctx.context);
+    await eachWindow(manyReader(ctx), await opening(ctx), (rows) => found.mine(rows.map((row) => row.value)));
+    if (team && Array.isArray(input?.team)) found.team(input.team);
+    else if (team && (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: team.removed }))?.value !== true) {
+      await eachWindow(manyReader(ctx), await opening(ctx, team.entries), (rows) => found.team(rows.map((row) => row.value)));
     }
     return found.answer();
   },

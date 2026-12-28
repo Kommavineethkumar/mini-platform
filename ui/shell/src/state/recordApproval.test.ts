@@ -153,10 +153,13 @@ describe("ended", () => {
 });
 
 describe("nobody's Mini wrote it down", () => {
-  it("the next one to look at the record has it said, and the record itself stays as it is", async () => {
+  it("the next one of the discussion to look at the record has it said, and the record itself stays as it is", async () => {
     const scope = scopeOf("sara");
     if (scope) await answerThread({ scope, appId: APP, key: KEY, title: "Acme" }, "Nearly there", "t-1");
-    const m = ask(["ben"]); await settleAll(); pick("ben", m, LOOKS_GOOD); await seenBy("priya");
+    const m = ask(["ben"]); await settleAll(); pick("ben", m, LOOKS_GOOD);
+    // Whoever is not in the discussion cannot read what was asked there.
+    await seenBy("priya"); expect(approval()).toMatchObject({ state: "asked" });
+    await seenBy("sara");
     expect(approval()).toMatchObject({ state: "approved", by: "Ben Ode" }); expect(record()?.stage).toBe("New");
   });
 });

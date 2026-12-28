@@ -10,6 +10,7 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | Board | A record becomes a task. Its status and the task's column say the same | Mini, for whoever changed one of them |
 | Schedule | A record's dates stand on the calendar, and are moved there | Schedule asks Mini to set the record |
 | Canvas, Notes | A card that shows the record as it is now, and sets its status | Nothing to keep the same: the card is read each time, and its status is set through Mini |
+| Notes | A note names a record in a sentence, and the record lists the notes that mention it | Nothing to keep the same: the link is in the note's text, and the list is made when somebody looks |
 | Reminders | Whoever a record is for hears when it is due, once ([made-app-due-dates](made-app-due-dates.md)) | The Mini of the person who hears |
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
@@ -80,6 +81,8 @@ as someone else's word.
   link of the other shows it (the task: in an app published since it answers for both). Undo gives each its own task again. An open ask for approval of the one that went is dropped.
 - A task that was there before works the same: the record is linked, and from then on the two follow each other.
 - Someone who may only look sees and opens the record. A link they make is only theirs, and moves nothing.
+- What the app does by itself at a stage (`builder-app-records.md`, "What happens by itself") goes along with the same change, as the person, and the app says why
+  and offers Undo. Moving straight back takes it away again. A value that the table's `checks` would refuse is left out.
 - A record that comes back (`builder-app-records.md`, "Work that comes back") and is finished by its task makes the next record, in the team's app only.
   The task stays with the finished one. Moving the task back opens that one again.
 - A Mini that does not know `from: "made"` does not show the link, and leaves it as it is.
@@ -109,6 +112,22 @@ Apps that draw records share how they keep them as they are now: `@mini/sdk/reco
 asks again when one changed, once a minute and when the team is in reach again, changes a status with Undo, and tells only what draws that
 record. What it says after a change goes when a teammate gave the record another status since.
 
+## A record in a sentence, and the notes that mention it
+
+**In the note.** After "[[" the menu lists the team's records under the notes, and the chosen one goes in as an ordinary named link right there.
+Preview draws a link among other words as a small button with the name the record has now, read as the reader (`shared.look`, as for a card).
+Someone who may not see it reads the words of the link: its name, or "A record in Sales" where not everyone may see it.
+
+**Beside the record.** "Linked items" in the record's top bar has "Notes that mention it": the person's own notes and the team's, and the project's
+when the record is looked at from one. "Write a note about it" starts a note of their own with the link in it.
+
+- **Who reads what.** Mini's window reads the team's notes as the person, each time (`ui/shell/src/state/recordNotes.ts`), and hands Notes the name and
+  the links of each (`mentionEntry` in `sdk/types/recordMentions.ts`). `notes.record.mentions.v1` adds the person's own and answers Mini's window alone. A note they
+  may not open is not counted either.
+- **The made app hears nothing of it**: not a name, not how many. Nothing is written to its rooms, so taking a link out of a note is all it takes.
+- **When the notes can't be read** the list has what this computer had, and says that some may be missing.
+- **Not here:** records nobody else shares (they have no address), and notes of a project other than the one the record is looked at from.
+
 ## Asked and answered in the inbox
 
 All of it runs on what Mini has: the record's own discussion (`collaboration-framework.md`), always the workspace's, also with the app open in a
@@ -117,8 +136,16 @@ project. The Mini of whoever did something writes it (`ui/shell/src/state/record
 **A comment is one conversation** (`recordTalk.ts`). "@Ben can you check this?" goes into the record's discussion as a mention, which is what the inbox
 shows and answers. What is said in the discussion stands with the record's comments as that person's, word for word. A comment that names nobody goes
 along once there is a discussion, and starts none. Nothing is there twice: a comment keeps its id as the message's `clientId` (`rcm-…`), and a message
-keeps its id as the comment's (`m-…`). Taking either back takes back both; a corrected message corrects the comment. A name two people share tells
+keeps its id as the comment's (`m-…`). Taking either back takes back both, and so does changing its words. The message's `clientId` ends with the name of the app's rooms, so the Mini of a teammate who does not have the app can still put
+their answer with the comments, once it has seen that the comment stands there about this record. **Reply** under a comment is a reply to that message, which puts it in the inbox of whoever
+is answered with nobody named; where the comment was in the app alone, the message begins with their name instead. A reply in the inbox stands under the
+comment it answers. A name two people share tells
 nobody, and Mini says so.
+
+**Where some of the workspace cannot see the app's records** ("Who can do what", builder-team-data.md) no comment goes into a discussion, since
+everyone in the workspace can open those. Whoever a comment names or answers gets it as a direct message with a link to the record
+(`recordDirect.ts`), if they can see the record themselves; otherwise whoever wrote it reads that they were not told. What is answered to that
+message stays between the two. Taking the comment back, or changing its words, does the same to the message while the window it was sent from is open.
 
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
 all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. The words they wrote with
@@ -147,7 +174,8 @@ up when the record is next on show. Asking again does not set the record's own f
 `apps/builder/src/core/app/madeLinks.ts` adds two actions that only read: `<ns>.dates.list.v1` (developer/dates-items.md) when a table has
 dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
 Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
-key that is left out a record that is gone.
+key that is left out a record that is gone. `closed` says that whoever asks may not see these records: the task then says so, and keeps the
+words everyone reads.
 
 ## Found from the launcher
 

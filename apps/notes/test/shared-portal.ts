@@ -14,10 +14,10 @@ export const note = (id: string, text: string): Note => ({ id, text, pinned: fal
 
 export function sharedNotes() {
   const portal = fakePortal();
-  /** The other rooms Notes keeps beside it ("notes-past"), each with entries of its own. */
+  /** The other rooms Notes keeps beside it ("notes-past", "note-comments"), each with entries of its own. */
   const beside = new Map<string, ReturnType<typeof fakePortal>>();
   const roomOf = (path: string): string => /\/collab\/[^/]+\/[^/]+\/([a-z0-9][a-z0-9._-]*)/.exec(path)?.[1] ?? "notes";
-  const portalOf = (room: string) => { let p = room.endsWith("-past") ? beside.get(room) : portal; if (!p) { p = fakePortal(); beside.set(room, p); } return p; };
+  const portalOf = (room: string) => { let p = room.endsWith("-past") || room === "note-comments" ? beside.get(room) : portal; if (!p) { p = fakePortal(); beside.set(room, p); } return p; };
   const devices = new Set<Device>();
   type Device = {
     h: ReturnType<typeof fakeCollabHost>; host: CollabHost; online: boolean;
@@ -63,6 +63,8 @@ export function sharedNotes() {
     devices: () => [...devices],
     /** What is kept of the notes, as the portal has it. */
     get past() { return portalOf("notes-past"); },
+    /** What was said about the notes' words. */
+    get comments() { return portalOf("note-comments"); },
     text: (id: string): string | undefined => (portal.entries[id]?.value as Note | undefined)?.text,
     /** A teammate on a device of their own changes the text of a note, on top of what it says now. */
     teammate(id: string, change: (text: string) => string) {
