@@ -98,6 +98,9 @@ describe("checkApp: each code fires on a minimal sample", () => {
     expect(run(doc({ body: filler(50) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
     expect(run(doc({ body: filler(150) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
     expect(run(doc({ body: filler(161) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "error" })]);
+    // A ready-made app for a team carries the script those share, and is large from 80 KB on.
+    const team = (kb: number) => run(doc({ body: filler(kb), script: "function drawWhose(el) { el.hidden = true; }" })).map((p) => p.code);
+    expect([team(70), team(82)]).toEqual([[], ["html.size"]]);
     // With a model that takes in less at once, less.
     expect(checkApp(doc({ body: filler(100) }), HEADER, [], 96 * 1024)).toEqual([expect.objectContaining({ code: "html.size", severity: "error", message: expect.stringContaining("Keep it under 96 KB") })]);
   });
