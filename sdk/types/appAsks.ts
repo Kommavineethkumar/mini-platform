@@ -54,7 +54,7 @@ export function readMake(raw: unknown): MakeValue | undefined {
 }
 
 /** An entry of the room, wherever it is read. `pending`: written here, and not on the Portal yet, so its `seq` says nothing. */
-export interface AskEntry { id: string; value: unknown; by: string; at: number; seq: number; pending?: boolean }
+export interface AskEntry { id: string; value: unknown; by: string; at: number; seq: number; pending?: true }
 export type AnswerIs = "doing" | "in" | "no";
 export interface AskAnswer { is: AnswerIs; by: string; name: string; at: number; why?: string; version?: string }
 /** Later than another entry. */

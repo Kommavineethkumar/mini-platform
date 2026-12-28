@@ -263,7 +263,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
       more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. Everyone here can see your name when you have the app open or change something.${versionsOf(team, app.version, s.readOnly).more}`,
       choices: [
-        ...(app.suggest && !s.readOnly && !s.offline ? [{ label: "Suggest a change to this app…", run: app.suggest }] : []),
+        ...(app.suggest && !s.offline ? [{ label: "Report a problem or ask for a change…", run: app.suggest }] : []),
         { label: "Use only my own records", run: () => team.leave() },
         ...(s.canStop ? [{ label: "Stop sharing for everyone", go: "stop" as const }] : []),
         cancel,

@@ -3,7 +3,7 @@
 // then does not pull the main frame in, and the frame does not pull the runtime window in.
 import { useEffect } from "preact/hooks";
 import { lazyComponent } from "./lazy";
-import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen } from "../state/store";
+import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen, toast } from "../state/store";
 import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
@@ -31,6 +31,9 @@ import { guestsSheet } from "../state/guestsStore";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { wireAsked } from "../state/askedRoom";
+import { appAsksSheet } from "../state/appAsksOpen";
+import { wireAppUse } from "../state/appUse";
+import { builderAnswered } from "../state/builderHook";
 import { pollsSheet, wirePolls } from "../state/pollsStore";
 import { looksSheet, wireLooks } from "../state/lookBackStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
@@ -142,6 +145,7 @@ const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.Ru
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
 const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
+const AppAsksDialog = lazyComponent(() => import("./AppAsksDialog").then((m) => m.AppAsksDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
@@ -189,6 +193,19 @@ function ActivityMount() {
   return activitySheet.value ? <TeamActivity /> : null;
 }
 
+/** What people ask of an app that a teammate made, in any window; and whether such an app is used, told once a day. */
+function AppAsksMount() {
+  useEffect(() => whenIdle(wireAppUse), []);
+  const said = builderAnswered.value;
+  // Answered in the Builder: whoever asked gets a message.
+  useEffect(() => {
+    if (!said) return;
+    builderAnswered.value = null;
+    void import("../state/appAsksStore").then((m) => m.answeredInBuilder(said.appId, said.ask)).then(({ missed }) => { if (missed) toast("The answer is on the list, but not everyone could be sent a message.", { icon: "warn" }); }, () => toast("The answer is on the list, but Mini could not send it as a message.", { icon: "warn" }));
+  }, [said]);
+  return appAsksSheet.value ? <AppAsksDialog /> : null;
+}
+
 /** The team's rules: heard in every window, and looked at in the one that asks. */
 function RulesMount() {
   useEffect(() => whenIdle(wireRules), []);
@@ -228,6 +245,7 @@ export function Overlays() {
       <LinkedMount />
       <ActivityMount />
       <RulesMount />
+      <AppAsksMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}

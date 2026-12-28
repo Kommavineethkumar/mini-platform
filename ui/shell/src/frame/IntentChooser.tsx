@@ -18,6 +18,7 @@ import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phone
 import type { Context, IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
+import { canAskAbout, openAppAsks } from "../state/appAsksOpen";
 import { askingApp } from "../state/askWords";
 import { expectGlowOpen } from "../state/glowOpen";
 import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
@@ -259,6 +260,8 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
 
 /** Handle `intent.send` from a frame. */
 export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; to?: string; place?: SeamPlace; arrive?: "glow" }) {
+  // Something is wrong in the app, or should change: Mini asks what, over the app, and tells whoever made it (state/appAsksStore.ts).
+  if (msg.intent === "builder.suggest" && canAskAbout(appById.value.get(ctx.appId)) && pressedIn(ctx.itemId)) { openAppAsks(ctx.appId); reply(ctx, msg.id, { ok: true, handler: "core", status: "opened" }); return; }
   reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.arrive, ctx.context, msg.to));
 }
 

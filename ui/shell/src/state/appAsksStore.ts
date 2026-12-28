@@ -4,11 +4,12 @@
 // alone. Nothing is read until the list is opened.
 import { signal } from "@preact/signals";
 import type { CollabScope, Context, ContextsTree, MiniEvent } from "@mini/types";
-import { APP_ASKS_ROOM, MAX_ASK, appAsksOf, appKey, type AppAsk, type AskEntry, type AskKind, type AskValue, type MakeValue, type WantValue } from "@mini/types/appAsks";
+import { APP_ASKS_ROOM, MAX_ASK, appAsksOf, appKey, type AppAsk, type AskKind, type AskValue, type MakeValue, type WantValue } from "@mini/types/appAsks";
 import * as MINI from "@mini/types/appIds";
 import type { CoreAnswer } from "@mini/types/coreRoom";
-import { HostError, api, explain, req, type ShellApp } from "../api/client";
-import { hasLocalHome, madeInBuilder } from "./builderHook";
+import { HostError, api, explain, req } from "../api/client";
+import { ASK_SUBJECT } from "./appAsksOpen";
+import { hasLocalHome } from "./builderHook";
 import { scopeFor } from "./collabScope";
 import { readTeamRoom, roomClosed, teamRoomPath } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
@@ -16,24 +17,13 @@ import { bare } from "./inboxLogic";
 import { activeTeamScope, eventIn } from "./itemDiscussions";
 import { readAnew } from "./sameRead";
 import { randomWord } from "./starterValues";
-import { appById, contexts, eventTaps, openCore } from "./store";
+import { appById, contexts, eventTaps } from "./store";
 
 const ROOM_ID = `${MINI.builder}/${APP_ASKS_ROOM}`;
 const session = `app-asks-${randomWord(12)}`;
 const enc = encodeURIComponent;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const rows = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isObj) : []);
-
-/** Can somebody be asked about this app? One made with the Builder, by a person with a team account connected. */
-export const canAskAbout = (a: Pick<ShellApp, "id" | "source" | "manifest"> | undefined): boolean => !!a && madeInBuilder(a) && (contexts.value?.accounts.length ?? 0) > 0;
-/** The one name for the list, on every way to it. Made on this computer: it is what others ask for. */
-export const asksLabel = (appId: string): string => (hasLocalHome(appId) ? "What people ask for…" : "Report a problem or ask for a change…");
-
-/** The dialog, for one app. */
-export const appAsksSheet = signal<{ appId: string; name: string } | null>(null);
-/** Open the list of an app, here or not here any more: the name is for one that is not. */
-export function openAppAsks(appId: string, name = ""): void { appAsksSheet.value = { appId, name: appById.peek().get(appId)?.manifest.name || name || "this app" }; }
-export const closeAppAsks = (): void => { appAsksSheet.value = null; };
 
 // ------------------------------------------------------------------ whose app it is, and where people have it
 
@@ -155,13 +145,6 @@ async function write(place: CollabScope, ops: Op[]): Promise<void> {
 const called = (s: CollabScope): string => s.self?.name || "A teammate";
 const me = (s: CollabScope): string => s.self?.id ?? "";
 
-/** What the messages of this list carry, with the app after it. A direct message shows no subject. */
-export const ASK_SUBJECT = "mini.app-ask: ";
-/** The app that a subject names, or null for any other message. */
-export function appAskedAbout(subject: string | undefined): string | null {
-  const id = subject?.startsWith(ASK_SUBJECT) ? subject.slice(ASK_SUBJECT.length) : "";
-  return /^[a-z0-9.-]{3,100}$/.test(id) ? id : null;
-}
 /** A direct message from this person. Null when it went, else why not. */
 async function message(place: CollabScope, to: string, appId: string, body: string): Promise<string | null> {
   const path = `orgs/${enc(bare(place.orgId ?? ""))}/conversations`, account = place.account ?? "";
@@ -242,10 +225,11 @@ export async function answeredInBuilder(appId: string, ask: string): Promise<{ t
   const app = await readAskedApp(appId, appById.peek().get(appId)?.manifest.name ?? "your app"), front = activeTeamScope.peek();
   // The Builder writes in the place in front, which may not be one that the app is shared in.
   const places = front && !app.places.some((p) => p.key === front.key) ? [...app.places, front] : app.places;
-  const a = (await asksIn({ appId, places })).find((x) => x.id === ask), said = a?.answer;
-  if (!a || !said || said.by !== me(a.place) || said.is === "doing") return { told: 0, missed: 0 };
-  return tellAskers({ ...app, name: a.about.name }, a, said.is === "in" ? { is: "in" } : { is: "no", why: said.why ?? "" });
+  // What the Builder wrote may still be on its way to the Portal.
+  for (let tries = 0; ; tries++) {
+    const a = (await asksIn({ appId, places })).find((x) => x.id === ask), said = a?.answer;
+    if (a && said && said.by === me(a.place) && said.is !== "doing") return tellAskers({ ...app, name: a.about.name }, a, said.is === "in" ? { is: "in" } : { is: "no", why: said.why ?? "" });
+    if (tries >= 4) return { told: 0, missed: 0 };
+    await new Promise((r) => setTimeout(r, 700));
+  }
 }
-
-/** Where the app's own page is, for whoever wants to get the newest version. */
-export const openAppPage = (appId: string): void => { closeAppAsks(); openCore("library", "", { appId }); };
