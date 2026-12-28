@@ -219,10 +219,10 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     "*{box-sizing:border-box}[hidden]{display:none!important}",
     "@media print{:host{display:none!important}}",
     // Only a drawing: the app under it is there to be used.
-    ".ring,.dim{position:fixed;pointer-events:none;z-index:2147483640}",
+    ".ring,.dim{position:fixed;pointer-events:none;z-index:2147483640}", // style-ok: over all that the app draws, whatever it uses
     ".dim{inset:0;background:rgb(0 0 0/.16)}", // style-ok: dims the app alike in its light and its dark look
     ".ring{border-radius:var(--r-lg,10px);box-shadow:0 0 0 2px var(--accent,Highlight),0 0 0 6px color-mix(in srgb,var(--accent,Highlight) 24%,transparent),0 0 0 200vmax rgb(0 0 0/.16)}", // style-ok: as above
-    ".card,.note{position:fixed;z-index:2147483641;border:1px solid var(--border,var(--hair,currentColor));border-radius:var(--r-2xl,16px);background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:var(--pop-shadow,0 8px 30px rgb(0 0 0/.18));font:400 var(--fs-title,14px)/1.5 var(--font-ui,system-ui,sans-serif)}",
+    ".card,.note{position:fixed;z-index:2147483641;border:1px solid var(--border,var(--hair,currentColor));border-radius:var(--r-2xl,16px);background:var(--card,Canvas);color:var(--text,CanvasText);box-shadow:var(--pop-shadow,0 8px 30px rgb(0 0 0/.18));font:400 var(--fs-title,14px)/1.5 var(--font-ui,system-ui,sans-serif)}", // style-ok: over the ring
     ".card{width:min(320px,calc(100vw - 24px));padding:var(--sp-4,16px);display:grid;gap:var(--sp-3,12px)}",
     "h2{margin:0;font-size:var(--fs-head,16px);font-weight:600;line-height:1.3;overflow-wrap:anywhere}",
     "p{margin:var(--sp-1,4px) 0 0;overflow-wrap:anywhere}",
@@ -236,7 +236,7 @@ export function tourKit(win: Window & typeof globalThis, wordsOf: (el: Element) 
     ".note{inset:auto 12px 12px;margin:0 auto;width:fit-content;max-width:min(460px,calc(100vw - 24px));padding:var(--sp-2,8px) var(--sp-4,16px);font-size:var(--fs-sm,13px)}",
     ".note:empty{display:none}",
     "@media (pointer:coarse){button{min-height:44px}}",
-    "@media (prefers-reduced-motion:no-preference){.ring{transition:left .15s ease-out,top .15s ease-out,width .15s ease-out,height .15s ease-out}.card{animation:in .15s ease-out}@keyframes in{from{opacity:0}}}",
+    "@media (prefers-reduced-motion:no-preference){.ring{transition:left var(--dur-enter,.17s) ease-out,top var(--dur-enter,.17s) ease-out,width var(--dur-enter,.17s) ease-out,height var(--dur-enter,.17s) ease-out}.card{animation:in var(--dur-enter,.17s) ease-out}@keyframes in{from{opacity:0}}}",
   ].join("\n");
 
   interface Run {

@@ -98,7 +98,7 @@ describe("asking the Portal", () => {
       const [c] = (await past.read({ table: "deals", id: "a" })).changes;
       expect([c?.before, c?.after]).toEqual([{ start: "2026-12-28T21:00" }, { start: "2026-12-28T09:00" }]);
       await past.putBack("deals", [{ id: "a", value: c?.before ?? {}, base: null }]);
-      expect((ask.mock.calls.at(-1)?.[4] as { ops: { value: unknown }[] }).ops[0]?.value).toEqual({ start: "2026-12-28T21:00", "~at:start": "2026-12-28T21:00+00:00" });
+      expect((ask.mock.calls.at(-1)?.[4] as { ops: { value: unknown }[] } | undefined)?.ops[0]?.value).toEqual({ start: "2026-12-28T21:00", "~at:start": "2026-12-28T21:00+00:00" });
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
   });
   it("puts a removed record back only while it is gone, and one that is there over what the person saw", async () => {

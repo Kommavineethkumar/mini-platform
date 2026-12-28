@@ -947,7 +947,7 @@ describe("the ready-made apps for a team", () => {
       (win.document.getElementById("say-cancel") as unknown as HTMLElement).click();
       await by.press("Clients"); await by.press("Change Corner Cafe"); await by.press("Remove");
       expect(counts().slice(1)).not.toContain(undefined);
-      expect((kept.rounds?.all() as { demo?: boolean }[]).every((r) => r.demo)).toBe(true);
+      expect((kept.rounds?.all() as { demo?: boolean }[] | undefined)?.every((r) => r.demo)).toBe(true);
       await by.press("Undo");
       expect(counts()).toEqual([1, 1, 1, 1]);
     } finally { await close(); }
