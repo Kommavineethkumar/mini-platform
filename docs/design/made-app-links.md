@@ -13,6 +13,9 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
 
+Two apps the team made work together by a team rule as well: a sale in one lowers the stock in the other
+([team-rules.md](team-rules.md), "One made app reacts to another").
+
 ## Where it is kept
 
 The app's own rooms in the workspace (`sdk/js/src/teamRecords.ts`): `<key>.t-<table>` for records, `<key>.comments`, and `<key>.links` for

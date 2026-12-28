@@ -549,3 +549,24 @@ describe("a record of an app the team made", () => {
     for (const p of [place, { ...place, made: undefined }]) expect(ruleOf(draftOf(words), choices({ ...p, done: null } as Place, words))).toMatchObject({ when: { is: "becomes", value: "Won" }, does: [{ title: "Go", fields: words.does[0]?.do === "record" ? words.does[0].fields : [] }, { value: true }] });
   });
 });
+
+describe("a record of one made app, and the one that goes with it in another", () => {
+  const LINE = { app: { id: "local.orders", name: "Orders" }, table: "lines", one: "item" }, GOODS = { app: { id: "local.goods", name: "Shop stock" }, table: "goods", one: "item" };
+  const added = { on: "record", ...LINE, is: "added" }, same = { field: "item", words: "item", from: "item", fromWords: "item" };
+  const take = { do: "other", ...GOODS, match: same, field: "stock", words: "in stock", how: "down", by: { from: "amount", words: "amount" } }, low = { on: "record", ...GOODS, is: "under", field: "stock", words: "in stock", value: 5 };
+  const words = (when: object, step: object) => { const r = cleanRule({ when, does: [step] }); return r && ruleWords(r); };
+  it("says it as somebody would, also with a field whose name is no noun", () => {
+    expect(words(added, take)).toBe("When an item is added in Orders, take its amount off “in stock” of the item in Shop stock with the same name");
+    expect(words(added, { ...take, how: "up", by: 2, match: { ...same, field: "code", words: "code" } })).toBe("When an item is added in Orders, add 2 to “in stock” of the item in Shop stock whose code is its item");
+    expect(words(added, { ...take, how: "to", by: undefined, field: "last", words: "last sold to", value: { from: "customer", words: "customer" } })).toBe("When an item is added in Orders, set the last sold to of the item in Shop stock with the same name to its customer");
+    expect(words(low, { do: "task", title: "Order more", to: "none" })).toBe("When “in stock” of an item in Shop stock falls to 5 or less, add a task “Order more”");
+  });
+  it("is refused where it says too little, changes what it goes by or its own table, or could go round and round", () => {
+    const bad: [object, object][] = [
+      [added, { ...take, by: 0 }], [added, { ...take, by: -3 }], [added, { ...take, by: "5" }], [added, { ...take, how: "off" }], [added, { ...take, match: undefined }], [added, { ...take, match: { ...same, field: "stock" } }],
+      [added, { ...take, ...LINE }], [low, { ...take, ...LINE }], [{ on: "done" }, take], [{ on: "row", table: { id: "t", name: "T" } }, take],
+    ];
+    expect(bad.map(([when, step]) => words(when, step))).toEqual(bad.map(() => null));
+    expect([{ ...low, value: "5" }, { ...low, value: null }, { ...low, field: "" }].map((when) => words(when, { do: "task", title: "Order more", to: "none" }))).toEqual([null, null, null]);
+  });
+});
