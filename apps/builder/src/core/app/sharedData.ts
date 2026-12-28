@@ -833,21 +833,25 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
 
 // ---- dynamic prompt guidance (injected in engine.ts only when relevant) -----------------------------------------------
 
-const SHARE_INTENT = /\b(?:share(?:d)?\s+data|live\s+data\s+(?:from|with|to)\s+other|expose\s+(?:to|for)\s+other\s+apps|other\s+apps?\s+can\s+(?:read|watch|subscribe)|mini\.shared|shareData|data-mini-shared)\b/i;
+const SHARE_INTENT = /\b(?:share(?:d)?\s+data|(?:to|with|from|for|by|in|out of|away from)\s+(?:my\s+|your\s+|the\s+|any\s+)?other\s+apps?|live\s+data\s+(?:from|with|to)\s+other|expose\s+(?:to|for)\s+other\s+apps|other\s+apps?\s+can\s+(?:read|watch|subscribe)|mini\.shared|shareData|data-mini-shared)\b/i;
 
 /** Concise guidance for offering and consuming live `shared.data`, injected only when relevant. */
 export function sharedDataPromptText(ask: string | undefined, knownSets: readonly ListedSharedSet[] = [], beforeHtml?: string): string {
   const already = Boolean(beforeHtml && (beforeHtml.includes(SHARED_ATTR) || beforeHtml.includes('"shareData"') || usesSharedDataRead(beforeHtml)));
   const wanted = Boolean(ask && SHARE_INTENT.test(ask));
-  if (!already && !wanted && knownSets.length === 0) return "";
+  // Sets without a kind of record are named here; a kind has its own words (recordsPrompt.ts).
+  const said = ` ${(ask ?? "").toLowerCase()} `;
+  const named = knownSets.filter((s) => !s.record && [s.appName, s.title].some((name) => name.length > 2 && said.includes(name.toLowerCase())));
+  if (!already && !wanted && named.length === 0) return "";
+  const shown = already || wanted ? knownSets : named;
   const lines = [
     "LIVE SHARED DATA BETWEEN MINI APPS",
-    '- Offer a table\'s rows live to other Mini apps by adding `"shareData": { "id": "upcoming", "title": "Upcoming items", "description": "One short sentence.", "fields": ["name", "date"] }` to that table in `<script type="application/json" data-mini-tables>`, or declare `<script type="application/json" data-mini-shared>[{"id":"items","title":"Items","description":"Short sentence.","from":"ls:myKey","fields":[{"id":"name","name":"Name","kind":"text"}]}]</script>` (field kinds: text, number, date, time, flag). Declaring shares nothing until the person approves each reading app.',
+    '- Each table in `<script type="application/json" data-mini-tables>` is offered to the person\'s other apps by itself, as its kind of record, without long texts, files and personal fields. To say it differently, add `"shareData": { "fields": ["name", "date"], "description": "One short sentence." }` to the table; `"shareData": false` keeps the table to this app. Rows that are not in a table: `<script type="application/json" data-mini-shared>[{"id":"items","title":"Items","description":"Short sentence.","from":"ls:myKey","fields":[{"id":"name","name":"Name","kind":"text"}]}]</script>` (field kinds: text, number, date, time, flag). Offering shares nothing until the person approves each reading app.',
     '- Read live data shared by another app with `mini.shared.watch(appId, setId, function (data) { ... }, function (says, why) { ... })` (returns a stop function) or once with `await mini.shared.read(appId, setId)`, or discover sets with `await mini.shared.list()`. Always guard: `if (typeof mini !== "undefined" && mini.shared)`.',
   ];
-  if (knownSets.length > 0) {
+  if (shown.length > 0) {
     lines.push("Shared sets currently offered on this Mini:");
-    for (const s of knownSets.slice(0, 12)) {
+    for (const s of shown.slice(0, 12)) {
       const f = s.fields.map((x) => `${x.id}:${x.kind}`).join(", ");
       lines.push(`- ${s.app} / ${s.set} (${s.appName} — ${s.title}): ${s.description} [${f}]`);
     }
