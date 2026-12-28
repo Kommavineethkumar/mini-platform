@@ -8,7 +8,8 @@ import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
 import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
-import { givenVersion, keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
+import { givenVersion, keptAfter, lossesIn, liveLine, livePage, liveVersion, markedOut, peopleUse, putBack } from "../core/published";
+import { keepAsk } from "../core/app/keeps";
 import { History, type KvLike, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
@@ -525,9 +526,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // A narrow window shows the app or the chat. It opens on the app, and turns to the chat when only the person can go on: a
   // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
   const [side, setSide] = useState<WorkSide>("app");
-  const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length);
+  // The newest change shows less of what people put in than the version they have: the chat says so under it, with a way to keep it.
+  const theirLosses = draft.app?.turns[draft.app.head]?.said?.goes ? lossesIn(draft, givenVersion(draft)) : [];
+  const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length || running?.saidAsks);
   useEffect(() => { if (needsAnswer || ((unsent || stoppedAt) && !(testing && byTest) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt]);
   useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
+  // What a change means for the people who use the app is said in the chat; the app comes back once the change is made.
+  const saidNow = Boolean(running?.said);
+  useEffect(() => { if (saidNow) { setSide("chat"); return () => setSide("app"); } }, [saidNow]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
@@ -1193,6 +1199,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         // The finished app is read once against the plan's "done when" list.
         review: true,
         onPlan: (plan) => { if (live()) setRunning((r) => r && { ...r, plan }); },
+        // Other people use the app: what the change means for them is said first. It waits only when some of what they put in would
+        // go, and never in a session, where the group is watching the stage.
+        ...(peopleUse(base) ? { sayFirst: (said) => {
+          if (!live()) return;
+          setRunning((r) => r && { ...r, said });
+          if (!said.goes || tgRun) return;
+          return new Promise<boolean>((resolve) => {
+            const settle = (ok: boolean) => {
+              answer.current = null;
+              ctl.signal.removeEventListener("abort", refuse);
+              if (live()) setRunning((r) => r && { ...r, saidAsks: false });
+              resolve(ok);
+            };
+            const refuse = () => settle(false);
+            ctl.signal.addEventListener("abort", refuse, { once: true });
+            answer.current = settle;
+            setRunning((r) => r && { ...r, saidAsks: true });
+            tellAway("asks");
+          });
+        } } : {}),
         onQuiet: (quiet) => { if (live()) setRunning((r) => r && { ...r, quiet }); },
         // Steps made for each build (Labs): what the writing reply says of its own steps, as it streams. A session's turn always
         // asks for them, so the stage has the steps; Builder's own stage shows them only with that lab on.
@@ -1226,7 +1252,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
             if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.said ? { said: r.said } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -1253,7 +1279,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             answer.current = null;
             ctl.signal.removeEventListener("abort", refuse);
             if (tgRun && !tgRun.end) { tgRun.waiting = false; pushTogether(); }
-            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
+            if (live()) setRunning((r) => r && { ask: r.ask, ...(r.said ? { said: r.said } : {}), ...(r.progress ? { progress: r.progress } : {}), ...(r.step ? { step: r.step } : {}), ...(r.steps ? { steps: r.steps } : {}) });
             resolve(ok);
           };
           const refuse = () => settle(false);
@@ -2112,7 +2138,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const teamViewMod = useLazy(loadTeamView, teamKey !== null);
   const teamDialogMod = useLazy(loadTeamDialog, teamOpen);
   seen.current = useSideRows(host.side, host.store, {
-    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: activeTitle, ...(draft.app ? { mark: markOf(draft) } : {}), building: Boolean(running), asks: Boolean(running?.approval || running?.uses),
+    ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: activeTitle, ...(draft.app ? { mark: markOf(draft) } : {}), building: Boolean(running), asks: Boolean(running?.approval || running?.uses || running?.saidAsks),
     apps, pins: startPrefs.pins, readPins: async () => (host.startPrefs ? readStartPrefs(await host.startPrefs.get()).pins : []),
     onPin: (id, on) => changeStartPrefs((now) => withPin(now, id, on)),
     onName: (id) => host.openView?.({ app: HANDOFF_APP.builder, view: "main", params: { nameProject: id } }),
@@ -2972,6 +2998,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && (canGoTo(draft.app, i) || canGoForwardTo(draft.app, i)))} onGoTo={versionTo}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
+            {...(theirLosses.length > 0 ? { keepTheirs: keepAsk(theirLosses) } : {})}
             {...(lineLab && (draft.app || running) ? { lineUp: {
               waiting: lined, ...(lineHold ? { hold: lineHold } : {}), lifted,
               onLineUp: lineUpChange,
@@ -3063,7 +3090,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
                     {...(pointLab ? { point: { on: pointing, onToggle: setPointing, pins, glow, onPointed: (p: Pointed, add: boolean) => { markActed(); setPins((now) => pinNext(now, p, add)); }, onLocated: (asked, found) => setPins((now) => relocate(now, asked, found) as Pointed[]), ...(openPin ? { open: openPin } : {}) } } : {})}
                     // The docked box says how far a change is, so the app under it need not move down for a second line.
-                    busy={running && !running.approval && !running.uses && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} quiet={narrow && running.quiet === true} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
+                    busy={running && !running.approval && !running.uses && !running.saidAsks && (!docked || watchLab || stepsLab) ? <StageBusy step={running.step} quiet={narrow && running.quiet === true} watching={watchLab && watched.claims.length > 0} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} /> : undefined} />
                 : <div class="bd-build" role="status" aria-label="Loading your app"><Skeleton height={32} /><Skeleton height={240} /></div>)
               : running
                 ? <BuildStage step={running.step} quiet={narrow && running.quiet === true} detail={running.progress} plan={running.plan} {...(stepsLab ? { press: running.steps ?? NO_STEPS } : {})} />

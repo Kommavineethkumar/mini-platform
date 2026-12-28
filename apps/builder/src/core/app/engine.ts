@@ -12,7 +12,7 @@ import type { ModelChunk } from "@mini/sdk";
 import { faceOf } from "../appIcon";
 import { namingOf, renameInPage, withNaming } from "../naming";
 import type { Minded } from "../appnotes";
-import type { AppDraft, CapDraft, Draft, Turn, TurnStatus } from "../types";
+import type { AppDraft, CapDraft, Draft, Said, Turn, TurnStatus } from "../types";
 import { checkApp } from "./check";
 import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { beforeText, KEEP_MAX_TOKENS, keepText, lostText } from "./keepPrompt";
@@ -37,7 +37,9 @@ import {
   storedBrief,
 } from "./plan";
 import { type HouseStyle, restyled, STANDARD, styleFor } from "../vibe/styles";
-import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
+import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutSaid } from "./planread";
+import { carryMoved } from "./moved";
+import { LOOKS_SAID, onlyLooks, SAY_MAX_TOKENS, saidAfter, saidByCode, saidIn, sayMessages } from "./sayFirst";
 import { armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
 import { asksColour, EASE_MAX_TOKENS, EASE_MIN_SCORE, easeByCode, easeMessages, easeScore, newFindings } from "./easeFix";
@@ -71,6 +73,7 @@ import {
   repairMessages,
   sourceLimit,
   reviewTrace,
+  stripThinking,
   SMALL_MEMORY_NOTE,
   SMALL_MEMORY_SOURCE_BYTES,
   type Thinking,
@@ -174,6 +177,12 @@ export interface TurnRequest {
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
   /**
+   * Other people use the app (core/published.ts `peopleUse`): what the change means for them and for what they put in, told once
+   * before anything is written. The change waits for the answer when there is one to wait for; false drops the turn. Absent: nothing
+   * is worked out, and the turn makes no request more than it did.
+   */
+  sayFirst?: (said: Said) => void | Promise<boolean>;
+  /**
    * Cross-app data (core/app/crossApp.ts): the read-only actions of other apps on this Mini. The planner is shown them,
    * and an app may `mini.use` only these. Absent: every `mini.use` is a problem the model is asked to take out.
    */
@@ -257,6 +266,7 @@ export const PROGRESS = {
   reading: "Reading your request…",
   planning: "Reading your request and planning the app…",
   planningChange: "Reading your request and planning the change…",
+  saying: "Working out what changes for the people using it…",
   reviewing: "Checking the app against the plan…",
   reviewFix: "Fixing what the plan asked for…",
   keeping: "Putting back what the change left out…",
@@ -414,13 +424,25 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // The plan the app is built from (a new app) or already has (a change), and the plan of this change when it is large.
     let brief: string | undefined;
     let changePlan: string | undefined;
+    // What a change means for the people who use the app, and whether it is about this change or only true of every one.
+    let said: Said | undefined;
+    let known = true;
     if (!app && planning) {
       const planned = await planBrief(request);
       if (planned.question) return { ...unchanged("stopped"), question: planned.question };
       brief = planned.brief;
     } else if (app && !small) {
       brief = storedBrief(app);
-      if (planning && brief && isLargeChange(splitPointed(ask).said, current)) changePlan = await planChange(request, brief);
+      if (planning && brief && isLargeChange(splitPointed(ask).said, current)) ({ plan: changePlan, said } = await planChange(request, brief));
+    }
+    if (app && request.sayFirst) {
+      if (!said) said = onlyLooks(ask, current) ? LOOKS_SAID : small ? undefined : await sayWhat(request, app);
+      if (!said) {
+        known = false;
+        said = saidByCode(ask, current);
+      }
+      if ((await request.sayFirst(said)) === false) return unchanged("stopped");
+      check(signal);
     }
     // The style: a new app takes the layout its brief picked, and the rest from the style it is made in, unless the person named
     // a colour, a size or a typeface themselves (in the ask or in their notes). An edit keeps the style its app was
@@ -648,7 +670,9 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         ...(plan ? { plan } : {}),
         ...(naming ? { naming } : {}),
         ...(request.mine ? { mine: true } : {}),
-        gone: lostForPeople(lostIn(candidate.html), settled),
+        // With people using it, what they put in is told by `said`, once.
+        gone: lostForPeople(lostIn(candidate.html).filter((l) => !(said && l.kind === "saved")), settled),
+        ...(app && said ? { said: saidAfter(said, known, app.html, carryMoved(app.html, page)) } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
@@ -758,11 +782,24 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
  * The planning turn before a large change: a short plan that fits the change into the app's brief. Bounded and skippable
  * like `planBrief`: a failure or an empty reply gives undefined, and the change is made from the person's words alone.
  */
-async function planChange(request: TurnRequest, brief: string): Promise<string | undefined> {
+async function planChange(request: TurnRequest, brief: string): Promise<{ plan?: string; said?: Said }> {
   request.emit(PROGRESS.planningChange);
   try {
-    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, otherApps(request), appNow(request.draft.app?.html ?? "")), "", { limit: CHANGE_PLAN_MAX_TOKENS, thinking: PLANNING_THINKING });
-    return cleanChangePlan(reply) ?? undefined;
+    const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, otherApps(request), appNow(request.draft.app?.html ?? ""), request.sayFirst !== undefined), "", { limit: CHANGE_PLAN_MAX_TOKENS, thinking: PLANNING_THINKING });
+    const said = request.sayFirst ? saidIn(reply) : null, plan = cleanChangePlan(request.sayFirst ? withoutSaid(stripThinking(reply)) : reply);
+    return { ...(plan ? { plan } : {}), ...(said ? { said } : {}) };
+  } catch (e) {
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
+    return {};
+  }
+}
+
+/** One short request for what a change means for the people who use the app, when no plan said it. Undefined when it does not come out. */
+async function sayWhat(request: TurnRequest, app: AppDraft): Promise<Said | undefined> {
+  request.emit(PROGRESS.saying);
+  try {
+    const messages = sayMessages({ name: app.header.name, about: app.header.description, html: app.html }, request.ask, request.appNotes);
+    return saidIn(await stream(request, messages, "", { limit: SAY_MAX_TOKENS })) ?? undefined;
   } catch (e) {
     if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
     return undefined;

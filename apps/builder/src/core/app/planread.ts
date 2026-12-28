@@ -1,6 +1,7 @@
 // Reading a plan (plan first): its DONE WHEN statements for the review turn, and the parts a person can judge, in plain
 // words, for "See the plan" in the chat, and its STYLE line, which only code reads. Kept apart from plan.ts so the chat can
 // read a plan without loading the prompts. Pure; it imports only the style table (look.ts).
+import type { Said } from "../types";
 import { DEFAULT_STYLE, parseStyle, type Style } from "./look";
 
 /** How a later change's plan is marked where it is folded into the brief (plan.ts `storedBrief`). */
@@ -18,7 +19,7 @@ export function clip(text: string, max: number): string {
 
 // RECIPE is only in plans saved before STYLE: it is still a heading, so its lines never run on into a part a person reads, and
 // nothing else reads it.
-const HEADINGS = ["DONE WHEN", "FEATURES", "KEEPS", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
+const HEADINGS = ["DONE WHEN", "FEATURES", "RECORDS", "PEOPLE", "KEEPS", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
 type Heading = (typeof HEADINGS)[number];
 const HEADING_LINE = new RegExp(`^\\s*(?:#+\\s*)?\\**(${HEADINGS.join("|")})\\**\\s*:\\**\\s*(.*)$`);
 
@@ -106,6 +107,34 @@ export function planForPeople(plan: string | undefined): PlanPart[] {
     parts.push({ label, lines });
   }
   return parts;
+}
+
+/** The most lines told of a change, and how long one may be. */
+const MAX_SAID = 3;
+const MAX_SAID_CHARS = 220;
+const oneSaid = (line: string): string => {
+  const text = plainLine(line.replace(/\*\*|`/g, "")).replace(/^["“”]+|["“”]+$/g, "");
+  return text.length > MAX_SAID_CHARS ? `${text.slice(0, MAX_SAID_CHARS - 1).trimEnd()}…` : text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+/** What a change means for the people who use the app (sayFirst.ts), from its PEOPLE and RECORDS parts. Null unless both are there. */
+export function saidOf(text: string): Said | null {
+  const all = sections(text), part = (h: Heading) => items(all.find((s) => s.heading === h)?.text ?? "");
+  const people = part("PEOPLE").map(oneSaid).filter(Boolean).slice(0, MAX_SAID);
+  const raw = part("RECORDS").join(" "), mark = /^[*"“]*(stays|goes)\b[*]*\s*[:.,–—-]?[*]*\s*/i.exec(raw);
+  const records = oneSaid(mark ? raw.slice(mark[0].length) : raw);
+  if (people.length === 0 || !records) return null;
+  return { people, records, ...(mark?.[1]?.toLowerCase() === "goes" ? { goes: true as const } : {}) };
+}
+
+/** A plan without what it says to people: that is for the chat, and the builder has no use for it. */
+export function withoutSaid(plan: string): string {
+  let out = false;
+  return plan.split("\n").filter((line) => {
+    const heading = HEADING_LINE.exec(line)?.[1];
+    if (heading || line.startsWith(CHANGE_MARK)) out = heading === "PEOPLE" || heading === "RECORDS";
+    return !out;
+  }).join("\n").trim();
 }
 
 /** One screen of the app as the plan names it: "Deals", and what it is for. */

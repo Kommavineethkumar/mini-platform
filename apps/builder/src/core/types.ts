@@ -161,6 +161,18 @@ export interface Turn {
   called?: string;
   /** What went with this change though its ask did not name it, in a few words each (core/app/kept.ts). Said under the change. */
   gone?: string[];
+  /** Other people used the app when this change was made: what it means for them and for what they put in (core/app/sayFirst.ts). */
+  said?: Said;
+}
+
+/** What a change means for the people who use the app. */
+export interface Said {
+  /** What is different for them, a sentence each. */
+  people: string[];
+  /** What happens to what they put in. */
+  records: string;
+  /** Some of what they put in goes, changes or no longer shows. */
+  goes?: true;
 }
 
 /** A version that a new change took the place of, after an undo. `n` is the number it had. */
