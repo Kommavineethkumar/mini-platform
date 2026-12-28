@@ -88,6 +88,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
 | `spec.ts` | What an app is described with: tables, views (list, board, month, summary), record pages, widget, reminders, examples, plan. |
 | `compose.ts` | `composeApp(spec)`: one page in the format a model writes (`app/format.ts`), cleaned by the same sanitiser. |
 | `since.ts` | What a ready-made app has gained since a copy was taken (below). |
+| `renew.ts` | Today's app joined with a copy that draws its page in a way of its own (below). |
 | `app.txt`, `look.txt` | The script and the styles every ready-made app shares. Parts of both between `//#name` and `//#end` go only into apps that use them. |
 | `work.ts`, `home.ts`, `people.ts`, `trade.ts`, `upkeep.ts` | The specs of the lists; `specs.ts` puts them together. |
 | `tools.ts`, `pages/`, `made.ts` | The apps that are a tool or a game (below): their entries, their pages, and what makes an app of one. |
@@ -133,6 +134,29 @@ several at once"). **Make it** puts it in at once as a step of its own, with Und
 The records are not touched: a new field is empty, one photo becomes the first of several, and a teammate who has the earlier version still
 sees that one. Only an app whose page draws its fields from its declaration is offered this (the 24 lists, since December 25), and a photo
 stays single when its script reads the field by name. Nothing is offered that was hidden, taken off or undone before, or turned down.
+
+### Copies with a page of their own
+
+The apps made for a team, the tools, and every copy taken on December 24 draw their pages in a way of their own, so single things cannot be
+put in by rule. `renew.ts` joins three pages instead: the app as it was taken (the first version in the history), the copy as it is, and
+today's app. What the person changed counts first, and what only Mini changed comes with it.
+
+- **The declaration** is joined by meaning: tables, fields, their words and choices. A field of the person's own stays, and one that was
+  taken off stays off.
+- **The look**: the person's colour, font, spacing and layout stay. The softer look comes only where nobody changed the look.
+- **The rest** is joined by lines (`teamMerge.ts`, `mergeMine`). Where both changed a line it is joined by words, and where that cannot be,
+  the person's line stays.
+- **How it was taken**, its name and the choices made before it opened, is put on today's app first, so none of it reads as a change.
+
+It is offered as "See what's new in Project tracker", first among the ideas. **Look at it** opens both side by side with what comes, what
+stays and, if anything does, what goes. The joined page is tried out of sight meanwhile, and **Update my app** can be pressed once it has
+done nothing wrong that the app didn't do before. It goes in as one step, without a model, and Undo takes it back. Taken back or turned
+down, it is not offered again until there is more.
+
+Nothing is offered when the joined page would not hold together (`renewal` says why, for tests): a name or part that is there twice or
+missing, a table, a field or a part of the person's own that would go, an error that the copy did not have, or an app that kept its
+records another way. The records themselves are never touched. When a ready-made app changes, nothing has to be done for this;
+`test/ready-renew.test.ts` joins two pages that Mini wrote then.
 
 | Keeps photos, files or papers | Can come back |
 | --- | --- |
