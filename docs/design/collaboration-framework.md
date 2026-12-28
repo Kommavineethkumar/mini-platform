@@ -539,6 +539,8 @@ Added 2026-12-29. Whoever is put on an event in Schedule is asked there, on the 
 - **Who is not asked:** somebody who may only look, a host about their own event, and anybody about an event that has begun. An "Only me" event is never read. Nothing shows while Mini is locked or the person is presenting, or where Schedule is off.
 - **When it is read:** the place in front when it comes in front, every place when the inbox opens, and a place again once a change there is over.
 
+**Which time suits?** stands under it, since 2026-12-29: the questions of "Ask which time suits" in Schedule that wait for the person. The offered times still ahead are buttons; the person picks those that work and presses Send, or **None works**. The others go as "Can’t", but one they had said "If need be" of in Schedule stays so. The rules for places, Skip, Undo and who is asked are the same, and the row opens the question in Schedule (`{ whichTime: id }`), where who is busy then is shown. When a time is chosen, what people said of it is their answer to the event, so the inbox asks only those who gave none or said "If need be".
+
 ### Asked of everyone
 
 Added 2026-12-25. A poll and a look back name nobody, so the Portal sends no notification for them, and Home shows only those of the place in front. The inbox lists them itself, under "Waiting on you" (`frame/InboxEveryone.tsx`, `state/inboxEveryone.ts`).

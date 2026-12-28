@@ -1422,6 +1422,16 @@ export function App() {
   useEffect(() => { try { return mini.onViewParams((p) => { if ((p as { startWith?: unknown } | null)?.startWith === "week") setWeekAsked(true); }); } catch { return undefined; } }, []);
   // `{ day: "2027-05-03" }`: at that day, in the view that is open.
   useEffect(() => { try { return mini.onViewParams((p, h) => { const day = (p as { day?: unknown } | null)?.day, at = typeof day === "string" && !h.resume ? dayFromKey(day) : null; if (at !== null) { portfolio.close(); setAnchor(at); } }); } catch { return undefined; } }, []);
+  // `{ whichTime: id }`, from the inbox: at the times somebody asks about, once they are read. One that is over is said to be.
+  const [whichAsked, setWhichAsked] = useState<{ id: string; restored: boolean } | null>(null);
+  useEffect(() => { try { return mini.onViewParams((p, h) => { const id = (p as { whichTime?: unknown } | null)?.whichTime; if (typeof id === "string" && !h.resume) setWhichAsked({ id, restored: h.initial }); }); } catch { return undefined; } }, []);
+  useEffect(() => {
+    if (!whichAsked || (which.state !== "ready" && which.state !== "failed") || rs.status === "loading" || open) return;
+    setWhichAsked(null);
+    if (which.open.some((t) => t.id === whichAsked.id)) openQuestion(whichAsked.id);
+    // What a view was opened with may be its old question from before a restart.
+    else if (!whichAsked.restored) setNotice("That question is over: a time was chosen, or it was withdrawn.");
+  });
   const openBlocks = useRef<(() => void) | null>(null);
   openBlocks.current = null;
   useEffect(() => { if (weekAsked && openBlocks.current) { setWeekAsked(false); openBlocks.current(); } });
