@@ -37,7 +37,7 @@ h3 { font-size: 16px; }
 .rooms .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .rooms strong { overflow-wrap: anywhere; }
 .sub > .press { color: var(--accent); }
-#check > .button { justify-self: start; }
+#check > .button { align-self: start; justify-self: start; }
 .how { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--faint); }
 .how button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
 .how button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 18%, transparent); font-weight: 600; }
@@ -362,7 +362,7 @@ function drawRoom(c, name, r, base, done) {
   return make("li", "", make("div", "top", make("strong", "grow", name), done ? make("span", `state ${{ Good: "good", Damaged: "bad" }[r?.state] || "none"}`, r?.state || "Not looked at") : pick),
     r?.note && make("span", "words", r.note), shots(r?.photos, name),
     was?.state && make("span", worse(r, was) ? "bad" : "sub", line(`${worse(r, was) ? "Worse than" : "At"} the ${base.kind.toLowerCase()}: ${was.state}`, was.note)), was && worse(r, was) && shots(was.photos, `${name}, before`),
-    !done && r && roomsIn(c, name).length > 1 && make("span", "sub", `${name} is here ${roomsIn(c, name).length} times. Remove the one that is wrong.`),
+    !done && r && roomsIn(c, name).length > 1 && make("span", "sub", "It is here more than once. Remove the one that is wrong."),
     make("div", "toolbar", !done && (r ? named(changer(r.note || r.photos?.length ? "Change the note" : "Note and photos", "quiet", "rooms", r.id, () => edit("rooms", { id: r.id }), `note ${name}`), `Note and photos: ${name}`) : named(adder("Note and photos", "quiet", "rooms", () => edit("rooms", { given: { check: c.id, room: name } }), `note ${name}`), `Note and photos: ${name}`)),
       !done && r && roomsIn(c, name).length > 1 && named(needs(button("Remove", "quiet", () => remove("rooms", r.id), `drop ${r.id}`), "remove", "rooms", r.id), `Remove ${name}: ${r.state || "not looked at"}`),
       fix ? go(`Request: ${stageOf(fix)}`, "requests", fix.id) : r && r.state !== "Good" && r.state && named(adder("Make it a request", "quiet", "requests", () => edit("requests", { given: { home: c.home, what: r.note && r.note.length < 60 ? `${name}: ${r.note}` : `${name}: ${r.state.toLowerCase()}`, details: r.note?.length >= 60 ? r.note : "", how: "Soon", state: "Open", told: today(), seen: r.id, from: c.who || me() }, then: () => undoToast("It stands under Requests") }), `fix ${name}`), `Make it a request: ${name}`)));
