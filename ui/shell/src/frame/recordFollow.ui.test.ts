@@ -134,6 +134,41 @@ it("ends when the app stops sharing, and when the person is no longer in the wor
   expect(followed(was)).toBe(false);
 });
 
+/** Sara's account without her workspaces, or without the organisation too, and Mini back in her own workspace, as the host has it then. */
+const takenOut = (left: "org" | "nothing", st = "online") => {
+  const out = structuredClone(tree() as unknown as { active: object; accounts: { id: string; status: string; orgs: { workspaces: unknown[] }[] }[] });
+  for (const a of out.accounts) if (a.id === "sara") { a.status = st; if (left === "org") for (const o of a.orgs) o.workspaces = []; else a.orgs = []; }
+  out.active = { workspace: "ws_own", account: null, org: null, project: null };
+  act(() => { contexts.value = out as never; }); emit({ type: "contexts.changed" });
+};
+
+it.each(["org", "nothing"] as const)("ends when Mini goes back to the person's own workspace because they were taken out, and does not go on when they are let in again (%s left)", async (left) => {
+  await start(); const was = item(); await lead("ben", "r1", { stage: "Approved" });
+  takenOut(left); await settle(5000);
+  expect(followed(was)).toBe(false);
+  expect(kept.settings[FOLLOWS_KEY]).toEqual(NO_FOLLOWS);
+  act(() => { contexts.value = tree(); inboxOpen.value = true; }); emit({ type: "contexts.changed" }); await settle(5000);
+  await lead("priya", "r1", { stage: "Won" });
+  expect(rows()).toHaveLength(0);
+});
+
+it("ends a choice made before Mini was closed, when the person was taken out meanwhile, once the account is connected", async () => {
+  await start(); const was = item(), chosen = kept.settings[FOLLOWS_KEY];
+  act(() => { follows.value = NO_FOLLOWS; }); takenOut("org", "offline"); await settle(5000);
+  kept.settings[FOLLOWS_KEY] = chosen; emit({ type: "settings.changed", keys: [FOLLOWS_KEY] }); await settle(1000);
+  expect(followed(was)).toBe(true);
+  takenOut("org"); await settle(1000);
+  expect(kept.settings[FOLLOWS_KEY]).toEqual(NO_FOLLOWS);
+});
+
+it("asks to let go of a choice once, not over and over, while that can't be kept", async () => {
+  await start(); const was = item(), said = toasts.value.length;
+  kept.refuse = true; takenOut("org"); await settle(20_000);
+  expect(toasts.value.length).toBeLessThanOrEqual(said + 1);
+  kept.refuse = false; takenOut("org"); await settle(1000);
+  expect(followed(was)).toBe(false);
+});
+
 it("keeps the choice and the rows while the team can't be reached, or the account is not connected", async () => {
   await start(); await lead("ben", "r1", { stage: "Approved" });
   world.out = true; emit({ type: "events.lagged" }); await settle(5000);
