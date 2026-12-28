@@ -20,6 +20,8 @@ export interface ImportDialogProps {
   onlyMe: boolean;
   /** Others in this shared schedule see when this person is busy with their Only me events (busy.ts). */
   othersSeeBusy?: boolean;
+  /** Whether one of them can be shared here afterwards. */
+  mayShare?: boolean | undefined;
   last: LastImport | null;
   /** Writes the events, says what happened and closes. `left` is how many of the files' events did not come. */
   onAdd: (events: IcsEvent[], from: string, left: number, onProgress: (done: number) => void) => Promise<void>;
@@ -31,7 +33,7 @@ export interface ImportDialogProps {
 const LISTED = 20;
 const dayWords = (ts: number): string => new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
-export function ImportDialog({ files = null, host, existing, held, onlyMe, othersSeeBusy, last, onAdd, onTakeBack, onClose }: ImportDialogProps) {
+export function ImportDialog({ files = null, host, existing, held, onlyMe, othersSeeBusy, mayShare = true, last, onAdd, onTakeBack, onClose }: ImportDialogProps) {
   const [calendars, setCalendars] = useState<Calendar[] | null>(null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [range, setRange] = useState<"today" | "all" | null>(null);
@@ -94,7 +96,7 @@ export function ImportDialog({ files = null, host, existing, held, onlyMe, other
   const found = n === 0
     ? ticked.length === 0 ? "Choose a calendar to bring in." : empty && !chosen.past ? "There are no events in it." : "There is nothing new to add."
     : onlyMe
-      ? `${eventsSaid(n)} can be added as Only me events. They stay on this device${othersSeeBusy ? "; others here see only when you are busy" : ""}. To share one, open it and choose Everyone here.`
+      ? `${eventsSaid(n)} can be added as Only me events. They stay on this device${othersSeeBusy ? "; others here see only when you are busy" : ""}.${mayShare ? " To share one, open it and choose Everyone here." : ""}`
       : `${eventsSaid(n)} can be added to your schedule on this device.`;
   return (
     <Dialog title="Import events" width={480} canEscape={() => !busy} onClose={() => { if (!busy) onClose(); }}

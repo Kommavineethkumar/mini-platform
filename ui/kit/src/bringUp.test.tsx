@@ -24,6 +24,7 @@ function host() {
     on: (name: string, fn: (v: never) => void) => { heard[name] = [...(heard[name] ?? []), fn]; return () => { heard[name] = (heard[name] ?? []).filter((f) => f !== fn); }; },
     context: { account: "a", workspace: "ws1" } as { account?: string; workspace?: string },
     ui: { toast: vi.fn(), toastError: vi.fn(), openView: vi.fn() },
+    collab: undefined as BringUpHost["collab"],
   } satisfies BringUpHost;
 }
 let m: ReturnType<typeof host>;
