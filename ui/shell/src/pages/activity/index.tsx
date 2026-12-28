@@ -9,6 +9,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
+import * as MINI from "@mini/types/appIds";
 import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, IconButton, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { appWords } from "../../state/askWords";
@@ -321,7 +322,7 @@ export function ActivityPage(props: PageProps) {
     return [
       [
         { icon: "eye", label: "Show details", run: () => setSel(e.id) },
-        ...(e.task ? [{ icon: "agent", label: "Open run", run: () => props.openApp("dev.mini.agent", "main", { run: e.task }) }] : []),
+        ...(e.task ? [{ icon: "agent", label: "Open run", run: () => props.openApp(MINI.agent, "main", { run: e.task }) }] : []),
       ],
       [
         ...(own && app !== own ? [{ icon: "filter", label: `Only ${nameOf(own)}`, run: () => pick({ ...picked, app: own, without: without.filter((x) => x !== own) }) }] : []),
@@ -411,7 +412,7 @@ export function ActivityPage(props: PageProps) {
           : events.loading && !events.data ? <Loading rows={6} />
           : filtering && !rows.length && older.looking ? <div><p class="muted" role="status" style={{ margin: "0 0 var(--sp-3)" }}>Looking through older activity…</p><Loading rows={6} /></div>
           : filtering && !rows.length && older.failed ? <Empty icon="history" title="No match in the newest events" sub="Mini could not read the older ones." action={<Button icon="refresh" onClick={() => void older.next()}>Try again</Button>} />
-          : byTask ? <RowMenu boxRef={table} find={eventById} acts={actsOf} label={(e) => `Actions for ${lineOf(e)}`}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp("dev.mini.agent", "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} newFrom={news.from} reveal={reveal} /></RowMenu>
+          : byTask ? <RowMenu boxRef={table} find={eventById} acts={actsOf} label={(e) => `Actions for ${lineOf(e)}`}><Stories stories={stories} names={names} marks={marks} line={lineOf} selected={sel} onStep={setSel} onOpenRun={(run) => props.openApp(MINI.agent, "main", { run })} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey} empty={nothing} newFrom={news.from} reveal={reveal} /></RowMenu>
           : <RowMenu boxRef={table} class="act-list" find={eventById} acts={actsOf} label={(e) => `Actions for ${lineOf(e)}`}><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={nothing}
               columns={[
@@ -450,7 +451,7 @@ export function ActivityPage(props: PageProps) {
               navigator.clipboard.writeText(text).then(() => props.toast("Copied the details"), () => props.toast("Mini could not copy this.", undefined, "error"));
             }} />
             <Button onClick={() => props.navigate("settings", { section: "agent", newRule: ruleFromEvent(selected) })}>Make a rule…</Button>
-            {selected.task && <Button kind="primary" onClick={() => props.openApp("dev.mini.agent", "main", { run: selected.task })}>Open run</Button>}
+            {selected.task && <Button kind="primary" onClick={() => props.openApp(MINI.agent, "main", { run: selected.task })}>Open run</Button>}
           </>}>
           <EventSteps ids={order} id={selected.id} onStep={setSel} onEnd={() => { if (!byTask && moreRows) void readMore(); }} />
           <KV keyWidth={110} rows={[

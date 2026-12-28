@@ -1179,11 +1179,6 @@ describe("Library · polish", () => {
 });
 
 describe("Library · shop", () => {
-  const entry = (name: string): RichEntry => ({
-    packageId: `dev.test.${name.toLowerCase()}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
-    scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local",
-  });
-
   beforeEach(() => { vi.stubGlobal("fetch", async () => new Response("", { status: 404 })); });
 
   describe("an app's own hue", () => {

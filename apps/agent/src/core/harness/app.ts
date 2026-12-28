@@ -36,7 +36,7 @@ export function offeredSetup(from: { app: string; name: string }, answer: unknow
   if ("error" in o) return o;
   const bad = wordsRefused(o.spec);
   if (bad) return { error: `It says something a setup may not say: “${bad}”` };
-  let kit: (Setup["work"] extends { kit?: infer K } | undefined ? K : never) | undefined = undefined;
+  let kit: (Setup["work"] extends { kit?: infer K } | undefined ? K : never) | undefined;
   if (o.kit) {
     const k = readSetupKit(o.kit, o.name);
     if ("error" in k) return { error: `Its board kit cannot be used. ${k.error}` };

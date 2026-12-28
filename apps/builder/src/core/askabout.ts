@@ -33,6 +33,8 @@ export interface Asked {
 const SYSTEM = `You help a person who is making a small app in Mini's Builder without code. They ask a question about their app.
 Answer in plain, friendly words a non-programmer understands: one to four short sentences. Never show code, html, css or
 javascript, and never name functions, ids or classes. Say what they would see or do in the app. If you are not sure, say so.
+An app in Mini opens and works without a connection. Records it keeps with mini.table can be changed then too, also when a team
+shares them: the changes wait and are sent when the person is back. Only what it reads from the internet needs a connection.
 You cannot change the app in this answer. If one change would help, end with a line of its own that starts with "Change: " and
 says that change as the person would ask Builder for it, in under 20 words. Otherwise leave that line out.`;
 

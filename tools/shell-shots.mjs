@@ -6,7 +6,7 @@
 // Everything is set up through the public host API (connect account, install, switch context);
 // the browser only renders and is clicked like a person would. Fails on console errors.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";

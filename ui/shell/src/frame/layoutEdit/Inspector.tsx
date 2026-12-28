@@ -37,7 +37,7 @@ function patchOf(k: Key, n: number): Record<string, unknown> {
 }
 const range = (k: Key): [number, number] => (k === "w" || k === "h" ? [LIMITS.size.min, LIMITS.size.max] : k.startsWith("m") ? [LIMITS.margin.min, LIMITS.margin.max] : k === "gap" ? [0, LIMITS.gap.max] : k === "border" ? [0, LIMITS.border.max] : k === "radius" ? [0, LIMITS.radius.max] : [0, LIMITS.space.max]);
 
-function valueOf(info: RegionInfo, ov: RegionOverride | undefined, k: Key): number {
+function sizeOf(info: RegionInfo, ov: RegionOverride | undefined, k: Key): number {
   const r = (n: number) => Math.round(n);
   switch (k) {
     case "w": return r(ov?.width ?? info.box.w);
@@ -189,18 +189,18 @@ export function Inspector() {
             <>
               <fieldset class="sec"><legend class="t">Size</legend>
                 <div class="ed-grid">
-                  <Num sel={sel} k="w" label="W" value={valueOf(info, ov, "w")} disabled={owned} />
-                  <Num sel={sel} k="h" label="H" value={valueOf(info, ov, "h")} disabled={owned} />
+                  <Num sel={sel} k="w" label="W" value={sizeOf(info, ov, "w")} disabled={owned} />
+                  <Num sel={sel} k="h" label="H" value={sizeOf(info, ov, "h")} disabled={owned} />
                 </div>
                 {owned && <div style={{ color: "var(--muted)", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>{noMargin ? "The top bar keeps its size and place, so the layout button always stays in reach." : "Its size follows the window's layout: drag the sidebar or pane grips."}</div>}
               </fieldset>
               <fieldset class="sec"><legend class="t">Spacing</legend>
-                <div class="ed-row"><span class="lab">Padding</span><div class="ed-grid g4">{(["pt", "pr", "pb", "pl"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1].toUpperCase()} value={valueOf(info, ov, k)} />)}</div></div>
-                <div class="ed-row"><span class="lab">Margin</span><div class="ed-grid g4">{(["mt", "mr", "mb", "ml"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1].toUpperCase()} value={valueOf(info, ov, k)} disabled={noMargin} />)}</div></div>
-                <div class="ed-row" title={hasGap ? undefined : "Gap applies to flex and grid containers"}><span class="lab">Gap</span><div class="ed-grid"><Num sel={sel} k="gap" label="↔" value={valueOf(info, ov, "gap")} disabled={!hasGap} /><span /></div></div>
+                <div class="ed-row"><span class="lab">Padding</span><div class="ed-grid g4">{(["pt", "pr", "pb", "pl"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1].toUpperCase()} value={sizeOf(info, ov, k)} />)}</div></div>
+                <div class="ed-row"><span class="lab">Margin</span><div class="ed-grid g4">{(["mt", "mr", "mb", "ml"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1].toUpperCase()} value={sizeOf(info, ov, k)} disabled={noMargin} />)}</div></div>
+                <div class="ed-row" title={hasGap ? undefined : "Gap applies to flex and grid containers"}><span class="lab">Gap</span><div class="ed-grid"><Num sel={sel} k="gap" label="↔" value={sizeOf(info, ov, "gap")} disabled={!hasGap} /><span /></div></div>
               </fieldset>
               <fieldset class="sec"><legend class="t">Style</legend>
-                <div class="ed-row"><span class="lab">Border</span><div class="ed-grid"><Num sel={sel} k="border" label="B" value={valueOf(info, ov, "border")} /><Num sel={sel} k="radius" label="R" value={valueOf(info, ov, "radius")} /></div></div>
+                <div class="ed-row"><span class="lab">Border</span><div class="ed-grid"><Num sel={sel} k="border" label="B" value={sizeOf(info, ov, "border")} /><Num sel={sel} k="radius" label="R" value={sizeOf(info, ov, "radius")} /></div></div>
                 <div class="ed-row"><span class="lab">Weight</span>
                   <div class="ed-tog" role="group" aria-label="Weight">
                     <button type="button" aria-pressed={!bold} onClick={() => apply(sel, { bold: false })}>Regular</button>

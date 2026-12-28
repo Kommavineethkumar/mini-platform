@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Job } from "../core/jobs";
 import { KV } from "../core/types";
-import { jobs, loadJobs, lookAtJobs, resetJobsForTests } from "../jobs";
+import { loadJobs, lookAtJobs, resetJobsForTests } from "../jobs";
 import { ready as init, mini } from "../mini";
 import { answerPanel, endLost, NEEDS_MODEL, NO_MODEL } from "../pageAnswer/ask";
 import { boot } from "../state";

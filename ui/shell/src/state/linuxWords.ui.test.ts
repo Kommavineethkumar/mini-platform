@@ -23,10 +23,10 @@ describe("on a Linux desktop", () => {
   beforeEach(() => as("linux"));
 
   it("Labs names keys and places Linux has", async () => {
-    const { LABS } = await import("./labs");
+    const { LABS } = await import("./labs"), { labTold } = await import("./labsTold");
     // The labs whose words name a key. A new one writes its keys with labs.ts's `key()` and joins this list.
-    for (const id of LABS_WITH_KEYS) { const l = LABS.find((x) => x.id === id); if (l) expect(`${l.where} ${l.sentence}`, id).not.toMatch(MAC_ONLY); }
-    const where = (id: string) => LABS.find((l) => l.id === id)?.where;
+    for (const id of LABS_WITH_KEYS) { const l = LABS.find((x) => x.id === id); if (l) expect(`${labTold(l).where} ${labTold(l).sentence}`, id).not.toMatch(MAC_ONLY); }
+    const where = (id: string) => labTold(LABS.find((l) => l.id === id)!).where;
     expect(where("bar")).toBe("Command bar (Ctrl+K)");
     expect(where("glide")).toBe('Ctrl+Tab, or the command bar: "Glide between apps"');
     expect(where("zoomout")).toBe('Command bar: "Zoom out to the desk", or Ctrl+Shift+D');
@@ -66,14 +66,14 @@ describe("on a Mac", () => {
   beforeEach(() => as("macos"));
 
   it("keeps the words it had", async () => {
-    const { LABS } = await import("./labs");
+    const { LABS } = await import("./labs"), { labTold } = await import("./labsTold");
     const lab = (id: string) => LABS.find((l) => l.id === id);
-    expect(lab("bar")?.where).toBe("Command bar (⌘K)");
-    expect(lab("glide")?.where).toBe('Control-Tab (Ctrl+Tab off a Mac), or the command bar: "Glide between apps"');
-    expect(lab("zoomout")?.where).toBe('Command bar: "Zoom out to the desk", or ⌘⇧D (Ctrl+Shift+D)');
-    expect(lab("reel")?.where).toBe("Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word");
-    expect(lab("materials")?.where).toContain("(⌘⇧L, Ctrl+Shift+L elsewhere)");
-    expect(lab("hyper")?.sentence).toContain("(⌃⌥⇧⌘ held together, or Caps Lock)");
+    expect(labTold(lab("bar")!).where).toBe("Command bar (⌘K)");
+    expect(labTold(lab("glide")!).where).toBe('Control-Tab (Ctrl+Tab off a Mac), or the command bar: "Glide between apps"');
+    expect(labTold(lab("zoomout")!).where).toBe('Command bar: "Zoom out to the desk", or ⌘⇧D (Ctrl+Shift+D)');
+    expect(labTold(lab("reel")!).where).toBe("Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word");
+    expect(labTold(lab("materials")!).where).toContain("(⌘⇧L, Ctrl+Shift+L elsewhere)");
+    expect(labTold(lab("hyper")!).sentence).toContain("(⌃⌥⇧⌘ held together, or Caps Lock)");
     const { sectionPath } = await import("../pages/settings/nav");
     expect(sectionPath("menubar")).toBe("Appearance › Menu bar");
     const { ROW_IDS } = await import("../pages/settings/search");

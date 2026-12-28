@@ -14,7 +14,7 @@ const norm = (s: string): string => ` ${s.toLowerCase().normalize("NFKC").replac
 /** A word of a setup stands in a text, whole; "slow" also finds "slower" and "slows". */
 const has = (text: string, word: string): boolean => {
   const w = norm(word).trim();
-  return w.length > 2 && new RegExp(String.raw` ${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:s|er|ly|ing|ness)? `, "u").test(text);
+  return w.length > 2 && new RegExp(` ${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:s|er|ly|ing|ness)? `, "u").test(text);
 };
 
 export function pickSetup(task: TaskWords, setups: readonly Setup[], used: (id: string) => boolean): Picked | undefined {

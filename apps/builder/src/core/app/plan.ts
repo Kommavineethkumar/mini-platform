@@ -9,6 +9,7 @@ import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeopl
 import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
 import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
+import { type PlanQuestion, readQuestions } from "./questions";
 import { TEAM_PLAN_TEXT, tablesOf } from "./records";
 import { workText } from "./worked";
 import { toolsOf } from "./tools";
@@ -60,20 +61,13 @@ function foldedChange(ask: string, plan: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// One question, when it truly matters
-
-const ASK_LINE = /^\s*@@ASK[ \t]+(.+)$/m;
+// A question first, when the request says too little
 
 /**
- * The single question a planning reply asks in place of a plan, or null when it is a plan (or anything else). Only a reply
- * that starts with the marked line counts, so a plan that merely mentions a question is still a plan.
+ * The one or two questions a planning reply asks in place of a plan (questions.ts), or none when it is a plan or anything
+ * else. Only a reply that starts with the marked line counts, so a plan that merely mentions a question is still a plan.
  */
-export function planQuestion(reply: string): string | null {
-  const text = stripThinking(reply).trim();
-  if (!text.startsWith("@@ASK")) return null;
-  const question = ASK_LINE.exec(text)?.[1]?.replace(/\s+/g, " ").trim() ?? "";
-  return question.length >= 8 ? clip(question, 240) : null;
-}
+export const planQuestions = (reply: string): PlanQuestion[] => readQuestions(stripThinking(reply));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Planning a large change

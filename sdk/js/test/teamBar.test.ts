@@ -852,3 +852,58 @@ describe("the bridge", () => {
     expect(await h.kv.get("a", "ws_1")).toBe(7);
   });
 });
+
+describe("changes made with no connection", () => {
+  const on = { shared: true, using: "team" as const };
+  const words = { deals: { one: "deal", title: "name", fields: [{ name: "stage", type: "choice" }, { name: "note", type: "long" }, { name: "client", type: "link", table: "clients" }] }, clients: { one: "client", title: "name" } };
+  it("counts what waits, lists it, and takes one back", async () => {
+    let rows = [{ table: "deals", id: "a", what: "changed" as const, value: { name: "Acme", stage: "Won" }, was: { name: "Acme", stage: "New" }, at: Date.now() }, { table: "deals", id: "b", what: "added" as const, value: { name: "Beta" }, at: Date.now() }];
+    const { team, to } = fakeTeam({ ...on, offline: true, waiting: 2 });
+    const takeBack = vi.fn(async (_t: string, id: string) => { rows = rows.filter((r) => r.id !== id); to({ waiting: rows.length }); });
+    Object.assign(team, { waiting: () => rows, takeBack });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    expect(bar()?.textContent).toContain("You are offline. 2 changes wait and are sent when you are back.");
+    await press("2 waiting");
+    expect([...(bar()?.querySelectorAll("li .mt-what") ?? [])].map((x) => x.textContent)).toEqual(["You changed AcmeStage: Won", "You added Beta"]);
+    expect(bar()?.querySelector("li button")?.getAttribute("aria-label")).toBe("Take back: You changed Acme");
+    await press("Take back");
+    expect(takeBack).toHaveBeenCalledWith("deals", "a");
+    expect(bar()?.textContent).not.toContain("Acme");
+    // Back online: they went out, and the list goes by itself.
+    rows = []; to({ offline: false, waiting: undefined, back: { sent: 1, came: 0 } }); await tick();
+    expect(bar()?.querySelector("li")).toBeNull();
+    expect(bar()?.textContent).toContain("You are back. 1 change was sent.");
+  });
+  it("asks which one stays, with both beside each other, and is done when all are answered", async () => {
+    let asks = [
+      { key: "deals/a/note", table: "deals", id: "a", kind: "field", field: "note", mine: "Call on Monday", theirs: "Call on Friday", value: { name: "Acme" }, by: "Sam Lee", at: 1 },
+      { key: "deals/b", table: "deals", id: "b", kind: "removed", value: { name: "Beta" }, changed: ["stage"], by: "Sam Lee", at: 2 },
+    ];
+    const { team, to } = fakeTeam({ ...on, clashes: 2 });
+    const settleClash = vi.fn(async (key: string) => { asks = asks.filter((a) => a.key !== key); to({ clashes: asks.length || undefined }); });
+    Object.assign(team, { clashes: () => asks, settleClash });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    expect(bar()?.textContent).toContain("You and Sam changed 2 of the same things.");
+    await press("Choose");
+    expect(bar()?.querySelector("li .mt-field")?.textContent).toBe("You: Call on Monday\nSam: Call on Friday");
+    expect([...(bar()?.querySelectorAll("li button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["Keep both: Note of Acme", "Use mine: Note of Acme", "Keep Sam's: Note of Acme", "Keep it: Beta", "Remove it anyway: Beta"]);
+    // A script cannot answer for the person.
+    bar()?.querySelector<HTMLElement>("li button")?.click(); await tick();
+    expect(settleClash).not.toHaveBeenCalled();
+    await press("Use mine");
+    expect(settleClash).toHaveBeenCalledWith("deals/a/note", "mine");
+    expect(bar()?.contains(document.activeElement)).toBe(true);
+    await press("Keep it");
+    expect(settleClash).toHaveBeenLastCalledWith("deals/b", "theirs");
+    expect(bar()?.querySelector("li")).toBeNull();
+    expect(bar()?.textContent).toContain("Shared with Design");
+  });
+  it("says why an answer did not go through, and keeps the question", async () => {
+    const { team } = fakeTeam({ ...on, clashes: 1 });
+    Object.assign(team, { clashes: () => [{ key: "deals/a/stage", table: "deals", id: "a", kind: "field", field: "stage", mine: "Won", theirs: "", value: { name: "Acme" }, by: "", at: 1 }], settleClash: async () => { throw new Error("You can look at these records but not change them."); } });
+    off = mountTeamBar(team, document, undefined, { words }); await tick();
+    await press("Choose"); await press("Use mine");
+    expect(bar()?.querySelector("[role=alert]")?.textContent).toBe("You can look at these records but not change them.");
+    expect(bar()?.textContent).toContain("Someone: empty");
+  });
+});

@@ -156,6 +156,18 @@ fn lower_first(s: &str) -> String {
     }
 }
 
+/// What an action does, beside its app's name: "Add a client to Client book" is "add a client", since the name stands there already.
+/// The shell's is made the same way (sdk/types/capabilities.ts `actionInApp`).
+pub fn in_app(n: &ActionName) -> String {
+    let at = n.title.strip_suffix(n.app.as_str()).filter(|_| !n.app.is_empty()).and_then(|t| t.strip_suffix(' '));
+    lower_first(&match at {
+        Some(t) if t.ends_with(" shared in") => format!("{}there", t.trim_end_matches("in")),
+        Some(t) if t.ends_with(" into") => format!("{t} it"),
+        Some(t) => [" to", " in", " from"].iter().find_map(|w| t.strip_suffix(w)).unwrap_or(&n.title).to_string(),
+        None => n.title.clone(),
+    })
+}
+
 /// Without the app that offers it, an id still reads as words: `spending.linked.update.v1` is Spending, "linked update".
 /// `None` for the app: a `*.` pattern, any app that has it.
 fn readable(pattern: &str) -> (Option<String>, String) {
@@ -173,7 +185,10 @@ pub fn in_words(patterns: &[&str], name: impl Fn(&str) -> Option<ActionName>) ->
     let mut apps: Vec<(String, Vec<String>)> = Vec::new();
     for p in patterns {
         let (app, title) = match name(p) {
-            Some(n) => (n.app, lower_first(&n.title)),
+            Some(n) => {
+                let title = in_app(&n);
+                (n.app, title)
+            }
             None => {
                 let (app, title) = readable(p);
                 (app.unwrap_or_else(|| "any app that has it".into()), title)
@@ -291,5 +306,10 @@ mod tests {
         );
         assert_eq!(said(json!(["*.kept.list.v1", "*.kept.about.v1"])).as_deref(), Some("Can use only these actions of other apps: any app that has it (kept list, kept about)"));
         assert_eq!(review_label(&map(json!({})), title), None);
+        let short = |title: &str| in_app(&ActionName { app: "Client book".into(), title: title.into() });
+        assert_eq!(
+            ["Add a client to Client book", "Bring many clients into Client book", "Change a client shared in Client book", "Open Client book", "Client book"].map(short),
+            ["add a client", "bring many clients into it", "change a client shared there", "open Client book", "client book"]
+        );
     }
 }

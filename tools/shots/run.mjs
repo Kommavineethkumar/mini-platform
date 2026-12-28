@@ -7,7 +7,7 @@
 //       captures BASE_REV (a temporary detached worktree under the system temp dir, removed afterwards) and the current
 //       working tree on this machine with this browser, then compares them. Exit 1 on any difference.
 //       (--head REV compares a commit instead of the working tree.)
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
