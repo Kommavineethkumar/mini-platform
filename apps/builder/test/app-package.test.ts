@@ -64,9 +64,9 @@ describe("installPackage for an html app", () => {
     expect(rest).toEqual([]);
     expect(boot).toContain("__mb");
     expect(boot).toContain("/api/v1/cap/");
-    expect(app.startsWith("__mb.start(function(localStorage,sessionStorage,mini){\n")).toBe(true);
+    expect(app).toMatch(/^__mb\.start\((?:\(Date=>)?function\(localStorage,sessionStorage,mini\)\{\n/);
     expect(app).toContain(`\n${SCRIPT}\n`);
-    expect(app).toMatch(/\n\},\{at:\d+,from:\d+\}\)$/);
+    expect(app).toMatch(/\n\}(?:\)\(globalThis\.__mbDate\|\|globalThis\.Date\))?,\{at:\d+,from:\d+\}\)$/);
     expect(html).not.toContain("__default");
     expect(html).not.toContain("createPreviewRuntime");
   });

@@ -64,6 +64,7 @@
 
   <section class="view" data-tab="map" hidden>
     <div class="view" id="lanes">
+      <div class="panel sent" id="decided" hidden></div>
       <section class="panel" id="fresh"><h2 id="fresh-name"></h2><ul class="list" id="ideas"></ul></section>
       <div class="head"><h2 class="grow">What we work on</h2><div class="whose" id="whose"></div><button class="button quiet" type="button" id="copy-map">Copy as text</button></div>
       <div class="lanes" id="map"></div>
@@ -88,7 +89,7 @@
 </main>
 <!--together-->
 <script type="application/json" data-mini-tables>
-{"items":{"one":"idea","many":"ideas","title":"title","fields":{"title":"text!","why":"long","stage":"choice: New | Now | Next | Later | Live | Not now","who":"text","size":"choice: Not sized | Small | Medium | Large","release":"link: releases","note":"long","done":"yesno","reason":"long","outOn":"text"},"labels":{"title":"what we could do","why":"which problem it solves","who":"who looks after it","size":"how much work","note":"what customers read about it when it is out","done":"finished","reason":"why not now","outOn":"live since"}},
+{"items":{"one":"idea","many":"ideas","title":"title","fields":{"title":"text!","why":"long","stage":"choice: New | Now | Next | Later | Live | Not now","who":"text","size":"choice: Not sized | Small | Medium | Large","release":"link: releases","note":"long","done":"yesno","reason":"long","outOn":"text","from":"text"},"labels":{"title":"what we could do","why":"which problem it solves","who":"who looks after it","size":"how much work","note":"what customers read about it when it is out","done":"finished","reason":"why not now","outOn":"live since","from":"comes from"}},
  "asks":{"one":"request","many":"requests","title":"what","fields":{"what":"text!","customer":"text!","detail":"long","times":"number","item":"link: items","by":"text","on":"text","told":"text","toldBy":"text","from":"text"},"labels":{"what":"what they ask for","customer":"who asks","detail":"in their words","times":"how many ask for it","item":"goes with","by":"written by","on":"written on","toldBy":"answered by"}},
  "releases":{"one":"release","many":"releases","title":"name","fields":{"name":"text!","day":"date!","about":"long","state":"choice: Planned | Live","outBy":"text","outOn":"text"},"labels":{"day":"when it goes out","about":"in a sentence or two, for customers","outBy":"who said it is live"}}}
 </script>
@@ -100,7 +101,7 @@ const PARTS = {};
 const WHO = { items: ["who"], asks: ["by", "toldBy"], releases: ["outBy"] };
 const HOLDS = { items: "who" };
 // When something was said or went out is kept as text, so that Schedule shows only what is still to come.
-const QUIET = { items: ["stage", "done", "reason", "outOn"], asks: ["by", "on", "told", "toldBy", "from"], releases: ["state", "outBy", "outOn"] };
+const QUIET = { items: ["stage", "done", "reason", "outOn", "from"], asks: ["by", "on", "told", "toldBy", "from"], releases: ["state", "outBy", "outOn"] };
 const CHECK = { asks: (v) => (v.times !== null && v.times !== undefined && v.times !== "" && !(v.times >= 1) ? "How many ask for it is at least 1." : "") };
 const PLAN = ["Now", "Next", "Later"];
 const HINTS = { Now: "being worked on", Next: "when that is finished", Later: "good, but not soon" };
@@ -165,26 +166,55 @@ function drawAsks() {
 /** What people reported in an app that keeps it, such as Bugs and feedback, comes over with one press. */
 const reports = mini.records("report");
 let reported = [], from = "";
+/** The apps that keep such records while the person has not said whether this one may look. */
+const toAsk = (info) => (["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "");
 reports.watch((all, info) => {
   reported = info.sample ? [] : all.filter((x) => { const v = Object.values(x.values); return v.includes("Idea") && !v.includes("Done") && !v.includes("Not now"); });
-  from = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  from = toAsk(info);
   drawSent();
 });
+/** What another app has for this one, in the box `id`: first whether it may look there, then each with one press. `no`: what "No, thanks" is kept as. */
+function drawBox(id, table, app, no, ask, all, sub, take, look) {
+  const here = rows(table).map((r) => r.from), out = load("out", []), can = may("add", table), box = $(id);
+  const leave = (ref, words, name) => named(button(words, "quiet", () => { save("out", [...load("out", []), ref]); redraw(); }, `out ${ref}`), name);
+  const row = (title, words, ...ends) => make("div", "asked", make("div", "grow", make("strong", "", title), make("p", "sub", words)), make("div", "toolbar", ...ends));
+  const left = can ? all.filter((x) => !here.includes(x.ref) && !out.includes(x.ref)) : [];
+  box.replaceChildren(...(app && can && !out.includes(no)
+    ? [row(...ask, button("Look there", "", look, `look ${id}`), leave(no, "No, thanks", "No, thanks"))]
+    : left.slice(0, 5).map((x) => row(x.name, sub(x), named(button("Take it over", "", () => take(x), `take ${x.ref}`), `Take over: ${x.name}`), leave(x.ref, "Leave it", `Leave it: ${x.name}`)))));
+  if (left.length > 5) box.append(make("p", "sub", `And ${left.length - 5} more after these.`));
+  box.hidden = !box.firstChild;
+}
 function drawSent() {
-  const here = rows("asks").map((a) => a.from), out = load("out", []), can = may("add", "asks");
-  const leave = (ref, words, name) => named(button(words, "quiet", () => { save("out", [...load("out", []), ref]); drawSent(); }, `out ${ref}`), name);
-  const row = (title, sub, ...ends) => make("div", "asked", make("div", "grow", make("strong", "", title), make("p", "sub", sub)), make("div", "toolbar", ...ends));
-  const left = can ? reported.filter((x) => !here.includes(x.ref) && !out.includes(x.ref)) : [];
-  $("sent").replaceChildren(...(from && can && !out.includes("apps")
-    ? [row(`Do people tell you things in ${from}?`, "Ideas from there can then come here with one press.", button("Look there", "", () => reports.choose(), "look"), leave("apps", "No, thanks", "No, thanks"))]
-    : left.slice(0, 5).map((x) => row(x.name, line(x.values.from, x.values.timesAsked > 1 && `asked ${x.values.timesAsked} times`, x.appName), named(button("Take it over", "", () => takeOver(x), `take ${x.ref}`), `Take over: ${x.name}`), leave(x.ref, "Leave it", `Leave it: ${x.name}`)))));
-  if (left.length > 5) $("sent").append(make("p", "sub", `And ${left.length - 5} more after these.`));
-  $("sent").hidden = !$("sent").firstChild;
+  drawBox("sent", "asks", from, "apps", [`Do people tell you things in ${from}?`, "Ideas from there can then come here with one press."], reported, (x) => line(x.values.from, x.values.timesAsked > 1 && `asked ${x.values.timesAsked} times`, x.appName), takeOver, () => reports.choose());
 }
 function takeOver(x) {
   const a = TABLES.asks.add({ what: x.name, customer: x.values.from || x.appName, times: x.values.timesAsked > 1 ? x.values.timesAsked : null, by: me(), on: today(), from: x.ref });
   undoToast(`${short(x.name)} is here to sort`, () => TABLES.asks.remove(a.id));
 }
+
+/** What a team decided to build in an app that keeps findings and votes, such as User research, comes over as an idea. */
+const studied = mini.records("idea");
+let decided = [], research = "";
+studied.watch((all, info) => {
+  decided = info.sample ? [] : all.filter((x) => x.values.decision);
+  research = toAsk(info);
+  redraw();
+});
+/** Decided and not here yet. */
+const toTake = () => { const here = rows("items").map((i) => i.from), out = load("out", []); return may("add", "items") ? decided.filter((x) => x.values.decision === "Build it" && !x.values.done && !here.includes(x.ref) && !out.includes(x.ref)) : []; };
+function drawDecided() {
+  drawBox("decided", "items", research, "ideas", [`Do you decide what to build in ${research}?`, "What you decide there can then come here with one press."], toTake(), (x) => line(x.values.finding, x.values.decidedBy && `decided by ${x.values.decidedBy}`, x.appName), takeIdea, () => studied.choose());
+}
+/** An idea that stands here under the same name already is that one: nothing stands twice. */
+function takeIdea(x) {
+  const had = rows("items").find((i) => !i.demo && !i.from && i.title.trim().toLowerCase() === x.name.trim().toLowerCase()), v = x.values;
+  if (had) return changeAll("items", [[had.id, { from: x.ref }]], `${short(x.name)} was here already. They belong together now`);
+  const i = TABLES.items.add({ title: x.name, why: v.finding || "", stage: "New", who: v.who || "", size: ["Small", "Medium", "Large"].includes(v.size) ? v.size : "Not sized", from: x.ref });
+  undoToast(`${short(x.name)} is here to decide when`, () => TABLES.items.remove(i.id));
+}
+/** The idea in the app it came from, for whoever may look there. */
+const studyOf = (i) => i.from && decided.find((x) => x.ref === i.from || x.was?.includes(i.from));
 
 // ---- The roadmap ----
 const TONES = { Now: "good", Live: "good" };
@@ -218,6 +248,7 @@ function drawMap() {
   $("one").hidden = !one;
   if (view === "map") mini.viewing?.(one ? "items" : undefined, one?.id);
   if (one) return drawOne(one);
+  drawDecided();
   const fresh = all.filter((i) => i.stage === "New").sort(mostAsked), nots = all.filter((i) => i.stage === "Not now").sort(mostAsked);
   $("fresh").hidden = !fresh.length && all.length > 0;
   $("fresh-name").textContent = fresh.length ? count(fresh.length, "idea to decide", "ideas to decide") : "No ideas yet. Sort a request, or add an idea of your own.";
@@ -234,7 +265,7 @@ function drawMap() {
   $("nots").replaceChildren(...upTo("nots", nots, (i) => row(i, named(moveButton(i, "Later", "Take it up again"), `Take it up again: ${i.title}`))));
 }
 function drawOne(i) {
-  const asks = asksOf(i).sort(newest), r = releaseOf(i), can = may("edit", "items", i.id);
+  const asks = asksOf(i).sort(newest), r = releaseOf(i), x = studyOf(i), can = may("edit", "items", i.id);
   const pick = named(make("select", "field", new Option("In no release", ""), ...rows("releases").filter((x) => !!x.demo === !!i.demo && (x.state === "Planned" || x.id === i.release)).sort(byDay).map((x) => new Option(`${x.name}, ${dateWords(x.day)}`, x.id))), "Release");
   pick.value = r ? r.id : "";
   pick.disabled = !can;
@@ -247,7 +278,7 @@ function drawOne(i) {
     make("section", "panel next", make("div", "", make("h2", "", i.title), i.why && make("div", "why", mini.long(i.why))),
       make("div", "stages", ...stages),
       i.stage === "Not now" && i.reason && make("div", "words", mini.long(i.reason)),
-      make("div", "facts", fact("Who looks after it", takeIt(i)), fact("How much work", make("span", "", i.size)), fact("Release", pick), i.outOn && fact("Live since", make("span", "", dateWords(i.outOn))), fact("What customers read about it", make("span", i.note ? "words" : "sub", i.note || "Nothing yet. The release notes use its name."))),
+      make("div", "facts", fact("Who looks after it", takeIt(i)), fact("How much work", make("span", "", i.size)), fact("Release", pick), i.outOn && fact("Live since", make("span", "", dateWords(i.outOn))), x && fact(`Decided in ${x.appName}`, named(button(x.values.decision === "Build it" ? "See why" : `Now: ${x.values.decision}`, "", () => mini.records("idea").show({ ref: x.ref, name: x.name }), "study"), `${x.name} in ${x.appName}: ${x.values.decision}`)), fact("What customers read about it", make("span", i.note ? "words" : "sub", i.note || "Nothing yet. The release notes use its name."))),
       make("div", "toolbar", make("span", "grow"), talk("items", i), changer("Change", "", "items", i.id, () => edit("items", { id: i.id }), "change"))),
     make("section", "panel", make("div", "head", make("h2", "grow", asks.length ? `${count(howMany(i), "asks for it", "ask for it")}` : "Nobody asked for it yet"), adder("Somebody else asks for it", "", "asks", () => ask({ what: i.title, item: i.id }), "also")),
       make("ul", "list", ...upTo("who", asks, (a) => make("li", "asked", make("div", "grow", nameOf("asks", a, a.what), a.detail && make("div", "words", mini.long(a.detail)), make("p", "sub", line(askedBy(a), a.told === i.stage && `told${a.toldBy ? ` by ${a.toldBy}` : ""}`))), changer("Not this", "quiet", "asks", a.id, () => changeAll("asks", [[a.id, { item: null, told: "", toldBy: "" }]], "Back to sort"), `not ${a.id}`))))));
@@ -352,7 +383,7 @@ const reminders = (own) => own("releases").filter((r) => r.state === "Planned").
 function draw() {
   drawAsks(); drawMap(); drawReleases(); drawTell();
   if (view === "asks" || view === "tell") mini.viewing?.();
-  for (const [name, n] of [["asks", rows("asks").filter((a) => !itemOf(a)).length], ["tell", toTell().length]]) { const tab = TABS.find((t) => t.dataset.view === name); if (n) tab.dataset.count = n; else delete tab.dataset.count; }
+  for (const [name, n] of [["asks", rows("asks").filter((a) => !itemOf(a)).length], ["map", toTake().length], ["tell", toTell().length]]) { const tab = TABS.find((t) => t.dataset.view === name); if (n) tab.dataset.count = n; else delete tab.dataset.count; }
 }
 
 $("new").addEventListener("click", () => ask());

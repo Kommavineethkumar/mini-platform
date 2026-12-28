@@ -143,7 +143,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   miniMoved: r`function miniMoved(s, m) {
   const find = () => document.querySelector("[data-mini-toast]"), had = find(), run = m.key && s.run && s.run.id === m.id && s.run.el === had && had ? s.run : null;
   let back;
-  try { back = m.go(); } catch (e) { if (!e || !e.check) throw e; s.run = null; return undoToast(e.message); }
+  try { back = m.go(); } catch (e) { if (!e || !e.check) throw e; s.run = null; return e.shown ? undefined : undoToast(e.message); }
   const now = find(), on = document.activeElement;
   if (m.key && on && on.scrollIntoView) on.scrollIntoView({ block: "nearest", inline: "nearest" });
   s.run = null;
@@ -257,8 +257,13 @@ export const BLOCKS: Readonly<Record<string, string>> = {
         f.paint = paint;
         paint();
       }
-      if (type !== "file") row.append(input);
-      else {
+      if (type !== "file") {
+        row.append(input);
+        if (type === "datetime" && host && host.written && host.written(tableName)) {
+          row.append(miniEl("span", "sub", "In your own time", { id: id + "-t" }));
+          input.setAttribute("aria-describedby", id + "-e " + id + "-t");
+        }
+      } else {
         const drop = miniEl("label", "mk-drop"), held = miniEl("div"), said = miniEl("span", "mk-say", "", { role: "status" }), most = many ? ${RECORD_LIMITS.files} : 1;
         input.className = "mk-in";
         input.multiple = many;

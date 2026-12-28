@@ -361,8 +361,8 @@ function termBar() {
     el.disabled = !to;
     return el;
   };
-  const at = all.findIndex((t) => t.id === now.id), mails = [...new Set(toPay(now).map((r) => r.email).filter(Boolean))];
-  const copy = button("Copy emails of those to pay", "", () => navigator.clipboard.writeText(mails.join(", ")).then(() => undoToast(\`Copied \${count(mails.length, "address", "addresses")}\`)));
+  const at = all.findIndex((t) => t.id === now.id), left = toPay(now), mails = [...new Set(left.map((r) => r.email).filter(Boolean))], none = left.filter((r) => !r.email).map((r) => r.name);
+  const copy = button("Copy emails of those to pay", "", () => navigator.clipboard.writeText(mails.join(", ")).then(() => undoToast(\`Copied \${count(mails.length, "address", "addresses")}\${none.length ? \`. No email for \${none.slice(0, 3).join(", ")}\${none.length > 3 ? \` and \${none.length - 3} more\` : ""}\` : ""}\`)));
   copy.dataset.key = "copy";
   return make("div", "toolbar bar", make("h2", "grow", now.name), ...(mails.length ? [copy] : []), ...(all[1] ? [step("Term before", all[at - 1]), step("Next term", all[at + 1])] : []));
 }`),

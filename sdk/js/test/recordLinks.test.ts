@@ -154,6 +154,7 @@ describe("an approval, person by person", () => {
     expect(changedSince(a(), { total: 3, name: "Acme", updatedAt: 9, extra: "" })).toEqual([]);
     expect(changedSince(a(), { name: "Acme", total: 4 }).map((p) => p.id)).toEqual(["priya"]);
     expect(changedSince(a({ but: ["stage"] }), { ...value, stage: "Approved" })).toEqual([]);
+    expect(changedSince(a(), { ...value, "~:s.photos": { t: "Photos", by: "Ben Ode", at: 5 } })).toEqual([]);
     expect(approvalInShort(a(), sara, { name: "Acme", total: 4 })).toBe("Priya approved it. It was changed since. Ben has not answered yet.");
     expect(changedSince(a({ people: [{ id: "p", name: "P", said: "good", mark: MOVED_ON }] }), value)).toHaveLength(1);
   });

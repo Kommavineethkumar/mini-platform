@@ -17,6 +17,7 @@ FEATURES:
 - It is out: what is finished is out, and what is not goes into the next release
 - Release notes as text, and a message for each customer to copy
 - Ideas from the team's Bugs and feedback come over in one press, where the person allows it
+- What was decided to build in User research comes over in one press too, and the idea opens there
 RULES:
 - A request whose idea was removed is to sort again; nothing a customer said is lost with an idea.
 - How many ask for an idea counts its requests, and the number written on one.

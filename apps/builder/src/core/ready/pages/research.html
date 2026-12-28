@@ -80,6 +80,7 @@ h3 { font-size: 16px; overflow-wrap: anywhere; }
   <section class="view" data-tab="build" hidden>
     <div class="head"><h2 class="grow" id="build-name"></h2><button class="button quiet" type="button" id="peek">Show the votes</button></div>
     <p class="sub" id="build-hint"></p>
+    <div class="panel toolbar" id="plan" hidden></div>
     <div class="panel" id="build"></div>
   </section>
 </main>
@@ -255,6 +256,25 @@ function tally(s) {
   }
   return { open, by, voters: used.size, mine: [...by.values()].flat().filter((v) => isMe(v.who)) };
 }
+/** Where an idea stands in an app that plans what comes when, such as Product roadmap, once it was taken over there. */
+const planned = mini.records("idea");
+let plans = new Map(), planner = "";
+planned.watch((all, info) => {
+  plans = new Map((info.sample ? [] : all).filter((x) => x.values.from && x.values.stage).map((x) => [String(x.values.from).split("/").pop(), x]));
+  planner = ["choose", "asks"].includes(info.state) ? [...new Set(info.sources.map((x) => x.appName))].join(" or ") : "";
+  redraw();
+});
+/** Asked once somebody decided to build something: before that there is nothing to follow. */
+function askPlan(all) {
+  const ask = planner && !load("alone", false) && all.some((i) => made(i) === "Build it");
+  $("plan").replaceChildren(...(ask ? [make("p", "grow", `Do you plan in ${planner}? What you decided to build can say here how far it is.`), button("Look there", "", () => planned.choose(), "look"), button("No, thanks", "quiet", () => { save("alone", true); redraw(); }, "alone")] : []));
+  $("plan").hidden = !ask;
+}
+/** "Product roadmap: Next, Spring release". Pressed, it shows it there. */
+function planOf(i) {
+  const x = plans.get(i.id);
+  return x && named(button(`${x.appName}: ${[x.values.stage, x.values.stage !== "Not now" && x.values.release].filter(Boolean).join(", ")}`, "press", () => mini.records("idea").show({ ref: x.ref, name: x.name }), `plan ${i.id}`), `${i.idea} in ${x.appName}: ${x.values.stage}`);
+}
 let peeked = false;
 function vote(i) {
   if (!me()) return edit("votes", { given: { idea: i.id }, title: `Vote for ${short(i.idea)}`, why: "Your team sees who voted for what.", then: (v) => { save("me", v.who); redraw(); } });
@@ -273,15 +293,16 @@ function drawBuild() {
   $("build-hint").textContent = !all.length ? "Add ideas to your findings. Then everybody votes here." : !open.length || !can ? "" : line(left ? `You have ${count(left, "vote")} left` : "All your votes are given", shut ? `${count(voters, "teammate")} voted. You see their votes after yours.` : voters && `${count(voters, "person", "people")} voted`);
   $("peek").hidden = !shut;
   $("build").hidden = !all.length;
+  askPlan(all);
   const rank = (a, b) => (shut ? 0 : votes(b) - votes(a)) || said(b) - said(a) || old(a, b), groupOf = (i) => made(i) || "Open";
   $("build").replaceChildren(...GROUPS.map((g) => all.filter((i) => groupOf(i) === g).sort(g === "Open" ? rank : old)).filter((some) => some.length).map((some) => make("section", "group", make("h2", "", groupOf(some[0])), make("ul", "ideas", ...some.map((i) => {
     const what = made(i), on = by.get(i.id) || [], my = mine.some((v) => v.idea === i.id), act = (words, name, press) => named(changer(words, name, "ideas", i.id, press, `${words} ${i.id}`), `${words}: ${i.idea}`), tell = what === "Out" && !i.told && toTell(i);
     const names = `${count(on.length, "vote")}: ${on.map((v) => v.who).join(", ")}`, faces = !what && !shut && on.length > 0 && named(make("span", "votes", ...on.slice(0, 6).map((v) => face(v.who)), count(on.length, "vote")), names);
     if (faces) { faces.setAttribute("role", "img"); faces.title = names; }
-    return make("li", "", make("div", "grow", nameOf("ideas", i, i.idea), make("p", "sub", line(findingOf(i).what, ofAll(findingOf(i)), i.size && i.size !== "Not known" && `${i.size} piece of work`)), i.why && mini.long(i.why), what && make("p", "sub", line(i.decidedBy && `Decided by ${i.decidedBy}`, dateWords(i.decidedOn))), tell && make("p", "", tell.length ? `Tell ${tell.join(", ")}: they asked for it.` : "Nobody waits to hear it.")),
+    return make("li", "", make("div", "grow", nameOf("ideas", i, i.idea), make("p", "sub", line(findingOf(i).what, ofAll(findingOf(i)), i.size && i.size !== "Not known" && `${i.size} piece of work`)), i.why && mini.long(i.why), what && make("p", "sub", line(i.decidedBy && `Decided by ${i.decidedBy}`, dateWords(i.decidedOn))), what && planOf(i), tell && make("p", "", tell.length ? `Tell ${tell.join(", ")}: they asked for it.` : "Nobody waits to hear it.")),
       ...(what === "Build it" ? [taker("ideas", i.id, i.who, i.idea, () => change(i, { who: me() }, "You build it"), "I build it", "Nobody builds it yet")] : []), faces,
       ...(what ? [] : [my ? may("edit", "votes", mine.find((v) => v.idea === i.id).id) && named(button("Take my vote back", "quiet", () => unvote(i), `vote ${i.id}`), `Take my vote back: ${i.idea}`) : left > 0 && named(adder("Vote", "", "votes", () => vote(i), `vote ${i.id}`), `Vote: ${i.idea}`), act("Decide", my || !left ? "" : "quiet", () => ask(i))]),
-      ...(what === "Build it" ? [act("It is out", "", () => change(i, { done: true }, "Out"))] : []), tell && tell.length > 0 && act("They know it", "", () => change(i, { told: true }, "Told")),
+      ...(what === "Build it" ? [act("It is out", plans.get(i.id)?.values.stage === "Live" ? "primary" : "", () => change(i, { done: true }, "Out"))] : []), tell && tell.length > 0 && act("They know it", "", () => change(i, { told: true }, "Told")),
       what && act("Open it again", "quiet", () => change(i, { decision: "Open", why: "", decidedBy: "", decidedOn: "", done: false, told: false }, "Open again")), ...talk("ideas", i));
   })))));
 }

@@ -8,12 +8,14 @@
 // What arrives is a name and an id from outside the page: the table has to be declared and the record has to be there. All the
 // functions below are serialised into the page with `toString()`: none may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
+import { stepPlanOf } from "@mini/types/recordSteps";
 import type { DraftHold } from "./drafts";
 import { pageLanguage, wordsFor } from "./language";
 import { QUICK_CSS, type QuickAsk } from "./quickActs";
 import type { AppRecord, RecordDueHere, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 import { type Question, recordRemoval } from "./removeRecord";
 import { readOfferedSharedData } from "./sharedData";
+import { stepsView } from "./steps";
 import { type Beside, bootBeside } from "./wideRoom";
 import { type WindowWords, windowWords } from "./windowWords";
 
@@ -61,21 +63,37 @@ export function openRecordBootSource(tables: readonly TableSpec[], html: string)
   const config: OpenBootConfig = { tables: [...tables], names: namesOf(html), sets: Object.fromEntries(readOfferedSharedData(html, tables).sets.flatMap((s) => (s.from.kind === "table" && s.from.table !== s.id ? [[s.id, s.from.table] as const] : []))), own: OPEN_RECORD_USE.test(html), waitMs: 2500 };
   const json = (of: unknown) => JSON.stringify(of).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   // The window stands over the app's page, so it speaks the app's language and writes a day the way that page does (language.ts).
-  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,(${bootBeside.toString()})(window),${json(QUICK_CSS)},(${recordRemoval.toString()})))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
+  return `((own)=>(${bootOpenRecord.toString()})(window,${json(config)},(${recordWords.toString()})(tools,own,(window.miniHome||{}).dates),(${recordSheet.toString()}),own,${tables.some((t) => stepPlanOf(t.fields, t.steps)) ? `(${stepsView.toString()})` : "null"},(${bootBeside.toString()})(window),${json(QUICK_CSS)},(${recordRemoval.toString()})))(${json(windowWords(wordsFor(pageLanguage(html))))});`;
 }
 
 /** How a value of a record is said to a person. Shared by the launcher's rows (launch.ts) and the window in the page. */
 export function recordWords(tools: ReturnType<typeof recordTools>, own: WindowWords | null = null, here = "") {
   const MONTHS = "January February March April May June July August September October November December".split(" ");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const day = (v: string) => {
+  const day = (v: string, short = false) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(v);
     // In the page, `here` is its way of writing a day: the app's language and the person's country.
-    if (m && here) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), ...((m[4]?.split(":").map(Number) ?? []) as [number, number])).toLocaleString(here, { day: "numeric", month: "long", year: "numeric", ...(m[4] ? { hour: "numeric", minute: "2-digit" } : {}) });
-    return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? ""} ${m[1]}${m[4] ? ` at ${m[4]}` : ""}` : v;
+    if (m && here) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), ...((m[4]?.split(":").map(Number) ?? []) as [number, number])).toLocaleString(here, { day: "numeric", month: "long", ...(short ? {} : { year: "numeric" }), ...(m[4] ? { hour: "numeric", minute: "2-digit" } : {}) });
+    return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? ""}${short ? "" : ` ${m[1]}`}${m[4] ? ` at ${m[4]}` : ""}` : v;
   };
   return {
     cap,
+    /** `short`: without its year. */
+    day,
+    /** What a table says when it cannot keep something, in the app's language. */
+    told: (m: string): string => {
+      for (const [p, w] of own?.errors ?? []) {
+        const x = new RegExp(p).exec(m);
+        if (x) return cap(w.replace(/\$(\d)/g, (_, n) => x[Number(n)] ?? ""));
+      }
+      return m;
+    },
+    /** A time as it stood on the clock of whoever wrote it ("2026-03-31T10:00+05:30"), with its day where that is another one than `shown`. */
+    wrote: (at: string, shown: string): string => {
+      const text = day(at.slice(0, 16));
+      if (at.slice(0, 10) !== shown.slice(0, 10)) return text;
+      return here ? new Date(at.slice(0, 16)).toLocaleString(here, { hour: "numeric", minute: "2-digit" }) : at.slice(11, 16);
+    },
     an: (word: string) => (/^[aeiou]/i.test(word) ? `an ${word}` : `a ${word}`),
     label: (f: TableField) => cap(tools.say(f)),
     title: tools.title,
@@ -122,17 +140,19 @@ interface TableApi {
   onChange(fn: () => void): () => void;
   why?(id: string): { text: string; undo(): unknown } | null;
 }
-type Api = { table(name: string): TableApi; quick?(table: string, record: AppRecord, o: QuickAsk): HTMLElement; beside?: Beside; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
+type Api = { table(name: string): TableApi; quick?(table: string, record: AppRecord, o: QuickAsk): HTMLElement; beside?: Beside; written?(table: string, id?: string): Record<string, string> | null; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
-function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, beside: Beside, quickCss: string, removal: typeof recordRemoval) {
+function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, words: ReturnType<typeof recordWords>, makeSheet: typeof recordSheet, own: WindowWords | null, makeSteps: typeof stepsView | null, beside: Beside, quickCss: string, removal: typeof recordRemoval) {
   const mb = win.__mb as { plug?: (plug: Plug) => void } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   mb.plug((host, _local, fail, mini) => {
     let handler: ((record: AppRecord, table: string) => unknown) | null = null;
     let sheet: ReturnType<typeof recordSheet> | null = null;
     let turn = 0;
+    const steps = makeSteps?.(win.document, cfg.tables, words, mini) ?? null;
+    if (steps) queueMicrotask(steps.start);
     const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
     const open = async (at: OpenedAt) => {
       const mine = ++turn;
@@ -164,12 +184,14 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
       if (record) shown().show(t, record.id);
       else shown().gone(t);
     };
-    const shown = () => (sheet ??= makeSheet(win.document, cfg.tables, words, mini, own, quickCss));
+    const shown = () => (sheet ??= makeSheet(win.document, cfg.tables, words, mini, own, quickCss, steps));
     host?.onOpen?.((at) => void open(at));
     return {
       onOpen: (fn: unknown) => {
         if (typeof fn === "function") handler = fn as typeof handler;
       },
+      // For `update` (records.ts), when only the steps of a record are in the way of finishing it.
+      ...(steps ? { stepsFirst: steps.first } : {}),
       // Stands a dialog that shows one record beside the page (wideRoom.ts): the sheet below and the block `editor`.
       beside,
       // For Mini's own list of what is this person's (yours.ts): opens one as Mini's search does.
@@ -181,7 +203,7 @@ function bootOpenRecord(win: Window & { __mb?: unknown }, cfg: OpenBootConfig, w
 }
 
 /** One record in a window Mini draws over the app: its fields in words, what it belongs to, what belongs to it, and Edit. */
-function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api, own: WindowWords | null, quickCss = "") {
+function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeof recordWords>, mini: () => Api, own: WindowWords | null, quickCss = "", steps: ReturnType<typeof stepsView> | null = null) {
   const { say } = words;
   const CSS = [
     ":host{all:initial}",
@@ -240,6 +262,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "@media (pointer:coarse){button:not(.link){min-height:2.75rem}}",
     ".acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2,8px)}",
     ".acts [role=status]{overflow-wrap:anywhere}",
+    steps?.css ?? "",
   ].join("\n") + quickCss;
   const ICONS: Record<string, string> = { close: "M6 6l12 12M18 6L6 18", back: "M15 5l-7 7 7 7" };
   const holder = doc.createElement("mini-record");
@@ -356,7 +379,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
   const view = (t: TableSpec, r: AppRecord) => {
     const body = el("div", "", "body");
     const list = el("dl");
-    const long: HTMLElement[] = [];
+    const long: HTMLElement[] = [], wrote = mini().written?.(t.name, r.id);
     for (const f of t.fields) {
       if (f.name === t.title) continue;
       const v = words.said(f, r, nameOf);
@@ -379,6 +402,9 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       }
       else if ((r[f.name] as Other)?.ref && others(f)?.show) dd.append(button(v, () => void others(f)?.show?.(r[f.name] as Other), "link"));
       else dd.textContent = v;
+      // A teammate wrote it in another time zone: it is on this person's clock, and says what that one showed.
+      const there = f.type === "datetime" && wrote?.[f.name];
+      if (there) dd.append(el("div", say("{0} where it was written", words.wrote(there, String(r[f.name]))), "more"));
       list.append(el("dt", words.label(f)), dd);
     }
     if (list.childElementCount) body.append(list);
@@ -392,6 +418,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (mini().can?.("edit", t.name, r.id) ?? true) s.append(button("Undo", () => { try { why.undo(); draw(); } catch (err) { wrong(err); } }, "link"));
       body.append(s);
     }
+    const first = steps?.box(t.name, r.id, draw);
+    if (first) body.append(first);
     // What belongs to it: the visits of a customer.
     for (const o of tables) {
       const by = o.fields.filter((f) => f.type === "link" && f.table === t.name);
@@ -468,14 +496,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (of.length) draft?.keep(Object.fromEntries(of.map((g) => [g.f.name, g.now()])), Object.fromEntries(of.map((g) => [g.f.name, g.was])));
       else draft?.drop();
     };
-    /** What a table says when it cannot keep something, in the app's language. */
-    const told = (m: string): string => {
-      for (const [p, w] of own?.errors ?? []) {
-        const x = new RegExp(p).exec(m);
-        if (x) return words.cap(w.replace(/\$(\d)/g, (_, n) => x[Number(n)] ?? ""));
-      }
-      return m;
-    };
+    const { told } = words;
     /** Half a day typed reads as none at all. */
     const half = (g: Given) => (g.f.type === "date" || g.f.type === "datetime") && (g.on as HTMLInputElement).validity?.badInput === true;
     const problems = (): Record<string, string> => ({
@@ -659,6 +680,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
           top.append(name, bar);
           box.append(top, field);
         } else box.append(name, field);
+        if (f.type === "datetime" && mini().written?.(t.name)) box.append(el("span", say("In your own time"), "more"));
         if (f.type === "url") field.addEventListener("change", () => { if (/^[^\s:/@]+\.[^\s:/@]{2,}(\/\S*)?$/.test(field.value.trim())) field.value = `https://${field.value.trim()}`; });
         take(f, box, field, field.value, () => field.value, (x) => { field.value = String(x ?? ""); });
       }
@@ -690,6 +712,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
         back();
       } catch (err) {
         draft?.given(false);
+        // Its steps came up over this window: finishing from there saves what was typed here, and until then it is a draft.
+        if ((err as { shown?: boolean } | null)?.shown) return back();
         wrong(err);
       }
     });
@@ -774,8 +798,10 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     mini().viewing?.(at.t.name, r.id, true);
     if (editing) edit(at.t, r);
     else {
-      view(at.t, r);
-      if (!meeting()) root.getElementById("title")?.focus();
+      const on = (root.activeElement as HTMLElement | null)?.dataset?.step;
+      if (steps) steps.kept(root, () => view(at.t, r));
+      else view(at.t, r);
+      if (!meeting() && !on) root.getElementById("title")?.focus();
     }
   }
 

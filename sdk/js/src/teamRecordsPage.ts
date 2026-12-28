@@ -124,6 +124,8 @@ export interface PageStore {
   comments?(table: string, id: string): { count: number; open(): void; /** Opens Mini's "Hand to a teammate" for it. Missing where this person cannot. */ hand?(): void; /** Opens who changed it and what it was before. Missing where that is not kept. */ history?(): void } | null;
   /** What Mini's own apps have on one shared record, with the way to each. Null where the records are private. */
   links?(table: string, id: string): PageLinks | null;
+  /** The times of a shared record that a teammate wrote on another clock, as they had them ("2026-03-31T10:00+05:30"). Null when there are none. Without `id`: not null when any record has one. */
+  written?(table: string, id?: string): Record<string, string> | null;
   /** `fn` hears when this person handed a shared record to a teammate, by name, or took it back (null). For the field that says who does it. */
   handed?(fn: (table: string, id: string, to: string | null) => void): void;
   /** When one shared record is due. Null for a private one, and for one without such a date or that is finished. */
@@ -303,6 +305,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       const count = team.comments(t, id).length;
       return s.readOnly && !count ? null : { count, open: () => talk(t, id), ...(shown?.can({ table: t, id }) ? { hand: () => shown.hand({ table: t, id }) } : {}), ...(history && s.past ? { history: () => history({ table: t, id }) } : {}) };
     },
+    written: (t, id) => (id === undefined ? (team.abroad() ? {} : null) : team.written(t, id)),
     links(t, id) {
       const s = team.state(), on = { table: t, id };
       const r = s.using === "team" ? team.records().find((x) => x.table === t && x.id === id) : undefined;

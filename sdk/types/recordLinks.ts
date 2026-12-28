@@ -5,6 +5,7 @@
 //
 // Also here: how a record's own status and a column of the Board say the same thing, for the app, the Board and Mini alike. Pure.
 import { oneLine } from "./oneLine";
+import { STEP_KEY } from "./recordSteps";
 
 /** The room of an app's links, and of one of its tables. `key` is the app's own (`x-record.team` beside its list action). */
 export const linksRoom = (key: string): string => `${key}.links`;
@@ -121,9 +122,9 @@ function readAsked(v: unknown): AskedPerson | null {
 const NOT_SAID = new Set(["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine"]);
 const empty = (v: unknown): boolean => v === undefined || v === null || v === "" || v === false || (Array.isArray(v) && !v.length);
 const spelled = (v: unknown): string => (Array.isArray(v) ? `[${v.map(spelled).join()}]` : isObject(v) ? `{${Object.keys(v).sort().filter((k) => !empty(v[k])).map((k) => `${JSON.stringify(k)}:${spelled(v[k])}`).join()}}` : JSON.stringify(v) ?? "null");
-/** A few letters that are the same for two records that say the same, but for these fields. A field that was never filled in says nothing. */
+/** A few letters that are the same for two records that say the same, but for these fields. A field that was never filled in says nothing, nor does a step that was ticked. */
 export function markOf(value: Record<string, unknown>, but: readonly string[] = []): string {
-  const text = spelled(Object.fromEntries(Object.entries(value).filter(([k]) => !NOT_SAID.has(k) && !but.includes(k))));
+  const text = spelled(Object.fromEntries(Object.entries(value).filter(([k]) => !NOT_SAID.has(k) && !k.startsWith(STEP_KEY) && !but.includes(k))));
   let a = 0x811c9dc5, b = 0x1000193;
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 15); }
   return (a >>> 0).toString(36) + (b >>> 0).toString(36);

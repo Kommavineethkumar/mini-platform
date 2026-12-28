@@ -199,12 +199,16 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   frontdesk: () => import("./pages/frontdesk"),
   sitelog: () => import("./pages/sitelog"),
   homes: () => import("./pages/homes"),
+  hotel: () => import("./pages/hotel"),
   jobs: () => import("./pages/jobs"),
   clienttrips: () => import("./pages/clienttrips"),
   notices: () => import("./pages/notices"),
+  matches: () => import("./pages/matches"),
   rooms: () => import("./pages/rooms"),
   research: () => import("./pages/research"),
   roadmap: () => import("./pages/roadmap"),
+  samples: () => import("./pages/samples"),
+  machines: () => import("./pages/machines"),
   branches: () => import("./pages/branches"), daily: () => import("./pages/daily"), shifts: () => import("./pages/shifts"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {

@@ -105,7 +105,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       const kept = opened ? table.update(id, values, opened) : table.add({ ...(record || {}), ...values });
       d.close();
       if (o.onDone) o.onDone(kept || table.get(id));
-    } catch (err) { form.error(err.message); }
+    } catch (err) { if (err.shown) return d.close(); form.error(err.message); }
   });
   show();
   return d;
@@ -345,6 +345,6 @@ export const EVERYDAY_TEXT = `EVERYDAY USE (of every app with records, seldom as
 - Every record can be added, changed, removed: editor("leads") from the view's button, editor("leads", lead) from the row or card, whose name is the button.
 - A list that can pass ten has a finder and longList(), its filters and first sort for the job: due, open or largest first.
 - Records with a stage or a day: recordViews beside the list, no second view.
-- In an English app, end each row, card and record with li.append(mini.quick("leads", lead)): next stage, done, take it, tomorrow, Undo. Any other press can be pressed back.
+- End each row, card and record with li.append(mini.quick("leads", lead)): next stage, done, take it, tomorrow, Undo. Any other press can be pressed back.
 - Work not in a table (a text, a drawing): save() after each change, with its own Undo.
 - Opened again, the app is as it was left: records, settings, view.`;
