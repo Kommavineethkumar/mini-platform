@@ -542,7 +542,7 @@ export function saveNotice(win: Window, queue: ReturnType<typeof saveQueue>, ret
   const wordsIn = (el: Element): string => ("value" in el ? String((el as Field).value) : el.textContent ?? "").trim();
   const fieldOf = (event: Event): Element | null => {
     const el = (event.composedPath?.()[0] ?? event.target) as Element | null;
-    if (!el || el.nodeType !== 1 || el.closest("[data-mini-saves]")) return null;
+    if (el?.nodeType !== 1 || el.closest("[data-mini-saves]")) return null;
     if ((el as HTMLElement).isContentEditable) return el.closest("[contenteditable]") ?? el;
     if (/^(?:TEXTAREA|SELECT)$/.test(el.tagName)) return el;
     return el.tagName === "INPUT" && !/^(?:button|submit|reset|image|hidden|file|checkbox|radio|range|color|search)$/.test((el as HTMLInputElement).type) ? el : null;
