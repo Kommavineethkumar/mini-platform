@@ -147,6 +147,7 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["contextMenu", (re) => ({ type: "commandResult", re, error: { code: "invalid_input", message: REFUSED } })],
   ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
   ["shared.pick", (re) => ({ type: "shared.picked", re, item: null })],
+  ["shared.set", (re) => ({ type: "shared.set.result", re, ok: false, why: REFUSED })],
   ["links.of", (re) => ({ type: "links.result", re, links: [] })],
   ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
   ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],

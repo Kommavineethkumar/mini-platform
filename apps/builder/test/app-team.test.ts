@@ -251,7 +251,7 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     sam.add("Acme"); await see(sam.list, "Acme:New");
     show(); await see(() => feet().map((b) => b.textContent), ["Edit"]);
     sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
-    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "Edit"]);
+    show(); await see(() => feet().map((b) => b.textContent), ["Comment", "Hand to a teammate…", "Add to the Board", "Edit"]);
     feet()[0]?.click();
     await says(sam, "Comments on Acme");
     expect(root?.querySelector("dialog")?.open ?? false).toBe(false);

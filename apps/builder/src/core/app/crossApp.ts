@@ -67,7 +67,7 @@ export function actionIdOk(id: string): boolean {
 }
 
 /** Ids of what Mini's own surfaces ask for: launcher screens, widgets, kept items, and the Agent's guide and its own store. */
-const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|^platform\.(?:guide|store)\./;
+const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|\.(?:dates\.list|linked\.items)\.v\d+$|^platform\.(?:guide|store)\./;
 /**
  * What an action's own description says that makes it no use to a made app: it is behind a Labs switch or for diagnosis,
  * it answers a surface of Mini's or one app in particular, or it refuses any other app (or answers it with nothing).

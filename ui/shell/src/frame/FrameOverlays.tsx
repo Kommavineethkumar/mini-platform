@@ -37,6 +37,7 @@ import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { wireTakenBack } from "../state/takenBack";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { rulesSheet, wireRules } from "../state/teamRulesOpen";
+import { wireRecordLinks } from "../state/recordLinksOpen";
 import { linkedSheet, wireLinkedItems } from "../state/linkedItems";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireAlone } from "../state/teamSize";
@@ -191,7 +192,7 @@ function ActivityMount() {
 
 /** The team's rules: heard in every window, and looked at in the one that asks. */
 function RulesMount() {
-  useEffect(() => whenIdle(wireRules), []);
+  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); }), []);
   return rulesSheet.value ? <RulesDialog /> : null;
 }
 

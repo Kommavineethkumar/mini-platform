@@ -49,11 +49,32 @@ export interface SharedInfo {
    * the team's people. Left out for nobody, while the view is out of sight, and by an older Mini.
    */
   here?: number;
+  /** What else can be asked of Mini for this item (`SharedAsk`): "board" and "approve" for a shared record of a made app. An older Mini names none. */
+  asks?: SharedAsk[];
 }
 
-/** What an app may ask Mini to open for its item. */
-export type SharedAsk = "discuss" | "handOver";
-export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver"];
+/**
+ * What an app may ask Mini to open for its item. `approve`: the hand-over with "Ask for a look" open. `board`: the item's task on the
+ * Board, or adding one; only for a shared record of an app made in Builder (`recordLinks.ts`).
+ */
+/** Fields of a record of a made app, by name. Null empties one. */
+export type RecordFields = Record<string, string | number | boolean | null>;
+/** What became of a change to one. `why` is one plain sentence for the person; `moved`: somebody else has changed it since. */
+export type RecordSet = { ok: true; was: RecordFields } | { ok: false; why: string; moved?: true };
+export function parseRecordFields(raw: unknown): RecordFields | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const all = Object.entries(raw);
+  return all.length > 0 && all.length <= 12 && all.every(([k, v]) => /^[A-Za-z]\w{0,39}$/.test(k) && (v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= 500)))
+    ? (Object.fromEntries(all) as RecordFields) : null;
+}
+export function parseRecordSet(raw: unknown): RecordSet | null {
+  const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {}, was = parseRecordFields(r.was);
+  if (r.ok === true && was) return { ok: true, was };
+  return r.ok === false && typeof r.why === "string" ? { ok: false, why: r.why.slice(0, 300), ...(r.moved === true ? { moved: true as const } : {}) } : null;
+}
+
+export type SharedAsk = "discuss" | "handOver" | "approve" | "board";
+export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver", "approve", "board"];
 /**
  * Whom an app would hand its item to, for an app that keeps who does what itself: that teammate is chosen already when the hand-over
  * opens. Only somebody Mini finds in the team under this name with this id is, and nothing is sent before the person presses.
@@ -117,6 +138,6 @@ export const NO_SHARED_INFO: SharedInfo = { available: false, comments: 0, unrea
 export function parseSharedInfo(raw: unknown): SharedInfo {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const count = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0);
-  const comments = count(r.comments), here = count(r.here);
-  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true, ...(here ? { here } : {}) };
+  const comments = count(r.comments), here = count(r.here), asks = Array.isArray(r.asks) ? SHARED_ASKS.filter((a) => (r.asks as unknown[]).includes(a)) : [];
+  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true, ...(here ? { here } : {}), ...(asks.length ? { asks } : {}) };
 }

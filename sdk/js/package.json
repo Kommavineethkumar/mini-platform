@@ -156,6 +156,10 @@
       "types": "./src/history.ts",
       "default": "./src/history.ts"
     },
+    "./madeRecords": {
+      "types": "./src/madeRecords.ts",
+      "default": "./src/madeRecords.ts"
+    },
     "./linked": {
       "types": "./src/linked.ts",
       "default": "./src/linked.ts"

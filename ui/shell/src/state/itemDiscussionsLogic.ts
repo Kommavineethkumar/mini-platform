@@ -38,7 +38,7 @@ export function infoFor(e: DiscussionEntry | undefined, canWrite: boolean, readS
 }
 
 const sameInfo = (a: SharedInfo | undefined, b: SharedInfo): boolean =>
-  !!a && a.available === b.available && a.comments === b.comments && a.unread === b.unread && a.resolved === b.resolved;
+  !!a && a.available === b.available && a.comments === b.comments && a.unread === b.unread && a.resolved === b.resolved && a.asks?.length === b.asks?.length;
 /** `next`, or `was` itself when nothing in it changed, so nobody is told twice. */
 export const keepInfos = (was: ReadonlyMap<string, SharedInfo>, next: ReadonlyMap<string, SharedInfo>): ReadonlyMap<string, SharedInfo> =>
   was.size === next.size && [...next].every(([k, v]) => sameInfo(was.get(k), v)) ? was : next;

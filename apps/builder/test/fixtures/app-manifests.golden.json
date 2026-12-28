@@ -742,7 +742,8 @@
               "email": "email",
               "since": "date",
               "stage": "choice"
-            }
+            },
+            "team": "k3y9k3y9"
           },
           "properties": {
             "items": {
@@ -782,7 +783,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace: how fresh they are"
+              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
             }
           }
         },
@@ -1158,7 +1159,8 @@
               "what": "text",
               "customer": "link",
               "price": "number"
-            }
+            },
+            "team": "k3y9k3y9"
           },
           "properties": {
             "items": {
@@ -1201,7 +1203,7 @@
             },
             "note": {
               "type": "string",
-              "description": "Said when the records are shared with the workspace: how fresh they are"
+              "description": "Said when the records are shared with the workspace, and whether they may be older ones"
             }
           }
         },
@@ -1761,6 +1763,90 @@
         "sideEffect": "destructive",
         "handler": "ui",
         "view": "main"
+      },
+      {
+        "id": "com.acme.tasks.dates.list.v1",
+        "title": "Dates in Tasks",
+        "description": "The dates in what Tasks keeps, for the person's Schedule.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string",
+              "description": "The first day, YYYY-MM-DD"
+            },
+            "to": {
+              "type": "string",
+              "description": "The last day, YYYY-MM-DD"
+            },
+            "shared": {
+              "type": "boolean",
+              "description": "The records the workspace shares, also for someone who has not opened the app since"
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "sideEffect": "none",
+        "handler": "worker"
+      },
+      {
+        "id": "com.acme.tasks.linked.items.v1",
+        "title": "What Tasks calls its shared records",
+        "description": "The name of each shared record and how it stands, by its key or by words in its name.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "keys": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "query": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "unattended": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "sideEffect": "none",
+        "handler": "worker"
       },
       {
         "id": "com.acme.tasks.launcher.records.v1",

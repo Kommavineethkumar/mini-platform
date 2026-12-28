@@ -83,7 +83,7 @@ describe("handing one over", () => {
   it("says so when Mini does not answer", () => {
     const s = setup();
     s.shown.hand(on); vi.advanceTimersByTime(5000);
-    expect(s.say).toHaveBeenCalledWith("Mini did not answer. Try handing it over again.");
+    expect(s.say).toHaveBeenCalledWith("Mini did not answer. Try again.");
     s.info(key);
     expect(s.sent.some(([t]) => t === "shared.ask")).toBe(false);
   });

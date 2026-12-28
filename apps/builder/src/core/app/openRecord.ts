@@ -8,7 +8,7 @@
 // What arrives is a name and an id from outside the page: the table has to be declared and the record has to be there. All three
 // functions below are serialised into the page with `toString()`: none may reference anything outside its own body.
 // Pure: no DOM at module level, no Preact.
-import type { AppRecord, recordTools, TableField, TableSpec } from "./records";
+import type { AppRecord, RecordLinksHere, recordTools, TableField, TableSpec } from "./records";
 
 /** `mini.onOpen` as a call or a test, never `somemini.onOpen`. */
 export const OPEN_RECORD_USE = /(?<![\w$.])mini\s*\.\s*onOpen(?![\w$])/;
@@ -87,7 +87,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
+type Api = { table(name: string): TableApi; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -278,12 +278,24 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
       if (own.length > 5) s.append(el("span", `and ${own.length - 5} more`, "more"));
       body.append(s);
     }
+    const where = mini().links?.(t.name, r.id);
+    if (where?.task || where?.approval) {
+      const s = el("section");
+      s.append(el("h3", "With your team"));
+      const { task, approval: a } = where;
+      if (task) s.append(el("span", `On the Board: ${task.column}${task.who ? `, with ${task.who}` : ""}`, "more"));
+      if (a) s.append(el("span", a.state === "asked" ? `Waiting for approval${a.to?.length ? ` from ${a.to.join(", ")}` : ""}` : `${a.by || "Someone"} ${a.state === "approved" ? "approved it" : "asked for changes"}${a.note ? `: ${a.note}` : ""}`, "more"));
+      body.append(s);
+    }
     if (!body.childElementCount) body.append(el("p", "Nothing else is filled in yet.", "more"));
     const foot = el("footer");
     // Shared records have comments. Mini shows them in its own line in the page, so this window makes way.
     const said = mini().comments?.(t.name, r.id);
     if (said) foot.append(button(said.count ? `${said.count} comment${said.count === 1 ? "" : "s"}` : "Comment", () => { close(); said.open(); }));
     if (said?.hand) foot.append(button("Hand to a teammate…", () => said.hand?.()));
+    // What Mini's own apps have on it (madeLinks.ts). Asking for approval is in its comments: this row stays short.
+    const there = mini().links?.(t.name, r.id);
+    if (there?.board) foot.append(button(there.task ? "Open its task" : "Add to the Board", () => there.board?.()));
     foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
   };

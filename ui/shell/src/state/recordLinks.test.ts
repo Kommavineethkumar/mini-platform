@@ -1,0 +1,186 @@
+// @vitest-environment happy-dom
+// A shared record of a made app and its task on the Board, kept saying the same by the Mini of whoever changed one of them, against a
+// small stand-in for the Portal and one made app that shares its leads.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Entry = { value: unknown; seq: number; by: string; at: number };
+type Task = { id: string; title: string; column: string; assignee: string | null; updatedAt: number };
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, seq: 0, calls: [] as string[], refuse: 0, viewer: false, before: null as (() => void) | null }));
+const lead = vi.hoisted(() => ({
+  id: "local.leads.leads.list.v1", appId: "local.leads", appName: "Leads", sideEffect: "none", input: { type: "object", properties: { status: { type: "string", enum: ["New", "Talking", "Won"] } } },
+  output: { type: "object", "x-record": { one: "Lead", many: "Leads", title: "name", team: "k3y9k3y9", fields: { name: "text", status: "choice", call: "date", worth: "number" } }, properties: { items: { type: "array", items: { type: "object", properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } },
+}));
+vi.mock("../api/client", async (orig) => {
+  const m = await orig<typeof import("../api/client")>();
+  const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
+    const [, place = "", name = ""] = /collab\/(\w+\/[^/]+)\/([a-z0-9.-]+)(?:\/ops)?\?/.exec(path.replace("acc%2F", "")) ?? [], key = `${place} ${/app_id=([^&]+)/.exec(path)?.[1]} ${name}`;
+    portal.rooms[key] ??= {};
+    const room = portal.rooms[key];
+    if (method === "GET") return { head: portal.seq, entries: structuredClone(room) };
+    if (portal.viewer) throw new m.HostError(403, { code: "forbidden", message: "no" } as never);
+    const b = portal.before; portal.before = null; b?.();
+    const applied: object[] = [], rejected: object[] = [];
+    (body?.ops ?? []).forEach((op, i) => {
+      if (op.ifSeq !== undefined && op.ifSeq !== (room[op.id]?.seq ?? 0)) { rejected.push({ i, code: "conflict" }); return; }
+      if (op.op === "set") room[op.id] = { value: op.value, seq: ++portal.seq, by: "u_ben", at: 1 }; else delete room[op.id];
+      portal.calls.push(`${op.op} ${name} ${op.id}`); applied.push({ i, seq: portal.seq });
+    });
+    return { applied, rejected };
+  };
+  const NAMES: Record<string, string> = { todo: "To do", doing: "Doing", done: "Done" };
+  const call = async (_a: string, method: string, path: string, sent?: Record<string, unknown>) => {
+    if (path.endsWith("/members")) return { members: [{ userId: "u_priya", name: "Priya", role: "member" }] };
+    if (path.split("?")[0]?.endsWith("/board")) return { board: { columns: Object.entries(NAMES).map(([id, title]) => ({ id, title, name: title })), done: "done", doneColumn: "done" }, tasks: [] };
+    const id = /^tasks\/([^/]+)$/.exec(path)?.[1] ?? "", t = portal.tasks[id];
+    if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
+    if (method === "PATCH") {
+      portal.calls.push(`${id} to ${String(sent?.column)}`);
+      if (portal.refuse) throw new m.HostError(portal.refuse, { code: "needs_review", message: "A teammate has to look at it first." } as never);
+      Object.assign(t, { column: sent?.column });
+    }
+    return { task: structuredClone(t), comments: [], standing: { done: t.column === "done", columnName: NAMES[t.column] } };
+  };
+  return { ...m, req, api: { ...m.api, portal: call, actions: async () => [lead] } };
+});
+
+import { recordAt, setFor, setRecord } from "./madeRecords";
+import { linksSettle, missed, opsHeard, recordShown, taskHeard } from "./recordLinks";
+import { activeTeamScope } from "./itemDiscussions";
+import { contexts, status, toasts } from "./store";
+
+const APP = "local.leads", KEY = "record:leads:r1", TABLE = "k3y9k3y9.t-leads", LINKS = "k3y9k3y9.links";
+const tree = (role = "member", project?: string) => ({
+  active: { account: "acc", org: "org", workspace: "acc/ws", ...(project ? { project } : {}) }, local: [],
+  accounts: [{ id: "acc", status: "online", user: { id: "u_ben", name: "Ben" }, orgs: [{ id: "org", name: "Acme", role: "member", workspaces: [{ id: "acc/ws", name: "Sales", role, projects: [{ id: "acc/pr", name: "Secret", role }] }] }] }],
+}) as never;
+const room = (app: string, name: string, place = "workspace/ws") => (portal.rooms[`${place} ${app} ${name}`] ??= {});
+const record = (o: object = {}, id = "r1") => { room(APP, TABLE)[id] = { value: { name: "Acme", status: "New", ...o }, seq: ++portal.seq, by: "u_ben", at: 1 }; };
+const said = (id = "r1") => room(APP, TABLE)[id]?.value as Record<string, unknown> | undefined;
+const link = () => room(APP, LINKS)["task:leads:r1"]?.value as Record<string, unknown> | undefined;
+const task = (column = "todo", o: Partial<Task> = {}) => { portal.tasks.t1 = { id: "t1", title: "Call Acme", column, assignee: null, updatedAt: 1, ...o }; };
+const WORK = { t: "work", v: 1, task: "t1", from: "made", title: "Acme", back: { app: APP, key: KEY }, at: 1 };
+const ops = (target: string, data: object, o: object = {}) => opsHeard({ type: "portal.collab.ops", mine: true, account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { id: target }, data, ...o } as never);
+const set = (id: string, value: unknown) => ({ ops: [{ op: "set", id, value, seq: ++portal.seq, by: "u_ben", at: 1 }] });
+const del = (id: string) => ({ ops: [{ op: "del", id, seq: ++portal.seq, by: "u_ben", at: 1 }] });
+const rest = () => vi.advanceTimersByTimeAsync(1000);
+const linked = async (place = "workspace/ws") => {
+  room("dev.mini.teamboard", "board.work", place)["w:1"] = { value: WORK, seq: ++portal.seq, by: "u_ben", at: 1 };
+  ops("dev.mini.teamboard/board.work", set("w:1", WORK), place.startsWith("project") ? { scope: { kind: "project", workspaceId: "ws", projectId: "pr" } } : {});
+  await rest(); portal.calls = [];
+};
+const moved = async (column: string, action = "task.moved", o: object = {}) => {
+  if (portal.tasks.t1) portal.tasks.t1.column = column;
+  taskHeard({ type: "portal.event", mine: true, account: "acc", orgId: "org", workspaceId: "ws", action, targetId: "t1", ...o } as never); await rest();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers(); linksSettle.ms = 10;
+  Object.assign(portal, { rooms: {}, tasks: {}, seq: 0, calls: [], refuse: 0, viewer: false, before: null });
+  status.value = "online" as never; toasts.value = []; contexts.value = tree();
+  missed({ type: "portal.resync" } as never);
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe("a record and its task on the Board", () => {
+  it("a record on the Board says so to everyone, and the task starts where the record is", async () => {
+    record({ status: "Talking" }); task("todo", { assignee: "user:u_priya" });
+    await linked();
+    expect(link()).toEqual({ v: 1, task: "t1", title: "Call Acme", column: "Doing", done: false, who: "Priya" });
+    expect(portal.tasks.t1?.column).toBe("doing");
+    expect(said()?.status).toBe("Talking");
+  });
+
+  it("a task moved on the Board sets the record's status, and that change moves nothing back", async () => {
+    record({ worth: 12 }); task(); await linked();
+    await moved("done");
+    expect(said()).toEqual({ name: "Acme", status: "Won", worth: 12 });
+    expect(link()).toMatchObject({ column: "Done", done: true });
+    portal.calls = []; ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(portal.calls).toEqual([]);
+  });
+
+  it("a status set in the app moves the task, and that move sets nothing back", async () => {
+    record(); task(); await linked();
+    record({ status: "Won" }); ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(portal.tasks.t1?.column).toBe("done");
+    expect(link()).toMatchObject({ column: "Done", done: true });
+    portal.calls = []; await moved("done");
+    expect(portal.calls).toEqual([]);
+  });
+
+  it("leaves the record as it is when the Board says no, and says why", async () => {
+    record(); task(); await linked(); portal.refuse = 422;
+    record({ status: "Won" }); ops(`${APP}/${TABLE}`, set("r1", said())); await rest();
+    expect(said()?.status).toBe("Won"); expect(portal.tasks.t1?.column).toBe("todo");
+    expect(toasts.value.map((t) => t.text)).toEqual(["Its task on the Board stays in To do: A teammate has to look at it first."]);
+  });
+
+  it("does nothing for what a teammate did: their own Mini does", async () => {
+    record(); task(); await linked();
+    record({ status: "Won" }); ops(`${APP}/${TABLE}`, set("r1", said()), { mine: false }); await rest();
+    expect(portal.calls).toEqual([]);
+  });
+
+  it("keeps a teammate's change to the same record made in between", async () => {
+    record(); task(); await linked();
+    portal.before = () => { portal.before = () => record({ worth: 99 }); };
+    await moved("done");
+    expect(said()).toEqual({ name: "Acme", status: "Won", worth: 99 });
+  });
+
+  it("lets go of a task that was deleted, or that the record was taken off, and of a record that is gone", async () => {
+    record(); task(); await linked();
+    delete portal.tasks.t1; await moved("", "task.deleted");
+    expect(link()).toBeUndefined();
+    task(); await linked(); expect(link()).toBeDefined();
+    await moved("todo"); delete room("dev.mini.teamboard", "board.work")["w:1"];
+    ops("dev.mini.teamboard/board.work", del("w:1")); await rest();
+    expect(link()).toBeUndefined();
+    await linked(); expect(link()).toBeDefined();
+    delete room(APP, TABLE).r1; ops(`${APP}/${TABLE}`, del("r1")); await rest();
+    expect(link()).toBeUndefined();
+    expect(portal.tasks.t1).toBeDefined();
+  });
+
+  it("says nothing of a project's task but its column: not everyone who sees the record is in the project", async () => {
+    record(); task("doing", { title: "Hush hush", assignee: "user:u_priya" }); await linked("project/pr");
+    expect(link()).toEqual({ v: 1, task: "t1", title: "Acme", column: "To do", done: false, project: "pr" });
+  });
+
+  it("a record on show catches up with a task that no Mini moved, and its own status stays", async () => {
+    record(); task(); await linked(); if (portal.tasks.t1) portal.tasks.t1.column = "done";
+    const scope = activeTeamScope.peek();
+    if (!scope) throw new Error("no team");
+    await recordShown({ scope, appId: APP, key: KEY });
+    expect(link()).toMatchObject({ column: "Done", done: true }); expect(said()?.status).toBe("New");
+    contexts.value = tree("viewer"); portal.calls = []; if (portal.tasks.t1) portal.tasks.t1.column = "todo";
+    const looks = activeTeamScope.peek(); if (looks) await recordShown({ scope: looks, appId: APP, key: KEY });
+    expect(portal.calls).toEqual([]);
+  });
+});
+
+describe("changing a shared record from outside its app", () => {
+  const here = () => { const s = activeTeamScope.peek(); if (!s) throw new Error("no team"); return s; };
+  it("sets what the table has, says what it was, and refuses the rest", async () => {
+    record({ call: "2027-03-01" });
+    expect((await recordAt(APP, KEY))?.table.many).toBe("leads");
+    expect(await setRecord(here(), APP, KEY, { call: "2027-03-04" }, { call: "2027-03-01" })).toEqual({ ok: true, was: { call: "2027-03-01" } });
+    expect(await setRecord(here(), APP, KEY, { call: "2027-03-05" }, { call: "2027-03-01" })).toMatchObject({ ok: false, moved: true });
+    for (const bad of [{ status: "Maybe" }, { secret: "x" }, { call: "soon" }, { name: null }]) expect(await setRecord(here(), APP, KEY, bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+    expect(await setRecord(here(), "local.other", KEY, { call: "2027-03-05" })).toMatchObject({ ok: false });
+    expect(said()).toMatchObject({ call: "2027-03-04", status: "New" });
+    expect(await setRecord(here(), APP, KEY, { call: null })).toEqual({ ok: true, was: { call: "2027-03-04" } });
+    expect(said()).not.toHaveProperty("call");
+  });
+
+  it("is only for Mini's own apps, and never for someone who may only look", async () => {
+    record();
+    const ask = { app: APP, key: KEY, fields: { status: "Won" } };
+    for (const app of [{ id: "local.leads" }, { id: "com.example.crm", firstParty: false }, { id: "dev.mini.fake" }, { id: "local.x", firstParty: true }]) expect(await setFor(app, undefined, ask)).toEqual({ ok: false, why: "Only Mini's own apps can change another app's records." });
+    contexts.value = tree("viewer");
+    expect(await setFor({ id: "dev.mini.schedule", firstParty: true }, undefined, ask)).toEqual({ ok: false, why: "You can look at this and not change it." });
+    expect(said()?.status).toBe("New");
+    contexts.value = tree();
+    expect(await setFor({ id: "dev.mini.schedule", firstParty: true }, undefined, ask)).toEqual({ ok: true, was: { status: "New" } });
+  });
+});

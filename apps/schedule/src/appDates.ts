@@ -33,7 +33,7 @@ function itemOf(d: DateItem, app: DatesProvider, icon: string, acts: ReadonlySet
     // Always the app that was asked: an answer cannot send a press somewhere else.
     open: { app: app.appId, view: d.open.view, ...(d.open.params ? { params: d.open.params } : {}) },
     // Only what that app itself does to its own things: an answer cannot have Schedule run anything else.
-    ...(d.done && acts.has(d.done.action) ? { done: d.done } : {}),
+    ...(d.done && "action" in d.done && acts.has(d.done.action) ? { done: d.done } : {}),
   }];
 }
 export const dateItems = (list: DatesList, app: DatesProvider, acts: ReadonlySet<string> = new Set()): OverlayItem[] => list.dates.flatMap((d) => itemOf(d, app, list.icon ?? "cal", acts));

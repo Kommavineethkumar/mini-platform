@@ -4,7 +4,8 @@
 //
 // Only a record that is shared now is named. What the app's own code says is on show is looked up in the shared records first, so a
 // private one never leaves the page. Pure: no DOM.
-import { parseSharedInfo, parseSharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
+import { recordKeyOf } from "@mini/types/recordLinks";
+import { parseSharedInfo, parseSharedItem, type SharedAsk, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import type { TeamRecords } from "./teamRecords";
 
 export interface RecordAt { table: string; id: string }
@@ -14,9 +15,10 @@ const ORDER: readonly ShownBy[] = ["line", "sheet", "page"];
 
 /** How long a press on "Hand to a teammate" waits for Mini to know the record. */
 const ASK_MS = 4000;
+const NOT_HERE = "This Mini cannot do that yet. Update Mini and try again.";
 
 /** The key Mini knows a record by. Mini gives it back to open it (installedRuntime.ts reads it). */
-export const recordKey = ({ table, id }: RecordAt): string => `record:${table}:${id}`;
+export const recordKey = recordKeyOf;
 
 export interface TeamShown {
   /** This place shows that record now, or none. */
@@ -27,6 +29,8 @@ export interface TeamShown {
   can(on: RecordAt): boolean;
   /** Opens Mini's "Hand to a teammate" for it. Who gets it is chosen there; `to` is chosen already, and can be changed. */
   hand(on: RecordAt, to?: SharedTo): void;
+  /** Opens something else of Mini's for it: its task on the Board, or asking a teammate to approve it. */
+  ask(on: RecordAt, act: "board" | "approve"): void;
 }
 
 export function teamShown(
@@ -35,7 +39,7 @@ export function teamShown(
   titleOf: (table: string, value: Record<string, unknown>) => string,
 ): TeamShown {
   const places = new Map<ShownBy, RecordAt>();
-  let sent: ShownItem | null = null, asked: { on: RecordAt; to?: SharedTo; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  let sent: ShownItem | null = null, asked: { on: RecordAt; act: SharedAsk; to?: SharedTo; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   const itemOf = (on: RecordAt | undefined): ShownItem | null => {
     if (!on || team.state().using !== "team") return null;
     const r = team.records().find((x) => x.table === on.table && x.id === on.id);
@@ -51,22 +55,33 @@ export function teamShown(
   };
   const settle = () => { if (asked) clearTimeout(asked.timer); asked = null; look(); };
   mini.on("shared.info", (m) => {
-    if (!asked || m.key !== asked.key || !parseSharedInfo(m).available) return;
-    mini.post("shared.ask", { act: "handOver", ...(asked.to ? { to: asked.to } : {}) });
+    if (!asked || m.key !== asked.key) return;
+    const info = parseSharedInfo(m), { act, to } = asked;
+    if (act !== "handOver" && !info.asks?.includes(act)) { settle(); team.say(NOT_HERE); return; }
+    if (!info.available) return;
+    mini.post("shared.ask", { act, ...(to ? { to } : {}) });
     settle();
   });
   const can = (on: RecordAt) => { const s = team.state(); return !s.readOnly && !s.offline && !s.opening && !!itemOf(on); };
+  const open = (on: RecordAt, act: SharedAsk, to?: SharedTo) => {
+    if (asked) clearTimeout(asked.timer);
+    asked = { on, act, ...(to ? { to } : {}), key: recordKey(on), timer: setTimeout(() => { settle(); team.say("Mini did not answer. Try again."); }, ASK_MS) };
+    // Mini says what it knows of an item once, when it comes on show: it is shown anew to hear it now.
+    if (sent?.key === asked.key) { mini.post("shared.show", { item: null }); sent = null; }
+    look();
+  };
   return {
     look,
     can,
+    ask(on, act) {
+      const s = team.state();
+      if (s.offline) { team.say("You are offline. Try again when you are connected."); return; }
+      if (itemOf(on) && !s.opening) open(on, act);
+    },
     at(by, on) { if (on) places.set(by, on); else places.delete(by); look(); },
     hand(on, to) {
       if (!can(on)) { if (team.state().offline) team.say("You are offline. It can be handed over when you are connected again."); return; }
-      if (asked) clearTimeout(asked.timer);
-      asked = { on, ...(to ? { to } : {}), key: recordKey(on), timer: setTimeout(() => { settle(); team.say("Mini did not answer. Try handing it over again."); }, ASK_MS) };
-      // Mini says what it knows of an item once, when it comes on show: it is shown anew to hear it now.
-      if (sent?.key === asked.key) { mini.post("shared.show", { item: null }); sent = null; }
-      look();
+      open(on, "handOver", to);
     },
   };
 }

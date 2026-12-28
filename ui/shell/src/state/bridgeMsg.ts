@@ -28,7 +28,7 @@ import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@m
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
-import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseDid, parseRecordFields, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type RecordFields, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
@@ -86,6 +86,8 @@ export type AppMessage =
   | { type: "shared.open"; app: string; key: string; context?: Context }
   /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
   | { type: "shared.pick"; id: string; title?: string }
+  /** One of Mini's own apps changes a record that a made app shares with the workspace (state/madeRecords.ts). */
+  | { type: "shared.set"; id: string; app: string; key: string; fields: RecordFields; expect?: RecordFields }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
   | { type: "pages.into"; into: PagesInto | null; /** The sidebar's other rows it takes too. */ rows?: RowsInto }
   /** What this view shows takes files carried over from Files, and which, or nothing (state/fileCarry.ts). */
@@ -513,6 +515,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.pick": { // needs an id (the answer is `shared.picked {re}`); words that cannot be shown read as none
       const title = pickTitle(d.title);
       return id ? { type: "shared.pick", id, ...(title ? { title } : {}) } : null;
+    }
+    case "shared.set": { // needs an id (the answer is `shared.set.result {re}`)
+      const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), fields = parseRecordFields(d.fields), expect = d.expect === undefined ? undefined : parseRecordFields(d.expect);
+      return id && app && key && fields && expect !== null ? { type: "shared.set", id, app, key, fields, ...(expect ? { expect } : {}) } : null;
     }
     case "shared.gone": {
       const key = parseSharedKey(d.key);

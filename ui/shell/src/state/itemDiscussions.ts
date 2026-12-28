@@ -9,6 +9,7 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, Context, Message, MiniEvent } from "@mini/types";
 import { LINES_MAX, NONE_OFF, offAfter, type Off } from "@mini/types/discussionTidy";
 import { discussionEntryId, discussionTitle, parseDiscussionTitle } from "@mini/types/itemDiscussion";
+import { recordOfKey } from "@mini/types/recordLinks";
 import { SHARED_PARAM, type SharedInfo } from "@mini/types/sharedItem";
 import { HostError, api } from "../api/client";
 import { scopeFor } from "./collabScope";
@@ -244,7 +245,11 @@ const infos = computed<ReadonlyMap<string, SharedInfo>>(() => {
     // The app has its own place to talk about this item. Nothing on offer here: no button, count, menu row or hand-over.
     if (v.discussion === false) continue;
     const e = entryOf(v);
-    out.set(sharedRef(v.scope.key, v.appId, v.key), infoFor(e, v.scope.capabilities.canWrite || offIndex(v) !== undefined, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id));
+    out.set(sharedRef(v.scope.key, v.appId, v.key), {
+      ...infoFor(e, v.scope.capabilities.canWrite || offIndex(v) !== undefined, e ? readSeq(v.scope, e.conversation) : 0, v.scope.self?.id),
+      // Whoever may only look can still open the task a record has.
+      ...(recordOfKey(v.key) ? { asks: v.scope.capabilities.canWrite ? ["approve", "board"] : ["board"] } : {}),
+    });
   }
   return out;
 });
@@ -403,7 +408,11 @@ export function wireDiscussions(): void {
   effect(() => {
     const ask = sharedAsked.value;
     if (!ask) return;
-    untracked(() => { sharedAsked.value = null; openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}) } : {}); });
+    untracked(() => {
+      sharedAsked.value = null;
+      if (ask.act === "board") { void import("./recordBoard").then((m) => m.recordToBoard(ask.view)); return; }
+      openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}) } : ask.act === "approve" ? { look: true } : {});
+    });
   });
   // A discussion of a workspace the person has left closes. Asked only when the workspace changes: one opened from the inbox is
   // for the workspace the window is about to show.

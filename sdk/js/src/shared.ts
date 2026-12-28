@@ -10,8 +10,8 @@
 // The first two are all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them.
 // A key that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
 import {
-  NO_SHARED_INFO, parseDid, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem,
-  type SharedAsk, type SharedInfo, type SharedItem, type ShownItem,
+  NO_SHARED_INFO, parseDid, parseRecordSet, parseSharedInfo, parseSharedItem, parseSharedKey, parseShownItem,
+  type RecordFields, type RecordSet, type SharedAsk, type SharedInfo, type SharedItem, type ShownItem,
 } from "@mini/types/sharedItem";
 import { parsePickedItem, pickTitle, type PickedItem } from "@mini/types/sharedPick";
 import type { Context } from "@mini/types";
@@ -88,6 +88,12 @@ export interface MiniShared {
    * chosen one. Never rejects.
    */
   pick(o?: { title?: string }): Promise<PickedItem | null>;
+  /**
+   * For Mini's own apps: change fields of a record that a made app shares with the workspace, as the person (docs/design/made-app-links.md).
+   * `key` is the record's (`record:<table>:<id>`). Each field must be one the app declares, of its kind; null empties one. With `expect`,
+   * only while the record still says that. Set `was` to take it back. Any other app is refused. Never rejects.
+   */
+  set(o: { app: string; key: string; fields: RecordFields; expect?: RecordFields }): Promise<RecordSet>;
   /** The last thing Mini said about the item this view shows. */
   info(): SharedInfo;
   /** `cb(info)` now and whenever it changes, for a count beside the app's own button, or how many others are `here`. Returns the stop function. */
@@ -103,6 +109,7 @@ export interface SharedHost {
 
 /** Choosing has no hurry: this only ends the wait on a Mini that does not know the question. */
 const PICK_WAIT_MS = 10 * 60_000;
+const SET_WAIT_MS = 20_000;
 
 export interface SharedRuntime {
   api: MiniShared;
@@ -181,6 +188,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
         const title = pickTitle(o?.title);
         const answer = await host.request?.("shared.pick", title ? { title } : {}, PICK_WAIT_MS).catch(() => null);
         return parsePickedItem(answer?.item);
+      },
+      async set({ app, key, fields, expect }) {
+        const answer = await host.request?.("shared.set", { app, key, fields, ...(expect ? { expect } : {}) }, SET_WAIT_MS).catch(() => null);
+        return parseRecordSet(answer) ?? { ok: false, why: "Mini did not answer. Try again." };
       },
       info: () => info,
       onInfo(cb) { subs.add(cb); tell(cb); return () => { subs.delete(cb); }; },

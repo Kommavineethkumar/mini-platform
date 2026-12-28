@@ -300,6 +300,7 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.update.v1", "local"],
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
       ["com.acme.pipeline.leads.import.v1", "local"],
+      ["com.acme.pipeline.dates.list.v1", "none"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
       ["com.acme.pipeline.launcher.undo.v1", "local"],
     ]);

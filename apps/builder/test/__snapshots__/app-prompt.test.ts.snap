@@ -57,6 +57,8 @@ Then, in the script (not async; Mini saves it):
 - A person can share the records with their workspace: Mini draws that at the top or in an empty <div data-mini-team></div>. Write no sharing or sign-in, never say only this person sees them. A shared record also has addedBy (a name) and mine: a "Mine" filter is r.mine !== false. Declare neither.
 - mini.people() -> [{ name, me }], who uses the shared records, or []. For who does something, suggest these (<datalist>), kept as text.
 - mini.comments("leads", id) -> { count, open(), hand? } or null: a record's page has a Comment button calling open() and, with hand, "Hand over" calling hand(). Call mini.viewing("leads", id) as it opens, mini.viewing() on close.
+- Mini's own apps work with shared records: a record becomes a task on the Board and the two move together, its dates stand on Schedule, and it can be a card in Canvas or a note. So give work that is tracked a choice "status" with an option for finished ("Done", "Won"), and what happens on a day a date field ("start" and "end" for a span).
+- mini.links("leads", id) -> { task: { title, column, done, who? } or null, approval: { state: "asked", "approved" or "changes", by } or null, board?(), approve?() } or null. A record's page says both in one quiet line, with "Add to the Board" and "Ask for approval" while board and approve are there.
 
 THE PAGE
 - One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high (a checkbox already is).
