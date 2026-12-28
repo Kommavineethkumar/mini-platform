@@ -500,6 +500,11 @@ function drawRecord() {
   $("record-name").textContent = titleOf(table, r);
   $("record-sub").textContent = about.sub ? about.sub(r) : "";
   $("record-lead").replaceChildren(...[SHOW[table].lead?.(r, "page")].filter(Boolean));
+//#why
+  // What Mini set by itself at a stage ("rules" in the declaration), and a way back.
+  const why = TABLES[table].why(id);
+  $("record-why").replaceChildren(...(why ? [`${why.text} `, ...(mini.can("edit", table, id) ? [button("Undo", "quiet link", () => why.undo())] : [])] : []));
+//#end
   // The choices people change most; the rest is under Edit.
   $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
     const options = keeps(table).words(field);

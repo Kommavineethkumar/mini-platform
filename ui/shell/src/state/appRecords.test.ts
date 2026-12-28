@@ -197,11 +197,11 @@ describe("changing one", () => {
     expect(h.rooms.get(ROOM)?.entries.r1?.value).toEqual({ name: "Printer", status: "Done", takenBy: "Asha", note: "kept" });
     expect((await readRecords(frame(), OF)).records[0]?.fields.status).toBe("Done");
   });
-  it("finishes one that comes back as the app does, and says no where the app would", async () => {
-    const TEAM = "k3y1k3y1", room = `local.repairs/${TEAM}.t-repairs`, x = { team: TEAM, says: { cost: { checks: [{ op: "<=", to: { number: 50 } }] } }, repeats: { field: "code", date: "due", status: "status", done: ["Done"], open: "New", clear: { cost: null } } };
+  it("finishes one that comes back as the app does, with what the app does by itself, and says no where the app would", async () => {
+    const TEAM = "k3y1k3y1", room = `local.repairs/${TEAM}.t-repairs`, x = { team: TEAM, rules: { "status: Done": { name: "Printer, fixed" } }, says: { cost: { checks: [{ op: "<=", to: { number: 50 } }] } }, repeats: { field: "code", date: "due", status: "status", done: ["Done"], open: "New", clear: { cost: null } } };
     const actions = made({}, TEAM).map((a) => (a.output && "x-record" in (a.output as object) ? { ...a, output: { ...(a.output as object), "x-record": { ...(a.output as { "x-record": object })["x-record"], ...x } } } : a));
     h.installed = [app("local.repairs", "Repair desk", actions)];
-    h.actions = actions.map((a) => ({ ...a, id: `local.${a.id}`, appId: "local.repairs", appName: "Repair desk", sideEffect: "none", output: { ...(a.output as object), properties: { items: { items: { properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } }));
+    h.actions = actions.map((a) => ({ ...a, id: `local.${a.id}`, appId: "local.repairs", appName: "Repair desk", sideEffect: "none", input: { properties: { status: { enum: ["New", "Done"] } } }, output: { ...(a.output as object), properties: { items: { items: { properties: { createdAt: { type: "integer" }, updatedAt: { type: "integer" } } } } } } }));
     for (const tap of eventTaps) tap({ type: "apps.changed" } as never);
     h.rooms.set(`local.repairs/${TEAM}.sharing`, { head: 1, entries: { sharing: { value: { on: true }, seq: 1, by: "v", at: 1 } } });
     for (const r of ["comments", "links"]) h.rooms.set(`local.repairs/${TEAM}.${r}`, { head: 0, entries: {} });
@@ -209,10 +209,10 @@ describe("changing one", () => {
     expect(await changeRecord(frame(), { ...OF, record: "r1", fields: { cost: 80 } })).toEqual({ ok: false, says: "The cost must be 50 or less." });
     expect(await set({ status: "Done" }, { status: "New" })).toEqual({ ok: true });
     const kept = () => Object.fromEntries(Object.entries(h.rooms.get(room)?.entries ?? {}).filter(([, e]) => !e.tomb).map(([k, e]) => [k, e.value]));
-    expect(kept()).toMatchObject({ r1: { status: "Done", code: "Does not repeat" }, r1_r2: { status: "New", due: "2031-03-10", code: "Every week", cost: null } });
+    expect(kept()).toMatchObject({ r1: { name: "Printer, fixed", status: "Done", code: "Does not repeat" }, r1_r2: { name: "Printer", status: "New", due: "2031-03-10", code: "Every week", cost: null } });
     expect((await readRecords(frame(), OF)).records.map((r) => r.id)).toEqual(["r1", "r1_r2"]);
     expect(await set({ status: "New" }, { status: "Done" })).toEqual({ ok: true });
-    expect(Object.keys(kept())).toEqual(["r1"]);
+    expect(kept()).toEqual({ r1: expect.objectContaining({ name: "Printer", status: "New" }) });
   });
   /** The room as it stands once a teammate has written to it. */
   const ahead = () => {

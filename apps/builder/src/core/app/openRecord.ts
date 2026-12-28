@@ -116,6 +116,7 @@ interface TableApi {
   check?(values: Record<string, unknown>, id: string): Record<string, string>;
   older?(id: string): Record<string, { message: string; was: string }>;
   onChange(fn: () => void): () => void;
+  why?(id: string): { text: string; undo(): unknown } | null;
 }
 type Api = { table(name: string): TableApi; long?: ((what: unknown, words?: string[]) => HTMLElement) & { css: string; words: readonly string[] }; front?(): (() => void) | null; draft?(table: string, id: string): DraftHold | null; fileUrl?(kept: unknown): Promise<string>; viewFile?(kept: unknown, all?: unknown): boolean; keepFile?(file: unknown): Promise<unknown>; records?(kind: string): { pick?(now: unknown): Promise<{ ref: string; name: string } | null | undefined>; show?(value: unknown): unknown }; comments?(table: string, id: string): { count: number; open(): void; hand?(): void; history?(): void } | null; links?(table: string, id: string): RecordLinksHere | null; reminder?(table: string, id: string): RecordDueHere | null; can?(what: string, table?: string, record?: string): boolean; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void; missing?(table: string, id: string): boolean };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
@@ -195,6 +196,8 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "dd{margin:0;overflow-wrap:anywhere}",
     "p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}",
     "section{display:grid;gap:var(--sp-1,4px)}",
+    ".why{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--sp-1,4px) var(--sp-3,12px);color:var(--muted);font-size:var(--fs-sm,calc(12px*var(--text-scale,1)))}",
+    ".why p{flex:1 1 12rem}",
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:2.25rem;padding:0 var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{border-color:var(--muted)}",
     "button.main{border-color:transparent;background:var(--accent);color:var(--on-accent,Canvas)}",
@@ -356,6 +359,15 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     }
     if (list.childElementCount) body.append(list);
     body.append(...long);
+    // What it did by itself, and the way back.
+    const why = mini().table(t.name).why?.(r.id);
+    if (why) {
+      const s = el("div", "", "why");
+      const wrong = (err: unknown) => { s.replaceChildren(el("p", err instanceof Error ? err.message : "That could not be put back.")); };
+      s.append(el("p", why.text));
+      if (mini().can?.("edit", t.name, r.id) ?? true) s.append(button("Undo", () => { try { why.undo(); draw(); } catch (err) { wrong(err); } }, "link"));
+      body.append(s);
+    }
     // What belongs to it: the visits of a customer.
     for (const o of tables) {
       const by = o.fields.filter((f) => f.type === "link" && f.table === t.name);
