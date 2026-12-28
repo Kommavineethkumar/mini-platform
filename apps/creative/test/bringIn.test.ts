@@ -49,7 +49,7 @@ describe("the Board", () => {
     expect(it?.card).toEqual(sentSource({ from: "board", title: "In review", cards: [{ text: "Fix login", back: { view: "main", params: { task: task.id } } }] }));
     expect(JSON.stringify(a)).not.toContain("hunter2");
     // What is done is left out until it is searched for, and then comes last.
-    expect(a.found.find((f) => f.card.source.back?.params.task === done.task.id)?.done).toBe(true);
+    expect(a.found.find((f) => f.card.source?.back?.params.task === done.task.id)?.done).toBe(true);
     expect(shownOf(a, undefined, "").map((f) => f.card.text)).not.toContain("Shipped last week");
     expect(shownOf(a, undefined, "last week SHIPPED").map((f) => f.card.text)).toEqual(["Shipped last week"]);
   });

@@ -1,0 +1,22 @@
+/* A record of a team's own app on a card (RecordBlock.tsx): one quiet row under the card's words, softer than the card it is on. */
+.creative-app .card-record { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); box-sizing: border-box; max-width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh-tight); text-align: start; }
+.creative-app .card-record > svg { flex: none; color: var(--muted); }
+.creative-app .card-record-words { display: flex; flex: 1 1 9em; flex-direction: column; min-width: 0; }
+.creative-app .card-record-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.creative-app .card-record-under, .creative-app .card-record-said { color: var(--muted); overflow-wrap: anywhere; }
+.creative-app .card-record-said { flex: 1 1 auto; }
+.creative-app .card-record-said.bad { color: var(--danger-ink); }
+.creative-app .card-record-status { flex: none; max-width: 14em; }
+.creative-app .card-record-status > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .card-record-status.done { color: var(--ok-ink); }
+.creative-app .card-record-open { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 100%; min-height: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--accent-text); font: inherit; font-weight: var(--fw-medium); cursor: pointer; }
+.creative-app .card-record-open > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .card-record-open > svg { flex: none; }
+.creative-app .card-record-open:active { background: var(--press); }
+.creative-app .card-record.gone { background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--muted); }
+@media (hover: hover) { .creative-app .card-record-open:hover { background: var(--hover); } }
+@media (pointer: coarse) { .creative-app .card-record-open { min-height: 44px; } }
+/* The card on screen, in Full view and as a stop of the show. */
+.creative-app .stage .card-record { flex: 0 1 auto; margin-top: var(--sp-1); }
+.creative-app :is(.creative-focus, .show-card.big) .card-record { justify-self: start; width: auto; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
+@media (forced-colors: active) { .creative-app .card-record { border: 1px solid CanvasText; } .creative-app .card-record-open { border: 1px solid ButtonText; } }
