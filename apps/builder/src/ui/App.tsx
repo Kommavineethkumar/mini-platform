@@ -2655,6 +2655,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     keepSent: async (d) => { await keepPublished(d); refreshApps(); },
     ...(host.installed ? { installed: host.installed } : {}),
     ...(host.install ? { install: host.install } : {}),
+    share: (d) => (d.projectId === currentDraft.current?.projectId && shareGo.current ? () => shareGo.current?.() : undefined),
   }, Boolean(running));
   // Start › an app's More › Duplicate: a new app with the same app, history and look, under "<name> copy". The original stays as it is.
   const duplicateApp = async (id: string) => {

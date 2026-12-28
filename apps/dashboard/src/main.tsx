@@ -1,6 +1,7 @@
 import { mayWriteHere, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
+import { followAppNames } from "@mini/sdk/appNamesNow";
 import { wireAudience } from "./ui/Redacted";
 import { createBridge, watchPortal } from "./bridge";
 import { explain, parseWidgets } from "./client";
@@ -84,6 +85,7 @@ mini.ready().then(async () => {
   mini.on("settings", (s) => store.setMine(s as Record<string, unknown>));
   // What it can touch (core/accessTaken.ts): the person took one of the Dashboard's areas back on the map, or put it back.
   mini.on("access", (c) => store.access(c));
+  followAppNames(mini, () => store.appsRenamed());
   mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   // A dropped event or a reconnect may have hidden an apps change: look again.
   mini.onResync?.(() => { store.docOwed = true; if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });

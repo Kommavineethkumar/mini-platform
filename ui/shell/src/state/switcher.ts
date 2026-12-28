@@ -55,5 +55,5 @@ export function closedApps(q: string, max = 8): ShellApp[] {
   if (!q.trim()) return [];
   const open = new Set(openRows.value.map((r) => r.appId));
   const starts = (a: ShellApp) => a.manifest.name.toLowerCase().startsWith(q.trim().toLowerCase());
-  return launcherApps.value.filter((a) => !open.has(a.id) && matches(q, a.manifest.name)).sort((a, b) => Number(starts(b)) - Number(starts(a))).slice(0, max);
+  return launcherApps.value.filter((a) => !open.has(a.id) && matches(q, `${a.manifest.name} ${a.nameBefore ?? ""}`)).sort((a, b) => Number(starts(b)) - Number(starts(a))).slice(0, max);
 }

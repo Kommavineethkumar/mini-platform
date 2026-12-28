@@ -13,6 +13,7 @@ import { cellReader, COPY_KIND, type Goes, recordWriter, type RowProblem, rowTak
 import { BROUGHT_IN, type Import, importBook } from "./broughtIn";
 import { recordBulk } from "./bulk";
 import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
+import { JOINED_FROM, JOINED_MOST } from "./joined";
 import { PRINT_CSS, printer } from "./print";
 import type { AppRecord, Move, RecordsIo, Several, SomeRecords, TableField, TableSpec } from "./records";
 import { sampleMaker } from "./sampleRecords";
@@ -123,6 +124,8 @@ export const WINDOW_CSS = [
 
 interface PanelConfig {
   brought: string;
+  /** Where a record says which ones it was joined from, and how many it says (joined.ts). */
+  joined: { field: string; most: number };
   /** The app's name, for file names and for whose copy it is. */
   app: string;
   css: string;
@@ -154,7 +157,7 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
-  const config: PanelConfig = { brought: BROUGHT_IN, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
+  const config: PanelConfig = { brought: BROUGHT_IN, joined: { field: JOINED_FROM, most: JOINED_MOST }, app, css: WINDOW_CSS, limits: SHEET_LIMITS, kind: COPY_KIND, paper: PAPER_CSS, ink: PRINT_CSS };
   const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),book:(${importBook.toString()}),screens:(${recordsBulkScreens.toString()}),sheet:(${sheetWriter.toString()}),print:(${printer.toString()}),out:(${recordsOutScreen.toString()}),samples:(${sampleMaker.toString()})}`;
   return `// Mini's own: brings records in from a spreadsheet, prints them or saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
@@ -440,8 +443,18 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
           const { from, to } = m;
           const mine = from && to && here ? t.fields.filter((f) => !alike(from[f.name], to[f.name])) : [];
           const back = here && from ? mine.filter((f) => alike(here[f.name], to?.[f.name])) : [];
-          if (here && from && back.length > 0) moves.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(back.map((f) => [f.name, from[f.name]])), here), updatedAt: Date.now() } });
-          if (back.length < mine.length || mine.length === 0) kept++;
+          // The ones that were joined into it are records of their own again.
+          const joined = (r: AppRecord | null) => { const v = (r as Record<string, unknown> | null)?.[cfg.joined.field]; return Array.isArray(v) ? (v as string[]) : []; };
+          const apart = here ? joined(to).filter((id) => !joined(from).includes(id) && joined(here).includes(id)) : [];
+          if (here && from && back.length + apart.length > 0) {
+            const as: AppRecord = { ...here, ...tools.along(t, Object.fromEntries(back.map((f) => [f.name, from[f.name]])), here), updatedAt: Date.now() };
+            if (apart.length > 0) {
+              (as as Record<string, unknown>)[cfg.joined.field] = joined(here).filter((id) => !apart.includes(id));
+              if (joined(as).length === 0) delete (as as Record<string, unknown>)[cfg.joined.field];
+            }
+            moves.push({ table: t.name, from: here, to: as });
+          }
+          if (back.length < mine.length || mine.length + apart.length === 0) kept++;
         }
       }
       // What a record that stays points to stays with it.
@@ -492,7 +505,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       note(home),
       with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. ${with_.readers} sees what you bring in.`),
-      full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, and find the same one twice."), button("Open the table", () => screens.open(), "go")),
+      full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, or join the ones that are in here twice."), el("div", { class: "row" }, button("Open the table", () => screens.open(), "go"), full.some((t) => bulk.marks(t).length > 0) && button("Find the same one twice", () => screens.twins()))),
       el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       past(!!with_?.problem),
       samples === 0 && filler(),
@@ -573,7 +586,15 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   }
   /** Where columns went the last time, per table and by the name of the column. "" is nowhere. */
   let went: Record<string, Record<string, string>> = {};
-  void io.note?.get().then((v) => { if (v && typeof v === "object" && typeof (v as { went?: unknown }).went === "object") went = (v as { went: typeof went }).went ?? {}; }, () => undefined);
+  /** Likely doubles that this person said are different ones (bulkPanel.ts). */
+  const left = new Set<string>();
+  void io.note?.get().then((v) => {
+    const kept = (v && typeof v === "object" ? v : {}) as { went?: unknown; left?: unknown };
+    if (kept.went && typeof kept.went === "object") went = kept.went as typeof went;
+    for (const one of Array.isArray(kept.left) ? kept.left : []) if (typeof one === "string") left.add(one);
+  }, () => undefined);
+  /** Both are one note of the app: the latest ones, so that it stays small. */
+  const remember = () => void io.note?.set({ went, left: [...left].filter((one) => one.length <= 400).slice(-300) }).catch(() => undefined);
 
   const bring = (problem = "") => {
     const text = el("textarea", { rows: "3", placeholder: "Copy the cells in your spreadsheet, then paste them here", "aria-label": "Cells copied from a spreadsheet", oninput: () => { use.hidden = !text.value.trim(); } });
@@ -928,7 +949,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       const stamped = [...book.stamp(moves, io.sharing()?.me), ...p.after.map((to): Move => ({ table: t.name, from: null, to }))];
       await io.apply(stamped);
       went = { ...went, [t.name]: Object.fromEntries([...Object.entries(went[t.name] ?? {}), ...j.cols.map((c, i) => [c.header, j.map[i] ?? ""] as const)].slice(-120)) };
-      void io.note?.set({ went }).catch(() => undefined);
+      remember();
       const parts = [p.added.length > 0 && `${count(p.added.length, t)} ${are(p.added.length, "was", "were")} brought in`, p.updated.length > 0 && `${count(p.updated.length, t)} ${are(p.updated.length, "was", "were")} updated`].filter(Boolean);
       move(`${parts.join(" and ")}.`, stamped);
       return () => show("Done", [
@@ -1008,7 +1029,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     }, (message) => home(message, true));
 
   const lent = {
-    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today,
+    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today, left, leave: remember,
     act: async (words: string, moves: Move[]) => {
       busy = true;
       try {
@@ -1019,7 +1040,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       }
     },
   };
-  const bulk = kit.bulk(tools, io.tables, io.rows);
+  const bulk = kit.bulk(tools, io.tables, io.rows, cfg.joined);
   const out = kit.out(win, io, lent, cfg, kit.sheet(tools, io.tables, io.rows), kit.print(win, cfg.ink), bulk);
   const screens = kit.screens(win, io, { ...lent, takeOut: out.open }, bulk);
 

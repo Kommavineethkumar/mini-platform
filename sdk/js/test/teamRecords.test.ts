@@ -1127,6 +1127,17 @@ describe("what people say about a record", () => {
     expect(lines(sam)).toEqual(["Kim: Keep this one"]);
   });
 
+  it("goes along with a record that was joined into another, and back to its own when that is undone", async () => {
+    const { sam, kim } = await both();
+    await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    await kim.comment("deals", "a", "On the old one"); await sam.comment("deals", "b", "On the new one"); await settle();
+    await sam.store("deals").set("b", { name: "Acme Ltd", "~:joined": ["a"] }); await sam.store("deals").remove("a"); await settle();
+    for (const t of [sam, kim]) expect(t.comments("deals", "b").map((c) => c.text)).toEqual(["On the old one", "On the new one"]);
+    expect(kim.comments().map((c) => c.id)).toEqual(["b", "b"]);
+    await sam.store("deals").set("a", { name: "Acme" }); await sam.store("deals").set("b", { name: "Acme Ltd" }); await settle();
+    expect([lines(sam, "a"), lines(sam, "b")]).toEqual([["Kim: On the old one"], ["me: On the new one"]]);
+  });
+
   it("does not come back with the same records after an app from before comments deleted the shared ones", async () => {
     const o = office(), boss = await o.person("bo", "admin", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }).open();
     await boss.share({ copy: true }); await settle();

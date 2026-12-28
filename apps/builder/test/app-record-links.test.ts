@@ -187,6 +187,21 @@ describe("in the page", () => {
     expect(p.win.document.querySelector("mini-linked")).toBeNull();
   });
 
+  it("is the one that stays where the other app joined it into another, by its name and its details", async () => {
+    const p = await open();
+    const records = p.mini.records("customer");
+    expect(records.at({ ref: ACME, name: "Acme" }).name).toBe("Acme");
+    await settle();
+    await p.change([{ _id: "c2", _was: ["c0", "c1"], name: "Acme and Birch", city: "Oslo", vip: false }]);
+    expect(records.at({ ref: ACME, name: "Acme" })).toMatchObject({ state: "here", name: "Acme and Birch" });
+    records.show({ ref: ACME, name: "Acme" });
+    await settle();
+    expect(p.dialog()?.querySelector("dl")?.textContent).toContain("Oslo");
+    // Taken back: each is its own again.
+    await p.change([{ _id: "c2", name: "Birch" }, { _id: "c1", name: "Acme" }]);
+    expect(records.at({ ref: ACME, name: "Acme" }).name).toBe("Acme");
+  });
+
   it("says in plain words that the person said no, and how to say yes after all", async () => {
     const p = await open({ refuse: true });
     void p.mini.records("customer").pick(null);
@@ -240,6 +255,11 @@ describe("what the Agent and other apps get", () => {
     expect([...kv.values()].at(-1)).toMatchObject({ customer: { ref: ACME, name: "Acme" } });
     await expect(run("jobs.add", { what: "Dig", customer: "Twin" })).rejects.toThrow('There are 2 called "Twin". Give the ref of the right one: local.crm/customers/c3 or local.crm/customers/c4.');
     expect((await run("jobs.add", { what: "Rake", customer: "Someone new" })).item).toMatchObject({ customer: "Someone new" });
+  });
+
+  it("takes the ref of a record that was joined into another, and links the one that stays", async () => {
+    const run = worker(new Map(Object.entries(CHOSEN)), () => ({ rows: [{ _id: "c2", _was: ["c1"], name: "Acme and Birch" }], record: { name: "name" } }));
+    expect((await run("jobs.add", { what: "Mow", customer: { ref: ACME } })).item).toMatchObject({ customer: "Acme and Birch", customerRef: "local.crm/customers/c2" });
   });
 
   it("keeps the name when the other app may not be read", async () => {

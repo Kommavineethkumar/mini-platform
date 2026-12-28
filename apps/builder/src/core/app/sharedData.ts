@@ -17,6 +17,7 @@
 // neither may reference anything outside its own body.
 import type { RepairProblem } from "./prompt";
 import { timesHere } from "@mini/types/recordTimes";
+import { JOINED_FROM } from "./joined";
 import { attrsOf } from "./look";
 import { kindOf, tableKind } from "./recordKinds";
 import { RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec } from "./records";
@@ -374,6 +375,7 @@ export function sharedDataManifest(tables: readonly TableSpec[], html: string): 
 interface SharedWorkerCfg {
   ls: string;
   rec: string;
+  joined: string;
   teamKey?: string;
   rowsMax: number;
   textMax: number;
@@ -387,6 +389,7 @@ export function sharedDataWorkerSource(tables: readonly TableSpec[], html: strin
   const cfg: SharedWorkerCfg = {
     ls: lsPrefix,
     rec: RECORD_PREFIX,
+    joined: JOINED_FROM,
     ...(teamKey ? { teamKey } : {}),
     rowsMax: SHARED_LIMITS.rowsMax,
     textMax: SHARED_LIMITS.textMax,
@@ -559,6 +562,8 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
           row[f.id] = coerce(value, f.kind);
         }
         if (spec.record && typeof rec.id === "string") row._id = rec.id;
+        // Joined from others: what another app keeps of those is this one now.
+        if (spec.record && Array.isArray(rec[cfg.joined])) return { ...row, _was: rec[cfg.joined] };
         return row;
       });
       return { rows };

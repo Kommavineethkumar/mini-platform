@@ -25,6 +25,7 @@ import { DRAFT_LIMITS, DRAFT_PREFIX, draftKeeper } from "./drafts";
 import { launcherUndoId } from "./launch";
 import { type FieldRules, mustGive, readRules, startsItself } from "./fieldRules";
 import { BROUGHT_IN } from "./broughtIn";
+import { JOINED_FROM } from "./joined";
 import { MADE_LINKS_BUILD_TEXT } from "./madeLinks";
 import { kindOf } from "./recordKinds";
 import { SAMPLES_KEY, sampleMarksSource, sampleShelf } from "./sampleRecords";
@@ -1291,6 +1292,8 @@ interface RecordBootConfig {
   /** What a record says of the spreadsheet it came from (broughtIn.ts), and where the window that brings it in keeps its notes. */
   brought: string;
   notes: string;
+  /** Where a record says which ones it was joined from (joined.ts). */
+  joined: string;
   /** Where the person's own reports are. */
   reports: string;
   shelf: string;
@@ -1308,7 +1311,7 @@ export function recordBootSource(tables: readonly TableSpec[], more = "", panel 
   if (tables.length === 0) return "";
   const files = hasFiles(tables) ? `(host,queue)=>(${fileKeeper.toString()})(host,${JSON.stringify(FILE_PREFIX)},${JSON.stringify(FILE_LIMITS)},tools.id,queue)` : "null";
   const viewer = files === "null" ? "null" : `(${fileViewer.toString()})`;
-  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start" };
+  const config: RecordBootConfig = { tables: [...tables], prefix: RECORD_PREFIX, seeded: SEEDED_KEY, rows: RECORD_LIMITS.rows, brought: BROUGHT_IN, joined: JOINED_FROM, notes: "mn:records", reports: REPORT_PREFIX, views: VIEW_LIMITS, shelf: SAMPLES_KEY, start: "app:view:#start" };
   return `\n((tools)=>{(${bootRecords.toString()})(window,${inScript(config)},tools,${recordStoreSource()},${files},${panel || "null"},${viewer},(${needsMarks.toString()}),(${viewKeeper.toString()}),(${sampleShelf.toString()}),${sampleMarksSource()},(host,queue)=>(${draftKeeper.toString()})(host,${JSON.stringify(DRAFT_PREFIX)},${JSON.stringify(DRAFT_LIMITS)},queue),${yoursSource()});${more}})(${recordToolsSource(tables)});`;
 }
 
@@ -1417,6 +1420,21 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         return real ? own : (examples.get(name) as Map<string, AppRecord>);
       };
       const isSample = (name: string, id: unknown) => real && samples.of(name).has(String(id)) && !rows.get(name)?.has(String(id));
+      /** The id a record goes by now: that of the one it was joined into, when it is not there itself any more. */
+      const nowId = (name: string, id: unknown): string => {
+        const own = live(name);
+        if (id === null || id === undefined || id === "" || own.has(String(id))) return String(id);
+        let to = joinedTo.get(name);
+        if (!to) {
+          to = new Map();
+          for (const r of own.values()) if (Array.isArray(r[cfg.joined])) for (const was of r[cfg.joined] as unknown[]) to.set(String(was), r.id);
+          joinedTo.set(name, to);
+          // Good for one turn: a list with many links that lead nowhere looks through the records once, and a change is seen in the next.
+          if (joinedTo.size === 1) void Promise.resolve().then(() => joinedTo.clear());
+        }
+        return to.get(String(id)) ?? String(id);
+      };
+      const joinedTo = new Map<string, Map<string, string>>();
       const one = (name: string, id: unknown) => live(name).get(String(id)) ?? (real ? samples.of(name).get(String(id)) : undefined);
       /** A copy for the app, which reads a field that was taken away as one nobody filled in. */
       const copy = (r: AppRecord, t: TableSpec): AppRecord => {
@@ -1625,7 +1643,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         return Object.freeze({
           all: () => all(t),
           get: (id: unknown) => {
-            const r = one(t.name, id);
+            // One that was joined into another is that one now: a link or a hand-over from before still finds it.
+            const r = one(t.name, id) ?? one(t.name, nowId(t.name, id));
             return r ? copy(r, t) : null;
           },
           /** The record that came after this one, in a table whose records come back. */
@@ -2017,12 +2036,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         comments: (name: unknown, id: unknown) => {
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
-          return isSample(t.name, id) ? null : (store?.comments?.(t.name, String(id)) ?? null);
+          return isSample(t.name, id) ? null : (store?.comments?.(t.name, nowId(t.name, id)) ?? null);
         },
         links: (name: unknown, id: unknown) => {
           const t = byName(String(name));
           if (!t) throw new Error(`This app has no table called "${String(name)}".`);
-          return store?.links?.(t.name, String(id)) ?? null;
+          return store?.links?.(t.name, nowId(t.name, id)) ?? null;
         },
         // For Mini's own part that opens records (openRecord.ts).
         missing: (name: unknown, id: unknown) => {
@@ -2042,7 +2061,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           const t = name === undefined || name === null ? null : byName(String(name));
           if (t === undefined) throw new Error(`This app has no table called "${String(name)}".`);
           if (sheet !== true) front?.viewing(!!t && !!id);
-          store?.showing?.(t && id && !isSample(t.name, id) ? { table: t.name, id: String(id) } : null, sheet === true ? "sheet" : "page");
+          store?.showing?.(t && id && !isSample(t.name, id) ? { table: t.name, id: nowId(t.name, id) } : null, sheet === true ? "sheet" : "page");
         },
       };
     },
@@ -2388,14 +2407,14 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
   };
   const none = new Map<string, AppRecord>();
   /** The records of one kind in the other apps this one was let read, by what the person chose in the app. None when nothing was, or none can be read now. */
-  const others = async (ctx: WorkerCtx, kind: string): Promise<Array<{ ref: string; name: string }>> => {
+  const others = async (ctx: WorkerCtx, kind: string): Promise<Array<{ ref: string; name: string; was: string[] }>> => {
     const kept = ((await ctx.cap("storage.kv", "get", { key: `${cfg.others}${kind}` })) as { value?: { apps?: unknown } | null } | null)?.value?.apps;
-    const out: Array<{ ref: string; name: string }> = [];
+    const out: Array<{ ref: string; name: string; was: string[] }> = [];
     for (const s of (Array.isArray(kept) ? kept : []) as Array<{ app?: unknown; set?: unknown }>) {
       try {
         const got = (await ctx.cap("shared.data", "read", { app: s.app, set: s.set })) as { rows?: unknown; record?: { name?: unknown } } | null;
         const by = String(got?.record?.name ?? "");
-        for (const row of (Array.isArray(got?.rows) ? got.rows : []) as Array<Record<string, unknown>>) if (row?._id) out.push({ ref: `${s.app}/${s.set}/${row._id}`, name: tools.text(row[by] ?? "", 200, false) });
+        for (const row of (Array.isArray(got?.rows) ? got.rows : []) as Array<Record<string, unknown>>) if (row?._id) out.push({ ref: `${s.app}/${s.set}/${row._id}`, name: tools.text(row[by] ?? "", 200, false), was: (Array.isArray(row._was) ? row._was : []).map((id) => `${s.app}/${s.set}/${id}`) });
       } catch {
         // An app that is off or was refused: a name given is kept as a name.
       }
@@ -2413,7 +2432,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       if (asked.length === 0) continue;
       const what = tools.say(f);
       const was = from?.[f.name] as { ref?: string; name?: string } | null | undefined;
-      let rows: Array<{ ref: string; name: string }> | null = null;
+      let rows: Array<{ ref: string; name: string; was: string[] }> | null = null;
       for (const i of asked) {
         const v = tools.value(cfg.tables, f, i[f.name], () => []) as { ref: string; name: string };
         // Said again as it is: it stays the record it is.
@@ -2422,7 +2441,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
           continue;
         }
         rows ??= await others(ctx, String(f.kind));
-        const found = rows.filter((r) => (v.ref ? r.ref === v.ref : tools.same(r.name, v.name)));
+        const found = rows.filter((r) => (v.ref ? r.ref === v.ref || r.was.includes(v.ref) : tools.same(r.name, v.name))).map(({ ref, name }) => ({ ref, name }));
         if (sure && v.ref && !v.name && !found[0]) throw new Error(`That ${what} could not be found in the apps ${cfg.app} looks in. Give its name instead.`);
         if (sure && found.length > 1) throw new Error(`There are ${found.length} called "${v.name}". Give the ref of the right one: ${tools.or(found.slice(0, 5).map((r) => r.ref))}.`);
         i[f.name] = found.length === 1 ? found[0] : v.ref && v.name ? v : v.name ? { ref: "", name: v.name } : null;

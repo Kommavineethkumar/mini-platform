@@ -62,11 +62,14 @@ function recordLinks(win: Window, handle: RecordsHandle, tools: RecordTools, mak
       rows = now;
       info = how;
       let changed = false;
-      for (const r of rows) {
-        if (names.get(r.ref) === r.name) continue;
-        names.set(r.ref, r.name);
-        changed = true;
-      }
+      const there = new Set(rows.map((r) => r.ref));
+      // One that was joined into another goes by the other's name.
+      for (const r of rows)
+        for (const ref of [r.ref, ...(r.was ?? []).filter((x) => !there.has(x))]) {
+          if (names.get(ref) === r.name) continue;
+          names.set(ref, r.name);
+          changed = true;
+        }
       for (const fn of [...heard]) fn();
       if (changed) for (const fn of [...told]) fn();
     });
@@ -86,7 +89,7 @@ function recordLinks(win: Window, handle: RecordsHandle, tools: RecordTools, mak
     const says = (state: RecordStanding["state"], words: string, appName = "", row?: SharedRecordRow): RecordStanding => ({ state, name: row?.name || names.get(ref) || name, appName, says: words, ...(row ? { row } : {}) });
     if (!is) return says("name", "Only its name is kept here. Choose one to see its details.");
     watch();
-    const row = rows.find((r) => r.ref === ref);
+    const row = rows.find((r) => r.ref === ref) ?? rows.find((r) => r.was?.includes(ref));
     if (row) return says("here", "", row.appName, row);
     const from = info.sources.find((s) => s.app === is.app && s.set === is.set) ?? info.sources.find((s) => s.app === is.app);
     const app = from?.appName ?? "";
