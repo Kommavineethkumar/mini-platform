@@ -190,6 +190,8 @@ The thirteenth is **Front desk** (what is done every day at opening, during the 
 left out in the last seven days), for a reception, a practice, a library or volunteers who take turns.
 The fourteenth is **Campaigns** (what goes out when and where, each piece from the first draft to a yes, the pictures with who made them and until
 when they may be used, and what it brought), for a marketing team. It publishes nothing: the words are copied to where they go out.
+The fifteenth is **Homes** (what tenants asked for until they know it is fixed, the visit agreed with them, and inspections room by room beside
+the last move-in), for whoever looks after rented homes. "Site visits" (`upkeep.ts`) stays for places where nobody lives.
 
 Three are for work in several places, each with a manager and people who may only add: **Branch stock** (what every branch has of every item,
 what is on its way from one to another, and what runs low), **Daily numbers** (each branch enters its day, and everybody sees them together

@@ -71,4 +71,8 @@ export const TEAMS: readonly ReadyApp[] = [
     text: "For people who take turns at a front desk: what is done every day at opening, during the day and at closing, to tick off again each day with who did it and when, messages for one person or for whoever comes next with who has read them, who is at the desk now, and the last seven days with what was left out.",
     has: ["The day's list, with who did what and when", "Messages, and who has read them", "What was left out in the last seven days"],
     next: ["Add a list of what to hand out and how many are left", "Let me print today's list for the wall", "Count how many people came to the desk each day"] },
+  { id: "homes", name: "Homes", group: "Team", find: "property manager management landlord tenant tenants rental rent lease flat flats apartment house housing letting inspection move in move out repairs maintenance owner", icon: "home",
+    text: "For a few people who look after rented homes: each home with who lives there, how to get in, who owns it and when the rental ends. What tenants ask for with pictures and who sees to it, the visit agreed with them, what it waits for, what was done and what it cost, until the tenant knows. Inspections room by room, good, worn or damaged, beside how it was when they moved in, and a damaged room becomes a request.",
+    has: ["What tenants asked for, until they know it is fixed", "Each room beside how it was at the move-in", "A year of a home to copy for its owner"],
+    next: ["Keep the companies we call, with what each one does", "Show what each home cost this year on a chart", "Let me print an inspection to sign"] },
 ];

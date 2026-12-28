@@ -191,6 +191,7 @@ const PAGES: Readonly<Record<string, () => Promise<{ default: ReadyPage }>>> = {
   helpers: () => import("./pages/helpers"),
   oncall: () => import("./pages/oncall"),
   frontdesk: () => import("./pages/frontdesk"),
+  homes: () => import("./pages/homes"),
   branches: () => import("./pages/branches"), daily: () => import("./pages/daily"), shifts: () => import("./pages/shifts"),
 };
 const pageOf = async (id: string): Promise<ReadyPage> => {
