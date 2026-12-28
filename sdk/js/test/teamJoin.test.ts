@@ -1,7 +1,7 @@
 // What becomes of two people's changes to one record, and the words the line has for it (src/teamJoin.ts, src/teamJoinView.ts).
 import { describe, expect, it, vi } from "vitest";
 import { addClash, asksOf, readClashes, takeApart, type Clash, type TeamClash } from "../src/teamJoin";
-import { clashLine, clashRow, connectionWords, waitingRow, type JoinWords } from "../src/teamJoinView";
+import { clashLine, clashRow, connectionWords, together, waitingRow, type JoinWords } from "../src/teamJoinView";
 import type { TeamState } from "../src/teamRecords";
 
 const clash = (o: Partial<Clash> = {}): Clash => ({ table: "deals", id: "a", op: "set", mine: { name: "Acme", stage: "Won" }, fields: ["stage"], by: "sam", name: "Sam", at: 1, ...o });
@@ -50,7 +50,7 @@ describe("the words", () => {
   };
   const team = { takeBack: vi.fn(async () => {}), clashes: () => [], settleClash: vi.fn(async () => {}) };
   const ask = (o: Partial<TeamClash> = {}): TeamClash => ({ key: "deals/a/stage", table: "deals", id: "a", kind: "field", field: "stage", mine: "Won", theirs: "Lost", value: { name: "Acme" }, by: "Sam Lee", at: 1, ...o });
-  const labels = (c: TeamClash, readOnly = false) => { const r = clashRow(c, team, words, readOnly); return [r.act, ...(r.acts ?? [])].map((a) => a?.label); };
+  const labels = (c: TeamClash, readOnly = false) => { const r = clashRow([c], team, words, readOnly); return [r?.act, ...(r?.acts ?? [])].map((a) => a?.label); };
 
   it("a change that waits can be taken back", async () => {
     const row = waitingRow({ table: "deals", id: "a", what: "changed", value: { name: "Acme" }, was: { name: "Acme" }, at: 1 }, team, words, false);
@@ -59,7 +59,7 @@ describe("the words", () => {
     expect(team.takeBack).toHaveBeenCalledWith("deals", "a");
   });
   it("each question has its own answers, and someone who may only look cannot go over anything", async () => {
-    expect(clashRow(ask(), team, words, false)).toMatchObject({ text: "Stage of Acme", more: "You: Won\nSam: Lost" });
+    expect(clashRow([ask()], team, words, false)).toMatchObject({ text: "Stage of Acme", more: "You: Won\nSam: Lost" });
     expect(labels(ask())).toEqual(["Use mine", "Keep Sam's"]);
     expect(labels(ask({ by: "" }))).toEqual(["Use mine", "Keep theirs"]);
     expect(labels(ask({ field: "note", mine: "a", theirs: "b" }))).toEqual(["Keep both", "Use mine", "Keep Sam's"]);
@@ -67,13 +67,23 @@ describe("the words", () => {
     expect(labels(ask({ kind: "gone", field: undefined }))).toEqual(["Bring it back", "Leave it removed"]);
     expect(labels(ask({ kind: "removed", field: undefined }))).toEqual(["Keep it", "Remove it anyway"]);
     expect(labels(ask(), true)).toEqual(["Keep Sam's"]);
-    expect(clashRow(ask({ theirs: "" }), team, words, false).more).toBe("You: Won\nSam: empty");
+    expect(clashRow([ask({ theirs: "" })], team, words, false)?.more).toBe("You: Won\nSam: empty");
+  });
+  it("the fields of one record are one question, so nobody's answer ends up under somebody else's name", async () => {
+    const both = [ask({ field: "stage", mine: "Approved", theirs: "Sent back" }), ask({ key: "deals/a/by", field: "by", mine: "Kim", theirs: "Sam" })];
+    const note = ask({ key: "deals/a/note", field: "note", mine: "a", theirs: "b" }), other = ask({ key: "deals/b/stage", id: "b" });
+    expect(together([...both, note, other], words)).toEqual([both, [note], [other]]);
+    const row = clashRow(both, team, words, false);
+    expect(row).toMatchObject({ text: "Acme", more: "You: Stage: Approved · By: Kim\nSam: Stage: Sent back · By: Sam", act: { label: "Use mine", about: "Acme" }, acts: [{ label: "Keep Sam's" }] });
+    await row?.act?.run?.();
+    expect(team.settleClash).toHaveBeenLastCalledWith(["deals/a/stage", "deals/a/by"], "mine");
+    expect(clashLine(both, team, words)?.text).toBe("You and Sam both changed Acme.");
   });
   it("the line says who with, and one press leaves everything as it is", async () => {
     expect(clashLine([], team, words)).toBeNull();
     const line = clashLine([ask()], team, words);
     expect(line).toMatchObject({ text: "You and Sam both changed Acme.", more: "What Sam did is kept until you choose." });
-    expect(clashLine([ask(), ask({ key: "x", by: "Lee" })], team, words)).toMatchObject({ text: "You and others changed 2 of the same things.", more: "What they did is kept until you choose." });
+    expect(clashLine([ask(), ask({ key: "deals/b/stage", id: "b", by: "Lee" })], team, words)).toMatchObject({ text: "You and others changed 2 of the same things.", more: "What they did is kept until you choose." });
     await line?.choices.find((c) => c.label === "Leave it")?.run?.();
     expect(team.settleClash).toHaveBeenLastCalledWith("deals/a/stage", "theirs");
   });

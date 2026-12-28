@@ -892,6 +892,14 @@ describe("back from being offline, where someone changed the same record", () =>
     expect(kim.state().clashes).toBeUndefined();
   });
 
+  it("several fields of one record are answered in one change", async () => {
+    const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, stage: "Won", owner: "Kim" }, start), (set) => set({ stage: "Lost", owner: "Sam" }));
+    expect(now()).toMatchObject({ stage: "Lost", owner: "Sam" });
+    await kim.settleClash(kim.clashes().map((c) => c.key), "mine"); await settle();
+    expect(now()).toMatchObject({ stage: "Won", owner: "Kim" });
+    expect(kim.clashes()).toEqual([]);
+  });
+
   it("keeps what they did, or both of two texts, when the person says so", async () => {
     for (const [keep, note] of [["theirs", "Theirs"], ["both", "Theirs\n\nMine"]] as const) {
       const { kim, now } = await apart((k) => k.store("deals").set("a", { ...start, note: "Mine" }, start), (set) => set({ note: "Theirs" }));
