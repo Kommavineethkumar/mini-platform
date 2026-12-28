@@ -16,8 +16,16 @@ export function asksWho(field: string, words: TableWords | undefined, rows: Rows
   return rows.some((r) => tables.some(([t]) => t === r.table) && names.has(plainName(r.value[field])));
 }
 
+type Team = { state(): { using: string }; people(): readonly { name: string }[]; records(): Rows };
+/** The teammates' names, in order, for a field that takes one while the records are shared. Else none. */
+export function namesFor(team: Team, words: TableWords | undefined, field: string): string[] {
+  const people = team.state().using === "team" ? team.people() : [];
+  if (!people.length || !asksWho(field, words, team.records(), people)) return [];
+  return [...new Set(people.map((p) => p.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
 /** Puts the names under a box as the person comes to it, while the records are shared. */
-export function offerNames(doc: Document, team: { state(): { using: string }; people(): readonly { name: string }[]; records(): Rows }, words: TableWords | undefined): void {
+export function offerNames(doc: Document, team: Team, words: TableWords | undefined): void {
   const list = doc.createElement("datalist");
   list.id = "mini-teammates";
   doc.addEventListener("focusin", (e) => {
@@ -26,9 +34,9 @@ export function offerNames(doc: Document, team: { state(): { using: string }; pe
     const ours = box.getAttribute("list") === list.id;
     // An app that has its own list for the box keeps it.
     if (box.hasAttribute("list") && !ours) return;
-    const people = team.state().using === "team" ? team.people() : [];
-    if (!people.length || !asksWho(box.name, words, team.records(), people)) { if (ours) box.removeAttribute("list"); return; }
-    list.replaceChildren(...[...new Set(people.map((p) => p.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((name) => { const o = doc.createElement("option"); o.value = name; return o; }));
+    const names = namesFor(team, words, box.name);
+    if (!names.length) { if (ours) box.removeAttribute("list"); return; }
+    list.replaceChildren(...names.map((name) => { const o = doc.createElement("option"); o.value = name; return o; }));
     // The app may draw its whole page again, and the list with it.
     if (!list.isConnected) doc.body.append(list);
     box.setAttribute("list", list.id);

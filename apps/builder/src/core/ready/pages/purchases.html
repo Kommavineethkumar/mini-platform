@@ -82,7 +82,7 @@
 const TABLES = { budgets: mini.table("budgets"), buys: mini.table("buys"), months: mini.table("months"), steps: mini.table("steps") };
 const PARTS = { months: [["steps", "month"]] };
 const WHO = { budgets: ["owner"], buys: ["askedBy", "who"], steps: ["who"] };
-const HOLDS = { buys: (r) => r.state === "Approved" && "who", steps: "who" };
+const HOLDS = { buys: (r) => stateOf(r) === "Approved" && "who", steps: "who" };
 const QUIET = { budgets: ["currency"], buys: ["state", "asked", "answeredBy", "answer"], months: ["month", "over", "closedBy"], steps: ["month", "done", "doneBy"] };
 const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
 const CHECK = {
@@ -123,6 +123,8 @@ const money = (n) => new Intl.NumberFormat(undefined, { style: "currency", curre
 const total = (list) => Math.round(list.reduce((n, r) => n + price(r), 0) * 100) / 100;
 
 // ---- Words for a purchase ----
+/** A yes is to an amount. Where one gave it while another made it more, both away from each other, it waits for a new one. */
+const stateOf = (r) => (r.state === "Approved" && r.asked != null && r.cost > r.asked ? "Waiting" : r.state);
 const isBought = (r) => r.state === "Ordered" || r.state === "Arrived";
 const price = (r) => r.paid ?? r.cost ?? 0;
 const budgets = () => [...rows("budgets")].sort((a, b) => a.name.localeCompare(b.name));
@@ -130,11 +132,11 @@ const budgetOf = (r) => TABLES.budgets.get(r.budget) || { name: "A budget that i
 const first = (name) => (name || "").trim().split(/\s+/)[0];
 /** Who says yes: never the one who asks. */
 const ownerIn = (r) => { const { owner } = budgetOf(r); return same(r.askedBy, owner) ? "" : owner; };
-const forYes = (r) => r.state === "Waiting" && isMe(ownerIn(r)) && !isMe(r.askedBy);
+const forYes = (r) => stateOf(r) === "Waiting" && isMe(ownerIn(r)) && !isMe(r.askedBy);
 const inBudget = (r, budget) => !budget || r.budget === budget;
 const boughtIn = (key, budget) => rows("buys").filter((r) => isBought(r) && r.month === key && inBudget(r, budget));
 /** Has a yes, not ordered yet: it counts in this month. */
-const promised = (key, budget) => (key === monthNow() ? rows("buys").filter((r) => r.state === "Approved" && inBudget(r, budget)) : []);
+const promised = (key, budget) => (key === monthNow() ? rows("buys").filter((r) => stateOf(r) === "Approved" && inBudget(r, budget)) : []);
 function effect(r) {
   const b = budgetOf(r), key = monthNow();
   if (b.monthly == null) return "";
@@ -161,7 +163,7 @@ function say(title, reason, then, r) {
 $("say-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!saying) return;
-  const text = $("say-text").value.trim(), who = me() || $("say-who").value.trim(), quiet = saying.reason && !text, now = saying.r && TABLES.buys.get(saying.r.id), wrong = now && now.state !== "Waiting" ? `${now.answeredBy || "Somebody"} answered this first: ${now.state}.` : quiet ? "Write a few words." : who ? "" : "Write your name.";
+  const text = $("say-text").value.trim(), who = me() || $("say-who").value.trim(), quiet = saying.reason && !text, now = saying.r && TABLES.buys.get(saying.r.id), wrong = now && stateOf(now) !== "Waiting" ? `${now.answeredBy || "Somebody"} answered this first: ${now.state}.` : quiet ? "Write a few words." : who ? "" : "Write your name.";
   put("say-error", wrong);
   $("say-error").hidden = !wrong;
   if (wrong) return $(quiet ? "say-text" : "say-who").focus();
@@ -222,12 +224,12 @@ function at(r) {
   return [" \u00b7 ", Object.assign(make("a", "", "the shop page"), { href: r.where, target: "_blank", rel: "noopener" })];
 }
 function drawAsks() {
-  const of = (state) => rows("buys").filter((r) => r.state === state).sort(soonest("by"));
+  const of = (state) => rows("buys").filter((r) => stateOf(r) === state).sort(soonest("by"));
   const waiting = of("Waiting").sort((a, b) => forYes(b) - forYes(a)), buy = of("Approved"), way = of("Ordered"), back = of("Sent back"), forYou = waiting.filter(forYes).length;
   put("asks-name", forYou ? `${count(forYou, "request")} ${forYou === 1 ? "waits" : "wait"} for your yes` : waiting.length ? `${count(waiting.length, "request")} waiting` : "Nothing waits for a yes");
   fill("waiting", waiting, (r) => {
     const owner = ownerIn(r), other = owner && !isMe(owner) ? ` for ${first(owner)}` : "";
-    return buyRow(r, [`${r.askedBy} asks`], [needed(r), at(r)], make("p", "why", r.why), effect(r), !isMe(r.askedBy) && [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
+    return buyRow(r, [`${r.askedBy} asks`, r.state === "Approved" && `${r.answeredBy || "somebody"} said yes to ${money(r.asked)}`], [needed(r), at(r)], make("p", "why", r.why), effect(r), !isMe(r.askedBy) && [act(`Approve${other}`, isMe(owner) ? "primary" : "", r, () => approve(r)), act("Send back", "quiet", r, () => sendBack(r))], person(owner, `Anybody but ${first(r.askedBy)}`));
   });
   fill("buy", buy, (r) => buyRow(r, [`${r.answeredBy || "Somebody"} said yes`, `for ${r.askedBy}`], [needed(r), at(r)], make("p", "why", r.why), act("It is ordered", "", r, () => order(r)), taker("buys", r.id, r.who, r.what, () => set(r, { who: me() }, `You buy ${short(r.what)}`), "I will buy it", "Nobody buys it yet")));
   fill("way", way, (r) => buyRow(r, [`for ${r.askedBy}`, r.who && `ordered by ${r.who}`], [needed(r), at(r)], act("It has arrived", "", r, () => arrived(r))));
@@ -293,7 +295,7 @@ function close(m) {
     undoToast(`${m.name} is closed`, () => { takeBack(done); if (starts) dropList(); });
   });
 }
-const still = (key, state) => rows("buys").filter((r) => r.state === state && monthOf(dayOf(new Date(r.createdAt))) <= key);
+const still = (key, state) => rows("buys").filter((r) => stateOf(r) === state && monthOf(dayOf(new Date(r.createdAt))) <= key);
 const loose = (key) => [[still(key, "Waiting"), "still waits for a yes", 1], [still(key, "Approved"), "has a yes, and is not ordered", 1], [boughtIn(key).filter((r) => r.state === "Ordered"), "has not arrived", 1], [boughtIn(key).filter(missing), "has no receipt"]].flatMap(([list, ...say]) => list.map((r) => [r, ...say]));
 function drawClose() {
   if (made && lists(made.month).findIndex((m) => m.id === made.id) > 0) dropList();
@@ -327,7 +329,7 @@ function openRecord(table, r) {
   show("spent");
 }
 const widget = (own) => {
-  const waiting = own("buys").filter((r) => r.state === "Waiting"), yours = waiting.filter(forYes), key = monthNow();
+  const waiting = own("buys").filter((r) => stateOf(r) === "Waiting"), yours = waiting.filter(forYes), key = monthNow();
   if (!waiting.length) return { label: `Spent in ${monthWords(key)}`, value: money(total(own("buys").filter((r) => isBought(r) && r.month === key))), caption: "Nothing waits for a yes" };
   return { label: yours.length ? "Waiting for your yes" : "Waiting for a yes", items: (yours.length ? yours : waiting).slice(0, 4).map((r) => ({ title: r.what, subtitle: line(budgetOf(r).name, r.askedBy), badge: money(r.cost), table: "buys", record: r.id })) };
 };
@@ -335,7 +337,7 @@ const reminders = (own) => {
   const at9 = (date) => +new Date(`${date}T09:00`), next = at9(today()) > Date.now() ? today() : inDays(1);
   return [
     ...own("buys").filter(forYes).map((r) => ({ at: at9(next), text: `Waits for your yes: ${r.what}` })),
-    ...own("buys").filter((r) => r.state === "Approved" && r.by && isMe(r.who)).map((r) => ({ at: at9(addDays(r.by, -3)), text: `Needed by ${dateWords(r.by)}, and not ordered yet: ${r.what}` })),
+    ...own("buys").filter((r) => stateOf(r) === "Approved" && r.by && isMe(r.who)).map((r) => ({ at: at9(addDays(r.by, -3)), text: `Needed by ${dateWords(r.by)}, and not ordered yet: ${r.what}` })),
     ...own("steps").filter((s) => !s.done && s.due && isMe(s.who)).map((s) => ({ at: at9(s.due), text: `For the end of the month: ${s.step}` })),
   ];
 };

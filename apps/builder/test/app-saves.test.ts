@@ -347,14 +347,18 @@ describe("the page of an installed app", () => {
     await start();
     // A browser gives the page's error event the error itself; happy-dom's own reporting does not reach it.
     win.addEventListener("error", (e) => (e as unknown as Event).preventDefault());
+    Object.assign(win.HTMLElement.prototype, { getBoundingClientRect: () => ({ height: 80 }) });
     const long = "z".repeat(700);
     el<HTMLInputElement>("#who").value = long;
     try { (win as unknown as { visits: { add(v: object): void } }).visits.add({ who: long }); } catch (error) { win.dispatchEvent(new win.ErrorEvent("error", { error, message: "x" } as never)); }
     await vi.advanceTimersByTimeAsync(10);
     expect(said()).toBe("That wasn't savedThe who can have up to 500 characters. This has 700.Got it");
+    // The app's own message, with its Undo, moves up for it.
+    const up = () => win.document.documentElement.style.getPropertyValue("--mini-saves");
+    expect(up()).toBe("68px");
     expect(el<HTMLInputElement>("#who").value).toBe(long);
     await press("Got it");
-    expect(line()).toBeNull();
+    expect([line(), up()]).toEqual([null, ""]);
   });
 
   it("waits with the app while what was saved is not here, so nothing typed can go over it", async () => {

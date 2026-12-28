@@ -97,7 +97,7 @@ describe("whoever shares", () => {
     await press("Stop sharing");
     await says("Flat is yours alone again.");
     expect(shell.did).toEqual(["shared it", `gone ${flat}`]);
-    expect(document.querySelector(".head .shared")?.textContent).toBe("Only you can see this group.");
+    expect(document.querySelector(".head .shared")?.textContent).toBe("Only you can see this group. Share with Mini HQ…");
     expect(shell.shown.at(-1)).toBeNull();
     await press("More");
     expect(names("[role=menuitem]")).toContain("Delete group");
@@ -109,7 +109,14 @@ describe("whoever shares", () => {
     await press("Share with Mini HQ…");
     await press("Share group");
     expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toContain("Nothing was changed. Try again when you are online.");
-    expect(document.querySelector(".head .shared")?.textContent).toBe("Only you can see this group.");
+    expect(document.querySelector(".head .shared")?.textContent).toBe("Only you can see this group. Share with Mini HQ…");
+  });
+  it("is offered where the group says only you see it", async () => {
+    await open(team.person("u1", "Asha"), asha.host, { group: flat });
+    await act(async () => { document.querySelector<HTMLElement>(".head .shared button")?.click(); });
+    await press("Share group");
+    await says("Shared Flat with Mini HQ.");
+    expect(document.querySelector(".head .shared")?.textContent).toBe("Shared with Mini HQ by you");
   });
   it("is not offered it in a personal Mini, or an older one", async () => {
     const person = team.person("u1", "Asha");

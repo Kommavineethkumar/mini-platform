@@ -8,9 +8,10 @@ import { whyNotKept } from "./firstStepsStore";
 import { overTo, type Over, type Row, type Who } from "./handWork";
 import { activeTeamScope, eventIn, openDiscussion } from "./itemDiscussions";
 import { CORE } from "./layout";
+import { openApp } from "./launcher";
 import { openTaskItem } from "./sharedItems";
 import { randomWord } from "./starterValues";
-import { connection, toast } from "./store";
+import { appById, connection, toast } from "./store";
 import { openAsk } from "./whoToAskStore";
 
 const session = `over-${randomWord(12)}`;
@@ -66,7 +67,11 @@ export async function gotOver(scope: CollabScope, o: Over): Promise<boolean> {
 /** Bring up one of the things. True when it opened. */
 export function openHandedRow(scope: CollabScope, r: Row): boolean {
   if (r.kind === "task") return openTaskItem(r.id) !== null;
-  if (r.kind === "talk") openDiscussion({ appId: r.talk.app, key: r.talk.key, title: r.talk.title, scope, ...(r.talk.view ? { viewId: r.talk.view } : {}) });
+  if (r.kind === "record") {
+    const app = appById.peek().get(r.app);
+    if (!app?.enabled) { toast("This app is not in your Mini yet. Ask whoever gave you the records to share it with you.", { icon: "warn" }); return false; }
+    openApp(app);
+  } else if (r.kind === "talk") openDiscussion({ appId: r.talk.app, key: r.talk.key, title: r.talk.title, scope, ...(r.talk.view ? { viewId: r.talk.view } : {}) });
   else openAsk(scope, r.title);
   return true;
 }

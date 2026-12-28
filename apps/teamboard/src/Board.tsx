@@ -121,7 +121,8 @@ import { inProject } from "./inProject";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { CardMenu, CardMenuButton, useCardMenu } from "./CardMenu";
 import { RenameBox, RenameBy, type Renaming } from "./RenameCard";
-import { DueRead, useDueRead } from "./DueRead";
+import { useDueRead } from "./DueRead";
+import { NewTaskWords, WhoCouldBe, useNewTaskWords } from "./NewTaskWho";
 import "./cardRow.css";
 import "./cardLook.css";
 import { HereAlreadyList } from "./HereAlreadyList";
@@ -1735,7 +1736,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     let n = 0;
     try {
       for (const l of lines) {
-        const made = await makeOne({ title: l.title, column, ...joinsShown(values, l.due ?? on), ...(l.notes ? { notes: l.notes } : {}) });
+        const made = await makeOne({ title: l.title, column, ...joinsShown(values, l.due ?? on, l.who), ...(l.notes ? { notes: l.notes } : {}) });
         madeNow.current.push(made); n++;
         if (liveBoardApi.current !== api) return false;
       }
@@ -1775,8 +1776,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
       const to = columns.find((c) => c.id === column)?.name ?? "the board";
-      say(`${made.title} added to ${to}${dueOn ? `, due ${shortDay(dueOn)}` : ""}`);
-      if (said) void linePlan.added(made, to, onlyHere(made.id) ? null : said.time, filtering ? " The board is filtered, so it may not show." : "");
+      say(`${made.title} added to ${to}${dueOn ? `, due ${shortDay(dueOn)}` : ""}${said?.who ? `, for ${said.who === meId ? "you" : people.find((p) => p.id === said.who)?.name ?? "a teammate"}` : ""}`);
+      if (said && line) void linePlan.added(made, to, onlyHere(made.id) ? null : said.time, filtering ? " The board is filtered, so it may not show." : "");
       // Only the person puts a thing in their project, so the new card is not in it and does not show.
       if (projectOnly) mini.ui.toast(`Task added. It is not in ${projectOnly.name}, so it does not show here.`);
       return true;
@@ -3427,9 +3428,9 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
   const reveal = () => box.current?.scrollIntoView?.({ block: "nearest" });
   // Words that came back are selected: typing starts over, and a press or an arrow goes on with them.
   useEffect(() => { ref.current?.focus({ preventScroll: true }); if (before?.title) ref.current?.select(); reveal(); }, []);
-  const reading = useDueRead(), read = reading.of(text);
-  // The line with the day makes the form taller.
-  useLayoutEffect(() => { if (read) reveal(); }, [!!read]);
+  const day = useDueRead(), reading = useNewTaskWords(day, people, meId), read = reading.of(text);
+  // The lines with the day and the person make the form taller.
+  useLayoutEffect(() => { if (read) reveal(); }, [!!read?.due, !!read?.who]);
   const missing = missingRequired(defs, values);
   const fieldId = (d: FieldDef) => `qa-${column}-${d.id}`.replace(/\s+/g, "_");
   const ready = !!text.trim() && missing.length === 0;
@@ -3448,7 +3449,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
     submitting.current = true;
     setSending(true);
     try {
-      const as = line && reads.settle(title), now: LineAdd | null = as ? as instanceof Promise ? await as : as : reading.of(title);
+      const as = line && reads.settle(title), plain = line ? null : reading.of(title);
+      const now: LineAdd | null = as ? as instanceof Promise ? await as : as : plain && { title: plain.title, ...(plain.due ? { due: plain.due } : {}), ...(plain.who ? { said: { who: plain.who.id, time: null } } : {}) };
       if (await onSubmit(now?.title ?? title, fields, now?.due, now?.said)) {
         reading.reset(); reads.clear();
         currentTitle.current = ""; currentValues.current = {};
@@ -3509,7 +3511,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onLines, onClo
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
           else if (e.key === "Escape") { e.stopPropagation(); close(); }
         }} />
-      {line ? reads.view : <DueRead read={read} onKeep={reading.keep} />}
+      {line ? <>{reads.view}<WhoCouldBe text={text} people={people} box={ref} onText={updateTitle} /></> : <NewTaskWords text={text} read={read} reading={reading} day={day} people={people} meId={meId} box={ref} onText={updateTitle} />}
       {!sending && already?.(line ? reads.title : text, titleComposing)}
       {defs.map((d) => {
         const id = fieldId(d);

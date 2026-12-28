@@ -2,7 +2,7 @@
 // The teammates' names under a box that asks who has something, in any app made in Builder.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { TableWords } from "../src/teamBar";
-import { asksWho, offerNames } from "../src/teamNames";
+import { asksWho, namesFor, offerNames } from "../src/teamNames";
 
 const words: TableWords = {
   requests: { one: "request", title: "request", fields: [{ name: "request", type: "text" }, { name: "takenBy", type: "text" }, { name: "desk", type: "text" }, { name: "standby", type: "text" }, { name: "due_by", type: "date" }] },
@@ -38,6 +38,12 @@ describe("the names under a box", () => {
     document.body.innerHTML = '<input id="a" type="text" name="takenBy">';
     at("a");
     expect(document.querySelectorAll("#mini-teammates option")).toHaveLength(2);
+  });
+  it("gives them in order for a field that takes one, and none while the records are the person's own", () => {
+    const team = { state: () => ({ using }), people: () => people, records: () => [] };
+    expect([namesFor(team, words, "takenBy"), namesFor(team, words, "desk")]).toEqual([["Asha", "Ben Carter"], []]);
+    using = "mine";
+    expect(namesFor(team, words, "takenBy")).toEqual([]);
   });
   it("leaves other boxes and an app's own list alone, and stops once the records are no longer shared", () => {
     expect(at("b").hasAttribute("list")).toBe(false);

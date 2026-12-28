@@ -9,7 +9,7 @@ import { revive } from "../src/core/edit";
 import { openTeamApps } from "../src/core/teamApps";
 import type { TeamBuild } from "../src/core/teamBuild";
 import { fitsBoth, meeting, placeOf, type Side } from "../src/core/teamMerge";
-import { bringIn, buildOf, caughtUp, commonPage, hasNow, joinBuilding, meetChange, meetNewest, nowAdded, pageOf, standing, stopBuilding, takeIn } from "../src/core/teamOwn";
+import { bringIn, buildOf, caughtUp, commonPage, hasNow, joinBuilding, meetChange, meetNewest, nowAdded, pageOf, quoted, standing, stopBuilding, takeIn } from "../src/core/teamOwn";
 import type { Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
@@ -20,6 +20,11 @@ const START = ["<h1>Habits</h1>", "<main>", "<p>List</p>", "</main>", "<footer>"
 const project = (id: string): Draft => ({ ...draftOf(DEFAULT_BLUEPRINT), projectId: id, name: "Habits" });
 const change = async (d: Draft, from: string, to: string, ask: string): Promise<Draft> => withApp(d, await commit(d.app, { html: (d.app?.html ?? "").replace(from, to), header: d.app?.header ?? HEADER, ask, status: "done" }));
 const need = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
+
+it("puts what someone asked for in a sentence, with single marks round words quoted in it", () => {
+  expect(quoted("Change the heading “Tasks” by hand")).toBe("“Change the heading ‘Tasks’ by hand”");
+  expect(quoted("")).toBe("a change");
+});
 
 /** Asha shows an app and starts building it together; Ben joins. */
 async function two(start = html(START)) {

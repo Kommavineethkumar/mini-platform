@@ -1403,6 +1403,8 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start?, project? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
 | `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }`, and the project's context when the task is in another project than the one open | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
 
+**A name in a new task's words** (always on). "Borrow ten tables @Tom by Friday" gives the task to Tom, with the name at the end of the line, before all of it, or on either side of the day. The line under the box says "For Tom" before Enter, and one press keeps the name in the title. A name only begun ("@to") offers the people it could be. A name two people have, a name nobody here has, and a name the sentence is about ("Talk to @Tom") stay in the title. A pasted list is read the same way. `apps/teamboard/src/NewTaskWho.tsx`, `readWho` in `lineRead.ts`.
+
 **One line as a task** (Labs, Board setting `labsTaskLine`, off). "Write the launch post, 2 hours tomorrow at 3, due Friday @Asha" in the box
 a new task is typed in: `apps/teamboard/src/lineRead.ts` reads the end of the line on this device (days as `@mini/briefs/day`, times as
 Schedule's `typeEvent.ts`), and `TaskLine.tsx` asks for the rest. Nothing is asked of Schedule for a line that names no time.

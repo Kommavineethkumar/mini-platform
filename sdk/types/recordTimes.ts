@@ -32,41 +32,43 @@ function withZone(text: string): string | undefined {
   return Number.isInteger(all) ? `${text}${off < 0 ? "-" : "+"}${two(all / 60)}:${two(all % 60)}` : undefined;
 }
 
-/** A field as it is kept: the writer's words, and which moment they are when that is known. */
-interface Kept { text: string; at?: string }
+/** A field as it is kept: the writer's words, and what stands beside them, also when that belongs to words from before. */
+interface Kept { text: unknown; at?: unknown }
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/, MOST = 6;
 
 /**
- * Both ways, for the records of one table. It remembers how the times it showed were kept: one that nobody changed goes back exactly as it
- * came, whoever wrote it, so a save never looks like a change to it.
+ * Both ways, for the records of one table. It remembers how what it showed was kept: a time that nobody changed goes back exactly as it
+ * came, whoever wrote it, so a save never looks like a change to it. That goes for what a Mini from before this left beside a time it
+ * changed or emptied too: the Portal compares, and would otherwise take every later change of that time for a clash.
  */
 export function recordTimes() {
-  const seen = new Map<string, Map<string, Kept>>(), made = new WeakMap<Values, Values>();
+  const seen = new Map<string, Map<string, Map<unknown, Kept>>>(), made = new WeakMap<Values, Values>();
   return {
     here(id: string, value: Values): Values {
       const before = made.get(value);
       if (before) return before;
       const out = timesHere(value);
-      for (const [name, shown] of Object.entries(out)) {
-        if (typeof shown !== "string" || !TIME.test(shown)) continue;
-        const k = `${id}/${name}`, all = seen.get(k) ?? new Map<string, Kept>(), text = value[name] as string, at = value[`~at:${name}`];
+      for (const name of new Set(Object.keys(value).map((k) => (k.startsWith("~at:") ? k.slice(4) : k)))) {
+        const shown = out[name], beside = `~at:${name}` in value;
+        if (!beside && (typeof shown !== "string" || !TIME.test(shown))) continue;
+        const fields = seen.get(id) ?? new Map<string, Map<unknown, Kept>>(), all = fields.get(name) ?? new Map<unknown, Kept>();
         // Again at the end, so that what was seen last is kept longest.
         all.delete(shown);
-        all.set(shown, { text, ...(typeof at === "string" && at.slice(0, 16) === text ? { at } : {}) });
-        if (all.size > MOST) all.delete(all.keys().next().value as string);
-        seen.set(k, all);
+        all.set(shown, { text: value[name], ...(beside ? { at: value[`~at:${name}`] } : {}) });
+        if (all.size > MOST) all.delete(all.keys().next().value);
+        seen.set(id, fields.set(name, all));
       }
       made.set(value, out);
       return out;
     },
     sent(id: string, value: Values): Values {
-      let out = value;
-      for (const [name, shown] of Object.entries(value)) {
-        if (typeof shown !== "string" || !TIME.test(shown)) continue;
-        const was = seen.get(`${id}/${name}`)?.get(shown), kept: Kept = was ?? { text: shown, at: withZone(shown) };
-        if (out === value) out = { ...value };
-        out[name] = kept.text;
-        if (kept.at) out[`~at:${name}`] = kept.at;
+      const out = { ...value }, fields = seen.get(id);
+      for (const name of new Set([...Object.keys(value), ...(fields?.keys() ?? [])])) {
+        const shown = value[name], was = fields?.get(name)?.get(shown);
+        if (!was && (typeof shown !== "string" || !TIME.test(shown))) continue;
+        const kept: Kept = was ?? { text: shown, at: withZone(shown as string) };
+        if (name in value) out[name] = kept.text;
+        if (kept.at !== undefined) out[`~at:${name}`] = kept.at;
       }
       return out;
     },

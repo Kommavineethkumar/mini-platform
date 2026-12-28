@@ -54,16 +54,16 @@ export function rememberedKey(inUse: unknown, keys: readonly string[]): string |
   return at ?? keys.flatMap((k) => REMEMBERED.exec(k)?.[1] ?? [])[0];
 }
 
-/** Whether the records are shared, and who uses them, by name. */
-export function readSharing(entries: readonly CoreEntry[]): { on: boolean; people: string[] } {
+/** Whether the records are shared, and who uses them: by name, and each of them also when they are not in the workspace any more. */
+export function readSharing(entries: readonly CoreEntry[]): { on: boolean; people: string[]; who: { id: string; name: string }[] } {
   let on = false;
-  const people = new Map<string, string>();
+  const people = new Map<string, string>(), who: { id: string; name: string }[] = [];
   for (const e of entries) {
     if (!isObj(e.value)) continue;
     if (e.id === "sharing") on = e.value.on === true;
-    else if (e.id.startsWith("p-")) { const name = appWords(e.value.name, 80); if (name) people.set(name.toLowerCase(), name); }
+    else if (e.id.startsWith("p-")) { const name = appWords(e.value.name, 80); if (name) { people.set(name.toLowerCase(), name); who.push({ id: e.id.slice(2), name }); } }
   }
-  return { on, people: [...people.values()] };
+  return { on, people: [...people.values()], who };
 }
 
 // A field with another name than before. The app reads what was put in under the old one until something later is put in under the new

@@ -161,7 +161,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
   box.addEventListener("input", changed);
   el.classList.add("mk-find");
   el.setAttribute("role", "search");
-  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, line);
+  el.replaceChildren(views.select, box, ...picks.map((p) => p.e), order, ...views.more, line);
   const value = (x) => {
     const n = sort.replace(/^-/, ""), v = miniPlain(x[n]);
     return v === null || v === undefined || v === "" ? null : v;
@@ -186,6 +186,7 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       });
       api.active = words.length > 0 || picks.some((p) => p.e.value !== "");
       const on = api.active || Boolean(own) && JSON.stringify(own.get() ?? null) !== JSON.stringify(base ?? null), saved = views.look(on);
+      views.shown(out);
       el.hidden = records.length < 2 && !on && !saved;
       line.hidden = !on && !saved;
       const text = !api.active ? "" : out.length ? out.length + " of " + records.length : "Nothing matches" + (box.value.trim() ? ' "' + box.value.trim() + '"' : "") + ".";
@@ -210,7 +211,7 @@ export const EVERYDAY_NEEDS: Readonly<Record<string, readonly string[]>> = {
 /** How the model calls them (look.ts `HELPER_SIGNATURES`). */
 export const EVERYDAY_SIGNATURES: readonly string[] = [
   'editor("leads", lead) opens the whole dialog to change one record; editor("leads") or editor("leads", { stage: "New" }) adds one, with those values filled in. It has the form, checks, Save, Cancel and Remove with Undo, and the table\'s onChange redraws. A third argument may give { title: "Log a call", skip: ["position"] for what the app sets itself, check: (values) => "Due is before the start" or "", onDone: (lead) => ... }. Use it for every table and write no such dialog yourself',
-  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records: write no saved filters yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
+  'const found = finder(div, "leads", { by: ["stage"], sort: "followUp" or "-value", onChange: draw }): search, filters and sorting over one table, made once at the start (words: (lead) => more text to search, such as records that link to it; skip: ["position"]); each redraw then lists found.apply(leads.all()). It says itself when nothing matches: while found.active, leave your own empty state hidden. It also keeps what is shown as a named view, for the person or for everyone who shares the records, and has a button to select several and change or delete them together: write neither yourself, and give a filter of your own beside it (such as only mine) as also: { get: () => who, set: (x) => { who = x || ""; } }, so that a view keeps it too',
 ];
 
 /** What every app that keeps records does, whether or not the person asked. Goes in the build prompt under RECORDS. */
