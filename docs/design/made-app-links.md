@@ -10,6 +10,7 @@ A team makes an app in Builder, shares its records, and works on them from Mini'
 | Board | A record becomes a task. Its status and the task's column say the same | Mini, for whoever changed one of them |
 | Schedule | A record's dates stand on the calendar, and are moved there | Schedule asks Mini to set the record |
 | Canvas, Notes | A card that shows the record as it is now, and sets its status | Nothing to keep the same: the card is read each time, and its status is set through Mini |
+| Reminders | Whoever a record is for hears when it is due, once ([made-app-due-dates](made-app-due-dates.md)) | The Mini of the person who hears |
 | Inbox | A comment that names someone, a record handed over and an ask for approval are answered there | Mini writes the answer beside the record |
 | Team rules, Agent | A rule starts with a record or changes one; the Agent reads what everyone reads | The person whose work set the rule off |
 

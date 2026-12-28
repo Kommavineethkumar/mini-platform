@@ -301,6 +301,8 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
     // The shared records take the place of the person's own; the page stays on the same one.
     await see(() => [sam.el("#record").hidden, sam.el("#record-name").textContent, said.hidden, said.textContent], [false, "Bo Lind", false, "Comment"]);
+    // Nothing here has a date yet, so nothing is said of one.
+    expect([sam.el("#record-remind").hidden, sam.el("#record-due").textContent]).toEqual([true, ""]);
     said.click();
     await says(sam, "Comments on Bo Lind");
     vi.unstubAllGlobals();

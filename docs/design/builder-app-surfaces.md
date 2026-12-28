@@ -59,6 +59,8 @@ The app's list stays the app's: neither side rewrites `app:reminders`. A reminde
   review says "Does nothing until you turn it on in Settings, Running". The window that says it was added offers the switch
   ([builder-settle-in.md](builder-settle-in.md)). Until then reminders show only while the app
   is open, and ones that came due meanwhile show when it is next opened.
+- **Shared records with a date** are Mini's to remind of ([made-app-due-dates](made-app-due-dates.md)). A reminder of the app's own for the
+  same day that names such a record is marked as shown, so nobody hears twice.
 - Background work runs in the workspace it was turned on in, and never while Mini itself is quit.
 
 Naming `"app:reminders"` in the script derives the `notify` permission, as `mini.notify` does.

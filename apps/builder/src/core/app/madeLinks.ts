@@ -9,7 +9,7 @@ import { doneOptions, type StatusField, statusFieldOf, whoFieldOf } from "@mini/
 import type { kvRecordStore, recordTools, TableSpec } from "./records";
 
 /** The builder's lines (prompt.ts, below the other lines about records). Kept short: everything else here needs no code. */
-export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both.`;
+export const MADE_LINKS_BUILD_TEXT = `- Give tracked work a choice "status" with one for finished ("Done"), and dated things a date field: the Board and Schedule use both, and Mini reminds the "owner" of a "due".`;
 
 /** The segments an action of these two interfaces may have (sdk/js/src/dates.ts, linked.ts). */
 const NAMESPACE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
