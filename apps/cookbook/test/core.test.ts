@@ -6,7 +6,7 @@ import { readWhole } from "../src/paste";
 import { readMeals, weekOut } from "../src/plan";
 import { SAMPLES } from "../src/samples";
 import { listed } from "../src/sentences";
-import { changeLine, groupsOf, type Line, lineAmount, lineText, linesOf, listText, needsOf, partText, put, readBasics, readShopping, type Shopping, takeOut, typedNeeds } from "../src/shopping";
+import { BASICS, changeLine, groupsOf, type Line, lineAmount, lineText, linesOf, listText, needsOf, partText, put, readBasics, readShopping, type Shopping, takeOut, typedNeeds } from "../src/shopping";
 
 const dish = (over: Partial<Dish> = {}): Dish => ({ v: 1, id: "d1", name: "Palak paneer", serves: 4, ingredients: ["200 g paneer, cubed", "1 onion", "1 tsp salt"], steps: ["Cook."], tags: ["quick"], at: 1, ...over });
 
@@ -85,7 +85,7 @@ describe("dishes", () => {
     expect(tidyFields({ steps: ["10 minutes later, stir.", "2.5 cm slices are best."] }).steps).toEqual(["10 minutes later, stir.", "2.5 cm slices are best."]);
     const wrong = (f: Parameters<typeof dishProblem>[0]): string | undefined => dishProblem(f)?.text;
     expect(wrong({ name: "" })).toBe("Give the dish a name.");
-    expect(wrong({ serves: 0 })).toBe("Serves must be a whole number from 1 to 100.");
+    expect(wrong({ serves: 0 })).toBe("Serves must be a whole number from 1 to 1000.");
     expect(wrong({ serves: 2.5 })).toMatch(/whole number/);
     expect(wrong({ minutes: -5 })).toMatch(/whole minutes/);
     expect(wrong({ source: "my aunt" })).toMatch(/Give a web address/);
@@ -199,6 +199,12 @@ describe("shopping", () => {
     expect(leftOut).toEqual(["olive oil", "salt"]);
     expect(needs.map((x) => [x.name, x.n, x.unit])).toEqual([["Pepper", undefined, undefined], ["Garlic", 3, "clove"], ["1 egg + 1 yolk", undefined, undefined]]);
     expect(needsOf(dish(), 8, {}, {}, []).needs.map((x) => x.n)).toEqual([400, 2, 2]);
+  });
+  it("buys the basics and what is at home for many people, because nobody knows whether there is enough; water still comes from the tap", () => {
+    const d = dish({ ingredients: ["100 ml oil", "Salt and pepper", "1 kg rice", "2 l cold water"] }), of = (n: number) => { const r = needsOf(d, n, {}, {}, BASICS, (name) => name === "rice"); return { needs: r.needs.map((x) => x.name), leftOut: r.leftOut, atHome: r.atHome }; };
+    expect(of(19)).toEqual({ needs: ["Pepper"], leftOut: ["oil", "salt", "water"], atHome: ["rice"] });
+    expect(of(20)).toEqual({ needs: ["Oil", "Salt", "Pepper", "Rice"], leftOut: ["water"], atHome: [] });
+    expect(needsOf(d, 120, {}, {}, BASICS).needs.map((x) => [x.n, x.unit])).toEqual([[3, "l"], [undefined, undefined], [undefined, undefined], [30, "kg"]]);
   });
   it("says what a thing is for, and takes one dinner out again", () => {
     const s = empty();
