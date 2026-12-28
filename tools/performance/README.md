@@ -41,6 +41,14 @@ and opening a tab, search, idle work and memory, each with the time to the scree
 TABS=500 OUT=/tmp/browser-many-tabs.json node tools/performance/browser-many-tabs.mjs
 ```
 
+What twelve apps made in Builder cost when they are open together, with 500 shared records in each, in about a minute and a half:
+opening them, waiting, changes in the app on screen and in one out of sight, and going from app to app. Linux only. Measure the old and
+the new build in turn, twice each. The apps are built from the source, so a change to `apps/builder/src` needs no new `mini`.
+
+```sh
+OUT=/tmp/made-apps-open.json node tools/performance/made-apps-open.mjs
+```
+
 App open times (first open and second instance of five apps, with p95 budgets; `BUDGET_SCALE=2` on a slower machine):
 
 ```sh

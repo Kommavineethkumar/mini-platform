@@ -1312,26 +1312,50 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       // Listeners hear about every change once per turn, whoever made it, so an app draws from one place.
       const changed = new Set<string>();
       let drawn: () => void = () => undefined;
-      const tell = (name: string) => {
-        if (changed.size === 0)
-          queueMicrotask(() => {
-            const names = Array.from(changed);
-            changed.clear();
-            for (const n of names)
-              for (const fn of Array.from(listeners.get(n) ?? [])) {
-                try {
-                  fn(all(byName(n) as TableSpec));
-                } catch (err) {
-                  fail(err);
-                }
-              }
-            drawn();
-          });
+      let wanted = false;
+      let later: ReturnType<typeof setTimeout> | undefined;
+      let free = 0;
+      const draw = () => {
+        const names = Array.from(changed);
+        const from = Date.now();
+        changed.clear();
+        wanted = false;
+        clearTimeout(later);
+        later = undefined;
+        for (const n of names)
+          for (const fn of Array.from(listeners.get(n) ?? [])) {
+            try {
+              fn(all(byName(n) as TableSpec));
+            } catch (err) {
+              fail(err);
+            }
+          }
+        drawn();
+        // Out of sight, drawing takes a twentieth of the time at most, and what the app shows elsewhere is ten seconds old at most.
+        free = Date.now() + Math.min(10_000, Math.max(1_000, (Date.now() - from) * 20));
+      };
+      /** Every app open in the window works on one thread with the one on screen, so an app out of sight must not draw again for each change made elsewhere. */
+      const unseen = () => win.document.visibilityState === "hidden" || win.document.documentElement.hasAttribute("data-frame-hidden");
+      const tell = (name: string, elsewhere = false) => {
         changed.add(name);
+        if (wanted) return;
+        const wait = elsewhere && unseen() ? free - Date.now() : 0;
+        if (wait > 0) {
+          later ??= setTimeout(draw, wait);
+          return;
+        }
+        wanted = true;
+        queueMicrotask(draw);
       };
-      const tellAll = () => {
-        for (const t of cfg.tables) tell(t.name);
+      const tellAll = (elsewhere = false) => {
+        for (const t of cfg.tables) tell(t.name, elsewhere);
       };
+      const seen = () => {
+        if (later !== undefined && !unseen()) draw();
+      };
+      win.document.addEventListener("visibilitychange", seen);
+      const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+      if (typeof Observer === "function") new Observer(seen).observe(win.document.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
       // Once the page has all its parts. Looking asks the person nothing: an app they have not chosen is not read.
       queueMicrotask(() => {
         const heard = new Set<string>();
@@ -1583,7 +1607,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         if (!name || !id) {
           void load().then(() => {
             if (any()) settle();
-            tellAll();
+            tellAll(true);
             look();
           }, () => undefined);
           return;
@@ -1600,9 +1624,9 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
         else own.delete(id);
         if (next && !real) {
           settle();
-          tellAll();
+          tellAll(true);
         }
-        tell(t.name);
+        tell(t.name, true);
         look();
       });
 
