@@ -122,6 +122,23 @@ describe("reading", () => {
     onRecordsEvent({ type: "portal.resync", account: "acc" } as unknown as MiniEvent);
     await vi.waitFor(async () => expect(await readRecords(frame(), OF)).toMatchObject({ state: "offline", records: [{ id: "r1" }] }));
   });
+  it("says at once that the workspace's account is offline, and reads again when it is back", async () => {
+    wireAppRecords();
+    const ctx = frame(), told = () => h.posts.filter(([, m]) => m.type === "appRecords.changed").length;
+    h.frames = [ctx];
+    await readRecords(ctx, OF);
+    const as = (status: string) => { const t = tree(); contexts.value = { ...t, accounts: t.accounts.map((a) => ({ ...a, status })) } as unknown as ContextsTree; };
+    h.posts = []; h.calls = [];
+    as("offline");
+    await vi.waitFor(() => expect(told()).toBeGreaterThan(0));
+    expect(await readRecords(ctx, OF)).toMatchObject({ state: "offline", records: [{ id: "r1" }] });
+    expect(h.calls).not.toContainEqual(expect.stringContaining(".t-repairs"));
+    h.posts = [];
+    as("online");
+    await vi.waitFor(() => expect(told()).toBeGreaterThan(0));
+    expect(h.calls).toContainEqual(expect.stringContaining(".t-repairs"));
+    expect(await readRecords(ctx, OF)).toMatchObject({ state: "ready" });
+  });
 });
 
 describe("keeping step", () => {

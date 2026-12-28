@@ -157,6 +157,8 @@ async function namesIn(scope: CollabScope): Promise<readonly string[]> {
   return all ?? [];
 }
 
+/** Known to be out of reach: the view says so at once, not when a change fails. */
+const isAway = (scope: CollabScope): boolean => connection.peek() !== "online" || contexts.peek()?.accounts.find((a) => a.id === scope.account)?.status === "offline";
 const findShared = async (place: Place, of: { app: string; table: string }, fresh = false): Promise<Shared | null | undefined> => {
   const all = await sharedHere(place, fresh);
   return all?.find((s) => s.kind.app === of.app && s.kind.table === of.table);
@@ -175,7 +177,7 @@ export async function readRecords(ctx: FrameCtx, of: { app: string; table: strin
   if (list.state === "unshared") return { ...NO_APP_RECORDS, state: "unshared" };
   if (list.state === "offline" && !list.head) return NO_APP_RECORDS;
   const records = [...list.entries.values()].sort((a, b) => a.seq - b.seq).flatMap((e) => { const r = toRecord(shared.kind, e); return r ? [isLocked(list, e) ? { ...r, locked: true as const } : r] : []; }).slice(-APP_RECORDS.records);
-  return { state: list.state === "ready" ? "ready" : "offline", records, mayWrite: mayWriteIn(list), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
+  return { state: list.state === "ready" && !isAway(scope) ? "ready" : "offline", records, mayWrite: mayWriteIn(list), people: [...new Set([...(await namesIn(scope)), ...shared.people])].slice(0, APP_RECORDS.people) };
 }
 
 // ---------------------------------------------------------------- changing one
@@ -267,6 +269,15 @@ export function wireAppRecords(): void {
     for (const ctx of askers.keys()) if (!open.has(ctx)) askers.delete(ctx);
     const wanted = new Set([...askers.values()].flatMap((ids) => [...ids]));
     for (const [id, l] of lists) if (!wanted.has(id)) { clearTimeout(l.retry); lists.delete(id); }
+  });
+  // An account that lost its Portal, or found it again: its lists say so, and are read once more when it is back.
+  let lost = "";
+  effect(() => {
+    const now = (contexts.value?.accounts ?? []).filter((x) => x.status === "offline").map((x) => x.id).join("\n"), before = lost;
+    if (now === before) return;
+    lost = now;
+    const had = before.split("\n"), has = now.split("\n");
+    queueMicrotask(() => { for (const l of lists.values()) if (l.scope.account && had.includes(l.scope.account) !== has.includes(l.scope.account)) void (has.includes(l.scope.account) ? Promise.resolve() : read(l)).then(() => tell(l)); });
   });
   // An app that was added, updated or taken away, and the way back online.
   let was = "", online = connection.peek() === "online";
