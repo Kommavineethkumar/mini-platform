@@ -15,6 +15,7 @@
 import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
 import { SELECT_CSS } from "./kitLook";
+import { HAND_NEEDS, HAND_PARTS } from "./hand";
 import { RECORD_LIMITS } from "./records";
 import { STARTS_BLOCK, STARTS_NEEDS } from "./starts";
 import { NAMED_BLOCK, NAMED_NEEDS, VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
@@ -26,6 +27,7 @@ const r = String.raw;
 export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   ...EVERYDAY_PARTS,
   ...WAYS_PARTS,
+  ...HAND_PARTS,
   miniEl: r`function miniEl(tag, cls, text, attrs) {
   const e = tag === "svg" || cls === null ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   if (cls) e.setAttribute("class", cls);
@@ -80,6 +82,7 @@ export const BLOCK_PARTS: Readonly<Record<string, string>> = {
   const hush = (e) => e.preventDefault();
   const edge = () => {
     if (!d || !d.ghost) return;
+    if (!el.isConnected) return stop(false);
     const by = d.at.clientY > innerHeight - 40 ? 10 : d.at.clientY < 40 ? -10 : 0;
     if (by && d.page) { d.page.scrollBy(0, by); d.over = how.over(d.at, d); }
     requestAnimationFrame(edge);
@@ -1063,4 +1066,5 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,
   ...WAYS_NEEDS,
+  ...HAND_NEEDS,
 };

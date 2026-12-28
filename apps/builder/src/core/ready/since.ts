@@ -1,7 +1,7 @@
 // What a ready-made app has gained since somebody took it (docs/design/builder-ready.md, "Apps people already use"). An app is a copy: it
 // stays as it was when a later Mini brings a better one. This finds what the app of today has and this one does not, and puts it in: files and
 // pictures kept with a record and work that comes back, which are words in the declaration (a composed page draws its fields from it and Mini
-// does the rest), and views of a list and selecting several, which are a few lines of the script that all these apps share. No model runs,
+// does the rest), and views of a list, selecting several and an order by hand, which are a few lines of the script that all these apps share. No model runs,
 // and no record is touched. What the person hid, took away, named or had changed stays as they have it. Pure.
 import { readTables, type TableField, type TableSpec } from "../app/records";
 import { type Def, declare, declared, plainName, readFields } from "../fieldsEdit";
@@ -34,6 +34,16 @@ export const SCRIPT_STEPS: readonly { key: string; words: string; has: string; l
     ],
   },
   { key: "select", words: "select several from a list at once", has: "now.views.shown(", lines: SELECT },
+  {
+    key: "hand", words: "order a list by hand", has: "now.views.order(",
+    lines: [
+      ["  const found = all\n", "  const found = now.views.order(all\n"],
+      ["    .sort(v.sort);\n  now.views.shown(found);\n", "    .sort(v.sort), v.group);\n  now.views.shown(found);\n"],
+      ["{ group: v.group, ", "{ group: now.views.group(v.group), "],
+      ["  $(`${name}-none`).hidden = all", "  now.views.dress(box);\n  $(`${name}-none`).hidden = all"],
+      ["  $(\"record-edit\").hidden = ", "  savedViews.pin?.(table, id);\n  $(\"record-edit\").hidden = "],
+    ],
+  },
 ];
 
 /** The page with a step's lines in it; null when it has them, or one of the lines they go in place of is not there as it was. */

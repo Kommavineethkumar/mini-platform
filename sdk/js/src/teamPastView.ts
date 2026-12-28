@@ -2,6 +2,7 @@
 // before"). Mini draws it in a window of its own over the app, in the app's colours, so every app has the same one and none has to
 // be made with it. What goes back is said field by field before anything is changed, and a teammate's newer change stays.
 import { changedFields, pastReader, putFields, putValue, rowsOf, type PastChange, type PastField, type PastPut, type PastReader, type PutField } from "./teamPast";
+import { PLACED } from "./teamJoin";
 import { fieldName, fieldValue, listen, readAs, short, titleOf, type TableWords } from "./teamBar";
 import { isOwn } from "./teamRoles";
 import type { RecordValue, TeamRecords } from "./teamRecords";
@@ -181,12 +182,15 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
   };
   const DID = { add: "added", edit: "changed", gone: "removed", back: "put back" } as const;
 
+  /** A change of its place in the list alone: moved by hand, or pinned. */
+  const placed = (c: PastChange): string => PLACED.filter((k) => JSON.stringify(c.before?.[k] ?? null) !== JSON.stringify(c.after?.[k] ?? null)).map((k) => (k === "~:pin" ? (c.after?.[k] === true ? "Pinned to the top." : "Unpinned.") : "Moved in the order the team gave by hand.")).join(" ");
+
   /** One change to the record that is open. */
   const recordRow = (c: PastChange, later: PastChange[]): HTMLElement => {
     const now = current(c.table, c.id), row = line(c, el("span", `${who(c)} ${c.kind === "back" && c.before ? "put back what it was" : `${DID[c.kind]} it`}`, "who"));
     if (c.before && c.after) {
       const moved = changedFields(c.before, c.after, fields(c.table));
-      row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", "Something changed that the app does not show here.", "note wide")]));
+      row.append(...(moved.length ? moved.map((f) => move(f, c.before?.[f.name], c.after?.[f.name])) : [el("div", placed(c) || "Something changed that the app does not show here.", "note wide")]));
     } else row.append(...facts(c.table, c.after ?? c.before));
     if (!mayPut(c)) return row;
     const key = keyOf(c);
@@ -234,6 +238,7 @@ export function pastWindow(doc: Document, team: PastTeam, o: { words?: TableWord
     if (c.before && c.after) {
       const moved = changedFields(c.before, c.after, fields(c.table));
       row.append(...moved.slice(0, 2).map((f) => move(f, c.before?.[f.name], c.after?.[f.name])));
+      if (!moved.length && placed(c)) row.append(el("div", placed(c), "note wide"));
       if (moved.length > 2) row.append(el("div", `and ${moved.length - 2} more`, "note wide"));
     }
     if (c.kind === "gone" && !now && heading && mayPut(c)) { const d = el("div", "", "do wide"), b = button("Put it back", `put ${keyOf(c)}`, () => void put(c.table, [c], whole)); b.setAttribute("aria-label", `Put ${title} back`); d.append(b); row.append(d); }
