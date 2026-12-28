@@ -33,7 +33,7 @@ vi.mock("../api/client", async (o) => {
 vi.mock("../frame/bridge", async (o) => ({ ...(await o<object>()), allFrames: () => h.frames, handleCentrally: (t: string, fn: (ctx: unknown, msg: unknown) => void) => { h.central.set(t, fn); }, post: (ctx: unknown, m: { type: string }) => { h.posts.push([ctx, m]); } }));
 vi.mock("./takeStore", () => ({ appsIn: async () => h.installed }));
 const { HostError } = await import("../api/client");
-const { changeRecord, onRecordsEvent, placeFor, readRecords, resetAppRecordsForTests, sharedHere, wireAppRecords } = await import("./appRecords");
+const { changeRecord, onRecordsEvent, placeFor, readRecords, resetAppRecordsForTests, sharedHere, sharedToAdd, wireAppRecords } = await import("./appRecords");
 const { contexts } = await import("./store");
 
 const TABLES = "dev.mini.tables", SPACE: Context = { account: "acc", org: "acme", workspace: "acc/w" };
@@ -266,4 +266,31 @@ it("answers a view's messages by their id", async () => {
   expect(by.get("a")).toMatchObject({ type: "appRecords.kinds.result", kinds: [{ app: "local.repairs", many: "repairs" }] });
   expect(by.get("b")).toMatchObject({ type: "appRecords.change.result", answer: { ok: true } });
   expect(by.get("c")).toMatchObject({ kinds: [] });
+});
+
+describe("adding to an app's records from the launcher", () => {
+  it("says whether they are shared, and whether this person may add one", async () => {
+    expect(await sharedToAdd("local.repairs", "repairs")).toEqual({ many: "repairs", may: true });
+    h.rooms.get(ROOM)!.can = "add";
+    expect(await sharedToAdd("local.repairs", "repairs")).toEqual({ many: "repairs", may: true });
+    h.rooms.get(ROOM)!.can = "view";
+    expect(await sharedToAdd("local.repairs", "repairs")).toEqual({ many: "repairs", may: false });
+  });
+  it("offers a view-only person or a guest no form", async () => {
+    for (const role of ["viewer", "guest"] as const) {
+      contexts.value = tree(role);
+      expect(await sharedToAdd("local.repairs", "repairs")).toEqual({ many: "repairs", may: false });
+    }
+  });
+  it("is quiet where they are not shared, in a space of one's own, for another table, and when nobody answers", async () => {
+    expect(await sharedToAdd("local.repairs", "parts")).toBeNull();
+    share("local.repairs", false);
+    expect(await sharedToAdd("local.repairs", "repairs")).toBeNull();
+    share("local.repairs");
+    contexts.value = { ...tree(), active: { workspace: "local:home" } };
+    expect(await sharedToAdd("local.repairs", "repairs")).toBeNull();
+    contexts.value = tree();
+    h.fail = () => no(503);
+    expect(await sharedToAdd("local.repairs", "repairs")).toBeNull();
+  });
 });

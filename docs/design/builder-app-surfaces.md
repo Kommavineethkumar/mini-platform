@@ -85,7 +85,7 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
 - **Adding from one line.** "Ana Ruiz, call Friday, Talking" is read as a record and offered as one row: [builder-quick-add.md](builder-quick-add.md).
 - **Shared records** on the app's own screen are read from the workspace, and from the copy on this device while the workspace cannot be asked: then the row says
   how old they are. Changes go through the `-shared` actions, which ask. The "Add" command cannot know that they are shared when the app is packaged:
-  it is refused with where to go instead.
+  Mini looks when it is pressed (`sharedToAdd`, ui/shell/src/state/appRecords.ts), says in the form who will see the record, and lets `change-shared` add it. A person who may only look is told before the form.
 
 ### Opening a record
 
