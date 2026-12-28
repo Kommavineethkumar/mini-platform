@@ -127,5 +127,5 @@ export function office(d: Draft, on: { levels?: true; /** A Portal that keeps wh
     people.push(self);
     return self;
   }
-  return { rooms, person, portal, say, text: () => JSON.stringify([...rooms.values()]) };
+  return { rooms, person, portal, say, changed, text: () => JSON.stringify([...rooms.values()]) };
 }
