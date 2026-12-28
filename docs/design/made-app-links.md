@@ -148,6 +148,23 @@ everyone in the workspace can open those. Whoever a comment names or answers get
 (`recordDirect.ts`), if they can see the record themselves; otherwise whoever wrote it reads that they were not told. What is answered to that
 message stays between the two. Taking the comment back, or changing its words, does the same to the message while the window it was sent from is open.
 
+**Named in a note** (`recordNames.ts`). "@Ben to send the price" in a long text of a shared record tells Ben as a comment would: the line he is
+named in goes into the record's discussion with his mention, or to him directly where some of the workspace cannot see these records, and then only
+if he can. It is not brought back as a comment, since the note says it already. The Mini of whoever wrote it waits a few seconds, until the name is
+written out, and then asks the Portal what the record said before (`…/past`):
+The words for one person carry no other name with "@", since the Portal tells whoever such a word names. `tools/e2e/made-app-names.e2e.mjs` tries it with a Portal, Mini's window
+and two teammates.
+
+- **Once.** Only somebody named more often than before, in a line that never stood in the record, is told. Saving the text again, correcting the line,
+  moving it to another field or putting it back tells nobody. A message's `clientId` (`rnm-…`) is made of when the change began, the record and the
+  person, so a second window or computer sends the same message. More names added within the same change tell nobody a second time.
+- **Not what nobody wrote.** More than ten records at once, examples, the next record of a series, records from before they were shared, one put
+  back, one of two joined, and what a team's rule wrote tell nobody.
+- **Later.** What is still to be told is kept on the device for a day, and is done when Mini has the team again. On a Portal that keeps nothing of
+  what a record was, only a record its writer just added tells anybody.
+- **As they chose.** The notice counts as the app's, so "Nothing" in what an app may send keeps it back like any other. Nobody is told of
+  themselves, and a name two people share tells nobody, and Mini says so.
+
 **Approval** (`recordApproval.ts`) is Mini's "Ask for a look". Only the people asked count. One of them who wants changes comes first; it is approved once
 all of them said so, or when the ask is closed and those who answered did; ended with no answer, nothing is said of it any more. With "One yes is enough",
 which the form offers once two are picked, the first yes approves it, also after somebody wanted changes, and the Mini of whoever asked closes the
@@ -206,7 +223,7 @@ up when the record is next on show.
 ## What the app answers
 
 `apps/builder/src/core/app/madeLinks.ts` adds two actions that only read: `<ns>.dates.list.v1` (developer/dates-items.md) when a table has
-dates, with the way to move each, and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
+dates, with the way to move each (a record that says it is "off" or "cancelled" has none, and one field for words like "until" gives a date with a time its end), and `<ns>.linked.items.v1` (developer/linked-items.md) when the records can be shared. The
 Board may read the second too, for the records on its tasks. `live` in that answer says that the workspace itself was read: only then is a
 key that is left out a record that is gone. `closed` says that whoever asks may not see these records: the task then says so, and keeps the
 words everyone reads.

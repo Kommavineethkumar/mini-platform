@@ -25,7 +25,7 @@ export interface ShopList {
   add: (text: string) => Promise<Done>;
   /** Answers with what a screen reader says. The page may already show it. */
   tick: (id: string, ticked: boolean) => Promise<string>;
-  change: (id: string, to: { name?: string; amount?: string; group?: GroupId }) => Promise<Done>;
+  change: (id: string, to: { name?: string; amount?: string; group?: GroupId; /** Where it is bought, empty for nowhere, and what it costs, null for not known. */ from?: string; cost?: number | null; currency?: string }) => Promise<Done>;
   remove: (what: { ids: string[] } | { ticked: true } | { everything: true }) => Promise<Done>;
   /** On a shared list: says that the person gets these things, or no longer does. */
   get?: (ids: readonly string[], on: boolean) => Promise<Done>;

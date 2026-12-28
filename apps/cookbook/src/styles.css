@@ -234,6 +234,7 @@ body { color: var(--ink); }
 .groups { display: grid; gap: var(--sp-5); }
 .groups:empty { display: none; }
 .group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); padding-bottom: var(--sp-15); font-size: var(--fs-sm); }
+.group-sum { margin-inline-end: auto; color: var(--ink2); font-size: var(--fs-meta); }
 .groups h2 { font-size: var(--fs-meta); letter-spacing: .01em; color: var(--muted); }
 .item { display: flex; align-items: center; gap: var(--sp-1); padding-inline-end: var(--sp-2); }
 .items .mini-check { flex: 1; min-width: 0; padding: var(--sp-3) 0 var(--sp-3) var(--sp-3); }
@@ -241,7 +242,8 @@ body { color: var(--ink); }
 .item-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-25); font-size: var(--fs-title); line-height: var(--lh-tight); }
 .item-name { font-weight: var(--fw-medium); }
 .item-amount { color: var(--ink2); font-variant-numeric: tabular-nums; }
-.item-got { color: var(--muted); font-size: var(--fs-sm); }
+.item-got, .item-from { color: var(--muted); font-size: var(--fs-sm); }
+.item-cost { margin-inline-start: auto; color: var(--ink2); font-size: var(--fs-body); }
 .panel > .mini-seg { align-self: flex-start; }
 .mini-seg .side-place { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .mini-seg .to-buy { margin-inline-start: var(--sp-05); }

@@ -90,13 +90,16 @@ export interface PresentedActivity extends Activity {
  * false a press on the pill is only a click, as it always was. `timers`: the shell starts a timer when it is told
  * `act("action", ISLAND_TIMER.key, "<minutes>")`, one of `ISLAND_TIMER.minutes`, and a stopwatch when it is told
  * `ISLAND_TIMER.stopwatch` instead; `act("open", ISLAND_TIMER.key)` shows the reminders. `place`: the shell has a page with
- * everything in progress, and opens it when it is told `act("open", ISLAND_PLACE)`; an older shell does not say it.
+ * everything in progress, and opens it when it is told `act("open", ISLAND_PLACE)`; an older shell does not say it. `add`: the person may add something to an app made in Builder from
+ * here, and the shell opens its form when it is told `act("open", ISLAND_ADD)`.
  */
-export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean; timers: boolean; place?: boolean }
+export interface IslandStateEvent { v: 1; now: number; items: PresentedActivity[]; reduceMotion: boolean; hold: boolean; timers: boolean; place?: boolean; add?: boolean }
 /** The entry that is not there yet: a timer the person starts from the island while nothing runs. */
 export const ISLAND_TIMER = { key: "core.timer/@new", minutes: [5, 10, 25], stopwatch: "stopwatch" } as const;
 /** Everything in progress, on a page of its own. */
 export const ISLAND_PLACE = "core.progress/@new";
+/** Adding something to an app made in Builder, without opening it. */
+export const ISLAND_ADD = "core.add/@new";
 export const DOCK_LIMITS = { maxW: 560, maxH: 440, pillH: 36 } as const;
 
 /**
@@ -113,7 +116,7 @@ const num = (v: unknown, d = 0) => (typeof v === "number" && Number.isFinite(v) 
 export function parseIslandState(m: Record<string, unknown>): IslandStateEvent | null {
   if (m.v !== 1 || !Array.isArray(m.items) || m.items.length > 64) return null;
   const items = m.items.filter((a): a is PresentedActivity => isRecord(a) && typeof a.key === "string" && typeof a.appId === "string" && typeof a.title === "string");
-  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true, hold: m.hold === true, timers: m.timers === true, place: m.place === true };
+  return { v: 1, now: num(m.now, Date.now()), items, reduceMotion: m.reduceMotion === true, hold: m.hold === true, timers: m.timers === true, place: m.place === true, add: m.add === true };
 }
 
 export interface MiniIsland {
