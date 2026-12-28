@@ -787,6 +787,33 @@ fn checked_builder_source(bytes: &[u8]) -> MiniResult<Value> {
     Ok(v)
 }
 
+/// The largest page read for [`builder_team_key`]: Builder keeps an app's own page under 96 KiB, and puts Mini's kit in front of it.
+const MAX_BUILDER_PAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// What the shared records of an app made in Builder are kept under. The package has it in the options its boot script starts with
+/// (`apps/builder/src/core/package.ts`), before anything of the app's own. Whoever goes on making the app needs the same one: under
+/// another, people would find their shared records gone. `None` for an app without shared records.
+pub fn builder_team_key(app: &InstalledApp) -> Option<String> {
+    let page = app.dir.join("ui/index.html");
+    let meta = std::fs::symlink_metadata(&page).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_BUILDER_PAGE_BYTES {
+        return None;
+    }
+    let root = std::fs::canonicalize(&app.dir).ok()?;
+    let page = std::fs::canonicalize(&page).ok()?;
+    if !page.starts_with(&root) {
+        return None;
+    }
+    team_key_in(&std::fs::read_to_string(page).ok()?)
+}
+fn team_key_in(page: &str) -> Option<String> {
+    let at = [",{\"kv\":true,\"notify\":", ",{\"kv\":false,\"notify\":"].iter().filter_map(|start| page.find(start)).min()?;
+    let options = serde_json::Deserializer::from_str(&page[at + 1..]).into_iter::<Value>().next()?.ok()?;
+    let key = options.get("team")?.as_str()?;
+    let plain = (2..=16).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    plain.then(|| key.to_string())
+}
+
 /// [`app_json`] with the manifest in `view`.
 pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
     let mut v = json!({

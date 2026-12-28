@@ -133,6 +133,9 @@ For when someone goes on leave, changes teams or has done their part.
 4. Asha's app and the chat with Builder behind it stay where they are. When the app keeps records, its key for shared ones goes along
    ([shared records](builder-team-data.md)): what the workspace shares in it opens in Ben's too.
 
+This hands over the work in Builder. The app that people already added stays its owner's; passing on that one, so that people get its next
+version from Ben, is in Share: [Who looks after an app](builder-share.md#who-looks-after-an-app).
+
 ### Rules for the team's apps
 
 What all the apps made in one place should have in common, like how dates are written or what a customer is called, is said once.
