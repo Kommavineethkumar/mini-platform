@@ -218,7 +218,9 @@ $("editor-cancel").addEventListener("click", () => { form?.drop(); $("editor").c
 $("editor-remove").addEventListener("click", () => { $("editor").close(); remove(editing.table, editing.id); });
 
 // ---- Copying as text ----
+/** The text, or what writes it: that may go through every record, so each table is read once. */
 function copyText(name, text) {
+  if (typeof text === "function") whileRead(() => { text = text(); });
   $("copy-name").textContent = name;
   $("copy-text").value = text;
   $("copy-said").textContent = "For a mail or a chat.";
