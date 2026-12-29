@@ -6,7 +6,8 @@ const set = vi.fn(async (_key: string, value: unknown) => {
   if (typeof value === "object" && value) savedRules = value as Record<string, string>;
 });
 const listeners = new Map<string, (value: unknown) => void>();
-vi.mock("../mini", () => ({ engineAction: vi.fn(), hostGet, mini: { app: { id: "dev.mini.browser" }, context: { workspace: "local:me" }, on: (event: string, fn: any) => { listeners.set(event, fn); return () => {}; }, kv: { get, set } } }));
+const context = { workspace: "local:me" };
+vi.mock("../mini", () => ({ engineAction: vi.fn(), hostGet, mini: { app: { id: "dev.mini.browser" }, context, on: (event: string, fn: any) => { listeners.set(event, fn); return () => {}; }, kv: { get, set } } }));
 const R = await import("./registry");
 it("updates progress and the global engine immediately from host events", () => {
   R.engines.value = [{ id: "chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: false, available: true }];
@@ -127,4 +128,61 @@ it("re-reads the Always answers when another view writes them", async () => {
   listeners.get("storage.changed")?.({ appId: "dev.mini.browser", workspace: "local:me", key: "browser.siteEnginesAlways" });
   await vi.waitFor(() => expect(R.alwaysRules.value).toEqual({ "meet.example": "chromium" }));
   expect(R.rulesChangedElsewhere({ appId: "dev.mini.browser", workspace: "local:work", key: "browser.siteEnginesAlways" }, "dev.mini.browser", "local:me", "browser.siteEnginesAlways")).toBe(false);
+});
+
+// The following rules and receipts are fictional. No engine is opened, switched, or installed.
+it("does not restore a rule removed by a newer read from Settings", async () => {
+  R.alwaysRules.value = {};
+  let finish!: (value: unknown) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const older = R.loadRules();
+  get.mockResolvedValueOnce({});
+  await R.loadRules();
+  finish({ "fictional.invalid": "chromium" }); await older;
+  expect(R.siteRules.peek()).toEqual({});
+});
+
+it("does not restore an Always answer removed by a newer read", async () => {
+  R.siteRules.value = { "fictional.invalid": "chromium" };
+  let finish!: (value: unknown) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const older = R.loadAlways();
+  get.mockResolvedValueOnce({});
+  await R.loadAlways();
+  finish({ "fictional.invalid": "chromium" }); await older;
+  expect(R.alwaysSite("https://fictional.invalid/", "chromium")).toBe(false);
+});
+
+it("does not let an older read undo a confirmed local retirement of an Always answer", async () => {
+  const saved = new Map<string, unknown>([
+    ["browser.siteEngines", { "fictional.invalid": "chromium" }],
+    ["browser.siteEnginesAlways", { "fictional.invalid": "chromium" }],
+  ]);
+  get.mockImplementation(async (key?: unknown) => saved.get(key as string));
+  set.mockImplementation(async (key: string, value: unknown) => { saved.set(key, value); });
+  try {
+    await R.loadRules(); await R.loadAlways();
+    let finish!: (value: unknown) => void;
+    get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const older = R.loadAlways();
+    await R.saveRule("fictional.invalid", null);
+    expect(R.alwaysRules.peek()).toEqual({});
+    finish({ "fictional.invalid": "chromium" }); await older;
+    expect(R.alwaysRules.peek()).toEqual({});
+  } finally { get.mockReset(); set.mockReset(); get.mockImplementation(async () => savedRules); }
+});
+
+it("does not publish either rule list from a different workspace", async () => {
+  R.siteRules.value = {}; R.alwaysRules.value = {};
+  let finishRules!: (value: unknown) => void, finishAlways!: (value: unknown) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finishRules = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { finishAlways = resolve; }));
+  const rules = R.loadRules(), always = R.loadAlways();
+  try {
+    context.workspace = "local:other";
+    finishRules({ "fictional.invalid": "chromium" }); finishAlways({ "fictional.invalid": "chromium" });
+    await Promise.all([rules, always]);
+    expect(R.siteRules.peek()).toEqual({});
+    expect(R.alwaysRules.peek()).toEqual({});
+  } finally { context.workspace = "local:me"; }
 });

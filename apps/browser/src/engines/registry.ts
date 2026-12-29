@@ -80,12 +80,12 @@ export function setCurrent(id: string | undefined) {
 }
 
 let ruleWrites = Promise.resolve();
-let ruleRevision = 0;
+let ruleRevision = 0, ruleRead = 0;
 export async function loadRules() {
-  const revision = ruleRevision;
+  const revision = ruleRevision, read = ++ruleRead, workspace = mini.context?.workspace;
   try {
     const stored = readRules(await mini.kv.get(KV.siteEngines));
-    if (revision === ruleRevision) { siteRules.value = stored; void forgetStaleAlways(); }
+    if (revision === ruleRevision && read === ruleRead && workspace === mini.context?.workspace) { siteRules.value = stored; void forgetStaleAlways(); }
   } catch { /* Keep the last confirmed rules. */ }
 }
 
@@ -111,15 +111,21 @@ const withoutStale = (rules: SiteRules, always: SiteRules): SiteRules => {
   return Object.fromEntries(Object.entries(always).filter(([h]) => !gone.has(h)));
 };
 
+let alwaysRevision = 0, alwaysRead = 0;
 async function writeAlways(edit: (stored: SiteRules) => SiteRules) {
   const stored = readRules(await mini.kv.get(KV.siteEnginesAlways));
   const next = edit(stored);
   if (JSON.stringify(next) !== JSON.stringify(stored)) await mini.kv.set(KV.siteEnginesAlways, next);
+  ++alwaysRevision;
   alwaysRules.value = next;
 }
 
 export async function loadAlways() {
-  try { alwaysRules.value = readRules(await mini.kv.get(KV.siteEnginesAlways)); } catch { /* Ask as before. */ }
+  const revision = alwaysRevision, read = ++alwaysRead, workspace = mini.context?.workspace;
+  try {
+    const stored = readRules(await mini.kv.get(KV.siteEnginesAlways));
+    if (revision === alwaysRevision && read === alwaysRead && workspace === mini.context?.workspace) alwaysRules.value = stored;
+  } catch { /* Ask as before. */ }
 }
 
 /** Settings may remove a rule while this view runs (ENG-07): an "Always" answer for it goes with it. */

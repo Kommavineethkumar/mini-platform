@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Tabs, formatShortcut } from "@mini/kit";
 import { byteLength } from "../core/generate";
 import { resetFile, setFile } from "../core/edit";
@@ -14,10 +14,9 @@ const FILES: { key: FileKey; tab: string; path: string; lang: string }[] = [
 
 /** The code of the app. Plain text areas on purpose: they work with the keyboard, the screen reader and the system's own text tools. */
 export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft; set: (d: Draft) => void; issues: Issue[]; file: FileKey; onFile: (k: FileKey) => void }) {
-  const [armed, setArmed] = useState(false);
+  const [armedFor, setArmedFor] = useState<object | null>(null);
   const timer = useRef<number>(0);
-  useEffect(() => { setArmed(false); }, [file, draft.blueprint]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useLayoutEffect(() => () => clearTimeout(timer.current), []);
   const on = (s: SurfaceId) => draft.surfaces.includes(s);
   const visible = FILES.filter((f) => (f.key === "worker" ? true : f.key === "skill" ? on("skill") : f.key === "bot" ? on("bot") : on("main")));
   const cur = visible.find((f) => f.key === file) ?? visible[0];
@@ -26,11 +25,16 @@ export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft;
   // The file as the draft started with it fits the whole blueprint to the draft: worked out once per file and blueprint, not per key.
   const start = useMemo(() => resetFile(draft, cur.key).files[cur.key], [draft.blueprint, draft.tailor, cur.key]);
   const changed = text !== start;
+  // Confirm the particular draft, actual visible file, reviewed text and reset baseline, not another file in the same editor.
+  const target = useMemo(() => ({ id: draft.id, project: draft.projectId, blueprint: draft.blueprint, file: cur.key, text, start }),
+    [draft.id, draft.projectId, draft.blueprint, cur.key, text, start]);
+  useLayoutEffect(() => { clearTimeout(timer.current); setArmedFor(null); }, [target]);
+  const armed = armedFor === target;
 
   // A destructive action asks once, in the button itself: the second press does it.
   const reset = () => {
-    if (!armed) { setArmed(true); clearTimeout(timer.current); timer.current = window.setTimeout(() => setArmed(false), 3000); return; }
-    clearTimeout(timer.current); setArmed(false); set(resetFile(draft, cur.key));
+    if (!armed) { setArmedFor(target); clearTimeout(timer.current); timer.current = window.setTimeout(() => setArmedFor(null), 3000); return; }
+    clearTimeout(timer.current); setArmedFor(null); set(resetFile(draft, cur.key));
   };
   return (
     <div class="editor">
