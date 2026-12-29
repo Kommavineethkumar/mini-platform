@@ -17,6 +17,15 @@ describe("the boards both are on", () => {
     expect(got.both.map(boardValue)).toEqual(["workspace:w1", "project:launch", "project:search"]);
   });
 
+  it("are asked about where another workspace owns the project: working in this one does not put anybody in it", () => {
+    const w = ws("w1", "admin", "launch");
+    w.projects[0] = { ...w.projects[0], role: "member", sharedFrom: "Studio" } as MeWorkspace["projects"][number];
+    const got = boardsFor(me("member", w), ben({}, ["w1", "member"]));
+    expect(names(got.both)).toEqual(["W1"]);
+    expect(names(got.ask)).toEqual(["W1 › launch"]);
+    expect(worksIn(ben({}, ["w1", "member"]), got.ask[0], [{ userId: "cal", role: "member", name: "", email: "" }])).toBe(false);
+  });
+
   it("never include one where either of them only reads", () => {
     expect(both(me("member", ws("w1", "viewer", "launch")), ben({}, ["w1", "member"]))).toEqual([]);
     expect(boardsFor(me("member", ws("w1", "viewer", "launch")), ben()).ask).toEqual([]);

@@ -2,21 +2,23 @@
 // list's rows, and what Update all does and says.
 import { describe, expect, it } from "vitest";
 import { noteCatalog, resetActionNamesForTest } from "../../state/actionNames";
-import { addedLines, askedOf, confirmCopy, needsConsent, updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "../library/installSteps";
+import { addedLines, askedOf, confirmCopy, needsConsent, reviewComes, updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "../library/installSteps";
 
 describe("the Confirm step (LIB-03)", () => {
-  it("names the app, version and scope, and installs at once when it asks for nothing to allow", () => {
-    const c = confirmCopy({ name: "Terminal Buddy", version: "0.9.2", where: "Just me", asks: [{ id: "storage.kv" }, { id: "notify" }] });
-    expect(c.line).toBe("Install Terminal Buddy 0.9.2 for just me.");
+  it("says who gets it, and installs at once when it asks for nothing to allow", () => {
+    const c = confirmCopy({ where: "Just me", asks: [{ id: "storage.kv" }, { id: "notify" }] });
+    expect(c.line).toBe("Only you will have it.");
+    expect(c.next).toBe("None of that needs your OK.");
     expect(c.button).toBe("Install for just me");
   });
   it("says a review follows when it asks for something to allow, and only continues", () => {
-    const c = confirmCopy({ name: "Terminal Buddy", version: "0.9.2", where: "Just me", asks: [{ id: "host.pty" }] });
+    const c = confirmCopy({ where: "Just me", asks: [{ id: "host.pty" }] });
     expect(c.button).toBe("Continue");
     expect(c.next).toContain("Nothing installs until you accept.");
   });
   it("does not claim either when the catalogue does not say what it asks for", () => {
-    const c = confirmCopy({ name: "Notes", version: "1.0.0", where: "Atlas" });
+    const c = confirmCopy({ where: "Atlas" });
+    expect(c.line).toBe("Everyone in Atlas will have it.");
     expect(c.button).toBe("Install for Atlas");
     expect(c.next).toContain("If it asks for any permission");
     expect(needsConsent(undefined)).toBeUndefined();
@@ -26,6 +28,11 @@ describe("the Confirm step (LIB-03)", () => {
     expect(askedOf({ capabilities: [{ id: "notify" } as never] })?.map((c) => c.id)).toEqual(["notify"]);
     expect(askedOf({ manifest: { capabilities: [{ id: "net.fetch" }, null, { nope: 1 }] } })?.map((c) => c.id)).toEqual(["net.fetch"]);
     expect(askedOf({})).toBeUndefined();
+  });
+  it("knows when the host shows its review although nothing needs a yes: background work or top bar alerts", () => {
+    expect(reviewComes({ manifest: { background: { triggers: [] } } })).toBe(true);
+    expect(reviewComes({ manifest: { topbar: { activities: [{ id: "due" }] } } })).toBe(true);
+    expect([{}, { manifest: null }, { manifest: { topbar: {} } }].map(reviewComes)).toEqual([false, false, false]);
   });
 });
 

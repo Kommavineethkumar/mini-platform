@@ -10,7 +10,7 @@ import { appWords, discussionEntryId } from "@mini/types/itemDiscussion";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { DID_STOPPED } from "@mini/types/teamActivity";
 import { HostError } from "../api/client";
-import { awayNews } from "./awayHanded";
+import { awayNews, forgetAway } from "./awayHanded";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, indexOf } from "./itemDiscussions";
 import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
@@ -19,7 +19,7 @@ import { CORE } from "./layout";
 import { showOpen } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
 import { didTaps, goneTaps, owing, sharedRef, type DoneItem, type GoneItem } from "./sharedItems";
-import { appById, eventTaps } from "./store";
+import { appById, contexts, eventTaps } from "./store";
 import { closeShelf, reachable, shelfSheet } from "./teamShelf";
 import { activityId, activityValue, addDid, changedItems, liveEntries, markIn, newsLine, nextEntry, parseMarks, parseSlot, putMark, takenAt, takenOps, thinned, type ActivityEntry, type ActivitySlot, type ChangedItem } from "./teamActivityLogic";
 
@@ -104,6 +104,8 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 
 // ---------------------------------------------------------------- what to show
 
+/** Every change that counts, by whoever made it, as far as this window knows. */
+export const liveChangesIn = (scope: Pick<CollabScope, "key">): ActivityEntry[] => entriesOf(activityOf(scope));
 /** Up to where the person has seen the room, as of now. The sheet holds on to the one it was opened with. */
 export const seenIn = (scope: CollabScope): number => markIn(marks.value[placeOf(scope)], activityOf(scope)?.head ?? 0);
 const isYours = (scope: CollabScope) => (id: string): boolean => yours(scope, id, indexOf(scope)?.entries.get(id));
@@ -296,7 +298,10 @@ export function wireActivity(): void {
   wired = true;
   eventTaps.add(onEvent);
   didTaps.add(tell);
-  goneTaps.add((item) => hush(sharedRef(item.scope.key, item.appId, item.key)));
+  goneTaps.add((item) => {
+    if (!item.under) { hush(sharedRef(item.scope.key, item.appId, item.key)); return; }
+    for (const [ref, d] of due) if (d.item.scope.key === item.scope.key && d.item.appId === item.appId && d.item.key.startsWith(item.key)) hush(ref);
+  });
   try { window.addEventListener("storage", (e) => { if (e.key === MARKS_KEY) marks.value = storedMarks() ?? {}; }); } catch { /* no window */ }
   effect(() => {
     const want = new Map<string, CollabScope>();
@@ -306,6 +311,8 @@ export function wireActivity(): void {
       for (const [k, s] of want) if (!rooms.peek().has(k)) void loadActivity(s);
     });
   });
+  // What the person handed over in a place they are no longer in goes from this computer.
+  effect(() => { const accounts = contexts.value?.accounts; if (accounts) untracked(() => forgetAway(accounts)); });
   // Back in reach: what may have changed since is read again.
   let away = new Set<string>();
   effect(() => {

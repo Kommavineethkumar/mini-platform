@@ -90,8 +90,8 @@ describe("on a board other people can open", () => {
   });
   it("says why what was pasted there went down plain, once for all of it", () => {
     const words = (...things: unknown[]) => wentPlain(things.map((t) => card(t)), here);
-    expect(words(NOTE, FILE, TASK)).toBe("Only tasks can stay live on a shared board, so these were added as plain boxes.");
-    expect(words(NOTE)).toBe("Only tasks can stay live on a shared board, so this was added as a plain box.");
+    expect(words(NOTE, FILE, TASK)).toBe("Only tasks and records from your team's apps can stay live on a shared board, so these were added as plain boxes.");
+    expect(words(NOTE)).toBe("Only tasks and records from your team's apps can stay live on a shared board, so this was added as a plain box.");
     expect(words({ ...TASK, place: { workspace: "ws_2" } })).toBe("Only tasks from this board's own Board can stay live here, so this was added as a plain box.");
     expect([words(TASK), words(undefined), words({ kind: "poster" }), wentPlain([card(NOTE)], null)]).toEqual([null, null, null, null]);
   });
@@ -137,7 +137,7 @@ describe("in words", () => {
     expect(thingName(NOTE, { is: "unread", why: "Notes can't be read now" })).toBe("Note: Plan, Notes can't be read now");
     expect(THING_KINDS.map((k) => THINGS[k].gone)).toEqual([
       "No longer in Board", "No longer in Notes", "Not in Schedule near that day", "No longer in Files",
-      "No longer in the Agent", "No longer in the Agent", "No longer in Builder", "No longer in Creative",
+      "No longer in the Agent", "No longer in the Agent", "No longer in Builder", "No longer in Creative", "No longer in the app",
     ]);
   });
   it("keeps the last title under why it cannot be read, without a state that may be old", () => {

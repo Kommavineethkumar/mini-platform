@@ -1,6 +1,10 @@
+import { textScaleNow } from "@mini/kit";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { drawnUrl } from "../core/appIcon";
 import { type FrameMode, MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_NARROW_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
+import { runJobs } from "../core/app/jobRun";
+import { type JobResult, readTests } from "../core/app/jobTests";
 import { previewReader, type RealRead } from "../core/app/realPreview";
 import { RECORD_PREFIX } from "../core/app/records";
 import { looked, seen, type TrialState, type TrialStore } from "../core/keptTrial";
@@ -8,6 +12,8 @@ import { buildAppDoc, buildFixtureDoc, buildPreviewDoc, TRIED_CHARS } from "../c
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
 import type { Fixture } from "../core/workshop";
+import { documentsScript } from "./documents";
+import { motionNow } from "./motion";
 import { drawFrame } from "./repaint";
 
 export interface Call { n: number; kind: string; what: string; detail?: unknown }
@@ -18,6 +24,15 @@ const closed = failure("closed", "The preview was closed or reloaded.");
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const previewChannel = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 
+/** What the page in `frame` says over `channel`; undefined for anything else, and for more than `most` allows. */
+function heard(event: MessageEvent<unknown>, frame: HTMLIFrameElement, channel: string, most: (payload: string) => number): unknown {
+  if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return undefined;
+  const envelope = event.data;
+  if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return undefined;
+  if (typeof envelope.payload !== "string" || envelope.payload.length > most(envelope.payload)) return undefined;
+  try { return JSON.parse(envelope.payload); } catch { return undefined; }
+}
+
 /** One connection per document. The channel distinguishes reloads in the same iframe. */
 export function connectPreview(frame: HTMLIFrameElement, channel: string, onEvent?: (event: Record<string, unknown>) => void) {
   const pending = new Map<number, { send(): void; finish(result: RunResult): void }>();
@@ -26,13 +41,8 @@ export function connectPreview(frame: HTMLIFrameElement, channel: string, onEven
   let nextId = 0;
 
   const onMessage = (event: MessageEvent<unknown>) => {
-    if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
-    const envelope = event.data;
-    if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
     // What the app holds (`tried`, core/preview.ts) may be long: rows of a spreadsheet are in it.
-    if (typeof envelope.payload !== "string" || envelope.payload.length > (envelope.payload.startsWith('{"type":"tried"') ? TRIED_CHARS : 1_000_000)) return;
-    let data: unknown;
-    try { data = JSON.parse(envelope.payload); } catch { return; }
+    const data = heard(event, frame, channel, (payload) => (payload.startsWith('{"type":"tried"') ? TRIED_CHARS : 1_000_000));
     if (!isRecord(data)) return;
     if (data.type === "ready" && !ready) {
       ready = true;
@@ -128,12 +138,18 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
 }
 
 /**
- * The smoke run of an html app (§1.10): an Empty run, a With sample data run and two looks, each in its own hidden frame under the 15 s
- * deadline. Not `runFixtureInFrame`: that drives worker actions through the pretend SDK, which an html app does not use. For the
+ * The smoke run of an html app (§1.10): an Empty run, a With sample data run, two looks and the app used as a person
+ * uses it (core/app/flows.ts), each in its own hidden frame under the 15 s deadline. Not `runFixtureInFrame`: that drives worker
+ * actions through the pretend SDK, which an html app does not use. For the
  * engine's `smoke` callback: `(html, signal) => runSmokeInFrame(html, signal).then((r) => r.problems)`.
  */
 export function runSmokeInFrame(html: string, signal: AbortSignal): Promise<SmokeResult> {
-  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true });
+  return runSmoke((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), { signal, narrow: true, everyday: true, ease: true, clear: html, tests: readTests(html) });
+}
+
+/** Only the app's own tests (core/app/jobTests.ts), for a change that was made without the model and so was not run by it. */
+export function runTestsInFrame(html: string, signal: AbortSignal): Promise<JobResult[]> {
+  return runJobs((seed, passSignal, mode) => smokePassInFrame(html, seed, passSignal, mode), readTests(html), { signal });
 }
 
 function smokePassInFrame(html: string, seed: Record<string, string>, signal: AbortSignal, mode?: FrameMode): Promise<SmokePass> {
@@ -151,13 +167,7 @@ function smokePassInFrame(html: string, seed: Record<string, string>, signal: Ab
     // On screen but unseen, so the browser does not throttle its timers (see SMOKE_FRAME_STYLE).
     frame.style.cssText = mode?.kind === "narrow" ? SMOKE_NARROW_STYLE : SMOKE_FRAME_STYLE;
     const onMessage = (event: MessageEvent<unknown>) => {
-      if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
-      const envelope = event.data;
-      if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
-      if (typeof envelope.payload !== "string" || envelope.payload.length > MAX_REPORT_CHARS) return;
-      let data: unknown;
-      try { data = JSON.parse(envelope.payload); } catch { return; }
-      const pass = readSmokePass(data);
+      const pass = readSmokePass(heard(event, frame, channel, () => MAX_REPORT_CHARS));
       if (!pass) return;
       close();
       resolve(pass);
@@ -284,12 +294,12 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     const channel = previewChannel();
     // With the person's own data in it the page is locked, and has none of the parts that tell Builder what is on it.
     if (draft.app && pointer?.real) {
-      return { channel, real: pointer.real.ids, html: buildAppDoc(draft.app.html, { theme, real: true, ...(kv ? { kv } : {}), ...(pointer.views ? { views: true } : {}) }, channel) };
+      return { channel, real: pointer.real.ids, html: buildAppDoc(draft.app.html, { theme, icon: drawnUrl(draft), textScale: textScaleNow(), motion: motionNow(), real: true, ...(kv ? { kv } : {}), ...(pointer.views ? { views: true } : {}) }, channel) };
     }
     if (tried.current?.base !== base && !tried.current?.mine) tried.current = null;
     const held = tried.current?.kv ?? kv;
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, tried: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, icon: drawnUrl(draft), textScale: textScaleNow(), motion: motionNow(), tried: true, documents: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };
@@ -349,6 +359,23 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "endpoint", endpointUp }, "*");
     }
   }, [theme, draft.files.styles, endpointUp, active, doc.channel]);
+  // The preview follows Settings, General, Text size and Motion as the installed app does, without starting again.
+  useEffect(() => {
+    if (!doc.channel || typeof MutationObserver !== "function") return;
+    let was = textScaleNow(), moved = motionNow();
+    const seen = new MutationObserver(() => {
+      const scale = textScaleNow(), motion = motionNow();
+      if (motion !== moved) {
+        moved = motion;
+        frame.current?.contentWindow?.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "motion", motion }, "*");
+      }
+      if (scale === was) return;
+      was = scale;
+      frame.current?.contentWindow?.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "text-size", scale }, "*");
+    });
+    seen.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-motion"] });
+    return () => seen.disconnect();
+  }, [doc.channel]);
 
   useLayoutEffect(() => {
     const element = frame.current;
@@ -372,6 +399,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     );
     const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text, ...rest }) => {
       if (type === "ask") asker.onEvent({ type, ...rest });
+      else if (type === "documents") void documentsScript().then((script) => { try { element.contentWindow?.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "documents", script }, "*"); } catch { /* the frame is gone */ } });
       else if (type === "call" && typeof kind === "string" && typeof what === "string") {
         const call = { n: ++seq.current, kind, what, detail };
         setCalls((c) => [...c.slice(-39), call]);
@@ -385,7 +413,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
         setDataAt((n) => n + 1);
       }
       else if (type === "toast" && typeof text === "string") setToast(text);
-      else if (type === "pointed" || type === "point-off" || type === "hand-key" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
+      else if (type === "pointed" || type === "located" || type === "point-off" || type === "hand-key" || type === "retext" || type === "words-off" || type === "marks" || type === "toured" || type === "spot" || type === "try-open" || type === "try-put" || type === "try-drop" || type === "watch-leave" || type === "views") onPointer.current?.({ type, kind, what, detail, message, title, text, ...rest });
     });
     connection.current = client;
     return () => { connection.current = null; client.dispose(); asker.dispose(); };

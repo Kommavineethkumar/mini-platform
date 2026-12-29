@@ -22,7 +22,7 @@
 .bd-team-frame > .bd-team-unseen { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .bd-team-frame > iframe:not(.bd-team-unseen) { position: relative; }
 .bd-team-under { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
-.bd-team-under > p { margin: 0; flex: 1 1 220px; min-width: 0; }
+.bd-team-under > p { margin: 0; flex: 1 1 9em; min-width: 0; }
 .bd-team-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .bd-team-question { margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); background: var(--wash); overflow-wrap: anywhere; }
 .bd-team-newer { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
@@ -55,6 +55,21 @@ fieldset.bd-team-how { margin: 0; padding: 0; border: 0; min-width: 0; }
 .bd-rules-gone { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); overflow-wrap: anywhere; }
 .bd-rules-ideas { margin: var(--sp-2) 0 0; }
 .bd-rules-app { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-4); }
+
+/* The words and the colour, in the same window. */
+.bd-habits { margin-top: var(--sp-5); }
+.bd-habits > h3 { margin: 0 0 var(--sp-05); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.bd-habits > p { margin: 0; }
+.bd-habits-add { align-items: flex-end; flex-wrap: wrap; }
+.bd-habits-add > * { flex: 1 1 8em; min-width: 0; }
+.bd-habits-add > .btn { flex: none; }
+.bd-habits > .bd-habits-no { margin-top: var(--sp-1); color: var(--danger-ink); }
+.bd-soft { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-2); }
+.bd-rules-app > .bd-soft { margin: 0; }
+.bd-soft-pick { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-in); background: var(--swatch); color: #fff; box-shadow: inset 0 0 0 1px var(--hair); cursor: pointer; } /* style-ok: the tick on a colour of the generated apps */
+.bd-soft-pick[aria-pressed="true"] { outline: 2px solid var(--swatch); outline-offset: 2px; }
+.bd-soft-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+html[data-pointer="coarse"] .bd-soft-pick { width: 40px; height: 40px; }
 
 /* The comments, here and in the maker's dialog. */
 .bd-says { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }

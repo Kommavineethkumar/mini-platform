@@ -35,16 +35,34 @@ different way, how to tell it works. The parts written for the builder (data key
 shown, and key and permission names are taken out of the lines that are (`planForPeople`). It is not an approval
 step: the app is made straight away and the next message corrects anything that is off.
 
-## One question, when it truly matters
+## A question first, when the request says too little
 
-The planner is told that guessing a sensible default is preferred. Only when a request could mean two quite different
-apps may it answer with one line, `@@ASK <question>`, in place of a brief (`clarify` on the request). Nothing is
-written then: the turn ends with `question` on the result and the ask handed back. The chat shows the question; what
-the person sends next is the answer, sent as their first words with the answer under them (`withAnswer`), with
-`answered` set. "Choose for me" sends the first words again with no question allowed. A request that carries an
-answer, or does not set `clarify`, may not be met with a question: the planner is told so, and a question that comes
-anyway is not a plan, so the app is written from the request alone. There is never a second question, and a
-small-memory model is never asked to plan, so it never asks.
+Guessing a sensible default is preferred, so most requests are built at once. `core/app/questions.ts` reads how much a
+request says (`howMuchItSays`), before any model is asked:
+
+| It says | For example | What happens |
+| --- | --- | --- |
+| Enough (`clear`): what the app keeps or does, a tool everybody pictures the same way, or it is made from a list | "CRM for a small shop: customers, orders and follow-ups", "a pomodoro timer" | The planner is told it may not ask. The app is built at once. |
+| In between (`open`), and every short request in another language | "meal planner for the week" | The planner decides, and asks only when a wrong guess would waste the build. |
+| Hardly more than a subject (`thin`) | "inventory", "an app for my shop" | The planner is told to ask, unless the words can only mean one app. |
+| Nothing (`bare`) | "Make me an app" | Builder asks what it is for and who will use it by itself, with no model. |
+
+The planner asks with one or two lines in place of a brief, `@@ASK <question> | <answer> | <answer>` (`clarify` on the
+request). How to ask (`ASK_FIRST` in `core/app/prompt.ts`) goes with the request, and only when it may ask. Nothing is written then: the turn ends with `questions` on the result and the ask handed back. The chat shows
+each question with its answers to tap (`ui/FirstQuestions.tsx`). With one question a tap makes the app; with two, the tap
+that answers the last one does. What the person types and sends is the answer to what is still open. The answers go under
+their first words (`answerText`, `withAnswer`), with `answered` set. "Choose for me" sends the first words with only what
+was tapped, and no question allowed. A question with no answers worth tapping is still asked, and is typed.
+
+A request that carries an answer, or does not set `clarify`, may not be met with a question: the planner is told so, and
+a question that comes anyway is not a plan, so the app is written from the request alone. Nothing is ever asked twice, and
+a small-memory model is never asked to plan, so it never asks.
+
+
+## What a change means for people
+
+For an app that other people use, the plan of a large change also says what it means for them and for what they put in (`PEOPLE_TEXT` in
+`core/app/plan.ts`). Those lines are taken off the plan and shown before the change is made: `builder-says-first.md`.
 
 ## Checking the app against the plan
 
@@ -63,7 +81,7 @@ prompt to hold the budget. The person sees "Checking the app against the plan…
 
 After that check, a new app gets one **design review**. The smoke run has measured what its first screen shows, at desktop width and
 at 390 px, and the model reads that outline, the file and the brief's LOOK line against a short list of questions: is the first thing
-the largest, is the signature element there, does colour mean something, does the narrow window start with content. It answers with
+the largest, is the picture of its data there, is it calm, does the narrow window start with content. It answers with
 `@@OK` or with edit blocks for the few things that would help most. How it is held to looks only is in
 [the app kit](builder-app-kit.md#the-design-review). It costs one model call on a new app and none on a change.
 
@@ -104,6 +122,26 @@ would not fit.
 
 Every extra turn is bounded (one each, with its own reply cap) and can fail safely: the build goes on with what it
 had. A Stop or a refusal from the host ends the turn as on any request.
+
+## Using the app before it is handed over
+
+A smoke run says that an app starts. It does not say that a person can use it, so the same run also uses it (`flows.ts`), in
+frames of its own: add one record under a made-up name, open the app again and see that it was kept, change it, search for it,
+remove it, take that back. It works by what a person sees (buttons, fields, dialogs, menus) and by what the app saved. Each step
+ends in "works", "broken", "none" (the app has no such thing) or "unclear"; only "broken" and errors on the way are faults
+(`everyday.*`), told as warnings, so an app that starts can always be kept.
+
+A fault gets a repair turn, at most two (`MAX_EVERYDAY_REPAIRS`), and each reply is checked and used again. One is kept only when
+fewer faults are left and nothing else broke. On a change to an app, the version before is used too, and a fault it already had is
+not this change's to mend. What is left is saved with the turn (`Turn.left`, `leftover.ts`), shown in the chat with `Fix it`, and
+told to the model on the next change. A small-memory model gets no repair turn; its faults are only told.
+
+The records' own parts are supplied so that few faults arise: `editor` (the dialog with Save, Cancel and Remove with Undo) and
+`finder` (search, filters, sorting) in `everyday.ts`, called by the made app like the other blocks. The planner writes `KEEPS`,
+what the app remembers in the person's words, which is shown with the plan.
+
+`node tools/builder-eval/use.mjs file.html` uses any made app the same way from the command line; `--ready` does it for every
+ready-made app.
 
 ## How large an app may be, and a reply that is cut off
 

@@ -5,6 +5,9 @@
 //! counter inside the transaction; for each key the higher `seq` wins, and a deleted entry stays as a tombstone
 //! for [`TOMBSTONE_MS`] so a late write cannot bring it back unnoticed. Who may do what follows the scope:
 //! anyone who can see it reads, guests and viewers never write (design § 2, D1 and D3).
+//!
+//! A `person` room is the exception: what one person keeps for themselves in a workspace, for the other computers they
+//! sign in on. Its key is made from who asks, so there is no address for somebody else's (docs/PORTAL_API.md).
 
 #[path = "collab_asked.rs"]
 mod collab_asked;
@@ -21,7 +24,9 @@ mod collab_actors;
 #[path = "collab_unsigned.rs"]
 mod collab_unsigned;
 #[path = "collab_roles.rs"]
-mod collab_roles;
+pub(crate) mod collab_roles;
+#[path = "collab_past.rs"]
+pub mod collab_past;
 pub use collab_unsigned::{is_room as is_creative_room, FEATURE as UNSIGNED_FEATURE};
 pub use collab_workshop::{close_workshop, is_workshop_room, workshop_ballot_receipt, WorkshopBallotQuery, WorkshopCloseIn};
 
@@ -52,6 +57,11 @@ pub const MAX_PRESENCE_BYTES: usize = 4 * 1024;
 pub const TOMBSTONE_MS: i64 = 30 * 86_400_000;
 const MAX_ID_BYTES: usize = 256;
 const TOO_LARGE: &str = "collab_too_large";
+
+/// Names of a person's own rooms start with this, so none of them is ever taken for a room of the team's.
+const PERSON_ROOM: &str = "own.";
+/// Most rooms one person has for themselves in one workspace.
+pub const MAX_PERSON_ROOMS: i64 = 500;
 
 /// The path of a room: `/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}`.
 #[derive(Debug, Clone, Deserialize)]
@@ -179,6 +189,8 @@ struct Room {
     target: Target,
     workspace_id: String,
     project_id: Option<String>,
+    /// The caller's own room: nobody else reads it, is told of it or has a say in it.
+    own: bool,
 }
 
 impl Room {
@@ -189,6 +201,7 @@ impl Room {
             workspace_id: self.workspace_id.clone(),
             project_id: self.project_id.clone(),
             target_id: format!("{}/{}", self.key.app_id, self.key.room),
+            only: self.own.then(|| user.id.clone()),
             data,
         }
     }
@@ -222,8 +235,10 @@ fn valid_app_id(s: &str) -> bool {
 /// Finds the room's scope and checks that the caller can see it (`404` when not, like every other scope).
 fn open(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::Roles)> {
     let org = find_org(tx, &p.org)?;
+    let own = p.scope_kind == "person";
     let (target, workspace_id, project_id, scope_org) = match p.scope_kind.as_str() {
-        "workspace" => {
+        // `scope_id` says in which workspace, never whose: that is always the caller.
+        "workspace" | "person" => {
             let w = find_ws(tx, &p.scope_id)?;
             (Target::Workspace(w.id.clone()), w.id, None, w.org_id)
         }
@@ -231,7 +246,7 @@ fn open(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::R
             let pr = find_project(tx, &p.scope_id)?;
             (Target::Project(pr.id.clone()), pr.workspace_id, Some(pr.id), pr.org_id)
         }
-        _ => return Err(MiniError::invalid("A room belongs to a workspace or a project.")),
+        _ => return Err(MiniError::invalid("A room belongs to a workspace or a project, or to a person in a workspace.")),
     };
     let roles = perm::require_roles(tx, user, Perm::ReadCollab, &target)?;
     if scope_org != org.id {
@@ -243,14 +258,23 @@ fn open(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::R
     if !valid_room(&p.room) {
         return Err(MiniError::invalid("Room names are 1 to 64 lower-case letters, digits, '.', '_' or '-'."));
     }
+    if own && !p.room.starts_with(PERSON_ROOM) {
+        return Err(MiniError::invalid("The name of a room of your own starts with \"own.\"."));
+    }
     let key = CollabRoomKey {
         org_id: org.id,
-        scope_kind: p.scope_kind.clone(),
-        scope_id: project_id.clone().unwrap_or_else(|| workspace_id.clone()),
+        // Kept with the rooms of workspaces, under a scope that is no workspace's id.
+        scope_kind: if own { "workspace".into() } else { p.scope_kind.clone() },
+        scope_id: if own { person_scope(&workspace_id, &user.id) } else { project_id.clone().unwrap_or_else(|| workspace_id.clone()) },
         app_id: p.app_id.clone(),
         room: p.room.clone(),
     };
-    Ok((Room { key, target, workspace_id, project_id }, roles))
+    Ok((Room { key, target, workspace_id, project_id, own }, roles))
+}
+
+/// The scope of what `user` keeps for themselves in a workspace. Neither id has a `~`.
+pub fn person_scope(workspace: &str, user: &str) -> String {
+    format!("{workspace}~{user}")
 }
 
 /// How far this person goes with the shared records of an app made in Builder; none in every other room.
@@ -259,10 +283,13 @@ fn made(tx: &mut Tx<'_>, user: &User, p: &RoomPath, room: &Room, roles: &perm::R
 }
 
 fn not_shared_with_you() -> MiniError {
-    MiniError::forbidden("These records are not shared with you.").with_detail(json!({"code": "collab_forbidden"}))
+    MiniError::forbidden("These records are not shared with you.").with_detail(json!({"code": "collab_forbidden", "can": "none"}))
 }
 
-fn capabilities(r: &perm::Roles) -> Value {
+fn capabilities(r: &perm::Roles, own: bool) -> Value {
+    if own {
+        return json!({"canRead": true, "canWrite": true, "canArrange": true, "canManage": true});
+    }
     json!({
         "canRead": perm::allowed(r, Perm::ReadCollab),
         "canWrite": perm::allowed(r, Perm::WriteCollab),
@@ -322,7 +349,7 @@ pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> M
     let cursor = tx.collab_room_cursor(&room.key)?;
     let head = cursor.as_ref().map_or(0, |(head, _)| *head);
     let since = since.unwrap_or(0).max(0);
-    let mut out = json!({"v": 1, "room": room.key.room, "head": head, "role": perm::collab_role(&roles), "capabilities": capabilities(&roles)});
+    let mut out = json!({"v": 1, "room": room.key.room, "head": head, "role": perm::collab_role(&roles), "capabilities": capabilities(&roles, room.own)});
     out["roomGeneration"] = json!(generation(tx, &room.key)?);
     if let Some(made) = &made {
         out["made"] = made.answer();
@@ -495,7 +522,7 @@ fn send_with_limit(
     let ops: Vec<Option<Op>> = input.ops.iter().map(parse_op).collect();
     let arranges = ops.iter().flatten().any(|o| matches!(o, Op::Arr { .. }));
     let writes = ops.iter().flatten().any(|o| !matches!(o, Op::Arr { .. }));
-    let (can_write, can_arrange) = (perm::allowed(&roles, Perm::WriteCollab), perm::allowed(&roles, Perm::ArrangeCollab));
+    let (can_write, can_arrange) = (room.own || perm::allowed(&roles, Perm::WriteCollab), room.own || perm::allowed(&roles, Perm::ArrangeCollab));
     if (!can_write && !can_arrange) || (writes && !can_write) || (arranges && !can_arrange) {
         return Err(MiniError::forbidden("You have read-only access to this room.")
             .with_detail(json!({"code": "collab_forbidden", "role": perm::collab_role(&roles)})));
@@ -535,7 +562,12 @@ fn send_with_limit(
     let mut votes_hidden = creative && collab_unsigned::hides_votes(collab_unsigned::rules(tx, &room.key)?.as_ref());
     let (mut quiet, mut shown) = (false, false);
     let mut role = made(tx, user, p, &room, &roles)?;
+    // Not a refusal of each change: what waits on their device is still theirs to send when they see the records again.
+    if role.as_ref().is_some_and(collab_roles::Made::closed) {
+        return Err(not_shared_with_you());
+    }
     let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
+    let (records, head_before, mut past) = (collab_roles::is_table(p), head.unwrap_or(0), false);
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {
             rejected.push(json!({"i": i, "code": "invalid"}));
@@ -564,7 +596,13 @@ fn send_with_limit(
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
         if let Some(role) = &role {
-            let refused = if !role.may(&user.id, ns, &key, previous.as_ref().filter(|row| !row.tomb), &value, tomb) { Some("not_yours") }
+            let was = previous.as_ref().filter(|row| !row.tomb);
+            let may = role.may(&user.id, ns, &key, was, &value, tomb)
+                || match was {
+                    Some(row) if ns == "e" && tomb && role.tidies() => collab_roles::left_over(tx, &room.key, p, row)?,
+                    _ => false,
+                };
+            let refused = if !may { Some("not_yours") }
                 else if ns == "e" && !tomb && !role.valid(&key, &value) { Some("invalid") } else { None };
             if let Some(code) = refused {
                 rejected.push(json!({"i": i, "code": code}));
@@ -656,6 +694,9 @@ fn send_with_limit(
         let seq = match head {
             Some(h) => h + 1,
             None => {
+                if room.own && tx.collab_rooms_in(&room.key)? >= MAX_PERSON_ROOMS {
+                    return Err(too_large("You keep too much in this workspace.", json!({"rooms": MAX_PERSON_ROOMS})));
+                }
                 tx.collab_room_create(&room.key, now)?;
                 tx.put_portal_setting(&generation_key(&room.key), &room_generation)?;
                 1
@@ -683,6 +724,9 @@ fn send_with_limit(
             quiet |= votes_hidden && collab_unsigned::is_ballot(&row);
         }
         tx.collab_put_entry_raw(&room.key, &row, &val_json, &fv_json)?;
+        if records && ns == "e" {
+            past |= collab_past::note(tx, &room.key, previous.as_ref(), &row, raw["back"] == true)?;
+        }
         if let Some(named) = named {
             collab_actors::remember(tx, &room.key, &row.key, &named)?;
         }
@@ -716,6 +760,9 @@ fn send_with_limit(
     if head % 64 == 0 || numbered.iter().any(|op| op["op"] == "del" || (op["op"] == "arr" && op["value"].is_null())) {
         tx.collab_purge_tombstones(&room.key, now - TOMBSTONE_MS)?;
     }
+    if past {
+        collab_past::trim(tx, &room.key, head_before, head)?;
+    }
     if count > MAX_ROOM_ENTRIES || bytes > MAX_ROOM_BYTES {
         // The error rolls the whole request back.
         return Err(too_large(
@@ -727,7 +774,8 @@ fn send_with_limit(
     let mut data = json!({"head": head, "roomGeneration": room_generation, "session": session, "ops": numbered});
     // Scope-wide notifications also reach uninvited members and replay readers. Made app rooms
     // can acquire narrower levels later; even old unprotected events must not carry the records.
-    if walkthrough || shown || collab_roles::may_have_levels(p) || super::profiles::tells_too_much(p, &numbered) || data.to_string().len() > INLINE_OPS_BYTES {
+    // What a person keeps for themselves is not in a notice at all: their devices read it.
+    if room.own || walkthrough || shown || collab_roles::may_have_levels(p) || super::profiles::tells_too_much(p, &numbered) || data.to_string().len() > INLINE_OPS_BYTES {
         data = json!({"head": head, "roomGeneration": room_generation, "session": session});
     }
     let mut draft = room.draft(user, data);
@@ -998,6 +1046,10 @@ pub fn walkthrough_invite_candidates(
     let project = room.project_id.as_deref().ok_or_else(walkthrough_changed)?;
     let mut rows = tx.scope_members(MemberScope::Workspace, &room.workspace_id)?;
     rows.extend(tx.scope_members(MemberScope::Project, project)?);
+    let whole = find_project(tx, project)?;
+    if let Some(named) = super::project_shares::named_people(tx, user, &whole)? {
+        rows.retain(|row| named.contains(&row.user_id));
+    }
     rows.retain(|row| row.user_id != user.id && (row.user_id == query || row.name.to_lowercase().contains(&query_folded)));
     rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.user_id.cmp(&b.user_id)));
 
@@ -1111,14 +1163,24 @@ fn build_presence_draft(
         workspace_id,
         project_id,
         target_id: format!("{}/{}", p.app_id, p.room),
+        only: (p.scope_kind == "person").then(|| user.id.clone()),
         data,
     })
+}
+
+/// The room, for somebody who may read it: of an app made in Builder that goes by the person's level there too.
+fn open_for_presence(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::Roles)> {
+    let (room, roles) = open(tx, user, p)?;
+    if made(tx, user, p, &room, &roles)?.is_some_and(|made| made.closed()) {
+        return Err(not_shared_with_you());
+    }
+    Ok((room, roles))
 }
 
 /// `POST …/{room}/presence`: a heartbeat for the open streams. Nothing is stored or audited. Who the peer is
 /// (id, name, role) comes from the caller's token, not from the body.
 pub fn presence(tx: &mut Tx<'_>, user: &User, p: &RoomPath, body: Value) -> MiniResult<CollabDraft> {
-    let (room, roles) = open(tx, user, p)?;
+    let (room, roles) = open_for_presence(tx, user, p)?;
     build_presence_draft(
         room.key.org_id,
         room.workspace_id,
@@ -1131,7 +1193,8 @@ pub fn presence(tx: &mut Tx<'_>, user: &User, p: &RoomPath, body: Value) -> Mini
 }
 
 /// Cached zero-SQLite fast path for `POST …/{room}/presence` heartbeats (invalidated instantaneously on any
-/// org/workspace/project permission change for this user).
+/// org/workspace/project permission change for this user). A room of an app made in Builder has an entry of its own, which
+/// also ends when somebody changes who can do what in that app.
 pub async fn presence_fast(
     store: &crate::store::Store,
     user: &User,
@@ -1144,7 +1207,19 @@ pub async fn presence_fast(
     if !valid_room(&p.room) {
         return Err(MiniError::invalid("Room names are 1 to 64 lower-case letters, digits, '.', '_' or '-'."));
     }
-    if let Some(cached) = store.get_presence_access(&p.org, &p.scope_kind, &p.scope_id, &user.id) {
+    if p.scope_kind == "person" && !p.room.starts_with(PERSON_ROOM) {
+        return Err(MiniError::invalid("The name of a room of your own starts with \"own.\"."));
+    }
+    let levels = collab_roles::version_key(p);
+    let level_ver = levels.as_deref().map_or(0, |key| store.conv_perm_version(key));
+    let own_scope = levels.as_ref().map(|key| {
+        // The room that says who can do what is open to everyone in the workspace; the others go by it.
+        let control = p.room.ends_with(".sharing");
+        format!("{} {key}{}", p.scope_id, if control { " control" } else { "" })
+    });
+    let scope_id = own_scope.as_deref().unwrap_or(&p.scope_id);
+    let cached = store.get_presence_access(&p.org, &p.scope_kind, scope_id, &user.id);
+    if let Some(cached) = cached.filter(|c| c.level_ver == level_ver) {
         return build_presence_draft(
             cached.org_id.to_string(),
             cached.workspace_id.to_string(),
@@ -1160,14 +1235,14 @@ pub async fn presence_fast(
     let (u, p_owned) = (user.clone(), p.clone());
     let (org_id, ws_id, proj_id, role) = store
         .read(move |tx| {
-            let (room, roles) = open(tx, &u, &p_owned)?;
+            let (room, roles) = open_for_presence(tx, &u, &p_owned)?;
             Ok((room.key.org_id, room.workspace_id, room.project_id, perm::collab_role(&roles)))
         })
         .await?;
     store.put_presence_access(
         &p.org,
         &p.scope_kind,
-        &p.scope_id,
+        scope_id,
         &user.id,
         crate::store::CachedCollabPresenceAccess {
             org_id: org_id.as_str().into(),
@@ -1176,19 +1251,23 @@ pub async fn presence_fast(
             collab_role: role,
             perm_ver: pver,
             user_perm_ver: uver,
+            level_ver,
         },
     );
     build_presence_draft(org_id, ws_id, proj_id, p, user, role, body)
 }
 
-/// `DELETE …/{room}`: drops the room and everything in it (owner, admin or manager of the scope).
+/// `DELETE …/{room}`: drops the room and everything in it (owner, admin or manager of the scope; whose it is, for their own).
 pub fn delete(tx: &mut Tx<'_>, user: &User, p: &RoomPath) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, _) = open(tx, user, p)?;
-    perm::require(tx, user, Perm::ManageCollab, &room.target)?;
+    if !room.own {
+        perm::require(tx, user, Perm::ManageCollab, &room.target)?;
+    }
     let deleted = tx.collab_delete_room(&room.key)?;
     // Even an empty room may have an interrupted recovery waiting on a device.
     tx.put_portal_setting(&generation_key(&room.key), &mini_contract::new_id("room"))?;
-    if deleted {
+    // The organisation's log says nothing of what a person keeps for themselves.
+    if deleted && !room.own {
         audit(
             tx,
             Some(&room.key.org_id),

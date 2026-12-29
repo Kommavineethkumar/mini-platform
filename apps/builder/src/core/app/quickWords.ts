@@ -217,11 +217,11 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
     while (pieces[0] && !pieces[0].whole && TAILS.test(pieces[0].text)) first.text += `, ${pieces.shift()?.text}`;
 
     // A visit goes by its result, or a day by its date: there every piece finds its field, the first one too.
-    const words = head.type === "text" || head.type === "long";
+    const words = head.type === "text" || head.type === "long" || head.type === "record";
     if (!words) pieces.unshift(first);
     const values: Record<string, unknown> = {};
     const said: { f: TableField; label: string; value: string }[] = [];
-    const free = (test: (f: TableField) => boolean) => t.fields.filter((f) => (f !== head || !words) && f.type !== "file" && !Object.hasOwn(values, f.name) && test(f));
+    const free = (test: (f: TableField) => boolean) => t.fields.filter((f) => (f !== head || !words) && f.type !== "file" && !f.works && !Object.hasOwn(values, f.name) && test(f));
     const label = (f: TableField) => tools.say(f).replace(/^./, (c) => c.toUpperCase());
     const put = (f: TableField, v: unknown) => {
       values[f.name] = v;
@@ -337,7 +337,8 @@ export function quickWords(tools: ReturnType<typeof recordTools>) {
       values,
       name: words ? name : "",
       said: said.map(({ label, value }) => ({ label, value })),
-      missing: t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !Object.hasOwn(values, f.name)),
+      // What a new record starts with by itself is not asked for (fieldRules.ts `startsItself`).
+      missing: t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && (f.start === undefined || f.start === "last" || (f.type === "text" && f.start === "me")) && !Object.hasOwn(values, f.name)),
       named,
       fits: more > 0 && (own > 0 || (left === 0 && matched > 1)),
       matched,

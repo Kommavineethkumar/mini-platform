@@ -1,6 +1,7 @@
 // The one shopping list. Each line is a thing to buy, made of parts: what a dish needs or what the person typed. The parts keep
 // where they came from, so a line can say what it is for, and a planned dinner is never put on the list twice unnoticed. Pure.
-import { addUp, amountText, isUnit, sameFamily, type UnitId } from "./amount";
+import { addUp, amountText, isUnit, oneKind, sameFamily, type UnitId } from "./amount";
+import { costOut, type KnownOf, readKnown, remember, type Says } from "./costs";
 import { dayInWords } from "./days";
 import { type Dish, ingredientsFor } from "./dish";
 import { alike, apart, foodKey, type GroupId, GROUPS, guessGroup, isBasic, isGroup, shopName } from "./food";
@@ -24,6 +25,8 @@ export interface Shopping {
   meals: Record<string, { date: string; serves: number }>;
   /** Groups the person chose for a thing, by its key: they win over the guess. */
   groups: Record<string, GroupId>;
+  /** Where things are bought and what they cost, by their key (costs.ts). */
+  known: KnownOf;
 }
 /** One thing that is needed. */
 export type Need = Part & { name: string; key: string; group: GroupId };
@@ -51,7 +54,7 @@ function readPart(v: unknown): Part[] {
 }
 
 export function readShopping(v: unknown): Shopping {
-  const s = isObj(v) ? v : {}, out: Shopping = { lines: {}, meals: {}, groups: {} };
+  const s = isObj(v) ? v : {}, out: Shopping = { lines: {}, meals: {}, groups: {}, known: readKnown(s.known) };
   for (const l of Array.isArray(s.lines) ? s.lines : []) {
     if (!isObj(l) || !str(l.id) || !str(l.name)) continue;
     out.lines[l.id] = { id: l.id, name: l.name, group: isGroup(l.group) ? l.group : "other", parts: Array.isArray(l.parts) ? l.parts.flatMap(readPart) : [], at: typeof l.at === "number" ? l.at : 0, ...(typeof l.ticked === "number" ? { ticked: l.ticked } : {}) };
@@ -80,15 +83,20 @@ function needOf(i: Ingredient, groups: Shopping["groups"]): Need {
   return { ...thing(i.item, groups, i.unit === "tin" || i.unit === "can"), text: i.text, ...(n ? { n } : {}), ...(n && i.unit ? { unit: i.unit } : {}), ...(n && i.size ? { size: i.size } : {}) };
 }
 
-/** What a dish needs for some people, and what is left out: basics the person always has, and what is at home now (`isThere`). */
+/** For so many people what a kitchen always has is not enough: 12 people need a glass of oil, 120 need more than a bottle. */
+export const MANY = 20;
+const fromTap = (name: string): boolean => foodKey(name).split(" ").at(-1) === "water";
+
+/** What a dish needs for some people, and what is left out: basics the person always has, and what is at home now (`isThere`).
+ *  For many people only water from the tap is, because nothing here knows how much of the rest there is. */
 export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servings: number, from: Pick<Part, "src" | "day">, groups: Shopping["groups"], basics: readonly string[], isThere: (name: string) => boolean = () => false): { needs: Need[]; leftOut: string[]; atHome: string[] } {
-  const needs: Need[] = [], leftOut: string[] = [], atHome: string[] = [];
+  const needs: Need[] = [], leftOut: string[] = [], atHome: string[] = [], enough = (name: string): boolean => servings < MANY || fromTap(name);
   for (const i of ingredientsFor(d, servings)) {
     if (i.head) continue;
     const whole = isThere(i.item), split = apart(i.item, basics), sides = split.length > 1 || whole ? split : i.item.split(/\s+(?:and|&)\s+/i), names = whole ? [i.item] : sides.some(isThere) ? sides : split;
     for (const name of names) {
-      if (isBasic(name, basics)) leftOut.push(shopName(name).toLowerCase());
-      else if (isThere(name)) atHome.push(shopName(name).toLowerCase());
+      if (isBasic(name, basics) && enough(name)) leftOut.push(shopName(name).toLowerCase());
+      else if (isThere(name) && enough(name)) atHome.push(shopName(name).toLowerCase());
       else needs.push({ ...(names.length > 1 ? { ...thing(name, groups), text: i.text } : needOf(i, groups)), ...from, dish: d.name });
     }
   }
@@ -128,15 +136,17 @@ export const linesOf = (s: Shopping): Line[] => Object.values(s.lines);
 
 export interface Put { /** Lines that are new or grew, in order. */ lines: Line[]; fresh: number; already: Line[] }
 
-/** Puts needs on the list. A thing that is still to buy grows; what is ticked is bought, so more of it is a new line. */
-export function put(s: Shopping, needs: readonly Need[], newId: () => string, now: number): Put {
+/** Puts needs on the list. A thing that is still to buy grows; what is ticked is bought, so more of it is a new line.
+ *  `before`: the lines before a meal was taken out to be put in again; a thing keeps its line, so who gets it still does. */
+export function put(s: Shopping, needs: readonly Need[], newId: () => string, now: number, before: readonly Line[] = []): Put {
+  const same = new Map(before.filter((l) => isLeft(l) && !s.lines[l.id]).map((l) => [foodKey(l.name), l.id]));
   const open = new Map(linesOf(s).filter(isLeft).map((l) => [foodKey(l.name), l])), touched = new Map<string, Line>(), already: Line[] = [];
   let fresh = 0;
   needs.forEach(({ name, key, group, ...part }, i) => {
     const was = open.get(key);
     // Typed again without an amount: it says nothing new.
     if (was && !part.src && !part.dish && !part.n && !part.free) { already.push(was); return; }
-    const next: Line = was ? { ...was, parts: [...was.parts, part] } : { id: newId(), name, group, parts: [part], at: now + i / 1000 };
+    const next: Line = was ? { ...was, parts: [...was.parts, part] } : { id: same.get(key) ?? newId(), name, group, parts: [part], at: now + i / 1000 };
     if (!was) fresh++;
     open.set(key, next);
     s.lines[next.id] = next;
@@ -154,8 +164,8 @@ export function takeOut(s: Shopping, src: string): void {
   }
 }
 
-/** A line with another name, amount or group. Where it came from stays; an amount set by hand stands for all of it. */
-export function changeLine(s: Shopping, l: Line, to: { name?: string; amount?: string; group?: GroupId }): Line {
+/** A line with another name, amount or group, and what is said of where it is bought and its cost. Where it came from stays; an amount set by hand stands for all of it. */
+export function changeLine(s: Shopping, l: Line, to: { name?: string; amount?: string; group?: GroupId } & Says): Line {
   const key = foodKey(to.name ?? l.name), group = to.group ?? (to.name === undefined || key === foodKey(l.name) ? l.group : s.groups[key] ?? guessGroup(to.name));
   if (to.group) s.groups[key] = to.group;
   let parts = l.parts;
@@ -164,6 +174,7 @@ export function changeLine(s: Shopping, l: Line, to: { name?: string; amount?: s
     parts = [...plain, { text: [to.amount, (to.name ?? l.name).toLowerCase()].filter(Boolean).join(" "), ...(read ?? (to.amount ? { free: to.amount } : {})) }];
   }
   const next: Line = { ...l, name: to.name ?? l.name, group, parts };
+  remember(s.known, next.name, lineAmount(next), to, l.name);
   // Renamed to something that is there already: one line, not two.
   const twin = isLeft(l) ? linesOf(s).find((x) => x.id !== l.id && isLeft(x) && foodKey(x.name) === key) : undefined;
   if (!twin) { s.lines[l.id] = next; return next; }
@@ -178,8 +189,7 @@ export function changeLine(s: Shopping, l: Line, to: { name?: string; amount?: s
 /** The amount of a line: compatible units added, others kept apart ("200 g + 1 cup"). */
 export function lineAmount(l: Pick<Line, "parts">): string {
   const sums: { unit?: UnitId; size?: string; parts: { n: number; unit?: UnitId }[] }[] = [];
-  for (const p of l.parts) {
-    if (!p.n) continue;
+  for (const p of oneKind(l.parts.flatMap(({ n, unit, size }) => (n ? [{ n, unit, size }] : [])))) {
     const same = sums.find((x) => sameFamily(x.unit, p.unit) && x.size === p.size), one = { n: p.n, ...(p.unit ? { unit: p.unit } : {}) };
     if (same) same.parts.push(one); else sums.push({ unit: p.unit, size: p.size, parts: [one] });
   }
@@ -195,19 +205,19 @@ export function partText(p: Part, today: string): string {
   return `${p.text}${dish}${p.who || !dish ? `, added by ${by}` : ""}`;
 }
 
-export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[]; /** On a shared list: "Asha got it". */ got?: string; /** And who will, while it is still to buy: "Asha gets it". */ gets?: string; mine?: boolean }
+export interface ItemOut { id: string; name: string; amount: string; ticked: boolean; group: GroupId; for: string[]; /** On a shared list: "Asha got it". */ got?: string; /** And who will, while it is still to buy: "Asha gets it". */ gets?: string; mine?: boolean; /** Where it is bought. */ from?: string; /** What this much of it costs, going by what it cost before. */ cost?: number; currency?: string }
 export interface GroupOut { id: GroupId; name: string; items: ItemOut[] }
 
-export const itemOut = (l: Line, today: string): ItemOut => ({ id: l.id, name: l.name, amount: lineAmount(l), ticked: !isLeft(l), group: l.group, for: l.parts.map((p) => partText(p, today)) });
+export const itemOut = (l: Line, today: string, known: KnownOf): ItemOut => ({ id: l.id, name: l.name, amount: lineAmount(l), ...costOut(lineAmount(l), known[foodKey(l.name)]), ticked: !isLeft(l), group: l.group, for: l.parts.map((p) => partText(p, today)) });
 
 /** The list in its groups, in the order they were added, with what is ticked at the end of each group. */
 export function groupsOf(s: Shopping, today: string): GroupOut[] {
   const lines = linesOf(s).sort((a, b) => (a.ticked ?? 0) - (b.ticked ?? 0) || a.at - b.at);
-  return GROUPS.map((g) => ({ id: g.id, name: g.name, items: lines.filter((l) => l.group === g.id).map((l) => itemOut(l, today)) })).filter((g) => g.items.length);
+  return GROUPS.map((g) => ({ id: g.id, name: g.name, items: lines.filter((l) => l.group === g.id).map((l) => itemOut(l, today, s.known)) })).filter((g) => g.items.length);
 }
 
 /** What is still to buy, as text to send or print. */
-export function listText(groups: readonly GroupOut[]): string {
+export function listText(groups: readonly { name: string; items: readonly ItemOut[] }[]): string {
   return groups.map((g) => ({ name: g.name, items: g.items.filter((i) => !i.ticked) })).filter((g) => g.items.length)
     .map((g) => [g.name, ...g.items.map((i) => `- ${[i.name, i.amount].filter(Boolean).join(", ")}`)].join("\n")).join("\n\n");
 }

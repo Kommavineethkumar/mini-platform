@@ -52,6 +52,8 @@ function usual(f: TableField, t: TableSpec, i: number, now: number, ids: readonl
     case "yesno": return i % 3 === 0;
     case "choice": return at(f.options ?? [], i);
     case "link": return ids.length ? at(ids, i * 3) : undefined;
+    // Nothing of another app is in a test copy: the name is what there is.
+    case "record": return /person|people|contact|member|guest|student|patient|employee|staff/i.test(f.kind ?? "") ? person : `${at(FIRMS, i)} ${at(KINDS, i * 5)}`;
     case "email": return `${at(FIRST, i)}.${at(LAST, i * 7)}${f.unique ? i + 1 : ""}@example.com`.toLowerCase();
     case "url": return `https://example.com/${at(FIRMS, i).toLowerCase()}${f.unique ? `/${i + 1}` : ""}`;
     case "list": return [at(PLACE, i), at(KINDS, i)].slice(0, 1 + (i % 2));
@@ -73,6 +75,7 @@ function hard(f: TableField, i: number, now: number, ids: readonly string[]): un
     case "yesno": return i % 2 === 0;
     case "choice": return at(f.options ?? [], i);
     case "link": return ids.length ? at(ids, i) : undefined;
+    case "record": return i % 2 ? { ref: `dev.mini.gone/none/gone${i}`, name: at(HARD, i) } : at(HARD, i);
     case "email": return i === 0 ? "anastasia.konstantinopoulou-featherstonehaugh@northern-regional-housing.example.com" : `person${i}@example.com`;
     case "url": return `https://example.com/a/very/long/address/that/goes/on/${"and-on-".repeat(8)}/${i}`;
     case "list": return i % 2 === 0 ? [LONG_NAME, LONG_WORD, "Q", ...PLACE] : [];

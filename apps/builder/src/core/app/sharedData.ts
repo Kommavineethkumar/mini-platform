@@ -16,9 +16,11 @@
 // Pure: no DOM at module level, no Preact. `sharedDataHost` and `bootSharedData` are serialised with `toString()`, so
 // neither may reference anything outside its own body.
 import type { RepairProblem } from "./prompt";
+import { timesHere } from "@mini/types/recordTimes";
+import { JOINED_FROM } from "./joined";
 import { attrsOf } from "./look";
 import { kindOf, tableKind } from "./recordKinds";
-import { RECORD_PREFIX, type TableField, type TableSpec } from "./records";
+import { plainSource, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec } from "./records";
 
 export const SHARED_ATTR = "data-mini-shared";
 /** `mini.shared` as a call or feature check, never `somemini.shared` or `x.mini.shared`. */
@@ -112,6 +114,7 @@ const toContractId = (raw: string): string => {
 const humanLabel = (name: string): string => {
   const words = name
     .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])(?![A-Z])/g, (_all, before: string, next: string) => `${before} ${next.toLowerCase()}`)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/\s+/g, " ")
     .trim();
@@ -145,7 +148,12 @@ export function stripComments(code: string): string {
 
 /** Fields that say how to reach or pay a person, or what only they should tell. Offered only when the app names them itself. */
 const PERSONAL = /(?:^|[^a-z])(?:e-?mail|phone|mobile|tel|whatsapp|address|birth(?:day|date)?|dob|salary|wage|pay|iban|bank|account|card|passport|ssn|tax|password|passcode|pin|secret|token|health|medical|diagnosis|allerg(?:y|ies)|private)(?![a-z])/i;
-const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !PERSONAL.test(humanLabel(f.name)) && !PERSONAL.test(f.label ?? "");
+/** The same for a field that is called this and nothing more: "Contact next" is a date, "Contact" is somebody's number. */
+const PERSONAL_NAME = /^\s*(?:contacts?(?: details| info| number)?|food|diet|dietary needs|medicines?|medication|symptoms?)\s*$/i;
+const isPersonal = (name: string): boolean => PERSONAL.test(name) || PERSONAL_NAME.test(name);
+const describesIt = (f: TableField): boolean => f.type !== "long" && f.type !== "email" && !isPersonal(humanLabel(f.name)) && !isPersonal(f.label ?? "")
+  // Under another name it still holds what people put in before.
+  && !(f.moved ?? []).some((o) => o.type === "email" || isPersonal(humanLabel(o.name)));
 
 /** What the rows of a set from `table` are, when the set has the field that names one. */
 function recordOf(table: TableSpec, fields: readonly SharedFieldSpec[], said?: string): SharedRecordSpec | undefined {
@@ -160,7 +168,6 @@ const saysMore = (f: TableField, tables: readonly TableSpec[]): Pick<SharedField
   return { ...(to ? { names: { table: to.name, title: to.title } } : {}), ...(f.was ? { was: f.was } : {}) };
 };
 
-/** A table as a contract-valid `SharedSetSpec`: as its `shareData` says, or by itself. Trims field names within `NAMES_MAX`. */
 /** What a set holds, for the question Mini asks about it: "The name, city and stage of each customer." */
 function whatIsIn(fields: readonly SharedFieldSpec[], table: TableSpec): string {
   const said = fields.slice(0, 4).map((f) => lowerFirst(f.name));
@@ -170,6 +177,7 @@ function whatIsIn(fields: readonly SharedFieldSpec[], table: TableSpec): string 
 /** "Due date" in the middle of a sentence; a name in capitals stays as it is. */
 const lowerFirst = (s: string) => (/^[A-Z][^A-Z]*$/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
+/** A table as a contract-valid `SharedSetSpec`: as its `shareData` says, or by itself. Trims field names within `NAMES_MAX`. */
 function setFromTable(table: TableSpec, tables: readonly TableSpec[]): SharedSetSpec | null {
   const opt = table.shareData;
   if (opt === false) return null;
@@ -341,6 +349,18 @@ export function readOfferedSharedData(html: string, tables: readonly TableSpec[]
   return { sets, problems };
 }
 
+/**
+ * Whether the person's other apps can use a table, and what they get of it, for its switch (ui/FieldsPanel.tsx). Null when there is
+ * nothing to switch: it has only personal fields and long texts, or the app offers it in a block of its own (`data-mini-shared`).
+ */
+export function tableOffer(html: string, tables: readonly TableSpec[], name: string): { on: boolean; says: string } | null {
+  const fromIt = (shareData?: TableSpec["shareData"]) => readOfferedSharedData(html, tables.map((t) => (t.name === name ? { ...t, shareData } : t))).sets.find((s) => s.from.kind === "table" && s.from.table === name);
+  if (fromIt(false)) return null;
+  const now = tables.find((t) => t.name === name)?.shareData;
+  const set = fromIt(now === false ? undefined : now);
+  return set ? { on: now !== false, says: set.description } : null;
+}
+
 /** Contract-valid `manifest.sharedData` entries for an HTML app, or empty when it offers none. */
 export function sharedDataManifest(tables: readonly TableSpec[], html: string): Record<string, unknown>[] {
   return readOfferedSharedData(html, tables).sets.map((s) => ({
@@ -355,6 +375,7 @@ export function sharedDataManifest(tables: readonly TableSpec[], html: string): 
 interface SharedWorkerCfg {
   ls: string;
   rec: string;
+  joined: string;
   teamKey?: string;
   rowsMax: number;
   textMax: number;
@@ -368,21 +389,26 @@ export function sharedDataWorkerSource(tables: readonly TableSpec[], html: strin
   const cfg: SharedWorkerCfg = {
     ls: lsPrefix,
     rec: RECORD_PREFIX,
+    joined: JOINED_FROM,
     ...(teamKey ? { teamKey } : {}),
     rowsMax: SHARED_LIMITS.rowsMax,
     textMax: SHARED_LIMITS.textMax,
     sets,
   };
   const data = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  return `(${sharedDataHost.toString()})(${data})`;
+  // A field with another name than before is read by the same rules as in the app (records.ts, "A field that changed").
+  const from = tables.filter((t) => t.fields.some((f) => f.moved) && sets.some((s) => s.from.kind === "table" && (s.from.table === t.name || s.fields.some((f) => f.names?.table === t.name))));
+  const read = from.length ? `{tables:${JSON.stringify(from).replace(/</g, "\\u003c")},tools:(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},null,null,${plainSource(from)})}` : "undefined";
+  return `(${sharedDataHost.toString()})(${data},${read},(${timesHere.toString()}))`;
 }
 
 /** Serialised into worker.js — must not reference anything outside its own body. */
-function sharedDataHost(cfg: SharedWorkerCfg) {
+function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; tools: Pick<ReturnType<typeof recordTools>, "read"> }, here: (value: Record<string, unknown>) => Record<string, unknown> = timesHere) {
   const coerce = (val: unknown, kind: string): string | number | boolean | null => {
     if (val === null || val === undefined) return null;
     if (kind === "text") {
-      const s = Array.isArray(val) ? val.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : String(val);
+      // A record of another app (`{ ref, name }`) goes by its name.
+      const s = Array.isArray(val) ? val.map((x) => String(x ?? "").trim()).filter(Boolean).join(", ") : typeof val === "object" ? String((val as { name?: unknown }).name ?? "") : String(val);
       // biome-ignore lint/suspicious/noControlCharactersInRegex: strips control characters from shared row values
       const out = s.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, cfg.textMax);
       return out || null;
@@ -423,48 +449,93 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
       const setId = input && typeof input === "object" ? String((input as { set?: unknown }).set ?? "") : "";
       const spec = cfg.sets.find((s) => s.id === setId);
       if (!spec) throw Object.assign(new Error("This app has no such data."), { code: "not_found" });
-      const recordsOf = async (table: string, max: number): Promise<Record<string, unknown>[]> => {
-        const out: Record<string, unknown>[] = [];
-        if (cfg.teamKey && ctx.context?.account) {
-          try {
-            const live = (await ctx.cap("collab.room", "read", { room: `${cfg.teamKey}.t-${table}`, scope: "workspace" })) as {
-              live?: unknown;
-              entries?: unknown;
-            } | null;
-            if (live && live.live === true && Array.isArray(live.entries)) {
-              for (const entry of live.entries) {
-                if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-                const val = (entry as { value?: unknown; tomb?: unknown }).tomb === true ? null : (entry as { value?: unknown }).value;
-                if (!val || typeof val !== "object" || Array.isArray(val)) continue;
-                const rec = val as Record<string, unknown>;
-                if (rec.demo === true) continue;
-                out.push(typeof rec.id === "string" ? rec : { ...rec, id: (entry as { id?: unknown }).id });
-              }
-              // A confirmed empty shared table is still the shared table, not the person's private copy.
-              return out;
-            }
-          } catch (err) {
-            // The worker bridge preserves Mini error codes. A read refusal is not an offline fallback.
-            const code = (err as { code?: unknown } | null)?.code;
-            if (code === "forbidden" || code === "request_denied") throw err;
-            // Offline or host without collab.room: fall back to local records below.
-          }
-        }
-        const prefix = `${cfg.rec}${table}:`;
+      const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+      const kept = async (key: string): Promise<unknown> => ((await ctx.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value;
+      const under = async (prefix: string, max: number): Promise<[string, unknown][]> => {
         const listed = (await ctx.cap("storage.kv", "list", { prefix })) as { keys?: unknown } | null;
         const keys = Array.isArray(listed?.keys) ? listed.keys.filter((k): k is string => typeof k === "string").slice(0, max) : [];
+        const out: [string, unknown][] = [];
         for (let i = 0; i < keys.length; i += 500) {
           const got = (await ctx.cap("storage.kv", "getMany", { keys: keys.slice(i, i + 500) })) as { values?: Record<string, unknown> } | null;
-          for (const [key, val] of Object.entries(got?.values ?? {})) {
-            if (!val || typeof val !== "object" || Array.isArray(val)) continue;
-            const rec = val as Record<string, unknown>;
-            if (rec.demo === true) continue;
-            out.push(typeof rec.id === "string" ? rec : { ...rec, id: key.slice(prefix.length) });
+          for (const [key, val] of Object.entries(got?.values ?? {})) out.push([key.slice(prefix.length), val]);
+        }
+        return out;
+      };
+      /** A room of the app. "away": the Portal can't be reached. "no": it lets this person see none of it. */
+      const room = async (name: string): Promise<Record<string, unknown>[] | "away" | "no"> => {
+        try {
+          const got = await ctx.cap("collab.room", "read", { room: name, scope: "workspace" });
+          return isObj(got) && got.live === true && Array.isArray(got.entries) ? got.entries.filter(isObj).filter((e) => e.tomb !== true) : "no";
+        } catch (e) {
+          const code = isObj(e) || e instanceof Error ? String((e as { code?: unknown }).code ?? "") : "";
+          const detail = (e as { detail?: { code?: unknown } } | null)?.detail;
+          // An explicit role-scoped read refusal is not a choice to use private records, nor an empty table.
+          if (code === "request_denied" || (code === "forbidden" && detail?.code === "collab_forbidden")) throw e;
+          return code === "forbidden" || code === "not_found" ? "no" : "away";
+        }
+      };
+      /**
+       * Where the shared copy is on this device, when shared records are what this person sees in the app itself: they joined, and
+       * nobody stopped sharing since. Null: their own records. The app keeps both marks (sdk/js/src/teamRecords.ts), but it may
+       * have been closed when somebody stopped, so the Portal is asked too.
+       */
+      const sharedAt = async (): Promise<string | null> => {
+        if (!cfg.teamKey || !ctx.context?.account) return null;
+        const mark = await kept("team/v1/in-use");
+        const at = isObj(mark) && typeof mark.at === "string" ? mark.at : "";
+        const start = "collab/v1/t/", end = `/${cfg.teamKey}.t-`;
+        if (!at.startsWith(start) || !at.endsWith(end)) return null;
+        const said = await room(`${cfg.teamKey}.sharing`);
+        if (said === "away") return at;
+        const now = said === "no" ? null : said.find((e) => e.id === "sharing")?.value;
+        if (!isObj(now) || now.on !== true) return null;
+        const known = await kept(`team/v1/${cfg.teamKey}/${at.slice(start.length, -end.length)}`);
+        const choice = isObj(known) && isObj(known.choice) ? known.choice : null;
+        return choice?.using === "team" && choice.round === now.at ? at : null;
+      };
+      let where: Promise<string | null> | undefined;
+      const recordsOf = async (table: string, max: number): Promise<Record<string, unknown>[]> => {
+        where ??= sharedAt();
+        const at = await where;
+        if (at) {
+          const current = async (offline = false) => {
+            const mark = await kept("team/v1/in-use");
+            if (!isObj(mark) || mark.at !== at) throw new Error("The shared records changed while being read. Open the app to check them.");
+            if (offline && await kept(`${at}${table}/access-removed`) === true) {
+              throw Object.assign(new Error("These shared records are not available here."), { code: "forbidden", detail: { code: "collab_forbidden" } });
+            }
+          };
+          await current();
+          const out = new Map<string, Record<string, unknown>>();
+          const put = (id: unknown, value: unknown, time: unknown) => {
+            if (typeof id === "string" && isObj(value) && value.demo !== true) out.set(id, { ...here(value), id, updatedAt: time });
+          };
+          const live = await room(`${cfg.teamKey}.t-${table}`);
+          if (live === "no") return [];
+          await current(live === "away");
+          if (live !== "away") for (const e of live) put(e.id, e.value, e.at);
+          // No connection: the copy on this device, as the app itself shows it, only before a known read refusal.
+          else for (const [id, e] of await under(`${at}${table}/e/`, 20000)) if (isObj(e) && e.tomb !== true) put(id, e.value, e.at);
+          // What this person changed and is still on its way.
+          await current(live === "away");
+          const waiting = await under(`${at}${table}/q2/`, 5000);
+          await current(live === "away");
+          for (const [, draft] of waiting.sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+            const op = isObj(draft) && isObj(draft.op) ? draft.op : null;
+            if (op?.op === "del") out.delete(String(op.id));
+            else if (op?.op === "set") put(op.id, op.value, Date.now());
           }
+          return [...out.values()];
+        }
+        const out: Record<string, unknown>[] = [];
+        for (const [id, val] of await under(`${cfg.rec}${table}:`, max)) {
+          if (!isObj(val) || val.demo === true) continue;
+          out.push(typeof val.id === "string" ? val : { ...val, id });
         }
         return out;
       };
       let rawRows: Record<string, unknown>[] = [];
+      const seen = (name: string, saved: Record<string, unknown>): Record<string, unknown> => { const t = moved?.tables.find((x) => x.name === name); return (t && moved?.tools.read(t, saved)) || saved; };
       // The names of the records other tables' rows are linked to, by table and id.
       const named: Record<string, Map<string, unknown>> = {};
       if (spec.from.kind === "table") {
@@ -473,7 +544,7 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
         for (const f of spec.fields) {
           if (!f.names) continue;
           const { table, title } = f.names;
-          named[table] ??= new Map((await recordsOf(table, 5000)).map((rec) => [String(rec.id), rec[title]]));
+          named[table] ??= new Map((await recordsOf(table, 5000)).map((rec) => [String(rec.id), seen(table, rec)[title]]));
         }
       } else {
         const got = (await ctx.cap("storage.kv", "get", { key: cfg.ls + spec.from.key })) as { value?: unknown } | null;
@@ -496,7 +567,8 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
             : [];
         rawRows = arr.filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x));
       }
-      const rows = rawRows.slice(0, cfg.rowsMax).map((rec) => {
+      const rows = rawRows.slice(0, cfg.rowsMax).map((saved) => {
+        const rec = spec.from.kind === "table" ? seen(spec.from.table, saved) : saved;
         const row: Record<string, string | number | boolean | null> = {};
         for (const f of spec.fields) {
           let value = rec[f.source ?? f.id];
@@ -505,6 +577,8 @@ function sharedDataHost(cfg: SharedWorkerCfg) {
           row[f.id] = coerce(value, f.kind);
         }
         if (spec.record && typeof rec.id === "string") row._id = rec.id;
+        // Joined from others: what another app keeps of those is this one now.
+        if (spec.record && Array.isArray(rec[cfg.joined])) return { ...row, _was: rec[cfg.joined] };
         return row;
       });
       return { rows };
@@ -700,8 +774,8 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
       if (over) return;
       const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
       const code = (e as { code?: unknown } | null)?.code;
-      const reason = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason;
-      const why = code === "request_denied" || reason === "said_no" ? "said_no" : reason === "not_offered" ? "gone" : fallbackWhy;
+      const reason = String((e as { detail?: { reason?: unknown } } | null)?.detail?.reason);
+      const why = reason === "source_unavailable" ? "source_unavailable" : code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : ["not_offered", "app_missing", "app_off", "kind_gone", "changed"].includes(reason) ? "gone" : fallbackWhy;
       onProblem?.(msg, why);
     };
     const refresh = async () => {
@@ -742,7 +816,7 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
           watchId?: string;
           leaseMs?: number;
           data?: unknown;
-          problem?: { says?: string };
+          problem?: { says?: string; code?: string };
         } | null;
         if (over) {
           if (w?.watchId) void host.cap("shared.data", "unwatch", { watchId: w.watchId }).catch(() => undefined);
@@ -752,7 +826,7 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
         if (watchId) renew(w?.leaseMs ?? 60_000);
         if (mine !== turn) return;
         if (w?.data) onRows(w.data);
-        else if (w?.problem?.says) onProblem?.(w.problem.says, "failed");
+        else if (w?.problem?.says) onProblem?.(w.problem.says, w.problem.code === "source_unavailable" ? "source_unavailable" : "failed");
       } catch (e) {
         problem(e);
       } finally {
@@ -774,6 +848,10 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
       if (!hidden()) void start();
     };
     doc.addEventListener("visibilitychange", onVis);
+    // Mini marks the page of an app in a tab that is not on screen, which raises no event of its own.
+    const Observer = (doc.defaultView as unknown as { MutationObserver?: typeof MutationObserver } | null)?.MutationObserver;
+    const seen = Observer ? new Observer(onVis) : null;
+    seen?.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
     const stop = () => {
       if (over) return;
       over = true;
@@ -781,6 +859,7 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
       clearTimeout(timer);
       offEv?.();
       doc.removeEventListener("visibilitychange", onVis);
+      seen?.disconnect();
       if (watchId !== null) void host.cap("shared.data", "unwatch", { watchId }).catch(() => undefined);
     };
     active.add(stop);
@@ -792,21 +871,25 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
 
 // ---- dynamic prompt guidance (injected in engine.ts only when relevant) -----------------------------------------------
 
-const SHARE_INTENT = /\b(?:share(?:d)?\s+data|live\s+data\s+(?:from|with|to)\s+other|expose\s+(?:to|for)\s+other\s+apps|other\s+apps?\s+can\s+(?:read|watch|subscribe)|mini\.shared|shareData|data-mini-shared)\b/i;
+const SHARE_INTENT = /\b(?:share(?:d)?\s+data|(?:to|with|from|for|by|in|out of|away from)\s+(?:my\s+|your\s+|the\s+|any\s+)?other\s+apps?|live\s+data\s+(?:from|with|to)\s+other|expose\s+(?:to|for)\s+other\s+apps|other\s+apps?\s+can\s+(?:read|watch|subscribe)|mini\.shared|shareData|data-mini-shared)\b/i;
 
 /** Concise guidance for offering and consuming live `shared.data`, injected only when relevant. */
 export function sharedDataPromptText(ask: string | undefined, knownSets: readonly ListedSharedSet[] = [], beforeHtml?: string): string {
   const already = Boolean(beforeHtml && (beforeHtml.includes(SHARED_ATTR) || beforeHtml.includes('"shareData"') || usesSharedDataRead(beforeHtml)));
   const wanted = Boolean(ask && SHARE_INTENT.test(ask));
-  if (!already && !wanted && knownSets.length === 0) return "";
+  // Sets without a kind of record are named here; a kind has its own words (recordsPrompt.ts).
+  const said = ` ${(ask ?? "").toLowerCase()} `;
+  const named = knownSets.filter((s) => !s.record && [s.appName, s.title].some((name) => name.length > 2 && said.includes(name.toLowerCase())));
+  if (!already && !wanted && named.length === 0) return "";
+  const shown = already || wanted ? knownSets : named;
   const lines = [
     "LIVE SHARED DATA BETWEEN MINI APPS",
-    '- Offer a table\'s rows live to other Mini apps by adding `"shareData": { "id": "upcoming", "title": "Upcoming items", "description": "One short sentence.", "fields": ["name", "date"] }` to that table in `<script type="application/json" data-mini-tables>`, or declare `<script type="application/json" data-mini-shared>[{"id":"items","title":"Items","description":"Short sentence.","from":"ls:myKey","fields":[{"id":"name","name":"Name","kind":"text"}]}]</script>` (field kinds: text, number, date, time, flag). Declaring shares nothing until the person approves each reading app.',
+    '- Each table in `<script type="application/json" data-mini-tables>` is offered to the person\'s other apps by itself, as its kind of record, without long texts, files and personal fields. To say it differently, add `"shareData": { "fields": ["name", "date"], "description": "One short sentence." }` to the table; `"shareData": false` keeps the table to this app. Rows that are not in a table: `<script type="application/json" data-mini-shared>[{"id":"items","title":"Items","description":"Short sentence.","from":"ls:myKey","fields":[{"id":"name","name":"Name","kind":"text"}]}]</script>` (field kinds: text, number, date, time, flag). Offering shares nothing until the person approves each reading app.',
     '- Read live data shared by another app with `mini.shared.watch(appId, setId, function (data) { ... }, function (says, why) { ... })` (returns a stop function) or once with `await mini.shared.read(appId, setId)`, or discover sets with `await mini.shared.list()`. Always guard: `if (typeof mini !== "undefined" && mini.shared)`.',
   ];
-  if (knownSets.length > 0) {
+  if (shown.length > 0) {
     lines.push("Shared sets currently offered on this Mini:");
-    for (const s of knownSets.slice(0, 12)) {
+    for (const s of shown.slice(0, 12)) {
       const f = s.fields.map((x) => `${x.id}:${x.kind}`).join(", ");
       lines.push(`- ${s.app} / ${s.set} (${s.appName} — ${s.title}): ${s.description} [${f}]`);
     }

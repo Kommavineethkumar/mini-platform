@@ -41,6 +41,8 @@ export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type MiniShared, type P
 export { PAD_BUTTONS_MAX, PAD_NOTES_MAX, type MiniPhone, type PhonePad, type PhonePadButton } from "./phone";
 export type { KnownWord, MiniWords } from "./words";
 export { PLACES_HIDE } from "./places";
+export type { AppPin, AppPinChanged, AppPinsRead, MiniAppPins, PinApp, PinOffer, PinRow, PinShow, PinWhat } from "./appPins";
+export type { AppField, AppFieldType, AppFieldValue, AppRecord, AppRecordChanged, AppRecordKind, AppRecordState, AppRecordsRead, AppTable, MiniAppRecords } from "./appRecords";
 export type { LookAnswer, MiniPlaces, OtherPlace, PlacesAnswer, TakeAnswer, TakeAsk, TakeWhat } from "./places";
 export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
 export { scrollView, VIEW_SCROLL, type ScrollAnswer, type ScrollRequest } from "./viewScroll";

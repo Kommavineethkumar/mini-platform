@@ -1,8 +1,14 @@
 // The sandboxed preview: a document for an `<iframe sandbox="allow-scripts" srcdoc=…>`. Opaque origin, no network, no access to the real
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts. An html app (`draft.app`) is previewed as its own page
 // instead, by `buildAppDoc` (build plan §1.9).
+import type { Home } from "@mini/types/homeBoot";
 import { deriveCaps } from "./app/permissions";
-import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
+import { daysSource, ownDate, ownDays } from "./app/days";
+import { hasFiles } from "./app/files";
+import { readTables } from "./app/records";
+import { languageBoot, pageLanguage, wordsFor } from "./app/language";
+import { translate } from "./app/words";
+import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SLOW_ASK_MESSAGE, SLOW_FETCH_MESSAGE, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
 import { readSamples } from "./app/samples";
 import { callIdOk, callSamples } from "./app/siteCalls";
@@ -11,8 +17,10 @@ import { lockPage } from "./app/lockPage";
 import { bootRealUse } from "./app/realPreview";
 import { toolPageScripts } from "./app/tools";
 import { appBootSource } from "./app/runtime";
+import { SAMPLES_KEY, samplesAtStartSource } from "./app/sampleRecords";
 import { runnableScript, sanitize } from "./app/sanitize";
-import { surfacesOf } from "./app/surfaces";
+import { scriptText, surfacesOf } from "./app/surfaces";
+import { bootTour, tourKit, type TourConfig } from "./app/tour";
 import { calledUses } from "./app/uses";
 import { blueprint, partsOf } from "./blueprints";
 import { appCapabilities, draftToManifest } from "./generate";
@@ -34,6 +42,8 @@ import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
 import { usesActions } from "./app/crossApp";
 import { appKitStyle, blocksFor } from "./app/kit";
+import { bootEmptyDays, EMPTY_DAYS_CSS } from "./app/emptyDays";
+import { bootTextRoom, pageByText, sizesByText } from "./app/textRoom";
 import tokensCss from "../../node_modules/@mini/kit/src/tokens.css?raw";
 
 export interface PreviewOptions {
@@ -95,6 +105,9 @@ const previewTokens = tokensCss.replace(/@font-face\s*\{[^}]*\}/g, "");
 
 /** No network, no frames, no forms: the same for both kinds of preview. */
 const CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`;
+
+/** The same for an app that shows documents: their reader works in a worker, which is started from text and has no network either. */
+const CSP_DOCUMENTS = CSP_META.replace("; base-uri", "; worker-src blob:; base-uri");
 
 /** Text that is safe inside a `<script>` or `<style>` element. */
 const inScript = (s: string) => s.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
@@ -165,6 +178,8 @@ export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow
 
 export interface AppPreviewOptions {
   theme: "light" | "dark";
+  /** The app's icon as a data: address (appIcon.ts `drawnUrl`), which a page with an `.app-mark` shows beside its name. */
+  icon?: string;
   /** What localStorage holds at start, keyed as the app names it (the "With sample data" fixture). Absent: empty. */
   kv?: Record<string, unknown>;
   /**
@@ -172,6 +187,9 @@ export interface AppPreviewOptions {
    * (`__mb.memory(kv)`, which has `dump()`). The smoke run (§1.10) uses it; the preview leaves it out.
    */
   smoke?: string;
+  /** With `smoke`: how things are for the person who opens it (app/clear.ts). "slow": what the app asks of a website or the AI model waits,
+   *  then fails with the words a person gets. "look": its shared records are there to look at only. */
+  as?: "slow" | "look";
   /** Point at your app (Labs `labsPointAt`): add the pointer that outlines, pins and glows what the person points at (point.ts). */
   point?: boolean;
   /** With `point`: a picked part can be changed there by hand (Click to edit, handFrame.ts). */
@@ -193,6 +211,8 @@ export interface AppPreviewOptions {
   watch?: boolean;
   /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
   pointAt?: boolean;
+  /** The tour for new people: add the script that shows the maker's steps in the app, and says what a step can point at (app/tour.ts). */
+  tour?: TourConfig;
   /** Test and fix: add the script that measures a copy, or rings a part in one that is looked at (testFrame.ts). */
   test?: Pick<TestFrameConfig, "run" | "smooth">;
   /** The app's screens (screens.ts): add the script that says which screens there are and opens one when Builder asks. */
@@ -210,8 +230,15 @@ export interface AppPreviewOptions {
    * locked first (app/lockPage.ts). `answers` is off then, so nothing the page holds is put to a model. Never in the smoke run.
    */
   real?: boolean;
+  /** Builder hands the page Mini's script that shows a PDF or an Office file when one is opened (ui/documents.ts), as Mini does for an
+   *  installed app. Not for a page with the person's own data, where only the scripts it began with may run. */
+  documents?: boolean;
   /** Builder says beside the app that other apps' data is a sample, so the page does not say it too. */
   noted?: boolean;
+  /** Settings, General, Text size, as a multiple of the usual size (app/textRoom.ts). An installed app hears it from Mini. */
+  textScale?: number;
+  /** Settings, General, Motion, as it comes out with the computer's own setting (app/calm.ts). An installed app hears it from Mini. */
+  motion?: "full" | "reduced";
 }
 
 /** How long a copy waits before its first picture, for an app that reads what it kept, and after opening each screen. */
@@ -244,23 +271,26 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const real = Boolean(o.real) && !o.smoke;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
+  const documents = Boolean(o.documents) && !o.smoke && !real && hasFiles(readTables(page).tables);
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, motion: o.motion, documents, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
   // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
   const reachConfig: PreviewReachConfig = {
     channel,
     sites: derived.sites,
     ask: derived.caps.includes("model"),
     answers: Boolean(o.answers) && !o.smoke && !real,
-    away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
+    ...(o.smoke && o.as === "slow" ? { hold: true } : {}),
+    away: o.smoke && o.as === "slow" ? { fetch: SLOW_FETCH_MESSAGE, ask: SLOW_ASK_MESSAGE } : o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
     // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
-    samples: o.smoke && o.theme === "dark" ? [] : previewSamples(page),
+    samples: o.smoke && (o.theme === "dark" || o.as === "slow") ? [] : previewSamples(page),
     sampleNote: o.smoke || (o.noted && !derived.sites.length) ? "" : PREVIEW_SAMPLE_NOTE,
   };
   const samples = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
   const reach = real ? `(${inScript(bootRealUse.toString())})(window, ${asJson({ channel })}, ${samples})` : samples;
-  const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : "";
+  const together = o.together && !o.smoke ? `, (${inScript(bootTogether.toString())})(window, ${asJson({ channel, me: o.together, waitMs: TOGETHER_WAIT_MS })})` : o.smoke && o.as === "look" ? ", async (own) => ({ ...own, may: () => false })" : "";
   const preview = `(${inScript(bootAppPreview.toString())})(window, ${asJson(config)}, ${reach}${together})`;
+  const room = textRoomSource(o.textScale);
   const pointer = o.point && !o.smoke ? `\n(${inScript(bootPointer.toString())})(window, ${asJson({ channel })}${o.hand ? `, (${inScript(bootHand.toString())})(window, ${asJson({ channel, attr: SOURCE_ATTR, block: HAND_ATTR, mark: MARK_ATTR, palette: paletteOf(page).map((p) => p.name) })})` : ""});` : "";
   const words = o.words && !o.smoke ? `\n(${inScript(bootWords.toString())})(window, ${asJson({ channel, max: MAX_WORDS })});` : "";
   const look = o.look && !o.smoke ? `\n(${inScript(bootLook.toString())})(window, ${asJson({ channel })});` : "";
@@ -270,21 +300,28 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const pointAt = o.pointAt && !o.smoke
     ? `\n(${inScript(bootPointAt.toString())})(window, ${asJson({ channel })}, ${inScript(partWords.toString())}, ${inScript(readPointAt.toString())}, ${inScript(findParts.toString())});`
     : "";
+  const tour = o.tour && !o.smoke ? `\n(${inScript(bootTour.toString())})(window, ${asJson({ channel })}, (${inScript(tourKit.toString())})(window, ${inScript(partWords.toString())}, ${asJson(o.tour)}));` : "";
   const screens = { channel, max: MAX_SCREENS, nameMax: MAX_SCREEN_NAME };
   const test = o.test && !o.smoke ? `\n(${inScript(bootTest.toString())})(window, ${asJson({ ...screens, ...o.test })}, ${inScript(screenTabs.toString())}, ${asJson(TEXT_VARS)});` : "";
   const views = o.views && !o.smoke ? `\n(${inScript(bootViews.toString())})(window, ${asJson(screens)}, ${inScript(screenTabs.toString())});` : "";
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
-  const boot = `${inScript(appBootSource(surfacesOf(page), page))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${test}${views}${shots}`;
+  const boot = `${room}\n${inScript(languageBoot(page, (!o.smoke && (globalThis as { miniHome?: Home }).miniHome) || null))}\n${inScript(daysSource(scriptText(page), Boolean(surfacesOf(page).tables)))}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${tour}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
-  const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${documents ? CSP_DOCUMENTS : CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page, o.icon)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
 }
 
+/** What keeps an app in step with the text size (app/textRoom.ts) and says that a day is empty (app/emptyDays.ts), for the preview and the installed page. */
+export const textRoomSource = (start?: number): string =>
+  `(${inScript(bootTextRoom.toString())})(window${start && start !== 1 ? `, ${Number(start)}` : ""});\n(${inScript(bootEmptyDays.toString())})(window, ${asJson(EMPTY_DAYS_CSS)});`;
+
 /**
  * An html app's page (as `sanitize` leaves it) with `head` added before anything of its own, and its script run through
- * `__mb.start` with a line map. The preview and the installable package (package.ts) both build on it.
+ * `__mb.start` with a line map. The preview and the installable package (package.ts) both build on it. Its text sizes, and those
+ * of the blocks it calls, follow the text size (app/textRoom.ts).
  */
-export function appPage(page: string, head: string): string {
+export function appPage(source: string, head: string): string {
+  const page = pageByText(source);
   // sanitize() always leaves a <head>, so the additions land before the app's own styles and scripts. A script written
   // before <head> is put in the head by the parser, so the additions go just before it instead.
   const open = /<head\b[^>]*>/i.exec(page);
@@ -295,12 +332,14 @@ export function appPage(page: string, head: string): string {
   head += toolPageScripts(page, page.slice(0, cut) + head);
   head += jobPageScripts(page, page.slice(0, cut) + head);
   if (!script) return page.slice(0, cut) + head + page.slice(cut);
-  const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(function(localStorage,sessionStorage,mini){\n`;
+  // Its `Date` is one whose days are the same for everybody (app/days.ts).
+  const [own, ownEnd] = ownDate(script.body);
+  const before = `${page.slice(0, cut)}${head}${page.slice(cut, script.start)}<script${script.module ? ' type="module"' : ""}>__mb.start(${own}function(localStorage,sessionStorage,mini){\n`;
   // The model's script sat inside a <script> already, so it holds no closing tag of its own.
   const map = `{at:${lineAt(before, before.length)},from:${lineAt(page, script.bodyStart)}}`;
   // The blocks it calls (an edit form, a board, a calendar; app/blocks.ts), after its own lines so those keep their numbers.
-  const blocks = blocksFor(script.body);
-  return `${before}${script.body}\n${blocks ? `${blocks}\n` : ""}},${map})</script>${page.slice(script.end)}`;
+  const blocks = sizesByText(translate(blocksFor(script.body), wordsFor(pageLanguage(page))));
+  return `${before}${ownDays(script.body)}\n${blocks ? `${blocks}\n` : ""}}${ownEnd},${map})</script>${page.slice(script.end)}`;
 }
 
 /** 1-based line of offset `i` in `text`. */
@@ -311,7 +350,7 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number }, reach?: unknown, share?: unknown) {
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; motion?: "full" | "reduced"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number; documents?: boolean }, reach?: unknown, share?: unknown) {
   const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump(): Record<string, unknown> } };
   const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
   // What the app holds, after each save that follows a press or a key of the person's. What it fills itself with as it starts is not
@@ -331,16 +370,41 @@ function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" 
   // Builder is the only one this page listens to: a copy of the app in another frame (the one with the person's own data, app/realPreview.ts)
   // cannot hand it anything. The page's messages to itself are its own business.
   win.addEventListener("message", (e) => { if (e.source && e.source !== win.parent && e.source !== win) e.stopImmediatePropagation(); }, true);
+  if (cfg.documents) {
+    // Builder has the script, and this page no network: it is asked for with the first document, and run as text.
+    type Docs = { show(o: unknown): { end(): void } };
+    const page = win as unknown as { miniDocuments?: Docs; miniDocumentsFrom?: () => Promise<Docs> };
+    page.miniDocumentsFrom = () => new Promise<Docs>((ready, no) => {
+      const done = () => { clearTimeout(timer); win.removeEventListener("message", heard); win.removeEventListener("mini-documents", done); if (page.miniDocuments) ready(page.miniDocuments); else no(new Error("There is no such script.")); };
+      const timer = setTimeout(done, 15_000);
+      const heard = (e: MessageEvent) => {
+        const d = e.data;
+        if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "documents") return;
+        if (typeof d.script !== "string" || !d.script) return done();
+        const script = win.document.createElement("script");
+        script.type = "module";
+        script.textContent = `${d.script}\n;dispatchEvent(new Event("mini-documents"));`;
+        win.document.head.append(script);
+        script.remove();
+      };
+      win.addEventListener("mini-documents", done);
+      win.addEventListener("message", heard);
+      win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: '{"type":"documents"}' }, "*");
+    });
+  }
   const root = win.document.documentElement;
   const setTheme = (theme: "light" | "dark") => {
     root.classList.toggle("dark", theme === "dark");
     root.dataset.theme = theme;
   };
   setTheme(cfg.theme);
+  if (cfg.motion) root.dataset.motion = cfg.motion;
   win.addEventListener("message", (e) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel) return;
     if (d.type === "theme" && (d.theme === "light" || d.theme === "dark")) setTheme(d.theme);
+    if (d.type === "motion" && (d.motion === "full" || d.motion === "reduced")) root.dataset.motion = d.motion;
+    if (d.type === "text-size" && typeof d.scale === "number" && d.scale >= 0.75 && d.scale <= 1.6) root.style.setProperty("--text-scale", String(d.scale));
   });
   // `allow-modals` lets a broken app open dialogs forever (`setInterval(alert)`), and each one blocks Builder. Two dialogs in a row
   // without the person pressing anything are allowed; after that they answer at once (as Cancel) until the next press.

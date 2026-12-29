@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import { Badge, Button, Checkbox, Dialog, ErrorNote, IconButton, LinkButton, MenuItem, Popover, Skeleton } from "@mini/kit";
 import { readKept } from "./backStore";
-import { backOne, backWords, lineOf, likelyGiven, pressLabel, pressWords, roundOf, roundWords, takePass, type Back, type BackJob, type Came, type Remembered } from "./cameBack";
+import { backOne, backWords, lineOf, likelyGiven, pressLabel, pressWords, roundOf, roundWords, takePass, type Back, type BackJob, type Came, type Given, type Remembered } from "./cameBack";
 import { dueInfo, explain } from "./core";
 import type { Ctx, MyTask } from "./core";
 import { readBack, type BackRead } from "./handReads";
@@ -27,8 +27,10 @@ const GROUPS: { came: Came; title: string; tick?: string }[] = [
   { came: "elsewhere", title: "Given back or passed on" },
 ];
 
-export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, onClose }: {
+export function BackToWork({ api, ctx, meId, today, due, onOpen, onChanged, onSeen, onClose }: {
   api: BoardApi; ctx: Ctx; meId: string; today: string;
+  /** What was due while somebody covered (backParam), in place of what was handed over. */
+  due?: Given[] | null;
   onOpen: (t: MyTask) => void;
   /** Tasks came back or were asked for: read the lists again. */
   onChanged: () => void;
@@ -56,14 +58,14 @@ export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, o
     // "Try again" and "Look at the tasks again" go with their press: the keyboard stays with what is read.
     window.setTimeout(() => { if (live.current && document.activeElement === document.body) box.current?.focus({ preventScroll: true }); }, 0);
     try {
-      const known = roundOf((await readKept(ctx, meId)).given);
+      const known = due ?? roundOf((await readKept(ctx, meId)).given);
       const all = await readBack({ api, ctx, meId, known, now: Date.now(), live: () => live.current, onStep: (done, of) => { if (live.current) setStep({ done, of }); } });
       if (!live.current) return;
       setGot(all);
       setTicked((was) => new Set(all.rows.flatMap((r) => (r.way && was.has(r.task.id) ? [r.task.id] : []))));
-      if (all.rows.length) onSeen();
+      if (all.rows.length && !due) onSeen();
     } catch (e) { if (live.current) setError(explain(e)); }
-  }, [api, meId]);
+  }, [api, meId, due]);
   useEffect(() => { void read(); }, [read]);
 
   const rows = got?.rows ?? [], can = rows.filter((r) => r.way), chosen = can.filter((r) => ticked.has(r.task.id));
@@ -82,7 +84,7 @@ export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, o
     </>;
 
   return (
-    <Dialog title="Back to work" sub={jobs || !got?.round.length ? undefined : `${roundWords(got.round, now)}.`} width={620} onClose={leave} footer={footer} class="hm">
+    <Dialog title="Back to work" sub={jobs || !got?.round.length ? undefined : due ? `What came of ${tasksWord(got.rows.length)} while you were away.` : `${roundWords(got.round, now)}.`} width={620} onClose={leave} footer={footer} class="hm">
       {jobs ? <StepList run={run} doing="Task" end={backWords(run.count, at("take"), at("ask"))} title={(j) => j.title} words={wordsFor} />
       : <div ref={box} tabIndex={-1} class="bw-box">{error ? <div class="hm-form"><ErrorNote error={error} /><div><Button size="sm" icon="refresh" onClick={() => void read()}>Try again</Button></div></div>
       : !got ? <div class="hm-form" role="status" aria-busy="true" aria-label="Looking up what came of your tasks">
@@ -99,7 +101,7 @@ export function BackToWork({ api, ctx, meId, today, onOpen, onChanged, onSeen, o
             <ul class="hm-rows">{mine.map((r) => <Row key={r.task.id} row={r} today={today} on={ticked.has(r.task.id)} onTick={(on) => tick(r.task.id, on)} onOpen={() => onOpen(r.task)} />)}</ul>
           </section>;
         })}
-        {!rows.length && !got.unread.length && <p class="ho-note">{got.gone ? "None of the tasks you handed over is here for you any more." : "You have not handed over any tasks with a note lately. When you do, what came of them shows here."}</p>}
+        {!rows.length && !got.unread.length && <p class="ho-note">{got.gone ? `None of the tasks ${due ? "that were due while you were away" : "you handed over"} is here for you any more.` : "You have not handed over any tasks with a note lately. When you do, what came of them shows here."}</p>}
         {got.unread.length > 0 && <div role="alert"><p class="ho-note">{tasksWord(got.unread.length)} could not be read. <LinkButton onClick={() => void read()}>Try again</LinkButton></p>
           <ul class="bw-unread">{got.unread.map((t) => <li key={t.id}>{t.title}</li>)}</ul></div>}
         {rows.length > 0 && got.gone > 0 && <p class="ho-note">{tasksWord(got.gone)} left out: deleted, or on a board you can no longer see.</p>}

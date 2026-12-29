@@ -26,7 +26,7 @@
 .two-tile { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-right: var(--sp-1); border-radius: var(--r-sm); background: var(--hover); color: var(--muted); }
 .two-pane.active .two-tile { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .two-where { flex: 1; min-width: 0; }
-.two-where strong { display: block; overflow: hidden; font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.two-where strong { display: block; overflow: hidden; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 .two-crumbs { display: flex; align-items: center; min-width: 0; margin-left: calc(-1 * var(--sp-1)); overflow: hidden; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
 .two-crumbs .crumb { gap: 0; flex: 0 1 auto; }
 .two-crumbs button { min-width: 0; max-width: 100%; overflow: hidden; border: 0; padding: 1px var(--sp-1); border-radius: var(--r-xs); background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }

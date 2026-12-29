@@ -510,6 +510,7 @@ fn concurrent_publishes_deliver_in_order_over_live_and_resumed_sse_streams() {
             barrier.wait();
             for n in 0..PER_THREAD {
                 hub.publish_collab_ops(mini_portal::events::CollabDraft {
+                    only: None,
                     org_id: org.clone(),
                     actor_id: actor.clone(),
                     workspace_id: ws.clone(),
@@ -674,9 +675,9 @@ fn a_guest_hears_only_the_org_wide_changes_a_reload_shows_them() {
         assert!(m.get("title").is_none() && m.get("managerUserId").is_none(), "{m}");
     }
     assert_eq!(person("", &c.rahul_id)["role"], "developer", "member.role");
-    assert_eq!(person("?status=removed", &erin_id)["status"], "removed", "member.remove");
+    assert!(people("").iter().all(|m| m["userId"] != erin_id.as_str()) && people("?status=removed").is_empty(), "member.remove");
     let dave = person("", &dave_id);
-    assert_eq!((dave["status"].as_str(), dave["offboardAt"].as_i64()), (Some("offboarding"), Some(leaves_at)), "member.offboard");
+    assert_eq!((dave["status"].as_str(), &dave["offboardAt"]), (Some("offboarding"), &Value::Null), "member.offboard");
     assert_eq!(person("", &zed_id)["role"], "member", "member.auto_join");
     person("", &dave_id); // invite.accept: dave (and erin, above) are in the list
     let shares = p.ok(p.get(&format!("/orgs/{org}/partner-shares"), &c.lena));
@@ -764,6 +765,7 @@ use mini_portal::events::{CollabDraft, EventHub, HubStats, IDLE_LOG_TTL_MS};
 fn publish_ops(hub: &EventHub, org: &str, n: usize) {
     for i in 0..n {
         hub.publish_collab_ops(CollabDraft {
+            only: None,
             org_id: org.into(),
             actor_id: "u1".into(),
             workspace_id: "ws1".into(),

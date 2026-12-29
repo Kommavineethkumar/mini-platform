@@ -23,6 +23,7 @@ pub mod app_update_stage; // a newer Mini fetched, checked against the release k
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
 pub mod app_limits; // which apps agents may use, only read, or not use: the person's choice, before every rule
+mod app_look; // a made app's new name and icon, before its new version is taken
 mod app_storage;
 mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;
@@ -62,6 +63,7 @@ pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;
 mod logs_api;
+mod made_access; // what one app made in Builder may read or change in another
 pub mod mcp_client;
 mod mcp_oauth;
 mod mcp_setup;
@@ -450,6 +452,7 @@ impl HostBuilder {
             webdata: Default::default(),
             access: Default::default(),
             shareddata: Default::default(),
+            made_refused: Default::default(),
             collab_subs: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
@@ -685,6 +688,7 @@ impl Host {
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
             .merge(shareddata::router(state.clone()))
+            .merge(made_access::router(state.clone()))
             .merge(relay::router(state.clone()))
             .merge(channels::router(state.clone()))
             .merge(remote::router(state.clone()))

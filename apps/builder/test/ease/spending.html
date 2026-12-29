@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Spending</title>
+<style>
+.tabs span { padding: 8px 14px; cursor: pointer; border-radius: 8px; }
+.tabs span.on { background: var(--accent); color: #dfe7ff; }
+.sum { font-size: 34px; font-weight: 700; }
+.label2 { color: #9a9aa6; font-size: 12px; }
+.bar { fill: var(--accent); } .val { font-size: 11px; fill: #aaaaaa; }
+table { width: 100%; border-collapse: collapse; } td, th { padding: 10px; text-align: left; border-bottom: 1px solid var(--border); }
+tr.r { cursor: pointer; }
+.pill { padding: 2px 8px; border-radius: 99px; background: #ffe9a8; color: var(--text); font-size: 12px; }
+</style></head>
+<body><main class="page">
+<div class="big" style="font-size:24px">Spending</div>
+<div class="tabs"><span class="on" data-v="list">List</span><span data-v="chart">Chart</span></div>
+<section id="list"><div class="label2">This month</div><div class="sum" id="sum"></div>
+<input id="name" class="field"><input id="amt" type="number" class="field"><button id="add" class="button">Add</button>
+<table><thead><tr><th>What</th><th>Amount</th><th>Kind</th></tr></thead><tbody id="body"></tbody></table></section>
+<section id="chart" hidden><svg id="c" viewBox="0 0 300 140" width="600"></svg></section>
+</main>
+<script>
+const items = [{ n: "Rent", a: 900, k: "Home" }, { n: "Bus pass", a: 60, k: "Travel" }, { n: "Lunch with Mei", a: 24, k: "Food" }];
+const el = (id) => document.getElementById(id);
+function draw() {
+  el("sum").textContent = "$" + items.reduce((n, x) => n + x.a, 0);
+  el("body").innerHTML = "";
+  items.forEach((x, i) => {
+    const tr = document.createElement("tr"); tr.className = "r";
+    tr.innerHTML = `<td>${x.n}</td><td>$${x.a}</td><td><span class="pill">${x.k}</span></td>`;
+    tr.addEventListener("click", () => { x.a += 1; draw(); });
+    el("body").append(tr);
+  });
+  const top = Math.max(...items.map((x) => x.a));
+  el("c").innerHTML = items.map((x, i) => `<rect class="bar" x="${20 + i * 90}" y="${120 - (x.a / top) * 100}" width="60" height="${(x.a / top) * 100}"/><text class="val" x="${50 + i * 90}" y="135" text-anchor="middle">${x.n}</text>`).join("");
+}
+document.querySelectorAll(".tabs span").forEach((s) => s.addEventListener("click", () => {
+  document.querySelectorAll(".tabs span").forEach((x) => x.classList.toggle("on", x === s));
+  el("list").hidden = s.dataset.v !== "list"; el("chart").hidden = s.dataset.v !== "chart";
+}));
+el("add").onclick = () => { if (el("name").value && Number(el("amt").value) > 0) { items.push({ n: el("name").value, a: Number(el("amt").value), k: "Other" }); draw(); } };
+draw();
+</script></body></html>

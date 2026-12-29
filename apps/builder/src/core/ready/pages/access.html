@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Access desk</title>
+<style>
+/*together*/
+
+.panel > h2 + .list, .panel > .sub + .list { margin-top: 14px; }
+.row { flex-wrap: wrap; align-items: flex-start; gap: 10px 12px; }
+.row > .grow { flex-basis: 260px; overflow-wrap: anywhere; }
+.row .press, .what { font-weight: 600; }
+.row .why { margin-top: 4px; white-space: pre-wrap; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.names .press { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 7px 10px; border-radius: 12px; }
+.names [aria-current="true"] { background: var(--accent-soft); }
+.names strong { display: block; font-weight: 600; }
+.about { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; overflow-wrap: anywhere; }
+.about dd { margin: 0; white-space: pre-wrap; }
+.pane-detail h2, .left { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.left { margin-top: 16px; }
+.bar { height: 8px; margin: 10px 0 14px; border-radius: 4px; background: color-mix(in srgb, var(--text) 9%, transparent); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--accent); }
+@media (max-width: 480px) { .row .acts { width: 100%; } }
+</style>
+</head>
+<body>
+<main class="page">
+<header class="toolbar"><div class="grow"><h1>Access desk</h1><p class="sub">Who has what, who said yes, and whether it is still right</p></div><button class="button primary" type="button" id="ask" data-mini-needs="add asks">Ask for access</button></header>
+<div data-mini-team></div>
+<p class="examples" id="examples" hidden>These are examples. They go when you add a system of your own.</p>
+<nav class="view-tabs" role="tablist" aria-label="Views">
+<button type="button" role="tab" data-view="asks">Requests</button>
+<button type="button" role="tab" data-view="has">Who has what</button>
+<button type="button" role="tab" data-view="check">Review</button>
+</nav>
+
+<section class="view" data-tab="asks">
+<div class="head"><h2 class="grow" id="asks-name"></h2><div class="whose" id="whose"></div></div>
+<section class="panel" id="waiting-box"><h2>Waiting for a yes</h2><ul class="list" id="waiting"></ul></section>
+<section class="panel" id="todo-box"><h2>To do by hand</h2><p class="sub">Do it in the system itself, then press the button.</p><ul class="list" id="todo"></ul></section>
+<section class="panel" id="over-box"><h2>Answered</h2><ul class="list" id="over"></ul></section>
+<div class="panel empty" id="asks-none"><h2>Nothing here yet</h2><p>What you ask for goes to the one who says yes for it.</p></div>
+</section>
+
+<section class="view" data-tab="has" hidden>
+<div class="toolbar"><div class="acts" role="group" aria-label="Show by"><button class="button" type="button" id="by-who">By person</button><button class="button" type="button" id="by-system">By system</button></div><input class="field grow" id="find" type="search" aria-label="Search people and systems" placeholder="Search"><button class="button" type="button" id="add-system" data-mini-needs="add systems">Add a system</button><button class="button" type="button" id="add-access" data-mini-needs="add access">Add what somebody has</button></div>
+<div class="panel empty" id="has-none" hidden><h2>Nothing found</h2><p>Add the systems, keys and devices people get, then who has them.</p></div>
+<div class="panes" id="panes">
+<section class="panel pane-index" aria-label="The list"><ul class="list names" id="names"></ul></section>
+<section class="panel pane-detail" id="one" aria-labelledby="one-name"><button class="button quiet back" type="button" id="back">Back</button><div><h2 id="one-name"></h2><p class="sub" id="one-sub"></p></div><dl class="about" id="about"></dl><div class="toolbar" id="one-acts"></div><ul class="list" id="held"></ul></section>
+</div>
+</section>
+
+<section class="view" data-tab="check" hidden>
+<div class="panel empty" id="calm"><h2>Is it all still right?</h2><p id="calm-why"></p><button class="button primary" type="button" id="start" data-mini-needs="add reviews">Start a review</button></div>
+<div class="view" id="round">
+<section class="panel"><div class="head"><div class="grow"><h2 id="round-name"></h2><p class="sub" id="round-due"></p></div><div class="toolbar" id="round-acts"></div></div><p class="left digits" id="round-left"></p><div class="bar" aria-hidden="true"><i id="round-bar"></i></div><div class="acts" id="still"></div></section>
+<div class="head"><p class="sub grow" id="round-why"></p><div class="whose" id="whose-check"></div></div>
+<div class="view" id="lines"></div>
+</div>
+<section class="panel" id="past-box"><h2>Earlier reviews</h2><ul class="list" id="past"></ul></section>
+</section>
+</main>
+<dialog class="dialog" id="say" aria-labelledby="say-name"><form id="say-form" autocomplete="off">
+  <h2 id="say-name"></h2>
+  <label class="label" id="say-text-label">Why, or what to change before asking again<textarea class="field" id="say-text" maxlength="600"></textarea></label>
+  <label class="label" id="say-who-label">Your name<input class="field" id="say-who" list="people" maxlength="60"></label>
+  <p class="form-error" id="say-error" role="alert" hidden></p>
+  <div class="toolbar"><button class="button primary" id="say-go"></button><button class="button quiet" type="button" id="say-cancel">Cancel</button></div>
+</form></dialog>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"systems":{"one":"system","many":"systems","title":"name","fields":{"name":"text!","about":"text","owner":"text!","how":"long"},"labels":{"about":"what it is for","owner":"who says yes","how":"how to give it and take it away"}},
+ "access":{"one":"access","many":"access","title":"title","fields":{"title":"text","who":"text!","system":"link!: systems","level":"text","since":"text","until":"date","state":"choice: Has it | To take away | Taken away","ended":"text","endedBy":"text"},"labels":{"level":"what they may do","ended":"taken away on","endedBy":"taken away by"}},
+ "asks":{"one":"request","many":"requests","title":"title","fields":{"title":"text!","who":"text!","system":"link!: systems","level":"text","why":"long!","until":"text","askedBy":"text!","state":"choice: Waiting | Approved | Sent back | Set up","answeredBy":"text","answer":"text","doneBy":"text","done":"yesno"},"labels":{"who":"who needs it","level":"what they need to do there","why":"what for","until":"only until","askedBy":"who asks","answer":"what was said","doneBy":"set up by"}},
+ "reviews":{"one":"review","many":"reviews","title":"name","fields":{"name":"text!","due":"date!","began":"text!","over":"text"},"labels":{"due":"to be done by","over":"finished on"}},
+ "checks":{"one":"answer in a review","many":"answers in reviews","title":"who","fields":{"who":"text","review":"link!: reviews","access":"link: access","system":"text","level":"text","said":"choice: Keep | Take away","by":"text","on":"text"},"labels":{"access":"which line","by":"who said so"}}}
+</script>
+<script>
+// What this app keeps
+const TABLES = { systems: mini.table("systems"), access: mini.table("access"), asks: mini.table("asks"), reviews: mini.table("reviews"), checks: mini.table("checks") };
+const PARTS = { systems: [["access", "system"], ["asks", "system"]], reviews: [["checks", "review"]] };
+const WHO = { systems: ["owner"], access: ["who"], asks: ["who", "askedBy"] };
+// Kept off Schedule.
+const MOMENTS = { access: { since: "date" }, asks: { until: "date" } };
+const QUIET = { access: ["title", "state", "ended", "endedBy"], asks: ["title", "state", "answeredBy", "answer", "doneBy", "done"], reviews: ["began", "over"] };
+const low = (x) => (x || "").trim().toLowerCase();
+const same = (a, b) => low(a) === low(b);
+const hasIt = (r) => rows("access").find((a) => holds(a) && a.system === r.system && same(a.who, r.who));
+const CHECK = {
+  systems: (v) => (rows("systems").some((s) => !s.demo && s.id !== editing.id && same(s.name, v.name)) ? `${v.name.trim()} is on the list already.` : ""),
+  access: (v) => (v.until && v.since && v.until < v.since ? "The last day cannot be before the first." : (hasIt(v)?.id || editing.id) !== editing.id ? `${v.who.trim()} has this already. Change that one instead.` : ""),
+  asks: (v) => {
+    const has = hasIt(v), other = rows("asks").some((a) => a.id !== editing.id && isOpen(a) && a.system === v.system && same(a.who, v.who));
+    return v.until && v.until < today() ? "The last day is over already." : other ? `${v.who.trim()} has a request for this already.` : has && same(has.level, v.level) && (has.until || "") === (v.until || "") ? `${v.who.trim()} has this already.` : "";
+  },
+};
+
+//together
+
+// Words for who and what
+const fill = (id, ...parts) => $(id).replaceChildren(...parts);
+const put = (id, words) => { $(id).textContent = words; };
+const hide = (id, when) => { $(id).hidden = when; };
+const onPress = (id, then) => $(id).addEventListener("click", then);
+const AWAY = { state: "To take away" };
+const bad = (words) => make("span", "bad", words);
+const nameFor = (r) => titleOf("asks", r);
+const holds = (a) => a.state === "Has it";
+const isOpen = (a) => a.state === "Waiting" || a.state === "Approved";
+const systemOf = (r) => TABLES.systems.get(r.system) || { name: "A system that is gone", owner: "" };
+const sys = (r) => systemOf(r).name;
+const whose = (a) => `${sys(a)} for ${a.who}`;
+const since = (a) => a.since && `since ${written(asDate(a.since), { day: "numeric", month: "short", year: "numeric" })}`;
+const first = (name) => (name || "").trim().split(/\s+/)[0];
+const byName = (f) => (a, b) => f(a).localeCompare(f(b));
+const set = (table, r, values, said) => changeAll(table, [[r.id, values]], said);
+const change = (table, id, now) => [table, TABLES[table].get(id), TABLES[table].update(id, now)];
+const ranOut = (a) => holds(a) && !!a.until && daysTo(a.until) < 0;
+const isOwn = (r) => isMe(r.who) || isMe(r.askedBy);
+/** Not an owner who asks. */
+const ownerIn = (r) => { const { owner } = systemOf(r); return [r.who, r.askedBy].some((n) => n && same(n, owner)) ? "" : owner; };
+const forWhom = (r) => (isMe(ownerIn(r)) || !ownerIn(r) ? "" : ` for ${first(ownerIn(r))}`);
+
+/** The inbox does not say here who answered. */
+const asked = (r) => mini.links?.("asks", r.id) || {};
+const said = (r) => r.answeredBy || asked(r).approval?.by;
+const forYes = (r) => r.state === "Waiting" && isMe(ownerIn(r)) && !isOwn(r);
+
+let saying = null;
+const sayWrong = (words) => { put("say-error", words); hide("say-error", !words); };
+function say(title, reason, then) {
+  if (!reason && me()) return then(me(), "");
+  saying = { reason, then };
+  hide("say-text-label", !reason);
+  hide("say-who-label", !!me());
+  put("say-name", title);
+  put("say-go", title);
+  $("say-text").value = "";
+  sayWrong("");
+  $("say").showModal();
+  (reason ? $("say-text") : $("say-who")).focus();
+}
+$("say-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!saying) return;
+  const text = $("say-text").value.trim(), who = me() || $("say-who").value.trim(), left = saying.reason && !text ? "say-text" : who ? "" : "say-who";
+  sayWrong(!left ? "" : left === "say-who" ? "Write your name." : "Write a few words about it.");
+  if (left) return $(left).focus();
+  if (!me()) save("me", who);
+  try { saying.then(who, text); $("say").close(); } catch (err) { sayWrong(err.message); }
+});
+onPress("say-cancel", () => $("say").close());
+
+// Requests
+// With only the examples, a real request starts at a system of one's own: nobody says yes for an example.
+function withSystem(then) {
+  if (rows("systems").some((s) => !s.demo)) return then();
+  edit("systems", { given: { owner: me() }, title: "First, what is it for?", why: "Add the system, and who says yes to it.", then: (s) => then(s.id) });
+}
+const askFor = (given = {}) => (given.system ? (then) => then() : withSystem)((system) => edit("asks", { given: { title: "Access", who: me(), askedBy: me(), ...(system && { system }), ...given }, title: "Ask for access", why: "It goes to the one who says yes for that system.", then: titled }));
+function titled(r) { TABLES.asks.update(r.id, { title: whose(r) }); if (r.state === "Sent back") set("asks", r, { state: "Waiting" }, "Asked again"); if (!r.demo) show("asks"); }
+function approve(r) {
+  say("Approve", false, (by) => set("asks", r, { state: "Approved", answeredBy: by, answer: "" }, `Approved: ${short(nameFor(r))}`));
+}
+function sendBack(r) {
+  say("Send it back", true, (by, answer) => {
+    const now = TABLES.asks.get(r.id);
+    if (now && now.state !== "Waiting") throw Error(`${said(now) || "Somebody"} answered this first: ${now.state}.`);
+    set("asks", r, { state: "Sent back", answeredBy: by, answer }, "Sent back");
+  });
+}
+/** When two set it up at once, every window drops the same one. */
+let mineNew = "";
+function oneLine() {
+  const a = TABLES.access.get(mineNew);
+  if (a && rows("access").some((b) => b.id < mineNew && holds(b) && b.system === a.system && same(b.who, a.who))) TABLES.access.remove(mineNew);
+}
+function setUp(r) {
+  say("It is set up", false, (by) => {
+    const has = hasIt(r), values = { level: r.level, until: r.until, since: today() }, got = has ? TABLES.access.update(has.id, values) : add("access", { ...values, title: whose(r), who: r.who, system: r.system, state: "Has it" });
+    if (!has) mineNew = got.id;
+    const done = [change("asks", r.id, { state: "Set up", doneBy: by, done: true }), ...(has ? [["access", has, got]] : [])];
+    undoToast(`${r.who} has ${sys(r)}`, () => { takeBack(done); if (!has) TABLES.access.remove(got.id); });
+  });
+}
+const retitle = (a) => TABLES.access.update(a.id, { title: whose(a) });
+const takenAway = (a) => say("It is taken away", false, (by) => set("access", a, { state: "Taken away", ended: today(), endedBy: by }, `${a.who} no longer has ${sys(a)}`));
+
+const act = (words, name, table, r, press, about) => named(changer(words, name, table, r.id, press, `${words} ${r.id}`), `${words}: ${about || titleOf(table, r)}`);
+function row(what, subs, why, who, ...acts) {
+  const kept = acts.flat().filter(Boolean);
+  return make("li", "item row", make("div", "grow", what.nodeType ? what : make("p", "what", what), make("p", "sub", ...subs), why && make("p", "why", why)), who, kept.length > 0 && make("div", "acts", ...kept));
+}
+const until = (r) => r.until && `until ${dateWords(r.until)}`, called = (r) => nameOf("asks", r, nameFor(r), titled);
+function waitingRow(r) {
+  const owner = ownerIn(r), own = isOwn(r);
+  const acts = own ? [] : [act(`Approve${forWhom(r)}`, isMe(owner) ? "primary" : "", "asks", r, () => approve(r)), act("Send back", "quiet", "asks", r, () => sendBack(r))], { approve: ask, approval } = asked(r), there = approval?.state === "asked";
+  if (own && ask && !there) acts.push(named(button(`Ask ${first(owner) || "somebody"}`, "", ask, `ask ${r.id}`), `Ask in the inbox: ${nameFor(r)}`));
+  return row(called(r), [line(r.level, until(r), !same(r.askedBy, r.who) && `asked by ${r.askedBy}`, there && "asked in the inbox")], r.why, person(owner, `Anybody but ${first(r.who)}`), acts, talk("asks", r));
+}
+function todoRow(x) {
+  if (x.why !== undefined) return row(`Give ${x.who} ${sys(x)}`, [line(x.level, until(x), said(x) ? `${said(x)} said yes` : "approved", x.done && "its task is done")], systemOf(x).how, null, act("It is set up", "", "asks", x, () => setUp(x)), talk("asks", x));
+  const late = ranOut(x);
+  return row(`Take ${sys(x)} away from ${x.who}`, [x.level, late && bad(`${x.level ? " \u00b7 " : ""}was until ${dateWords(x.until)}`)], systemOf(x).how, null, act("It is taken away", "", "access", x, () => takenAway(x), whose(x)),
+    late ? act("Change the date", "quiet", "access", x, () => edit("access", { id: x.id, then: retitle }), whose(x)) : act("Keep it", "quiet", "access", x, () => set("access", x, { state: "Has it" }, `${x.who} keeps it`), whose(x)));
+}
+const byHand = () => [...rows("asks").filter((r) => r.state === "Approved"), ...rows("access").filter((a) => a.state === "To take away" || ranOut(a))];
+function drawAsks() {
+  drawWhose($("whose"));
+  const mineToo = (r) => !mine || isMe(systemOf(r).owner) || isOwn(r), waiting = rows("asks").filter((r) => r.state === "Waiting" && mineToo(r)).sort((a, b) => isMe(ownerIn(b)) - isMe(ownerIn(a)) || a.createdAt - b.createdAt), todo = byHand().filter(mineToo), over = rows("asks").filter((r) => !isOpen(r) && mineToo(r)).sort((a, b) => b.updatedAt - a.updatedAt);
+  const forYou = waiting.filter(forYes).length;
+  put("asks-name", forYou ? `${count(forYou, "request")} ${forYou === 1 ? "waits" : "wait"} for your yes` : waiting.length ? `${count(waiting.length, "request")} waiting` : "Nothing waits for a yes");
+  hide("waiting-box", !waiting.length);
+  fill("waiting", ...upTo("waiting", waiting, waitingRow));
+  hide("todo-box", !todo.length);
+  fill("todo", ...upTo("todo", todo, todoRow));
+  hide("over-box", !over.length);
+  fill("over", ...over.slice(0, 30).map((r) => {
+    const back = r.state === "Sent back";
+    return row(back ? called(r) : nameFor(r), [make("span", `state ${back ? "bad" : "good"}`, back ? "Sent back" : "Set up"), ` ${line("", said(r) && `${said(r)} said ${back ? "not yet" : "yes"}`, r.doneBy && `${r.doneBy} set it up`)}`], back && (r.answer || asked(r).approval?.note), null, back && isOwn(r) && act("Change and ask again", "", "asks", r, () => edit("asks", { id: r.id, then: titled })), talk("asks", r));
+  }));
+  hide("asks-none", waiting.length + todo.length + over.length > 0);
+}
+onPress("ask", () => askFor());
+
+// Who has what
+let by = load("by", "who"), picked = load("picked", ""), detail = false;
+const held = () => rows("access").filter((a) => a.state !== "Taken away");
+const peopleHere = () => [...new Map(rows("access").map((a) => [low(a.who), a.who.trim()])).values()].sort(byName(String));
+function pick(way, key) { by = way; picked = key; detail = true; save("by", way); save("picked", key); show("has"); }
+function leaving(who) {
+  const has = held().filter((a) => same(a.who, who) && holds(a)).map((a) => change("access", a.id, AWAY)), asked = rows("asks").filter((r) => isOpen(r) && same(r.who, who)).map((r) => change("asks", r.id, { state: "Sent back", answer: `${who} is leaving.` }));
+  undoToast(`${count(has.length, "thing")} to take away from ${first(who)}`, () => takeBack([...has, ...asked]));
+}
+function drawHas() {
+  const words = low($("find").value), who = by === "who", hit = (...x) => !words || x.join(" ").toLowerCase().includes(words);
+  for (const id of ["by-who", "by-system"]) $(id).setAttribute("aria-pressed", String(who === (id === "by-who")));
+  const has = partsBy(held(), (a) => (who ? low(a.who) : a.system)), hasOf = (key) => has.get(key) || [];
+  const list = who ? peopleHere().map((name) => ({ key: name, name, has: hasOf(low(name)) })).filter((x) => hit(x.name, ...x.has.map((a) => sys(a)))) : [...rows("systems")].sort(byName((s) => s.name)).map((s) => ({ key: s.id, name: s.name, s, has: hasOf(s.id) })).filter((x) => hit(x.name, x.s.about, x.s.owner));
+  const now = list.find((x) => same(x.key, picked)) || list[0];
+  hide("panes", !list.length);
+  hide("has-none", list.length > 0);
+  $("panes").dataset.view = detail ? "detail" : "index";
+  fill("names", ...upTo("names", list, (x) => {
+    const wrong = x.has.filter((a) => !holds(a) || ranOut(a)).length, el = button("", "", () => pick(by, x.key), `name ${x.key}`);
+    el.className = "press";
+    el.append(...[who && face(x.name), make("span", "grow", make("strong", "", x.name), make("span", "sub", line(who ? count(x.has.length, "thing") : count(x.has.length, "person", "people"), !who && x.s.owner)))].filter(Boolean));
+    if (wrong) el.append(make("span", "bad sub", `${wrong} to take away`));
+    if (x === now) el.setAttribute("aria-current", "true");
+    return make("li", "", el);
+  }));
+  if (!now) return;
+  if (!who && view === "has") mini.viewing?.("systems", now.key);
+  const can = now.has.filter(holds), label = (a) => (who ? sys(a) : a.who);
+  put("one-name", now.name);
+  put("one-sub", who ? `Has ${count(now.has.length, "thing")}` : now.s.about || "");
+  hide("about", who);
+  fill("about", ...(who ? [] : [["Says yes", person(now.s.owner)], ["How", now.s.how && mini.long(now.s.how)]].filter((x) => x[1]).flatMap(([a, b]) => [make("dt", "sub", a), make("dd", "", b)])));
+  fill("one-acts", ...(who ? [adder(isMe(now.name) ? "Ask for more" : `Ask for ${first(now.name)}`, "", "asks", () => askFor({ who: now.name }), "ask-who"), can.length > 0 && needs(button(isMe(now.name) ? "I am leaving" : `${first(now.name)} is leaving`, "", () => leaving(now.name), "leaving"), "edit", "access", can[0].id)] : [adder("Ask for it", "", "asks", () => askFor({ system: now.key }), "ask-it"), changer("Change", "", "systems", now.key, () => edit("systems", { id: now.key }), "system"), ...talk("systems", now.s)]).filter(Boolean));
+  fill("held", ...upTo("held", now.has.sort(byName(label)), (a) => row(nameOf("access", a, label(a), retitle), [line(a.level, since(a), !ranOut(a) && until(a)), ranOut(a) && bad(` \u00b7 was until ${dateWords(a.until)}`)], "", null,
+    holds(a) ? act("Take away", "quiet", "access", a, () => set("access", a, AWAY, "On the list to do by hand"), whose(a)) : make("span", "state bad", "To take away"))));
+}
+for (const [id, way] of [["by-who", "who"], ["by-system", "system"]]) onPress(id, () => { by = way; picked = ""; detail = false; save("by", way); redraw(); });
+$("find").addEventListener("input", redraw);
+onPress("back", () => { detail = false; redraw(); $("names").querySelector("[aria-current]")?.focus(); });
+onPress("add-system", () => edit("systems", { given: { owner: me() }, then: (s) => pick("system", s.id) }));
+onPress("add-access", () => withSystem((system) => edit("access", { given: { since: today(), ...(system && { system }) }, title: "What somebody has", why: "For what people have already.", then: (a) => { retitle(a); pick("who", a.who); } })));
+
+// Review
+const going = () => rows("reviews").find((r) => !r.over);
+const answers = (r) => partsOf("checks", "review", r.id);
+function openLines(r) { const said = new Set(answers(r).map((c) => c.access)); return rows("access").filter((a) => holds(a) && (!a.since || a.since <= r.began) && !said.has(a.id) && !!a.demo === !!r.demo); }
+function answer(r, lines, said) {
+  say(said, false, (who) => {
+    const done = said === "Take away" ? lines.map((a) => change("access", a.id, AWAY)) : [];
+    const made = lines.map((a) => add("checks", { review: r.id, access: a.id, who: a.who, system: sys(a), level: a.level, said, by: who, on: today() }));
+    undoToast(lines.length > 1 ? `${lines.length} are kept` : `${lines[0].who} ${said === "Keep" ? "keeps" : "loses"} ${systemOf(lines[0]).name}`, () => { for (const c of made) TABLES.checks.remove(c.id); takeBack(done); });
+  });
+}
+const sums = (r) => { const c = answers(r), away = c.filter((x) => x.said === "Take away").length; return line(`${c.length - away} kept`, `${away} taken away`); };
+function asText(r) {
+  const parts = new Map(), tell = (system, words) => parts.set(system, [...(parts.get(system) || []), words]);
+  for (const c of answers(r)) {
+    const a = TABLES.access.get(c.access) || {};
+    tell(c.system, `- ${line(c.who, c.level)}: ${c.said === "Keep" ? "keeps it" : a.state === "Taken away" ? `taken away ${dateWords(a.ended)}` : holds(a) ? "to be taken away, but kept after all" : "to be taken away"} (${line(c.by, dateWords(c.on))})`);
+  }
+  if (!r.over) for (const a of openLines(r)) tell(sys(a), `- ${line(a.who, a.level)}: nobody has answered yet`);
+  return [r.name, `Began ${dateWords(r.began)}. ${r.over ? `Finished ${dateWords(r.over)}.` : `To be done by ${dateWords(r.due)}.`} ${sums(r)}.`, ...[...parts].sort(byName((p) => p[0])).flatMap(([system, lines]) => ["", system, ...lines.sort()])].join("\n");
+}
+function drawCheck() {
+  const r = going(), past = rows("reviews").filter((x) => x.over).sort((a, b) => b.over.localeCompare(a.over));
+  hide("calm", !!r);
+  hide("round", !r);
+  put("calm-why", `A review goes once through what people have, ${count(held().length, "line")} now. Who says yes for a system keeps each or takes it away.`);
+  $("start").disabled = !held().length;
+  hide("past-box", !past.length);
+  fill("past", ...past.map((x) => row(nameOf("reviews", x, x.name), [line(`Finished ${dateWords(x.over)}`, sums(x))], "", null, button("Copy as text", "quiet", () => copyText(x.name, asText(x)), `copy ${x.id}`))));
+  if (!r) return;
+  const left = openLines(r), done = answers(r).length, late = daysTo(r.due) < 0;
+  put("round-name", r.name);
+  put("round-due", late ? `It was to be done by ${dateWords(r.due)}` : `To be done by ${dateWords(r.due)}`);
+  $("round-due").className = late && left.length ? "bad" : "sub";
+  put("round-left", left.length ? `${left.length} of ${left.length + done} still to look at` : "Everything is looked at");
+  $("round-bar").style.width = `${Math.round((done / Math.max(1, left.length + done)) * 100)}%`;
+  const lefts = partsBy(left, ownerIn);
+  fill("still", ...[...lefts.keys()].sort().map((o) => { const el = person(o, "What the owners have themselves"); el.append(make("span", "sub", `${lefts.get(o).length} left`)); return el; }));
+  const finish = changer("Finish the review", left.length ? "" : "primary", "reviews", r.id, () => set("reviews", r, { over: today() }, "The review is finished"), "finish");
+  finish.disabled = left.length > 0;
+  fill("round-acts", finish, button("Copy as text", "quiet", () => copyText(r.name, asText(r)), "copy-round"), changer("Change", "quiet", "reviews", r.id, () => edit("reviews", { id: r.id }), "round"));
+  drawWhose($("whose-check"));
+  const shown = left.filter((a) => !mine || (!isMe(a.who) && (!ownerIn(a) || isMe(ownerIn(a))))), linesIn = partsBy(shown, (a) => a.system), parts = [...linesIn.keys()].sort(byName((id) => systemOf({ system: id }).name));
+  put("round-why", left.length && !shown.length ? "Nothing is left for you. Thank you." : "Keep what somebody still needs. What is taken away goes to the list to do by hand.");
+  hide("round-why", !left.length);
+  fill("lines", ...upTo("lines", parts, (id) => {
+    const of = linesIn.get(id).sort(byName((a) => a.who)), mayKeep = of.filter((a) => !isMe(a.who)), s = systemOf({ system: id });
+    return make("section", "panel", make("div", "head", make("div", "grow", make("h2", "", s.name), make("p", "sub", `${s.owner} says yes`)), mayKeep.length > 1 && named(adder(`Keep all ${mayKeep.length}`, "quiet", "checks", () => answer(r, mayKeep, "Keep"), `all ${id}`), `Keep all ${mayKeep.length} of ${s.name}`)),
+      make("ul", "list", ...upTo(`lines ${id}`, of, (a) => row(a.who, [line(a.level, since(a), until(a)), ranOut(a) && bad(" \u00b7 ran out")], "", isMe(a.who) && make("span", "sub", "Somebody else says it for you"), !isMe(a.who) && ["Keep", "Take away"].map((said) => named(adder(said, said === "Keep" ? "" : "quiet", "checks", () => answer(r, [a], said), `${said} ${a.id}`), `${said}: ${whose(a)}`))))));
+  }));
+}
+onPress("start", () => edit("reviews", { given: { name: `Review of ${new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" })}`, began: today(), due: inDays(14) }, title: "Start a review", why: "Everybody who says yes for a system finds their lines here.", then: () => show("check") }));
+
+// Opening and reminders
+function openRecord(table, r) {
+  if (table === "systems") pick("system", r.id);
+  else if (table === "access") pick("who", r.who);
+  else show(table === "asks" ? "asks" : "check");
+}
+const widget = (own) => {
+  const waiting = own("asks").filter((r) => r.state === "Waiting"), yours = waiting.filter(forYes), hand = byHand().filter((x) => !x.demo).length;
+  if (!waiting.length) return { label: "To do by hand", value: String(hand), caption: "Nothing waits for a yes" };
+  return { label: yours.length ? "Waiting for your yes" : "Waiting for a yes", caption: `${count(hand, "thing")} to do by hand`, items: (yours.length ? yours : waiting).slice(0, 4).map((r) => ({ title: nameFor(r), subtitle: line(r.level, r.askedBy), table: "asks", record: r.id })) };
+};
+const reminders = (own) => {
+  const at = (date) => +new Date(`${date}T09:00`), next = at(today()) > Date.now() ? today() : inDays(1), r = own("reviews").find((x) => !x.over);
+  return [
+    ...own("asks").filter(forYes).map((x) => ({ at: at(next), text: `Waits for your yes: ${nameFor(x)}` })),
+    ...own("access").filter((a) => holds(a) && a.until && isMe(systemOf(a).owner)).map((a) => ({ at: at(a.until), text: `Last day: ${whose(a)}` })),
+    ...(r && openLines(r).some((a) => isMe(ownerIn(a))) ? [{ at: at(r.due), text: `Last day to look at your lines: ${r.name}` }] : []),
+  ];
+};
+function draw() { oneLine(); drawAsks(); drawHas(); drawCheck(); }
+
+// Examples
+TABLES.systems.examples([
+  { id: "s1", name: "Shop admin", about: "Orders, prices and refunds", owner: "Ana Costa", how: "Settings, Staff, Invite or Remove." },
+  { id: "s2", name: "Design files", about: "Drawings and pictures", owner: "Jonas Berg" },
+  { id: "s3", name: "Laptop", about: "One each, back on the last day", owner: "Priya Nair", how: "In the cupboard on floor 2." },
+]);
+TABLES.access.examples([["Tom Reed", "s1", "Refunds", -410], ["Tom Reed", "s3", "Number 14", -410], ["Mira Olsen", "s2", "May change", -260], ["Mira Olsen", "s3", "Number 21", -260], ["Jonas Berg", "s1", "May look", -90, -2]]
+  .map(([who, system, level, since, end], n) => ({ id: `h${n}`, title: whose({ who, system }), who, system, level, since: inDays(since), until: end ? inDays(end) : null, state: "Has it" })));
+TABLES.asks.examples([
+  { title: "Shop admin for Mira Olsen", who: "Mira Olsen", system: "s1", level: "Pictures", why: "To change the pictures for spring.", until: inDays(30), askedBy: "Mira Olsen", state: "Waiting" },
+  { title: "Design files for Tom Reed", who: "Tom Reed", system: "s2", level: "May look", why: "To send pictures to customers who ask.", askedBy: "Priya Nair", state: "Approved", answeredBy: "Jonas Berg" },
+]);
+redraw();
+</script>
+</body>
+</html>

@@ -7,9 +7,10 @@ import type { Message } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { closeDiscussions, entryOf, loadIndex } from "../state/itemDiscussions";
-import { decidedRows, decidedText, findDecided, type Actor, type DecidedRow, type Decision, type DiscussedItem, type DiscussionEntry, type TaskFrom } from "../state/itemDiscussionsLogic";
+import { decidedText, findDecided, type Actor, type DecidedRow, type Decision, type DiscussedItem, type TaskFrom } from "../state/itemDiscussionsLogic";
 import { linkOf } from "../state/itemLinks";
 import { answeredLine } from "../state/itemQuestions";
+import { CORE } from "../state/layout";
 import { TASK_TITLE_MAX, canMakeTask, canOpenTask, makeTask, openTask, taskPeople } from "../state/itemTask";
 import { decide, lookFor, noteTask, undecide, type Thread } from "../state/itemThread";
 import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, viaWords, type Looked } from "../state/itemThreadLogic";
@@ -93,7 +94,7 @@ export function TasksMade({ tasks, t, from }: { tasks: readonly TaskFrom[]; t: T
 
 const SHOWN = 2;
 /** "Priya, 24 Dec", or "Priya via Claude, 24 Dec": who marked it, as their Mini said. */
-const markedBy = (d: Decision, me: string | undefined, now: number, you = "You"): string => `${d.by.id === me ? you : d.by.name}${d.via ? ` via ${d.via}` : ""}, ${dayAt(d.at, now)}`;
+const markedBy = (d: Pick<Decision, "by" | "via" | "at">, me: string | undefined, now: number, you = "You"): string => `${d.by.id === me ? you : d.by.name}${d.via ? ` via ${d.via}` : ""}, ${dayAt(d.at, now)}`;
 /** Read without the messages: nobody here can say more than what was noted. */
 const everyUnread = (list: readonly Decision[]): Looked => Object.fromEntries(list.map((d) => [d.id, "unread"]));
 
@@ -194,36 +195,36 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
 /** More rows than this, and a field finds them by their words. */
 const FIND_FROM = 6;
 
-/** What the team decided in this place: one row for each item, the newest decision first, to look through and to copy out. Its lines are what was noted, not the comments. */
-export function DecidedList({ entries, place, me, now, appName, max, box, onOpen }: { entries: Iterable<DiscussionEntry>; place: string; me: string | undefined; now: number; appName: (id: string) => string; /** Only the newest so many, until the rest is asked for. */ max: number; /** What the rows scroll in. */ box: { readonly current: HTMLElement | null }; onOpen: (e: DiscussionEntry) => void }) {
+/** What the team decided in this place: one row for each item, meeting and poll, the newest decision first, to look through and to copy out. Its lines are what was noted, not the comments. */
+export function DecidedList<R extends DecidedRow>({ rows, place, me, now, appName, max, box, onOpen }: { /** The newest decision first. */ rows: readonly R[]; place: string; me: string | undefined; now: number; appName: (id: string) => string; /** Only the newest so many, until the rest is asked for. */ max: number; /** What the rows scroll in. */ box: { readonly current: HTMLElement | null }; onOpen: (e: R) => void }) {
   const [q, setQ] = useState(""), [all, setAll] = useState(false);
   const toNew = useFirstNew(box, ".team-list > li");
-  const rows = decidedRows(entries), canFind = rows.length > FIND_FROM, found = canFind ? findDecided(rows, q, appName) : rows;
+  const canFind = rows.length > FIND_FROM, found = canFind ? findDecided(rows, q, appName) : rows;
   const n = found.reduce((sum, e) => sum + e.decided.length, 0), some = canFind && !!q.trim();
   const words = `${n} ${n === 1 ? "decision" : "decisions"}`;
   const copy = () => void navigator.clipboard.writeText(decidedText(found, place, appName)).then(() => toast(`${words} copied.`, { icon: "copy" }), () => toast("Mini could not copy that.", { icon: "warn" }));
   return (
     <>
       <div class="idisc-find">
-        {canFind && <input class="inp" type="search" spellcheck={false} aria-label="Find a decision" placeholder="Words, a person or an item" value={q} onInput={(e) => { setQ(e.currentTarget.value); setAll(false); }} />}
+        {canFind && <input class="inp" type="search" spellcheck={false} aria-label="Find a decision" placeholder="Words, a person or a meeting" value={q} onInput={(e) => { setQ(e.currentTarget.value); setAll(false); }} />}
         {n > 0 && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>{!canFind ? `Copy ${words}` : some ? `Copy ${n}` : "Copy all"}</Button>}
       </div>
       {canFind && <span class="sr-only" role="status">{some ? `${words} found` : ""}</span>}
-      {!found.length ? <Empty icon="search" title="No decision has those words" sub="Try another word, a teammate's name or the name of the item." />
+      {!found.length ? <Empty icon="search" title="No decision has those words" sub="Try another word, a teammate's name, a meeting or an item." />
         : <DecidedRows more={all} first={max} rows={all ? found : found.slice(0, max)} me={me} now={now} appName={appName} onOpen={onOpen} />}
       {!all && found.length > max && <Button size="sm" kind="ghost" onClick={() => { toNew(); setAll(true); }}>{`Show all ${found.length}`}</Button>}
     </>
   );
 }
 
-function DecidedRows({ rows, more, first, me, now, appName, onOpen }: { rows: readonly DecidedRow[]; /** All of them are shown, where `first` were. */ more: boolean; first: number; me: string | undefined; now: number; appName: (id: string) => string; onOpen: (e: DiscussionEntry) => void }) {
+function DecidedRows<R extends DecidedRow>({ rows, more, first, me, now, appName, onOpen }: { rows: readonly R[]; /** All of them are shown, where `first` were. */ more: boolean; first: number; me: string | undefined; now: number; appName: (id: string) => string; onOpen: (e: R) => void }) {
   const list = useRef<HTMLUListElement>(null);
   useMoreRows(list, more, first);
   return (
     <ul ref={list} class="team-list">
       {rows.map((e) => (
         <li key={e.id}>
-          <ListRow size="lg" wrap lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={() => onOpen(e)}
+          <ListRow size="lg" wrap lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback={e.app === CORE ? "check" : "chat"} />} title={e.title} onClick={() => onOpen(e)}
             sub={<>
               {e.decided.map((d) => <span key={d.id} class="sheet-line"><span class="idisc-decw">{d.text}</span> {markedBy(d, me, now)}{d.was && <span class="sheet-line">{`Before: ${d.was.text}`}</span>}</span>)}
               <span class="sheet-line">{appName(e.app)}</span>

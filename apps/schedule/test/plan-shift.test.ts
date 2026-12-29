@@ -7,12 +7,11 @@ import { blocksOf, type BoardTask } from "../src/taskBlocks";
 
 // February 2024: the 5th is a Monday.
 const at = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
-const me = { id: "u1", name: "Rico" }, asha = { id: "u2", name: "Asha" };
+const me = { id: "u1", name: "Rico" };
 const ev = (o: Partial<ScheduleEvent>): ScheduleEvent => ({ title: "Event", kind: "meeting", start: 0, end: 1, host: me, attendees: [], ...o });
 const block = (id: string, start: number, minutes = 60, o: Partial<Stored> = {}, v: Partial<ScheduleEvent> = {}): Stored =>
   ({ id, private: true, readOnly: false, value: ev({ title: `Work ${id}`, kind: "build", start, end: start + minutes * MINUTE, about: { app: "dev.mini.teamboard", task: id, title: `Work ${id}` }, ...v }), ...o });
 const focus = (id: string, start: number, minutes = 120): Stored => ({ id, private: true, readOnly: false, value: ev({ title: FOCUS_TITLE, notes: FOCUS_NOTE, start, end: start + minutes * MINUTE }) });
-const meeting = (id: string, start: number, end: number, v: Partial<ScheduleEvent> = {}, o: Partial<Stored> = {}): Stored => ({ id, private: false, readOnly: false, value: ev({ title: id, host: asha, attendees: [me], start, end, ...v }), ...o });
 const taken = (stored: Stored[], now: number) => expandEvents(stored, { start: startOfDay(now), end: addDays(startOfDay(now), 60) });
 const task = (id: string, o: Partial<BoardTask> = {}): BoardTask => ({ id, title: `Work ${id}`, column: "To do", done: false, mine: true, ...o });
 const when = (s: Span | null | undefined) => (s ? `${new Date(s.start).getDate()} ${new Date(s.start).getHours()}:${String(new Date(s.start).getMinutes()).padStart(2, "0")}` : null);

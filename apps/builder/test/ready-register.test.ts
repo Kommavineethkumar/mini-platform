@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+// The class register, a group kept by several leaders: what each marks is a line in the month of one person, so nobody writes over somebody else.
+import type { Window } from "happy-dom";
+import { describe, expect, it } from "vitest";
+import { composePage } from "../src/core/ready/made";
+import register from "../src/core/ready/pages/register";
+import { openApp } from "./smokeRun";
+
+type Kept = Record<"groups" | "people" | "months" | "days", { add(v: object): { id: string }; all(): Array<Record<string, string>> }>;
+const day = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv"); };
+const drawn = () => new Promise((r) => setTimeout(r, 20));
+
+async function open(as: (at: ReturnType<typeof hands>, kept: Kept) => Promise<void>, seed: Record<string, string> = {}, may = "true") {
+  const html = composePage(register).html.replace("const may = (what, table, id) => mini.can(what, table, id);", `const may = (what, table, id) => ${may};\nwindow.kept = TABLES;`);
+  const { win, close } = await openApp(html, seed);
+  try { await as(hands(win), (win as unknown as { kept: Kept }).kept); } finally { await close(); }
+}
+function hands(win: Window) {
+  const every = (at: string) => [...win.document.querySelectorAll(at)] as unknown as HTMLInputElement[];
+  const shown = (el: Element) => !el.closest("[hidden]");
+  const tell = (el: Element, type: string) => (el as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new win.Event(type, { bubbles: true, cancelable: true }));
+  const all = (at: string) => every(at).filter(shown).map((el) => (el.textContent ?? "").trim());
+  return {
+    all, text: (at: string) => all(at).join("|"), one: (at: string) => every(at).find(shown),
+    async press(words: string) {
+      const el = every("button").find((b) => shown(b) && (b.textContent?.trim() === words || b.getAttribute("aria-label") === words));
+      if (!el) throw new Error(`Nothing to press: ${words}`);
+      el.click();
+      await drawn();
+    },
+    async type(at: string, value: string) { const el = every(at).find(shown); if (!el) throw new Error(`Not there: ${at}`); el.value = value; tell(el, "input"); tell(el, "change"); await drawn(); },
+    async send(at: string) { tell(every(at)[0] as Element, "submit"); await drawn(); },
+  };
+}
+const own = async (at: ReturnType<typeof hands>, names: string) => { await at.press("Start my own"); await at.type("#add-names", names); await at.send("#add-form"); await at.press("Register"); };
+
+describe("the class register", () => {
+  it("does what its plan says: names, marks, the others with one press, the text and the count", { timeout: 60_000 }, async () => {
+    await open(async (at, kept) => {
+      expect(at.all("#lines .line")).toHaveLength(9);
+      await own(at, "Ana\nBo\n Cem ");
+      expect(at.text("#group")).toBe("My class");
+      expect(at.all(".line .who strong")).toEqual(["Ana", "Bo", "Cem"]);
+      expect(at.text(".big-count")).toBe("0of 3 here");
+      await at.press("Bo: Away");
+      await at.press("The other 2 are here");
+      expect(at.text(".big-count")).toBe("2of 3 here");
+      expect(kept.months.all().map((r) => r.marks)).toEqual([`${Number(day(0).slice(8))} Away`, `${Number(day(0).slice(8))} Here`, `${Number(day(0).slice(8))} Here`]);
+      await at.press("Undo");
+      expect(at.text(".big-count")).toBe("0of 3 here, 2 not marked yet");
+      await at.press("Bo: Away");
+      expect(kept.months.all()[0]?.marks).toBe("");
+    });
+  });
+  it("takes the names out of rows copied from a spreadsheet, and leaves out who is here already", { timeout: 60_000 }, async () => {
+    const names = async (text: string, more = "") => {
+      let out: string[] = [];
+      await open(async (at, kept) => {
+        await own(at, text);
+        if (more) { await at.press("People"); await at.type("#add-names", more); await at.send("#add-form"); }
+        out = kept.people.all().map((r) => String(r.name));
+      });
+      return out;
+    };
+    expect(await names("Section\tFirst name\tSurname\tMobile\nJuniors\tDina\tHolm\t07700 900123\nSeniors\tEmre\tKaya\t")).toEqual(["Dina Holm", "Emre Kaya"]);
+    expect(await names("Pupil\tClass\nDina Holm\t4B\nEmre Kaya\t4B")).toEqual(["Dina Holm", "Emre Kaya"]);
+    expect(await names("1\tDina\tHolm\n2\tEmre\tKaya\n3\tFinn\tO'Hara")).toEqual(["Dina Holm", "Emre Kaya", "Finn O'Hara"]);
+    expect(await names("Dina\tJuniors\nEmre\tJuniors\nFinn\tSeniors\nGil\tSeniors")).toEqual(["Dina", "Emre", "Finn", "Gil"]);
+    expect(await names("1. Dina Holm\n2. Emre Kaya")).toEqual(["Dina Holm", "Emre Kaya"]);
+    expect(await names("Dina Holm\nEmre Kaya", "dina holm\nEmre Kaya\nZoya Rahman")).toEqual(["Dina Holm", "Emre Kaya", "Zoya Rahman"]);
+  });
+  it("keeps a note beside a mark and a note for the day, and clears the day with one press", { timeout: 60_000 }, async () => {
+    await open(async (at, kept) => {
+      await own(at, "Ana\nBo");
+      await at.press("Ana: Late");
+      await at.press("Add a note for Ana");
+      const field = at.one(".line input") as HTMLInputElement;
+      field.focus();
+      field.value = "Bus: ten minutes";
+      field.blur();
+      await drawn();
+      await at.type("#day-note", "A trip to the museum");
+      expect(kept.months.all().map((r) => r.marks)).toEqual([`${Number(day(0).slice(8))} Late: Bus: ten minutes`]);
+      expect(kept.days.all()).toMatchObject([{ day: day(0), note: "A trip to the museum" }]);
+      expect(at.text(".line .remark")).toBe("Bus: ten minutes|Add a note");
+      await at.press("Clear the day");
+      expect(at.text(".big-count")).toBe("0of 2 here");
+      expect(kept.days.all()).toEqual([]);
+      await at.press("Undo");
+      expect(at.text(".line .remark")).toBe("Bus: ten minutes|Add a note");
+      expect(kept.days.all()).toHaveLength(1);
+    });
+  });
+  it("puts together what two leaders wrote about one month, and shows somebody else's mark at once", { timeout: 60_000 }, async () => {
+    await open(async (at, kept) => {
+      await own(at, "Ana\nBo");
+      const [ana, bo] = kept.people.all(), month = day(0).slice(0, 7), n = Number(day(0).slice(8));
+      kept.months.add({ person: bo?.id, month, marks: `${n} Excused` });
+      await drawn();
+      expect(at.text(".line [aria-pressed=true]")).toBe("Excused");
+      // Both began the month of the same person, each without the other's word.
+      const other = n === 1 ? 2 : 1;
+      kept.months.add({ person: ana?.id, month, marks: `${other} Away` });
+      kept.months.add({ person: ana?.id, month, marks: `${n} Here` });
+      await drawn();
+      await at.press("Ana: Late");
+      const said = kept.months.all().filter((r) => r.person === ana?.id).map((r) => r.marks);
+      expect(said.filter(Boolean)).toHaveLength(1);
+      expect(said.join("").split("\n").sort()).toEqual([`${other} Away`, `${n} Late`].sort());
+    });
+  });
+  it("shows both marks and both notes of a day that two leaders wrote with no connection, until one of them chooses", { timeout: 60_000 }, async () => {
+    await open(async (at, kept) => {
+      await own(at, "Ana\nBo");
+      const [ana] = kept.people.all(), group = ana?.group, month = day(0).slice(0, 7), n = Number(day(0).slice(8)), other = n === 1 ? 2 : 1;
+      const marks = () => kept.months.all().filter((r) => r.person === ana?.id).map((r) => r.marks);
+      kept.months.add({ person: ana?.id, month, marks: `${other} Here\n${n} Late` });
+      kept.months.add({ person: ana?.id, month, marks: `${other} Away\n${n} Away` });
+      kept.days.add({ group, day: day(0), note: "Trip to the lake" });
+      kept.days.add({ group, day: day(0), note: "Substitute" });
+      await drawn();
+      const [shown, beside] = at.text(".line [aria-pressed=true]") === "Away" ? ["Away", "Late"] : ["Late", "Away"];
+      expect(at.text("[data-two]")).toBe(`Somebody else marked ${beside}. Press the one that is right.`);
+      expect(at.one("#day-note")?.value).toBe("Trip to the lake; Substitute");
+      // The mark that shows is right: a press keeps it and does not take it away. The other day is not settled by it.
+      await at.press(`Ana: ${shown}`);
+      expect(at.text(".line [aria-pressed=true]")).toBe(shown);
+      expect(at.all("[data-two]")).toEqual([]);
+      expect(marks().join("\n").split("\n").sort()).toEqual([`${other} Away`, `${other} Here`, `${n} ${shown}`].sort());
+      await at.type("#day-note", "Trip to the lake, with a substitute");
+      expect(kept.days.all()).toMatchObject([{ note: "Trip to the lake, with a substitute" }]);
+      await at.press("Clear the day");
+      await at.press("Undo");
+      expect(at.text(".line [aria-pressed=true]")).toBe(shown);
+      expect(at.one("#day-note")?.value).toBe("Trip to the lake, with a substitute");
+    });
+  });
+  it("takes a person or a group away with everything about them, and Undo brings all of it back", { timeout: 60_000 }, async () => {
+    await open(async (at, kept) => {
+      await own(at, "Bo\nAna");
+      await at.press("Everyone is here");
+      await at.press("People");
+      await at.press("Sort A to Z");
+      expect((at.one("#names input") as HTMLInputElement).value).toBe("Ana");
+      await at.press("Remove Ana");
+      expect([kept.people.all().length, kept.months.all().length]).toEqual([1, 1]);
+      await at.press("Undo");
+      expect([kept.people.all().length, kept.months.all().length]).toEqual([2, 2]);
+      await at.press("Remove group");
+      expect(at.text("#no-group h2")).toBe("No group yet");
+      await at.press("Undo");
+      await at.press("Register");
+      expect(at.text(".big-count")).toBe("2of 2 here");
+    });
+  });
+  it("shows somebody who may only look what is marked, with nothing to press", { timeout: 60_000 }, async () => {
+    await open(async (at) => {
+      expect(at.all("#lines .pick, #lines .remark")).toEqual([]);
+      expect(at.text("#lines .line .key")).toMatch(/^Not marked/);
+      expect((at.one("#day-note") as HTMLInputElement).readOnly).toBe(true);
+      expect(at.all("#all-here, #wipe")).toEqual([]);
+    }, {}, "false");
+  });
+});

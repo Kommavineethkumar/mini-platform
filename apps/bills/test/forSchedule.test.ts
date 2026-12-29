@@ -49,7 +49,7 @@ it("is marked paid by Schedule when it is due or near and its amount is known, a
   const all = () => dates("2026-12-01", "2027-01-31"), before = await all(), ready = before.filter((d) => d.done);
   // Not the one weeks away, not one whose amount has to be typed, not one that is paid by itself.
   expect(ready.map((d) => [d.title, d.day])).toEqual([["Water", "2026-12-24"]]);
-  const { action, input } = ready[0]?.done ?? { action: "" };
+  const done = ready[0]?.done, { action, input } = done && "action" in done ? done : { action: "", input: undefined };
   expect(ownActs(manifest.actions.map((a) => ({ ...a, appId: manifest.id })), manifest.id).has(action)).toBe(true);
   const { undo } = await host.run<{ undo: { action: string; input: unknown } }>(worker, action, input, SCHEDULE);
   expect((await all()).filter((d) => d.title === "Water").map((d) => d.day)).toEqual(["2027-01-20"]);

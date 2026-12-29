@@ -10,6 +10,12 @@ import { AGENT_SETUP_SUFFIX } from "@mini/types/agentSetup";
 /** The rows an app gives Mini's launcher. Mini's own `platform.launcher.*` are for asking it to do things, so they stay. */
 const LAUNCHER = /^(?!platform\.)[^.]+\.launcher\./;
 
+/**
+ * The dates of an app the team made in Builder. Every one of them answers through `mayReadDates` (sdk/js/src/dates.ts), which
+ * refuses an agent, and their names are not known here. Mini's own are named below, where a test holds them to the manifests.
+ */
+const DATES_SUFFIX = ".dates.list.v1";
+
 export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // The person alone, or People itself (apps/people/src/access.ts). people.lookup.v1 is the one an agent has.
   "people.add.v1", "people.agent.set.v1", "people.agent.v1", "people.changes.v1", "people.connect.card.v1",
@@ -22,7 +28,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "keepintouch.remind.v1", "trips.remind.v1", "checkin.days.remind.v1", "browser.snooze.wake.v1", "browser.watch.tick.v1",
   "browser.watch.updates.tell.v1", "browser.team.watch.run.v1", "focus.session.alarm.v1", "focus.together.due.v1",
   "platform.reminder.fire.v1", "recipes.routine.arm.v1", "recipes.routine.fire.v1", "schedule.dates.morning.v1",
-  "schedule.reminder.tick.v1", "teamboard.personal.work.v1",
+  "schedule.reminder.tick.v1", "teamboard.personal.work.v1", "teamboard.waiting.send.v1",
   // Dates for the person and Schedule (`mayReadDates` in sdk/js/src/dates.ts).
   "belongings.dates.list.v1", "bills.dates.list.v1", "canvas.dates.list.v1", "chores.dates.list.v1",
   "cookbook.dates.list.v1", "keepintouch.dates.list.v1", "portal.dates.list.v1", "reader.dates.list.v1",
@@ -33,6 +39,12 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // What an app keeps, for Notes alone (`isNotesActor`): anyone else gets an empty list. The other apps' kept actions answer everybody.
   "belongings.kept.list.v1", "canvas.kept.about.v1", "canvas.kept.list.v1", "portal.kept.about.v1", "portal.kept.list.v1",
   "reader.cite.details.v1", "reader.kept.about.v1", "reader.kept.item.v1", "reader.kept.list.v1",
+  // One thing to another workspace, by the person's hand in Mini's window (sdk/types/moveWork.ts).
+  "canvas.move.back.v1", "canvas.move.give.v1", "canvas.move.leave.v1", "canvas.move.take.v1", "canvas.move.untake.v1",
+  "notes.move.back.v1", "notes.move.give.v1", "notes.move.leave.v1", "notes.move.take.v1", "notes.move.untake.v1",
+  "teamboard.move.back.v1", "teamboard.move.give.v1", "teamboard.move.leave.v1", "teamboard.move.take.v1", "teamboard.move.untake.v1",
+  // Mini's own window asks, for what it shows beside an item; anyone else is refused.
+  "notes.record.mentions.v1",
   // One app asking another.
   "agent.setups.overview.v1", "agent.work.get.v1", "agent.work.set.v1",
   "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",
@@ -51,7 +63,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "browser.tabs.bookmarkGroup.v1", "browser.tabs.closeUnpinned.v1", "browser.tabs.compare.v1", "browser.tabs.newInGroup.v1", "browser.tabs.pageSet.v1",
   "browser.tabs.readGroupLater.v1", "browser.tabs.receive.v1", "browser.tabs.receive.undo.v1", "browser.tabs.recent.v1",
   "browser.tabs.reopenAll.v1", "browser.table.keep.v1", "browser.tabs.tidy.v1", "browser.video.notes.v1", "browser.watch.restore.v1",
-  "browser.watch.seen.v1", "browser.watched.open.v1", "builder.app.copies.v1", "builder.app.parcel.v1",
+  "browser.watch.seen.v1", "browser.watched.open.v1", "builder.app.copies.v1", "builder.app.move.v1", "builder.app.parcel.v1",
   "builder.app.take.v1", "checkin.check.approve.v1", "checkin.check.remove.v1", "checkin.check.save.v1",
   "creative.idea.add.v1", "creative.idea.undo.v1", "editor.write.undo.v1", "files.text.read.v1",
   "flashcards.cards.restore.v1", "flashcards.review.answer.v1", "flashcards.review.undo.v1", "flashcards.suggested.keep.v1",
@@ -69,5 +81,5 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
 
 /** Whether an action is one no agent can use. */
 export function notForAgents(id: string): boolean {
-  return LAUNCHER.test(id) || id.endsWith(AGENT_SETUP_SUFFIX) || NOT_FOR_AGENTS.has(id);
+  return LAUNCHER.test(id) || id.endsWith(AGENT_SETUP_SUFFIX) || id.endsWith(DATES_SUFFIX) || NOT_FOR_AGENTS.has(id);
 }

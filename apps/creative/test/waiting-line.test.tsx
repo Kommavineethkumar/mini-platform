@@ -2,7 +2,7 @@
 // Waiting for you, on the screen: a row of the list says what waits, reads nothing while out of sight, and opening the session
 // from it lands on the question or the comment. What was looked at says nothing any more on coming back.
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Entry, Item, Person, SessionInfo } from "../src/model";
 import { answerId } from "../src/answers";
 import { sharedRoom } from "./support/sharedRoom";
@@ -26,6 +26,8 @@ const info = (title: string, at: number): SessionInfo => ({ title, kind: "review
 const q = (id: string, by: Person, at: number): Entry<Item> => ({ id, value: { t: "card", text: `Ask ${id}`, lane: "question", by, at } });
 let root: HTMLDivElement;
 let App: typeof import("../src/App").App;
+// The app's first read from disk takes longer than a test's own set-up may, so it comes before all of them.
+beforeAll(async () => { await import("../src/App"); }, 60_000);
 beforeEach(async () => {
   localStorage.clear(); fx.opened = []; fx.settings = {}; fx.active = undefined;
   document.documentElement.removeAttribute("data-frame-hidden");

@@ -95,20 +95,30 @@ function sharedEntries(metafile) {
 }
 
 const PART = "mini-part:";
+/** The second half of a file (esbuild-split.mjs). */
+const REST = "mini-rest:";
+/** The module that `import()` loads for a file in two halves, in a graph. */
+const ALL = /^mini-all:/;
 
-/** A second build of the entries of `metafile`, with the parts `planParts` made of it. Put it before plugins that load files. */
-export function partsPlugin(metafile, parts, workingDir = process.cwd()) {
+/**
+ * A second build of the entries of `metafile`, with the parts `planParts` made of it. Put it before plugins that load files.
+ * `front` gives the text of what `import()` of a file loads, for a file in two halves.
+ */
+export function partsPlugin(metafile, parts, { workingDir = process.cwd(), front = () => null } = {}) {
   const at = (file) => resolve(workingDir, file), byEntry = new Map();
-  parts.forEach((p, i) => { for (const e of p.entries) byEntry.set(at(e), [...(byEntry.get(at(e)) ?? []), i]); });
+  parts.forEach((p, i) => { for (const e of p.entries.map((e) => at(e.replace(ALL, "")))) byEntry.set(e, [...(byEntry.get(e) ?? []), i]); });
   // What is tied to an entry goes to whoever imports its file, so an entry that others import plainly gets a file in front of it.
-  const shared = new Map([...sharedEntries(metafile)].map(([file, named]) => [at(file), named]).filter(([file]) => byEntry.has(file)));
-  const lines = (file) => byEntry.get(file).map((i) => `import "${PART}${i}";`).join("\n");
+  const shared = new Map([...sharedEntries(metafile)].map(([file, named]) => [at(file), named]).filter(([file]) => byEntry.has(file) || front(file)));
+  // A library that is no module (`module.exports`) runs inside a function, where an import of a part that waits as it is read cannot stand.
+  // It takes nothing from a part, so it stays as it is.
+  for (const [file, { format }] of Object.entries(metafile.inputs)) if (format === "cjs" && !shared.has(at(file))) byEntry.delete(at(file));
+  const lines = (file) => (byEntry.get(file) ?? []).map((i) => `import "${PART}${i}";`).join("\n");
   return {
     name: "mini-parts",
     setup(build) {
       build.onResolve({ filter: /^mini-part:/ }, (args) => ({ path: args.path.slice(PART.length), namespace: "mini-part", sideEffects: true }));
       // An import that takes nothing keeps no code alive; it only says the entry reaches the file.
-      build.onLoad({ filter: /.*/, namespace: "mini-part" }, (args) => ({ contents: parts[Number(args.path)].files.filter((f) => !/^[a-z-]{2,}:/.test(f)).map((f) => `import ${JSON.stringify(at(f))};`).join("\n"), resolveDir: workingDir, loader: "js" }));
+      build.onLoad({ filter: /.*/, namespace: "mini-part" }, (args) => ({ contents: parts[Number(args.path)].files.filter((f) => f.startsWith(REST) || !/^[a-z-]{2,}:/.test(f)).map((f) => `import ${JSON.stringify(f.startsWith(REST) ? `${REST}${at(f.slice(REST.length))}` : at(f))};`).join("\n"), resolveDir: workingDir, loader: "js" }));
       build.onResolve({ filter: /^[^?]*$/ }, async (args) => {
         if (args.kind !== "dynamic-import" || args.pluginData === PART) return null;
         const to = await build.resolve(args.path, { resolveDir: args.resolveDir, importer: args.importer, kind: args.kind, namespace: args.namespace, pluginData: PART });
@@ -116,7 +126,7 @@ export function partsPlugin(metafile, parts, workingDir = process.cwd()) {
       });
       build.onLoad({ filter: /.*/, namespace: "mini-later" }, ({ path }) => {
         const file = JSON.stringify(path);
-        return { contents: `export * from ${file};\n${shared.get(path) ? `export { default } from ${file};\n` : ""}${lines(path)}`, resolveDir: dirname(path), loader: "ts" };
+        return { contents: `${front(path) ?? `export * from ${file};\n${shared.get(path) ? `export { default } from ${file};\n` : ""}`}\n${lines(path)}`, resolveDir: dirname(path), loader: "ts" };
       });
       build.onLoad({ filter: /\.[jt]sx?$/ }, ({ path }) => (byEntry.has(path) && !shared.has(path) ? { contents: `${readFileSync(path, "utf8")}\n${lines(path)}`, loader: extname(path).slice(1) } : null));
     },

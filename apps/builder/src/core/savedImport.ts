@@ -2,6 +2,7 @@
 // The file is read by core/sheet, columns are matched and cells made into values by `cellReader`, and each row is checked by
 // `rowTaker`, all as in the Records window of a made app (core/app/recordsPanel.ts), whose steps these are.
 // Nothing is saved here: what comes out is a list of moves. Pure: no DOM, no Preact.
+import { typedAgain } from "@mini/types/plainLong";
 import { cellReader, type Goes, rowTaker, type RowProblem, type Taken, type WordMeans } from "./app/bring";
 import { type AppRecord, type Move, RECORD_LIMITS, type TableField, type TableSpec } from "./app/records";
 import { type Book, columnReader, type Sheet, type SheetColumn, SHEET_LIMITS, type SheetTable } from "./sheet";
@@ -64,7 +65,7 @@ export const mapped = (j: Job, at: number, name: string | null): Job =>
 export const meaning = (j: Job, field: string, word: string, means: WordMeans): Job =>
   ({ ...j, words: new Map([...j.words, [field, new Map([...(j.words.get(field) ?? []), [word, means]])]]) });
 /** Dates in figures that could be read both ways. */
-export const bothWays = (j: Job) => j.cols.some((c, i) => c.assumed && /^date/.test(j.t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
+export const bothWays = (j: Job) => j.cols.some((c, i) => c.assumed && /^(date|text$)/.test(j.t.fields.find((f) => f.name === j.map[i])?.type ?? ""));
 export const orderOf = (j: Job): "day" | "month" => j.order ?? j.cols.find((c) => c.assumed)?.order ?? "day";
 
 /** Why it cannot go on, or "". */
@@ -73,7 +74,7 @@ export function whyNot(j: Job): string {
   if (j.sheet.more || rows > SHEET_LIMITS.rows) return `This sheet has more than ${num(SHEET_LIMITS.rows)} rows. Split it into smaller ones, and bring them in one after the other.`;
   if (rows === 0) return "There are no rows under the names of the columns.";
   const missing = j.t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !j.map.includes(f.name));
-  if (missing.length > 0) return `Choose the column with the ${tools.or(missing.map((f) => tools.say(f))).replace(" or ", " and the ")} of each ${j.t.one}.`;
+  if (missing.length > 0) return cells.needs(j.t, missing);
   return j.map.some(Boolean) ? "" : "Choose where at least one column goes.";
 }
 
@@ -88,7 +89,7 @@ export async function planImport(given: Job, tables: readonly TableSpec[], rows:
   const rowsOf = (name: string) => rows.get(name) ?? [];
   const goes: Goes[] = cells.goes(t, j.map);
   const by = goes.find((g) => g.field.name === t.title && ["text", "long", "email", "url", "number"].includes(g.field.type));
-  const taker = rowTaker(tools, tables, t, rowsOf, { limit: RECORD_LIMITS.rows, whole: true, ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
+  const taker = rowTaker(tools, tables, t, rowsOf, { limit: RECORD_LIMITS.rows, whole: true, again: typedAgain, ...(by && j.found !== "all" ? { match: t.title, found: j.found } : {}) });
   const loose: RowProblem[] = [];
   const late: RowProblem[] = [];
   const unknown: ImportPlan["unknown"] = [];
@@ -126,7 +127,7 @@ export async function planImport(given: Job, tables: readonly TableSpec[], rows:
     const c = j.cols[g.columns[0] ?? 0];
     return c?.assumed ? orderOf(j) : (columns.dateOrder(j.read.rows.map((r) => cells.cellOf(g, r)))?.order ?? "day");
   });
-  const names = new Set(by ? rowsOf(t.name).map((r) => String(r[t.title] ?? "").trim().toLowerCase()) : []);
+  const names = new Set(by ? rowsOf(t.name).map((r) => taker.sign(r[t.title])) : []);
   let here = 0;
   for (let i = 0; i < j.read.rows.length; i++) {
     if (i % 300 === 299) await breathe();
@@ -159,14 +160,14 @@ export async function planImport(given: Job, tables: readonly TableSpec[], rows:
           loose.push({ row: at, message: `The ${tools.say(f)} is cut to ${num(most)} characters.` });
           cell = cell.slice(0, most);
         }
-        values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false });
+        values[f.name] = cells.value(f, cell, { order: orders[k] ?? "day", comma: comma[k] ?? false, dates: /^date/.test(j.cols[g.columns[0] ?? 0]?.type ?? "") });
       } catch (e) {
         if (f.required) { fits = false; late.push({ row: at, message: said(e) }); }
         else loose.push({ row: at, message: `${label(f)}: ${said(e)}` });
       }
     });
     if (!fits) continue;
-    if (by && names.has(String(values[t.title] ?? "").trim().toLowerCase())) here++;
+    if (by && names.has(taker.sign(values[t.title]))) here++;
     taker.take(at, values);
   }
   const out = taker.done();

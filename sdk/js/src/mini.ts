@@ -31,6 +31,8 @@ import { makePages } from "./pages";
 import { makeFiles } from "./fileDrop";
 import { makePhone } from "./phone";
 import { makeWords } from "./words";
+import { makeAppPins } from "./appPins";
+import { makeAppRecords } from "./appRecords";
 import { makePlaces } from "./places";
 import { makeShared } from "./shared";
 import { sharedKeyOf } from "@mini/types/sharedItem";
@@ -135,6 +137,8 @@ export interface InvokeOptions {
   task?: string; waitMs?: number; context?: Context;
   /** The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. */
   stain?: TrustStain;
+  /** Run it only if the action changes nothing (`sideEffect: "none"`). Any other is `denied` with `detail.reason: "only_reads"`. An older host ignores this. */
+  onlyReads?: boolean;
 }
 export interface InvokeOrWaitOptions extends InvokeOptions {
   /** Give up waiting for a person's decision after this long (default 10 minutes). */
@@ -731,10 +735,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       emit("sidebar", { visible: m.visible });
     });
     b.on("audience", (m) => { if (setAudience(m.audience)) emit("audience", audience); });
+    b.on("appRecords.changed", (m) => { appRecords.changed(m as { app?: unknown; table?: unknown }); appPins.changed(); });
     b.on("team", (m) => { if (setTeam(m.team)) emit("team", team); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
     b.on("rect", (m) => emit("rect", frameRect(m)));
     b.on("shared.info", (m) => shared.heard(m));
+    b.on("shared.changed", (m) => shared.changed(m));
     b.on("phone.press", (m) => phone.heard(m));
     b.on("words", (m) => words.heard(m));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
@@ -1075,6 +1081,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && bridge.initMessage) applyInitBundle(bridge.initMessage);
       layoutEdit?.announce();
       shared.connected();
+      appRecords.connected();
+      appPins.changed();
       pages.connected();
       files.connected();
       phone.connected();
@@ -1119,6 +1127,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (opts.waitMs !== undefined) body.waitMs = opts.waitMs;
     if (opts.context) body.context = opts.context;
     if (opts.stain) body.stain = opts.stain;
+    if (opts.onlyReads) body.onlyReads = true;
     // 200 ok / 202 pending / 403 denied all carry an InvokeResponse body: only other failures throw.
     const { status, statusText, data } = await http().requestJsonStatus("POST", "/api/v1/actions/invoke", body);
     if (isRecord(data) && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
@@ -1128,7 +1137,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   async function invokeOrWait(action: string, input?: unknown, opts: InvokeOrWaitOptions = {}): Promise<InvokeResponse> {
     const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
     let context = opts.context;
-    let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0, ...(opts.stain ? { stain: opts.stain } : {}) });
+    const same = { task: opts.task, ...(opts.stain ? { stain: opts.stain } : {}), ...(opts.onlyReads ? { onlyReads: true } : {}) };
+    let res = await invoke(action, input, { ...same, context, waitMs: opts.waitMs ?? 0 });
     const cancelled = () => new MiniApiError("timeout", "Cancelled while waiting for a decision.");
     let told = "";
     while (res.status === "pending") {
@@ -1150,7 +1160,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // The host records the resolved context on action approvals, including calls that omitted it.
       context = req.detail?.context ?? context;
       opts.onAllowed?.();
-      res = await invoke(action, input, { task: opts.task, context, waitMs: 0, ...(opts.stain ? { stain: opts.stain } : {}) });
+      res = await invoke(action, input, { ...same, context, waitMs: 0 });
     }
     return res;
   }
@@ -1239,6 +1249,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
   const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
+  const appRecords = makeAppRecords(requestShell);
+  const appPins = makeAppPins(requestShell);
   const places = makePlaces(requestShell);
 
   const collab = makeCollabLazy(callerBase, {
@@ -1465,6 +1477,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** The words the team uses and what each means, to mark them where this app shows what people wrote: `useTeamWords(mini.words)` of `@mini/kit`. Empty outside a team workspace. CONTRACT § 5, "The team's words". */
     words: words.api,
     /** This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". */
+    appRecords: appRecords.api,
+    appPins: appPins.api,
     places,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */
     surface,

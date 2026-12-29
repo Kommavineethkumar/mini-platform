@@ -8,7 +8,7 @@
 //
 // Pure apart from the reads passed in. What teammates wrote (names, titles) is checked field by field and drawn as text.
 import type { LauncherAction, LauncherAnswer, LauncherItem, LauncherSection, LauncherTag } from "@mini/types";
-import { appNameFromId } from "@mini/types/appNames";
+import { appNameFromId, isMiniAppId, noteAppNames } from "@mini/types/appNames";
 import { itemLink } from "@mini/types/itemLink";
 import { launcherLineOk } from "@mini/types/launcher";
 import { looksLikeSecret } from "./approvalCard";
@@ -17,7 +17,7 @@ import type { Place } from "./itemDiscussions";
 import { pageParam } from "./orgPages";
 import { isAdminRole } from "./perms";
 import { foundBy, foundWords } from "./profile";
-import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, canPostUpdate, isClosed, isHealth, isStatus } from "./projects";
+import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, canPostUpdate, isClosed, isHealth, isStatus, looksOnly } from "./projects";
 import { TEAM_PLACES, inTurn, isProject, isWith, itemAt, itemWords, placesOf, teamItems, type NamedPlace, type TeamItem } from "./teamItems";
 import type { MeWorkspace } from "./types";
 import { bare, plural } from "./util";
@@ -48,6 +48,8 @@ export interface LauncherReads {
   projects(workspace: string): Promise<unknown>;
   /** The team shelf of a workspace or project, or its index of discussions, as Mini keeps them. */
   room(place: Place, room: "shelf" | "items"): Promise<unknown>;
+  /** The apps here, by id and by the name they have now. Read only when a row is in an app that Mini did not make. */
+  apps?(): Promise<unknown>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -100,9 +102,10 @@ function treeOf(raw: unknown, org: string): Tree | null {
       const id = idOf(p.id), name = line(p.name, 160);
       if (!id || !name) continue;
       const mine = typeof p.role === "string" && p.role !== "";
-      const posts = canPostUpdate({ kind: "project", member: mine, manages: orgAdmin || w.role === "admin" }, role);
+      const pRole = mine ? String(p.role) : undefined, around = !p.sharedFrom && typeof w.role === "string" ? w.role : undefined;
+      const posts = canPostUpdate({ kind: "project", member: mine, manages: orgAdmin || around === "admin", role: looksOnly(pRole, around, orgAdmin) ? "viewer" : null }, role);
       projects.push({ id, name, workspaceId, workspace, mine, posts });
-      known.projects.push({ id, name, slug: "", role: "" } as MeWorkspace["projects"][number]);
+      known.projects.push({ id, name, slug: "", role: "", ...(p.sharedFrom ? { sharedFrom: line(p.sharedFrom, 80) } : {}) } as MeWorkspace["projects"][number]);
     }
   }
   const user = isRecord(raw) && isRecord(raw.user) ? raw.user : {};
@@ -248,6 +251,8 @@ export async function findScreen(input: unknown, org: string, read: LauncherRead
     .sort(nearest(q)).slice(0, q ? LAUNCHER_CAPS.projects : LAUNCHER_CAPS.own);
   const places = [...q].length >= TEAM_LETTERS ? placesOf(tree.workspaces) : [], asked = places.slice(0, TEAM_PLACES);
   const [at, [people, pages], team] = await Promise.all([standings(found, read), others, teamsWork(asked, tree.me, read)]);
+  // An app made in Builder may have a new name, which its id doesn't say.
+  if (read.apps && team.items.some((i) => !isMiniAppId(i.app))) noteAppNames(await read.apps().catch(() => null));
   // Finished and archived projects stay findable, after the ones that are going on.
   const closed = (p: Project) => { const s = at.get(p.id)?.status; return Number(isStatus(s) && isClosed({ status: s })); };
   const projects = [...found].sort((a, b) => closed(a) - closed(b)).map((p) => projectItem(p, at.get(p.id), now));

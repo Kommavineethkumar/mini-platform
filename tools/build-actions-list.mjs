@@ -15,7 +15,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FOLDER = "app-actions";
 
 /** Ids of what Mini's own surfaces and its clock ask for. Builder leaves out the same (apps/builder/src/core/app/crossApp.ts). */
-const SURFACE_ID = /\.(?:launcher|widgets?|kept|dates|live)\.|^platform\.(?:guide|store)\.|\.(?:reminder\.(?:tick|sync|fire)|routine\.fire|trigger\.event)\./;
+const SURFACE_ID = /\.(?:launcher|widgets?|kept|dates|linked|live)\.|^platform\.(?:guide|store)\.|\.(?:reminder\.(?:tick|sync|fire)|routine\.fire|trigger\.event)\./;
 /** What an action's description says that makes it no use to another app: Labs, one app's own housekeeping, or a refusal. */
 export const NOT_FOR_APPS = [
   /\bLabs\b|^diagnostics?\b/i,
@@ -23,7 +23,7 @@ export const NOT_FOR_APPS = [
   /^For Mini itself\b|^For an app that\b|^\w+ only:|\b[Aa]nswered only to\b|\bfor [A-Z]\w+ to show\b|^Whether\b/,
   /\bonly for the (?:person|app that)\b|\bfor [\w ]+ itself and the person\b|\bfor the person and \w+ itself\b|\bfor the person only\b/i,
   /\b(?:other|another) apps? (?:and|or) (?:an )?agents?\b[^.]*\b(?:refused|empty)\b|\bagents? (?:and|or) (?:other|another) apps? (?:is|are) refused\b|\bnever (?:for |from )?an agent\b[^.]*\banother app\b/i,
-  /\ban agent\b[^.]*\band other apps are refused\b/i,
+  /\b(?:an agent|assistants)\b[^.]*\band other apps are refused\b/i,
   /\bOnly (?:a|the) person (?:can (?:run|do|leave|say|answer)|and [A-Z]\w+ may)\b|\boutside assistants are refused\b/,
   /\banother app is refused\b|\bany other caller is refused\b|\bNobody else can call\b|\bOnly the \w+ may call\b/i,
   /^Scheduled\b|\bRuns by itself\b|\bitself can run it\b|\bdoes this by itself\b|\bWhat the app's own screen shows\b/,
@@ -40,6 +40,7 @@ const FIRST = [
 const INTERFACES = {
   "kept.items": ["what it keeps about a page, a chat or a document", "../kept-items.md"],
   "dates.items": ["its dates, which Schedule shows", "../dates-items.md"],
+  "linked.items": ["its things that can be linked to another app's", "../linked-items.md"],
 };
 
 const isMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GOALS_IN_SIGHT, START_GOALS, goalApps, goalGroups, goalMissing, goalsHere, searchGoals, startGoal } from "@mini/types";
+import { GOALS_IN_SIGHT, START_GOALS, goalApps, goalGroups, goalMissing, goalsFor, goalsHere, searchGoals, startGoal } from "@mini/types";
 
 const found = (q: string) => searchGoals(q).map((g) => g.id);
 
@@ -74,6 +74,11 @@ describe("start goals: search by words", () => {
   });
   it("stays silent unless every word fits", () => {
     for (const q of ["", "  ", "my", "a new", "pl", "plan wedding", "week 42 numbers", "settings", "dark mode", "keep", "work", "look", "app", "up", "spanish", "family", "monthly", "file", "good morning", "family summer"]) expect(found(q), q).toEqual([]);
+  });
+  it("leaves out what begins something for the team where the person may only look", () => {
+    expect(goalsFor(true)).toBe(START_GOALS);
+    expect(START_GOALS.filter((g) => !goalsFor(false).includes(g)).map((g) => g.id)).toEqual(["project"]);
+    expect(searchGoals("keep track of a project", goalsFor(false)).map((g) => g.id)).not.toContain("project");
   });
   it("never answers with more than two", () => {
     for (const w of START_GOALS.flatMap((g) => g.words)) expect(searchGoals(w).length).toBeLessThan(3);

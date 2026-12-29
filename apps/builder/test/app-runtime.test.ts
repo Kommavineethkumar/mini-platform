@@ -4,6 +4,7 @@
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AppHost, appBootSource, FLUSH_MS, VALUE_MAX } from "../src/core/app/runtime";
+import { widgetData } from "../src/core/app/surfaces";
 import { SAVE_LIMITS } from "../src/core/app/saving";
 
 interface Shim {
@@ -517,5 +518,68 @@ describe("app runtime: a value that another open copy of the app changed", () =>
     await soon();
     expect([a.local.getItem("a"), a.local.getItem("b"), a.local.getItem("c"), a.local.getItem("app:widget"), a.local.length]).toEqual([null, "1", "3", "{}", 3]);
     expect(a.heard.map(([k]) => k).sort()).toEqual(["a", "c"]);
+  });
+
+  it("keeps of a long widget only what Home can show, and the app reads back what it wrote", async () => {
+    const host = shared({}), a = await copyOf(host);
+    const items = Array.from({ length: 900 }, (_, i) => ({ title: `Request ${i}`, record: `r${i}`, table: "leads" })), points = Array.from({ length: 400 }, (_, i) => [`Day ${i}`, i]);
+    const list = JSON.stringify({ items, label: "Open requests" }), chart = JSON.stringify({ points, chart: "bar" });
+    const shown = async (v: string) => { a.local.setItem("app:widget", v); await a.flush(); return String(host.kv.get("ls:app:widget")); };
+    for (const v of [list, chart]) {
+      const kept = await shown(v);
+      expect(a.local.getItem("app:widget")).toBe(v);
+      expect(kept.length).toBeLessThan(2000);
+      expect(widgetData(kept, "Desk")).toEqual(widgetData(v, "Desk"));
+    }
+    // A short one, and one that is no widget, stay as the app wrote them. So does every other key.
+    const words = "not JSON ".repeat(400);
+    for (const v of ['{ "value": 3 }', words]) expect(await shown(v)).toBe(v);
+    a.local.setItem("all", list);
+    await a.flush();
+    expect(host.kv.get("ls:all")).toBe(list);
+  });
+});
+
+describe("copying from an app's own code", () => {
+  const copy = (text: string) => (win.navigator as unknown as { clipboard: { writeText(t: string): Promise<void> } }).clipboard.writeText(text);
+  /** What stood marked when the page was asked to copy, and where. */
+  function marked(ok: boolean) {
+    const seen: string[] = [];
+    Object.assign(win.document, { execCommand: (what: string) => { const box = win.document.querySelector("textarea[aria-hidden]") as unknown as HTMLTextAreaElement | null; seen.push(`${what} ${box?.parentElement?.tagName}: ${box?.value}`); return ok; } });
+    return seen;
+  }
+  const clipboard = (value: unknown) => Object.defineProperty(win.navigator, "clipboard", { value, configurable: true });
+
+  it("uses the clipboard where the page has it", async () => {
+    const wrote: string[] = [], seen = marked(true);
+    clipboard({ writeText: async (t: string) => void wrote.push(t) });
+    boot();
+    await copy("Recap");
+    expect([wrote, seen]).toEqual([["Recap"], []]);
+  });
+
+  it("copies a selection where the clipboard is refused or missing, inside an open dialog too, and leaves the keyboard where it was", async () => {
+    const seen = marked(true);
+    clipboard({ writeText: async () => { throw new Error("NotAllowedError"); } });
+    boot();
+    win.document.body.innerHTML = "<button>Copy</button>";
+    const button = win.document.querySelector("button");
+    button?.focus();
+    await copy("Recap");
+    expect(win.document.activeElement).toBe(button);
+    win.document.body.insertAdjacentHTML("beforeend", "<dialog open></dialog>");
+    await copy("Again");
+    expect(seen).toEqual(["copy BODY: Recap", "copy DIALOG: Again"]);
+    expect(win.document.querySelector("textarea")).toBeNull();
+    win = new Window(); const bare = marked(true); clipboard(undefined); boot();
+    await copy("No clipboard");
+    expect(bare).toEqual(["copy BODY: No clipboard"]);
+  });
+
+  it("still tells the app when neither way works", async () => {
+    marked(false);
+    clipboard({ writeText: async () => { throw new Error("NotAllowedError"); } });
+    boot();
+    await expect(copy("Recap")).rejects.toThrow("NotAllowedError");
   });
 });

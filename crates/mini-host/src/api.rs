@@ -78,7 +78,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/accounts/{id}/password", post(change_account_password))
         .route("/portal/{account}/{*path}", any(portal_proxy))
         .route("/collab/{scope_kind}/{scope_id}/{room}", get(collab_room).delete(collab_room))
-        .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action).get(collab_action))
+        .route("/collab/{scope_kind}/{scope_id}/{room}/{action}", post(collab_action).get(collab_action).delete(collab_action))
         .route("/messages/conversations", get(messages_conversations).post(messages_conversations))
         .route("/messages/conversations/{id}", get(messages_conversation))
         .route("/messages/conversations/{id}/messages", get(messages_history).post(messages_history))
@@ -114,6 +114,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
         .route("/apps/{id}/rollback", post(roll_back_app))
+        .route("/packages/source", post(listed_app_source))
         .route("/vibe/check", post(vibe_check).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
@@ -226,6 +227,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
     }
     root.route("/shared/v1/fonts/{name}", get(assets::shared_font))
         .route(assets::SHARED_KIT_CSS, get(assets::shared_kit_stylesheet))
+        .route(assets::SHARED_DOCUMENTS, get(assets::shared_documents))
         .route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
         .route("/_grant/{grant}/apps/{id}/{version}/{*path}", get(assets::granted_app_asset))
         .fallback(assets::shell)
@@ -702,7 +704,9 @@ async fn collab_action(
         && method == Method::POST
         && action == "notes-brief-initialize-v1";
     let generic = method == Method::POST && matches!(action.as_str(), "ops" | "presence");
-    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action && !notes_initialize {
+    // What the shared records of an app made in Builder were before. The portal says who may read it and who may have it forgotten.
+    let past = kind == "workspace" && action == "past" && matches!(method, Method::GET | Method::DELETE);
+    if !generic && !past && !browser_walkthrough && !walkthrough_receipt && !canvas_action && !notes_initialize {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
     }
     if canvas_action && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
@@ -754,6 +758,13 @@ async fn collab_forward(
                 _ => return Err(err(ErrorCode::InvalidInput, "Use a walkthrough share operation id or a capability probe, not both.")),
             }
         }
+        Some(a) if a == "past" => {
+            let mut ask = Vec::new();
+            if let Some(id) = text("id") { ask.push(format!("id={}", enc(id))); }
+            if text("gone") == Some("1") { ask.push("gone=1".to_string()); }
+            if let Some(before) = text("before").and_then(|v| v.parse::<u64>().ok()) { ask.push(format!("before={before}")); }
+            path.push_str(&format!("/{a}?{}", ask.join("&")));
+        }
         Some(a) => path.push_str(&format!("/{a}")),
         None => {
             if let Some(since) = text("since").and_then(|v| v.parse::<u64>().ok()).filter(|_| method == Method::GET) {
@@ -772,18 +783,21 @@ async fn collab_forward(
     if method == Method::GET && action.is_none() && r.status == 200 {
         add_restore_epoch(&mut r, portal::restore_epoch(s, &acct.id, &org));
     }
-    if method == Method::POST && action.as_deref() == Some("ops") && r.ok() {
+    if method == Method::POST && action.as_deref() == Some("ops") && r.ok() && kind != "person" {
         let (ws_id, proj_id) = if kind == "project" {
             (None, Some(raw.as_str()))
         } else {
             (Some(raw.as_str()), None)
         };
         crate::shareddata::collab_changed(s, &app_id, &acct.id, &org, ws_id, proj_id);
+        if crate::widgetrt::holds_records(&room) {
+            s.widgets.touched(&app_id);
+        }
         let head = r.json()["head"].as_u64().unwrap_or(0);
         crate::collab_cap::on_collab_ops(s, &app_id, &acct.id, &org, &kind, &raw, &room, head);
     }
     let mut response = passthrough(r);
-    if matches!(action.as_deref(), Some("workshop-ballot-receipt" | "walkthrough-share-receipt")) {
+    if matches!(action.as_deref(), Some("workshop-ballot-receipt" | "walkthrough-share-receipt" | "past")) {
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     }
     Ok(response)
@@ -1017,7 +1031,7 @@ async fn get_app_source(State(s): State<S>, c: Caller, Path(id): Path<String>) -
         let app = apps::visible_app_arc(&s, &ctx, &id)?
             .ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
         let source = apps::read_builder_source(&app)?;
-        Ok(json!({ "source": source }))
+        Ok(json!({ "source": source, "teamKey": apps::builder_team_key(&app) }))
     }).await?)
 }
 
@@ -1303,6 +1317,10 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                                     return Some(bundled);
                                 }
                             }
+                            // The icon of its newest version, which this person has not taken yet.
+                            if let Some(new) = crate::app_look::icon(s, &app) {
+                                return Some(crate::icon_tile::tiled(&app.id, &new).unwrap_or(new));
+                            }
                             let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
                             if name.contains("..") || name.starts_with('/') {
                                 return None;
@@ -1511,6 +1529,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
             }
         }
     }
+    let drops = crate::portal::catalog_drops(&s);
     // Local entries first, then the portals'; `kind`, `extends`, screenshots, `whatsNew`, `permissionsAdded` and the update
     // policy are added by updates.rs (AK5, AK6).
     let search = q.get("q").map(String::as_str);
@@ -1551,7 +1570,10 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
         };
         let resp = cached_catalog_response(&headers, &entry);
         if let Ok(mut guard) = s.caches.catalog_swr_body.write() {
-            *guard = Some(entry);
+            // Dropped while this was put together: it may be missing what the drop was about.
+            if crate::portal::catalog_drops(&s) == drops {
+                *guard = Some(entry);
+            }
         }
         return Ok(resp);
     }
@@ -1762,6 +1784,17 @@ async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<V
         "appId": m.id, "name": m.name, "version": m.version, "publisher": m.publisher.name, "sha256": pkg.sha256,
         "capabilities": apps::capability_lines(m, "file"),
     })))
+}
+
+/// `POST /api/v1/packages/source {account, packageId, version}`: the page of an app made in Builder that is listed but not added, for
+/// Mini's own window to show sealed before the person decides (ui/shell/src/pages/library/made). The Portal hands the package only to
+/// someone who may add it. Nothing is installed or kept, and no app, agent or other program can ask.
+async fn listed_app_source(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let field = |k: &str| b[k].as_str().filter(|v| !v.is_empty()).ok_or_else(|| err(ErrorCode::InvalidInput, format!("{k} is required")));
+    let (account, app, version) = (field("account")?, field("packageId")?, field("version")?);
+    let bytes = portal::download(&s, account, app, Some(version)).await?;
+    ok(off_worker(move || Ok(json!({ "source": apps::builder_source_in(bytes)? }))).await?)
 }
 
 /// `POST /api/v1/vibe/check {account?, scope: {kind, id}, pkg | listing: {packageId, version}}`: reads an app against the style of the
@@ -2309,7 +2342,7 @@ async fn put_agent_use(State(s): State<S>, c: Caller, Path(app): Path<String>, J
 }
 
 async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
-    let mode = dispatch::call_mode(&body);
+    let terms = dispatch::CallTerms::of(&body);
     let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
     // Only a view on screen has a person in front of it: any other caller's word for it is dropped (ask_every.rs).
     req.attended = req.attended && c.kind == TokenKind::App && c.instance.is_some() && c.surface.is_none();
@@ -2335,9 +2368,9 @@ async fn invoke(State(s): State<S>, c: Caller, headers: HeaderMap, JsonBody(body
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
     let invoke = async {
         match pinned.as_ref() {
-            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, mode, app).await,
-            Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
-            None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
+            Some(app) if c.surface.is_none() => dispatch::invoke_from_view(&s, c.actor.clone(), req, terms, app).await,
+            Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, terms, app).await,
+            None => dispatch::invoke_on_terms(&s, c.actor.clone(), req, terms, via).await,
         }
     };
     let resp = match claim {
@@ -4561,6 +4594,10 @@ mod tests {
         assert_eq!(call("GET", "/collab/workspace/ws_9/main".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("GET", "/collab/workspace/ws_1/main?org=org_2".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("GET", "/collab/org/org_1/main".into(), app.clone(), None).await.0, 400);
+        // what the person keeps for themselves in a workspace; whose it is, only the portal says
+        let (_, v) = call("GET", "/collab/person/ws_1/own.main?since=4".into(), app.clone(), None).await;
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/person/ws_1/dev.acme.board/own.main?since=4");
+        assert_eq!(call("GET", "/collab/person/ws_9/own.main".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("POST", "/collab/workspace/ws_1/main/nope".into(), app, Some(json!({}))).await.0, 404);
         host.shutdown.shutdown();
     }

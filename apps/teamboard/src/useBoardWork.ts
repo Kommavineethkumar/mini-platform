@@ -5,11 +5,13 @@ import { mini, type CollabRoom } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { bare } from "./core";
 import type { Ctx } from "./core";
-import { FULL_BOARD, FULL_TASK, NO_LINKS, VIEW_ONLY, WORK_PER_BOARD, WORK_PER_TASK, WORK_ROOM, linkOf, linksByTask, readLink, stored } from "./linkedWork";
+import { FULL_BOARD, FULL_TASK, NO_LINKS, VIEW_ONLY, WORK_PER_BOARD, WORK_PER_TASK, WORK_ROOM, isSameWork, linkOf, linksByTask, readLink, stored } from "./linkedWork";
 import type { LinksByTask, Work, WorkLink } from "./linkedWork";
 import { useTidyWork } from "./useTidyWork";
 
 type WorkRoom = CollabRoom<unknown, unknown>;
+/** Someone who pressed "Add to the Board" waits no longer than this for what is linked already. */
+const READ_MS = 2500;
 /** Where the SDK's personal rooms keep this room's entries. */
 const STORED = `collab/v1/p/${WORK_ROOM}/e/`;
 
@@ -19,6 +21,8 @@ export interface BoardWork {
   writable: boolean;
   /** Keeps a link on a task. "already" when it is there; throws an Error whose message can be shown. */
   add: (task: string, work: Work) => Promise<"added" | "already">;
+  /** The tasks that have this thing, once the room has been read. None when it can not be read in time. */
+  tasksWith: (work: Work) => Promise<string[]>;
   remove: (link: WorkLink) => Promise<void>;
   /** Puts a removed link back as it was. */
   putBack: (link: WorkLink) => Promise<void>;
@@ -113,6 +117,13 @@ export function useBoardWork({ enabled, personal, ctx, tasks, canWrite, isGone }
       const link = linkOf(task, work, Date.now());
       if (!link) throw words("This task cannot hold links.");
       return put(link);
+    },
+    tasksWith: async (work) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), READ_MS); });
+      const room = await Promise.race([ready().catch(() => null), late]);
+      clearTimeout(timer);
+      return room ? [...linksByTask(room.entries())].flatMap(([task, list]) => (list.some((l) => isSameWork(l, work)) ? [task] : [])) : [];
     },
     remove: async (link) => { const room = await ready(); dropped.current.add(link.key); try { await room.remove(link.key); } catch (e) { throw why(e); } },
     putBack: async (link) => { await put(link); },

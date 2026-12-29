@@ -5,6 +5,7 @@
 // Mini tells "new to this person" from "new to this computer" by remembering, for each person, the places that were there before. A
 // person Mini sees for the first time on this computer is new everywhere only when they joined the organisation lately; otherwise
 // everything they have today is known, and only what is added after that is news.
+import { collabScopeKey, type ContextsTree } from "@mini/types";
 
 /** Someone who joined the organisation within this time is new to all of it. */
 export const JOINED_LATELY_MS = 14 * 864e5;
@@ -41,6 +42,17 @@ export const helloKey = (h: { id: string; seq: number }): string => `${h.id}@${h
 export const heard = (m: Mine, keys: readonly string[]): Mine => (keys.length ? { ...m, heard: [...(m.heard ?? []).filter((k) => !keys.includes(k)), ...keys].slice(-HEARD_MAX) } : m);
 export const isNews = (m: Mine, place: string, now: number): boolean => !m.known.includes(place) && now - (m.since[place] ?? now) < WELCOME_MS;
 
+/** Where the book is kept, on this computer. */
+export const BOOK_KEY = "mini.newhere.v1";
+/** The welcome of the workspace or project in front has shown and is not done with: Mini starts there, not on another page (store.ts). */
+export function welcomeWaits(book: Book, tree: Pick<ContextsTree, "accounts" | "active"> | null, now: number): boolean {
+  const at = tree?.active, a = tree?.accounts.find((x) => x.id === at?.account);
+  if (!at?.workspace || !a) return false;
+  const ids = { account: a.id, ...(at.org ? { orgId: at.org } : {}), workspaceId: at.workspace, ...(at.project ? { projectId: at.project } : {}) };
+  const mine = book[`${a.id}|${a.user.id}`], place = collabScopeKey(at.project ? "project" : "workspace", ids);
+  return !!mine && mine.since[place] !== undefined && isNews(mine, place, now);
+}
+
 // ------------------------------------------------------------------ who
 
 export interface Member { userId: string; name: string; role: string; /** The address they sign in with. Never shown here. */ mail?: string }
@@ -59,22 +71,24 @@ export function faces(members: readonly Member[], me: string, lead: string | nul
 // ------------------------------------------------------------------ what to do first
 
 export interface BoardTask { id: string; title: string; column: string; due: string | null; assignee: string | null }
-export interface OnBoard { tasks: BoardTask[]; /** The column finished tasks are in. */ done: string | null }
+export interface OnBoard { tasks: BoardTask[]; /** The column finished tasks are in. */ done: string | null; /** The one new tasks wait in. */ first?: string }
+/** Somebody is on it: it has left the column where tasks wait, and is not finished. */
+export const begun = (b: OnBoard, t: Pick<BoardTask, "column">): boolean => b.first !== undefined && t.column !== b.first && t.column !== b.done;
 /** The board as the Portal answers it. Titles were written by teammates and are drawn as text. */
 export function parseBoard(raw: unknown): OnBoard {
   const r = isObj(raw) ? raw : {}, board = isObj(r.board) ? r.board : r;
   const columns = Array.isArray(board.columns) ? board.columns.filter(isObj) : [], flow = isObj(board.reviewWorkflow) ? board.reviewWorkflow : {};
-  const last = columns[columns.length - 1]?.id, done = typeof flow.doneColumn === "string" ? flow.doneColumn : typeof last === "string" ? last : null;
+  const last = columns[columns.length - 1]?.id, first = columns[0]?.id, done = typeof flow.doneColumn === "string" ? flow.doneColumn : typeof last === "string" ? last : null;
   const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
   const tasks = (Array.isArray(r.tasks) ? r.tasks : []).filter(isObj).flatMap((t) => {
     const id = str(t.id), title = str(t.title), column = str(t.column);
     return id && title && column ? [{ id, title, column, due: str(t.due), assignee: str(t.assignee) ?? str(t.assigneeLabel) }] : [];
   });
-  return { tasks, done };
+  return { tasks, done, ...(typeof first === "string" ? { first } : {}) };
 }
 
 export interface ShelfThing { id: string; title: string; note?: string }
-export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** A teammate gave it to them, and the row says who. */ given?: true; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string } | { kind: "meeting"; eventId: string } | { kind: "item"; app: string; itemKey: string; view?: string });
+export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** A teammate gave it to them, and the row says who. */ given?: true; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string } | { kind: "meeting"; eventId: string } | { kind: "item"; app: string; itemKey: string; view?: string } | { kind: "app"; /** Absent when it stands for several. */ app?: string });
 
 const byDue = (a: BoardTask, b: BoardTask) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
 /**

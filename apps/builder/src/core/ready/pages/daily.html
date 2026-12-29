@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily numbers</title>
+<style>
+/*together*/
+
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
+.sheet { padding: 6px 0; overflow: hidden; }
+.sheet th:first-child, .sheet td:first-child { position: sticky; left: 0; z-index: 1; min-width: 116px; padding-inline-start: 20px; background: var(--card); overflow-wrap: anywhere; }
+.sheet td:first-child, .sheet .sum { font-weight: 600; }
+.sheet .cell-number { padding-inline: 8px 14px; white-space: nowrap; }
+.sheet .press { font-variant-numeric: tabular-nums; }
+.sheet .now { color: var(--accent); }
+.sheet .take { padding-inline: 10px; border-radius: 14px; background: var(--accent-soft); }
+.sheet .cell-number:last-child { padding-inline-end: 20px; }
+.row { flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.row > .grow { flex-basis: 220px; }
+.row .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.row strong { font-weight: 600; }
+.sums { text-align: end; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main class="page wide">
+  <header class="toolbar"><div class="grow"><h1>Daily numbers</h1><p class="sub">What each branch took each day, and all of them together</p></div><button class="button primary" type="button" id="new" data-mini-needs="add days">Enter a day</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a branch of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="week">Week</button>
+    <button type="button" role="tab" data-view="days">One branch</button>
+    <button type="button" role="tab" data-view="weeks">Last 8 weeks</button>
+  </nav>
+
+  <section class="view" data-tab="week">
+    <div class="panel empty" id="none" hidden><h2>Start with your branches</h2><p>Add each one. Then everybody enters what their branch took, at the end of the day.</p><button class="button primary" type="button" id="first" data-mini-needs="add branches">Add a branch</button></div>
+    <div class="head" id="week-head"><h2 class="grow" id="week-name"></h2><div class="toolbar"><button class="button" type="button" id="before">Week before</button><button class="button" type="button" id="after">Week after</button><button class="button quiet" type="button" id="copy-week">Copy as text</button></div></div>
+    <div class="figures" id="figures"></div>
+    <div class="panel sheet" id="sheet-box"><div class="table-wrap"><table class="data-table"><thead><tr id="sheet-head"></tr></thead><tbody id="sheet"></tbody></table></div></div>
+    <section class="panel" id="twice-box"><h2>Entered twice</h2><p class="sub">Only the first one counts. Remove the one that is wrong.</p><ul class="list" id="twice"></ul></section>
+    <section class="panel" id="notes-box"><h2>What they wrote</h2><ul class="list" id="notes"></ul></section>
+    <div class="toolbar"><button class="button" type="button" id="add-branch" data-mini-needs="add branches">Add a branch</button></div>
+  </section>
+  <section class="view" data-tab="days" hidden>
+    <div class="toolbar"><select class="field" id="branch" aria-label="Branch"></select><span class="sub grow" id="branch-about"></span><span id="branch-change"></span></div>
+    <div class="panel"><ul class="list" id="days"></ul><p class="sub" id="days-none">Nothing is entered for this branch yet.</p></div>
+    <div class="toolbar"><button class="button" type="button" id="more">Show more</button></div>
+  </section>
+  <section class="view" data-tab="weeks" hidden>
+    <div class="panel sheet"><div class="table-wrap"><table class="data-table"><thead><tr id="weeks-head"></tr></thead><tbody id="weeks"></tbody></table></div></div>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"branches":{"one":"branch","many":"branches","title":"name","fields":{"name":"text!","lead":"text","goal":"number","shut":"choice: Open every day | Monday | Tuesday | Wednesday | Thursday | Friday | Saturday | Sunday"},"labels":{"lead":"who runs it","goal":"a good day brings in","shut":"closed on"}},
+ "days":{"one":"day","many":"days","title":"day","fields":{"branch":"link!: branches","day":"text!","card":"number","cash":"number","sales":"number","note":"long","who":"text"},"labels":{"card":"by card","cash":"in cash","sales":"how many sales","note":"anything to know","who":"who entered it"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+const TABLES = { branches: mini.table("branches"), days: mini.table("days") };
+/** What goes with a record, its fields with a name of a person, the ones the app sets itself, and what a box takes in. */
+const PARTS = { branches: [["days", "branch"]] };
+const WHO = { branches: ["lead"], days: ["who"] };
+const QUIET = {};
+const MOMENTS = { days: { day: "date" } };
+const CHECK = {
+  branches: (v) => (rows("branches").some((b) => b.id !== editing.id && !b.demo && b.name.trim().toLowerCase() === v.name.trim().toLowerCase()) ? `${v.name.trim()} is already here.` : v.goal !== null && v.goal < 0 ? "Give what a good day brings in, 0 or more." : ""),
+  days: (v) => {
+    if (!/^\d{4}-\d\d-\d\d$/.test(v.day)) return "Choose the day.";
+    if (daysTo(v.day) > 0) return "This day is still to come.";
+    if (v.card === null && v.cash === null) return "Give what came in, by card or in cash. A day with nothing is 0.";
+    if ([v.card, v.cash, v.sales].some((n) => n < 0)) return "Give numbers of 0 or more.";
+    const has = partsOf("days", "branch", v.branch).find((d) => d.day === v.day && d.id !== editing.id);
+    return has ? `${branchName(v.branch)} already has numbers for ${nearly(v.day)}${has.who ? `, from ${has.who}` : ""}. Change those instead.` : "";
+  },
+};
+
+//together
+
+// ---- Branches and days ----
+const said = (n, most = 0) => n.toLocaleString(undefined, { maximumFractionDigits: most });
+const branches = () => once("by age", () => rows("branches").sort((a, b) => a.createdAt - b.createdAt));
+const branchName = (id) => get("branches", id)?.name || "A branch that is gone";
+const here = () => TABLES.branches.get(load("branch", "")) || branches()[0];
+const took = (d) => (d ? (d.card || 0) + (d.cash || 0) : 0);
+/** The Monday of the week a date is in. */
+const monday = (date) => addDays(date, -((asDate(date).getDay() + 6) % 7));
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const isShut = (b, date) => b.shut === DAYS[asDate(date).getDay()];
+/** The first entry of each branch and day counts; another one for the same day stands under Entered twice. */
+let entered = new Map(), again = [];
+function read() {
+  entered = new Map();
+  again = [];
+  for (const d of rows("days")) { const key = `${d.branch} ${d.day}`; if (entered.has(key)) again.push(d); else entered.set(key, d); }
+}
+const dayOfBranch = (b, date) => entered.get(`${b.id} ${date}`);
+const isMissing = (b, date) => !dayOfBranch(b, date) && daysTo(date) <= 0 && !isShut(b, date) && date >= startOf(b);
+/** Nobody misses the days before a branch had its first entry. */
+const starts = new Map();
+const startOf = (b) => { if (!starts.has(b.id)) starts.set(b.id, partsOf("days", "branch", b.id).reduce((x, d) => (d.day < x ? d.day : x), today())); return starts.get(b.id); };
+const sum = (some) => some.reduce((n, x) => n + x, 0);
+let shown = monday(today());
+const week = (from) => [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(from, n));
+const enter = (branch, day) => edit("days", { given: { branch: branch?.id, day, who: me() }, title: day && branch ? `${branch.name}, ${nearly(day)}` : "Enter a day", then: (d) => { if (!me() && d.who) save("me", d.who); save("branch", d.branch); redraw(); } });
+const see = (b) => { save("branch", b.id); show("days"); scrollTo(0, 0); };
+/** "12% more", than the week before. */
+const against = (n, was) => (was ? (Math.round((n / was - 1) * 100) ? `${said(Math.abs(Math.round((n / was - 1) * 100)))}% ${n > was ? "more" : "less"}` : "The same") : "");
+const cell = (tag, name, ...inside) => make(tag, `cell-number ${name}`, ...inside);
+
+function drawWeek() {
+  const all = branches(), dates = week(shown), last = shown === monday(today());
+  $("none").hidden = all.length > 0;
+  for (const id of ["new", "week-head", "figures", "sheet-box", "add-branch"]) $(id).hidden = !all.length;
+  $("week-name").textContent = last ? "This week" : `${dateWords(dates[0])} to ${dateWords(dates[6])}`;
+  $("after").disabled = last;
+  const some = all.flatMap((b) => dates.map((d) => dayOfBranch(b, d)).filter(Boolean)), total = sum(some.map(took)), sold = some.filter((d) => d.sales);
+  // Only the days that are in both weeks are compared, so a week that has just begun does not look bad.
+  const both = some.map((d) => [d, entered.get(`${d.branch} ${addDays(d.day, -7)}`)]).filter(([, was]) => was), missing = all.flatMap((b) => dates.filter((d) => isMissing(b, d)));
+  const then = against(sum(both.map(([d]) => took(d))), sum(both.map(([, was]) => took(was))));
+  $("figures").replaceChildren(...[
+    ["All branches", said(total), then && `${then} ${then === "The same" ? "as" : "than"} on these days a week before`],
+    ["For each sale", sold.length ? said(sum(sold.map(took)) / sum(sold.map((d) => d.sales)), 2) : "\u2013", sold.length ? count(sum(sold.map((d) => d.sales)), "sale") : ""],
+    ["Still to enter", String(missing.length), missing.length ? "Press Enter in the table" : "Every day is in"],
+  ].map(([words, n, note]) => make("p", "panel result", make("span", "sub", words), make("strong", "", n), note && make("span", "sub", note))));
+  $("sheet-head").replaceChildren(make("th", "", "Branch"), ...dates.map((d) => cell("th", d === today() ? "now" : "", written(asDate(d), { weekday: "short", day: "numeric" }))), cell("th", "", "Week"));
+  $("sheet").replaceChildren(...all.map((b) => make("tr", "", make("td", "", nameOf("branches", b, b.name)), ...dates.map((d) => {
+    const has = dayOfBranch(b, d);
+    if (has) { const good = b.goal && took(has) >= b.goal; return cell("td", good ? "good" : "", named(button(said(took(has)), "press", () => see(b), `see ${b.id} ${d}`), `${b.name}, ${dateWords(d)}: ${said(took(has))}${good ? ", a good day" : ""}`)); }
+    if (!isMissing(b, d) || !may("add", "days")) return cell("td", "sub", isShut(b, d) ? "Closed" : isMissing(b, d) ? "Missing" : "");
+    const el = named(adder("Enter", "press", "days", () => enter(b, d), `enter ${b.id} ${d}`), `Enter ${b.name}, ${dateWords(d)}`);
+    el.className = "take";
+    return cell("td", "", el);
+  }), cell("td", "sum", said(sum(dates.map((d) => took(dayOfBranch(b, d)))))))), ...(all.length > 1 ? [make("tr", "", make("td", "", "All"), ...dates.map((d) => { const n = sum(all.map((b) => took(dayOfBranch(b, d)))); return cell("td", "sum", n ? said(n) : ""); }), cell("td", "sum", said(total)))] : []));
+  const notes = some.filter((d) => d.note).sort((a, b) => b.day.localeCompare(a.day));
+  $("notes-box").hidden = !notes.length;
+  $("notes").replaceChildren(...upTo("notes", notes, (d) => make("li", "item row", make("div", "grow", make("div", "words", mini.long(d.note)), make("p", "sub", line(branchName(d.branch), nearWords(d.day), d.who))), ...talk("days", d))));
+  $("twice-box").hidden = !again.length;
+  $("twice").replaceChildren(...upTo("twice", again, (d) => [dayRow(entered.get(`${d.branch} ${d.day}`), true), dayRow(d, true)]));
+}
+
+// ---- One branch, day by day ----
+let most = 31;
+function dayRow(d, named) {
+  const goal = get("branches", d.branch)?.goal;
+  return make("li", "item row", make("div", "grow", make("strong", "", named ? `${branchName(d.branch)}, ${nearly(d.day)}` : nearWords(d.day)), make("p", "sub", line(d.card !== null && `${said(d.card, 2)} by card`, d.cash !== null && `${said(d.cash, 2)} in cash`, d.sales !== null && count(d.sales, "sale"), d.who)), d.note && make("div", "words", mini.long(d.note))),
+    make("strong", goal && took(d) >= goal ? "sums good" : "sums", said(took(d), 2)), changer("Change", "quiet", "days", d.id, () => edit("days", { id: d.id }), `change ${named ? "2" : ""} ${d.id}`), ...(named ? [] : talk("days", d)));
+}
+function drawDays() {
+  const b = here(), all = branches();
+  $("branch").replaceChildren(...all.map((x) => new Option(x.name, x.id)));
+  $("branch").hidden = !b;
+  $("days-none").textContent = b ? "Nothing is entered for this branch yet." : "Add a branch first, under Week.";
+  if (b) $("branch").value = b.id;
+  $("branch-about").textContent = b ? line(b.lead && `Run by ${b.lead}`, b.goal && `A good day brings in ${said(b.goal)}`, b.shut !== "Open every day" && `Closed on ${b.shut}`) : "";
+  $("branch-change").replaceChildren(...(b ? [changer("Change", "quiet", "branches", b.id, () => edit("branches", { id: b.id }), "change-branch")] : []));
+  const days = b ? partsOf("days", "branch", b.id).sort((x, y) => y.day.localeCompare(x.day)) : [];
+  $("days").replaceChildren(...days.slice(0, most).map((d) => dayRow(d)));
+  $("days-none").hidden = days.length > 0;
+  $("more").hidden = days.length <= most;
+}
+
+// ---- Weeks side by side ----
+function drawWeeks() {
+  const all = branches(), mondays = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => addDays(monday(today()), -7 * n));
+  const of = (b, from) => sum(week(from).map((d) => took(dayOfBranch(b, d))));
+  $("weeks-head").replaceChildren(make("th", "", "Week from"), ...all.map((b) => cell("th", "", b.name)), cell("th", "", "All"), cell("th", "", "To the week before"));
+  $("weeks").replaceChildren(...mondays.map((from, i) => {
+    const total = sum(all.map((b) => of(b, from))), was = sum(all.map((b) => of(b, addDays(from, -7)))), words = i ? against(total, total && was) : "Not over yet";
+    return make("tr", "", make("td", "", button(dateWords(from), "press", () => { shown = from; show("week"); }, `week ${from}`)), ...all.map((b) => cell("td", "", of(b, from) ? said(of(b, from)) : "")), cell("td", "sum", total ? said(total) : ""), cell("td", i && total > was && was ? "good" : "sub", words));
+  }));
+}
+
+// ---- Pressing and opening ----
+$("new").addEventListener("click", () => withOwn("branches", (then) => edit("branches", { title: "First, which branch is it?", why: "Add the branch, and what a good day brings in.", then }), (first) => {
+  const all = branches(), b = TABLES.branches.get(first || load("branch", "")) || all.find((x) => isMe(x.lead)) || (all.length === 1 ? all[0] : undefined);
+  enter(b, b && !dayOfBranch(b, today()) ? today() : undefined);
+}));
+$("before").addEventListener("click", () => { shown = addDays(shown, -7); redraw(); });
+$("after").addEventListener("click", () => { shown = addDays(shown, 7); redraw(); });
+$("branch").addEventListener("change", () => { save("branch", $("branch").value); redraw(); });
+$("more").addEventListener("click", () => { most += 100; redraw(); });
+for (const id of ["first", "add-branch"]) $(id).addEventListener("click", () => edit("branches"));
+$("copy-week").addEventListener("click", () => {
+  const dates = week(shown), all = branches();
+  copyText("The week as text", [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...all.map((b) => { const days = dates.map((d) => dayOfBranch(b, d)).filter(Boolean), gone = dates.filter((d) => isMissing(b, d)); return line(`${b.name}: ${said(sum(days.map(took)))}`, gone.length && `missing: ${gone.map((d) => asDate(d).toLocaleDateString(undefined, { weekday: "short" })).join(", ")}`); }),
+    `All: ${said(sum(all.flatMap((b) => dates.map((d) => took(dayOfBranch(b, d))))))}`, ...all.flatMap((b) => dates.map((d) => dayOfBranch(b, d)).filter((d) => d?.note).map((d) => `- ${b.name}, ${dateWords(d.day)}: ${d.note}`))].join("\n"));
+});
+function openRecord(table, r) { const b = table === "days" ? TABLES.branches.get(r.branch) : r; if (b) see(b); }
+
+const widget = (own) => {
+  const all = own("branches").sort((a, b) => a.createdAt - b.createdAt), dates = week(monday(today()));
+  return { label: "Taken today", value: said(sum(all.map((b) => took(dayOfBranch(b, today()))))), caption: `This week: ${said(sum(all.flatMap((b) => dates.map((d) => took(dayOfBranch(b, d))))))}`,
+    items: all.map((b) => ({ title: b.name, badge: dayOfBranch(b, today()) ? said(took(dayOfBranch(b, today()))) : isShut(b, today()) ? "Closed" : "Not yet", table: "branches", record: b.id })) };
+};
+/** Whoever chose a branch, or runs one, hears at eight in the evening that its day is not in yet. */
+const reminders = (own) => own("branches").filter((b) => isMe(b.lead) || b.id === load("branch", "")).flatMap((b) => week(today()).filter((d) => !dayOfBranch(b, d) && !isShut(b, d)).map((d) => ({ at: +new Date(`${d}T20:00`), text: `What did ${b.name} take today?` })));
+function draw() { read(); starts.clear(); drawWeek(); drawDays(); drawWeeks(); }
+
+// ---- Examples ----
+TABLES.branches.examples([{ id: "b1", name: "Centre", lead: "Ana Costa", goal: 1500 }, { id: "b2", name: "Harbour", lead: "Tom Reed", goal: 900 }, { id: "b3", name: "Station", lead: "Mira Olsen", goal: 1100, shut: "Sunday" }]);
+{
+  const list = [], who = { b1: "Ana Costa", b2: "Tom Reed", b3: "Mira Olsen" }, usual = { b1: 1420, b2: 860, b3: 1080 };
+  for (let n = 15; n >= 0; n--) for (const b of ["b1", "b2", "b3"]) {
+    const day = inDays(-n), at = asDate(day).getDay();
+    if ((b === "b3" && at === 0) || (n === 0 && b !== "b1") || (n === 1 && b === "b3")) continue;
+    const all = Math.round(usual[b] * (at === 6 ? 1.35 : at === 0 ? 0.8 : 1) * (1 + ((n * 7 + b.charCodeAt(1) * 5) % 11 - 5) / 40)), cash = Math.round(all * 0.22);
+    list.push({ branch: b, day, card: all - cash, cash, sales: Math.round(all / 9.4), who: who[b], note: n === 2 && b === "b2" ? "The coffee machine stopped for two hours. It works again." : "" });
+  }
+  TABLES.days.examples(list);
+}
+redraw();
+</script>
+</body>
+</html>

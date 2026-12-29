@@ -16,6 +16,7 @@
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
     "@mini/types": "workspace:*",
+    "fflate": "^0.8.3",
     "preact": "10.29.8"
   },
   "devDependencies": {

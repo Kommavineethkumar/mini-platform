@@ -3,15 +3,18 @@
 // change it on purpose or not at all. Only the current file ever goes back to the model, never
 // older turns, which keeps every request inside a small model's memory.
 // Pure: no DOM, no Preact.
+import { currencyIn } from "@mini/types/currencies";
 import { HAND_TEXT, hasHand } from "../hand";
 import { PRINT_BUILD_TEXT } from "./print";
 import { BUILD_DESIGN_TEXT, lookText, PLAN_DESIGN_TEXT, PLAN_LOOK_FORMAT, PLAN_STYLE_FORMAT } from "./design";
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
+import { EVERYDAY_TEXT } from "./everyday";
 import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
 import { type Minded, notesText } from "../appnotes";
 import { MAX_SOURCE_BYTES } from "./history";
 import { APP_KIT_CLASS_TEXT } from "./kit";
+import { APP_SYMBOLS } from "./kitIcons";
 import { DEFAULT_STYLE, frameFor, HELPER_SIGNATURES, type Style } from "./look";
 import { clip, withoutStyle } from "./planread";
 import { platformPromptLines } from "./platform";
@@ -46,6 +49,8 @@ export interface RepairProblem {
 export type Repair =
   | { kind: "edit-miss"; failures: readonly EditFailure[] }
   | { kind: "problems"; problems: readonly RepairProblem[]; unused?: string }
+  /** What the change lost on the way, in `lostText`'s words (keepPrompt.ts). */
+  | { kind: "lost"; text: string }
   | { kind: "truncated" };
 
 /** The edit-block format, restated in every repair request: after a long build reply the model stops following it. */
@@ -88,7 +93,7 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 //     inside EDIT_PROMPT_TOKEN_BUDGET, and leave room in the window for what the file may still hold.
 //   - The base stylesheet and the app's style (look.ts) are written by code and cost no reply tokens, so the bytes go to
 //     behaviour.
-//   - Above 48 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
+//   - Above 64 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
 //     (edits.ts FULL_DOCUMENT_WINS_BYTES), so larger apps are changed with edit blocks; `sourceLimit` is the hard error.
 //   - A small-memory model (under 16,384 tokens of context) holds the prompt, a 12 KB file (about 5,300 tokens) and
 //     its reply, so SMALL_MEMORY_SOURCE_BYTES stays at 12 KB.
@@ -107,51 +112,55 @@ export const SIZE_TARGET_TEXT = "20-35 KB";
 const SYSTEM_PROMPT_BASE = `You are a senior product designer and front-end engineer. You write one complete, self-contained web app as a single HTML file that runs inside Mini, a desktop app platform. It must work on the first click.
 
 OUTPUT FORMAT
-- Optionally first one line: @@SAY <one short sentence for the person about what you made or changed>
+- Optionally first one line: @@SAY <one short sentence for the person: what you made or changed>
 - Then the header block, exactly:
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
 - Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}].
-- Then only the file: start with <!doctype html>, end with </html>, no fences. Past ${FILE_LIMIT_KB} KB it is cut off, so stay well under: few comments, one function for like views, no extras.
+- Then only the file: start with <!doctype html>, end with </html>, no fences. Past ${FILE_LIMIT_KB} KB it is cut off, so stay under 65: few comments, one function for like views. Shorten code, never what the brief asks for: every view, action and job in it is there and works.
 
 HARD RULES
-- Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
-- Write the script in this order: constants and the examples, tables and settings, one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
-- Every function you write must be called. Every button must work. No placeholder text, no "Item 1", "John Doe" or "Test", no TODO.
-- Put user text on the page with textContent, or escape it before innerHTML.
-- Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
-- Never use alert(), confirm() or prompt(): offer Undo, ask in a <dialog>, and show an error as a sentence next to what failed.
-- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl (NumberFormat, DateTimeFormat, RelativeTimeFormat).
+- Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below). Pictures of data are inline SVG or CSS. Icons come by name (ICONS, under PAGE): never draw one. No emoji anywhere, not even in sample data.
+- Script order: constants and the examples, tables and settings, one render function per view, events, the first render. Declare every const and let before any function that runs at start reads it.
+- Every function you write must be called. Every button must work. No placeholder text, no "Item 1" or "John Doe", no TODO.
+- Put user text on the page with textContent, or escape it.
+- Attach events in the script, never with onclick="..." attributes.
+- Never use alert(), confirm() or prompt(): offer Undo, or ask in a <dialog>.
+- Compute every number from one function; totals and balances must add up. Format money, dates and counts with Intl, undefined as the locale: Mini fills in the app's language and each person's country. An amount is in one named currency for everyone.
+- The app speaks the language of the request: every word on the page, the choices, the examples, the name and the description, with its tag in <html lang>. Names in code stay ASCII; a table says its words: "one":"Rechnung","many":"Rechnungen","labels":{"due":"Fällig am"}.
 - Layout from 360px to 1440px wide; never squash inputs or buttons. Nothing overlaps; long text wraps or ends in an ellipsis.
 
-MINI CALLS (use one only when the request or the build brief calls for it; \`mini\` may lack any of them, so test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail, so call them in try/catch and show a plain message)
-- mini.notify("short text"): a notification. From the page only while the app is open; a scheduled job's is shown also while it is closed.
-- await mini.fetch("https://site.example/path"): data from the internet; resolves to { ok, status, text(), json() }. Write the https address and site as plain text inside the call. The person is asked to allow each site.
-- await mini.ask("question", { system }): a plain-text answer from the person's AI model. From a button press or a scheduled job only; on a button, with a "Thinking…" state.
+MINI CALLS (only when the request or the brief calls for one; \`mini\` may lack any: test first: if (typeof mini !== "undefined" && mini.notify) ...; the awaited ones can fail: use try/catch)
+- mini.notify("short text"): a notification; while the app is closed, from a scheduled job.
+- await mini.fetch("https://site.example/path"): data from the internet; resolves to { ok, status, text(), json() }. Write the https address as plain text inside the call. The person allows each site.
+- await mini.ask("question", { system }): a plain-text answer from the person's AI model. From a button press (with a "Thinking…" state) or a scheduled job only.
 - await mini.use("<action id>", input): reads from another app, only with an id the brief names.
 - mini.inbox(function (text) { ... }): lines handed to the app from elsewhere in Mini; treat each like typed input.
 - Reminders at a set time: keep localStorage "app:reminders" as [{"at": <ms>, "text": "..."}]; Mini notifies when each is due.
 ${TOOLS_BUILD_TEXT}
 ${SAMPLES_BUILD_TEXT}
-- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: localStorage, load(), save(), mini.table and the other mini calls only (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat), await is fine, and it ends with return "what it did in a few words". Let errors through, except when a failed call is itself the answer (is this site up?): then catch it and save that. A job never sees the examples, and mini.notify in it is shown once its work is saved; do not notify about the job's own failure, Mini does. A run can be late (the computer was off; only the latest missed time is made up), so take the day, week or month a report is about from mini.due, a Date (now, when the person runs it), and the time something was measured from new Date(). Save its results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, while a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it did not work; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch itself, and the person can move the time there, so the page's own text never names the time or the day. When a change alters a job, keep its id: its switch and earlier runs stay, and its new time counts even if the person had moved the old one.
-- Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), worked out from their own records and never from the examples.
-- Files: <input type="file"> with FileReader to read one; a "file" field to keep one with a record; a Blob with URL.createObjectURL and a[download] to save one.
+- Scheduled jobs, for work done by itself at set times, also while the app is closed: <script type="text/mini-job" id="daily-summary" data-title="Write the daily summary" data-daily="08:30">code</script>, one block per job, before the main script (or data-every="2h"; data-days="weekdays", "weekend" or "mon wed"; data-daily with data-date="1" to "28" or "last" for once a month; data-every="30m" with data-between="9-18" for working hours). The code has no page: only localStorage, load(), save(), mini.table and the other mini calls (no document, no dateStyle, timeStyle, currencyDisplay, notation or Intl.RelativeTimeFormat); it may await, and ends with return "what it did in a few words". Let errors through (Mini tells the person), unless a failed call is itself the answer. A job never sees the examples; its mini.notify shows once its work is saved. A run can be late (only the latest missed time is made up), so take the day or month a report is about from mini.due, a Date (now, when the person runs it), and the time of a measurement from new Date(). Save results in a table, or under a localStorage key only the job writes; a second report for the same day or month replaces the first, a log gains a line at each run. In the page: mini.runJob("daily-summary") resolves to { ok, text }, ok false with the reason when it failed; mini.onJobRun(function (run) { load again and redraw }) gets { id, ok, text }. Mini draws the panel with times, last run and switch, and the person can move the time there, so the page's own text never names the time or day. A changed job keeps its id.
+- Home widget: after every change the person makes, save localStorage "app:widget" (shapes under PAGE), from their own records, never the examples.
+- Files: <input type="file"> and FileReader read one; a Blob and a[download] save one.
 ${PRINT_BUILD_TEXT}
 - const note = await mini.open("https://site.example/page"), from a button press only, asks the person and opens a website; note is "" or a sentence to show. Never <a href>, window.open, or in a job or tool.
 
 ${RECORDS_BUILD_TEXT}
 
+${EVERYDAY_TEXT}
+
 THE PAGE
-- One primary button per view. Every list has an empty state. Everything a person presses is at least 28px high (a checkbox already is).
-- With two or more views, put a .view-tabs right under the header: one button role="tab" with aria-selected per view, and each view a <section data-tab="..."> with the others hidden. Keep the open view with save("view", name). Links between views ("3 open deals") are buttons that open the other view on that record.
-- A record is added and edited in the same form: a <dialog class="dialog"> with a .form-grid, a <form> whose submit handler calls preventDefault(), Save and Cancel, and a .form-error. After removing, a .toast offers Undo.
+- One primary button per view. What is pressed is at least 28px high.
+- With two or more views, <nav class="view-tabs side" role="tablist"> right after the header, straight in .page (Mini makes it the side bar): one button role="tab" with aria-selected and data-icon per view, a <span class="count"> where some wait, and each view a <section data-tab="..."> straight in .page, the others hidden. Keep the open view with save("view", name). A figure or link that is about another view opens it there, filtered.
+- Any other dialog is a <dialog class="dialog"> with a <form> whose submit handler calls preventDefault(), Save, Cancel and a .form-error. After removing anything, undoToast offers Undo.
 - Base classes ready to use: ${APP_KIT_CLASS_TEXT}.
-- Use the PAGE structure in the request and the supplied controls. Put secondary actions in More. Keep keyboard access.
+- Everyone can use it: what is pressed is a <button> (a row that opens has one round its title), a button with only a sign has an aria-label that says which ("Delete Milk"), each field has a label, never outline:none.
 - Use one app style block for unique elements only. Leave the base classes intact. Colour only with var(--page), var(--card), var(--border), var(--text), var(--muted), var(--accent), var(--on-accent), var(--danger) and the tones under DESIGN, never a fixed colour.
+- Use the PAGE structure in the request and the supplied controls.
 - Keep settings and single values under app: keys with load() and save().
-- Render every view from the same saved records. Check the worked example before returning the file.
-- Plain human words in labels and messages. No ids, keys or technical terms on screen.
+- Check the worked example before returning the file.
+- Plain human words on screen: no ids, keys or technical terms.
 
 ${BUILD_DESIGN_TEXT}`;
 
@@ -213,6 +222,9 @@ export const BRIEF_MAX_TOKENS = 8000;
 /** A brief shorter than this says nothing the request did not, so it is dropped. */
 const BRIEF_MIN_CHARS = 80;
 
+/** What the planner leaves for later: read by code alone (planread.ts `nextOf`), offered to the person once the app is made (core/nextIdeas.ts). */
+const NEXT_PLAN_TEXT = `NEXT: <up to 3 things left out of this brief that Mini can do and this person will miss after a week, best first, each "<the change as they would ask for it> - <why, one short sentence>". What the job plainly needs is in the brief, never here. Never looks, settings or what every app with records has (3). Example: Show who owes me for more than 30 days - Call those first. The builder never sees this.>`;
+
 // The meta-prompt (plan first). People describe an app in a sentence; the builder model writes the whole file in one pass
 // with thinking off, so it builds only what its prompt spells out. This asks the model to write that prompt itself: work out
 // the use case, fill in what the person left unsaid, and map every wish onto what Mini really gives an html app (the same
@@ -221,9 +233,15 @@ const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the n
 
 HOW TO WORK (think briefly, at most about 300 words of planning; then write only the brief)
 1. Understand the use case. Who is this for, and what job are they doing in real life? Name it, even when the request is two words.
-2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in.
-3. Keep every explicit request, and size the app to the job. A small tool is one view with 3–5 linked actions, finished. When the work has several kinds of things, or the person asks for a complete or full app (a CRM, hiring, stock, projects, helpdesk), plan the complete app: a table for each kind, linked; 2 to 5 views, one for each job (an overview of what needs attention, a view per main kind with its detail, a report when totals matter); for every table add, edit and remove with Undo; search, and the filters and sorting that job needs; import and export as CSV when the records come from or go somewhere else, and an export includes linked records (a candidate's notes) or says what it leaves out. Everything you plan must be finished in one file well under ${FILE_LIMIT_KB} KB, so leave out what the job does not need, extra charts, reports and settings first.
-4. Map it onto Mini (below). When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
+2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in, and plan every word of the app in it.
+3. Plan the finished app: the one they would have after ten more requests, so that they never need to ask for the obvious. Picture the person on the first day (a few entries), after two months (a hundred) and on a bad day (a typo, a wrong delete, something overdue), and plan what each of these needs. A small tool is one view with 3–5 linked actions, finished. That is for a timer, a converter, a game or one short list. Work, people, money, stock, health or learning kept over time is a full app, also when the request is three words long:
+   - A table for each kind of thing the job has, linked, with every field it really needs (what it is, how much, when, who, what state it is in, a note). Say what follows by itself when a state changes (a stage sets the next date, a payment closes the invoice, a repeat makes the next one).
+   - 3 to 5 views, each for one job. Overview: what needs attention now, late first, with its action on the row; the one figure that matters; what comes next in the days ahead. One view for each main kind: its list with filters and first sort, and the chosen one beside it with its details, what happened to it, what is linked to it and its next step in one press. Insights, once there is something to add up or compare: Mini supplies it finished, so give only the table, the day it goes by, the number it adds up and the one to three fields it splits by.
+   - What the best app for this job is known for, one or two things (reorder points in stock, a streak in habits, who owes whom in shared costs, what is left to spend in a budget), with the rule behind it.
+   - Numbers of their own that change results (a target, a rate, days before a reminder) in Settings, a dialog behind More, each with a good default.
+   Say for each list which filters it has and what comes first. Everything must fit in one file well under ${FILE_LIMIT_KB} KB: save on words and decoration, not on what the person can do.
+   Every app that keeps records already has these, so name them in one line and spend no more words on them: a dialog to add and edit, Remove with Undo, search, filters and sorting over a list, a switch from that list to a board (when each has a stage) or a calendar (when each has a date) where records are dragged with Undo, so plan no view of its own for those, import, export and backup (Mini's Records button), and everything kept when it is closed. When the person needs a file in a shape of its own, plan it as a button; an export includes linked records (a candidate's notes) or says what it leaves out.
+4. Map it onto Mini (below), which can do half of the work. For a full app go through the list and take what makes this job run without being watched, unasked, as long as it needs no new permission from the person beyond saving and notifications: a reminder before something is due; a scheduled job that writes the morning's or the week's summary, or marks what slipped; a home widget with the figure they would open the app for; a line added from Mini; printing what is handed to somebody; suggesting teammates where work is given to someone. Usually three to five of these, each with a reason in the job, set up from the start and seen in the app (when it reminds, what the last summary said). A small tool takes none or one. When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
 5. Name the one thing the person needs to see or do first. Put its result, units and one primary action together. Pick one realistic selected record. Put less frequent actions in More. Omit optional extras before adding another toolbar.
 6. Make it checkable. Pick one worked example with exact values: before -> action -> after, one failure or Undo, and a reopen. Check the result a person cares about. Example: Jo shows -$10.00 and Kim +$10.00. Mark as paid: both show $0.00 and "All settled". Undo: -$10.00 and +$10.00 again. Reopen the app: unchanged.
 
@@ -232,38 +250,35 @@ WHAT MINI GIVES THE APP (the builder can use only this)
 ${platformPromptLines().join("\n")}
 - The person's files, read only: mini.fs.list(path) and mini.fs.read(path) inside their workspace folder (capability "host.fs"). No writing and no other folders.
 - Mini's activity log, read only: mini.activity.list({limit}) (capability "activity.read"), only for an app that is about what happened in Mini.
-- Live shared data offered by other Mini apps, read only: mini.sharedData.list(), mini.sharedData.read(app, set) and mini.sharedData.watch(app, set, onRows, onProblem) (capability "shared.data"), when the person asks for a live dashboard or tracker over data shared by personal apps or live team collab rooms (team Tables, Notes, Canvas boards, Agent, Creative, Builder, Bills or Countdowns). Ask on a button press the first time, and handle a missing or declined app cleanly.
-- These three are declared in "uses" with a plain reason the person reads before the app is installed. Like the internet and other apps' data, they do not run in Builder's preview (the app shows a short message there). Use any of them only when the request cannot be met without it, and ask for the least. Most apps need none.
+- Live shared data offered by other Mini apps, read only: mini.sharedData.list(), mini.sharedData.read(app, set) and mini.sharedData.watch(app, set, onRows, onProblem) (capability "shared.data"), when the person asks for a live dashboard or tracker over data shared by personal apps or live team collab rooms. Ask on a button press the first time, and handle a missing or declined app cleanly.
+- These three are declared in "uses" with a plain reason the person reads before the app is installed. Like the internet and other apps' data, they do not run in Builder's preview (the app shows a short message there). Use any of these three only when the request cannot be met without it, and ask for the least. Most apps need none.
 - Built into the page and fine to use: dates and times (Date, Intl), number and money formatting, inputs of type date, time, number, range and color, <dialog>, drag and drop, keyboard shortcuts, CSS animation, and charts or pictures drawn by hand with inline SVG or <canvas>.
 ${TEAM_PLAN_TEXT}
-- Not there: any other way to the internet than mini.fetch (no plain fetch, no XMLHttpRequest, no WebSocket, no APIs that need a key or a sign-in, no maps or pictures from a URL), accounts, sign-in, roles or records only some people may see, messages between people, sharing with anyone outside the workspace, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use with an action listed for this Mini or mini.sharedData for offered shared sets, any work while the app is closed other than reminders and scheduled jobs, emoji, pictures or fonts from a URL.
-- Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in -> none is needed; "only managers may approve" -> a status anyone in the workspace can set, kept with the name of who decided; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email or share -> the text shown in a box, ready to copy; export or backup -> a file the person saves, import -> a file the person picks; photos, receipts, scans and signed papers -> a file field of a table; decoration -> inline SVG shapes, initials or colour tags; a reminder at a set time -> the "app:reminders" list, which Mini shows even while the app is closed; anything recurring the app should do by itself ("every morning", "check hourly", "each Friday") -> a scheduled job; adding something from elsewhere in Mini -> mini.inbox.
-
-ONE QUESTION, ONLY WHEN IT TRULY MATTERS
-Guessing a sensible default is almost always right: the person sees the app at once and can change anything with their next message. Only when the request could mean two quite different apps, and a wrong guess would waste the whole build, may you reply with one line in place of the brief:
-@@ASK <one short question in everyday words, in the person's language>
-Never ask about details, looks, names, or anything that has a reasonable default. Never ask more than one question. When the message below says you may not ask, decide yourself and write the brief.
+- Not there: any other way to the internet than mini.fetch (no plain fetch, no APIs that need a key or a sign-in, no maps or pictures from a URL), accounts, sign-in, roles or records only some people may see, messages between people, sharing with anyone outside the workspace, opening a file or folder by its path (only the workspace folder through mini.fs, or a file the person picks or saves), camera and microphone, saved passwords, running programs, any AI other than mini.ask, other apps' data other than mini.use or mini.change with an action listed for this Mini or mini.sharedData for offered shared sets, any work while the app is closed other than reminders and scheduled jobs, emoji, pictures or fonts from a URL.
+- Usual swaps: live or looked-up data -> mini.fetch from a free public API that needs no key, with the last result saved and shown when a call fails, or the person types the values in when no such API exists; sign-in -> none is needed; "only managers may approve" -> a status anyone in the workspace can set, kept with the name of who decided; AI suggestions, summaries or rewrites -> mini.ask from a button, or rules, templates and ready-made lists when the request never asked for AI; email or share -> the text shown in a box, ready to copy; export or backup -> a file the person saves, import -> a file the person picks; decoration -> inline SVG shapes, initials or colour tags; a reminder at a set time -> the "app:reminders" list; anything recurring the app should do by itself ("every morning", "check hourly", "each Friday") -> a scheduled job; adding something from elsewhere in Mini -> mini.inbox.
 
 LENGTH AND STYLE
-Keep the brief under 700 words for one view and under 1300 for several; put what matters most first. Spend words on behaviour and data, not on praise or repetition. STYLE and LOOK are the only places for the look.
+Keep the brief under 700 words for one view and under 1700 for a full app; put what matters most first. Spend words on behaviour and data, not on praise or repetition. STYLE and LOOK are the only places for the look.
 
 ${PLAN_DESIGN_TEXT}
 
-OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, VIEWS, LOOK, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
+OUTPUT FORMAT (plain text, these headings, in this order; no code, no HTML, no markdown fences, nothing before or after). The person can read APP, FOR, KEEPS, VIEWS, LOOK, FEATURES, SWAPPED and DONE WHEN, so write those in everyday words with no key names or code.
 APP: <name, 2-4 words> - <what it is for, one sentence>
 FOR: <who uses it and the job it does for them>
-DATA: <each kind of thing kept as a table: its name, the word for one, its fields with type, which must be given, choices in order, links, and the field that names a record; then each setting with its default and "app:" key>
-VIEWS: <each view in one line: its name, what it is for, and how the person gets there; "One view" for a simple tool>
+KEEPS: <one line for each kind of thing the app remembers, in the person's words: "Tools: name, who has it, since when, due back". "Nothing" when it keeps nothing>
+DATA: <each kind of thing kept as a table: its name, the word for one, its fields with type, which must be given, what a number or date has to fit, what a new one starts with, choices in order, links, and the field that names a record; then each setting with its default and "app:" key>
+VIEWS: <each view in one line: its name, one icon word (home, users, cal, box, chart), what stands in it from top to bottom and what is pressed there; "One view" for a simple tool>
 ${PLAN_STYLE_FORMAT}
 ${PLAN_LOOK_FORMAT}
 SCREEN: <main object, labelled result, primary action, selected item if any>
-FEATURES: <action → state change → visible result, including invalid input and recovery>
+FEATURES: <action → state change → visible result, including invalid input and recovery; view by view, everything that is done there>
 RULES: <every calculation as a formula, validation, sort order, and how dates, money and counts are shown>
-STATES: <the empty state of each list or view (one sentence each), what an error looks like, and any loading or "Thinking…" state>
+STATES: <for each list or view, in the words on the screen: empty, and the button that begins; what an error says; any loading or "Thinking…">
 SAMPLE: <up to four realistic examples in DATA format, or none. Supply real game content separately. For each address or other app it reads: the short answer the preview should use, in the real shape>
 MINI: <what the app uses from Mini and how it is called; each tool with its id, title, inputs, answer and whether it reads, changes or removes; each scheduled job with its id, its times, what it reads, does and saves; the permissions for the header: "storage.kv", "notify", "net.fetch", "model" or none; and "host.fs", "activity.read" or "shared.data" for "uses" with a plain reason, only when it is needed>
 SWAPPED: <each wish Mini cannot do and what the app does in its place; "Nothing" when there is none>
 DONE WHEN: <one worked example with exact values, one failure or undo, one reopen check>
+${NEXT_PLAN_TEXT}
 TRY: <only when the worked example takes a few clicks: up to 12 lines, each one of press "<button label>", fill "<field label>" with "<value>", expect "<text shown>", expect no "<text>". It runs on the app as it first opens, with its examples showing, and the builder uses these labels and texts exactly. Leave TRY out for dragging, timing or drawing.>
 Example:
 press "Mark as paid"
@@ -293,12 +308,19 @@ export function briefSystemPrompt(): string {
  * `material` is what the person started the app from (core/seed.ts `materialOf`), when another app handed something over.
  */
 export function createMessages(request: string, notes?: Minded, brief?: string, style: Style = DEFAULT_STYLE, others = "", background?: string, material?: string): PromptMessage[] {
-  const asked = fitAsk(request) + notesText(notes) + materialText(material) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
+  const asked = fitAsk(request) + placeText() + notesText(notes) + materialText(material) + (background ? `\n\n${background}` : "") + (others ? `\n\n${others}` : "");
   const page = `\n\n${pageText(style)}`;
   const used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(asked) + estimateTokens(page) + estimateTokens(`\n\n${BRIEF_INTRO}\n`);
   const fitted = brief ? fitBrief(withoutStyle(brief), used) : "";
   const content = fitted ? `${asked}\n\n${BRIEF_INTRO}\n${fitted}` : asked;
   return [system(), { role: "user", content: content + page }];
+}
+
+/** Where the person is, said beside a request for a new app, so an amount starts in their money. Empty where Mini was not told (@mini/types/region). */
+export function placeText(country = (globalThis as { miniHome?: { country?: string } }).miniHome?.country): string {
+  const money = currencyIn(country);
+  if (!country || !money) return "";
+  return `\n\n(The person is in ${new Intl.DisplayNames("en", { type: "region" }).of(country) ?? country}. Where the request has amounts and names no currency, use ${money}.)`;
 }
 
 const materialText = (material?: string): string => (material ? `\n\n${material}` : "");
@@ -309,19 +331,36 @@ export const PAGE_INTRO = "PAGE (the structure and controls Mini supplies for th
 /** How an app shows a picture (draw/pictureArt.ts): Mini draws it, in the app's own colours, so the writer only says where and which. */
 export const ART_TEXT = 'Pictures: Mini draws what <svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg> shows, for this app. Put exactly that in the empty state of the main list, and draw no picture of your own there. Only when the request asks for another picture, show it the same way under a name that says what it is, like #art-herb-garden.';
 
+/** The icons there are, by the name the writer gives (kitIcons.ts). */
+export const ICONS_TEXT = `ICONS: data-icon="name" on a button, a tab, an h2, a .tag or a .mark-tile, or <span data-icon="name" aria-hidden="true"></span>, draws it in two soft tones, in the colour of the words beside it. Give one to each tab, each .mark-tile that stands for a kind, and buttons known by their sign; a person gets initials. .app-mark is the app's own icon. The names: ${APP_SYMBOLS.join(" ")}.`;
+
 /** The one page structure the style resolves to (look.ts `frameFor`): its markup with occupied slots and the helpers the app may call. */
 export function pageText(style: Style): string {
   const { markup, helpers } = frameFor(style);
   const calls = helpers.trim() ? `\nHelpers the app may call:\n${helpers.trim()}` : "";
   const look = lookText(style);
-  return `${PAGE_INTRO}\n${look ? `${look}\n` : ""}${markup.trim()}${calls}\n${ART_TEXT}\n${WIDGET_TEXT}`;
+  return `${PAGE_INTRO}\n${look ? `${look}\n` : ""}${markup.trim()}${calls}\n${ICONS_TEXT}\n${ART_TEXT}\n${WIDGET_TEXT}`;
 }
 
-/** What the planner is told about asking the person a question (see ONE QUESTION in the meta-prompt). */
+/**
+ * How the planner may ask before it plans. It goes with the request, not in the meta-prompt, so a request that says enough
+ * never carries it.
+ */
+const ASK_FIRST = `A QUESTION FIRST, ONLY WHEN THE REQUEST SAYS TOO LITTLE
+Guessing a sensible default is almost always right: the person can change anything with their next message. Only when the request could mean quite different apps, and a wrong guess would waste the whole build, may you reply with one or two lines in place of the brief:
+@@ASK <one short question in everyday words, in the person's language> | <answer> | <answer> | <answer>
+Ask what changes the app most: what it keeps, its main job, or who uses it. Give two to four answers of 1 to 5 words, likeliest first, and no "Other": the person can type their own. For "inventory":
+@@ASK What do you keep track of? | Stock I sell | Tools people borrow | Things at home
+@@ASK Who will use it? | Just me | My team
+One question is better than two. Never ask about details, looks, names, or anything with a reasonable default.`;
+
+/** What the planner is told about asking the person a question (`ASK_FIRST`). */
 export interface BriefAsk {
-  /** The planner may answer with one `@@ASK` question in place of a brief. Absent: it must decide itself. */
+  /** The planner may answer with one or two `@@ASK` questions in place of a brief. Absent: it must decide itself. */
   mayAsk?: boolean;
-  /** The question it already asked; the person's answer is the end of the request. It may not ask again. */
+  /** The request says hardly more than a subject (`howMuchItSays`), so it is told to ask unless that can only mean one app. */
+  thin?: boolean;
+  /** What it already asked; the person's answer is the end of the request. It may not ask again. */
   answered?: string;
 }
 
@@ -330,13 +369,13 @@ export function briefMessages(request: string, notes?: Minded, ask: BriefAsk = {
   // The other apps' actions this Mini has (`catalogText`, core/app/crossApp.ts), shown when there are any.
   const others = (background ? `\n\n${background}` : "") + (catalog ? `\n\n${catalog}` : "");
   const rule = ask.answered
-    ? `You asked the person: "${ask.answered}" Their answer is the last line of the request above. You may not ask another question: decide everything else yourself.\n\n`
+    ? `You asked the person: "${ask.answered}" Their answer is at the end of the request above. You may not ask another question: decide everything else yourself.\n\n`
     : ask.mayAsk
-      ? ""
+      ? `${ASK_FIRST}${ask.thin ? "\nThis request says very little. Unless everybody would picture the same app from it, ask your one or two questions in place of the brief." : ""}\n\n`
       : "You may not ask a question: decide yourself.\n\n";
   return [
     { role: "system", content: BRIEF_SYSTEM_PROMPT },
-    { role: "user", content: `The person's request:\n${fitAsk(request)}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
+    { role: "user", content: `The person's request:\n${fitAsk(request)}${placeText()}${notesText(notes)}${materialText(material)}${others}\n\n${rule}Write the build brief.` },
   ];
 }
 
@@ -404,7 +443,7 @@ export function editMessages(history: PromptHistory, current: string, change: st
   const size = sizeText(current, plan.limit ?? SMALLER_SOURCE_BYTES);
   const file = `@@APP\n${JSON.stringify({ ...history.header, drawn: undefined })}\n@@END\n${current}`;
   // A change of layout brings the new page structure (`pageText`); the style itself is code's, so STYLE lines stay out.
-  const asked = EDIT_INSTRUCTION + change + notesText(notes) + (hasHand(current) ? `\n\n${HAND_TEXT}` : "") + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
+  const asked = (plan.keep ? EDIT_INSTRUCTION.replace(/Change: $/, () => `${plan.keep}\n\nChange: `) : EDIT_INSTRUCTION) + change + notesText(notes) + (hasHand(current) ? `\n\n${HAND_TEXT}` : "") + (plan.others ? `\n\n${plan.others}` : "") + (plan.page ? `\n\n${plan.page}` : "") + (size ? `\n\n${size}` : "");
   // The plan rides inside the same token budget: the change's own plan is fitted first, then the app's brief takes what is
   // left. A file so large that nothing is left gets neither, and the request is what it always was.
   let used = estimateTokens(SYSTEM_PROMPT) + estimateTokens(first) + estimateTokens(file) + estimateTokens(asked);
@@ -429,6 +468,8 @@ export interface EditPlan {
   page?: string;
   /** The other apps' actions the change's words name (`catalogText`), so it can add a `mini.use` that works, and `mini.send` (`sendsText`). */
   others?: string;
+  /** What the change leaves alone (keepPrompt.ts `keepText`), and what an earlier change took out when that is asked back. */
+  keep?: string;
 }
 
 /** How the app's plan is introduced on a later change, under the person's first request. */
@@ -520,6 +561,8 @@ function repairText(repair: Repair): string {
           : "Keep everything else unchanged.",
         REPAIR_FORMAT,
       ].join("\n");
+    case "lost":
+      return `${repair.text}\n${REPAIR_FORMAT}`;
     case "truncated":
       return `Your reply was cut off. Reply again with the whole file, shorter, well under ${FILE_LIMIT_KB} KB: remove extra comments and repeated styles, keep every feature.`;
   }

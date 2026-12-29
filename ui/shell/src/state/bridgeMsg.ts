@@ -27,9 +27,13 @@ import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, typ
 import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
+import { isPinId, parsePinWhat, type PinWhat } from "@mini/types/appPins";
+import { isAppId, isFieldName, isRecordId, parseAppFields, type AppFieldValue } from "@mini/types/appRecords";
+import { parseWorkAsk, type WorkAsk } from "@mini/types/moveWork";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_NAMED_BYTES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
-import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseDid, parseHandNote, parseRecordFields, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type RecordFields, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
+import { parseRecordRefs, RECORD_LIMITS, type RecordRef } from "@mini/types/recordCard";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -45,6 +49,7 @@ import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gr
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
 import { OTHERS_ASKED, OTHERS_OPEN, parseOthersAsked, parseOthersOpen, type OthersAskedMessage, type OthersOpenMessage } from "./otherSchedulesMsg";
+import { cleanStatus, dayStart, parseCover } from "@mini/types/teamStatus";
 import { type ClearRect, parseKeepClear } from "./keepClear";
 import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
@@ -78,14 +83,22 @@ export type AppMessage =
   | { type: "shared.linked"; add?: true }
   /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
   | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
-  /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
-  | { type: "shared.gone"; key: string }
+  /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). `under`: so
+   *  are all the app's items whose keys start with `key`. */
+  | { type: "shared.gone"; key: string; under?: true }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
-  | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
+  | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo; /** What the hand-over's note starts with. */ note?: string }
+  /** Open Mini's own window for who can do what with the records this app shares, which are kept under its sharing key. */
+  | { type: "shared.roles"; key: string }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
   /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
   | { type: "shared.pick"; id: string; title?: string }
+  /** One of Mini's own apps changes a record that a made app shares with the workspace (state/madeRecords.ts). */
+  | { type: "shared.set"; id: string; app: string; key: string; fields: RecordFields; expect?: RecordFields }
+  /** One of Mini's own apps shows such records as cards, or looks for some (state/recordCards.ts). */
+  | { type: "shared.look"; id: string; items: RecordRef[] }
+  | { type: "shared.find"; id: string; query: string; limit: number }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
   | { type: "pages.into"; into: PagesInto | null; /** The sidebar's other rows it takes too. */ rows?: RowsInto }
   /** What this view shows takes files carried over from Files, and which, or nothing (state/fileCarry.ts). */
@@ -271,6 +284,18 @@ export type AppMessage =
   // One thing of the app's own taken to a place the person chooses in the shell's dialog (state/takeStore.ts). Answered with
   // `places.take.result {re, answer}`.
   | ({ type: "places.take"; id: string } & TakeAsk)
+  // The records apps made in Builder share with the workspace, for the apps of Mini that show them together (state/appRecords.ts checks the
+  // app and the place). Answered with `appRecords.kinds.result {re, kinds}`, `.read.result {re, read}` and `.change.result {re, answer}`.
+  | { type: "appRecords.kinds"; id: string }
+  | { type: "appRecords.read"; id: string; app: string; table: string }
+  | { type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
+  // A list or a number from one of those apps on the page of the project in `context` (state/projectPins.ts checks the app, the place and
+  // the project). Answered with `appPins.read.result {re, read}` and `appPins.change.result {re, answer}`.
+  | { type: "appPins.read"; id: string; context: Context }
+  | { type: "appPins.change"; id: string; context: Context; add?: PinWhat; remove?: { app: string; id: string } }
+  // One thing of the app's own to another workspace (frame/moveWorkFrames.ts checks the app and the frame). Answered with
+  // `work.move.result {re, ok}`.
+  | ({ type: "work.move"; id: string } & WorkAsk)
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -291,6 +316,7 @@ export type AppMessage =
   | ({ type: "collab.status" } & CollabStatusReport)
   | { type: "collab.mode"; mode: "personal" | "team" }
   | { type: "collab.who"; item?: string; ask?: true }
+  | { type: "collab.away"; from: string; to: string; words?: string; cover?: { id: string; name: string } }
   | { type: "collab.keeps"; room: string; waiting: number }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
@@ -298,6 +324,8 @@ export type AppMessage =
   | { type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   /** An app made in Builder: its page holds changes that Mini has not stored (`on`), or everything is stored again. */
   | { type: "unsaved"; on: boolean }
+  /** An app made in Builder: someone is in the middle of typing in it (`on`), or no more. Only a new version of the app waits for it. */
+  | { type: "typing"; on: boolean }
   /**
    * An app made in Builder before 1.8.0 could not save, or not read what it had saved (`reading`). Its page says so to nobody else and
    * does not try again. The one message without `mini: 1`: those pages are in people's Mini as they are.
@@ -504,8 +532,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.ask": {
       const act = SHARED_ASKS.find((a) => a === d.act);
       const to = act === "handOver" ? parseSharedTo(d.to) : undefined;
-      return act ? { type: "shared.ask", act, ...(to ? { to } : {}) } : null;
+      const note = act === "handOver" ? parseHandNote(d.note) : undefined;
+      return act ? { type: "shared.ask", act, ...(to ? { to } : {}), ...(note ? { note } : {}) } : null;
     }
+    case "shared.roles": return typeof d.key === "string" && /^[a-z0-9]{2,16}$/.test(d.key) ? { type: "shared.roles", key: d.key } : null;
     case "shared.open": {
       const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
       return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;
@@ -514,9 +544,21 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const title = pickTitle(d.title);
       return id ? { type: "shared.pick", id, ...(title ? { title } : {}) } : null;
     }
+    case "shared.set": { // needs an id (the answer is `shared.set.result {re}`)
+      const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), fields = parseRecordFields(d.fields), expect = d.expect === undefined ? undefined : parseRecordFields(d.expect);
+      return id && app && key && fields && expect !== null ? { type: "shared.set", id, app, key, fields, ...(expect ? { expect } : {}) } : null;
+    }
+    case "shared.look": { // needs an id (the answer is `shared.looked {re}`)
+      const items = parseRecordRefs(d.items);
+      return id && items ? { type: "shared.look", id, items } : null;
+    }
+    case "shared.find": { // needs an id (the answer is `shared.found {re}`)
+      const limit = typeof d.limit === "number" && Number.isInteger(d.limit) ? Math.min(Math.max(1, d.limit), RECORD_LIMITS.found) : RECORD_LIMITS.found;
+      return id && typeof d.query === "string" && d.query.length <= RECORD_LIMITS.query ? { type: "shared.find", id, query: d.query, limit } : null;
+    }
     case "shared.gone": {
-      const key = parseSharedKey(d.key);
-      return key ? { type: "shared.gone", key } : null;
+      const key = parseSharedKey(d.key), under = d.key === undefined ? parseSharedKey(d.under) : null;
+      return key ? { type: "shared.gone", key } : under ? { type: "shared.gone", key: under, under: true } : null;
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
@@ -880,6 +922,21 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id && text ? { type: "room.paste", id, text } : null;
     }
     case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "appRecords.kinds": return id ? { type: "appRecords.kinds", id } : null;
+    case "appRecords.read": return id && isAppId(d.app) && isFieldName(d.table) ? { type: "appRecords.read", id, app: d.app, table: d.table } : null; // both go into an address
+    case "appRecords.change": {
+      const fields = parseAppFields(d.fields), expect = d.expect === undefined ? undefined : parseAppFields(d.expect);
+      if (!id || !isAppId(d.app) || !isFieldName(d.table) || !isRecordId(d.record) || !fields || expect === null) return null;
+      return { type: "appRecords.change", id, app: d.app, table: d.table, record: d.record, fields, ...(expect ? { expect } : {}) };
+    }
+    case "appPins.read": case "appPins.change": {
+      const context = parseOpenContext(d.context);
+      if (!id || !context) return null;
+      if (d.type === "appPins.read") return { type: "appPins.read", id, context };
+      const add = d.add === undefined ? undefined : parsePinWhat(d.add), off = d.remove as { app?: unknown; id?: unknown } | null | undefined;
+      if (add) return off === undefined ? { type: "appPins.change", id, context, add } : null;
+      return add === undefined && off && isAppId(off.app) && isPinId(off.id) ? { type: "appPins.change", id, context, remove: { app: off.app, id: off.id } } : null;
+    }
     case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
     case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
       return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
@@ -895,6 +952,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.withWords === undefined) return { type: "places.take", id, view, params, carries: d.carries, what };
       const withWords = d.carries === "shape" ? plainParams(d.withWords, TAKE_NAMED_BYTES_MAX) : null;
       return withWords ? { type: "places.take", id, view, params, carries: d.carries, withWords, what } : null;
+    }
+    case "work.move": {
+      const ask = parseWorkAsk(d);
+      return id && ask ? { type: "work.move", id, ...ask } : null;
     }
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };
@@ -1004,6 +1065,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const item = parseSharedItem({ key: "n", title: d.item })?.title;
       return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
     }
+    case "collab.away": { // days that are none open nothing; words or a cover that cannot be shown are left out
+      if (dayStart(d.from) === null || dayStart(d.to) === null || (d.to as string) < (d.from as string)) return null;
+      const words = cleanStatus(d.words), cover = parseCover(d.cover, "");
+      return { type: "collab.away", from: d.from as string, to: d.to as string, ...(words ? { words } : {}), ...(cover ? { cover: { id: cover.id, name: cover.name } } : {}) };
+    }
     case "collab.keeps": { // team changes an app keeps outside its rooms
       const room = str(d.room, 64), waiting = num(d.waiting);
       return room && waiting !== undefined && waiting >= 0 && Number.isInteger(waiting) ? { type: "collab.keeps", room, waiting } : null;
@@ -1021,6 +1087,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "unsaved":
       return typeof d.on === "boolean" ? { type: "unsaved", on: d.on } : null;
+    case "typing":
+      return typeof d.on === "boolean" ? { type: "typing", on: d.on } : null;
     case "toolbar.state": {
       if (d.state === null) return { type: "toolbar.state", state: null };
       const state = parseToolbarState(d.state);

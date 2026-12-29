@@ -133,7 +133,7 @@ a.btn { text-decoration: none; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
 
 /* island */
-.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 40vw, calc(100vw - var(--sbw, 0px) - 2 * (var(--tb-right-w, 200px) + var(--sp-3)))); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 40vw, max(60px, var(--tb-room-w, calc(100vw - var(--sbw, 0px) - 2 * (var(--tb-right-w, 200px) + var(--sp-3)))))); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .island .isl-line { position: absolute; left: 14px; right: 14px; bottom: 3px; pointer-events: none; }
 .island .isl-line .mini-pline { height: 1.5px; background: transparent; }
 .island:hover { box-shadow: var(--hover-shadow); }
@@ -153,8 +153,9 @@ a.btn { text-decoration: none; }
 }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
 /* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
-   title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
-.island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
+   title is cut short instead of the pill covering the sidebar button and the bell. Its icon and a letter are the
+   least: a band with no more than that free gets no pill over its buttons. */
+.island-wrap[data-presenter="builtin"] { max-width: max(60px, var(--tb-room-w, 100vw)); }
 /* Beside the Browser's address it says less, so that the address says more than its first letters. */
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
@@ -334,6 +335,10 @@ a.btn { text-decoration: none; }
 .frame-fault:has(> .ta) > .tx { position: absolute; inset-block-start: calc(50% - var(--hit-sm) / 2); inset-inline-end: var(--sp-2); }
 /* Centred by its margins, not a transform: the kit's rise moves the transform, so the notice slid in from half a pane to the right. */
 .frame-fault { position: absolute; inset-inline: 0; margin-inline: auto; top: var(--sp-3); width: max-content; max-width: calc(100% - var(--sp-6)); }
+/* A newer version of an app that is open: at the foot, clear of the app's own header and of what is being typed at the top. */
+.frame-update { top: auto; inset-block-end: var(--sp-4); width: min(440px, calc(100% - var(--sp-6))); }
+.frame-held.frame-update { top: var(--sp-3); inset-block-end: auto; } /* somebody is writing, and Save stands at the bottom of the form */
+.frame-update.frame-fault .tt { flex: 1 1 200px; min-width: 0; } /* the button stays beside the words, and goes under them only in a narrow pane */
 /* Pre-mended (STA-11): the frame's three-part card reads left to right and scrolls in a short pane. */
 .frame-note.frame-note-card { text-align: start; color: var(--ink); overflow: auto; justify-content: safe center; }
 .frame-note.frame-note-card > .mini-error-state { width: 100%; }

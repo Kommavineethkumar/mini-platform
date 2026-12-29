@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILDER_SOURCE_FORMAT, customisePlaces, parseInstalledSource, sha256Hex, sourceToTakeInput } from "./customiseApp";
+import { BUILDER_SOURCE_FORMAT, customisePlaces, olderThan, parseInstalledSource, sha256Hex, sourceToTakeInput } from "./customiseApp";
 
 const tree = {
   local: [{ id: "local:default", name: "Personal" }],
@@ -67,5 +67,15 @@ describe("customiseApp helpers", () => {
       name: "Team Standup",
       html: "<h1>Standup</h1>",
     });
+    expect(input).not.toHaveProperty("same");
+    expect(input).not.toHaveProperty("tour");
+    const tour = { steps: [{ title: "Hello", text: "" }] }, toured = parseInstalledSource({ ...src, tour });
+    expect(toured && sourceToTakeInput(toured, sha).tour).toEqual(tour);
+    // The very app, for whoever looks after it now: its id, its version and what its shared records are kept under.
+    expect(sourceToTakeInput(src, sha, { teamKey: "k3y9k3y9" }).same).toEqual({ id: src.appId, version: src.appVersion, teamKey: "k3y9k3y9" });
+    expect(sourceToTakeInput(src, sha, { teamKey: null }).same).toEqual({ id: src.appId, version: src.appVersion });
+  });
+  it("puts versions in order by their numbers", () => {
+    expect([olderThan("1.0.9", "1.0.10"), olderThan("1.0.10", "1.0.9"), olderThan("1.0.4", "1.0.4"), olderThan("0.9.9", "1.0.0")]).toEqual([true, false, false, true]);
   });
 });

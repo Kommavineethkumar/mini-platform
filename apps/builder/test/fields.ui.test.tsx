@@ -94,7 +94,7 @@ describe("the panel", () => {
     const got = await open();
     expect(button("Keep").disabled).toBe(true);
     await press("Add a field");
-    await type(field("Name of field 8"), "Birthday");
+    await type(field("Name of field 9"), "Birthday");
     await type(field("Name of field 4"), "Mobile");
     expect(root.textContent).toContain("Was Phone. What people put in stays.");
     await wait(300);
@@ -103,6 +103,44 @@ describe("the panel", () => {
     await press("Keep");
     expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"birthday": "date"'), "Change what it keeps: rename Phone to Mobile in customers, add Birthday in customers");
     expect(got.onClose).toHaveBeenCalled();
+  });
+  it("keeps a list away from the person's other apps with one switch, also in an app that draws its fields itself", async () => {
+    const got = await open();
+    expect(root.querySelector(".bd-fields-offer")?.textContent).toMatch(/^Your other apps can use theseThe name, .* of each customer\. Mini asks you about each app first\.$/);
+    await press("Your other apps can use its customers");
+    expect(root.querySelector(".bd-fields-offer")?.textContent).toContain("Only this app has its customers.");
+    await press("Keep");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"shareData": false'), "Change what it keeps: keep customers away from your other apps");
+    render(null, root);
+    const own = '<script type="application/json" data-mini-tables>{"visits":{"one":"visit","many":"visits","shareData":false,"fields":{"place":"text!"}}}</script><script>mini.table("visits")</script>';
+    const other = await open({ html: own });
+    expect(button("Write it")).toBeTruthy();
+    await press("Your other apps can use its visits");
+    await press("Keep");
+    expect(other.onKeep).toHaveBeenCalledWith(expect.not.stringContaining("shareData"), "Change what it keeps: let your other apps use visits");
+    expect(other.onAsk).not.toHaveBeenCalled();
+  });
+  it("says what happens by itself, and takes one away, also in an app that draws its fields itself", async () => {
+    const desk = composeApp(WORK.find((s) => s.id === "desk") as (typeof WORK)[number]).html;
+    const got = await open({ html: desk });
+    const list = () => root.querySelector(".bd-fields-acts")?.textContent;
+    expect(list()).toContain("When Status becomes In progressTaken by: whoever changed it, if empty");
+    await type(field(`Name of field ${names().indexOf("Taken by") + 1}`), "Whose");
+    expect(list()).toContain("Whose: whoever changed it");
+    await press("Remove: When Status becomes In progress");
+    expect(list()).toBeUndefined();
+    expect(document.activeElement?.className).toContain("bd-fields");
+    await press("Keep");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.not.stringContaining('"rules": {'), expect.stringContaining("do nothing by itself when Status becomes In progress"));
+    render(null, root);
+    const own = '<script type="application/json" data-mini-tables>{"deals":{"one":"deal","many":"deals","rules":{"stage: Won":{"next":"Send it","due":"in 3 days"},"stage: Lost":{"due":""}},"fields":{"name":"text!","stage":"choice: New | Won | Lost","next":"text","due":"date"}}}</script><script>mini.table("deals")</script>';
+    const other = await open({ html: own });
+    expect(list()).toContain("When Stage becomes WonNext: Send itDue: 3 days later");
+    await press("Remove: When Stage becomes Won");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove: When Stage becomes Lost");
+    await press("Keep");
+    expect(other.onKeep).toHaveBeenCalledWith(expect.stringContaining('"rules": {"stage: Lost":{"due":""}}'), "Change what it keeps: do nothing by itself when Stage becomes Won");
+    expect(other.onAsk).not.toHaveBeenCalled();
   });
   it("puts the app back on Cancel, and closes on Escape only while nothing is changed", async () => {
     const got = await open();
@@ -137,7 +175,7 @@ describe("the panel", () => {
     const own = html.replace("keeps(table).lines(r, about.facts)", "[]");
     const got = await open({ html: own });
     await press("Add a field");
-    await type(field("Name of field 8"), "Birthday");
+    await type(field("Name of field 9"), "Birthday");
     await press("Write it");
     expect(got.onAsk).toHaveBeenCalledWith("Add a field “Birthday” to customers, of the kind date.");
     expect(got.show).not.toHaveBeenCalledWith(expect.any(String));

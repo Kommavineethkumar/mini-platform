@@ -2,6 +2,8 @@
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
 mod announcement;
+pub mod app_keeping;
+mod app_use;
 mod builder_starters;
 mod knowledge;
 pub mod message_later;
@@ -17,9 +19,11 @@ mod p59_escalation;
 mod workspace_access;
 mod profiles;
 mod project_access_request;
+mod project_shares;
 mod time_away;
 mod vibe;
 mod webhook_inbox;
+pub mod collab_past;
 pub mod deleted_tasks;
 
 use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
@@ -1613,6 +1617,14 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "time_away", hooks: &[], sql: time_away::SCHEMA },
     // Organisation-shared Builder starters (service/builder_starters.rs).
     Migration { name: "builder_starters", hooks: &[], sql: builder_starters::SCHEMA },
+    // How many people opened a shared app in a week, never who (service/app_use.rs).
+    Migration { name: "app_use", hooks: &[], sql: app_use::SCHEMA },
+    // Who looks after a shared app, who is asked to, and the apps an organisation retired (service/app_keeping.rs).
+    Migration { name: "app_keeping", hooks: &[], sql: app_keeping::SCHEMA },
+    // One project shared between two workspaces, and who takes part from the second (service/project_shares.rs).
+    Migration { name: "project_shares", hooks: &[], sql: project_shares::SCHEMA },
+    // What the shared records of an app made in Builder were before each change (service/collab_past.rs).
+    Migration { name: "collab_past", hooks: &[], sql: collab_past::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -4652,6 +4664,10 @@ impl SqliteTx<'_> {
             "DELETE FROM portfolio_viewers WHERE user_id = ?2 AND portfolio_id IN (SELECT id FROM portfolios WHERE org_id = ?1)",
             [org_id, user_id],
         )?;
+        self.exec(
+            "DELETE FROM project_share_people WHERE user_id = ?2 AND share_id IN (SELECT id FROM project_shares WHERE org_id = ?1)",
+            [org_id, user_id],
+        )?;
         if n1 > 0 || n2 > 0 {
             let mut d = self.dirty.borrow_mut();
             d.dirty_perm_users.push(user_id.to_string());
@@ -5805,6 +5821,7 @@ impl SqliteTx<'_> {
     pub fn notification_read(&mut self, org: &str, recipient: &str, id: &str) -> MiniResult<()> {
         self.exec("UPDATE org_notifications SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
         self.exec("UPDATE listing_notices SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
+        self.exec("UPDATE app_notices SET read_at=?1 WHERE id=?2 AND org_id=?3 AND recipient_id=?4",params![mini_contract::now_ms(),id,org,recipient])?;
         Ok(())
     }
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
@@ -8179,6 +8196,7 @@ impl SqliteTx<'_> {
              value_json = excluded.value_json, seq = excluded.seq, by_user = excluded.by_user, at = excluded.at, tomb = excluded.tomb, field_versions_json = excluded.field_versions_json",
             params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, e.ns, e.key, val_json, e.seq, e.by_user, e.at, e.tomb as i64, fv_json],
         )?;
+        self.levels_changed(k, Some(&e.key));
         Ok(())
     }
     pub fn collab_room_finish_batch(
@@ -8229,7 +8247,14 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
+    /// Who can do what in an app made in Builder may be another now: what is cached of it is read again.
+    fn levels_changed(&self, k: &CollabRoomKey, entry: Option<&str>) {
+        if let Some(key) = crate::service::collab::collab_roles::changed_levels(&k.app_id, &k.room, entry) {
+            self.dirty.borrow_mut().dirty_conversations.push(key);
+        }
+    }
     pub fn collab_delete_room(&mut self, k: &CollabRoomKey) -> MiniResult<bool> {
+        self.levels_changed(k, None);
         // entries go with the room (ON DELETE CASCADE)
         Ok(self.exec(
             &format!("DELETE FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
@@ -8239,6 +8264,23 @@ impl SqliteTx<'_> {
     pub fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM collab_rooms WHERE scope_kind = ?1 AND scope_id = ?2", params![scope_kind, scope_id])?;
         Ok(())
+    }
+    /// What people kept for themselves in a workspace: everyone's, or one person's (`service::collab::person_scope`).
+    pub fn collab_delete_own(&mut self, workspace: &str, user: Option<&str>) -> MiniResult<()> {
+        match user {
+            Some(user) => self.collab_delete_scope("workspace", &crate::service::collab::person_scope(workspace, user)),
+            // `~` is 0x7E: every id after it sorts before 0x7F.
+            None => {
+                self.exec("DELETE FROM collab_rooms WHERE scope_kind = 'workspace' AND scope_id > ?1 AND scope_id < ?2", params![format!("{workspace}~"), format!("{workspace}\u{7f}")])?;
+                Ok(())
+            }
+        }
+    }
+    /// How many rooms the scope of this one has.
+    pub fn collab_rooms_in(&mut self, k: &CollabRoomKey) -> MiniResult<i64> {
+        Ok(self
+            .one("SELECT COUNT(*) FROM collab_rooms WHERE scope_kind = ?1 AND scope_id = ?2", params![k.scope_kind, k.scope_id], |r| r.get(0))?
+            .unwrap_or(0))
     }
 
     pub fn conversation_insert(&mut self, c: &ConversationRow, members: &[Address]) -> MiniResult<()> {

@@ -1,14 +1,33 @@
 // `dates.items` v1: the boundary parsers Schedule and every provider share.
 import { afterEach, describe, expect, it } from "vitest";
-import { DATES_LIMITS, dayNumber, datesInRange, findDatesProviders, mayReadDates, nextOffsetMinutes, ownActs, parseAct, parseDateItem, parseDatesInput, parseDatesList, type DateItem } from "../src/dates";
+import { DATES_LIMITS, dayNumber, datesInRange, findDatesProviders, mayReadDates, movedTo, nextOffsetMinutes, ownActs, parseAct, parseDateItem, parseDatesInput, parseDatesList, standsAt, type DateItem } from "../src/dates";
 import * as sdk from "../src/index";
 
 const date = (o: Record<string, unknown> = {}) => ({ id: "t1", title: "Tuscany", day: "2027-05-14", open: { view: "main", params: { trip: "t1" } }, ...o });
+
+describe("a date that may be moved", () => {
+  const at = (o: Record<string, unknown>) => { const it = parseDateItem(date({ until: undefined, ...o })); if (!it) throw new Error("not a date"); return it; };
+  const by = (o: object) => ({ record: "record:trips:a", day: "starts", ...o });
+  it.each([
+    ["a day", at({ move: by({}) }), { day: "2027-05-20" }, { starts: "2027-05-14" }, { starts: "2027-05-20" }],
+    ["several days", at({ until: "2027-05-21", move: by({ until: "ends" }) }), { day: "2027-05-28" }, { starts: "2027-05-14", ends: "2027-05-21" }, { starts: "2027-05-28", ends: "2027-06-04" }],
+    ["a time", at({ time: "09:40", minutes: 95, move: by({ until: "ends", timed: true }) }), { day: "2027-05-15", time: "10:00" }, { starts: "2027-05-14T09:40", ends: "2027-05-14T11:15" }, { starts: "2027-05-15T10:00", ends: "2027-05-15T11:35" }],
+    ["a time whose end is a time alone", at({ time: "09:40", minutes: 95, move: by({ until: "till", timed: true, clock: true }) }), { day: "2027-05-15", time: "10:00" }, { starts: "2027-05-14T09:40", till: "11:15" }, { starts: "2027-05-15T10:00", till: "11:35" }],
+  ])("%s: names what its fields say now, and what they say there", (_what, it, to, now, then) => {
+    expect(standsAt(it)).toEqual(now);
+    expect(movedTo(it, to)).toEqual(then);
+    // Put where it stands, there is nothing to change.
+    expect(movedTo(it, { day: it.day, ...(it.time ? { time: it.time } : {}) })).toBeNull();
+  });
+  it("has nothing to say of one that stays where it is", () => { expect(standsAt(at({}))).toBeNull(); });
+});
 
 describe("one date", () => {
   it("comes through as it was, without what the spec does not name", () => {
     expect(parseDateItem(date({ until: "2027-05-21", detail: "Florence", secret: 1 }))).toEqual(date({ until: "2027-05-21", detail: "Florence" }));
     expect(parseDateItem(date({ time: "09:40", minutes: 95 }))).toEqual(date({ time: "09:40", minutes: 95 }));
+    expect(parseDateItem(date({ yours: true }))).toEqual(date({ yours: true }));
+    for (const no of [false, "yes", 1]) expect(parseDateItem(date({ yours: no }))).toEqual(date());
   });
   it("is dropped, never mended, when it would stand on the wrong day or open the wrong thing", () => {
     for (const bad of [{ day: "2027-02-30" }, { day: "14 May" }, { day: undefined }, { until: "2027-05-13" }, { until: "2029-05-14" }, { until: "soon" }, { time: "25:00" }, { time: 9 }, { time: "09:00", until: "2027-05-15" }, { id: "" }, { id: " a " }, { id: "x".repeat(129) }, { title: "  " }, { open: {} }, { open: { view: "main", params: { a: () => 1 } } }]) {

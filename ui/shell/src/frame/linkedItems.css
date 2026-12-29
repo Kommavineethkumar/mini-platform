@@ -10,3 +10,6 @@
 .linked-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .linked-from { margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .linked-more { margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--raised); }
+.linked-behind { margin: 0; padding: var(--sp-1) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.linked-more-ways, .linked-ways { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.linked-ways { justify-content: center; }

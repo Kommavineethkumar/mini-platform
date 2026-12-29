@@ -125,7 +125,7 @@ describe("what people would stop seeing", () => {
   });
   it("names a field or a list that is gone, or that is read another way", () => {
     expect(lost(page({ company: "text!", mobile: "text" }))).toEqual(["The phone of each lead"]);
-    expect(lost(page({ company: "text!", phone: "number" }))).toEqual(["The phone of each lead: it was words and is now a number"]);
+    expect(lost(page({ company: "text!", phone: "number" }))).toEqual(["The phone of each lead where it is not a number"]);
     expect(lost(`<script type="application/json" data-mini-tables>{"deals":{"one":"deal","title":"company","fields":{"company":"text"}}}</script>`)).toEqual(["The list of leads"]);
   });
   it("names a choice that can no longer be chosen, and a link that points elsewhere", () => {
@@ -163,6 +163,7 @@ describe("files of records", () => {
     const [a, b, c] = [old(1), old(2), old(3)];
     const rows = [{ id: "r1", company: "Acme", photo: { id: a }, receipt: { id: b } }];
     expect(await sweep(tables({ photo: "file" }), rows, [`fl:${a}:0`, `fl:${b}:0`, `fl:${c}:0`, "tb:leads:r1"])).toEqual([`fl:${c}:0`]);
+    expect(await sweep(tables({ photo: "files" }), [{ id: "r1", photo: [{ id: a }, { id: b }] }, { id: "r2", photo: [] }], [`fl:${a}:0`, `fl:${b}:0`, `fl:${c}:0`])).toEqual([`fl:${c}:0`]);
   });
   it("stay when a new version no longer has the list they are in", async () => {
     const a = old(1);

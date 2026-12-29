@@ -49,16 +49,41 @@ export interface SharedInfo {
    * the team's people. Left out for nobody, while the view is out of sight, and by an older Mini.
    */
   here?: number;
+  /** What else can be asked of Mini for this item (`SharedAsk`): "board", "approve", "answer", "remind" and "follow" for a shared record of a made app. An older Mini names none. */
+  asks?: SharedAsk[];
 }
 
-/** What an app may ask Mini to open for its item. */
-export type SharedAsk = "discuss" | "handOver";
-export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver"];
+/**
+ * What an app may ask Mini to open for its item. `approve`: the hand-over with "Ask for a look" open. `board`: the item's task on the
+ * Board, or adding one; `remind`: when the person hears that it is due; `follow`: what is new on that record comes to the person's
+ * own inbox from now on, and Mini says so there, with the way to stop. All three only for a shared record of an app made in Builder
+ * (`recordLinks.ts`).
+ */
+/** Fields of a record of a made app, by name. Null empties one. */
+export type RecordFields = Record<string, string | number | boolean | null>;
+/** What became of a change to one. `why` is one plain sentence for the person; `moved`: somebody else has changed it since. */
+export type RecordSet = { ok: true; was: RecordFields } | { ok: false; why: string; moved?: true };
+export function parseRecordFields(raw: unknown): RecordFields | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const all = Object.entries(raw);
+  return all.length > 0 && all.length <= 12 && all.every(([k, v]) => /^[A-Za-z]\w{0,39}$/.test(k) && (v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= 500)))
+    ? (Object.fromEntries(all) as RecordFields) : null;
+}
+export function parseRecordSet(raw: unknown): RecordSet | null {
+  const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {}, was = parseRecordFields(r.was);
+  if (r.ok === true && was) return { ok: true, was };
+  return r.ok === false && typeof r.why === "string" ? { ok: false, why: r.why.slice(0, 300), ...(r.moved === true ? { moved: true as const } : {}) } : null;
+}
+
+export type SharedAsk = "discuss" | "handOver" | "approve" | "board" | "answer" | "remind" | "follow";
+export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver", "approve", "board", "answer", "remind", "follow"];
 /**
  * Whom an app would hand its item to, for an app that keeps who does what itself: that teammate is chosen already when the hand-over
  * opens. Only somebody Mini finds in the team under this name with this id is, and nothing is sent before the person presses.
  */
 export interface SharedTo { id: string; name: string }
+/** The most a note that an app begins for a hand-over may hold, in characters; more is cut. */
+export const HAND_NOTE_MAX = 500;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
@@ -70,13 +95,18 @@ export function parseSharedKey(raw: unknown): string | null {
   return typeof raw === "string" && raw.length > 0 && raw.length <= SHARED_KEY_MAX && raw === raw.trim() && !CONTROL.test(raw) ? raw : null;
 }
 
+/** Words from an app or a teammate as one line of at most `max` characters. */
+const oneLine = (raw: string, max: number): string => [...raw.slice(0, max * 4).split(CONTROL).join(" ").replace(HIDDEN, "").replace(/\s+/g, " ").trim()].slice(0, max).join("");
+/** The note an app begins for a hand-over, or undefined when nothing is left of it. */
+export const parseHandNote = (raw: unknown): string | undefined => (typeof raw === "string" ? oneLine(raw, HAND_NOTE_MAX) : "") || undefined;
+
 /** An item from an app or a teammate, or null when its key or title is not usable. Any other field is dropped. */
 export function parseSharedItem(raw: unknown): SharedItem | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const key = parseSharedKey(r.key);
   if (!key || typeof r.title !== "string") return null;
-  const title = [...r.title.slice(0, SHARED_TITLE_MAX * 4).split(CONTROL).join(" ").replace(HIDDEN, "").replace(/\s+/g, " ").trim()].slice(0, SHARED_TITLE_MAX).join("");
+  const title = oneLine(r.title, SHARED_TITLE_MAX);
   return title ? { key, title } : null;
 }
 
@@ -117,6 +147,6 @@ export const NO_SHARED_INFO: SharedInfo = { available: false, comments: 0, unrea
 export function parseSharedInfo(raw: unknown): SharedInfo {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const count = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0);
-  const comments = count(r.comments), here = count(r.here);
-  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true, ...(here ? { here } : {}) };
+  const comments = count(r.comments), here = count(r.here), asks = Array.isArray(r.asks) ? SHARED_ASKS.filter((a) => (r.asks as unknown[]).includes(a)) : [];
+  return { available: r.available === true, comments, unread: Math.min(count(r.unread), comments), resolved: r.resolved === true, ...(here ? { here } : {}), ...(asks.length ? { asks } : {}) };
 }

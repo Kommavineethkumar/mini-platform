@@ -12,8 +12,10 @@
 // Pure but for the two calls it is handed.
 import { parseSource, SESSION_CARDS_LIMITS } from "@mini/sdk";
 import { agoInline } from "@mini/kit";
+import { recordLine, type RecordCard } from "@mini/types/recordCard";
 import { fitCard, type NewCard } from "./arrivals";
-import { appNameOf, cardSourceKey, readCardSource, sourceWords, type CardSource } from "./cardSource";
+import { appNameOf, cardSourceKey, readCardSource, sourceWords } from "./cardSource";
+import { recordCard, recordKey } from "./cardRecord";
 import { BOARD_APP, LIST_MAX, LIST_TASKS, readBoard } from "./cardTasks";
 import { oneLine } from "./model";
 
@@ -27,17 +29,19 @@ const BOOKMARKS_MAX = 2000;
 /** An app that has not answered by then has failed. */
 export const ANSWER_MS = 15_000;
 
-export type SourceId = "tasks" | "notes" | "pages" | "apps" | "boards";
+export type SourceId = "tasks" | "notes" | "records" | "pages" | "apps" | "boards";
 /** One thing that can become a card. `key`: the same for the same thing, however it was found (`cardSourceKey`). */
-export interface Found { key: string; card: NewCard & { source: CardSource }; /** A few quiet words beside it. */ detail: string; /** What a search looks through. */ hay: string; /** A task that is done, shown only to a search. */ done?: true }
+export interface Found { key: string; card: NewCard; /** What it is called here, where its card says something else: a record's name, for whoever may read it. */ name?: string; /** A few quiet words beside it. */ detail: string; /** What a search looks through. */ hay: string; /** A task that is done, shown only to a search. */ done?: true }
 /** `whole`: that is all the app has, so a search needs no second question. */
-export interface Answer { found: Found[]; whole: boolean }
+export interface Answer { found: Found[]; whole: boolean; /** Some of it could not be read. */ missed?: true }
 
 export interface BringHost {
   /** Asks once and never waits for an approval: `mini.invoke` with `waitMs: 0`. */
   invoke(action: string, input: unknown): Promise<{ status: string; output?: unknown }>;
   /** What the installed, switched-on apps can do: `mini.cap("actions.invoke", "list")`. */
   actions(): Promise<unknown>;
+  /** Records of the apps the team made, as this person may see them (`mini.shared.find`). Absent where there are none to ask for: a personal session, an older Mini. */
+  records?(query: string): Promise<{ records: RecordCard[]; missed: boolean } | null>;
 }
 
 // ------------------------------------------------------------------ reading what came
@@ -132,6 +136,14 @@ export function readBoards(answer: unknown): Answer | null {
   };
 }
 
+/** Records of the team's own apps. The card of one says only which app it is in; its name is for this list (cardRecord.ts). */
+export function readRecords(answer: { records: RecordCard[]; missed: boolean }, now: number): Answer {
+  return { whole: false, ...(answer.missed ? { missed: true as const } : {}), found: answer.records.map((r) => {
+    const detail = [recordLine(r, now), r.status?.label, r.appName].filter(Boolean).join(" · ");
+    return { key: recordKey(r), card: recordCard(r), name: r.title, detail, hay: fold(`${r.title} ${detail}`) };
+  }) };
+}
+
 // ------------------------------------------------------------------ asking
 
 /** The app may not be read from here: it is not offered, rather than offered to fail again. */
@@ -163,13 +175,18 @@ async function pages(host: BringHost, can: (action: string) => boolean): Promise
   return { found: all, whole: true };
 }
 
-export interface BringSource { id: SourceId; label: string; app: string; actions: readonly string[]; read(host: BringHost, q: string, can: (action: string) => boolean, now: number): Promise<Answer> }
+export interface BringSource { id: SourceId; label: string; app: string; actions: readonly string[]; /** Whether it is there to be asked, for what is no action of an app. */ here?(host: BringHost): boolean; read(host: BringHost, q: string, can: (action: string) => boolean, now: number): Promise<Answer> }
 /** In the order they are offered: what a session is most often about first. */
 export const SOURCES: readonly BringSource[] = [
   { id: "tasks", label: "Tasks", app: BOARD_APP, actions: [LIST_TASKS], read: async (host, q) => readable(readTasks(await ask(host, LIST_TASKS, { limit: LIST_MAX, ...(q ? { query: q } : {}) }))) },
   { id: "notes", label: "Notes", app: NOTES_APP, actions: [LIST_NOTES], read: async (host, q, _can, now) => {
     const limit = SHOWN_MAX + 1;
     return readable(readNotes(await ask(host, q ? SEARCH_NOTES : LIST_NOTES, q ? { query: q, limit } : { limit }), now, limit));
+  } },
+  { id: "records", label: "Records", app: "", actions: [], here: (host) => host.records !== undefined, read: async (host, q, _can, now) => {
+    const got = await host.records?.(q);
+    if (!got || (got.missed && !got.records.length)) throw new Error("The records could not be read.");
+    return readRecords(got, now);
   } },
   { id: "pages", label: "Pages", app: BROWSER_APP, actions: [LIST_TABS, LIST_BOOKMARKS], read: (host, _q, can) => pages(host, can) },
   { id: "apps", label: "Apps", app: BUILDER_APP, actions: [LIST_APPS], read: async (host, q) => readable(readApps(await ask(host, LIST_APPS, q ? { find: q } : {}))) },
@@ -183,7 +200,7 @@ export const SOURCES: readonly BringSource[] = [
     }
   } },
 ];
-export const APPS_NAMED = SOURCES.map((s) => appNameOf(s.app)).join(", ").replace(/, (?=[^,]*$)/, " and ");
+export const APPS_NAMED = SOURCES.flatMap((s) => (s.app ? [appNameOf(s.app)] : [])).join(", ").replace(/, (?=[^,]*$)/, " and ");
 
 /** What the apps here offer, or null when that cannot be told: then each is asked, and one that is not here refuses. */
 export async function actionsHere(host: BringHost): Promise<ReadonlySet<string> | null> {
@@ -192,7 +209,7 @@ export async function actionsHere(host: BringHost): Promise<ReadonlySet<string> 
 
 /** Whether what is typed needs a question of its own. Notes looks through the text too, which is not kept here; the Board, Builder and Canvas only when they hold more than they listed at once. */
 export const asksAgain = (id: SourceId, first: Answer | undefined, q: string): boolean =>
-  q !== "" && (id === "notes" ? first !== undefined : (id === "tasks" || id === "apps" || id === "boards") && first?.whole === false);
+  q !== "" && (id === "notes" || id === "records" ? first !== undefined : (id === "tasks" || id === "apps" || id === "boards") && first?.whole === false);
 
 /** What the list shows: open tasks until something is typed, then whatever matches with what is done last, each thing once. `searched`: the app's own answer to what is typed, when it was asked. */
 export function shownOf(first: Answer, searched: Answer | undefined, q: string): Found[] {
@@ -212,25 +229,30 @@ export const SHOW_PICKED = "Show picked", SHOW_ALL = "Show all";
 /** Said when other people can open the session: a card there is for all of them. */
 export const seenByAll = (pages: boolean): string => `Everyone in this session will see the titles${pages ? " and page addresses" : ""} you bring in.`;
 
+/** The same for records, whose cards say only which app they are in. */
+export const SEEN_RECORDS = "Each person sees only what the record's own app shows them.";
+export const SOME_MISSED = "Some apps could not be read.";
+
 export type Where = "project" | "workspace" | "personal";
-const ONE: Record<SourceId, string> = { tasks: "task", notes: "note", pages: "page", apps: "app", boards: "board" };
+const ONE: Record<SourceId, string> = { tasks: "task", notes: "note", records: "record", pages: "page", apps: "app", boards: "board" };
 /** "No open tasks on this project's Board.", and that a search finds the done ones. */
 export function emptyWords(id: SourceId, where: Where, done: boolean): string {
   const here = where === "personal" ? "your" : `this ${where}'s`;
   if (id === "tasks") return `No open tasks on ${here} Board.${done ? " Search to find one that is done." : ""}`;
   if (id === "notes") return where === "personal" ? "No notes yet." : `No notes in this ${where}.`;
+  if (id === "records") return "No records in the apps your team made yet.";
   if (id === "apps") return where === "personal" ? "No apps in Builder yet." : `No apps in Builder in this ${where}.`;
   if (id === "boards") return "No personal boards with shapes in Canvas yet.";
   return "No open pages or bookmarks in Browser.";
 }
-export const failedWords = (app: string): string => `${appNameOf(app)} did not answer.`;
+export const failedWords = (app: string): string => (app ? `${appNameOf(app)} did not answer.` : "The records could not be read.");
 /** For a screen reader, as the list changes: "12 tasks", "1 note matches". */
 export function countWords(id: SourceId, n: number, searching: boolean): string {
   const of = n === 1 ? `1 ${ONE[id]}` : `${n > SHOWN_MAX ? `More than ${SHOWN_MAX}` : n} ${ONE[id]}s`;
   return searching ? `${of} ${n === 1 ? "matches" : "match"}` : of;
 }
 /** The one app they all came from, for the notice; "" for several. */
-export function fromApp(cards: readonly { source: CardSource }[]): string {
-  const [first] = cards;
-  return first && cards.every((c) => c.source.app === first.source.app) ? appNameOf(first.source.app) : "";
+export function fromApp(cards: readonly Pick<NewCard, "source" | "record">[]): string {
+  const [first] = cards, app = (c: Pick<NewCard, "source" | "record">): string => c.record?.app ?? c.source?.app ?? "";
+  return first && cards.every((c) => app(c) === app(first)) ? first.record?.name ?? appNameOf(first.source?.app) : "";
 }

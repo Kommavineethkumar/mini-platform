@@ -5,7 +5,7 @@ import { dashboardPartOf, docFromPart } from "../src/core/layoutPart";
 import { parseTeamLayout, teamDoc } from "../src/core/orgPolicy";
 import { PRESETS } from "../src/core/presets";
 import type { Doc } from "../src/core/types";
-import { between, dayWords, endPos, hasLogin, leftovers, linksProblem, moveTo, readLinks, siteShown, targetOf, teamAddress, whoWords, type RoomEntry } from "../src/core/teamLinks";
+import { HAS_CODE, addressProblem, between, dayWords, endPos, hasLogin, leftovers, linksProblem, moveTo, readLinks, siteShown, targetOf, teamAddress, whoWords, type RoomEntry } from "../src/core/teamLinks";
 
 let seq = 0;
 const NOW = new Date(2026, 0, 14, 10, 30).getTime();
@@ -29,6 +29,16 @@ describe("what may be a team link", () => {
     expect(teamAddress("https://asha:secret@example.com")).toBeNull();
     expect(hasLogin("https://asha:secret@example.com")).toBe(true);
     expect(hasLogin("example.com")).toBe(false);
+    for (const u of ["https://example.com/list?access_token=abc", "example.com/magic-link/9f3a7c2b1d8e4f60aa", "https://example.com/#id_token=x"]) {
+      expect(teamAddress(u), u).toBeNull();
+      expect(addressProblem(u), u).toBe(HAS_CODE);
+    }
+    for (const u of ["https://example.com/search?q=rota&page=2", "https://example.com/authors/asha#week-3"]) expect(teamAddress(u)).toBe(u);
+    expect(addressProblem("rota")).toBe("Type a web address, like example.com.");
+  });
+  it("keeps a link that is in the list already, so it can be changed or removed", () => {
+    const url = "https://example.com/list?access_token=abc";
+    expect(readLinks([link("a", "V", { url })])).toMatchObject([{ url }]);
   });
   it("the same rule holds on the way in and on the way out", () => {
     const bad = link("a", "V", { url: "javascript:alert(1)" });

@@ -428,7 +428,7 @@ pub fn list_json(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
 
 /// [`list_json`] with each row's manifest in `view` (the rest of every row is the same).
 pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> MiniResult<Vec<Value>> {
-    Ok(visible_installs(state, ctx)?
+    let mut rows: Vec<Value> = visible_installs(state, ctx)?
         .into_iter()
         .map(|(_, installs)| {
             let mut v = app_json_view(&runtime_guard(installs[0].clone()), view);
@@ -461,16 +461,19 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
             }
             v
         })
-        .collect())
+        .collect();
+    crate::app_look::tell(state, &mut rows);
+    Ok(rows)
 }
 
 /// `GET /api/v1/apps` for an app, which may only see which apps are here: each row of [`list_json`] without its
 /// manifest and where it came from.
 pub fn overview_rows(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
+    let mark = crate::app_look::marks(state);
     Ok(visible_installs(state, ctx)?
         .into_iter()
         .map(|(_, installs)| runtime_guard(installs[0].clone()))
-        .map(|a| json!({ "id": a.id, "name": a.manifest.name, "version": a.version, "icon": icon_url(&a.id), "kind": a.manifest.effective_kind(), "enabled": a.enabled, "required": a.required }))
+        .map(|a| json!({ "id": a.id, "name": a.manifest.name, "version": a.version, "icon": format!("{}{}", icon_url(&a.id), mark(&a)), "kind": a.manifest.effective_kind(), "enabled": a.enabled, "required": a.required }))
         .collect())
 }
 
@@ -737,6 +740,14 @@ pub fn has_builder_source(app: &InstalledApp) -> bool {
         .unwrap_or(false)
 }
 
+/// The tour an app made in Builder has for someone new to it, a file beside its page (`apps/builder/src/core/app/tour.ts`).
+const TOUR_FILE: &str = "ui/tour.js";
+
+/// True when Mini can offer "Show me around" for this app.
+pub fn has_tour(app: &InstalledApp) -> bool {
+    has_builder_source(app) && std::fs::symlink_metadata(app.dir.join(TOUR_FILE)).is_ok_and(|m| m.file_type().is_file())
+}
+
 /// Read and validate `builder-source.json` from an installed app's unpacked folder.
 /// Refuses symlinks, path escapes, oversized payloads, and malformed envelopes.
 pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
@@ -758,10 +769,25 @@ pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
     }
     let bytes = std::fs::read(&canon)
         .map_err(|e| MiniError::internal(format!("Could not read app source: {e}")))?;
+    checked_builder_source(&bytes)
+}
+
+/// The same page out of a package that is not installed: looked at in the archive in memory, so nothing is unpacked, kept or run.
+/// The package goes through every check that an install does first.
+pub fn builder_source_in(bytes: Vec<u8>) -> MiniResult<Value> {
+    let pkg = parse_package(bytes)?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(&pkg.bytes)).map_err(|e| MiniError::invalid(format!("Not a valid .minipkg archive: {e}")))?;
+    let file = zip.by_name(BUILDER_SOURCE_FILE).map_err(|_| MiniError::not_found("This app has no page to try before it is added."))?;
+    let mut raw = Vec::new();
+    file.take(MAX_BUILDER_SOURCE_BYTES + 1).read_to_end(&mut raw).map_err(|e| MiniError::invalid(format!("This app's page can't be read: {e}")))?;
+    checked_builder_source(&raw)
+}
+
+fn checked_builder_source(bytes: &[u8]) -> MiniResult<Value> {
     if bytes.len() as u64 > MAX_BUILDER_SOURCE_BYTES {
         return Err(MiniError::invalid("App source exceeds the 256 KiB limit."));
     }
-    let v: Value = serde_json::from_slice(&bytes)
+    let v: Value = serde_json::from_slice(bytes)
         .map_err(|_| MiniError::invalid("App source is not valid JSON."))?;
     let format_ok = v.get("format").and_then(Value::as_str) == Some(BUILDER_SOURCE_FORMAT);
     let version_ok = v.get("version").and_then(Value::as_u64) == Some(1);
@@ -770,6 +796,33 @@ pub fn read_builder_source(app: &InstalledApp) -> MiniResult<Value> {
         return Err(MiniError::invalid("App source has an unsupported format."));
     }
     Ok(v)
+}
+
+/// The largest page read for [`builder_team_key`]: Builder keeps an app's own page under 96 KiB, and puts Mini's kit in front of it.
+const MAX_BUILDER_PAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// What the shared records of an app made in Builder are kept under. The package has it in the options its boot script starts with
+/// (`apps/builder/src/core/package.ts`), before anything of the app's own. Whoever goes on making the app needs the same one: under
+/// another, people would find their shared records gone. `None` for an app without shared records.
+pub fn builder_team_key(app: &InstalledApp) -> Option<String> {
+    let page = app.dir.join("ui/index.html");
+    let meta = std::fs::symlink_metadata(&page).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_BUILDER_PAGE_BYTES {
+        return None;
+    }
+    let root = std::fs::canonicalize(&app.dir).ok()?;
+    let page = std::fs::canonicalize(&page).ok()?;
+    if !page.starts_with(&root) {
+        return None;
+    }
+    team_key_in(&std::fs::read_to_string(page).ok()?)
+}
+fn team_key_in(page: &str) -> Option<String> {
+    let at = [",{\"kv\":true,\"notify\":", ",{\"kv\":false,\"notify\":"].iter().filter_map(|start| page.find(start)).min()?;
+    let options = serde_json::Deserializer::from_str(&page[at + 1..]).into_iter::<Value>().next()?.ok()?;
+    let key = options.get("team")?.as_str()?;
+    let plain = (2..=16).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    plain.then(|| key.to_string())
 }
 
 /// [`app_json`] with the manifest in `view`.
@@ -793,6 +846,9 @@ pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
     });
     if has_builder_source(app) {
         v["customisable"] = json!(true);
+    }
+    if has_tour(app) {
+        v["tour"] = json!(true);
     }
     if view == ManifestView::Slim {
         v["manifestView"] = json!("slim");
@@ -1711,6 +1767,9 @@ fn finish_authorized_install(
     // of cannot be moved: both are refused before anything changes.
     migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
     let dir = unpack(state, &pkg)?;
+    if previous.is_none() && state.store.apps_by_id(&pkg.manifest.id)?.is_empty() {
+        crate::shareddata::provider_gone(state, &pkg.manifest.id)?;
+    }
     let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
@@ -1990,6 +2049,8 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
     state.store.grants_delete_for_app(id, Some(scope))?;
     if last_install {
         state.store.grants_delete_for_app(id, None)?;
+        crate::made_access::removed(state, id)?;
+        crate::shareddata::provider_gone(state, id)?;
         // A request that was already authenticated when the first stop ran can still open a terminal or a
         // call before the rows went. Sweep once more now they are gone, before any file is removed.
         // The rows are already gone, so this sweep must not abort: a survivor is reported, not an error.

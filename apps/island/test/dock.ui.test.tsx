@@ -124,6 +124,27 @@ it("offers a timer from the resting pill, only where the shell can start one", a
   expect(sdk.act).toHaveBeenLastCalledWith("action", "core.timer/@new", "stopwatch");
 });
 
+it("offers to add to an app from the resting pill, beside the timers or alone, and from the card of what runs", async () => {
+  const props: DockProps = { items: [], max: 3, voiceUp: false, voiceButton: false, collapse: { current: null }, onStartVoice: vi.fn(), add: true };
+  const pill = () => need(root.querySelector<HTMLButtonElement>("button.pill")), row = () => [...root.querySelectorAll<HTMLButtonElement>("button.row-rest")].find((b) => b.textContent === "Add to an app");
+  await act(() => render(<Dock {...props} />, root));
+  expect(pill().getAttribute("aria-label")).toBe("Mini is idle. Add to an app");
+  await act(() => pill().click());
+  expect(root.querySelector('[role="dialog"]')?.querySelectorAll("button")).toHaveLength(1);
+  await act(() => need(row() ?? null).click());
+  expect(sdk.act.mock.calls).toEqual([["open", "core.add/@new"]]);
+  expect(root.querySelector('[role="dialog"]')).toBeNull();
+  await act(() => render(<Dock {...props} timers />, root));
+  expect(pill().getAttribute("aria-label")).toBe("Mini is idle. Start a timer. Add to an app");
+  await act(() => render(<Dock {...props} items={entries()} />, root));
+  await act(() => pill().click());
+  await act(() => need(row() ?? null).click());
+  expect(sdk.act).toHaveBeenCalledTimes(2);
+  await act(() => render(<Dock {...props} items={entries()} add={false} />, root));
+  await act(() => pill().click());
+  expect(row()).toBeUndefined();
+});
+
 it("closes the timer card once something runs", async () => {
   const props: DockProps = { items: [], max: 3, voiceUp: false, voiceButton: false, collapse: { current: null }, onStartVoice: vi.fn(), timers: true };
   await act(() => render(<Dock {...props} />, root));

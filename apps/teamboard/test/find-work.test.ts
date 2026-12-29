@@ -138,6 +138,7 @@ it("takes a web address clean, and says why another one cannot be added", () => 
   expect(typedAddress("www.example.com")).toEqual({ url: "https://www.example.com/" });
   expect(typedAddress("example.com/plan")).toEqual({ url: "https://example.com/plan" });
   for (const words of ["", "launch plan", "plan.md", "docs/plan.md", "javascript:alert(1)", "see https://a.test"]) expect(typedAddress(words), words).toBeNull();
+  expect(typedAddress("mini://open?app=local.interviews&item=record%3Acandidates%3Ac1")).toEqual({ problem: "A link to something in Mini goes in the notes of the task. It opens from there with one press." });
   for (const wrong of ["file:///etc/passwd", "ftp://a.test/x", "https://"]) expect(typedAddress(wrong), wrong).toHaveProperty("problem");
 });
 
@@ -156,4 +157,32 @@ it("makes a plain note named after the task, a link only the person sees on a te
   expect(madeNote(ok({ id: "n_7" }), "Ship it", MINE)).toMatchObject({ work: { from: "notes", back: { noteId: "n_7" } } });
   expect(madeNote({ status: "pending" }, "Ship it", TEAM)).toContain("Requests");
   for (const wrong of [null, { status: "error" }, ok({}), ok({ id: "../x" })]) expect(madeNote(wrong, "Ship it", TEAM)).toBe("The note was not made. Try again.");
+});
+
+it("finds the records that made apps share with the workspace, by a word of their name, and never asks them for a list", async () => {
+  const list = Array.from({ length: 1500 }, (_, i) => ({ id: `x.a${i}.v1` }));
+  const made = [["local.leads", "Leads"], ["local.trips", "Trips"], ["dev.mini.bills", "Bills"]].map(([appId, appName]) => ({ id: `${appId}.linked.items.v1`, appId, appName, sideEffect: "none", handler: "worker" }));
+  const client: FindClient & { invoke: ReturnType<typeof vi.fn> } = {
+    actions: async () => ({ actions: [...list, ...made] }),
+    invoke: vi.fn(async (action: string) => (action.startsWith("local.leads") ? ok({ items: [
+      { key: "record:leads:r1", title: "Acme", kind: "Lead", state: { label: "Talking", tone: "progress" } }, { key: "record:leads:r2", title: "Acme North", kind: "Lead" },
+      { key: "record:leads:r4", title: "Acme South", kind: "Lead", limited: true },
+      { key: "mine:7", title: "Acme, mine", kind: "Lead" }, { key: "record:leads:r3", title: "", kind: "Lead" }, null] }) : ok({ items: "x" }))),
+  };
+  const found = (await ask(client, "acme")).flat();
+  expect(found.map((f) => [f.app, f.work, f.sub])).toEqual([
+    ["local.leads", { from: "made", title: "Acme", back: { app: "local.leads", key: "record:leads:r1" } }, "Talking"],
+    ["local.leads", { from: "made", title: "Acme North", back: { app: "local.leads", key: "record:leads:r2" } }, "Lead"],
+    // Not everyone on the board may see this one: the task keeps no name, and whoever looks for it reads which it is.
+    ["local.leads", { from: "made", title: "A record in Leads", back: { app: "local.leads", key: "record:leads:r4" } }, "Acme South · Lead"],
+  ]);
+  expect(client.invoke.mock.calls.map((c) => c[0])).toEqual(["local.leads.linked.items.v1", "local.trips.linked.items.v1"]);
+  // Who may only look at the board keeps it as a link of their own, which opens the same record.
+  const viewer = (await ask(client, "acme", { ...TEAM, canShare: false })).flat();
+  expect(viewer.map((f) => f.work)[0]).toEqual({ app: "local.leads", title: "Acme", back: { view: "main", params: { sharedItem: "record:leads:r1" } } });
+  expect(readPrivate({ v: 1, links: viewer.map((f) => ({ ...f.work, task: "t1", at: 1 })) })).toHaveLength(3);
+  // Nothing typed, or a board of one's own: they are not asked.
+  client.invoke.mockClear();
+  await ask(client, ""); await ask(client, "acme", MINE);
+  expect(client.invoke).not.toHaveBeenCalled();
 });

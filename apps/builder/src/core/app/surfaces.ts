@@ -23,13 +23,19 @@
 // it reaches a widget, a notification or the app's own callback.
 // Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
+import { daysSource } from "./days";
 import { agentSetupAction, agentSetupNote, agentSetupOf, agentSetupWorkerSource } from "./agentSetup";
 import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
 import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
 import { opensLink } from "./press";
+import { hasLong, longBootSource } from "./longText";
 import { openRecordBootSource, recordWords } from "./openRecord";
+import { SHOW_RECORD } from "./sharedRecordLinks";
+import { isEnglish, pageLanguage, wordsFor } from "./language";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
+import { quickActs, quickPlans } from "./quickActs";
+import { tongueOf } from "./quickTongue";
 import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
 import { pagelessSource } from "./sources";
@@ -40,11 +46,15 @@ import { pagelessWeb, WEB_USE } from "./webData";
 import { recordsNotes, usesRecords } from "./sharedRecords";
 import { sharedDataManifest, sharedDataNotes, sharedDataWorkerSource, usesSharedDataRead } from "./sharedData";
 import {
-  kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
+  type kvRecordStore, recordActions, recordBootSource, recordManifestActions, recordNotes, recordStoreSource, type recordTools, recordToolsSource, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
 import { rowTaker } from "./bring";
+import { ASKED_LIMITS, recordSums, recordUndo } from "./asked";
 import { teamKeyFor } from "./team";
+import { linkAnswers, linkManifestActions, linkWorkerConfig } from "./madeLinks";
+import { liveAnswers, liveManifest, liveWorkerConfig } from "./liveWidget";
+import { workWords } from "./workWords";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -70,6 +80,9 @@ export const SURFACE_LIMITS = {
   remindersPerRun: 5,
   /** A reminder due longer ago than this is marked done without a notification. */
   reminderStaleMs: 24 * 60 * 60 * 1000,
+  /** How far ahead the open app leaves out the reminders Mini gives itself (ms), and how many looks it waits for the shared records. */
+  reminderAheadMs: 7 * 24 * 60 * 60 * 1000,
+  reminderWaitTurns: 3,
   /** Seconds between background runs (the contract's floor is 60). Each run is a row in Activity, so this stays modest. */
   remindersEverySec: 300,
   /** How often the open app looks for due reminders and waiting lines (ms). */
@@ -113,7 +126,7 @@ const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
 
 /** The page's runnable inline scripts and its jobs, joined (the same reading as permissions.ts: a data block uses nothing). */
-function scriptText(html: string): string {
+export function scriptText(html: string): string {
   const bodies: string[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
     if ((m[1] ?? "").match(/(?:^|\s)src(?:\s*=|\s|$)/i)) continue;
@@ -151,7 +164,7 @@ export function surfacesOf(html: string): AppSurfaces {
     inbox: INBOX_USE.test(script),
     reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
     ...(tables.length > 0 ? { tables } : {}),
-    ...(OPEN_USE.test(script) || opensLink(html) ? { links: true as const } : {}),
+    ...(OPEN_USE.test(script) || opensLink(html) || hasLong(tables) ? { links: true as const } : {}),
     ...(SEND_USE.test(script) ? { sends: true as const } : {}),
     ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
     ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
@@ -347,19 +360,21 @@ interface SurfaceBootConfig {
   remindersMax: number;
   reminderText: number;
   staleMs: number;
+  aheadMs: number;
+  waitTurns: number;
   pollMs: number;
 }
 
 type CapHost = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown> } | null;
 type LocalShim = { getItem(key: string): string | null };
-type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => Record<string, unknown>;
+type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void, mini: () => { reminded?(): { title: string; day: string }[] | null }) => Record<string, unknown>;
 
 /**
  * The source the generated page runs after the runtime (`bootRuntime`) and before the app's script, or "" for an app that
  * uses no tables, no inbox and no reminders. runtime.ts `appBootSource` appends it.
  */
 export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = "", panel = ""): string {
-  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel);
+  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel, wordsFor(pageLanguage(html)), workWords(html)) + longBootSource(surfaces?.tables ?? []);
   if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return records;
   const config: SurfaceBootConfig = {
     inbox: surfaces.inbox,
@@ -372,6 +387,8 @@ export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "remind
     remindersMax: SURFACE_LIMITS.remindersMax,
     reminderText: SURFACE_LIMITS.reminderText,
     staleMs: SURFACE_LIMITS.reminderStaleMs,
+    aheadMs: SURFACE_LIMITS.reminderAheadMs,
+    waitTurns: SURFACE_LIMITS.reminderWaitTurns,
     pollMs: SURFACE_LIMITS.pollMs,
   };
   return `${records}\n(${bootSurfaces.toString()})(window,${JSON.stringify(config)},(${reminderTools.toString()}));`;
@@ -389,7 +406,7 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
   const { read, key, clean } = tools();
   const hidden = () => doc.visibilityState === "hidden" || doc.documentElement.hasAttribute("data-frame-hidden");
 
-  mb.plug((host, local, fail) => {
+  mb.plug((host, local, fail, mini) => {
     const extra: Record<string, unknown> = {};
 
     if (cfg.inbox) {
@@ -450,6 +467,8 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
     if (cfg.reminders) {
       const shown = new Set<string>();
       let busy = false;
+      // Looks that went by while the shared records were still opening.
+      let waited = 0;
       const check = async () => {
         if (busy || !host) return;
         const saved = local.getItem(cfg.remindersKey);
@@ -457,7 +476,17 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
         busy = true;
         try {
           const now = Date.now();
-          for (const r of read(saved, cfg.remindersMax)) {
+          const list = read(saved, cfg.remindersMax);
+          // Mini itself reminds whoever a shared record is for, once. The app's own reminder of the same day is marked before its
+          // time, so the background run leaves it out too, and everybody else's does.
+          const said = mini().reminded?.();
+          if (said === null && waited++ < cfg.waitTurns) return;
+          const dayOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+          const theirs = said?.length ? list.filter((r) => r.at > now - cfg.staleMs && r.at < now + cfg.aheadMs && said.some((x) => x.day === dayOf(r.at) && r.text.toLowerCase().includes(x.title.toLowerCase()))) : [];
+          const marks = theirs.map((r) => key(cfg.remindedPrefix, r.at, r.text)).filter((mark) => !shown.has(mark));
+          if (marks.length) await host.cap("storage.kv", "setMany", { entries: Object.fromEntries(marks.map((mark) => [mark, now])) });
+          for (const mark of marks) shown.add(mark);
+          for (const r of list) {
             if (r.at > now) continue;
             const mark = key(cfg.remindedPrefix, r.at, r.text);
             if (shown.has(mark)) continue;
@@ -501,6 +530,8 @@ export interface SurfaceManifest {
   launcher?: Record<string, unknown>;
   /** Live data sets offered by this app to other Mini apps (`sharedData.ts`). */
   sharedData?: Record<string, unknown>[];
+  /** Opens one record of this app for another made app that keeps a link to it (sharedRecordLinks.ts). */
+  intents?: Record<string, unknown>[];
 }
 
 /**
@@ -534,7 +565,8 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
       {
         id: "summary",
         title: name,
-        description: `A glance at ${name}`,
+        // Beside the live view, it says how the two differ.
+        description: uses.tables?.length ? `What ${name} showed when it was last open` : `A glance at ${name}`,
         action: ids.widget,
         sizes: ["s", "m"],
         defaultSize: "s",
@@ -563,7 +595,16 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
       handler: "worker",
     });
   }
-  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKeyFor(d, uses) ? sharedManifestActions(namespaceOf(d.id), name, uses.tables) : []));
+  if (uses.tables) {
+    out.intents = [{ intent: SHOW_RECORD, title: `Open in ${name}`, view: "main" }];
+    const team = teamKeyFor(d, uses), ns = namespaceOf(d.id);
+    out.actions.push(...recordManifestActions(ns, name, uses.tables, team), ...(team ? sharedManifestActions(ns, name, uses.tables, team) : []), ...linkManifestActions(ns, name, uses.tables, team));
+    const live = liveManifest(ns, name, uses.tables);
+    if (live) {
+      out.actions.push(live.action);
+      out.widgets = [live.widget, ...(out.widgets ?? [])];
+    }
+  }
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {
     out.actions.push(...launch.actions);
@@ -606,7 +647,8 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   const uses = surfacesOf(app.html);
   // First what it does without being asked: the panels show the first few and fold the rest.
   const out: string[] = jobNotes(app.html);
-  if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
+  if (uses.tables?.length) out.push(`It can show its ${uses.tables[0]?.many} on your Dashboard, on Home or in the sidebar, kept up to date while it is closed.`);
+  else if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
   out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
   if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
@@ -658,19 +700,24 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
           staleMs: SURFACE_LIMITS.reminderStaleMs,
         }
       : null,
-    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App") } : {}),
+    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App", teamKeyFor(d, uses)) } : {}),
   };
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
   const data = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const base = (more: string) => `(${appWorkerTable.toString()})(${data(config)},(${reminderTools.toString()}),(${widgetDataOf.toString()})${more})`;
   let table = base("");
   if (config.tables) {
-    const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
-    // The actions and the launcher's screens go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
+    const tongue = tongueOf(wordsFor(pageLanguage(app.html)));
+    const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS, quick: isEnglish(pageLanguage(app.html)) || tongue ? quickPlans(config.tables.tables, tongue) : {} };
+    const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
+    const live = liveWorkerConfig(namespaceOf(d.id), d.id, config.name, config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
+    // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools),(${quickActs.toString()}))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
-  return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;
+  // The days its jobs and tools work with (days.ts).
+  const days = jobs || tools ? daysSource(pagelessScripts(app.html).map((s) => s.body).join("\n"), Boolean(uses.tables), "globalThis") : "";
+  return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\n${days ? `${days}\n` : ""}export default Object.assign(${table},\n${extra.join(",\n")});\n`;
 }
 
 /**
@@ -685,6 +732,7 @@ export function appWorkerTable(
   checks?: ReturnType<typeof recordTools>,
   makeStore?: typeof kvRecordStore,
   takeRows?: typeof rowTaker,
+  asked?: Parameters<typeof recordActions>[4],
 ) {
   const { read, key, clean } = tools();
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
@@ -757,7 +805,7 @@ export function appWorkerTable(
     };
   }
 
-  if (cfg.tables && recordTable && checks && makeStore && takeRows) Object.assign(table, recordTable(cfg.tables, checks, makeStore, takeRows));
+  if (cfg.tables && recordTable && checks && makeStore && takeRows && asked) Object.assign(table, recordTable(cfg.tables, checks, makeStore, takeRows, asked));
 
   return table;
 }

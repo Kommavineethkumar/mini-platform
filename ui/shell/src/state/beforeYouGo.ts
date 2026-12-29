@@ -9,8 +9,7 @@ import { keepHanded } from "./awayHanded";
 import type { Gone } from "./awayHandedLogic";
 import { waitsHere, waitsOnYou, type Named, type Waits } from "./beforeYouGoLogic";
 import { readCoreRoom } from "./coreRooms";
-import { mayTake } from "./firstDay";
-import { peopleOf } from "./firstDayStore";
+import { peopleOf, whoCanTake } from "./firstDayStore";
 import { inboxItems } from "./inbox";
 import { activeTeamScope, changeEntry, discussedIn, entryOf, indexOf, loadIndex, readSeq } from "./itemDiscussions";
 import type { Actor, DiscussedItem } from "./itemDiscussionsLogic";
@@ -33,7 +32,7 @@ export async function readGoing(scope: CollabScope): Promise<Going> {
   const notes = untracked(() => inboxItems.value.flatMap((it): Named[] => { const n = it.note, at = isAppNotification(n) ? undefined : discussedIn(it); return at?.scope.key === scope.key && !isAppNotification(n) ? [{ entry: at.entry.id, note: n }] : []; }));
   return {
     waits: waitsOnYou({ me, entries: index.entries.values(), notes, slots: (picks?.entries ?? []).map(parsePickSlot), seen: (e) => untracked(() => readSeq(scope, e.conversation)) > 0, nameOf: (id) => names.get(id) || undefined, now: Date.now() }),
-    people: members.filter((m) => m.userId !== me && mayTake(m) && m.name.trim()).map((m) => ({ id: m.userId, name: m.name.trim() })).sort((a, b) => a.name.localeCompare(b.name)),
+    people: await whoCanTake(scope, me, members),
   };
 }
 

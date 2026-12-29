@@ -1,4 +1,4 @@
-// Copy an app to another workspace (Labs, docs/design/builder-carry.md), the pure part of the shell's side: what Builder hands over is
+// Move or copy an app to another workspace (docs/design/builder-carry.md), the pure part of the shell's side: what Builder hands over is
 // read again here, and the window's choices and words are worked out. Builder may not know which workspaces the person has, so it only
 // hands the app over; the window (frame/CarryApp.tsx) asks where it goes. No signals and no requests here.
 import type { Context, ContextsTree } from "@mini/types";
@@ -7,10 +7,11 @@ import { orderedWorkspaces } from "./workspaceStepModel";
 
 export const TAKE = "builder.app.take.v1";
 export const COPIES = "builder.app.copies.v1";
+export const MOVE = "builder.app.move.v1";
 
 /** The app as Builder hands it over (apps/builder/src/core/carry.ts `parcelOf`). */
 export interface CarryParcel {
-  project: string; name: string; about: string; picture: string; icon?: Record<string, unknown>; header: Record<string, unknown>; html: string;
+  project: string; name: string; about: string; picture: string; icon?: Record<string, unknown>; tour?: Record<string, unknown>; header: Record<string, unknown>; html: string;
   number: number; version: string; keeps: boolean; uses: string[]; fromTeam: boolean; shown: boolean;
   /** The app in another workspace that this one was copied from. */
   origin?: { workspace: string; app: string };
@@ -18,12 +19,17 @@ export interface CarryParcel {
   took?: Took[]; since?: number;
   /** Builder is making a change to it now. */
   busy?: boolean;
+  /** Other people have a version of it from here, or their admin was asked. */
+  given?: boolean;
+  /** This person's own Mini has a version of it. */
+  inMini?: boolean;
 }
 interface Took { workspace: string; app: string; number: number; version: string; page: string; time: number }
 /** What the other workspace has of this app already, as its Builder answers: a copy, or (`source`) the app that this one was copied from.
  *  `changed`: it was changed there since the two were last the same; `news`: this one was, here. `now` and `at` are the version it has now.
- *  `both`: the two sets of changes fit in one page. `newer`: the app as it is there, when only that one was changed. */
-export interface CopyRow { project: string; name: string; number: number; version: string; changed: boolean; news?: boolean; now?: number; at?: string; source?: boolean; both?: boolean; newer?: CarryParcel }
+ *  `both`: the two sets of changes fit in one page. `newer`: the app as it is there, when only that one was changed. `away`: it was moved
+ *  from there, and bringing it to a version brings it back. `inMini`: the person's own Mini has a version of that one. */
+export interface CopyRow { project: string; name: string; number: number; version: string; changed: boolean; news?: boolean; now?: number; at?: string; source?: boolean; both?: boolean; newer?: CarryParcel; away?: boolean; inMini?: boolean }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -55,11 +61,12 @@ export function readParcel(v: Record<string, unknown>): CarryParcel | null {
     project: v.project, name: text(v.name, 40) || "Untitled app", about: text(v.about, 400),
     // Drawn as an image, where nothing in it can run or load anything.
     picture: typeof v.picture === "string" && v.picture.startsWith("data:image/svg+xml,") && v.picture.length <= MAX_PICTURE ? v.picture : "",
-    ...(isRecord(v.icon) && sizeOf(v.icon) <= 500 ? { icon: v.icon } : {}), header: v.header, html: v.html, number: v.number, version: v.version,
+    ...(isRecord(v.icon) && sizeOf(v.icon) <= 500 ? { icon: v.icon } : {}), ...(isRecord(v.tour) && sizeOf(v.tour) <= 8000 ? { tour: v.tour } : {}), header: v.header, html: v.html, number: v.number, version: v.version,
     keeps: v.keeps === true, fromTeam: v.fromTeam === true, shown: v.shown === true,
     uses: Array.isArray(v.uses) ? [...new Set(v.uses.filter((id): id is string => typeof id === "string" && id.length <= 120 && ACTION.test(id)))].slice(0, 16) : [],
     ...(isWorkspace(origin.workspace) && isApp(origin.app) ? { origin: { workspace: origin.workspace, app: origin.app } } : {}),
     ...(took.length ? { took } : {}), ...(typeof v.since === "number" && Number.isFinite(v.since) && v.since > 0 ? { since: v.since } : {}), ...(v.busy === true ? { busy: true } : {}),
+    ...(v.given === true ? { given: true } : {}), ...(v.inMini === true ? { inMini: true } : {}),
   };
 }
 
@@ -86,7 +93,7 @@ export function readCopies(raw: unknown): CopyRow[] {
     const newer = isRecord(c.newer) ? readParcel(c.newer) : null;
     return [{
       project: c.project, name: text(c.name, 80), number: c.number, version: c.version, changed: c.changed === true, ...(typeof c.news === "boolean" ? { news: c.news } : {}),
-      ...(isNumber(c.now) ? { now: c.now } : {}), ...(isSha(c.at) ? { at: c.at } : {}), ...(c.source === true ? { source: true } : {}), ...(c.both === true ? { both: true } : {}), ...(newer && newer.project === c.project ? { newer } : {}),
+      ...(isNumber(c.now) ? { now: c.now } : {}), ...(isSha(c.at) ? { at: c.at } : {}), ...(c.source === true ? { source: true } : {}), ...(c.both === true ? { both: true } : {}), ...(c.away === true ? { away: true } : {}), ...(c.inMini === true ? { inMini: true } : {}), ...(newer && newer.project === c.project ? { newer } : {}),
     }];
   });
 }
@@ -138,7 +145,11 @@ export function copyChoices(rows: readonly CopyRow[], p: Pick<CarryParcel, "vers
   if (!row) return { said: "", choices: [] };
   const { source, changed } = row, news = row.news ?? row.version !== p.version;
   const again: Choice = { how: "another", label: "Make another copy", press: "Make another copy" };
-  if (!changed && !news) return { said: source ? `${place} has this version already, in the app this was copied from.` : `${place} has a copy of this version already.`, choices: [again] };
+  if (!changed && !news && !row.away) return { said: source ? `${place} has this version already, in the app this was copied from.` : `${place} has a copy of this version already.`, choices: [again] };
+  if (row.away) return {
+    said: `${place} still keeps the app this was moved from, with your chat and earlier versions.`,
+    choices: [{ how: "bring", label: "Bring that one back, at this version", press: "Bring it back there" }, { ...again, press: `Copy to ${place}` }],
+  };
   const copies = rows.filter((r) => !r.source).length;
   const bring: Choice = {
     how: "bring", label: source ? "Bring that app to this version" : `Bring that copy to version ${p.number}`, press: source ? "Bring it to this version" : `Bring it to version ${p.number}`,
@@ -157,3 +168,24 @@ export function copyChoices(rows: readonly CopyRow[], p: Pick<CarryParcel, "vers
     ],
   };
 }
+
+/** The app there that has this very version, so that a move adds nothing to it and only puts this one away. */
+export const sameThere = (rows: readonly CopyRow[], p: Pick<CarryParcel, "version">): CopyRow | undefined => {
+  const row = rows[0];
+  return row && !row.away && !row.changed && !(row.news ?? row.version !== p.version) ? row : undefined;
+};
+/**
+ * Why this app can only be copied to `place`, or nothing when it can move. What other people have from here stays where they get it, and
+ * what an organisation holds stays with it. `onto`: the app there that would take this one's place.
+ */
+export function copyOnly(p: Pick<CarryParcel, "given" | "shown" | "inMini">, from: { name: string; org?: string }, place: { name: string; mayMove: boolean }, onto?: Pick<CopyRow, "inMini">): string {
+  if (p.shown) return `${from.name} sees this app here, so it can only be copied. Stop showing it to the team first to move it.`;
+  if (p.given) return "Other people have this app from here, so it can only be copied. They go on getting your changes from here.";
+  if (!place.mayMove) return `Moving would take it out of ${from.org ?? from.name}, so it can only be copied to ${place.name}.`;
+  return p.inMini && onto?.inMini ? "You have both of these apps in your Mini, so this one can’t take the other’s place. Make another copy to move it." : "";
+}
+/** What a move does beside the copy. */
+export const moveWords = (p: Pick<CarryParcel, "inMini">, same: boolean, place: string): string[] => [
+  `${same ? `${place} has this version already, so moving adds nothing there. ` : ""}Moving puts the app away here. You can bring it back later from Start in Builder.`,
+  ...(p.inMini ? ["The version in your Mini stays, with what is in it. Your next one is published from there."] : []),
+];

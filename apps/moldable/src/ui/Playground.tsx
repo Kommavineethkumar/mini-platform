@@ -16,6 +16,7 @@ import { namedValues } from "./BasicViews";
 import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
 import { Editor, type RunMode } from "./Editor";
+import { ExportDialog } from "./ExportDialog";
 import { useFocusAfter } from "./hooks";
 import { MenuButton } from "./MenuButton";
 import { ResultStrip } from "./ResultStrip";
@@ -178,11 +179,13 @@ export function Playground({ services, inspect, active = true, incoming, announc
     edit(putRight);
     void run("run", putRight);
   };
-  const exportToBuilder = async () => {
+  const [exporting, setExporting] = useState(false);
+  const lastResult = () => (result.state === "done" && result.outcome.result.ok ? result.outcome.result.value ?? undefined : undefined);
+  const exportToBuilder = async (withResult = false) => {
+    setExporting(false);
     if (!services.exportToBuilder || !source?.trim()) return;
-    const sample = result.state === "done" && result.outcome.result.ok ? result.outcome.result.value : undefined;
     try {
-      const ok = await services.exportToBuilder(exportFromScript(source, { sample }));
+      const ok = await services.exportToBuilder(exportFromScript(source, { [withResult ? "sample" : "like"]: lastResult() }));
       announce(ok ? "Opened in Builder." : "Builder is not installed here. Get it in the Library.");
     } catch {
       announce("Could not hand the script to Builder.");
@@ -209,7 +212,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
               {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
               <MenuItem icon="upload" onClick={() => { close(); picker.current?.click(); }}>Open a data file…</MenuItem>
               <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>
-              {services.exportToBuilder && <MenuItem icon="puzzle" disabled={!source?.trim()} onClick={() => { close(); void exportToBuilder(); }}>{MOLDABLE_EXPORT_LABEL}</MenuItem>}
+              {services.exportToBuilder && <MenuItem icon="puzzle" disabled={!source?.trim()} onClick={() => { close(); if (lastResult() === undefined) void exportToBuilder(); else setExporting(true); }}>{MOLDABLE_EXPORT_LABEL}</MenuItem>}
               {source !== null && earlier(history, source).length > 0 && <>
                 <MenuSep />
                 <div class="mo-menu-head">Earlier scripts</div>
@@ -219,6 +222,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
           )}
         </MenuButton>
       </Toolbar>
+      {exporting && <ExportDialog what="script" onExport={(withResult) => void exportToBuilder(withResult)} onClose={() => setExporting(false)} />}
       {data.error && <ErrorNote error={data.error} />}
       {data.said && <p role="status" class="mo-note">{data.said} <code>{data.name}</code>.{data.asText && <> <Button size="sm" kind="ghost" onClick={data.asText}>Paste as text instead</Button></>}</p>}
       <Coach services={services} running={running} ranOwn={ranOwn} onLead={setExampleLeads} onExample={openExample}

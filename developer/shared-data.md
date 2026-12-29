@@ -45,6 +45,8 @@ them, and tells the readers if they are different. It also asks once a minute, f
 | Limits | 12 sets, 24 fields each whose names together are at most 300 characters (the person reads them all when asked), 500 rows, 2,000 characters in a text, 512 KB together, 10 seconds |
 | Wrong or missing values | The reader gets `null`. A field that is not in the manifest never leaves |
 | A new field | The person is asked again, because the first yes was not about it |
+| What a team shares | Begin the set's `id` with `team-`, as in `team-boards`. The question then says that it is what their team shares, in every workspace they use it in |
+| When your app is removed | What the person allowed for its sets ends. An update keeps it |
 
 ### Say what the rows are
 
@@ -56,7 +58,8 @@ Another app can only name your set when its maker knew your app. Say what a row 
 
 `kind` is one plain word in the singular (`customer`, `bill`, `project`), `one` is what your app calls it, and `name` is the field that
 names a row. Then give each row its own id as `_id`, so that the reader can tell one from another and come back to it. Mini drops an `_id`
-over 200 characters. A text field that holds a record of another app says so with `"ref": "customer"`; its value is
+over 200 characters. A row that took in others (two records of one customer, made one) can list their ids as `_was`, at most 60: a
+reader that kept one of those finds this row by it. A text field that holds a record of another app says so with `"ref": "customer"`; its value is
 `<app id>/<set id>/<record id>`.
 
 Offer little. Leave out notes, addresses and anything the person would not expect another app to show.
@@ -84,7 +87,7 @@ const stop = mini.sharedData.watch(BILLS, (d) => show(d.rows), {        // d.row
 | `watch(set, onRows, { onProblem })` | The rows now and each time they change, while the view is on screen. Answers the function that ends it |
 | `read(set)` | The rows once |
 | `list()` | The sets this app may read |
-| `find()` | The sets that hold records of the `kinds` this app named, allowed or not |
+| `find({ known })` | The sets that hold records of the `kinds` this app named, allowed or not. `known` is optional: sets read before, to be told why one is away |
 
 ### Find apps by what they keep
 

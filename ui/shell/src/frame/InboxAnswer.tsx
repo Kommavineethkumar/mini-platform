@@ -1,12 +1,13 @@
-// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back", "Looks good", "On track" and "Reply" under what was said, and the box a reply is written in.
+// Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back", "Looks good", "This is it", "On track" and "Reply" under what was said, and the box a reply is written in.
 // The sending, and what was typed, are state/inboxAnswer.ts.
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
-import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, saysOnTrack, sendAnswer, takeIt, teamOf, typeAnswer } from "../state/inboxAnswer";
+import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysFit, saysGood, saysOnTrack, sendAnswer, takeIt, teamOf, typeAnswer } from "../state/inboxAnswer";
 import { NO_ANSWERS, answersFor, type Answers } from "../state/inboxAnswerLogic";
 import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
+import { LOOKS_GOOD, NEEDS_CHANGES } from "@mini/types/itemQuestion";
 import { noteWords } from "../state/itemDiscussions";
 import { pressed } from "../state/itemQuestionLogic";
 import { rolesIn } from "../state/teamWrites";
@@ -17,7 +18,7 @@ export function answerable(it: InboxItem): Answers {
 }
 
 /** Whether a new row has an answer to press. */
-export const offersAnswer = (it: InboxItem): boolean => { const can = answerable(it); return can.reply || can.take || !!can.good || !!can.nod || !!picksIn(it); };
+export const offersAnswer = (it: InboxItem): boolean => { const can = answerable(it); return can.reply || can.take || !!can.good || !!can.fit || !!can.nod || !!picksIn(it); };
 
 /** What a row shows while it is answered, and after (`NoteWords.answer`). */
 export const answerState = (key: string): "open" | "done" | undefined => { const a = answerAt(key); return a.phase === "done" ? "done" : a.open ? "open" : undefined; };
@@ -68,13 +69,15 @@ export function InboxPicks({ it, who, fresh, says, follow, back }: { it: InboxIt
   if (!at) return null;
   if (a.over) return <p class="inbox-picks inbox-reads">{a.over}</p>;
   const { q, scope } = at, busy = a.phase !== "idle";
+  // Asked for a look: what should change is asked at once, or whoever asked has to ask for it.
+  const why = q.answers.length === 2 && q.answers[0] === LOOKS_GOOD && answerable(it).reply ? q.answers.indexOf(NEEDS_CHANGES) : -1;
   const go = async (picked: readonly number[]) => { choose(picked); const then = follow(); if (await pickAnswer(it.key, picked)) then(); else if (answerAt(it.key).over) back(); };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset has a frame and a legend of its own
     <div class="inbox-picks" role="group" aria-label={`Answers to ${who}`} aria-describedby={id}>
       {q.answers.map((answer, i) => (
         <Button key={answer} size="sm" disabled={busy} busy={!q.several && a.phase === "picking" && chosen.includes(i)} pressed={q.several ? chosen.includes(i) : undefined}
-          onClick={() => (q.several ? choose(pressed(q, chosen, i)) : void go([i]))}>{answer}</Button>
+          onClick={() => (q.several ? choose(pressed(q, chosen, i)) : i === why ? openAnswer(it.key, i) : void go([i]))}>{i === why ? `${answer}…` : answer}</Button>
       ))}
       {q.several && <Button size="sm" kind="primary" disabled={busy || !chosen.length} busy={a.phase === "picking"} onClick={() => void go(chosen)}>Send</Button>}
       <p class={says || q.several ? "inbox-reads" : "sr-only"} id={id}>{q.several && "Pick one or several. "}<span class={says ? undefined : "sr-only"}>{`Everyone in ${teamOf(scope.label)} sees who picked what.`}</span></p>
@@ -105,9 +108,11 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
       <div class="inbox-answers">
         {can.back && <Button size="sm" busy={a.phase === "giving"} disabled={a.phase !== "idle"} label={`Give back to ${who}`} onClick={() => void go(giveBack)}>Give back</Button>}
         {can.take && <Button size="sm" busy={a.phase === "taking"} disabled={a.phase !== "idle"} label={`${have}, tell ${who}`} onClick={() => void go(takeIt)}>{have}</Button>}
+        {can.fit && <Button size="sm" busy={a.phase === "looking"} disabled={a.phase !== "idle"} label={`This is it, tell ${who}`} onClick={() => void go(saysFit)}>This is it</Button>}
+        {can.fit && <Button size="sm" disabled={a.phase !== "idle"} label={`Not quite: tell ${who} what is missing`} onClick={() => openAnswer(key, "missing")}>Not quite…</Button>}
         {can.good && <Button size="sm" busy={a.phase === "looking"} disabled={a.phase !== "idle"} label={`Looks good, tell ${who}`} onClick={() => void go(saysGood)}>Looks good</Button>}
         {can.how && <Button size="sm" busy={a.phase === "telling"} disabled={a.phase !== "idle"} label={`On track, tell ${who}`} onClick={() => void go(saysOnTrack)}>On track</Button>}
-        {can.how && <Button size="sm" disabled={a.phase !== "idle"} label={`Stuck: tell ${who} what is in the way`} onClick={() => openAnswer(key, true)}>Stuck…</Button>}
+        {can.how && <Button size="sm" disabled={a.phase !== "idle"} label={`Stuck: tell ${who} what is in the way`} onClick={() => openAnswer(key, "stuck")}>Stuck…</Button>}
         {can.nod && <Button size="sm" busy={a.phase === "nodding"} disabled={a.phase !== "idle"} label={`${can.nod}: ${who} sees a thumbs up`} onClick={() => void go(nod)}>{can.nod}</Button>}
         {can.reply && <Button size="sm" kind="ghost" disabled={a.phase !== "idle"} label={`Reply to ${who}`} onClick={() => openAnswer(key)}>Reply</Button>}
       </div>
@@ -117,7 +122,7 @@ export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; w
 
 /** `ask`: about something the reader gave them; its first words are marked, to be written over or sent as they are. */
 export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask?: boolean; follow: () => () => void; back: () => void }) {
-  const a = answerAt(k), verb = a.stuck ? "What is in the way?" : ask ? `Ask ${who}` : `Reply to ${who}`;
+  const a = answerAt(k), changes = a.changes !== undefined, verb = changes ? "What should change? (optional)" : a.missing ? "What is missing?" : a.stuck ? "What is in the way?" : ask ? `Ask ${who}` : `Reply to ${who}`;
   const field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
   if (busy) open.add(k);
@@ -135,12 +140,12 @@ export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask
   return (
     <form class="inbox-say" data-own-escape="" onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <textarea ref={field} class="inp" rows={2} aria-label={verb} aria-describedby={`${id}-r`} placeholder={verb} value={a.text} readOnly={busy} disabled={!!closed} onInput={(e) => typeAnswer(k, e.currentTarget.value)} />
-      <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{!closed && a.target && a.stuck && "Sent as “I'm stuck: …”. "}{closed ?? a.target?.reads ?? (a.notice ? "" : "Checking who can read it")}</p>
+      <p class="inbox-reads" id={`${id}-r`} role={closed ? "alert" : undefined}>{!closed && a.target && a.stuck && "Sent as “I'm stuck: …”. "}{closed ?? (a.missing && a.target ? "The task is opened again and whoever has it is told. Everyone on the board can read it." : a.target?.reads) ?? (a.notice ? "" : "Checking who can read it")}</p>
       {a.notice && a.notice !== closed && <ErrorNote error={a.notice} quiet />}
       <div class="inbox-send">
         {a.notice && !a.target && <Button size="sm" kind="ghost" onClick={() => void readTarget(k)}>Try again</Button>}
         <Button size="sm" kind="ghost" onClick={close}>Cancel</Button>
-        <Button size="sm" kind="primary" type="submit" busy={busy} disabled={busy || !!closed || !a.text.trim()}>Send</Button>
+        <Button size="sm" kind="primary" type="submit" busy={busy} disabled={busy || !!closed || (!changes && !a.text.trim())}>Send</Button>
       </div>
     </form>
   );

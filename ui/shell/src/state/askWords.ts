@@ -12,9 +12,10 @@
 import type { ApprovalRequest } from "@mini/types";
 import { looksLikeSecret } from "./secretWords";
 import { NOT_FROM_MINI, appNameFromId, isMiniAppId } from "@mini/types/appNames";
+import { ownName, type Told } from "./toldApart";
 
 /** What this file reads of an installed app. `firstParty` is the host's word (an older host sends none), `source` where it came from. */
-export interface KnownApp { firstParty?: boolean; source?: string; manifest: { name: string; publisher?: { name?: string } } }
+export interface KnownApp extends Told { firstParty?: boolean; source?: string; manifest: { name: string; publisher?: { name?: string } } }
 
 let lookup: (id: string) => KnownApp | undefined = () => undefined;
 /** The store names itself as where the installed apps are; read on each call, so a line follows an app that arrives or changes. */
@@ -36,15 +37,16 @@ const ours = (id: string, a: KnownApp | undefined): boolean =>
 /** The installed app's name, or a readable form of its id. For lines where nothing is decided; `askingApp` says who asks. */
 export const appWords = (id: string): string => plain(lookup(id)?.manifest.name, 60) || appNameFromId(id);
 
-/** The app that asks, by name: with its publisher when Mini did not make it ("Notes by Acme"), and a publisher that calls itself
+/** The app that asks, by name: with its publisher when Mini did not make it ("Notes by Acme"; for an app made in Builder who shares it,
+ *  since every one of those has Builder's name for its publisher), and a publisher that calls itself
  *  Mini is not believed ("Notes (not from Mini)"). `known` is the name a page has for an app this window does not list. */
 export function askingApp(id: string, known?: string): string {
   if (!id) return known || "An app";
   const a = lookup(id);
-  const name = plain(a?.manifest.name, 60);
+  const name = plain(a && ownName(a), 60);
   if (!a || !name) return known && known !== id ? known : appNameFromId(id);
   if (ours(id, a)) return name;
-  const by = plain(a.manifest.publisher?.name, 40);
+  const by = plain(a.sharedBy || a.manifest.publisher?.name, 40);
   if (by && !/\bmini\b/i.test(by.normalize("NFKC"))) return `${name} by ${by}`;
   return a.firstParty === undefined && !by ? name : `${name} ${NOT_FROM_MINI}`;
 }
@@ -79,7 +81,7 @@ export function askSentence(r: Asked): string {
   const s = typeof r.summary === "string" ? r.summary : "";
   if (r.actor?.kind !== "app") return s;
   const id = r.actor.appId;
-  const who = askingApp(id), named = lookup(id)?.manifest.name;
+  const who = askingApp(id), app = lookup(id), named = app && ownName(app);
   // The whole name before the bare one: "Notes by Acme" starts with "Notes" too.
   const lead = [id, who, named].find((x) => !!x && s.startsWith(`${x} `));
   if (!lead) return s;

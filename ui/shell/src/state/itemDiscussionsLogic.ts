@@ -16,15 +16,16 @@ const COUNT_MAX = 1_000_000_000;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
 
-export type DecidedRow = DiscussionEntry & { decided: Decision[] };
+/** What was decided in one place: about a shared item, or in a meeting or poll (decidedStore.ts). */
+export type DecidedRow = Pick<DiscussionEntry, "id" | "app" | "title"> & { decided: (Omit<Decision, "seq"> & Partial<Pick<Decision, "seq">>)[] };
 /** The decisions that have every word of `q`: in what was decided, what it was before, who marked it, or the item it is about. All of them without words. */
-export const findDecided = (rows: readonly DecidedRow[], q: string, appName: (id: string) => string): DecidedRow[] =>
+export const findDecided = <R extends DecidedRow>(rows: readonly R[], q: string, appName: (id: string) => string): R[] =>
   q.trim() ? rows.flatMap((e) => { const decided = e.decided.filter((d) => hasWords(q, [d.text, d.was?.text, d.by.name, e.title, appName(e.app)])); return decided.length ? [{ ...e, decided }] : []; }) : [...rows];
 
 /** The decisions as plain text to paste somewhere else: by item, everyone by name and every day with its year, because "you" and "today" mean nothing there. */
 export function decidedText(rows: readonly DecidedRow[], place: string, appName: (id: string) => string): string {
   const day = (at: number) => new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" });
-  const who = (d: Omit<Decision, "was">) => `${d.by.name}${d.via ? ` via ${d.via}` : ""}, ${day(d.at)}`;
+  const who = (d: Omit<Decision, "was" | "seq">) => `${d.by.name}${d.via ? ` via ${d.via}` : ""}, ${day(d.at)}`;
   return [`Decisions in ${place}`, ...rows.map((e) => [`${e.title} (${appName(e.app)})`, ...e.decided.map((d) => `- ${d.text} (${who(d)})${d.was ? `\n  Before: ${d.was.text} (${who(d.was)})` : ""}`)].join("\n"))].join("\n\n");
 }
 
@@ -38,7 +39,7 @@ export function infoFor(e: DiscussionEntry | undefined, canWrite: boolean, readS
 }
 
 const sameInfo = (a: SharedInfo | undefined, b: SharedInfo): boolean =>
-  !!a && a.available === b.available && a.comments === b.comments && a.unread === b.unread && a.resolved === b.resolved;
+  !!a && a.available === b.available && a.comments === b.comments && a.unread === b.unread && a.resolved === b.resolved && a.asks?.length === b.asks?.length;
 /** `next`, or `was` itself when nothing in it changed, so nobody is told twice. */
 export const keepInfos = (was: ReadonlyMap<string, SharedInfo>, next: ReadonlyMap<string, SharedInfo>): ReadonlyMap<string, SharedInfo> =>
   was.size === next.size && [...next].every(([k, v]) => sameInfo(was.get(k), v)) ? was : next;

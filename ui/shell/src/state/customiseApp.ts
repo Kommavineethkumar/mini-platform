@@ -17,6 +17,8 @@ export interface InstalledBuilderSource {
   name: string;
   about: string;
   icon?: Record<string, unknown>;
+  /** The tour its maker wrote. Builder reads it again before it keeps it. */
+  tour?: Record<string, unknown>;
   header: Record<string, unknown>;
   html: string;
 }
@@ -36,6 +38,7 @@ export function parseInstalledSource(raw: unknown): InstalledBuilderSource | nul
   const name = text(raw.name, 80) || text(raw.header.name, 80) || "Untitled app";
   const about = text(raw.about, 400) || text(raw.header.description, 400);
   const icon = isRecord(raw.icon) && sizeOf(raw.icon) <= 500 ? raw.icon : undefined;
+  const tour = isRecord(raw.tour) && sizeOf(raw.tour) <= 8000 ? raw.tour : undefined;
   return {
     format: BUILDER_SOURCE_FORMAT,
     version: 1,
@@ -44,6 +47,7 @@ export function parseInstalledSource(raw: unknown): InstalledBuilderSource | nul
     name,
     about,
     ...(icon ? { icon } : {}),
+    ...(tour ? { tour } : {}),
     header: raw.header,
     html,
   };
@@ -65,16 +69,28 @@ export function customisePlaces(tree: ContextsTree | null | undefined, current?:
   return [];
 }
 
-/** Converts an installed `builder-source.json` into input accepted by `builder.app.take.v1`. */
-export function sourceToTakeInput(source: InstalledBuilderSource, versionSha: string): Record<string, unknown> {
+/** Whether version `a` comes before `b`. Builder numbers its versions with three plain numbers. */
+export function olderThan(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split(/[.+-]/, 3).map((n) => Number.parseInt(n, 10) || 0));
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+  return false;
+}
+
+/**
+ * Converts an installed `builder-source.json` into input accepted by `builder.app.take.v1`. `same`: not a copy, the very app, for whoever
+ * looks after it now. `teamKey` is what its shared records are kept under, so that the next version opens the same ones.
+ */
+export function sourceToTakeInput(source: InstalledBuilderSource, versionSha: string, same?: { teamKey?: unknown }): Record<string, unknown> {
   const appKey = `pkg:${source.appId.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 100);
   return {
     from: { workspace: "installed", app: appKey, number: 1, version: versionSha },
     name: source.name,
     about: source.about,
     ...(source.icon ? { icon: source.icon } : {}),
+    ...(source.tour ? { tour: source.tour } : {}),
     header: source.header,
     html: source.html,
+    ...(same ? { same: { id: source.appId, version: source.appVersion, ...(typeof same.teamKey === "string" && same.teamKey ? { teamKey: same.teamKey } : {}) } } : {}),
   };
 }
 

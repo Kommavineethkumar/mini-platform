@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// A repeating meeting shows the next steps that its earlier times left open: the step itself, so ticked off here it is done there.
+// A meeting shows what became of the next steps of its earlier times: the step itself, so ticked off here it is done there.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -17,14 +17,14 @@ const step = (n: number, text: string, d: number, who = asha) => ({ id: stepId(k
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
 const start = async () => { await act(async () => render(<App />, root)); await vi.waitFor(() => expect(button("Week")).toBeTruthy()); await settle(); };
 const openEvent = async (nth: number) => { await click([...root.querySelectorAll<HTMLElement>(".ev-body")].filter((e) => e.textContent?.includes("Standup"))[nth], "the event"); await openFolds(); await settle(); };
-const list = () => [...document.querySelectorAll<HTMLElement>(".talk-steps")].find((x) => x.querySelector("h4")?.textContent?.startsWith("Still open"));
+const list = () => [...document.querySelectorAll<HTMLElement>(".talk-steps")].find((x) => x.querySelector("h4")?.textContent?.startsWith("Since last time"));
 const words = () => [...(list()?.querySelectorAll(".talk-step-words") ?? [])].map((x) => x.textContent?.replace(/\s+/g, " "));
-const menu = async (i: number, item: string) => {
+const menu = async (i: number, item: string, all = [item]) => {
   const more = need(list()?.querySelectorAll<HTMLElement>('.talk-step button[aria-haspopup="menu"]')[i], "More");
   await act(async () => more.focus());
   await click(more, "More");
   const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-  expect(items.map((x) => x.textContent)).toEqual(["It is done"]);
+  expect(items.map((x) => x.textContent)).toEqual(all);
   await click(items.find((m) => m.textContent === item), item);
 };
 
@@ -44,17 +44,22 @@ it("lists them at the next time and at no other, with whose they are, and ticks 
   await vi.waitFor(() => expect(document.querySelector(".mini-dialog")).toBeNull());
 
   await openEvent(5);
-  expect(list()?.querySelector("h4")?.textContent).toBe("Still open from earlier times");
-  expect(words()).toEqual(["Send the numbers · Asha", "Book the room · You"]);
+  expect(list()?.querySelector("h4")?.textContent).toBe("Since last time: 2 still open");
+  expect(words()).toEqual(["Send the numbers · Asha", "Book the room · You, from Wed, Feb 7"]);
   await menu(1, "It is done");
   expect(lab.talk.rows.find((r) => r.id === doneId(stepId(key(2), asha.id)))).toMatchObject({ by: me.id, value: { done: true } });
-  expect(words()).toEqual(["Send the numbers · Asha"]);
-  expect(list()?.querySelector("h4")?.textContent).toBe("Still open from Thu, Feb 8");
+  // It stays in sight as done, and can be taken back there.
+  expect(list()?.querySelector("h4")?.textContent).toBe("Since last time: 1 done, 1 still open");
+  expect([...(list()?.querySelectorAll(".talk-step-words.done") ?? [])].map((x) => x.textContent)).toEqual(["Book the room · You, from Wed, Feb 7"]);
+  expect(list()?.textContent).toContain("Done. You ticked it off.");
   expect(document.querySelector(".talk-said")?.textContent).toContain("“Book the room” is done.");
   // The row that is left has the keyboard, and there is a way back.
   expect(list()?.contains(document.activeElement)).toBe(true);
   await press("Undo");
-  expect(words()).toEqual(["Send the numbers · Asha", "Book the room · You"]);
+  expect(list()?.querySelector("h4")?.textContent).toBe("Since last time: 2 still open");
+  await menu(0, "It is done");
+  await menu(1, "Not done after all");
+  expect(list()?.querySelector("h4")?.textContent).toBe("Since last time: 2 still open");
 });
 
 it("shows three, then the rest, and one that is on the Board opens its task", async () => {

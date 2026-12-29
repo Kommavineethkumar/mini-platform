@@ -6,7 +6,8 @@
 //   * `builder.apps.list.v1` and `builder.app.change.v1`: the apps Builder keeps, and a change left with one of them for the person
 //     to read and send (core/appChange.ts). Neither changes an app.
 //   * `builder.app.take.v1` and `builder.app.copies.v1`: an app of the person's other workspace, kept here as a copy or as the next
-//     version of the app that it belongs with (core/carry.ts), and `builder.app.parcel.v1`: one of the apps here, to be copied so. For Mini's own window only: any caller but the person is refused.
+//     version of the app that it belongs with (core/carry.ts), `builder.app.parcel.v1`: one of the apps here, to be copied so, and
+//     `builder.app.move.v1`: what a move has beside that, and Undo (core/carryMove.ts). For Mini's own window only: any caller but the person is refused.
 //   * `builder.starters.find.v1` and `builder.starter.use.v1`: the person's own starters and the ready-made apps, and a new app made from
 //     one (core/ready/use.ts). It is kept in Builder as a draft is: no model takes part, and nothing is installed, shared or published.
 //   * `builder.launcher.make.v1`: the same starters as a screen of Mini's launcher (core/ready/launcher.ts). Only reads.
@@ -41,6 +42,7 @@ import { type AppChangeOutput, type AppRow, keepChange, listApps } from "./core/
 import { createBuilderKit, listBuilderKits, undoBuilderKit, type BuilderKitCreateInput, type BuilderKitCreateOutput, type BuilderKitListInput, type BuilderKitListOutput, type BuilderKitUndoOutput } from "./core/kitActions";
 import { localKitShelf } from "./core/kitShelf";
 import { type CarryParcel, type CopiesInput, copiesOf, type CopyRow, type KvAll, parcelHere, personOnly, takeApp, type TakeInput, type TakeOutput } from "./core/carry";
+import { moveStep, type MoveInput, type MoveOutput } from "./core/carryMove";
 import { draftFromRequest, type DraftCreateInput, type DraftCreateOutput } from "./core/draftCreate";
 import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./core/draw/lookAction";
 import { addDraft, type KvLike } from "./core/persist";
@@ -71,6 +73,7 @@ export type BuilderActions = {
   "builder.app.take.v1": { input: TakeInput; output: TakeOutput };
   "builder.app.copies.v1": { input: CopiesInput; output: { copies: CopyRow[] } };
   "builder.app.parcel.v1": { input: { app: string }; output: CarryParcel };
+  "builder.app.move.v1": { input: MoveInput; output: MoveOutput };
   "builder.vibe.check.v1": { input: VibeCheckInput; output: VibeResult };
   "builder.app.check.v1": { input: { app: string }; output: MadeVibe };
   "builder.app.fix.v1": { input: { app: string }; output: MadeFix };
@@ -98,7 +101,7 @@ const kvOf = (ctx: WorkerCtx): KvLike => ({
 });
 
 /** The same, and several values at once: all of them are kept, or none. */
-const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
+const kvAll = (ctx: WorkerCtx): KvAll => ({ ...kvOf(ctx), delete: (key) => ctx.cap("storage.kv", "delete", { key }), setAll: async (entries) => { await ctx.cap("storage.kv", "setMany", { entries }); } });
 
 /** The person's AI model as the reader of a vibe check, or null when there is none to ask. It gets no tools and nothing of theirs. */
 async function modelOf(ctx: WorkerCtx): Promise<Ask | null> {
@@ -129,7 +132,7 @@ const placeHere = (ctx: WorkerCtx): PlaceHost => {
       const [, path, query] = /^\/api\/v1\/portal\/[^/]+\/([^?]+)\??(.*)$/.exec(address) ?? [];
       if (method !== "GET" || !path) throw new Error("Only the settings of this place are read here.");
       const r = await ctx.cap<{ status: number; body: unknown }>("portal.api", "request", { account, method, path, ...(query ? { query } : {}) });
-      if (!(r?.status >= 200 && r.status < 300)) throw new Error("The Portal did not answer.");
+      if (!(r?.status >= 200 && r.status < 300)) throw Object.assign(new Error("The Portal did not answer."), { status: r?.status });
       return r.body;
     },
     kv: { get: (key) => get(ctx, key), set: async () => { throw new Error("Nothing is set here."); } },
@@ -201,7 +204,7 @@ export default defineWorker<BuilderActions & OffersData>({
   },
   async "builder.app.take.v1"(input, ctx) {
     personOnly(ctx.actor);
-    return takeApp(kvAll(ctx), input);
+    return takeApp(kvAll(ctx), input, Date.now(), ctx.context);
   },
   async "builder.app.copies.v1"(input, ctx) {
     personOnly(ctx.actor);
@@ -210,6 +213,10 @@ export default defineWorker<BuilderActions & OffersData>({
   async "builder.app.parcel.v1"(input, ctx) {
     personOnly(ctx.actor);
     return parcelHere(kvOf(ctx), input);
+  },
+  async "builder.app.move.v1"(input, ctx) {
+    personOnly(ctx.actor);
+    return moveStep(kvAll(ctx), input);
   },
   async "builder.vibe.check.v1"(input, ctx) {
     return checkFromRequest(input, await modelOf(ctx));

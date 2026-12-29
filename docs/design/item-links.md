@@ -104,6 +104,9 @@ Any `mini://open?app=…&item=…` link in a note does too.
 
 Bills, Board, Chores, Countdowns, Schedule, Trips and Watch and read give a preview too.
 
+A shared record of an app the team made can be linked here too, by the name everyone there may see. Its sheet also has the notes that mention
+it ([made-app-links](made-app-links.md)).
+
 An app gives an assistant no more here than its other actions do, which is why some give it nothing.
 
 **People** takes no part: what it holds about somebody stays in that app until its owner decides otherwise.

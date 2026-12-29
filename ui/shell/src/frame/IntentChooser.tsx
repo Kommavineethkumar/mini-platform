@@ -18,10 +18,11 @@ import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phone
 import type { Context, IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
 import { api, explain, hostUrl, shellToken } from "../api/client";
+import { canAskAbout, openAppAsks } from "../state/appAsksOpen";
 import { askingApp } from "../state/askWords";
 import { expectGlowOpen } from "../state/glowOpen";
 import { activeWorkspaceId, appById, openView, readSetting, relaySessionId, failToast, toast } from "../state/store";
-import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
+import { DEFAULTS_KEY, asksForSite, choiceDoing, choiceNoun, defaultKey, fileFacts, fitting, mayAnswer, needsFacts, noAppWords, noteHanded, onlyView, opensDirectly, SHOW_RECORD, showsRecord, pinnedView, pressedAction, ranked, rememberedChoice, offered, type Fact, type Offered, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
 import { labMakeApp, labsKnown } from "../state/labSignals";
 import { labOn } from "../state/labs";
@@ -67,7 +68,9 @@ async function saveDefault(key: string, handlerId: string | null) {
 /** How long the chooser waits to hear whether a phone is paired before it offers the handlers that need one as they are. */
 const FACTS_WAIT_MS = 1200;
 /** `handlers` as they can be offered now (`offered`). The host is asked only when one of them depends on it. */
-async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
+async function ready(from: IntentHandler[]): Promise<Offered[]> {
+  // By the name each app goes by here: two apps with one name are told apart (state/toldApart.ts).
+  const handlers = from.map((h) => { const name = appById.peek().get(h.appId)?.manifest.name; return name && name !== h.appName ? { ...h, appName: name, ...(h.title === h.appName ? { title: name } : {}) } : h; });
   if (!needsFacts(handlers)) return handlers;
   const inTime = (asked: Promise<Fact>) => Promise.race([asked, new Promise<Fact>((done) => setTimeout(() => done("yes"), FACTS_WAIT_MS))]);
   // Remote's phones are paired with the computer itself: a Mini open on another device, or a host that will not say, cannot offer them.
@@ -183,6 +186,7 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
   } catch (e) { return fail("internal", explain(e)); }
   if (only) handlers = handlers.filter((h) => h.id === only);
   if (replyTo !== undefined) handlers = handlers.filter((h) => h.appId === replyTo);
+  if (intent === SHOW_RECORD) handlers = showsRecord(handlers, to);
   const named = pressed && to ? handlers.filter((h) => h.appId === to) : [];
   if (named.length) handlers = named;
   handlers = await ready(handlers);
@@ -194,9 +198,10 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     // A link or file only one app can open: there, at once (flow BRW-24; the chooser is for a real choice). So is a shortcut that names
     // its handler when that handler opens a view (Lasso's "Save to Notes" opens Notes' sheet): the person chose it, and the view
     // shows them everything before anything is done. One that names an action still goes through the choice.
+    // A record of a made app opens in the app that keeps it, right after a press: it only shows it.
     // And so is any send that only one of Mini's own views takes (`onlyView` says why an action still asks), and an action of Mini's own
     // that only changes things here, right after a press in the sending app (`pressedAction`).
-    const direct = opensDirectly(intent, handlers) || onlyView(handlers) || ((!!only || replyTo !== undefined) && pinnedView(handlers)) || (!only && replyTo === undefined && pressed && pressedAction(handlers)) ? handlers[0] : undefined;
+    const direct = opensDirectly(intent, handlers) || (intent === SHOW_RECORD && pressed) || onlyView(handlers) || ((!!only || replyTo !== undefined) && pinnedView(handlers)) || (!only && replyTo === undefined && pressed && pressedAction(handlers)) ? handlers[0] : undefined;
     if (direct) return deliver(appId, intent, data, direct, false, fromItem, place, started, arrive);
     const remembered = rememberedChoice(await readDefaults(), intent, data, handlers);
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place, started, arrive);
@@ -259,6 +264,8 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
 
 /** Handle `intent.send` from a frame. */
 export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; to?: string; place?: SeamPlace; arrive?: "glow" }) {
+  // Something is wrong in the app, or should change: Mini asks what, over the app, and tells whoever made it (state/appAsksStore.ts).
+  if (msg.intent === "builder.suggest" && canAskAbout(appById.value.get(ctx.appId)) && pressedIn(ctx.itemId)) { openAppAsks(ctx.appId); reply(ctx, msg.id, { ok: true, handler: "core", status: "opened" }); return; }
   reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.arrive, ctx.context, msg.to));
 }
 

@@ -25,6 +25,12 @@ describe("where a copy may go", () => {
   it("offers a team's task the boards of its own organisation that the person can write to, and never the one it is on", () => {
     expect(names(HERE)).toEqual(["Acme/Design/-", "Acme/Design/Website", "Acme/Sales/-", "Acme/Sales/Leads"]);
   });
+  it("goes by the role in the project for one another workspace shares, not by the role in this workspace", () => {
+    const shared = (role: string) => ({ ...project("p7", "Handover", role), sharedFrom: "Studio" });
+    const raw = (ws2: string, role: string) => ({ user: { id: "u1" }, orgs: [{ id: "o1", name: "Acme", role: "member", workspaces: [ws("w2", "Sales", ws2, [shared(role)])] }] });
+    expect(names(HERE, raw("admin", "viewer"))).toEqual(["Acme/Sales/-"]);
+    expect(names(HERE, raw("viewer", "member"))).toEqual(["Acme/Sales/Handover"]);
+  });
   it("never offers another organisation's board, another account's, or a personal one to a team's task", () => {
     expect(names(HERE).join()).not.toContain("Beta");
     expect(names(HERE, ME, "a2")).toEqual([]);
@@ -67,6 +73,12 @@ describe("what goes", () => {
     expect(copyFor(t, { notes: false, steps: true, due: false })).toEqual({ title: "Fix the header", notes: "- [ ] Logo\n  - [x] Colours\n- [x] Menu" });
     expect(copyFor(t, { notes: false, steps: false, due: false })).toEqual({ title: "Fix the header" });
     expect(copyFor(task({ notes: "a\r\n- [ ] b\r\nc" }), { notes: true, steps: false, due: false }).notes).toBe("a\n\nc");
+  });
+  it("leaves out that the first one was asked for with a form", () => {
+    const t = task({ notes: "For the site.\n\nAsked with the form “Design request”.\n- [ ] Logo" });
+    expect(copyFor(t, { notes: true, steps: true, due: false }).notes).toBe("For the site.\n- [ ] Logo");
+    expect(copyFor(t, { notes: true, steps: false, due: false }).notes).toBe("For the site.");
+    expect(copyFor(task({ notes: "Asked with the form “Design request”." }), { notes: true, steps: true, due: false })).toEqual({ title: "Fix the header" });
   });
   it("does not start with a date that has passed", () => {
     expect(firstPicks(task({ due: "2026-12-23" }), TODAY).due).toBe(false);

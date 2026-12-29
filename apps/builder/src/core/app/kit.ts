@@ -21,9 +21,16 @@
 // Pure: no DOM, no Preact.
 
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
-import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, TONE_VARS_CSS } from "./kitLook";
+import { STILL_CSS } from "./calm";
+import { FRAME_CLASSES, FRAME_CSS, FRAME_PART_CLASSES, markCss } from "./kitFrame";
+import { symbolCss } from "./kitIcons";
+import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, SELECT_CSS, TONE_VARS_CSS } from "./kitLook";
+import { ROOM_CSS } from "./kitRoom";
+import { WIDE_CSS } from "./wideRoom";
+import { languageCss, pageLanguage } from "./language";
 import { attrsOf, readStyle, styleElements } from "./look";
 import { namesIn } from "./scope";
+import { sizesByText } from "./textRoom";
 
 /** Marks the kit's <style>, so it is told apart from the app's own and from the theme bridge. */
 export const APP_KIT_ATTR = "data-mini-app-kit";
@@ -33,6 +40,9 @@ export const APP_KIT_VARS = ["--page", "--card", "--border", "--text", "--muted"
 
 /** Set per app by look.ts `styleCss`; the kit reads each with a fallback. Not taught to the model. */
 export const APP_KIT_LAYOUT_VARS = ["--page-max", "--pad", "--gap", "--panel-pad", "--row-pad", "--control", "--field", "--r-panel", "--r-control", "--r-field", "--r-tag"] as const;
+
+/** The tones of the app's colour (look.ts `Tones`). Only an app with the soft look has them. */
+export const APP_TONE_VARS = ["--accent-light", "--accent-mid", "--accent-strong", "--accent-deep"] as const;
 
 const DARK = "--page:#0f0f12;--card:#17171c;--border:#2a2a33;--text:#f4f4f5";
 
@@ -55,12 +65,14 @@ const BASE_CSS = [
   "p{margin:0}",
   // A tick box is 18px and answers a press 5px around it (28px in all). `:where` lets any rule of the app's win.
   ':where(input[type="checkbox"],input[type="radio"]){position:relative;flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent)}',
+  // On Linux the browser draws an empty one white, also in the dark.
+  ':where(input[type="checkbox"]:not(:checked,:indeterminate),input[type="radio"]:not(:checked)){appearance:none;border:1.5px solid var(--muted);border-radius:4px;background:var(--card)}',
+  ':where(input[type="radio"]:not(:checked)){border-radius:50%}',
   ':where(input[type="checkbox"],input[type="radio"])::before{content:"";position:absolute;inset:-5px}',
   ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
   // The browser's own placeholder grey is under 3:1 on a card.
   "::placeholder{color:var(--muted)}",
   "[hidden]{display:none!important}",
-  "@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}}",
 ];
 
 /** The fill of the chosen row: neutral, as Mini's own lists have it. */
@@ -148,7 +160,7 @@ const CLASS_CSS: ReadonlyArray<readonly [owner: string, rules: readonly string[]
   [
     "toast",
     [
-      ".toast{position:fixed;left:50%;bottom:24px;z-index:50;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:12px;background:var(--text);color:var(--page);box-shadow:0 12px 40px rgba(0,0,0,.2);opacity:0;pointer-events:none;transform:translate(-50%,16px);transition:opacity 150ms,transform 150ms}",
+      ".toast{position:fixed;left:50%;bottom:calc(24px + var(--mini-saves,0px));z-index:50;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:12px;background:var(--text);color:var(--page);box-shadow:0 12px 40px rgba(0,0,0,.2);opacity:0;pointer-events:none;transform:translate(-50%,16px);transition:opacity 150ms,transform 150ms}",
       // `data-open` is the mark apps made before were told to set.
       ".toast[data-shown],.toast[data-open]{opacity:1;pointer-events:auto;transform:translate(-50%)}",
       ".toast button{min-height:32px;padding:0 6px;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}",
@@ -260,10 +272,11 @@ export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]
   ["form-error", "the sentence that says what did not fit"],
   ["menu-list", "the buttons a More button opens, inside a .menu-anchor with it; hidden closes it"],
   ...LOOK_CLASSES,
+  ...FRAME_CLASSES,
 ];
 
 /** Classes that go with one of those, named in its words. */
-export const APP_KIT_PART_CLASSES = ["table-wrap", "cell-number", "whole", "menu-anchor"] as const;
+export const APP_KIT_PART_CLASSES = ["table-wrap", "cell-number", "whole", "menu-anchor", ...FRAME_PART_CLASSES] as const;
 
 /** `APP_KIT_CLASSES` as the model reads them, in one line. */
 export const APP_KIT_CLASS_TEXT = APP_KIT_CLASSES.map(([name, use]) => `.${name} (${use})`).join("; ");
@@ -370,22 +383,26 @@ export function ownedByApp(html: string): { classes: string[]; base: boolean } {
 }
 
 /**
- * The kit for one app. A new app gets all of it, and one whose style has a ground gets the newer look on top (kitLook.ts). An app made before styles gets the kit as it was then (`LEGACY_*`), less
+ * The kit for one app. A new app gets all of it, and one whose style is soft gets the soft look on top (kitLook.ts).
+ * What a wide window (wideRoom.ts) and a small one (kitRoom.ts) need comes last. An app made before styles gets the kit as it was then (`LEGACY_*`), less
  * what it styles itself: a class it has its own rule for is left out whole (with the classes that only work on it), so two
  * half-styles never mix and it keeps the look it had. Without `html`: the whole kit.
  */
 export function appKitCss(html?: string): string {
-  if (html === undefined) return APP_KIT_CSS;
+  const room = [...WIDE_CSS, ...ROOM_CSS].join("\n");
+  if (html === undefined) return `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const style = readStyle(html);
-  if (style) return style.ground ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}` : APP_KIT_CSS;
+  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${FRAME_CSS.join("\n")}\n${symbolCss(html)}\n${room}` : `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const own = ownedByApp(html);
   const gone = (name: string) => own.classes.includes(name) || own.classes.includes(LEGACY_NEEDS[name] ?? "");
   return [...VARS_CSS, ...(own.base ? [] : LEGACY_BASE_CSS), ...LEGACY_CLASS_CSS.flatMap(([owner, rules]) => (gone(owner) ? [] : rules))].join("\n");
 }
 
-/** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page). */
-export function appKitStyle(html?: string): string {
-  return `<style ${APP_KIT_ATTR}>\n${appKitCss(html)}\n</style>`;
+/** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page, `icon`: the drawing of its icon as a data: address). */
+export function appKitStyle(html?: string, icon?: string): string {
+  const room = html === undefined ? "" : [icon && readStyle(html)?.soft && html.includes("app-mark") ? markCss(icon) : "", languageCss(pageLanguage(html))].filter(Boolean).join("\n");
+  // What stops motion is no part of a style: it is for every app, also one made before styles.
+  return `<style ${APP_KIT_ATTR}>\n${sizesByText(`${appKitCss(html)}${room ? `\n${room}` : ""}\n${STILL_CSS.join("\n")}`)}\n</style>`;
 }
 
 // ---- helpers for the app's script -----------------------------------------------------------------

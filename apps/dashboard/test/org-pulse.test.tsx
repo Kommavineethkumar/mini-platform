@@ -114,6 +114,7 @@ describe("Portal refresh", () => {
     const refresh = vi.fn();
     const watch = watchPortal((type, fn) => { listeners.set(type, fn); return () => { listeners.delete(type); }; }, refresh);
     watch(true);
+    vi.advanceTimersByTime(3_000); // what it opened with is read
     listeners.get("portal.event")!(); listeners.get("portal.invalidate")!();
     vi.advanceTimersByTime(100);
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -122,6 +123,46 @@ describe("Portal refresh", () => {
     expect(listeners.size).toBe(0);
     expect(refresh).toHaveBeenCalledTimes(1);
     watch(true); expect(listeners.size).toBe(2); watch(false);
+  });
+
+  it("reads the tiles again every few seconds while a team keeps changing things, seldom for shared lists, and never misses the last change", () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, (event?: unknown) => void>(), refresh = vi.fn();
+    watchPortal((type, fn) => { listeners.set(type, fn); return () => {}; }, refresh)(true);
+    vi.advanceTimersByTime(30_000); // open for a while
+    const say = (action: string, times: number, apart: number) => { for (let i = 0; i < times; i++) { listeners.get("portal.event")?.({ action }); vi.advanceTimersByTime(apart); } };
+    say("task.update", 20, 250); // five seconds of changes
+    expect(refresh).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(3_000);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(60_000);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    say("collab.ops", 80, 250); // twenty seconds of a teammate's typing
+    expect(refresh).toHaveBeenCalledTimes(4);
+    say("task.update", 1, 200); // a task does not wait for it
+    expect(refresh).toHaveBeenCalledTimes(5);
+    say("collab.ops", 1, 29_000);
+    expect(refresh).toHaveBeenCalledTimes(5);
+    vi.advanceTimersByTime(1_000);
+    expect(refresh).toHaveBeenCalledTimes(6);
+  });
+
+  it("does not read the tiles twice as it opens, and still shows a change made meanwhile", () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, (event?: unknown) => void>(), refresh = vi.fn();
+    const watch = watchPortal((type, fn) => { listeners.set(type, fn); return () => {}; }, refresh);
+    watch(true);
+    vi.advanceTimersByTime(300);
+    listeners.get("portal.event")?.({ action: "collab.ops" }); // the window's own first word to the team
+    vi.advanceTimersByTime(2_000);
+    expect(refresh).not.toHaveBeenCalled();
+    listeners.get("portal.event")?.({ action: "task.update" });
+    vi.advanceTimersByTime(700);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    watch(false); vi.advanceTimersByTime(60_000); watch(true); // shown again, long after
+    listeners.get("portal.event")?.({ action: "task.update" });
+    vi.advanceTimersByTime(100);
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it("refreshes policies, team layout, requests and summary, and stays quiet while hidden", async () => {

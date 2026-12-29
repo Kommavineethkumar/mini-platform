@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backstageOf, isWayBack } from "./backstage";
+import { backstageOf, isForMini, isWayBack } from "./backstage";
 import { rankItems, type PaletteItem } from "./rank";
 
 const act = (id: string, sideEffect = "none", required: string[] = []) => ({ id, sideEffect, input: { type: "object", required } }) as never;
@@ -39,5 +39,12 @@ describe("isWayBack", () => {
     expect(isWayBack({ id: "recipes.run.undo.v1", input: { type: "object", required: ["runId"] } })).toBe(true);
     expect(isWayBack({ id: "files.undo.v1", input: { type: "object" } })).toBe(false);
     expect(isWayBack({ id: "recipes.run.v1", input: { type: "object", required: ["recipeId"] } })).toBe(false);
+  });
+});
+
+describe("isForMini", () => {
+  it("is what says of itself that only Mini uses it", () => {
+    for (const d of ["For Mini's own window only, while the person copies a project to another workspace.", "For Mini's own timer: runs once a day.", "For Mini itself: what the Goals widget shows.", "For Mini's Agent only, when the person asks it about a file.", "For the app's own window: notes that an invoice was printed."]) expect(isForMini({ description: d })).toBe(true);
+    for (const d of ["For Mini's command bar: the dashboards by name.", "Adds a task to the board.", "Shows a page. For Mini itself it does more.", ""]) expect(isForMini({ description: d })).toBe(false);
   });
 });

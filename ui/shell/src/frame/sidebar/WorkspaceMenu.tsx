@@ -8,6 +8,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, navigate, newWorkspaceOpen, switchContext } from "../../state/store";
 import { openShelf, placeName } from "../../state/teamShelf";
+import { openProjectPage, projectHere } from "../../state/projectPage";
 import { hasShelf } from "../../state/teamSize";
 import { activeTeamScope } from "../../state/itemDiscussions";
 import { TeamMark } from "./TeamMark";
@@ -67,6 +68,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const local = t?.local.filter((w) => shows(w.id)) ?? [];
   const mine = t?.local.find((w) => w.id === act?.workspace);
   const team = hasShelf.value ? activeTeamScope.value : null;
+  const project = projectHere.value;
   const edit = (kind: WorkspaceEdit["kind"]) => () => { onClose(); if (mine) workspaceEdit.value = { id: mine.id, kind }; };
   return (
     <Popover x={x} y={y} up={up} width={284} onClose={onClose} label="Switch workspace">
@@ -83,7 +85,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
               {o.workspaces.filter((w) => shows(w.id)).map((w) => (
                 <div key={w.id}>
                   <WorkspaceMenuItem seed={w.id} indent={10} shortcut={jumpKey(order, w.id)} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
-                  {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
+                  {w.projects.map((p) => <MenuItem key={p.id} icon="flag" indent={26} sub={p.sharedFrom ? `Shared by ${p.sharedFrom}` : undefined} check={act?.workspace === w.id && act?.project === p.id} onClick={go({ account: a.id, org: o.id, workspace: w.id, project: p.id })}>{p.name}</MenuItem>)}
                 </div>
               ))}
             </div>
@@ -101,6 +103,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
         {canSplitWorkspaces.value && <MenuItem icon="beside" onClick={() => { onClose(); openOtherWorkspace(order.length === 2 ? { context: otherWorkspaces.peek()[0]?.context } : {}); }}>Show another workspace beside this</MenuItem>}
         <MenuSep />
       </>}
+      {project && <MenuItem icon="flag" sub={`Everything about ${project.name} in one place`} onClick={() => { onClose(); openProjectPage(); }}>Project page</MenuItem>}
       {team && <MenuItem icon="bookmark" sub={`What people in ${placeName(team)} are working from`} onClick={() => { onClose(); openShelf(); }}>Team shelf</MenuItem>}
       <MenuItem icon="plus" onClick={() => { onClose(); newWorkspaceOpen.value = true; }}>New personal workspace…</MenuItem>
       {mine && <MenuItem icon="edit" onClick={edit("rename")}>Rename this workspace…</MenuItem>}

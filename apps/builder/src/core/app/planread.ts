@@ -1,6 +1,7 @@
 // Reading a plan (plan first): its DONE WHEN statements for the review turn, and the parts a person can judge, in plain
 // words, for "See the plan" in the chat, and its STYLE line, which only code reads. Kept apart from plan.ts so the chat can
 // read a plan without loading the prompts. Pure; it imports only the style table (look.ts).
+import type { Said } from "../types";
 import { DEFAULT_STYLE, parseStyle, type Style } from "./look";
 
 /** How a later change's plan is marked where it is folded into the brief (plan.ts `storedBrief`). */
@@ -18,7 +19,7 @@ export function clip(text: string, max: number): string {
 
 // RECIPE is only in plans saved before STYLE: it is still a heading, so its lines never run on into a part a person reads, and
 // nothing else reads it.
-const HEADINGS = ["DONE WHEN", "FEATURES", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "JOB", "APP", "FOR", "TRY"] as const;
+const HEADINGS = ["DONE WHEN", "FEATURES", "RECORDS", "PEOPLE", "KEEPS", "SWAPPED", "RECIPE", "SCREEN", "SAMPLE", "STATES", "CHANGE", "STYLE", "VIEWS", "RULES", "LOOK", "DATA", "DOES", "MINI", "NEXT", "JOB", "APP", "FOR", "TRY"] as const;
 type Heading = (typeof HEADINGS)[number];
 const HEADING_LINE = new RegExp(`^\\s*(?:#+\\s*)?\\**(${HEADINGS.join("|")})\\**\\s*:\\**\\s*(.*)$`);
 
@@ -66,12 +67,13 @@ export interface PlanPart {
 }
 
 // Only the parts written about the person's own experience are shown. DATA, SCREEN, RULES, MINI, VIEWS, SAMPLE, STATES,
-// STYLE, TRY and the older RECIPE are instructions for the builder (storage keys, permission names, formulas, sample records, scripted
+// STYLE, NEXT, TRY and the older RECIPE are instructions for the builder (storage keys, permission names, formulas, sample records, scripted
 // presses, the look) and stay behind the scenes. They are still headings, so their lines never run on into the section shown above them.
 const SHOWN: Partial<Record<Heading, string>> = {
   APP: "The app",
   CHANGE: "The change",
   FOR: "Who it is for",
+  KEEPS: "What it keeps",
   LOOK: "How it looks",
   FEATURES: "What you can do",
   DOES: "What happens",
@@ -101,10 +103,38 @@ export function planForPeople(plan: string | undefined): PlanPart[] {
     const label = SHOWN[section.heading];
     if (!label) continue;
     const lines = items(section.text).map(plainLine).filter(Boolean);
-    if (lines.length === 0 || (section.heading === "SWAPPED" && /^nothing\b/i.test(lines[0]))) continue;
+    if (lines.length === 0 || ((section.heading === "SWAPPED" || section.heading === "KEEPS") && /^nothing\b/i.test(lines[0]))) continue;
     parts.push({ label, lines });
   }
   return parts;
+}
+
+/** The most lines told of a change, and how long one may be. */
+const MAX_SAID = 3;
+const MAX_SAID_CHARS = 220;
+const oneSaid = (line: string): string => {
+  const text = plainLine(line.replace(/\*\*|`/g, "")).replace(/^["“”]+|["“”]+$/g, "");
+  return text.length > MAX_SAID_CHARS ? `${text.slice(0, MAX_SAID_CHARS - 1).trimEnd()}…` : text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+/** What a change means for the people who use the app (sayFirst.ts), from its PEOPLE and RECORDS parts. Null unless both are there. */
+export function saidOf(text: string): Said | null {
+  const all = sections(text), part = (h: Heading) => items(all.find((s) => s.heading === h)?.text ?? "");
+  const people = part("PEOPLE").map(oneSaid).filter(Boolean).slice(0, MAX_SAID);
+  const raw = part("RECORDS").join(" "), mark = /^[*"“]*(stays|goes)\b[*]*\s*[:.,–—-]?[*]*\s*/i.exec(raw);
+  const records = oneSaid(mark ? raw.slice(mark[0].length) : raw);
+  if (people.length === 0 || !records) return null;
+  return { people, records, ...(mark?.[1]?.toLowerCase() === "goes" ? { goes: true as const } : {}) };
+}
+
+/** A plan without what it says to people: that is for the chat, and the builder has no use for it. */
+export function withoutSaid(plan: string): string {
+  let out = false;
+  return plan.split("\n").filter((line) => {
+    const heading = HEADING_LINE.exec(line)?.[1];
+    if (heading || line.startsWith(CHANGE_MARK)) out = heading === "PEOPLE" || heading === "RECORDS";
+    return !out;
+  }).join("\n").trim();
 }
 
 /** One screen of the app as the plan names it: "Deals", and what it is for. */
@@ -136,7 +166,7 @@ export function rulesOf(plan: string, max = 600): string {
   return clip(part(plan, "RULES"), max);
 }
 
-/** What the brief says is seen first, the signature element and what moves, for the design review. */
+/** What the brief says is seen first, the picture of its data and what moves, for the design review. */
 export function lookOf(plan: string, max = 600): string {
   return clip(part(plan, "LOOK"), max);
 }
@@ -158,9 +188,34 @@ export function hasStyle(plan: string | undefined): boolean {
   return sections(plan ?? "").some((s) => s.heading === "STYLE");
 }
 
-/** The plan without its STYLE lines: the style is code's to write, so the builder never reads it. */
+/** One change the planner left for later: the ask, and why it helps. */
+export interface PlanNext { ask: string; why: string }
+
+/** What a brief leaves for later (its NEXT part), for the ideas under a finished turn (core/nextIdeas.ts). */
+export function nextOf(plan: string | undefined, max = 3): PlanNext[] {
+  if (!plan) return [];
+  return items(part(plan, "NEXT")).slice(0, max).flatMap((line) => {
+    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(line.replace(/\*\*/g, ""));
+    const tidy = (s: string) => s.trim().replace(/^["“']+|["”']+$/g, "").trim();
+    const ask = tidy(m?.[1] ?? line).replace(/\.$/, ""), why = tidy(m?.[2] ?? "");
+    return ask && !/^(?:nothing|none)\b/i.test(ask) ? [{ ask: ask.charAt(0).toUpperCase() + ask.slice(1), why: why.charAt(0).toUpperCase() + why.slice(1) }] : [];
+  });
+}
+
+/** The plan without its NEXT part. The builder and the planner of a change never read it: they would make it. */
+export function withoutNext(plan: string): string {
+  let inside = false;
+  return plan.split("\n").filter((line) => {
+    const heading = HEADING_LINE.exec(line)?.[1];
+    if (heading) inside = heading === "NEXT";
+    else if (line.startsWith(CHANGE_MARK) || line.startsWith("@@")) inside = false;
+    return !inside;
+  }).join("\n");
+}
+
+/** The plan as the builder reads it: without its STYLE lines, since the style is code's to write, and without what is for later. */
 export function withoutStyle(plan: string): string {
-  return plan.replace(STYLE_LINE, "");
+  return withoutNext(plan).replace(STYLE_LINE, "");
 }
 
 /** One scripted step of the brief's TRY part, run by the smoke run on the first launch. */

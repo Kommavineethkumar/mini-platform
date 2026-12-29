@@ -75,16 +75,16 @@ describe("everyday use of a made app", () => {
   });
 
   it.each([
-    ["the form saves nothing", ["books.push({ id: Date.now(), title, pages: Number($(\"pages\").value) });"], "use.add"],
-    ["a new item is not drawn", ["$(\"d\").close(); keep(); draw();", "$(\"d\").close(); keep(); if (open) draw();"], "use.add"],
-    ["nothing is saved", ["const keep = () => localStorage.setItem(\"books\", JSON.stringify(books));", "const keep = () => {};"], "use.keep"],
-    ["what was saved is not read back", ["JSON.parse(localStorage.getItem(\"books\") || \"null\") || "], "use.keep"],
-    ["a change goes nowhere", ["open.title = title;"], "use.edit"],
-    ["the search box does nothing", ["$(\"find\").addEventListener(\"input\", draw);"], "use.search"],
-    ["search minds capitals", [".toLowerCase().includes(q)", ".includes(q)"], "use.search"],
-    ["Remove does nothing", ["drop.addEventListener(\"click\", () => remove(b));"], "use.remove"],
-    ["Remove offers no Undo", ["$(\"toast\").append(undo);"], "use.undo"],
-    ["Undo brings nothing back", ["books.splice(at, 0, b); "], "use.undo"],
+    ["the form saves nothing", ["books.push({ id: Date.now(), title, pages: Number($(\"pages\").value) });"], "everyday.add"],
+    ["a new item is not drawn", ["$(\"d\").close(); keep(); draw();", "$(\"d\").close(); keep(); if (open) draw();"], "everyday.add"],
+    ["nothing is saved", ["const keep = () => localStorage.setItem(\"books\", JSON.stringify(books));", "const keep = () => {};"], "everyday.keep"],
+    ["what was saved is not read back", ["JSON.parse(localStorage.getItem(\"books\") || \"null\") || "], "everyday.keep"],
+    ["a change goes nowhere", ["open.title = title;"], "everyday.edit"],
+    ["the search box does nothing", ["$(\"find\").addEventListener(\"input\", draw);"], "everyday.search"],
+    ["search minds capitals", [".toLowerCase().includes(q)", ".includes(q)"], "everyday.search"],
+    ["Remove does nothing", ["drop.addEventListener(\"click\", () => remove(b));"], "everyday.remove"],
+    ["Remove offers no Undo", ["$(\"toast\").append(undo);"], "everyday.undo"],
+    ["Undo brings nothing back", ["books.splice(at, 0, b); "], "everyday.undo"],
   ])("finds that %s", async (_what, [part, by], code) => {
     const problems = everydayProblems(await used(without(part, by)));
     expect(problems.map((p) => p.code)).toEqual([code]);
@@ -95,6 +95,40 @@ describe("everyday use of a made app", () => {
     const report = await used(without("if (!title)", "if (title !== \"Emma\")"));
     expect(states(report)).toEqual({ search: "works", add: "unclear" });
     expect(report.findings.find((f) => f.step === "add")?.note).toContain("Give it a title");
+  });
+
+  it("leaves out what the form will not have, and picks from what it offers", async () => {
+    const ALL = { add: "works", keep: "works", edit: "works", search: "works", remove: "works", undo: "works" };
+    // Pages may not be made up: marked on the field, with no words of its own.
+    const picky = APP.replace('b ? b.pages : ""', 'b ? b.pages || "" : ""').replace('if (!title)', '$("pages").setAttribute("aria-invalid", String($("pages").value !== "")); if ($("pages").value !== "" && !open) return; if (!title)');
+    expect(states(await used(picky))).toEqual(ALL);
+    // An owner is one of those the app knows.
+    const combo = APP.replace('<p id="error"', '<label>Owner <input id="owner" role="combobox" aria-controls="owners"></label><ul id="owners" role="listbox" hidden><li role="option">Ann</li></ul><p id="error"')
+      .replace('draw();\n</script>', `let owner = null;
+$("owner").addEventListener("input", () => { owner = null; $("owners").hidden = false; });
+$("owners").firstElementChild.addEventListener("click", () => { owner = "Ann"; $("owner").value = "Ann"; $("owners").hidden = true; });
+draw();\n</script>`)
+      .replace("if (!title)", "if (!open && !owner) { $(\"error\").textContent = \"Choose an owner\"; return; } if (!title)");
+    expect(combo).toContain("Choose an owner");
+    expect(states(await used(combo))).toEqual(ALL);
+  });
+
+  it("finds Edit and Remove in the More menu of the item's own page, and leaves the app's menu alone", async () => {
+    const html = APP
+      .replace('<ul id="list">', `<button id="appMore" aria-haspopup="menu" aria-expanded="false">More</button><div id="appMenu" hidden><button id="wipe">Remove examples</button></div>
+<ul id="list">`)
+      .replace('<dialog id="d"', '<section id="detail" hidden><h2 id="dn"></h2><button id="more" aria-haspopup="menu" aria-expanded="false">More</button><div id="menu" hidden><button id="ed">Edit</button><button id="rm">Remove</button></div></section><dialog id="d"')
+      .replace("li.append(name, edit, drop);", 'li.append(name); li.addEventListener("click", () => { shown = b; $("detail").hidden = false; $("dn").textContent = b.title; $("menu").hidden = true; });')
+      .replace("function form(b) {", `let shown = null;
+const menu = (button, list) => $(button).addEventListener("click", () => { $(list).hidden = !$(list).hidden; $(button).setAttribute("aria-expanded", String(!$(list).hidden)); });
+menu("more", "menu"); menu("appMore", "appMenu");
+$("wipe").addEventListener("click", () => { books = books.filter((b) => b.id > 2); keep(); draw(); });
+$("ed").addEventListener("click", () => { $("menu").hidden = true; form(shown); });
+$("rm").addEventListener("click", () => { $("detail").hidden = true; remove(shown); });
+function form(b) {`)
+      .replace("open.title = title;", 'open.title = title; $("dn").textContent = title;');
+    const report = await used(html);
+    expect(states(report)).toEqual({ add: "works", keep: "works", edit: "works", search: "works", remove: "works", undo: "works" });
   });
 
   it("a removal that asks first needs no Undo", async () => {
@@ -119,7 +153,7 @@ describe("everyday use of a made app", () => {
     const signal = new AbortController().signal;
     const with_ = await runSmoke(pass(html), { signal, everyday: true });
     expect(with_.run.passed).toBe(true);
-    expect(with_.problems.filter((p) => p.code.startsWith("use."))).toHaveLength(1);
+    expect(with_.problems.filter((p) => p.code.startsWith("everyday."))).toHaveLength(1);
     expect(with_.run.steps.find((s) => s.action === "Everyday use")).toMatchObject({ ok: true, output: expect.stringContaining("Does not work: change.") });
     const without_ = await runSmoke(pass(html), { signal });
     expect(without_.everyday).toBeUndefined();
@@ -129,7 +163,7 @@ describe("everyday use of a made app", () => {
   it("a frame that does not finish says nothing", async () => {
     const result = await runSmoke((seed, signal, everyday) => (everyday ? new Promise(() => {}) : pass(APP)(seed, signal)), { signal: new AbortController().signal, everyday: true, deadlineMs: 1500 });
     expect(result.everyday).toBeUndefined();
-    expect(result.problems.filter((p) => p.code.startsWith("use."))).toEqual([]);
+    expect(result.problems.filter((p) => p.code.startsWith("everyday."))).toEqual([]);
   });
 });
 

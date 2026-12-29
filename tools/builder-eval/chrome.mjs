@@ -11,9 +11,9 @@ export async function securePage(page, html) {
 }
 
 
-/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use and the look at a narrow window included. */
-export function smokeRunner(browser, smokeMod) {
-  async function smokePass(html, seed, signal, mode) {
+/** One frame of the try-out: `(html, seed, signal, mode) => SmokePass`. */
+export function passRunner(browser, smokeMod) {
+  return async function smokePass(html, seed, signal, mode) {
     if (signal.aborted) throw signal.reason;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -49,6 +49,11 @@ export function smokeRunner(browser, smokeMod) {
     } finally {
       await ctx.close().catch(() => {});
     }
-  }
-  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true });
+  };
+}
+
+/** `runSmoke` for one browser: `(html, signal) => SmokeResult`, everyday use, the look at a narrow window and ease included. `tests` reads an app's own tests (core/app/jobTests.ts), to run them too. */
+export function smokeRunner(browser, smokeMod, tests) {
+  const smokePass = passRunner(browser, smokeMod);
+  return (html, signal) => smokeMod.runSmoke((seed, s, mode) => smokePass(html, seed, s, mode), { signal, narrow: true, everyday: true, ease: true, clear: html, ...(tests ? { tests: tests(html) } : {}) });
 }

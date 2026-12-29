@@ -129,7 +129,7 @@ import {
 import { closeFloating as closeFloatingPalette, handOver as dispatchPalettePayload, holdFloating } from "./palette/floating";
 import { FloatSaid } from "./palette/FloatSaid";
 import { useFloating } from "./palette/useFloating";
-import { isWayBack } from "../state/backstage";
+import { isForMini, isWayBack } from "../state/backstage";
 import { heldLine } from "../state/clipKeep";
 import { loadClipKeep, setKeepClipboard } from "../state/clipKeepStore";
 import { mayRun, runnable, usableAppActions } from "../state/teamWrites";
@@ -157,6 +157,7 @@ import type { Place, PlaceHost } from "./picker/Place";
 import { lateParts, loadLateParts } from "./palette/late";
 import { liftNamed, understoodFirst } from "./picker/named";
 import { appSearches, splitThings, thingsInstead, useAppThings } from "./picker/appThings";
+import { useRecordThings } from "./picker/recordThings";
 import { FoundStrip, useFoundIn } from "./palette/FoundStrip";
 import { InstantCard, PastCard } from "./palette/InstantCard";
 import { KeptDetail } from "./palette/KeptDetail";
@@ -188,7 +189,7 @@ import { QuickAddDetail } from "./palette/QuickAddDetail";
 import { everydayWords } from "../state/appWords";
 import { getIcon, isFoundApp } from "./palette/getApps";
 import { useFoundApps } from "./palette/useFoundApps";
-import { nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
+import { addShared, nowNewActions, nowNewVerb, runNowNew, useNowNew } from "./palette/nowNew";
 import { foundOf, openNowItems } from "./palette/openNow";
 import { InProjectDetail, inProjectActions, inProjectVerb, runInProject, useInProjects } from "./palette/useInProjects";
 import { foundWords as wordsToFind, useLead } from "./palette/leadUse";
@@ -393,16 +394,16 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   out.push(...appCommandRows(commandApps), ...ownCommandRows(launcherSettings.value.commands));
   const screens = screenActions(commandApps);
   for (const a of offeredHere(actions, (x) => x.appId, needs, phone)) {
-    if (screens.has(`action:${a.id}`) || isWayBack(a)) continue;
+    if (screens.has(`action:${a.id}`) || isWayBack(a) || isForMini(a)) continue;
     const source = actionSource(a.appId, apps.value);
     const named = commandFor(a.appId, a.id);
     const unread = addOnReadFailed.peek().has(a.appId);
     // The row names the app, never the action's id (SIMPLE_FIRST); the id stays searchable for people who know it.
-    const owner = a.appName || a.appId;
+    const owner = appById.value.get(a.appId)?.manifest.name || a.appName || a.appId;
     out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${owner}` : owner, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : []), a.id].filter(Boolean), icon: "zap", data: a });
   }
   for (const a of offeredHere(launcherApps.value, (x) => x.id, needs, phone)) {
-    out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...everydayWords(a.id)], data: { appId: a.id } });
+    out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...(a.nameBefore ? [a.nameBefore] : []), ...(a.sharedBy ? [a.sharedBy] : []), ...everydayWords(a.id)], data: { appId: a.id } });
     const views = a.manifest.views.filter(v => !isTeamFrameReader(a.id, v.id));
     for (const v of views) {
       if (v.title === a.manifest.name && views.length === 1) continue;
@@ -663,7 +664,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   // With the bar's lab on, Escape first backs out of a confirm step, then clears what was typed, and only then closes
   // (SRC-17). The focus scope keeps its first handler, so it calls through this ref.
-  const escape = useRef<() => void>(close);
+  const onEscape = useRef<() => void>(close);
   // Where a row was stepped into (frame/picker/Place.tsx), the Actions menu of the selected row, and what Escape closes first.
   const [places, setPlaces] = useState<Place[]>([]);
   const [rowActions, setRowActions] = useState<{ title: string; find?: string; actions: RowAction[] } | null>(null);
@@ -689,7 +690,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { if (standalone) { setPlaces([]); setRowActions(null); void loadLauncherSettings(true); } }, [standalone, session.seq, locked]);
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
-  useFocusScope(root, { onEscape: () => escape.current(), trap: true, autofocus: false, restore: false });
+  useFocusScope(root, { onEscape: () => onEscape.current(), trap: true, autofocus: false, restore: false });
   // Closing leaves a fading copy behind (kit exit.ts; motion.css says how far it travels). The palette itself is gone at once.
   const scrim = useRef<HTMLDivElement>(null);
   useExit(root);
@@ -836,7 +837,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // What apps find among their own things, for those the person lets see what is typed (picker/appThings.ts).
   const searches = useMemo(() => appSearches(offeredHere(apps.value, (x) => x.id, needsComputerApp, phoneMode.value), actions, custom), [apps.value, actions, custom, phoneMode.value]);
   const oneApp = only?.things, asksOne = useMemo(() => (oneApp ? searches.filter((s) => s.appId === oneApp) : searches), [oneApp, searches]);
-  const things = useAppThings({ on: (everything || !!oneApp) && !showsLock(protection.value), q, searches: asksOne, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, most: oneApp ? PLACE_ROWS : undefined });
+  const asked = useAppThings({ on: (everything || !!oneApp) && !showsLock(protection.value), q, searches: asksOne, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, most: oneApp ? PLACE_ROWS : undefined });
+  // And what Mini finds itself in the records of the apps people made (picker/recordThings.ts).
+  const things = useRecordThings({ on: everything || !!oneApp, locked: showsLock(protection.value), q, asked, searches: asksOne, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected, most: oneApp ? PLACE_ROWS : undefined });
   // The searches the person kept, and what is new in them (palette/useKeptSearches.ts).
   const kept = useKeptSearches({ on: (everything || !!only) && !showsLock(protection.value), q, place: only, places: placeFilter.here, searches, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, hide: othersLook, rows: searchRows, make: crossItems, say: (t) => setSaid(t), push, pop,
     fill: (words, at) => { setSel(0); if (at) placeFilter.take(at, words); else { if (placeFilter.place) placeFilter.off(words); setQ(words); } input.current?.focus(); } });
@@ -1527,7 +1530,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (i >= 0 && i !== sel) setSel(i);
   });
   useEffect(() => walk.near(cur), [walk.shown, cur?.id]);
-  escape.current = () => {
+  onEscape.current = () => {
     // The Actions menu, then each place stepped into, one at a time.
     const layer = layers.current[layers.current.length - 1];
     if (layer) { layer(); return; }
@@ -1857,6 +1860,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** The page where a person's own commands are made and changed (pages/commands): at one of them, or at a new one. */
   const editCommand = (id: string) => { close(); if (standalone) dispatchPalettePayload({ kind: "route", route: `commands/${id}` }); else openCore("commands", id, { at: Date.now() }); };
   const commands = launcher({
+    add: (appId, table, name) => addShared({ appId, table, name, close, ...(standalone ? { send: dispatchPalettePayload } : {}) }),
     edit: editCommand, host, settings: custom, actions, push, pop, live: () => mounted.current, fail: failToast, busy: launching,
     replace: (p) => setPlaces((l) => [...l.filter((x) => x.kind !== "form"), p]),
     ask: (text) => {
@@ -1864,7 +1868,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       close();
       if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text);
     },
-    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction, words: () => wordMenu,
+    notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction, words: () => wordMenu, shared: async (appId, stem) => (await import("../state/appRecords")).sharedToAdd(appId, stem),
     steps: (job, show) => {
       const pick = { kind: "steps", ...job };
       if (standalone && !paletteFits(pick)) return "That is too much to send from here. Open Mini and run it from the command bar there.";

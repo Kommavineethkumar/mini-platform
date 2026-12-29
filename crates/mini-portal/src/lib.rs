@@ -40,12 +40,15 @@ pub mod health;
 pub mod federation;
 pub mod gateway_proxy;
 mod guest_view;
+mod give_back; // memory the portal has freed goes back to the system (Linux)
 pub mod http;
 pub mod joint_run;
 pub mod knowledge;
 pub mod mentions;
 pub mod message_due;
 pub mod model;
+mod packed;
+mod people_beats; // who is here, told at once to whoever comes in
 pub mod perm;
 pub mod policy_preview;
 pub mod ratelimit;
@@ -67,6 +70,7 @@ mod setup_page;
 pub mod store;
 pub mod sweep;
 pub mod tasks;
+mod team_widgets; // custom widgets in the Dashboard's team layout
 
 pub use http::{router, PortalState};
 pub use mini_contract;

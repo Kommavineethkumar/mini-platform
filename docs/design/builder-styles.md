@@ -61,9 +61,9 @@ is checked.**
 
 1. **Start** shows the style beside the box, "Style: Mini standard". A press lists what there is: the workspace's own first, or
    Mini's four (Mini standard, Compact, Friendly, Document).
-2. **Mini standard** has one set of parts and gives each app a look of its own inside it: the plan picks a colour, a typeface, a page
-   background and corners that suit the subject, from tables that code turns into values ([app kit](builder-app-kit.md#the-newer-look)).
-   Until 28 December 2026 it was one blue for every app, which made a recipe box and a ledger look the same.
+2. **Mini standard** gives every app the same calm, soft look, in a colour that suits its subject, the one its icon would have
+   ([app kit](builder-app-kit.md#the-soft-look)).
+   A team can pick [one of those soft colours](builder-team-apps.md#rules-for-the-teams-apps) for all its new apps in this style.
    **Any other style** gives its colour, spacing and typeface to every app made in it, and the plan picks only the layout for the job.
    So a workspace that wants its apps in one colour sets a style, and nothing changes for one that has.
    The style's rules go to the model either way.

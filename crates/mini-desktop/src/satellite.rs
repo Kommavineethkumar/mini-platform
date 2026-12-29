@@ -923,11 +923,13 @@ mod imp {
         #[cfg(target_os = "linux")]
         let view = {
             use tao::platform::unix::WindowExtUnix;
+            use wry::WebViewExtUnix as _;
             let vbox = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has no GTK container"))?;
             let view = builder.build_gtk(vbox)?;
             crate::gtk_compositing::guard(&view);
             crate::gtk_window::free_when_closed(&view);
             crate::gtk_window::enable_spell_checking(&view);
+            crate::print_gtk::let_pages_turn_the_paper(&view.webview());
             view
         };
         #[cfg(windows)]

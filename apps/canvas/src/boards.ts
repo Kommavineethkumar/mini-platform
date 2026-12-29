@@ -21,7 +21,13 @@ export interface OwnBoard {
   title: string;
   /** When it was last opened (ms). */
   at: number;
+  /** Only under `gone`: it moved to another workspace. */
+  left?: Left;
 }
+/** What brings back a board that moved away: which move it was, and where the board stood. Its shapes stay in its room until `until`. */
+export interface Left { token: string; until: number; at: number; index: number }
+/** How long a board that moved away is kept here: Undo is Mini's own then, and is asked for until its window is gone. */
+export const LEFT_MS = 86_400_000;
 export interface Boards { v: 1; boards: OwnBoard[]; gone: OwnBoard[] }
 export const NONE: Boards = { v: 1, boards: [], gone: [] };
 
@@ -30,11 +36,13 @@ export const isOwnBoard = (id: unknown): id is string => boardOf({ board: id }) 
 export const cleanTitle = (t: string): string => t.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, "").trim();
 
 const isRow = (v: unknown): v is OwnBoard => { const b = v as Partial<OwnBoard> | null; return !!b && isOwnBoard(b.id) && typeof b.title === "string" && typeof b.at === "number" && Number.isFinite(b.at); };
+const readLeft = (v: unknown): Left | undefined => { const l = v as Partial<Left> | null | undefined; return l && typeof l === "object" && typeof l.token === "string" && [l.until, l.at, l.index].every(Number.isFinite) ? (l as Left) : undefined; };
 function readList(v: unknown): OwnBoard[] {
   const out: OwnBoard[] = [];
   for (const b of Array.isArray(v) ? (v as unknown[]) : []) {
     if (!isRow(b) || out.some((o) => o.id === b.id)) continue;
-    out.push({ id: b.id, title: cleanTitle(b.title) || "Board", at: b.at });
+    const left = readLeft(b.left);
+    out.push({ id: b.id, title: cleanTitle(b.title) || "Board", at: b.at, ...(left ? { left } : {}) });
   }
   return out.slice(0, MAX_BOARDS);
 }
@@ -69,7 +77,17 @@ export function restored(b: Boards, board: OwnBoard, index: number): Boards {
   return { ...b, boards, gone: b.gone.filter((x) => x.id !== board.id) };
 }
 /** The deleted boards whose time for Undo has passed: they can be emptied. */
-export const lapsed = (b: Boards, now: number): OwnBoard[] => b.gone.filter((x) => now - x.at >= UNDO_MS || x.at > now);
+export const lapsed = (b: Boards, now: number): OwnBoard[] => b.gone.filter((x) => (x.left ? now >= x.left.until || x.at > now + LEFT_MS : now - x.at >= UNDO_MS || x.at > now));
+/** It is in another workspace now, or taken back to the one it came from: off the list, with its shapes kept here for a while. */
+export function movedAway(b: Boards, id: string, token: string, now: number, keep = LEFT_MS): Boards {
+  const index = b.boards.findIndex((y) => y.id === id), x = b.boards[index];
+  return x ? { ...b, boards: b.boards.filter((y) => y !== x), gone: [...b.gone, { ...x, at: now, left: { token, until: now + keep, at: x.at, index } }] } : b;
+}
+/** That move is undone: the same board again, in the place it had. */
+export function cameBack(b: Boards, id: string, token: string): Boards {
+  const x = b.gone.find((y) => y.id === id && y.left?.token === token);
+  return x?.left ? restored(b, { id: x.id, title: x.title, at: x.left.at }, x.left.index) : b;
+}
 export const forgotten = (b: Boards, ids: readonly string[]): Boards => (b.gone.some((x) => ids.includes(x.id)) ? { ...b, gone: b.gone.filter((x) => !ids.includes(x.id)) } : b);
 
 /** Change the kept list without writing over another Canvas pane's newer one. */
@@ -96,15 +114,18 @@ export interface TeamRows { boards: readonly { id: string; title: string }[]; ca
 export const WHOSE = { me: "Board on this device", team: "Team board" } as const;
 type Row = Omit<BoardEntry, "lastActiveAt"> & { lastActiveAt?: number; order: number; state: { active?: boolean }; ownerInstance: string };
 
-export const boardActions = (): { id: string; label: string; destructive?: boolean }[] => [{ id: "rename", label: "Rename…" }, { id: "delete", label: "Delete board", destructive: true }];
+type RowAction = { id: string; label: string; destructive?: boolean };
+/** `move`: the words of the row that takes a board to another workspace, where the person has one. */
+const moveAction = (move: string | undefined): RowAction[] => (move ? [{ id: "move", label: move }] : []);
+export const boardActions = (move?: string): RowAction[] => [{ id: "rename", label: "Rename…" }, ...moveAction(move), { id: "delete", label: "Delete board", destructive: true }];
 /** A team board is taken off everyone's list, and can be put back: nothing is deleted. */
-export const teamBoardActions = (): { id: string; label: string; destructive?: boolean }[] => [{ id: "rename", label: "Rename…" }, { id: "remove", label: "Remove for everyone", destructive: true }];
+export const teamBoardActions = (move?: string): RowAction[] => [{ id: "rename", label: "Rename…" }, ...moveAction(move), { id: "remove", label: "Remove for everyone", destructive: true }];
 
 /**
  * Every row Canvas shows: the shared board, the team's others, the other pinned ones, then the person's own. `open` is the row of the board on screen in
  * this view (`me`). A row another view has open keeps saying so.
  */
-export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoard | null; team?: TeamRows | null; pins: readonly BoardEntry[]; boards: readonly OwnBoard[]; open: string | null; me: string }): Row[] {
+export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoard | null; team?: TeamRows | null; pins: readonly BoardEntry[]; boards: readonly OwnBoard[]; open: string | null; me: string; move?: string }): Row[] {
   const was = new Map(o.have.map((e) => [e.id, e]));
   const own = (id: string): Pick<Row, "state" | "ownerInstance"> => {
     if (o.open === id) return { state: { active: true }, ownerInstance: o.me };
@@ -117,9 +138,9 @@ export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoar
   const theirs = new Set((o.team?.boards ?? []).map((b) => b.title));
   const list = [
     ...(first ? [first] : []),
-    ...(o.team?.boards ?? []).map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.team, actions: o.team?.canWrite ? teamBoardActions() : [] })),
+    ...(o.team?.boards ?? []).map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.team, actions: o.team?.canWrite ? teamBoardActions(o.move) : [] })),
     ...o.pins.filter((p) => p !== pinned),
-    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: theirs.has(b.title) ? `${b.title} (only you)` : b.title, subtitle: WHOSE.me, lastActiveAt: b.at, actions: boardActions() })),
+    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: theirs.has(b.title) ? `${b.title} (only you)` : b.title, subtitle: WHOSE.me, lastActiveAt: b.at, actions: boardActions(o.move) })),
   ];
   return list.map((r, i) => ({ ...r, order: i, ...own(r.id) }));
 }

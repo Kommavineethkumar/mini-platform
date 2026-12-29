@@ -239,7 +239,7 @@
           "servings": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "For how many people."
           },
           "measures": {
@@ -411,7 +411,7 @@
           "serves": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "How many people it is for (4 without it)."
           },
           "minutes": {
@@ -644,7 +644,7 @@
           "serves": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "How many people it is for (4 without it)."
           },
           "minutes": {
@@ -1295,7 +1295,7 @@
                 "serves": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 100,
+                  "maximum": 1000,
                   "description": "How many people it is for (4 without it)."
                 },
                 "minutes": {
@@ -1640,7 +1640,7 @@
           "servings": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "For how many people."
           }
         }
@@ -1804,7 +1804,7 @@
           "servings": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100,
+            "maximum": 1000,
             "description": "For how many people. Without it, as each dish says."
           },
           "shopping": {
@@ -2433,6 +2433,18 @@
                           "type": "string"
                         },
                         "description": "What it is for, one line for each dish or thing typed."
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "Where it is bought, a shop or supplier. Not there when nobody said."
+                      },
+                      "cost": {
+                        "type": "number",
+                        "description": "What this amount costs, worked out from what was last given for it. Not there when unknown."
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "Of the cost, like EUR."
                       }
                     },
                     "required": [
@@ -2463,6 +2475,10 @@
           "text": {
             "type": "string",
             "description": "What is still to buy, as text."
+          },
+          "total": {
+            "type": "string",
+            "description": "What it costs in all, in words, and for how many of the things that is known. Only when something has a cost."
           }
         },
         "required": [
@@ -2549,6 +2565,18 @@
                           "type": "string"
                         },
                         "description": "What it is for, one line for each dish or thing typed."
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "Where it is bought, a shop or supplier. Not there when nobody said."
+                      },
+                      "cost": {
+                        "type": "number",
+                        "description": "What this amount costs, worked out from what was last given for it. Not there when unknown."
+                      },
+                      "currency": {
+                        "type": "string",
+                        "description": "Of the cost, like EUR."
                       }
                     },
                     "required": [
@@ -2674,6 +2702,18 @@
                     "type": "string"
                   },
                   "description": "What it is for, one line for each dish or thing typed."
+                },
+                "from": {
+                  "type": "string",
+                  "description": "Where it is bought, a shop or supplier. Not there when nobody said."
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "What this amount costs, worked out from what was last given for it. Not there when unknown."
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "Of the cost, like EUR."
                 }
               },
               "required": [
@@ -2802,6 +2842,18 @@
                   "type": "string"
                 },
                 "description": "What it is for, one line for each dish or thing typed."
+              },
+              "from": {
+                "type": "string",
+                "description": "Where it is bought, a shop or supplier. Not there when nobody said."
+              },
+              "cost": {
+                "type": "number",
+                "description": "What this amount costs, worked out from what was last given for it. Not there when unknown."
+              },
+              "currency": {
+                "type": "string",
+                "description": "Of the cost, like EUR."
               }
             },
             "required": [
@@ -2861,7 +2913,7 @@
     {
       "id": "cookbook.shopping.change.v1",
       "title": "Change something on the shopping list",
-      "description": "Changes a thing's name, amount or group on the shopping list. Use this when an amount is wrong or a thing is in the wrong group; the group is remembered for next time.",
+      "description": "Changes a thing's name, amount or group on the shopping list, where it is bought, or what it costs. Use this when an amount is wrong, a thing is in the wrong group, or the person says a price or a supplier; group, place and cost are remembered for next time.",
       "input": {
         "type": "object",
         "properties": {
@@ -2880,6 +2932,23 @@
           "group": {
             "type": "string",
             "description": "One of: Vegetables and fruit, Dairy and eggs, Bread and grains, Meat and fish, Spices and basics, Household, Other."
+          },
+          "from": {
+            "type": "string",
+            "description": "The shop or supplier it is bought from. Empty for none.",
+            "maxLength": 60
+          },
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "What the amount on the list costs in all, like 3.5. null when it is not known."
+          },
+          "currency": {
+            "type": "string",
+            "description": "A code like EUR. Left out: the one used on the list before, or that of the person's region.",
+            "maxLength": 3
           }
         },
         "required": [
@@ -2915,6 +2984,18 @@
                   "type": "string"
                 },
                 "description": "What it is for, one line for each dish or thing typed."
+              },
+              "from": {
+                "type": "string",
+                "description": "Where it is bought, a shop or supplier. Not there when nobody said."
+              },
+              "cost": {
+                "type": "number",
+                "description": "What this amount costs, worked out from what was last given for it. Not there when unknown."
+              },
+              "currency": {
+                "type": "string",
+                "description": "Of the cost, like EUR."
               }
             },
             "required": [

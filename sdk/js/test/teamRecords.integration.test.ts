@@ -63,7 +63,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben sees what Asha added and changed, b
   } finally { for (const r of opened) r.close(); await t.end(); }
 }, 180_000);
 
-it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben wrote with no connection and Asha changed meanwhile comes back to him, and what only he changed is kept", async () => {
+it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben wrote with no connection and Asha changed meanwhile is asked of him, and what only he changed is kept", async () => {
   const t = await team({ people: ["Asha", "Ben"], apps: [APP] }), opened: TeamRecords[] = [];
   try {
     const open = async (who: string) => {
@@ -94,8 +94,54 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what Ben wrote with no connection and A
     await asha.store("deals").set("b", { name: "Beta", note: "", stage: "won" }, { name: "Beta", note: "", stage: "new" });
     await t.of("Ben").online();
     await until("both changes of Beta at Asha's", async () => (await asha.store("deals").load()).some((r) => r.id === "b" && r.value.note === "Also from the train" && r.value.stage === "won"), 60_000);
-    await until("his words to come back to Ben", () => lost.length, 20_000);
-    expect(lost).toEqual([["deals", expect.objectContaining({ id: "a", note: "From the train" }), expect.stringMatching(/changed this first/)]]);
+    await until("Ben to be asked", () => ben.clashes().length, 20_000);
+    expect([ben.clashes(), lost]).toEqual([[expect.objectContaining({ table: "deals", id: "a", kind: "field", field: "note", mine: "From the train", theirs: "Asha was first" })], []]);
     expect((await asha.store("deals").load()).find((r) => r.id === "a")?.value.note).toBe("Asha was first");
+  } finally { for (const r of opened) r.close(); await t.end(); }
+}, 180_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("many records at once while Asha changes one of them: hers stays, the rest is done, and nobody's words go without a word", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] }), opened: TeamRecords[] = [];
+  try {
+    const open = async (who: string) => {
+      const p = t.of(who), m = await p.mini(APP);
+      const r = await openTeamRecords({
+        kv: m.kv, scope: () => m.collab.scope(), workspace: () => p.context.workspace, appId: () => APP, onScope: () => () => {},
+        request: (method, path, body) => m.request(method, path, body), hostEvent: (type, cb) => m.on(type, cb),
+      }, { key: "k5z9", tables: ["deals"], mine: () => nothing });
+      opened.push(r);
+      await r.checked;
+      return r;
+    };
+    const asha = await open("Asha"), ben = await open("Ben");
+    await asha.share({ copy: false });
+    await until("the shared records", () => ben.state().shared);
+    await ben.join();
+    const deals = async (r: TeamRecords) => Object.fromEntries((await r.store("deals").load()).map((d) => [d.id, d.value])), ids = [..."abcdef"];
+    let stayed = 0;
+    for (let round = 0; round < 24; round++) {
+      const from = (id: string) => ({ name: `Deal ${id}`, note: "", stage: `r${round}` }), hers = ids[round % 6] as string, removes = round % 2 === 1;
+      await asha.many("deals", ids.map((id) => ({ id, value: from(id) })), () => {}).catch(() => {});
+      // Whatever the last round left, each record is as this round starts it for both.
+      for (const id of ids) if (JSON.stringify((await deals(asha))[id]) !== JSON.stringify(from(id))) { const now = (await deals(asha))[id]; await asha.store("deals").set(id, from(id), now); }
+      const start = JSON.stringify(ids.map(from));
+      await until("the start at both", async () => { const a = await deals(asha), b = await deals(ben); return JSON.stringify(ids.map((id) => a[id])) === start && JSON.stringify(ids.map((id) => b[id])) === start; });
+      // In the same moment: Asha writes a note, Ben removes them all, or moves them all to another stage.
+      const [, beaten] = await Promise.all([
+        asha.store("deals").set(hers, { ...from(hers), note: "Asha's" }, from(hers)).then(() => "kept", (e: Error) => e.message),
+        new Promise((r) => setTimeout(r, round % 4 * 4)).then(() => ben.many("deals", ids.map((id) => ({ id, value: removes ? null : { ...from(id), stage: "Ben's" }, base: from(id) })), () => {})),
+      ]).then(async ([said, places]) => {
+        await until("both pages to agree", async () => JSON.stringify(Object.entries(await deals(asha)).sort()) === JSON.stringify(Object.entries(await deals(ben)).sort()));
+        const now = (await deals(asha))[hers];
+        // Asha's words are there, or she was told.
+        expect([round, said === "kept" ? now?.note : "told"]).toEqual([round, said === "kept" ? "Asha's" : "told"]);
+        return [said, places] as const;
+      });
+      const now = await deals(asha);
+      for (const [i, id] of ids.entries()) expect([round, id, removes ? id in now : now[id]?.stage === "Ben's"]).toEqual([round, id, removes ? beaten.includes(i) : !beaten.includes(i)]);
+      stayed += beaten.length;
+    }
+    // Both came first at some time, or this said nothing about the other order.
+    expect(stayed).toBeGreaterThan(0);
   } finally { for (const r of opened) r.close(); await t.end(); }
 }, 180_000);

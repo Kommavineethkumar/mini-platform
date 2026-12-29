@@ -8,8 +8,8 @@ import { bare } from "./inboxLogic";
 import { activeTeamScope } from "./itemDiscussions";
 import { placeName, placePath } from "./starters";
 import { randomWord } from "./starterValues";
-import { deedDone, namesOf, type Deed, type Lists, type Step } from "./whoCanSee";
-import { toast } from "./store";
+import { deedDone, namesOf, whyLook, type Deed, type Lists, type Step } from "./whoCanSee";
+import { contexts, toast } from "./store";
 
 /** What was in front when it was asked: the item is only named, since it is seen by whoever sees the place it is shared in. */
 export interface SeeSheet { scope: CollabScope; item?: string; /** Go straight to asking for more access. */ ask?: boolean }
@@ -19,15 +19,23 @@ export function openWhoSees(scope = activeTeamScope.peek(), opts: Omit<SeeSheet,
 }
 export const closeWhoSees = (): void => { seeSheet.value = null; };
 
+/** Why this person may look here and not change it, from their own roles: nothing has to be read for it. */
+export function whyLookHere(scope: CollabScope): string {
+  const ws = contexts.value?.accounts.find((a) => a.id === scope.account)?.orgs.find((o) => o.id === scope.orgId)?.workspaces.find((w) => w.id === scope.workspaceId);
+  const project = scope.kind === "project" ? ws?.projects.find((p) => p.id === scope.projectId)?.role : undefined;
+  // In a project another workspace shares, only the role somebody has in it counts.
+  return whyLook(scope.guest ? "guest" : ws?.role === "viewer" && !scope.sharedFrom ? "workspace" : project === "viewer" ? "project" : undefined, namesOf(scope));
+}
+
 const enc = encodeURIComponent;
 const members = async (scope: CollabScope, path: string) => membersOf(await api.portal<unknown>(scope.account ?? "", "GET", path));
 
-/** Read the lists. A guest of one project may not read its workspace: that list is null then. Any other failure is thrown. */
+/** Read the lists. The members of a workspace that only takes part do not see the project, so that list is not read. A guest of one project may not read its workspace: that list is null then. Any other failure is thrown. */
 export async function readLists(scope: CollabScope): Promise<Lists> {
   const org = `orgs/${enc(bare(scope.orgId ?? ""))}/members`, ws = `workspaces/${enc(bare(scope.workspaceId))}/members`;
   const [owners, admins, guests, leaving, workspace, project] = await Promise.all([
     members(scope, `${org}?role=owner`), members(scope, `${org}?role=admin`), members(scope, `${org}?role=guest`), members(scope, `${org}?status=offboarding`),
-    members(scope, ws).catch((e: unknown) => { if (scope.kind === "project" && e instanceof HostError && (e.status === 403 || e.status === 404)) return null; throw e; }),
+    scope.sharedFrom ? null : members(scope, ws).catch((e: unknown) => { if (scope.kind === "project" && e instanceof HostError && (e.status === 403 || e.status === 404)) return null; throw e; }),
     scope.kind === "project" ? members(scope, `${placePath(scope)}/members`) : null,
   ]);
   const ids = (list: { userId: string }[]) => new Set(list.map((m) => m.userId));

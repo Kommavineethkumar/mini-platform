@@ -9,9 +9,11 @@ const HUES = 8;
 /** What a box holds while it is typed in: words, as a page's form has them. */
 export type Typed = string | boolean;
 
-export function Value({ f, r, bulk, whole = false }: { f: TableField; r: AppRecord; bulk: Bulk; whole?: boolean }) {
+export function Value({ t, f, r, bulk, whole = false }: { t: TableSpec; f: TableField; r: AppRecord; bulk: Bulk; whole?: boolean }) {
   const v = r[f.name];
   if (f.type === "yesno") return <span class="bd-dv-tick" data-on={v === true ? "" : undefined}>{v === true && <Icon name="check" size={11} />}<span class={whole ? undefined : "sr-only"}>{v === true ? "Yes" : "No"}</span></span>;
+  const why = f.works && tools.blank(v) ? tools.unworked(t, r, f.name) : "";
+  if (why) return <span class="muted ell" title={why}>{why}</span>;
   if (tools.blank(v)) return <span class="bd-dv-none" aria-hidden="true">–</span>;
   if (f.type === "choice") {
     const at = f.options?.indexOf(String(v)) ?? -1;
@@ -22,12 +24,13 @@ export function Value({ f, r, bulk, whole = false }: { f: TableField; r: AppReco
     const name = bulk.show(f, v);
     return name ? <span class="bd-dv-link"><Icon name="link" size={11} /><span>{name}</span></span> : <span class="muted">Deleted {f.name ? tools.say(f) : ""}</span>;
   }
+  if (f.type === "record") return <span class="bd-dv-link"><Icon name={(v as { ref?: string }).ref ? "link" : "edit"} size={11} /><span>{bulk.show(f, v)}</span></span>;
   if (f.type === "file") return <span class="bd-dv-link"><Icon name="file" size={11} /><span>{bulk.show(f, v)}</span></span>;
-  return <span class={f.type === "number" ? "num" : f.type === "date" || f.type === "datetime" ? "num" : f.works ? "muted" : undefined}>{bulk.show(f, v)}</span>;
+  return <span class={f.type === "number" ? "num" : f.type === "date" || f.type === "datetime" ? "num" : f.works ? "muted" : undefined}>{f.type === "long" ? tools.plain(v) : bulk.show(f, v)}</span>;
 }
 
 export const typedOf = (f: TableField, v: unknown): Typed =>
-  f.type === "yesno" ? v === true : Array.isArray(v) ? v.join(v.some((x) => String(x).includes(",")) ? "\n" : ", ") : v === null || v === undefined || typeof v === "object" ? "" : String(v);
+  f.type === "yesno" ? v === true : Array.isArray(v) ? v.join(v.some((x) => String(x).includes(",")) ? "\n" : ", ") : v === null || v === undefined ? "" : typeof v === "object" ? (f.type === "record" ? String((v as { name?: unknown }).name ?? "") : "") : String(v);
 /** What was typed, as the app's own check takes it: a list with commas in its words is one to a line. */
 export const givenOf = (f: TableField, v: Typed): unknown =>
   (f.type === "list" && typeof v === "string" ? v.split(v.includes("\n") ? /\n/ : /,/).map((s) => s.trim()).filter(Boolean) : v);

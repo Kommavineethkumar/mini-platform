@@ -57,7 +57,7 @@ describe("the list", () => {
     expect([...document.querySelectorAll(".bd-shelf-group")].map((g) => g.textContent)).toEqual([...READY_GROUPS]);
     expect(document.querySelectorAll('.bd-shelf-card[tabindex="0"]')).toHaveLength(1);
     await type("stock list");
-    expect(names()).toEqual(["Shop stock"]);
+    expect(names()).toEqual(["Shop stock", "Branch stock"]);
     await type("");
     await click("Learning");
     expect(names()).toEqual(READY.filter((r) => r.group === "Learning").map((r) => r.name));
@@ -207,11 +207,11 @@ describe("Make an app in the launcher", () => {
   const titles = (a: ReturnType<typeof makeScreen>) => items(a).map((i) => i.title);
   it("offers to describe one first, then every ready-made app", () => {
     expect(titles(makeScreen())).toEqual(["Describe your own app", ...READY.map((r) => r.name)]);
-    expect(titles(makeScreen({ query: "stock list" }))).toEqual(["Shop stock"]);
+    expect(titles(makeScreen({ query: "stock list" }))).toEqual(["Shop stock", "Branch stock"]);
   });
   it("puts what fits after the person's own apps in Mini's results, with the words typed", () => {
     const mine: LauncherAnswer = { screen: "list", items: [{ id: "a", title: "Stock of the shed" }] };
-    expect(titles(readyFound(mine, "stock list"))).toEqual(["Stock of the shed", "Shop stock"]);
+    expect(titles(readyFound(mine, "stock list"))).toEqual(["Stock of the shed", "Shop stock", "Branch stock"]);
     expect(items(readyFound(mine, "stock list"))[1].keywords).toEqual(["stock", "list"]);
     expect(readyFound(mine, " ")).toBe(mine);
     expect(readyFound(mine)).toBe(mine);
@@ -224,12 +224,12 @@ describe("Make an app in the launcher", () => {
     expect(checkLauncherScreen(screen)).toBeNull();
     expect(own).toMatchObject({ subtitle: "Food for the scout camp", icon: "window", detail: { text: "Keeps [things](https://example.com)" } });
     expect(own.detail?.markdown).toBeUndefined();
-    expect(titles(makeScreen({ query: "scout" }, [pantry]))).toEqual(["Pantry"]);
+    expect(titles(makeScreen({ query: "scout" }, [pantry]))).toEqual(["Pantry", "Helpers"]);
     expect(items(makeScreen({}, [{ ...pantry, about: "" }]))[1].subtitle).toBe("Your starter");
   });
   it("puts their own starters before the ready-made ones in Mini's results, three in all", () => {
     const none: LauncherAnswer = { screen: "list", items: [] };
-    expect(titles(readyFound(none, "stock", [{ ...pantry, about: "Stock at home" }]))).toEqual(["Pantry", "Shop stock"]);
+    expect(titles(readyFound(none, "stock", [{ ...pantry, about: "Stock at home" }]))).toEqual(["Pantry", "Shop stock", "Branch stock"]);
     expect(items(readyFound(none, "work", [{ ...pantry, about: "For work" }]))).toHaveLength(3);
     expect(readyFound(none, "", [pantry])).toBe(none);
   });
@@ -293,5 +293,24 @@ describe("a frame that WebKitGTK left blank", () => {
       expect(frame.style.opacity).toBe("");
       drawFrame(null, true);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("sharing a starter of one's own", () => {
+  it("says what goes along, and sends it only on Share starter", async () => {
+    const row: StarterRow = { id: "s1", name: "Client list", about: "For each country", icon: "list", has: ["Keeps clients"], at: 1 };
+    const kept = { html: "<!doctype html><html><head><title>Client list</title></head><body><h1>Client list</h1></body></html>", header: { name: "Client list", description: "", icon: "list", permissions: [] }, plan: "" };
+    const publish = vi.fn(async () => ({}) as never), no = async () => { throw new Error("no"); };
+    await show({
+      at: ownEntry(row).id, own: { rows: [row], read: async () => kept, say: no, remove: no },
+      team: { orgLabel: "Acme", rows: [], canPublish: true, read: no, publish, say: no, remove: no },
+    });
+    await click("Share with Acme…");
+    expect(document.body.textContent).toContain("Words and examples written into the app itself go along, so check them first.");
+    expect(publish).not.toHaveBeenCalled();
+    await click("Share starter");
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(publish).toHaveBeenCalledWith(kept, { name: "Client list", about: "For each country" });
+    expect(document.body.textContent).toContain("Shared Client list with Acme.");
   });
 });

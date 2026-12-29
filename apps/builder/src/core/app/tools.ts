@@ -22,11 +22,12 @@
 //
 // `toolWorkerTable`, `toolKit` and `bootTools` are serialised with `toString()`: none may reference anything outside its body.
 // Pure: no DOM at module level, no Preact.
+import { ownDays } from "./days";
 import {
-  codeOnly, jobFunction, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
+  codeOnly, jobFunction, jobFunctionAround, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
 } from "./jobs";
 import { attrsOf } from "./look";
-import { type AppRecord, FIELD_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
+import { type AppRecord, PLAIN_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
 
 export { TOOL_TYPE };
 
@@ -239,7 +240,7 @@ export function toolKit(limits: { answer: number }, records: ReturnType<typeof r
 }
 
 /** The kit's source, made over the record checks both sides have. */
-const toolKitSource = () => `(${toolKit.toString()})(${JSON.stringify({ answer: TOOL_LIMITS.answer })},(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}))`;
+const toolKitSource = () => `(${toolKit.toString()})(${JSON.stringify({ answer: TOOL_LIMITS.answer })},(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)},null,null,null))`;
 const specs = (tools: readonly AppTool[]): ToolSpec[] => tools.map((t) => ({ id: t.id, title: t.title, input: t.input, does: t.does }));
 /** The tables a tool can see: the app's, when any tool uses or links to one. */
 const tablesFor = (tools: readonly AppTool[], html: string): TableSpec[] => (tools.some((t) => uses(t.body, "table") || t.input.some((f) => f.type === "link")) ? tablesOf(html) : []);
@@ -263,7 +264,7 @@ export function toolWorkerSource(ns: string, name: string, html: string, ls: str
   const tables = tablesFor(tools, html);
   const config: ToolWorkerConfig = { name, ls, sites, tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, tools: specs(tools).map((t) => ({ ...t, action: toolActionId(ns, t.id) })) };
   const bodies = tools.map((t) => `${JSON.stringify(t.id)}:${jobFunction(t.body, "input,")}`).join(",\n");
-  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables)},(${mini}))`;
+  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables, html)},(${mini}))`;
 }
 
 /** Serialised into worker.js: runs in QuickJS with no window, where `ctx` is the only way out. */
@@ -324,7 +325,7 @@ export function toolBootSource(html: string): string {
   if (tools.length === 0) return "";
   const tables = tablesFor(tools, html);
   const config: ToolBootConfig = { tools: specs(tools), tables, rows: RECORD_LIMITS.rows };
-  return `\n(${bootTools.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},${tableKitSource(tables)});`;
+  return `\n(${bootTools.toString()})(window,${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},${tableKitSource(tables, html)});`;
 }
 
 /** The tools' own functions, one `<script>` each, as jobs.ts `jobPageScripts` writes the jobs'. */
@@ -332,8 +333,8 @@ export function toolPageScripts(html: string, before: string): string {
   let out = "";
   const lines = (text: string) => text.split("\n").length;
   for (const t of toolsOf(html)) {
-    const open = `<script>__mbTool(${JSON.stringify(t.id)},${jobFunction("\u0000", "input,")}`.split("\u0000")[0] ?? "";
-    out += `${open}${t.body}\n},{at:${lines(before + out + open)},from:${lines(html.slice(0, t.bodyAt))}})</script>`;
+    const [start, end] = jobFunctionAround(t.body, "input,"), open = `<script>__mbTool(${JSON.stringify(t.id)},${start}`;
+    out += `${open}${ownDays(t.body)}${end},{at:${lines(before + out + open)},from:${lines(html.slice(0, t.bodyAt))}})</script>`;
   }
   return out;
 }
@@ -355,10 +356,10 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
       if (!tool || !body) throw new Error(`This app has no tool called "${String(id)}".`);
       const mini = given();
       // The records as the page shows them. What the Agent gets has no examples in it; a button on the page may well be tried on them.
-      type PageTable = { all(): AppRecord[]; restore(record: unknown): unknown; remove(id: string): unknown };
+      type PageTable = Parameters<typeof kit.pageRows>[0] & { restore(record: unknown): unknown; remove(id: string): unknown };
       const pageTable = (name: string) => (mini.table as (name: string) => PageTable)(name);
       const rows = new Map<string, AppRecord[]>();
-      if (records && mini.table) for (const t of cfg.tables) rows.set(t.name, pageTable(t.name).all());
+      if (records && mini.table) for (const t of cfg.tables) rows.set(t.name, kit.pageRows(pageTable(t.name)));
       const values = checks.take(tool, cfg.tables, input, (name) => rows.get(name) ?? []);
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
@@ -411,4 +412,4 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
 export const TOOLS_PLAN_TEXT = `when the person wants Mini or its Agent to be able to do something (convert, look up, total, check, draft), or another app could use what this one works out, name a tool: its id, what it does in a few words, its inputs with types, what it returns, and whether it only reads, changes or removes (looking something up on the internet only reads, so it keeps no copy). The Agent and other apps can call it, also while the app is closed, and the app's own page calls the same tool from its button. Finding, adding, changing and removing the records of a table needs no tool: Mini gives those by itself. At most ${TOOL_LIMITS.max}, each worth asking for by name.`;
 
 /** How the builder writes one (prompt.ts). */
-export const TOOLS_BUILD_TEXT = `- Tools, for what Mini's Agent and other apps can ask this app to do: <script type="${TOOL_TYPE}" id="convert" data-title="Convert money" data-about="Converts an amount to another currency at today's rate." data-input='{"amount":"number!","from":"text!","to":"text!"}' data-output='{"amount":"number","date":"date"}'>code</script>, one block per tool, before the main script. The code gets input (checked, every field there), has no page (localStorage, mini.table and the other mini calls only, as in a job), is awaited, and ends with return { ... } of plain values. Several records go back as { items: [...] }, left out of data-output. When something is wrong, throw new Error("a plain sentence"). It only reads unless you add data-does="changes" or data-does="removes"; what it saves is kept only when it finishes. A tool that looks something up only returns it; the page saves the last result. load() and save() work in it. Types: ${FIELD_TYPES.filter((t) => t !== "file").join(", ")}. The page uses the same code: const out = await mini.tool("convert", { amount: 5, from: "USD", to: "EUR" }), in try/catch; in Builder's preview it runs over the examples. Do not write one that only lists, adds, changes or removes records of a table.`;
+export const TOOLS_BUILD_TEXT = `- Tools, for what Mini's Agent and other apps can ask this app to do: <script type="${TOOL_TYPE}" id="convert" data-title="Convert money" data-about="Converts an amount to another currency at today's rate." data-input='{"amount":"number!","from":"text!","to":"text!"}' data-output='{"amount":"number","date":"date"}'>code</script>, one block per tool, before the main script. The code gets input (checked, every field there), has no page, as in a job, and ends with return { ... } of plain values; several records go back as { items: [...] }, left out of data-output. When something is wrong, throw new Error("a plain sentence"). It only reads unless you add data-does="changes" or data-does="removes"; what it saves is kept only when it finishes. One that looks something up only returns it; the page saves the last result. Types: ${PLAIN_TYPES.filter((t) => t !== "file").join(", ")}. The page uses the same code: const out = await mini.tool("convert", { amount: 5, from: "USD", to: "EUR" }), in try/catch; in Builder's preview it runs over the examples. Do not write one that only lists, adds, changes or removes records of a table.`;

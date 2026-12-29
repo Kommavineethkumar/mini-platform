@@ -1,5 +1,5 @@
 /* "Since you last looked" (CatchUpCard.tsx): the one card with a colour of its own, while there is something to catch up on. */
-.act-catch { container-type: inline-size; display: grid; gap: var(--sp-3); padding: var(--sp-4); background: linear-gradient(110deg, var(--progress-wash), transparent 55%), var(--c-card-c, var(--raised)); }
+.act-catch { container-type: inline-size; display: grid; gap: var(--sp-3); padding: var(--sp-4); background-color: var(--c-card-c, var(--raised)); background-image: linear-gradient(110deg, var(--progress-wash), transparent 55%); }
 .act-catch h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .act-catch p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
 .act-catch-h { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2) var(--sp-3); }

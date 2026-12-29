@@ -8,6 +8,8 @@
 // turns stay here.
 import { readWorkBlueprint, readWorkScreen, type WorkBlueprint, type WorkScreen } from "@mini/sdk";
 import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
+import { ASK_ID, MAX_ASK } from "@mini/types/appAsks";
+import { cleanLines } from "@mini/types/teamStatus";
 import type { Part } from "./app/changes";
 import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
@@ -130,10 +132,26 @@ export function nameAppParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.nameApp === "string" && INSTALLED.test(p.nameApp) ? p.nameApp : null;
 }
 
+/** `thenShare` beside `nameApp`: Mini's Share window sent the person here, since the name is taken where the app was going. */
+export const thenShareParam = (params: unknown): boolean => rec(params)?.thenShare === "yes";
+
+/** `{ teamApp }` in the view params: an app shown to the team while it is being made, by the key of its card (core/teamApps.ts), from Mini's page of the apps this team made. */
+const TEAM_APP = /^app~[A-Za-z0-9_-]{1,80}~[A-Za-z0-9_-]{1,80}$/;
+export function teamAppParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.teamApp === "string" && TEAM_APP.test(p.teamApp) ? p.teamApp : null;
+}
+
 /** `{ changeApp }` in the view params: an installed app, by its id in Mini, that the person wants to go on building. */
 export function changeAppParam(params: unknown): string | null {
   const p = rec(params);
   return p && !(HANDOFF_KEY in p) && typeof p.changeApp === "string" && INSTALLED.test(p.changeApp) ? p.changeApp : null;
+}
+
+/** `{ changeApp, words, once, ask }` in the view params: Mini's list of what people ask of an app (ui/shell/src/frame/AppAsksDialog.tsx). The words go into that app's box one time, to be read and changed before they are sent; a view that is opened again brings the same `once`. `ask`: which ask it is, among the team's. */
+export function changeWordsParam(params: unknown): { words: string; once: string; ask?: string } | null {
+  const p = rec(params), words = p && typeof p.words === "string" ? cleanLines(p.words, MAX_ASK) : "";
+  return p && changeAppParam(p) && words && typeof p.once === "string" && ID.test(p.once) ? { words, once: p.once, ...(typeof p.ask === "string" && ASK_ID.test(p.ask) ? { ask: p.ask } : {}) } : null;
 }
 
 /** `{ fixVibe: "org.you.stock", once }` in the view params: the app that the vibe check found something in, to put it right one time. A view that is opened again brings the same `once`. */

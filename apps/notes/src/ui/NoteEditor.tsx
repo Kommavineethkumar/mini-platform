@@ -7,7 +7,7 @@ import type { SourceRef } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api } from "../api";
-import { RewindLookPanel } from "../RewindLookPanel";
+import { RewindLookPanel, FindBar, CommentsPanel, AskSheet, WhoRead, SharedVersion, HistoryPanel, RunBlock } from "../later";
 import type { RewindLook } from "../rewindLook";
 import { scrollToTopLine, topLine, type TopLine } from "../placeView";
 import type { StainMark } from "../stainMarks";
@@ -20,17 +20,16 @@ import { BatonReviewSlot, BatonStripSlot } from "../labs/BatonSlots";
 import { AlsoOnMenu, SurfaceStrip } from "../labs/SurfaceStrip";
 import type { Baton } from "../labs/useBaton";
 import type { Surface } from "../labs/useSurface";
-import { FindBar } from "../find/FindBar";
 import { FoundMarks } from "../find/FoundMarks";
 import { useFind } from "../find/useFind";
 import { CommentBubble, CommentMarks } from "../comments/CommentMarks";
-import { CommentCount, CommentsPanel } from "../comments/CommentsPanel";
+import { CommentCount } from "../comments/CommentsPanel";
 import { COMMENT_KEY, useTextComments } from "../comments/useTextComments";
 import { FormatBar } from "../format/FormatBar";
 import { WordsBar, type MoreButton } from "../format/WordsBar";
 import { useReword } from "../reword/useReword";
 import { MissedNotice } from "../notices/MissedNotice";
-import { AskSheet, AskedLine, ReadCount, WhoRead } from "../reads/ReadsView";
+import { AskedLine, ReadCount } from "../reads/ReadsView";
 import type { Reads } from "../reads/useReads";
 import { ListKeys } from "../insert/ListKeys";
 import { QuickInsert } from "../insert/QuickInsert";
@@ -41,7 +40,6 @@ import { useLabSwitch } from "../labSwitch";
 import { LiveMarks } from "../livemarks/LiveMarks";
 import { Markdown } from "../markdown";
 import { useChangeLine } from "../rich/useChangeLine";
-import { SharedVersion } from "../past/SharedVersion";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
 import type { GoWay } from "../gothrough/useGoThrough";
@@ -49,6 +47,8 @@ import type { LiveWindowState } from "../liveWindows";
 import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
 import { LiveParts, drawPart, startTrail, type PartsView } from "../liveparts/LivePart";
 import type { LivePartsUse } from "../liveparts/useLiveParts";
+import { drawMention, drawRecord, RecordCardsContext } from "../teamrecords/RecordCard";
+import { useTeamRecords } from "../teamrecords/useTeamRecords";
 import { useMoveWords } from "../movewords/useMoveWords";
 import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
@@ -88,7 +88,6 @@ import { useTodoWho } from "../who/useTodoWho";
 import { useTemplates } from "../templates/useTemplates";
 import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
-import { HistoryPanel } from "./NoteHistory";
 import { useBrought, useModeSettle } from "./motion";
 import { BACK_KEY } from "./useLinkTrail";
 import { useSplitScroll } from "./useSplitScroll";
@@ -105,7 +104,6 @@ import { CameFrom } from "./CameFrom";
 import { FactsButton } from "../facts/FactsButton";
 import type { Place } from "../facts/footnotes";
 import { layOutRow, OnBoardsChip, useOnBoards } from "./OnBoards";
-import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
 import { useStepsThis } from "../runs/stepsThis";
 import { useMakeAppTable, useMakeAppThis } from "../makeAppThis";
@@ -142,6 +140,8 @@ export interface NoteEditorProps {
   deleting: string | null; onDelete: () => void; onShareBrief: () => void; onPublish?: () => void; onAddToTask?: () => void; copy: () => Promise<boolean>;
   /** A new note with the same words (App.tsx `copyNote`). */
   onCopyNote: () => void;
+  /** Take the note to another workspace of theirs. Absent: there is none, or they may not. */
+  onMoveAway?: (() => void) | undefined;
   /** Export the open note or all of them; import notes (NoteFiles.tsx). */
   files: Pick<NoteFiles, "written" | "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
@@ -226,13 +226,12 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
   return words;
 }
 
-/** The app a fact is from, or the very thing in it. One that is in another workspace says so and opens nothing. */
+/** A line that Preview draws as something of its own: a record of an app the team made, or a part of another note. */
+const drawLine = (line: string, n: number) => drawRecord(line) ?? drawPart(line, n);
+/** The app a fact is from, or the very thing in it. One in another workspace of theirs opens there; Mini says so when it is nobody's they are in. */
 const openApp = ({ app, item }: Place) => {
   if (item) {
-    const here = mini.context, bare = (id: string | undefined) => (id ?? "").slice((id ?? "").lastIndexOf("/") + 1);
-    if (item.workspace && bare(here?.workspace) !== item.workspace) { void mini.ui.toastError("That item is in another workspace. Switch to it, then open the link again."); return; }
-    const { project: _, ...place } = here ?? { workspace: "" };
-    if (mini.shared?.openItem({ app, key: item.key, ...(item.workspace ? { context: { ...place, ...(item.project ? { project: item.project } : {}) } } : {}) })) return;
+    if (mini.shared?.openItem({ app, key: item.key, ...(item.workspace ? { context: { workspace: item.workspace, ...(item.project ? { project: item.project } : {}) } } : {}) })) return;
   }
   try { mini.ui.openView({ app, view: "main" }); } catch { void mini.ui.toastError("That app could not be opened. Try again."); }
 };
@@ -240,7 +239,7 @@ const openApp = ({ app, item }: Place) => {
 export function NoteEditor({
   refs,
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashError, loadTrash, trashed, purging, restoreNote, setConfirmPurge,
-  showAs, whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, look, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
+  showAs, whereKept, back, startNew, startFrom, startKind, onMoveAway, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, look, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
   surface, baton, history, actionItems, handOff, changeWithUndo, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, start, onBringBack, going, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, liveParts, backlinks, openNote, openLinked, leftBy, goBack, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -328,6 +327,7 @@ export function NoteEditor({
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, noteId: sel.kind === "note" ? sel.id : null, flush, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
+  const records = useTeamRecords({ text: previewDraft, shown: showPreview && !previewing, workspace: ctx?.workspace, taRef, blocked: locked || readOnly || !!conflict, visit, project: !personalCopy && room?.scope.kind === "project" });
   const moveWords = useMoveWords({ on: useLabSwitch("labsMoveWords") && !previewing, sel, draft, text: previewDraft, mode, notes, room, shared: team && !personalCopy && room ? `Everyone in ${scopeName(room.scope)} can read these notes.` : null, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, upsert, refresh, announce });
   const folds = useFolds({ on: noteParts, noteId: sel.kind === "note" ? sel.id : null, workspace: workspace.current, text: previewDraft, mode, looking: find?.open ? { key: `find ${find.open}`, words: () => [find.last.query] } : found ? { key: `${found.times} ${found.query}`, words: () => found.query.split(/\s+/) } : null, previewRef });
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
@@ -452,7 +452,7 @@ export function NoteEditor({
               </button>}
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
                 surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={mayWriteHere(mini) ? onAddToTask : undefined} onDelete={onDelete} changeKind={changeKind} onLook={current && look.start ? () => look.start?.(current, document.querySelector<HTMLElement>('.editor .editor-actions button[aria-label="More"]')) : undefined} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onForSomeone={forSomeone.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSteps={workThrough} onMakeApp={makeApp} onMakeCards={makeCards} onSources={cited.start} openTogether={openTogether} onGather={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} support={support} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} layOut={layOutRow(ownNote, onBoards, hasBody(draft), flush, () => selRef.current.kind === "note" && selRef.current.id === ownNote)} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
-                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} going={previewing ? undefined : going} onCalm={calm.start} onPresent={present.start} onAloud={aloud.start} selected={selected} sendTo={(words) => void sendTo(words)} />
+                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} onMoveAway={current && sel.kind === "note" ? onMoveAway : undefined} going={previewing ? undefined : going} onCalm={calm.start} onPresent={present.start} onAloud={aloud.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {forSomeone.sheet}
               {boardSend.sheet}
@@ -520,7 +520,7 @@ export function NoteEditor({
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && <LineRoom taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && liveMarks && <LiveMarks key={`${shown.current.visit} ${calm.type}`} taRef={taRef} notes={notes} hasNote={hasNote} />}
-              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} />}
+              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} onDraw={pictures.startDrawing} onRecord={pictures.startRecording} onTeamRecord={records.start} records={records.mentions} />}
               {showWrite && who?.given && <GivingEar taRef={taRef} given={who.given} mates={who.mates} noteId={sel.kind === "note" ? sel.id : null} draft={draft} />}
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
@@ -533,9 +533,11 @@ export function NoteEditor({
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
+                  <RecordCardsContext.Provider value={records.cards}>
                   <LiveParts.Provider value={partsView}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} part={drawPart} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} part={drawLine} mention={drawMention} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
                   </LiveParts.Provider>
+                  </RecordCardsContext.Provider>
                   </LiveWindowsContext.Provider>
                 </div>
               )}
@@ -556,6 +558,7 @@ export function NoteEditor({
             {pictures.strip}
             {parts.strip}
             {moveWords.strip}
+            {records.picker}
             </>
           )}
           {!previewing && backlinks.length > 0 && (

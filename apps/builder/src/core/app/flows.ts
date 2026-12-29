@@ -43,6 +43,8 @@ export interface EverydayConfig {
   /** Longest wait for something to show, gone or be saved. Search boxes often wait a moment before they filter. */
   showMs: number;
   maxValue: number;
+  /** What the page's own language calls the usual buttons, beside the English word for each (words.ts `actionWords`). Absent: English. */
+  words?: ReadonlyArray<readonly [string, readonly string[]]>;
 }
 
 /** Names no app has in its sample content, short enough for a short field. The second is what the first is changed to. */
@@ -77,8 +79,10 @@ const FAULTS: Readonly<Record<EverydayStep, string>> = {
   remove: "Removing an item does not work: Remove was pressed and the item is still there. Take the record out by id, save and draw again.",
   undo: "Removing can't be taken back. Removing an item must show undoToast(text, undo), and Undo must put the same record back where it was.",
 };
-export const everydayCode = (step: EverydayStep): `use.${EverydayStep}` => `use.${step}`;
-export const EVERYDAY_CODES: ReadonlySet<string> = new Set(EVERYDAY_STEPS.map(everydayCode));
+export const everydayCode = (step: EverydayStep): `everyday.${EverydayStep}` => `everyday.${step}`;
+/** An error the app hit while it was being used, which its first runs did not show. */
+export const EVERYDAY_ERROR = "everyday.error";
+export const EVERYDAY_CODES: ReadonlySet<string> = new Set([...EVERYDAY_STEPS.map(everydayCode), EVERYDAY_ERROR]);
 
 /** The faults as problems for the engine. Warnings: the app runs, so what it does right stays usable while these are fixed. */
 export function everydayProblems(report: EverydayReport): SmokeProblem[] {
@@ -148,6 +152,7 @@ function everydayInFrame(
   const EDIT = /\b(?:edit|rename|change|modify)\b/i;
   const REMOVE = /\b(?:delete|remove|trash|bin|discard)\b/i;
   const MORE = /\b(?:more|menu|options|actions)\b|^\s*[⋯⋮…]\s*$/i;
+  const MANY = /\b(?:all|everything|examples?|samples?)\b/i;
   const SEARCH = /\b(?:search|find|filter)\b/i;
   const NUMBER = /\b(?:amount|price|cost|qty|quantity|how (?:many|much|long|far)|minutes?|hours?|rate|total|age|weight|calories|reps|sets|distance|duration|score|budget|percent)\b/i;
   const TEXTS = ["text", "search", ""];
@@ -161,7 +166,7 @@ function everydayInFrame(
     }
   };
   const shown = (el: Element) => {
-    if (el.closest("[data-mini-jobs]") || el.closest("dialog:not([open])")) return false;
+    if (el.closest("[data-mini-jobs]") || el.closest("dialog:not([open])") || (el.closest("details:not([open])") && !el.closest("summary"))) return false;
     for (let n: Element | null = el; n; n = n.parentElement) {
       const cs = win.getComputedStyle(n);
       if ((n as HTMLElement).hidden || cs.display === "none" || Number.parseFloat(cs.opacity) === 0) return false;
@@ -170,7 +175,12 @@ function everydayInFrame(
   };
   const tidy = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
   const name = (el: Element) => tidy(el.getAttribute("aria-label") || el.textContent || (el as Control).value || el.getAttribute("title")).slice(0, 60);
-  const named = (el: Element, re: RegExp) => [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title"), el.tagName === "INPUT" ? (el as Control).value : ""].some((v) => tidy(v) !== "" && re.test(tidy(v)));
+  // A button in the app's language is read as the English word for what it does: "Speichern" as "save Speichern".
+  const read = (words: string) => {
+    const low = words.toLowerCase(), says = cfg.words?.find(([, list]) => list.some((w) => low.includes(w)));
+    return says ? `${says[0]} ${words}` : words;
+  };
+  const named = (el: Element, re: RegExp) => [el.textContent, el.getAttribute("aria-label"), el.getAttribute("title"), el.tagName === "INPUT" ? (el as Control).value : ""].some((v) => tidy(v) !== "" && (re.test(tidy(v)) || re.test(read(tidy(v)))));
   /** What is in front: the open dialog, else the page. */
   const front = (): Element => {
     const open = Array.from(doc.querySelectorAll("dialog[open], [role=dialog], [aria-modal=true]")).filter(shown);
@@ -275,6 +285,28 @@ function everydayInFrame(
         return /decimal|numeric/.test(f.inputMode) || NUMBER.test(about(el)) ? "12" : "Test";
     }
   };
+  /** The fields this run filled besides the name: when the form says no, they are what a person would leave out. */
+  const extras = new Set<Field>();
+  /** A field that offers what is there already (a client, a room): one of those is picked, as a made-up name may be refused. */
+  const pick = (el: Field) => {
+    const f = el as HTMLInputElement;
+    const known = Array.from(f.list?.options ?? []).find((o) => o.value !== "");
+    if (known) {
+      put(f, known.value);
+      return true;
+    }
+    if (f.getAttribute("role") !== "combobox") return false;
+    const list = () => doc.getElementById(f.getAttribute("aria-controls") ?? f.getAttribute("aria-owns") ?? "") ?? f.parentElement;
+    f.focus();
+    for (const words of ["", "a", "Test"]) {
+      put(f, words);
+      const option = Array.from(list()?.querySelectorAll<HTMLElement>("[role=option]") ?? []).find(shown);
+      if (!option) continue;
+      option.click();
+      return true;
+    }
+    return true;
+  };
   /** Fills a form as a person would, with `mark` as the name of the thing. False when it asks for something this run cannot give. */
   const complete = (fields: Field[], mark: string): "named" | "unnamed" | "stuck" => {
     const texts = fields.filter((el) => isText(el) && !isSearch(el) && !/decimal|numeric/.test((el as HTMLInputElement).inputMode) && !NUMBER.test(about(el)));
@@ -307,8 +339,11 @@ function everydayInFrame(
         if (option) put(el, option.value);
         continue;
       }
+      if (pick(el)) continue;
       const value = sensible(el);
-      if (value !== null) put(el, value);
+      if (value === null) continue;
+      put(el, value);
+      extras.add(el);
     }
     return main ? "named" : "unnamed";
   };
@@ -321,9 +356,16 @@ function everydayInFrame(
   };
   /** What the form says is wrong with what was put in, if it says so. */
   const refusal = (scope: Element) => {
-    if (Array.from(scope.querySelectorAll("input, select, textarea")).some((el) => shown(el) && (el as HTMLInputElement).validity?.valid === false)) return "the form asks for something else";
+    if (Array.from(scope.querySelectorAll("input, select, textarea")).some((el) => shown(el) && ((el as HTMLInputElement).validity?.valid === false || el.getAttribute("aria-invalid") === "true"))) return "the form asks for something else";
     const said = Array.from(scope.querySelectorAll("[role=alert], .form-error, .error, [aria-live]")).find((el) => shown(el) && tidy(el.textContent) !== "");
     return said ? `the form said "${tidy(said.textContent).slice(0, 80)}"` : undefined;
+  };
+  /** Takes out what this run made up and the form will not have. False when there is nothing to take out. */
+  const lessen = (scope: Element) => {
+    const ours = fieldsIn(scope).filter((el) => extras.has(el) && !el.required && el.value !== "");
+    const wrong = ours.filter((el) => el.getAttribute("aria-invalid") === "true");
+    for (const el of wrong.length ? wrong : ours) put(el, "");
+    return ours.length > 0;
   };
   /** A small form in the page is the nearest box that holds both the button and a field to type in. */
   const around = (el: Element) => {
@@ -411,9 +453,16 @@ function everydayInFrame(
       const held = JSON.stringify(store.dump());
       const read = pageText();
       const main = fields.find((f) => f.value === text);
-      if (save) await press(save);
-      else if (main) enter(main);
-      await until(() => JSON.stringify(store.dump()) !== held && !scope?.matches("dialog[open]"));
+      const asked = tidy(scope.textContent);
+      const send = async () => {
+        if (save) await press(save);
+        else if (main) enter(main);
+        await until(() => JSON.stringify(store.dump()) !== held && !scope?.matches("dialog[open]"));
+      };
+      await send();
+      if (!stored(text) && scope.isConnected && refusal(scope) && lessen(scope)) await send();
+      /** The form is still up with the name in it, and says something it did not say before. */
+      const stays = () => scope?.isConnected === true && inDialog(scope) && front() === scope && main !== undefined && shown(main) && main.value === text && !stored(text);
       await mb.flush();
       // One thing leads to another: a person first, then their time off. Each further form is filled in and saved the same way.
       for (let more = 0; more < 3 && inDialog(front()) && !fieldsIn(front()).every((f) => fields.includes(f)) && !refusal(front()); more++) {
@@ -444,8 +493,18 @@ function everydayInFrame(
         await goBack();
         continue;
       }
-      if (await lookFor(text)) {
+      if (stays() && tidy(scope.textContent) !== asked) {
+        unclear = `after "${name(save ?? way)}" the form stayed open and said something else`;
+        await goBack();
+        continue;
+      }
+      if (!stays() && (await lookFor(text))) {
         if (await keeps(text)) mark = text;
+        else if (!byWords.includes(way)) {
+          // A main button that does not say Add may be about something else, such as a count of an example.
+          unclear = `"${label}" showed the name but may not add anything`;
+          continue;
+        }
         saved = store.dump();
         if (!mark) note("keep", "broken", "the new item is on the page but was not saved");
         return found("add", "works", `"${label}"`);
@@ -468,6 +527,25 @@ function everydayInFrame(
     return found("add", unclear ? "unclear" : "none", unclear || undefined);
   };
 
+  let current = cfg.marks.first as string;
+  /** The button that says `want` in one of the menus in front (the item's own page has More, too). Menus of other rows are left alone. */
+  const inMenus = async (want: RegExp) => {
+    const menus = buttons(front()).filter((b) => (named(b, MORE) || b.getAttribute("aria-haspopup") === "menu") && b.tagName !== "SUMMARY");
+    const own = menus.filter((b) => {
+      const row = b.closest("li, tr, article, [role=listitem], [role=row], [data-id], .card, .row, .item");
+      return !row || (row.textContent ?? "").includes(current);
+    });
+    for (const more of own.reverse().slice(0, 4)) {
+      if (!more.isConnected || !shown(more)) continue;
+      const before = new Set(buttons(doc.body));
+      await press(more);
+      const hit = buttons(doc.body).find((b) => !before.has(b) && named(b, want) && !MANY.test(name(b)));
+      if (hit) return hit;
+      if (more.isConnected && more.getAttribute("aria-expanded") === "true") await press(more);
+    }
+    return undefined;
+  };
+
   /** The row, card or line an item is drawn in. */
   const rowOf = (text: string) => {
     const at = places(text, front());
@@ -480,7 +558,7 @@ function everydayInFrame(
     return { el, box: n };
   };
   /** Opens the item: by its own Edit button, its name, the row itself, or a menu in the row. Stops when `there` says so. */
-  const open = async (text: string, there: () => boolean) => {
+  const open = async (text: string, there: () => boolean, edits = false) => {
     if (there()) return true;
     const steps: Array<(row: { el: Element; box: Element }) => Control | undefined> = [
       ({ box }) => buttons(box).find((b) => named(b, EDIT)),
@@ -497,8 +575,8 @@ function everydayInFrame(
       await press(el);
       if (there()) return true;
       // A detail view or a menu opened, with its own way in.
-      const next = buttons(front()).find((b) => named(b, EDIT) && b !== el);
-      if (next && step !== steps[0]) {
+      const next = step === steps[0] ? undefined : (buttons(front()).find((b) => named(b, EDIT) && b !== el) ?? (edits ? await inMenus(EDIT) : undefined));
+      if (next) {
         await press(next);
         if (there()) return true;
       }
@@ -507,11 +585,10 @@ function everydayInFrame(
     return false;
   };
 
-  let current = cfg.marks.first as string;
   const edit = async () => {
     typed.clear();
     const next = cfg.marks.second;
-    if (!(await open(current, () => holding(current) !== undefined))) return note("edit", "none");
+    if (!(await open(current, () => holding(current) !== undefined, true))) return note("edit", "none");
     const field = holding(current) as Field & HTMLElement;
     const scope = inDialog(front()) ? front() : field.form ?? around(field) ?? doc.body;
     if (field.isContentEditable && field.value === undefined) {
@@ -578,7 +655,7 @@ function everydayInFrame(
   const remove = async () => {
     const there = () => places(current).length > 0;
     if (!there()) return note("remove", "none");
-    const removers = (root: Element) => buttons(root).filter((b) => named(b, REMOVE) && !/\ball\b|everything/i.test(name(b)));
+    const removers = (root: Element) => buttons(root).filter((b) => named(b, REMOVE) && !MANY.test(name(b)));
     asked = false;
     const row = rowOf(current);
     let button = row ? removers(row.box)[0] : undefined;
@@ -593,7 +670,7 @@ function everydayInFrame(
       // The item's own form or page has it.
       await goBack();
       await open(current, () => removers(front()).length > 0 && (inDialog(front()) || holding(current) !== undefined || places(current).length > 1));
-      button = removers(front())[0];
+      button = removers(front())[0] ?? (await inMenus(REMOVE));
     }
     if (!button) {
       await goBack();
@@ -613,7 +690,7 @@ function everydayInFrame(
     }
     const gone = await until(() => !there());
     // Undo is offered for a few seconds only, so it is looked for at once.
-    const undoer = () => buttons(doc.body).find((el) => /^\W*undo\b/i.test(name(el)));
+    const undoer = () => buttons(doc.body).find((el) => /^\W*undo\b/i.test(read(name(el))));
     if (gone && !asked) await until(() => undoer() !== undefined);
     const undo = undoer();
     // Something else went: in an app that is one form, the name was in a part of it that stays.

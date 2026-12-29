@@ -24,16 +24,13 @@ vi.mock("@mini/sdk", () => ({
 import { App } from "../src/App";
 import { across, followTop } from "../src/ui/useSplitScroll";
 
-/** Says how wide the pane is, as the browser does. */
-let sayWidth = (_w: number) => {};
-globalThis.ResizeObserver = class { constructor(cb: ResizeObserverCallback) { this.cb = cb; } cb: ResizeObserverCallback; observe(el: Element) { if (el.classList.contains("notes")) sayWidth = (width) => this.cb([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 const host = document.createElement("div");
 document.body.append(host);
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const box = () => { const ta = host.querySelector<HTMLTextAreaElement>("textarea.body"); if (!ta) throw new Error("no text box"); return ta; };
 const row = (id: string) => { const r = host.querySelector<HTMLButtonElement>(`button[data-row="${id}"]`); if (!r) throw new Error(`no row ${id}`); return r; };
 const pick = async (id: string) => { row(id).focus(); await act(async () => { row(id).click(); }); await tick(12); };
-const key = async (el: HTMLElement, k: string) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }); await act(async () => { el.dispatchEvent(e); }); return e.defaultPrevented; };
 
 beforeEach(async () => {
   vi.clearAllMocks();

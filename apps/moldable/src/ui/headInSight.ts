@@ -9,13 +9,13 @@ export function useHeadInSight() {
     const el = box.current, pane = el?.closest<HTMLElement>(".mo-pane"), table = el?.querySelector("table");
     // A table on a page of the notebook is short, and the page scrolls past it as past anything else.
     if (!el || !pane || !table || typeof ResizeObserver === "undefined") return;
-    const fit = (): void => {
+    const place = (): void => {
       el.dataset.table = table.offsetWidth > el.clientWidth ? "wide" : "fits";
       el.style.setProperty("--mo-tabs", `${pane.querySelector<HTMLElement>(".mo-tabbar")?.offsetHeight ?? 0}px`);
       el.style.setProperty("--mo-sees", `${pane.clientHeight}px`);
     };
-    fit();
-    const watch = new ResizeObserver(fit);
+    place();
+    const watch = new ResizeObserver(place);
     watch.observe(pane);
     watch.observe(table);
     return () => watch.disconnect();

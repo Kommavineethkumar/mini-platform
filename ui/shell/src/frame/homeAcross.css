@@ -1,4 +1,4 @@
-/* Today across your workspaces (labs.acrossDay, HomeAcross.tsx): a lane a workspace on one line of hours. No grid, only faint ticks;
+/* Your work across workspaces (labs.acrossDay, HomeAcross.tsx, HomeAcrossWork.tsx): a lane a workspace on one line of hours. No grid, only faint ticks;
    the events are soft shapes in the hue of their workspace's badge, and the line for now is the one strong stroke. Which form is drawn
    (lanes, or a list in a narrow pane) is HomeAcross.tsx's, by the width it has. */
 .ha { --ha-head: calc(var(--sp-12) * 2.75 * var(--text-scale)); --ha-h: max(var(--hit), calc(var(--fs-sm) * 1.8)); --ha-top: calc(var(--fs-sm) * 1.6 + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
@@ -20,7 +20,6 @@
 .ha-name > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .ha-sub { font-weight: var(--fw-regular); font-size: var(--fs-sm); line-height: 1.4; color: var(--muted); text-align: start; }
 .ha-head > button { margin: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; font-family: inherit; }
-.ha-head > button.ha-sub { min-height: var(--hit-sm); }
 .ha-head > button:hover { color: var(--ink); text-decoration: underline; }
 
 /* The events */
@@ -53,7 +52,18 @@
 .ha-when { flex: none; min-width: calc(var(--sp-12) * 1.25 * var(--text-scale)); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ha-rows :is(.home-row-title, .home-row-sub) { white-space: normal; overflow-wrap: anywhere; }
 .ha-over { display: flex; align-items: center; gap: var(--sp-1); }
-.ha .btn.ha-more { align-self: flex-start; }
+.btn.ha-more { align-self: flex-start; }
+.ha:empty { display: none; }
+
+/* What is theirs to do: the page's own rows, with the badge of the workspace before its name. */
+.ha-in { display: flex; align-items: center; gap: var(--sp-15); }
+.ha-in > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ha-in > :first-child { flex: none; }
+/* Who did what is lighter than the thing it is about: "asked you in Pick the palette" would read as one sentence. */
+.ha-lead { color: var(--ink2); font-weight: var(--fw-regular); }
+.ha-due { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ha-due[data-late] { color: var(--warn-ink); font-weight: var(--fw-medium); }
+@container home (max-width: 420px) { .ha-work .home-row-title { white-space: normal; overflow-wrap: anywhere; } }
 
 @media (prefers-contrast: more) { .ha-lane { --ha-edge: var(--ink2); } .ha-hour::before { border-color: var(--hair3); } }
 :root[data-contrast="more"] .ha-lane { --ha-edge: var(--ink2); }

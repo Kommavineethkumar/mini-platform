@@ -54,23 +54,24 @@ export function DecisionRow({ came, me, canWrite, onEdit, onRemove }: { came: De
   );
 }
 
-export function StepRow({ step, me, canWrite, host, board, making, onMake, onOpen, onEdit, onRemove, onFinish }: {
+export function StepRow({ step, me, canWrite, host, board, making, from, onMake, onOpen, onEdit, onRemove, onFinish }: {
   step: NextStep; me: string; canWrite: boolean; /** This person runs the meeting. */ host: boolean;
   /** A task can be made here. */ board: boolean; /** This window is making it. */ making: boolean;
+  /** Which earlier time it is of, where that is not plain. */ from?: string | undefined;
   onMake: () => void; onOpen: (task: string) => void; /** Left out where the step is of an earlier time: it is changed there. */ onEdit?: () => void; onRemove?: () => void; /** Ticks it off, or takes that back. */ onFinish?: ((done: boolean) => void) | undefined;
 }) {
   const { task } = step, mine = step.by === me, name = cut(step.text, 60), on = task?.state === "made" ? task.on : undefined, due = stepDue(step), said = taskSaid(on);
   return (
     <>
       <div class="talk-point">
-        <p class={`talk-step-words${stepDone(step) ? " done" : ""}`}><bdi>{step.text}</bdi> <span class="who-more">· <bdi>{step.who.id === me ? "You" : step.who.name}</bdi>{due && `, by ${dueSaid(due)}`}</span></p>
+        <p class={`talk-step-words${stepDone(step) ? " done" : ""}`}><bdi>{step.text}</bdi> <span class="who-more">· <bdi>{step.who.id === me ? "You" : step.who.name}</bdi>{due && `, by ${dueSaid(due)}`}{from && `, from ${from}`}</span></p>
         {step.done ? <p class="who-say">Done. <bdi>{step.done.by === me ? "You" : step.done.name}</bdi> ticked it off.</p>
           : task?.state === "made" ? <Button size="sm" kind="ghost" icon={on?.done ? "check" : "kanban"} label={`${said}. Open “${name}”`} onClick={() => onOpen(task.id)}>{said}</Button>
           : making ? <p class="who-say">Making the task…</p>
           : task ? <p class="who-say"><bdi>{task.name}</bdi> is making this a task.</p>
           : canWrite && board && <Button size="sm" kind="ghost" icon="plus" label={`Make “${name}” a task`} title="Everyone here can see the Board" onClick={onMake}>Make it a task</Button>}
       </div>
-      {canWrite && <RowMenu label={`More for “${name}”`} name="What to do with this step" groups={[onFinish ? [step.done ? { icon: "refresh", words: "Not done after all", run: () => onFinish(false) } : { icon: "check", words: "It is done", run: () => onFinish(true) }] : [], [
+      {canWrite && <RowMenu label={`More for “${name}”`} name="What to do with this step" groups={[onFinish && (step.done || !on?.done) ? [step.done ? { icon: "refresh", words: "Not done after all", run: () => onFinish(false) } : { icon: "check", words: "It is done", run: () => onFinish(true) }] : [], [
         // Once it is a task, the task is what people go by.
         ...(onEdit && mine && !task && !making ? [{ icon: "edit", words: "Edit", run: onEdit }] : []),
         ...(onRemove && (mine || host) && !making && task?.state !== "making" ? [{ icon: "trash", words: mine ? "Remove" : "Remove for everyone", run: onRemove }] : []),
@@ -96,7 +97,8 @@ export function StepForm({ start, people, me, onSave, onClose, onDraft, onType }
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const input = () => box.current?.querySelector<HTMLInputElement>("input");
-  useLayoutEffect(() => { input()?.focus(); }, []);
+  // The whole form, its button too, is in sight above the dialog's foot.
+  useLayoutEffect(() => { input()?.focus(); box.current?.scrollIntoView?.({ block: "nearest" }); }, []);
   const person = people.find((p) => p.id === who), problem = lineProblem(text), editing = !!start?.text && !onDraft;
   const now = useRef(text);
   const typed = (t: string) => { now.current = t; setText(t); onDraft?.(t); onType?.(t); };

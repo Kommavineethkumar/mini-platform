@@ -9,10 +9,10 @@ import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle
 import { BY_KEY } from "@mini/kit/src/rowStops";
 import {
   DAY_MINUTES, KIND_ICON, KIND_LABEL, MINUTE, addDays, atMinute, clock, dayKey, daysBetween, layoutDay, minuteOfDay, moved, rangeLabel, repeatSaid, resized, snap,
-  spanInDay, startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
+  spanInDay, dayFromKey, startOfDay, statusOf, type Block, type Entry, type Occurrence, type ScheduleEvent, type Span,
 } from "./model";
-import { folded } from "./appDates";
-import { overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
+import { dropAt, folded, movedItem, stepAt, type PutAt } from "./appDates";
+import { isTimed, overlayApp, overlayIcon, overlaysOnDay, type OverlayItem } from "./overlays";
 import { barsOf, isWholeDays, movedDays, wholeSaid, type Bar } from "./wholeDays";
 import type { Visibility } from "./form";
 import type { SharedMilestone } from "./portfolioWeek";
@@ -51,6 +51,8 @@ const HOURS = Array.from({ length: 24 }, (_, h) => h);
 type Gesture = { pointerId: number } & (
   /** `grab`: milliseconds from the event's start to where the pointer took hold of it. */
   | { kind: "move"; id: string; base: ScheduleEvent; grab: number; x: number; y: number; live: boolean; value: ScheduleEvent }
+  /** Another app's date that may be moved: `el` was pressed, and `grab` is also how many days into it that was, for one without a time. */
+  | { kind: "item"; id: string; base: OverlayItem; el: HTMLElement; grab: number; x: number; y: number; live: boolean; to: PutAt }
   | { kind: "resize"; id: string; base: ScheduleEvent; x: number; y: number; live: boolean; value: ScheduleEvent }
   | { kind: "draw"; day: number; anchor: number; x: number; y: number; live: boolean; from: number; to: number });
 
@@ -63,8 +65,11 @@ export interface WeekGridProps {
   /** How tall an hour is. */
   hourPx?: number;
   entries: Occurrence[];
-  /** Other apps' dates: drawn beside the events, never dragged or edited. */
+  /** Other apps' dates: drawn beside the events, and never edited here. */
   overlays: OverlayItem[];
+  /** Which of them this person may put on another day, and what does it: by dragging, or with the arrows as an event. */
+  canMoveItem?: ((item: OverlayItem) => boolean) | undefined;
+  onMoveItem?: ((item: OverlayItem, to: PutAt) => void) | undefined;
   /** Times someone asks about, which are no events yet (whichTime.ts): a press opens the question. */
   marks?: readonly TimeMark[];
   onOpenMark?: (question: string) => void;
@@ -155,7 +160,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries: events, toNow, overlays: items, canMoveItem, onMoveItem, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const px = (minutes: number) => (minutes / 60) * hourPx;
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
@@ -168,6 +173,8 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
   const live = useRef<Gesture | null>(null);
   const latestEntries = useRef(entries);
   latestEntries.current = entries;
+  const latestItems = useRef(items);
+  latestItems.current = items;
   const today = startOfDay(now);
   /** The event a drag was given up on, and where it was in the hand. */
   const gaveUp = useRef<{ key: string; from: DOMRect } | null>(null);
@@ -251,7 +258,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
       boxRef.current ??= columns.current?.getBoundingClientRect() ?? null;
       const at = locate(e.clientX, e.clientY, boxRef.current);
       if (!at) return;
-      if (el && !(g.kind === "move" && isWholeDays(g.base))) edge.over(e.clientX, e.clientY, [{ el, axis: "y" }]);
+      if (el && !(g.kind === "move" ? isWholeDays(g.base) : g.kind === "item" && !isTimed(g.base))) edge.over(e.clientX, e.clientY, [{ el, axis: "y" }]);
       let next: Gesture;
       if (g.kind === "move") {
         const start = atMinute(at.day, Math.round(at.minute)) - g.grab;
@@ -259,6 +266,11 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
         const value = isWholeDays(g.base) ? movedDays(g.base, daysBetween(g.base.start + g.grab, at.day)) : moved(g.base, startOfDay(start), minuteOfDay(start), STEP);
         if (g.live && value.start === g.value.start && value.end === g.value.end) return;
         next = { ...g, live: true, value };
+      } else if (g.kind === "item") {
+        const start = isTimed(g.base) ? atMinute(at.day, Math.round(at.minute)) - g.grab : addDays(at.day, -g.grab);
+        const to = dropAt(g.base, startOfDay(start), minuteOfDay(start), STEP);
+        if (g.live && to.day === g.to.day && to.time === g.to.time) return;
+        next = { ...g, live: true, to };
       } else if (g.kind === "resize") {
         // The end is counted from the day the event starts, so it can be dragged into the next days but not before its start.
         const startDay = startOfDay(g.base.start);
@@ -277,8 +289,8 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
       setGesture(next);
     };
     const finish = (commit: boolean) => {
-      const g = live.current, back = !commit && g?.kind === "move" && g.live ? heldAt(g.id)?.getBoundingClientRect() : undefined;
-      if (g?.kind === "move" && back) gaveUp.current = { key: g.id, from: back };
+      const g = live.current, back = !commit && (g?.kind === "move" || g?.kind === "item") && g.live ? heldAt(g.id)?.getBoundingClientRect() : undefined;
+      if (g && "id" in g && back) gaveUp.current = { key: g.id, from: back };
       clearGesture();
       if (!g || !commit) return;
       if (g.kind === "draw") {
@@ -289,6 +301,11 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
         if (g.live) onCreate(span); else onCreate(span, true);
       } else if (!g.live) {
         if (g.kind === "move") onOpen(g.id);
+        else if (g.kind === "item") onOpenItem(g.base, g.el);
+      } else if (g.kind === "item") {
+        // The app, or a teammate, may have moved it while the pointer was held: what is let go now was aimed at the old place.
+        const current = latestItems.current.find((i) => i.id === g.id);
+        if (current?.day === g.base.day && current.start === g.base.start) onMoveItem?.(current, g.to);
       } else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {
         // A collaborator may change the time or remove edit access while the pointer is held.
         const current = latestEntries.current.find(entry => entry.id === g.id);
@@ -326,10 +343,12 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
 
   // What the grid shows: the entries, with the one being dragged at where it would land.
   const shown = useMemo(() => {
-    if (!gesture || gesture.kind === "draw" || !gesture.live) return entries;
+    if (!gesture || gesture.kind === "draw" || gesture.kind === "item" || !gesture.live) return entries;
     return entries.map((e) => (e.id === gesture.id ? { ...e, value: gesture.value } : e));
   }, [entries, gesture]);
 
+  // The same for another app's date.
+  const overlays = useMemo(() => (gesture?.kind === "item" && gesture.live ? items.map((i) => (i.id === gesture.id ? movedItem(i, gesture.to) : i)) : items), [items, gesture]);
   const overlaysByDay = useMemo(() => days.map((d) => overlaysOnDay(overlays, d)), [days, overlays]);
   // A day on its own has room for all of them.
   const allDay = useMemo(() => overlaysByDay.map((x) => (days.length > 1 ? folded(x.allDay) : x.allDay)), [overlaysByDay]);
@@ -360,7 +379,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
   // heads. Read from the entries and not from `shown`: a drag draws itself, and nothing may slide under the pointer.
   const head = useRef<HTMLDivElement>(null);
   const daysShown = `${firstDay ?? ""}/${days.length}`;
-  const timed = overlaysByDay.flatMap((x) => x.timed);
+  const timed = useMemo(() => days.flatMap((d) => overlaysOnDay(items, d).timed), [days, items]);
   useListMotion(columns, [...entries.map((e) => e.id), ...timed.map((it) => it.id), ...(marks ?? []).map((m) => m.id), ...(away ?? []).map((a) => a.key)], { view: `${daysShown}/${search}`, layout: placeSig(entries, timed) });
   // After the list's own settle, so it takes its place: the lines of the grid stay, so they dim and never go blank.
   useSettle(columns, daysShown, REPLACED);
@@ -448,6 +467,30 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
     const minute = minuteOfDay(v.start) + dir * STEP;
     if (minute >= 0 && minute < DAY_MINUTES) onChange(entry.id, moved(v, day, minute, STEP));
   };
+
+  const movable = (it: OverlayItem): boolean => !!onMoveItem && !!canMoveItem?.(it);
+  /** What makes a date of another app one that can be moved: the pointer, and the arrows an event has. A press still opens it. */
+  const moves = (it: OverlayItem, day: number) => (!movable(it) ? { onClick: (e: { currentTarget: HTMLElement }) => onOpenItem(it, e.currentTarget) } : {
+    // The name keepFocus.ts finds it by, once an arrow took it to another day.
+    "data-moves": "", "data-event": it.id,
+    "aria-keyshortcuts": isTimed(it) ? MOVE_KEYS : "Alt+ArrowLeft Alt+ArrowRight",
+    onPointerDown: (e: PointerEvent & { currentTarget: HTMLElement }) => {
+      if (e.button !== 0 || e.ctrlKey) return;
+      const box = columns.current?.getBoundingClientRect() ?? null, at = locate(e.clientX, e.clientY, box);
+      const grab = isTimed(it) ? (at ? Math.max(0, atMinute(at.day, Math.round(at.minute)) - it.start) : 0) : Math.max(0, daysBetween(dayFromKey(it.day) ?? day, at?.day ?? day));
+      begin({ kind: "item", pointerId: e.pointerId, id: it.id, base: it, el: e.currentTarget, grab, x: e.clientX, y: e.clientY, live: false, to: { day: it.day } }, box);
+    },
+    onClick: (e: MouseEvent & { currentTarget: HTMLElement }) => { if (e.detail === 0) onOpenItem(it, e.currentTarget); },
+    onKeyDown: (e: KeyboardEvent) => {
+      if (!e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+      if (!side && !(dir && isTimed(it))) return;
+      e.preventDefault();
+      const to = stepAt(it, side, dir, STEP);
+      if (to) onMoveItem?.(it, to);
+    },
+  });
+  const itemHint = (it: OverlayItem): string => (movable(it) ? `Drag it to another day, or ${moveHint().replace(/^M/, "m")}` : `Open in ${overlayApp(it)}`);
 
   const block = (b: Block<Cell> & { lead?: number; tail?: number }, day: number) => {
     if (b.value.item) return itemBlock(b as Block<Cell> & { value: Cell & { item: OverlayItem } }, day);
@@ -549,7 +592,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
     );
   };
 
-  /** An item from another app: outlined, not an event, never dragged. A click opens it where it lives. */
+  /** An item from another app: outlined, and not an event. A click opens it where it lives. */
   const itemBlock = (b: Block<Cell> & { value: Cell & { item: OverlayItem } }, day: number) => {
     const it = b.value.item;
     const height = Math.max(px(b.to - b.from), 22);
@@ -560,10 +603,10 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
       <div
         key={`${it.id}@${day}`}
         data-flip-key={flipKey(it.id)}
-        class={`ev ov ${it.source} ${size}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
+        class={`ev ov ${it.source} ${size}${gesture?.kind === "item" && gesture.live && gesture.id === it.id ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
         style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%` }}
       >
-        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={`Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
+        <button type="button" class="ov-body" data-event={it.id} {...stopProps(b.value, day)} aria-label={itemLabel(it, time)} title={itemHint(it)} {...moves(it, day)}>
           <span class="ev-title"><Icon name={overlayIcon(it)} size={12} /><span class="t">{it.title}</span></span>
           <span class="ev-time">{time}</span>
           {size === "md" && <span class="ev-meta">{overlayApp(it)}{it.detail ? ` · ${it.detail}` : ""}</span>}
@@ -631,7 +674,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
   };
 
   const itemLabel = (it: OverlayItem, when: string) =>
-    `${it.title}, from ${overlayApp(it)}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${overlayApp(it)}`;
+    `${it.title}, from ${overlayApp(it)}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. ${movable(it) ? "It can be moved from here" : `Opens in ${overlayApp(it)}`}`;
 
   /** A column in words: the date, whether it is today, and how many events are on it, which the header row only draws. */
   const keptDays = useMemo(() => days.map((d) => keptOn(kept, d)), [days, kept]);
@@ -646,7 +689,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
         <div class="gutter">{secondClock && <ClockHead clock={secondClock} />}</div>
         {/* Hidden from screen readers: each column below says its own date, today and its count. The second clock's button stays. */}
         {days.map((d, i) => (
-          // biome-ignore lint/a11y/useKeyWithClickEvents: D opens the day the keyboard is on (keys.ts).
+          // D opens the day the keyboard is on (keys.ts).
           <div key={d} class={`day-head${d === today ? " today" : ""}${onOpenDay ? " opens" : ""}`} aria-hidden="true" title={onOpenDay ? `Open ${dayLabel(d)} (D)` : undefined} onClick={onOpenDay && (() => onOpenDay(d))}>
             <span class="dow">{dayName(d)}</span>
             <span class="dom">{new Date(d).getDate()}</span>
@@ -681,7 +724,7 @@ export function WeekGrid({ dayLine, remindSaid, days, hourPx = HOUR_PX, entries:
                 </span>
               )}
               {(allDay[i] ?? []).map((it) => (
-                <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · Open in ${overlayApp(it)}` : `Open in ${overlayApp(it)}`} onClick={(e) => onOpenItem(it, e.currentTarget)}>
+                <button key={it.id} type="button" class={`ov-chip ${it.source}${gesture?.kind === "item" && gesture.live && gesture.id === it.id ? " dragging" : ""}`} aria-label={itemLabel(it, dayLabel(d))} title={it.source === "notes" || it.source === "app" ? `${it.title}${it.detail ? ` · ${it.detail}` : ""} · ${itemHint(it)}` : itemHint(it)} {...moves(it, d)}>
                   <Icon name={overlayIcon(it)} size={12} /><span class="t">{it.title}</span>
                 </button>
               ))}

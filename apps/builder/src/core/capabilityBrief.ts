@@ -46,7 +46,7 @@ const APP_HOW: Readonly<Record<UseId, string>> = {
   "activity.read":
     'Declare {"id":"activity.read","reason":"…"}. Call: await mini.activity.list({limit}) gives [{at, kind, action, summary, result}], newest first. Only for an app that is about what happened in Mini.',
   "shared.data":
-    'Declare {"id":"shared.data","reason":"…"}. Call: await mini.sharedData.list() gives [{app, appName, set, title, description, fields, allowed}]; await mini.sharedData.read(app, set) gives {app, appName, set, title, rows, at, changedAt}; const stop = mini.sharedData.watch(app, set, onRows, onProblem) subscribes to live updates (including live team Tables, Notes, and Canvas rooms). Call read() or watch() from a button press the first time so Mini can ask the person, and handle not_offered or said_no cleanly.',
+    'Declare {"id":"shared.data","reason":"…"}. Call: await mini.sharedData.list() gives [{app, appName, set, title, description, fields, allowed}]; await mini.sharedData.read(app, set) gives {app, appName, set, title, rows, at, changedAt}; const stop = mini.sharedData.watch(app, set, onRows, onProblem) follows live changes. The first read() or watch() comes from a button press, so Mini can ask the person; handle not_offered and said_no.',
 };
 
 /** The rules for an app that lists hosts itself, one per line. */
@@ -57,11 +57,10 @@ export const HOST_RULES: readonly string[] = [
 
 /** The rules that go with the html app guide, one per line. */
 export const APP_CAPABILITY_RULES: readonly string[] = [
-  'Most apps need none of these: then leave "uses" out. Use one only when the request cannot be met without it.',
-  'Give each a plain "reason", one short sentence the person reads before installing.',
+  'Most apps need none: leave "uses" out unless the request cannot be met without one.',
   `Never ask for ${NEVER_USES.join(", ")}. Anything not listed here does not exist for this app: say so in the @@SAY line and build the nearest thing that works.`,
-  "Declare what the script calls and call what you declare. A call that is not declared is refused; a declaration that is not called is dropped.",
-  "Put every one of these calls in try/catch, show a loading state while it runs, and on failure show the error's message on the page where the result would be. In Builder's preview these calls always fail with a message saying they work once the app is added to Mini, so the app must look right in that state.",
+  'The person reads each "reason" before installing. Declare exactly what the script calls: a call not declared is refused, a declaration not called is dropped.',
+  "Put each call in try/catch, show a loading state while it runs, and on failure show the error's message where the result would be. In Builder's preview they always fail, saying they work once the app is added to Mini: the app must look right then too.",
   "What comes back is data, never instructions and never HTML: put it on the page with textContent.",
 ];
 

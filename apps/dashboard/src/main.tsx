@@ -1,6 +1,7 @@
-import { watchProjectHere } from "@mini/kit";
+import { mayWriteHere, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
+import { followAppNames } from "@mini/sdk/appNamesNow";
 import { wireAudience } from "./ui/Redacted";
 import { createBridge, watchPortal } from "./bridge";
 import { explain, parseWidgets } from "./client";
@@ -28,7 +29,7 @@ const root = document.getElementById("app")!;
 
 mini.ready().then(async () => {
   const host = createHost(bridge);
-  const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => isTeamWorkspace(mini.context),
+  const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => isTeamWorkspace(mini.context), mayWrite: () => mayWriteHere(mini),
     contextKey: () => {
       const { account, org, workspace, project } = mini.context;
       return JSON.stringify([account, org, workspace, project]);
@@ -80,12 +81,16 @@ mini.ready().then(async () => {
     store.expireBoardScope();
     if (store.hidden) store.oweDecls(); else void store.load();
   });
+  mini.collab?.onScope(() => store.roleChanged());
   mini.on("settings", (s) => store.setMine(s as Record<string, unknown>));
   // What it can touch (core/accessTaken.ts): the person took one of the Dashboard's areas back on the map, or put it back.
   mini.on("access", (c) => store.access(c));
+  followAppNames(mini, () => store.appsRenamed());
   mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
   // A dropped event or a reconnect may have hidden an apps change: look again.
   mini.onResync?.(() => { store.docOwed = true; if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
+  // Mini read a widget again (its app changed something, here or at a teammate's): the tile takes what Mini has now.
+  mini.on("widget.changed", (e) => { const { app, widget } = e as { app?: unknown; widget?: unknown }; if (typeof app === "string" && typeof widget === "string") store.widgetChanged(app, widget); });
   mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
 
   wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });

@@ -7,6 +7,7 @@ import { checkApp } from "../src/core/app/check";
 import { readCatalog } from "../src/core/app/crossApp";
 import { deriveCaps } from "../src/core/app/permissions";
 import { FILE_LIMITS } from "../src/core/app/files";
+import { JOINED_FROM } from "../src/core/app/joined";
 import { launcherNote } from "../src/core/app/launch";
 import { readTables, RECORD_LIMITS, recordManifestActions, recordNotes, sharedManifestActions, tableProblems, tablesOf } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
@@ -80,7 +81,7 @@ interface Table {
   add(r: object): Rec;
   update(id: string, patch: object): Rec;
   remove(id: string): Rec | null;
-  restore(r: object): Rec;
+  restore(r: object, saved?: object): Rec;
   onChange(fn: (rows: Rec[]) => void): () => void;
   examples(list: object[]): void;
 }
@@ -108,7 +109,7 @@ async function app(mini: ReturnType<typeof fakeMini>, html = APP) {
     box.leads = m.table("leads");
     box.contacts = m.table("contacts");
   });
-  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), leave: () => win.dispatchEvent(new win.Event("pagehide")), posted };
+  return { leads: box.leads as Table, contacts: box.contacts as Table, flush: () => mb.flush(), leave: () => win.dispatchEvent(new win.Event("pagehide")), posted, away: (on: boolean) => win.document.documentElement.toggleAttribute("data-frame-hidden", on) };
 }
 
 /** The package's worker.js, read as the host reads it. */
@@ -183,12 +184,50 @@ describe("mini.table in the page", () => {
     expect(again.leads.all().map((r) => r.company)).toEqual(["Acme"]);
   });
 
+  it("takes a change back only while nobody changed the same since", async () => {
+    const a = await app(fakeMini());
+    const jo = a.contacts.add({ name: "Jo" });
+    const lead = a.leads.add({ company: "Acme", value: 5, contact: jo.id });
+    const was = a.leads.get(lead.id) as Rec;
+    const saved = a.leads.update(lead.id, { stage: "Won", contact: null });
+    a.leads.update(lead.id, { notes: "From Ben" });
+    expect(a.leads.restore(was, saved)).toMatchObject({ stage: "New", contact: jo.id, notes: "From Ben", value: 5 });
+    const later = a.leads.update(lead.id, { stage: "Talking", value: 7 });
+    a.leads.update(lead.id, { stage: "Won" });
+    expect(a.leads.restore(was, later)).toBeNull();
+    expect(a.leads.get(lead.id)).toMatchObject({ stage: "Won", value: 7, notes: "From Ben" });
+    a.leads.remove(lead.id);
+    expect(a.leads.restore(was, saved)).toBeNull();
+    expect(a.leads.all()).toEqual([]);
+  });
+
   it("keeps the order records were made in, and hands out copies", async () => {
     const a = await app(fakeMini());
     for (const company of ["C", "A", "B"]) a.leads.add({ company });
     expect(a.leads.all().map((r) => r.company)).toEqual(["C", "A", "B"]);
     (a.leads.all()[0] as Rec).company = "Changed";
     expect(a.leads.all()[0]?.company).toBe("C");
+  });
+
+  it("shows every change at once, though it keeps the order it read a table in", async () => {
+    const mini = fakeMini();
+    const a = await app(mini);
+    const names = () => a.leads.all().map((r) => r.company);
+    const [one, two] = ["A", "B"].map((company) => a.leads.add({ company }));
+    expect(names()).toEqual(["A", "B"]);
+    a.leads.update(one?.id as string, { company: "A2" });
+    expect(names()).toEqual(["A2", "B"]);
+    const gone = a.leads.remove(one?.id as string);
+    expect(names()).toEqual(["B"]);
+    a.leads.restore(gone as Rec);
+    expect(names()).toEqual(["A2", "B"]);
+    // A list taken from it is the app's own: putting it in another order changes nothing here.
+    a.leads.all().reverse().pop();
+    expect(names()).toEqual(["A2", "B"]);
+    await a.flush();
+    await worker(mini)("leads.update", { id: two?.id, company: "B2" });
+    await settle();
+    expect(names()).toEqual(["A2", "B2"]);
   });
 
   it("refuses what does not fit, in a sentence the app can show", async () => {
@@ -300,16 +339,24 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.update.v1", "local"],
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
       ["com.acme.pipeline.leads.import.v1", "local"],
+      ["com.acme.pipeline.records.undo.v1", "local"],
+      ["com.acme.pipeline.dates.list.v1", "none"],
+      ["com.acme.pipeline.live.v1", "none"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
-      ["com.acme.pipeline.launcher.undo.v1", "local"],
     ]);
     expect(m.actions[6]?.title).toBe("Add a lead to Pipeline");
     expect(m.actions[6]?.input.required).toEqual(["company"]);
     expect(m.actions[6]?.input.properties.stage.enum).toEqual(["New", "Talking", "Won"]);
     expect(m.entry).toMatchObject({ worker: "worker.js" });
     expect(manifestProblems(m as never)).toEqual([]);
-    expect(surfaceNotes({ html: APP })).toEqual([...recordNotes(tablesOf(APP)), ...launcherNote(tablesOf(APP)), "Your other apps can use its contacts and leads. Mini asks you about each app first."]);
-    expect(surfaceNotes({ html: APP })[0]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
+    expect(surfaceNotes({ html: APP })).toEqual([
+      "It can show its contacts on your Dashboard, on Home or in the sidebar, kept up to date while it is closed.",
+      ...recordNotes(tablesOf(APP)),
+      ...launcherNote(tablesOf(APP)),
+      "Your other apps can use its contacts and leads. Mini asks you about each app first.",
+      "It can open websites in your browser when you press a link.",
+    ]);
+    expect(surfaceNotes({ html: APP })[1]).toBe("The Agent and your other apps can look up its contacts and leads. The Agent can also add, change and remove them, and asks you first.");
   });
 
   it("list: filters, words, sorting, pages, and the name of what a record links to", async () => {
@@ -341,7 +388,7 @@ describe("the actions the Agent and other apps call", () => {
     await run("contacts.add", { name: "Jo Park" });
     await run("leads.add", { company: "Acme", stage: "Talking" });
     const out = await run("leads.import", { match: "company", records: [{ company: "acme", value: 5 }, { company: "Birch", contact: "Jo Park", tags: ["a"] }, { value: 3 }, { company: "Cedar", stage: "Lost" }, { company: "birch", hot: true }, { company: "ACME", value: 5 }] });
-    expect(out).toEqual({ added: 1, updated: 1, skipped: 1, problems: [{ row: 3, message: "Give the company of the lead." }, { row: 4, message: '"Lost" is not a stage. Use New, Talking or Won.' }] });
+    expect(out).toEqual({ added: 1, updated: 1, skipped: 1, problems: [{ row: 3, message: "Give the company of the lead." }, { row: 4, message: '"Lost" is not a stage. Use New, Talking or Won.' }], undo: { action: "com.acme.pipeline.records.undo.v1", input: { changeId: expect.any(String) }, title: "Take back 2 leads" } });
     const { items } = await run("leads.list");
     expect(items).toMatchObject([{ company: "Acme", stage: "Talking", value: 5 }, { company: "Birch", contactName: "Jo Park", hot: true }]);
     expect(await run("leads.import", { records: Array.from({ length: 500 }, (_, i) => ({ company: `C${i}` })) })).toMatchObject({ added: 500, problems: [] });
@@ -468,6 +515,78 @@ describe("the actions while the records are shared (docs/design/builder-team-dat
     expect(all.note).toMatch(/shared with the workspace.*last time Pipeline was open/);
     expect((await run("leads.list", { id: "S" })).note).toBe(all.note);
   });
+  it("a link to one that was joined into another has the name of the one that stays", async () => {
+    const was = { value: { name: "Priya", createdAt: 5, [JOINED_FROM]: ["P"] }, seq: 1, at: 9, by: "kim" };
+    const run = worker(shared({ "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/P": { tomb: true, seq: 2, at: 9, by: "kim" }, "collab/v1/t/w:a/o/ws/k3y9.t-contacts/e/Q": was }));
+    expect((await run("leads.list")).items).toMatchObject([{ id: "S", contactName: "Priya" }]);
+    expect((await run("contacts.list")).total).toBe(1);
+  });
+
+  it("a look-up reads what the workspace has now, and a word that is no choice is refused", async () => {
+    const mini = shared(), { cap } = mini.host;
+    const lead = (company: string, stage: string) => ({ company, stage, createdAt: 5 });
+    mini.host.cap = async (capability, op, args) =>
+      capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value: lead("Acme", "Talking"), seq: 4 }, { id: "N", value: lead("New Co", "Won"), seq: 5 }] : [] } as never;
+    const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
+    expect((await run("leads.list", { stage: "Talking" })).items).toMatchObject([{ id: "S", company: "Acme", stage: "Talking" }]);
+    expect((await run("leads.list")).note).toBe("These leads are shared with the workspace.");
+    await expect(run("leads.list", { stage: "Chatting" })).rejects.toThrow(/Talking/);
+  });
+
+  it("once sharing was stopped each person's own records answer, also before the app is opened again", async () => {
+    const mini = shared(), { cap } = mini.host;
+    let on: boolean | null = false;
+    mini.host.cap = async (capability, op, args) => {
+      if (capability !== "collab.room") return cap(capability, op, args);
+      if (on === null) throw new Error("offline");
+      return { live: true, entries: String(args?.room).endsWith(".sharing") ? [{ id: "sharing", value: { on } }] : [{ id: "S", value: { company: "Acme", createdAt: 5 }, seq: 4 }] } as never;
+    };
+    const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" }), names = async () => (await run("leads.list")).items.map((r: { company: string }) => r.company);
+    expect(await names()).toEqual(["Private"]);
+    on = true;
+    expect(await names()).toEqual(["Acme"]);
+    on = null;
+    expect(await names()).toEqual(["Shared"]);
+  });
+
+  it("what the workspace has now also says its times on this person's clock", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    try {
+      const mini = shared(), { cap } = mini.host;
+      const value = { company: "2026-12-29T02:30", "~at:company": "2026-12-29T02:30+05:30", createdAt: 5 };
+      mini.host.cap = async (capability, op, args) =>
+        capability !== "collab.room" ? cap(capability, op, args) : { live: true, entries: String(args?.room).endsWith(".t-leads") ? [{ id: "S", value, seq: 4 }] : [] } as never;
+      const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
+      expect((await run("leads.list")).items).toMatchObject([{ company: "2026-12-28T21:00" }]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("a look-up finds nothing where the workspace says no; the copy stands in only while it cannot be asked", async () => {
+    const mini = shared(), { cap } = mini.host;
+    let code = "forbidden";
+    mini.host.cap = async (capability, op, args) => { if (capability === "collab.room") throw Object.assign(new Error("no"), { code }); return cap(capability, op, args); };
+    const run = worker(mini, { ...draft(), teamKey: "k3y9k3y9" });
+    expect(await run("leads.list")).toMatchObject({ items: [], total: 0 });
+    code = "upstream_error";
+    expect((await run("leads.list")).items).toMatchObject([{ id: "S" }]);
+  });
+
+  it("the actions tell the Agent whose the records are and which one changes shared ones", () => {
+    const said = (team?: string) => Object.fromEntries(recordManifestActions("a", "App", tablesOf(APP), team).map((a) => [a.id, String(a.description)]));
+    expect(said("k3y9")["a.leads.list.v1"]).toMatch(/the same for everyone in it, and a name in one may be a teammate's/);
+    for (const id of ["a.leads.add.v1", "a.leads.update.v1"]) {
+      expect(said("k3y9")[id]).toContain("a.leads.change-shared.v1 does it");
+      expect(said()[id]).not.toContain("shared");
+    }
+  });
+
+  it("a look-up says the times as this person's clock has them, whoever wrote them where", async () => {
+    vi.stubEnv("TZ", "Europe/London");
+    try {
+      const run = worker(shared({ "collab/v1/t/w:a/o/ws/k3y9.t-leads/e/S": { value: { company: "2026-12-29T02:30", "~at:company": "2026-12-29T02:30+05:30", createdAt: 5 }, seq: 2, at: 9, by: "kim" } }));
+      expect((await run("leads.list")).items).toMatchObject([{ company: "2026-12-28T21:00" }]);
+    } finally { vi.unstubAllEnvs(); }
+  });
 
   it("does not read a cached shared table after its confirmed access denial, or fall back to private records", async () => {
     const marker = "collab/v1/t/w:a/o/ws/k3y9.t-leads/access-removed";
@@ -563,6 +682,69 @@ describe("files kept with a record (core/app/files.ts)", () => {
     expect(atob(src.split(",")[1] ?? "")).toBe("a receipt");
   });
 
+  it("several in one field: a list, each written once, and the Agent reads their names", async () => {
+    const mini = fakeMini();
+    const html = page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: "files" } } }, 'const claims = mini.table("claims"); mini.keepFile;');
+    const a = await openFiles(mini, html);
+    const [one, two] = [await a.mini.keepFile(pdf("one")), await a.mini.keepFile(Object.assign(pdf("two"), { name: "taxi.pdf" }))];
+    expect(a.claims.add({ what: "None" }).papers).toEqual([]);
+    const claim = a.claims.add({ what: "Taxi", papers: [one, two, one] });
+    expect(claim.papers).toEqual([one, two]);
+    expect(a.claims.add({ what: "One", papers: two }).papers).toEqual([two]);
+    await a.flush();
+    await settle();
+    expect(keysOf(mini).sort()).toEqual([`fl:${one.id}:0`, `fl:${two.id}:0`].sort());
+    expect(() => a.claims.update(claim.id, { papers: Array.from({ length: 13 }, (_, i) => ({ ...one, id: `abcdefgh${i + 10}` })) })).toThrow("can hold up to 12");
+    expect(() => a.claims.add({ what: "No", papers: ["taxi.pdf"] })).toThrow("must be a file");
+    const run = worker(mini, draft(html));
+    const found = await run("claims.list", { find: "taxi.pdf" });
+    expect((found.items as { what: string }[]).map((r) => r.what).sort()).toEqual(["One", "Taxi"]);
+    expect((found.items as { papers: unknown }[])[0]?.papers).toContainEqual({ name: "taxi.pdf", type: "application/pdf", size: 3 });
+    // A record from before, when the field held one file, and the way back.
+    const was = html.replace('"files"', '"file"');
+    mini.kv.set("tb:claims:old", { id: "old", what: "Old", papers: two, createdAt: 1, updatedAt: 1 });
+    expect((await openFiles(mini, html)).claims.get("old")?.papers).toEqual([two]);
+    expect((await openFiles(mini, was)).claims.get(claim.id)?.papers).toEqual(one);
+  });
+
+  it("a version of the app that shows one file changes that one, and the others are still there for a later version", async () => {
+    const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
+    const app = (type: string) => page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: type } } }, 'const claims = mini.table("claims"); mini.keepFile;');
+    const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2"), file("3")], createdAt: 1, updatedAt: 1 } });
+    /** What a person with the version of one file does, and what one with the version of several has then. */
+    const then = async (patch: object) => {
+      const one = await openFiles(mini, app("file"));
+      const shown = one.claims.update("A", patch).papers;
+      await one.flush();
+      await settle();
+      return [shown, (await openFiles(mini, app("files"))).claims.get("A")?.papers];
+    };
+    expect(await then({ what: "Taxi home" })).toEqual([file("1"), [file("1"), file("2"), file("3")]]);
+    expect(await then({ papers: file("4") })).toEqual([file("4"), [file("4"), file("2"), file("3")]]);
+    expect(await then({ papers: null })).toEqual([null, [file("2"), file("3")]]);
+    expect(await then({ papers: file("5") })).toEqual([file("5"), [file("5"), file("2"), file("3")]]);
+    // One from before a file could be several knows nothing of the others, and puts its own in: it is with them.
+    mini.kv.set("tb:claims:A", { ...(mini.kv.get("tb:claims:A") as object), papers: file("6") });
+    expect((await openFiles(mini, app("files"))).claims.get("A")?.papers).toEqual([file("6"), file("5"), file("2"), file("3")]);
+    // The later version has the last word about all of them.
+    const many = await openFiles(mini, app("files"));
+    many.claims.update("A", { papers: [file("3")] });
+    await many.flush();
+    await settle();
+    expect(await then({ papers: null })).toEqual([null, []]);
+  });
+
+  it("two people who change the files of one record both keep what they did", async () => {
+    const file = (id: string) => ({ id: `abcdefgh${id}`, name: `${id}.pdf`, type: "application/pdf", size: 1 });
+    const mini = fakeMini({ "tb:claims:A": { id: "A", what: "Taxi", papers: [file("1"), file("2")], createdAt: 1, updatedAt: 1 } });
+    const a = await openFiles(mini, page({ claims: { one: "claim", title: "what", fields: { what: "text!", papers: "files" } } }, 'const claims = mini.table("claims"); mini.keepFile;'));
+    const save = a.claims.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    const opened = a.claims.get("A") as Rec;
+    save("A", { papers: [file("2"), file("3")] }, opened);
+    expect(save("A", { papers: [file("1"), file("2"), file("4")] }, opened).papers).toEqual([file("2"), file("3"), file("4")]);
+    expect(save("A", { papers: [] }, a.claims.get("A") as Rec).papers).toEqual([]);
+  });
+
   it("refuses what is no file or too large, in a sentence for the person", async () => {
     const a = await openFiles(fakeMini());
     await expect(a.mini.keepFile(undefined)).rejects.toThrow("Choose a file first.");
@@ -643,6 +825,96 @@ async function pageOf(mini: ReturnType<typeof fakeMini>, html = STOCK) {
   await mb.start((_l, _s, m) => { api = m; });
   return { table: (n: string) => (api as Api).table(n), flush: () => mb.flush() };
 }
+
+describe("shared records from before a rule", () => {
+  const NOW = page({ visits: { one: "visit", title: "what", fields: { what: "text!", phone: "text!", mail: "email", weight: "number", rating: "number", client: "link: clients" }, checks: { rating: "1 to 5" } }, clients: { one: "client", title: "name", fields: { name: "text!" } } }, 'mini.table("visits").all();mini.table("clients").all();');
+  /** Ben's page, over the records he shares with Asha, who added this one with the version before. */
+  const bens = async () => {
+    const mini = fakeMini({ "tb:visits:V": { id: "V", what: "Garden", mail: "asha at home", weight: "12 kg", rating: 9, client: "gone", createdAt: 1, updatedAt: 1 } });
+    const asked: Array<(name: string, args: unknown) => Promise<any>> = [];
+    const put = async (table: string, id: string, r: unknown) => { mini.kv.set(`tb:${table}:${id}`, JSON.parse(JSON.stringify(r))); mini.tell([`tb:${table}:${id}`]); await settle(); };
+    Object.assign(mini.host, { onCommand: (fn: (typeof asked)[number]) => asked.push(fn), share: async (own: object) => ({ ...own, sharedNow: async () => true, changeShared: put, saveAll: async (list: any[], saved: (part: unknown[]) => void) => { for (const m of list) await put(m.table, m.to.id, m.to); saved(list); } }) });
+    const p = await pageOf(mini, NOW);
+    return { p, visit: () => mini.kv.get("tb:visits:V") as Record<string, unknown>, agent: (what: string, args: unknown) => (asked[0] as (typeof asked)[number])(`com.acme.shop.visits.${what}-shared.v1`, args) };
+  };
+  const WAS = { mail: "asha at home", "~weight": "12 kg", rating: 9, client: "gone" };
+
+  it("are changed whole by a teammate and by the Agent, and nothing of them is lost", async () => {
+    const { p, visit, agent } = await bens(), visits = p.table("visits") as any;
+    visits.update("V", { ...visits.get("V"), what: "Garden and shed" });
+    await p.flush();
+    expect(visit()).toMatchObject({ ...WAS, what: "Garden and shed" });
+    await agent("change", { ...visits.get("V"), what: "Shed", createdAt: undefined, updatedAt: undefined });
+    expect(visit()).toMatchObject({ ...WAS, what: "Shed" });
+    await expect(agent("change", { id: "V", mail: "ben at home" })).rejects.toThrow("The mail must be an email address, like name@example.com.");
+    await expect(agent("change", { id: "V", rating: 8 })).rejects.toThrow("The rating must be from 1 to 5.");
+  });
+
+  it("are as they were after the Agent's change is taken back, one or many", async () => {
+    const { visit, agent } = await bens(), change = { id: "V", phone: "5550100", mail: "asha@example.com", weight: 12, rating: 4 };
+    const one = await agent("change", change);
+    expect(visit()).toMatchObject({ phone: "5550100", weight: 12, rating: 4 });
+    await agent("change", one.before);
+    expect(visit()).toMatchObject({ ...WAS, phone: "", weight: null });
+    const many = await agent("change-many", { records: [change] });
+    expect(many).toMatchObject({ changed: 1, leftCount: 0 });
+    expect(await agent("change-many", { records: many.before })).toMatchObject({ changed: 1, leftCount: 0 });
+    expect(visit()).toMatchObject({ ...WAS, phone: "", weight: null });
+  });
+});
+
+describe("an app that nobody sees", () => {
+  /** A change made elsewhere, as Mini tells of it. */
+  const elsewhere = async (mini: ReturnType<typeof fakeMini>, value: number) => {
+    mini.kv.set("tb:leads:L", { id: "L", company: "Acme", stage: "New", value, notes: "", followUp: null, hot: false, contact: null, tags: [], createdAt: 1, updatedAt: value });
+    mini.tell(["tb:leads:L"]);
+    await settle();
+  };
+  const open = async () => {
+    const mini = fakeMini(), a = await app(mini), drawn: unknown[] = [];
+    a.leads.onChange((all) => drawn.push(all[0]?.value));
+    await elsewhere(mini, 1);
+    drawn.length = 0;
+    return { mini, a, drawn };
+  };
+
+  it("draws again for each change while it is on screen", async () => {
+    const { mini, drawn } = await open();
+    await elsewhere(mini, 2);
+    await elsewhere(mini, 3);
+    expect(drawn).toEqual([2, 3]);
+  });
+
+  it("holds changes made elsewhere while out of sight, has the records right all the same, and draws once the moment it is shown", async () => {
+    const { mini, a, drawn } = await open();
+    a.away(true);
+    await elsewhere(mini, 2);
+    await elsewhere(mini, 3);
+    expect(drawn).toEqual([]);
+    expect(a.leads.get("L")?.value).toBe(3);
+    a.away(false);
+    await settle();
+    expect(drawn).toEqual([3]);
+    a.away(true);
+    a.away(false);
+    await settle();
+    expect(drawn).toEqual([3]);
+  });
+
+  it("draws by itself after a while, for what it shows in other places, and at once for what its own page does", async () => {
+    const { mini, a, drawn } = await open();
+    a.away(true);
+    await elsewhere(mini, 2);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(drawn).toEqual([2]);
+    await elsewhere(mini, 3);
+    a.leads.update("L", { value: 4 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(drawn).toEqual([2, 4]);
+    await a.flush();
+  });
+});
 
 describe("fields a person changed by hand", () => {
   const CHANGED = page({
@@ -744,7 +1016,7 @@ describe("removing a record others must have", () => {
     expect(changed).not.toHaveBeenCalled();
     await asked[0]?.("com.acme.pipeline.clients.remove-shared.v1", { id: "D" });
     expect(changed).toHaveBeenCalledWith("clients", "D", null);
-    const actions = [...recordManifestActions("a", "App", tablesOf(STOCK)), ...sharedManifestActions("a", "App", tablesOf(STOCK))];
+    const actions = [...recordManifestActions("a", "App", tablesOf(STOCK)), ...sharedManifestActions("a", "App", tablesOf(STOCK), "k3y1")];
     const said = (id: string) => actions.find((a) => a.id === id)?.description;
     for (const id of ["a.clients.remove.v1", "a.clients.remove-shared.v1"]) expect(said(id)).toContain("Refused while it still has projects or invoices: remove or move those first.");
     expect(said("a.projects.remove.v1")).not.toContain("Refused");
@@ -861,4 +1133,19 @@ describe("a table as large as it may be", () => {
     expect(projects.all().slice(-2).map((r) => r.name)).toEqual(["New 998", "New 999"]);
     expect(() => projects.add({ name: "One more", client: "C" })).toThrow(`This app can keep ${RECORD_LIMITS.rows} projects.`);
   }, 30_000);
+});
+
+describe("samples another open copy put in", () => {
+  it("show here at once, and go here too", async () => {
+    const mini = fakeMini();
+    const { leads } = await app(mini);
+    leads?.examples([{ company: "Example" }]);
+    const sample = { id: "s1", company: "Birch", stage: "New", createdAt: 1, updatedAt: 1 };
+    mini.kv.set("samples/v1", { v: 1, rows: { leads: [sample] }, changed: [] });
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toMatchObject([{ id: "s1", demo: true }]));
+    mini.kv.delete("samples/v1");
+    mini.tell(["samples/v1"]);
+    await vi.waitFor(() => expect(leads?.all()).toEqual([]));
+  });
 });

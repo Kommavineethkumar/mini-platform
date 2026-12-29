@@ -39,7 +39,17 @@ async function pageOf(mini: Mini) {
     write: async (label: string, text: string) => { const el = await until(label, () => field(label)).catch(say); if (el) await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); },
     says: (text: string) => until(`“${text}”`, () => root.textContent?.includes(text)).catch(say),
     undo: async () => { await act(async () => { for (const cb of [...hear]) cb({ name: "toast.action", args: { action: "Undo" } }); }); },
-    forms: async () => { await page.press("More"); if (!page.button("Request forms")) await page.press("Set up this board"); await page.press("Request forms"); await until("the forms", () => root.querySelector('[role="dialog"]')).catch(say); },
+    /** Request forms in the More menu. The menu puts it under "Set up this board" once it knows what this person may do, so that can come while it is open. */
+    menu: async () => {
+      await page.press("More");
+      await until("Request forms", async () => {
+        const group = page.button("Set up this board");
+        if (!page.button("Request forms") && group?.getAttribute("aria-expanded") === "false") await act(async () => { group.click(); });
+        return page.button("Request forms");
+      }).catch(say);
+      await page.press("Request forms");
+    },
+    forms: async () => { await page.menu(); await until("the forms", () => root.querySelector('[role="dialog"]')).catch(say); },
   };
   return page;
 }
@@ -213,9 +223,7 @@ it.skipIf(off)("another team's form that was shut or changed meanwhile is not se
   const b = await ben.mini(BOARD);
   const context = { ...b.context, project: other };
   const pb = await pageOf(new Proxy(b, { get: (m, k) => k === "context" ? context : k === "collab" ? undefined : Reflect.get(m, k) }) as Mini);
-  await pb.press("More");
-  if (!pb.button("Request forms")) await pb.press("Set up this board");
-  await pb.press("Request forms");
+  await pb.menu();
   await pb.press("Ask another team");
   await pb.press("Design request");
   await pb.write("What do you need?", "A poster");
@@ -368,6 +376,7 @@ it.skipIf(off)("what came in: two people take one request at once, one has it, e
   await not.says(`With ${name}`);
   await until("the first is told it worked, the other that it did not", () => has.toasts.includes("“A poster” is with you now") && not.problems.length > 0);
   expect([has.problems, not.toasts]).toEqual([[], []]);
+  expect(not.problems).toEqual([`${name} was first: “A poster” is with them now.`]);
   await new Promise((r) => setTimeout(r, 1000));
   expect((await tasksOf(t, b, ben)).map((x) => x.assigneeLabel)).toEqual([name]);
   const told = async () => { const out: string[] = []; for (const c of await b.messages.conversations()) out.push(...(await b.messages.open(c.id).history()).map((m) => m.body)); return out.join("\n"); };

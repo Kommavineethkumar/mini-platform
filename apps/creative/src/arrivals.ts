@@ -12,12 +12,13 @@ import { parseSource, readSessionCards, SESSION_CARDS_LIMITS, SESSION_SENDERS, t
 import { pictureName, pictureSource, type SentPicture } from "@mini/sdk/picture";
 import type { IntentBack } from "@mini/types";
 import { appIconOf, appNameOf, ANOTHER_APP, cardSourceKey, readCardSource, type CardSource } from "./cardSource";
+import { recordKey, recordOn, type CardRecord } from "./cardRecord";
 import type { PictureMedia } from "./media";
 import type { Kind } from "./model";
 import { LIMITS, oneLine } from "./model";
 
-/** `media`: a picture that was sent, as the small copy the card shows (media.ts). */
-export interface NewCard { text: string; source?: CardSource; media?: PictureMedia }
+/** `media`: a picture that was sent, as the small copy the card shows (media.ts). `record`: a record of an app the team made (cardRecord.ts). */
+export interface NewCard { text: string; source?: CardSource; media?: PictureMedia; record?: CardRecord }
 export interface CardsArrival {
   /** Who sent it, "Board" or "another app"; "" for the person's own words, sent from Mini's search bar. */
   from: string; icon: string;
@@ -163,12 +164,13 @@ export const shortenedText = (n: number): string => (n === 0 ? "" : n === 1 ? "1
 // ------------------------------------------------------------------ onto the board
 
 const said = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
-const same = (text: string, source: CardSource | null | undefined): string => `${said(text)}\n${cardSourceKey(source)}`;
+/** A record is the same one whatever its card says. */
+const same = (c: { text: string; source?: CardSource | null; record?: unknown }): string => recordKey(recordOn(c)) || `${said(c.text)}\n${cardSourceKey(c.source)}`;
 /** The cards that are not on the board already: one with the same words from the same place is not added twice. */
-export function unseenCards(cards: readonly NewCard[], board: Iterable<{ text: string; source: CardSource | null }>): NewCard[] {
+export function unseenCards(cards: readonly NewCard[], board: Iterable<{ text: string; source: CardSource | null; record?: unknown }>): NewCard[] {
   const had = new Set<string>();
-  for (const c of board) had.add(same(c.text, c.source));
-  return cards.filter((c) => { const key = same(c.text, c.source); return !had.has(key) && !!had.add(key); });
+  for (const c of board) had.add(same(c));
+  return cards.filter((c) => { const key = same(c); return !had.has(key) && !!had.add(key); });
 }
 /** The notice once they are there: "3 cards from Board added to Agenda.", and how many already were. */
 export function addedNotice(added: number, had: number, from: string, lane: string): string {

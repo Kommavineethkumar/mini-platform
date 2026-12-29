@@ -18,8 +18,9 @@ import { isAppNotification } from "@mini/types";
 import { noteWords } from "../state/itemDiscussions";
 import { openAsk, type EveryoneAsk } from "../state/inboxEveryone";
 import { InboxAccess } from "./InboxAccess";
+import { InboxAppAsk } from "./InboxAppAsk";
 import { InboxAnswer, InboxPicks, answerable, offersAnswer } from "./InboxAnswer";
-import { Picks, askWords } from "./InboxEveryone";
+import { Coming, Picks, Times, askWords } from "./InboxEveryone";
 import "./inbox.css";
 import "./inboxWalk.css";
 
@@ -176,6 +177,7 @@ function Row({ s, v }: { s: Stop; v: InboxView }) {
           {v.count > 1 && <Fact icon="bell">{v.count} updates</Fact>}
         </p>
         {said && <blockquote class="walk-said">{said}</blockquote>}
+        {v.also && !around.length && <section class="walk-around" aria-label="Also said there"><h4>Also said there</h4><ul><li><b>{v.also.who}</b> {v.also.words}</li></ul></section>}
         {a.about && <section class="walk-around" aria-label="What the task says"><h4>What the task says</h4><p>{a.about}</p></section>}
         {around.length > 0 && (
           <section class="walk-around"><h4 id="walk-around">Also said there</h4>
@@ -189,6 +191,7 @@ function Row({ s, v }: { s: Stop; v: InboxView }) {
         <div class="walk-answers">
           <InboxPicks it={it} who={v.who} fresh={fresh} says follow={answering} back={focusCard} />
           <InboxAccess it={it} fresh={fresh} />
+          <InboxAppAsk it={it} fresh={fresh} />
           <InboxAnswer it={it} who={v.who} fresh={fresh} follow={answering} back={focusCard} />
         </div>
       )}
@@ -209,7 +212,7 @@ function Asked({ s, a }: { s: Stop; a: EveryoneAsk }) {
         <Became s={s} />
       </Body>
       {!s.did && <div class="walk-answers">
-        {a.kind === "poll" ? <Picks a={a} question={a.poll.poll.question} follow={answering} />
+        {a.kind === "poll" ? <Picks a={a} question={a.poll.poll.question} follow={answering} /> : a.kind === "invite" ? <Coming a={a} follow={answering} /> : a.kind === "times" ? <Times a={a} times={a.times.times} follow={answering} />
           : <div class="inbox-answers"><Button size="sm" label={`Write how it went: ${title}`} onClick={() => { closeWalk(); void openAsk(a); }}>Write…</Button></div>}
       </div>}
     </Shell>

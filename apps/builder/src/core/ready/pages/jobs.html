@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field jobs</title>
+<style>
+/*together*/
+
+.row { flex-wrap: wrap; gap: 8px 14px; }
+.row > .grow { flex-basis: 220px; overflow-wrap: anywhere; }
+.row .press { font-weight: 600; }
+.at { min-width: 62px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.wait { color: var(--wait); }
+.note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.group { display: grid; gap: 6px; }
+.group > .head { font-size: 14px; font-weight: 600; }
+/* One job, as whoever stands at the door needs it. */
+.job { display: grid; gap: 14px; padding: 24px; }
+.job h2 { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 20px; }
+.facts dt { color: var(--muted); font-size: 13px; }
+.facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.next { padding: 14px 16px; border-radius: 14px; background: color-mix(in srgb, var(--wait) 10%, transparent); }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.shots .mk-see { width: 104px; height: 78px; }
+.shots .mk-see img { width: 100%; height: 100%; object-fit: cover; }
+.log { align-items: flex-start; }
+@media (max-width: 480px) { .job { padding: 18px; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Field jobs</h1><p class="sub">Who goes where, what was done there, and what the next shift goes on with</p></div><button class="button primary" type="button" id="new" data-mini-needs="add jobs">New job</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a job of your own.</p>
+  <nav class="view-tabs" id="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="today">Today</button>
+    <button type="button" role="tab" data-view="plan">Next days</button>
+    <button type="button" role="tab" data-view="left">Left to do</button>
+    <button type="button" role="tab" data-view="past">Finished</button>
+  </nav>
+
+  <section class="view" data-tab="today">
+    <div class="head"><h2 class="grow" id="today-name"></h2><div class="whose" id="whose"></div></div>
+    <div class="view" id="today"></div>
+  </section>
+  <section class="view" data-tab="plan" hidden>
+    <h2 id="plan-name"></h2>
+    <div class="view" id="plan"></div>
+  </section>
+  <section class="view" data-tab="left" hidden>
+    <div class="head"><h2 class="grow" id="left-name"></h2><button class="button" type="button" id="tell">Copy for the next shift</button></div>
+    <div class="panel"><ul class="list" id="left"></ul><p class="sub" id="left-none">When somebody leaves a job that is not finished, what is left to do stands here for the next shift, with its photos.</p></div>
+  </section>
+  <section class="view" data-tab="past" hidden>
+    <input class="field" id="find" type="search" aria-label="Search finished jobs" placeholder="Search by job, customer, address or part">
+    <div class="panel"><ul class="list" id="past"></ul><p class="sub" id="past-none"></p></div>
+  </section>
+  <section class="view" data-tab="job" hidden>
+    <div class="toolbar"><button class="button quiet" type="button" id="back">Back to the list</button></div>
+    <section class="panel job" id="job" aria-label="The job"></section>
+    <section class="panel"><div class="head"><h2 class="grow">Parts used</h2><button class="button" type="button" id="add-part" data-mini-needs="add parts">Add a part</button></div><ul class="list" id="parts"></ul><p class="sub" id="parts-none">What was taken from the van or the shelf. Branch stock can take it off there.</p></section>
+    <section class="panel"><div class="head"><h2 class="grow">What happened</h2><span class="sub" id="spent"></span></div><ul class="list" id="log"></ul><p class="sub" id="log-none">Nobody has been there yet.</p></section>
+  </section>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"jobs":{"one":"job","many":"jobs","title":"what","fields":{"what":"text!","customer":"record: customer","address":"text","day":"date","at":"text","who":"text","details":"long","done":"yesno"},"labels":{"what":"what is to do","customer":"for which customer","day":"day","at":"time","who":"who goes there","details":"what to know (no door codes or passwords)"}},
+ "logs":{"one":"note","many":"notes","title":"line","fields":{"line":"text","job":"link!: jobs","what":"choice: Started | Stopped | Done | Note","text":"long","left":"long","photos":"files","who":"text","on":"text"},"labels":{"line":"in words","what":"what happened","text":"what you did or saw","left":"what is left to do","photos":"photos","who":"who said so","on":"when"}},
+ "parts":{"one":"part","many":"parts","title":"line","fields":{"line":"text","job":"link!: jobs","part":"record!: product","amount":"number!","van":"record: branch","who":"text","on":"text"},"labels":{"line":"in words","part":"which part","amount":"how many","van":"from which van or shelf","who":"who wrote it down","on":"when"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+// What people say at a job is a record of its own. So two at the same job, or somebody without a connection, never write over each
+// other, and somebody who may only add can do a whole day's work. How a job stands is worked out from it.
+const TABLES = { jobs: mini.table("jobs"), logs: mini.table("logs"), parts: mini.table("parts") };
+/** What goes with a record, its fields with a name of a person, and the ones the app sets itself. */
+const PARTS = { jobs: [["logs", "job"], ["parts", "job"]] };
+const WHO = { jobs: ["who"], logs: ["who"], parts: ["who"] };
+const HOLDS = { jobs: "who" };
+// Kept as text, so that Schedule shows the day of a job and not each time something was said.
+const MOMENTS = { jobs: { at: "time" }, logs: { on: "datetime-local" }, parts: { on: "datetime-local" } };
+const QUIET = { jobs: ["done"], logs: ["line", "job", "what"], parts: ["line", "job", "on"] };
+const CHECK = {
+  logs: (v) => (v.what === "Stopped" && !v.left?.trim() ? "Say what is left to do, so that the next one can go on." : v.what === "Note" && !v.text?.trim() && !v.photos?.length ? "Write something, or add a photo." : ""),
+  parts: (v) => (!(v.amount > 0) ? "Give how many, more than 0." : ""),
+};
+
+//together
+
+const now = () => timeOf(new Date());
+const key = (name) => (name || "").trim().toLowerCase();
+const both = (names) => names.join(names.length > 2 ? ", " : " and ");
+const whenWas = (at) => (at ? `${nearly(at.slice(0, 10))}, ${clock(at)}` : "");
+/** The form with only these fields in it. */
+function only(...names) {
+  const all = [...$("editor-fields").querySelectorAll("[name]")];
+  for (const el of all) el.closest(".label").hidden = !names.includes(el.name);
+  all.find((el) => names.includes(el.name))?.focus();
+}
+
+// ---- How a job stands ----
+const logsOf = (j) => partsOf("logs", "job", j.id).sort((a, b) => a.on.localeCompare(b.on) || a.createdAt - b.createdAt);
+/** Who is there now, what the last one left to do, how it ended, and how long people were there. */
+const stand = (j) => once(`stand ${j.id}`, () => {
+  const there = new Map();
+  let left = null, end = null, minutes = 0;
+  const leave = (at, who) => { for (const [k, l] of there) if (who === undefined || k === who) { minutes += Math.max(0, (new Date(at) - new Date(l.on)) / 60000); there.delete(k); } };
+  for (const l of logsOf(j)) {
+    if (l.what === "Started") { if (!there.has(key(l.who))) there.set(key(l.who), l); end = null; }
+    if (l.what === "Stopped") { leave(l.on, key(l.who)); left = l; end = null; }
+    if (l.what === "Done") { leave(l.on); left = null; end = l; }
+  }
+  const done = j.done || !!end;
+  return { there: done ? [] : [...there.values()], left: done ? null : left, end, done, minutes };
+});
+const open = () => rows("jobs").filter((j) => !stand(j).done);
+/** Whoever is there now, else whoever was to go. */
+const doers = (j) => { const there = stand(j).there.map((l) => l.who).filter(Boolean); return there.length ? there : [j.who]; };
+const amThere = (j) => stand(j).there.some((l) => !l.who || isMe(l.who));
+const byTime = (a, b) => (a.day || "9").localeCompare(b.day || "9") || (a.at || "99").localeCompare(b.at || "99") || a.createdAt - b.createdAt;
+const place = (j) => line(j.customer?.name, j.address);
+const atWords = (j) => (j.at ? clock(`${j.day || today()}T${j.at}`) : "");
+function stateOf(j) {
+  const { there, left, done } = stand(j), names = there.map((l) => l.who || "Somebody");
+  if (done) return make("span", "state good", "Done");
+  if (there.length) return make("span", "state good", `${both(names)} there since ${clock(there[0].on)}`);
+  return left ? make("span", "state wait", "Not finished") : make("span", "state none", "Not started");
+}
+
+// ---- What people say at a job ----
+function arrive(j) {
+  const l = add("logs", { line: `Started: ${j.what}`, job: j.id, what: "Started", who: me(), on: now() }), took = !j.who && me() && may("edit", "jobs", j.id) ? [["jobs", j, TABLES.jobs.update(j.id, { who: me() })]] : [];
+  undoToast(`You are there: ${short(j.what)}`, () => { if (TABLES.logs.get(l.id)) TABLES.logs.remove(l.id); takeBack(took); });
+}
+const SAY = {
+  Done: ["The job is done", "What you did is kept with the job, for the customer and for the next time.", "text", "photos"],
+  Stopped: ["Not finished", "The next shift sees what is left to do, with your photos.", "left", "text", "photos"],
+  Note: ["Note or photos", "Everybody who opens the job sees it.", "text", "photos"],
+};
+function say(j, what, given = {}) {
+  const [title, why, ...asked] = SAY[what], opened = now();
+  edit("logs", { given: { line: `${what}: ${j.what}`, job: j.id, what, who: me(), on: opened, ...given }, title, why: line(short(j.what), why), then: (l) => {
+    if (what === "Note") return;
+    // Somebody may have said something while this was being written: what is said last stands last.
+    if (l.on === opened && logsOf(j).some((x) => x.id !== l.id && x.on > l.on)) TABLES.logs.update(l.id, { on: now() });
+    if (may("edit", "jobs", j.id) && TABLES.jobs.get(j.id)?.done !== (what === "Done")) TABLES.jobs.update(j.id, { done: what === "Done" });
+    undoToast(what === "Done" ? `Done: ${short(j.what)}` : `Handed over: ${short(j.what)}`);
+  } });
+  only(...asked, "on", me() ? "" : "who");
+}
+const usePart = (j) => edit("parts", { given: { line: j.what, job: j.id, amount: 1, van: load("van", null), who: me(), on: now() }, title: "A part you used", why: j.what, then: (p) => { if (p.van) save("van", p.van); } });
+/** What can be said about it from here. Whoever is there ends it, everybody else can go there. */
+function acts(j, all) {
+  const { done, there } = stand(j), here = amThere(j), act = (words, name, press) => named(adder(words, name, "logs", press, `${words} ${j.id}`), `${words}: ${j.what}`);
+  if (done) return all && (may("edit", "jobs", j.id) || !j.done) ? [act("Open it again", "", () => say(j, "Stopped"))] : [];
+  return [!here && act("I am here", there.length ? "" : "primary", () => arrive(j)), (here || all) && act("Done", here ? "primary" : "", () => say(j, "Done")), (here || (all && stand(j).there.length > 0)) && act("Not finished", "", () => say(j, "Stopped")), all && act("Note or photos", "", () => say(j, "Note"))].filter(Boolean);
+}
+
+// ---- The lists ----
+const go = (j, words = j.what) => named(button(words, "press", () => openJob(j.id), `go ${j.id}`), `Open ${j.what}`);
+const slot = (j) => `${j.day} ${j.at} ${key(j.who)}`;
+const clash = (j) => j.who && j.at && once("slots", () => partsBy(open(), slot)).get(slot(j))?.find((x) => x.id !== j.id);
+function jobRow(j, ...more) {
+  const { left } = stand(j), other = clash(j);
+  return make("li", "item row", make("span", "at", atWords(j)), make("div", "grow", go(j), make("p", "sub", place(j)), left && make("p", "wait", `Left to do: ${short(left.left)}`), other && make("p", "bad", `${j.who} has another job at this time: ${short(other.what)}`)), stateOf(j), ...more, ...acts(j));
+}
+const group = (head, name, list, row) => make("section", "panel group", make("div", "head", head), make("ul", "list", upTo(name, list, row)));
+const takes = (j) => taker("jobs", j.id, j.who, j.what, () => changeAll("jobs", [[j.id, { who: me() }]], `Yours: ${short(j.what)}`, j));
+function drawToday() {
+  drawWhose($("whose"));
+  const all = open().sort(byTime), is = (j) => stand(j).there.length || (j.day && j.day <= today()), list = all.filter((j) => is(j) && (!mine || doers(j).some(isMe)));
+  const isOld = (j) => !stand(j).there.length && j.day < today(), old = list.filter(isOld), of = new Map();
+  for (const j of list) if (!isOld(j)) for (const [k, n] of new Map(doers(j).map((n) => [key(n), n || ""]))) { const g = of.get(k) || of.set(k, { jobs: [] }).get(k); g.n = n; g.jobs.push(j); }
+  const [now, more] = firstOf("today", [...of.values()].sort((a, b) => isMe(b.n) - isMe(a.n) || !a.n - !b.n || a.n.localeCompare(b.n)).flatMap(({ n, jobs }) => jobs.map((j) => ({ n, j }))));
+  $("today-name").textContent = list.length ? `${count(list.length, "job")} to do` : mine ? "Nothing of yours today" : "Nothing to do today";
+  $("today").replaceChildren(...[
+    old.length && group(make("span", "wait", "Still open from before"), "old", old, (j) => jobRow(j, takes(j), named(changer("Do it today", "", "jobs", j.id, () => changeAll("jobs", [[j.id, { day: today() }]], `Today: ${short(j.what)}`, j), `now ${j.id}`), `Do it today: ${j.what}`))),
+    ...[...partsBy(now, (x) => x.n)].map(([n, some]) => group(person(n), `of ${n}`, some, ({ j }) => jobRow(j, !n && me() && may("edit", "jobs", j.id) && takes(j)))), ...more,
+    !list.length && make("p", "sub", mine ? (me() ? "Press Only mine again to see everybody's." : "Type your name to see your jobs.") : rows("jobs").length ? "Look at Next days for what is to come." : "Add the first job: what is to do, for whom, and who goes there.")].filter(Boolean));
+}
+function drawPlan() {
+  const list = open().filter((j) => !stand(j).there.length && (!j.day || j.day > today())).sort(byTime), [some, more] = firstOf("plan", list);
+  $("plan-name").textContent = list.length ? `${count(list.length, "job")} to come` : "No jobs to come";
+  const row = (j) => make("li", "item row", make("span", "at", atWords(j)), make("div", "grow", go(j), make("p", "sub", place(j)), clash(j) && make("p", "bad", `${j.who} has another job at this time`)), takes(j), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id }), `change ${j.id}`));
+  $("plan").replaceChildren(...(list.length ? [...[...partsBy(some, (j) => j.day || "")].map(([d, of]) => group(d ? nearWords(d) : "No day yet", `plan ${d}`, of, row)), ...more] : [make("p", "sub", "Jobs with a later day, and those without a day, stand here.")]));
+}
+/** What is not finished, for whoever comes next. */
+const lefts = () => open().filter((j) => stand(j).left).sort((a, b) => stand(b).left.on.localeCompare(stand(a).left.on));
+function drawLeft() {
+  const list = lefts();
+  $("left-name").textContent = list.length ? `${count(list.length, "job")} to go on with` : "Nothing to go on with";
+  $("tell").hidden = !open().some((j) => logsOf(j).length || j.day === today());
+  $("left-none").hidden = list.length > 0;
+  $("left").replaceChildren(...upTo("left", list, (j) => {
+    const { left, there } = stand(j);
+    return make("li", "item row log", make("div", "grow", go(j), make("p", "sub", place(j)), make("div", "note", mini.long(left.left)), make("p", "sub", line(left.who, whenWas(left.on), left.text && short(left.text))), shots(j, left)),
+      there.length ? stateOf(j) : isMe(j.who) && j.day === today() ? make("span", "state", "Yours today") : me() && named(changer("I'll go on with it", "", "jobs", j.id, () => changeAll("jobs", [[j.id, { who: me(), day: today() }]], `Yours today: ${short(j.what)}`, j), `on ${j.id}`), `I'll go on with it: ${j.what}`), ...(there.length && !amThere(j) ? [] : acts(j)));
+  }));
+}
+function drawPast() {
+  const words = $("find").value.trim().toLowerCase(), all = rows("jobs").filter((j) => stand(j).done), last = (j) => stand(j).end?.on || timeOf(new Date(j.updatedAt));
+  const list = all.filter((j) => [j.what, j.customer?.name, j.address, ...partsOf("parts", "job", j.id).map((p) => p.part?.name)].join(" ").toLowerCase().includes(words)).sort((a, b) => last(b).localeCompare(last(a)));
+  $("find").hidden = all.length < 5 && !words;
+  $("past-none").textContent = all.length ? "No finished job has that in it." : "Finished jobs stand here with their photos, parts and times.";
+  $("past-none").hidden = list.length > 0;
+  $("past").replaceChildren(...upTo("past", list, (j) => make("li", "item row", make("div", "grow", go(j), make("p", "sub", place(j))), make("span", "sub", line(stand(j).end?.who, whenWas(last(j)), stand(j).minutes >= 1 && lasts(stand(j).minutes))))));
+}
+
+// ---- One job ----
+let at = "", from = "today";
+function openJob(id) { if (view !== "job") from = view; at = id; show("job"); $("back").focus(); scrollTo(0, 0); }
+const customers = mini.records("customer");
+const photosOf = (j) => logsOf(j).flatMap((l) => l.photos || []);
+const shots = (j, l) => l.photos?.length > 0 && make("div", "shots", l.photos.map((p) => miniFile(p, false, photosOf(j))));
+const SAYS = { Started: "arrived", Stopped: "left, not finished", Done: "finished it", Note: "wrote" };
+function changeLog(l) { edit("logs", { id: l.id, title: "Change what was said" }); only(...(l.what === "Started" ? [] : SAY[l.what].slice(2)), "on", "who"); }
+function drawJob() {
+  const j = at && TABLES.jobs.get(at);
+  if (view !== "job") { mini.viewing?.(); return; }
+  if (!j) { show(from); return; }
+  mini.viewing?.("jobs", j.id);
+  const { left, minutes, there } = stand(j), fact = (name, ...said) => said[0] && make("div", "", make("dt", "", name), make("dd", "", ...said));
+  $("job").replaceChildren(...[make("div", "", stateOf(j), make("h2", "", j.what)),
+    left && make("div", "next", make("strong", "", "Left to do"), make("div", "note", mini.long(left.left)), make("p", "sub", line(left.who, whenWas(left.on)))),
+    make("dl", "facts", fact("Customer", j.customer?.name && (j.customer.ref ? button(j.customer.name, "press", () => customers.show(j.customer), "customer") : j.customer.name)), fact("Address", j.address), fact("When", j.day ? line(nearWords(j.day), atWords(j)) : "No day yet"), fact("Who goes there", takes(j))),
+    j.details && make("div", "note", mini.long(j.details)),
+    make("div", "toolbar", acts(j, true), changer("Change", "quiet", "jobs", j.id, () => edit("jobs", { id: j.id }), "change"), talk("jobs", j))].filter(Boolean));
+  const used = partsOf("parts", "job", j.id).sort((a, b) => a.createdAt - b.createdAt), said = logsOf(j).reverse();
+  $("parts").replaceChildren(...used.map((p) => make("li", "item row", make("strong", "", `${p.amount.toLocaleString()} ×`), make("div", "grow", p.part.name, make("p", "sub", line(p.van?.name && `From ${p.van.name}`, p.who))), changer("Change", "quiet", "parts", p.id, () => edit("parts", { id: p.id }), `part ${p.id}`))));
+  $("parts-none").hidden = used.length > 0;
+  $("spent").textContent = minutes >= 1 ? line(`${lasts(minutes)} there`, there.length && "and still going") : "";
+  $("log").replaceChildren(...said.map((l) => make("li", "item log", face(l.who), make("div", "grow", make("strong", "", `${l.who || "Somebody"} ${SAYS[l.what]}`), make("p", "sub", whenWas(l.on)), l.text && make("div", "note", mini.long(l.text)), l.left && make("div", "note wait", "Left to do:", mini.long(l.left)), shots(j, l)), changer("Change", "quiet", "logs", l.id, () => changeLog(l), `log ${l.id}`))));
+  $("log-none").hidden = said.length > 0;
+}
+
+// ---- Pressing and opening ----
+$("new").addEventListener("click", () => edit("jobs", { given: { day: view === "plan" ? inDays(1) : today() }, then: (j) => { if (view !== "job") show(j.day && j.day <= today() ? "today" : "plan"); } }));
+$("back").addEventListener("click", () => { const id = at; show(from); document.querySelector(`[data-key="go ${CSS.escape(id)}"]`)?.focus(); });
+$("add-part").addEventListener("click", () => { const j = TABLES.jobs.get(at); if (j) usePart(j); });
+$("find").addEventListener("input", redraw);
+$("tell").addEventListener("click", () => copyText("For the next shift", () => {
+  const rest = open().filter((j) => j.day === today() && !logsOf(j).length).sort(byTime), there = open().filter((j) => stand(j).there.length && !stand(j).left);
+  return [lefts().length && ["To go on with", ...lefts().map((j) => `- ${line(j.what, place(j))}\n  ${stand(j).left.left}${stand(j).left.who ? ` (${stand(j).left.who})` : ""}`)], there.length && ["Somebody is still there", ...there.map((j) => `- ${line(j.what, place(j), stand(j).there.map((l) => l.who).filter(Boolean).join(", "))}`)], rest.length && ["Not started today", ...rest.map((j) => `- ${line(j.what, place(j), j.who)}`)]].filter(Boolean).map((x) => x.join("\n")).join("\n\n");
+}));
+function openRecord(table, r) { openJob(table === "jobs" ? r.id : r.job); }
+
+const widget = (own) => {
+  const list = own("jobs").filter((j) => !stand(j).done && (stand(j).there.length || (j.day && j.day <= today()))).sort(byTime), ours = me() ? list.filter((j) => doers(j).some(isMe)) : [], shown = ours.length ? ours : list;
+  return { label: ours.length ? "Your jobs today" : "Jobs today", value: String(shown.length), caption: line(lefts().filter((j) => !j.demo).length && `${lefts().filter((j) => !j.demo).length} to go on with`, !shown.length && "Nothing to do today"), items: shown.slice(0, 4).map((j) => ({ title: j.what, subtitle: line(atWords(j), place(j)), table: "jobs", record: j.id })) };
+};
+const reminders = (own) => own("jobs").filter((j) => !stand(j).done).flatMap((j) => [
+  isMe(j.who) && j.day && j.at && !stand(j).there.length && { at: +new Date(`${j.day}T${j.at}`) - 30 * 60000, text: `In half an hour: ${line(short(j.what), place(j))}` },
+  ...stand(j).there.filter((l) => isMe(l.who)).map((l) => ({ at: +new Date(l.on) + 4 * 3600000, text: `Still there? Write what was done: ${short(j.what)}` }))].filter(Boolean));
+function draw() {
+  $("tabs").hidden = view === "job";
+  drawToday(); drawPlan(); drawLeft(); drawPast(); drawJob();
+}
+
+// ---- Examples ----
+{
+  const c = (name) => ({ ref: "", name }), t = (n, time) => `${inDays(n)}T${time}`;
+  TABLES.jobs.examples([
+    { id: "j1", what: "Replace the pump in the cellar", customer: c("Birch Dental"), address: "4 Mill Lane", day: today(), at: "09:00", who: "Ben Hall", details: "The way in is round the back. Ask for Mira." },
+    { id: "j2", what: "Second radiator does not get warm", customer: c("Hill School"), address: "12 Church Road", day: today(), at: "13:30", who: "Priya Nair", details: "Room 6, only after half past one." },
+    { id: "j3", what: "Fit two lamps over the counter", customer: c("Corner Bakery"), address: "1 Market Square", day: today(), at: "15:00", who: "" },
+    { id: "j4", what: "Look at the noise in the lift", customer: c("Lake Hotel"), address: "30 Shore Street", day: inDays(-1), at: "16:00", who: "Priya Nair" },
+    { id: "j5", what: "Yearly check of the boiler", customer: c("Birch Dental"), address: "4 Mill Lane", day: inDays(2), at: "10:00", who: "Ben Hall" },
+    { id: "j6", what: "New tap in the kitchen", customer: c("Corner Bakery"), address: "1 Market Square", day: inDays(-1), at: "08:00", who: "Ben Hall", done: true },
+  ]);
+  const log = (job, what, who, on, text = "", left = "") => ({ line: what, job, what, who, on, text, left });
+  TABLES.logs.examples([
+    log("j6", "Started", "Ben Hall", t(-1, "08:05")), log("j6", "Done", "Ben Hall", t(-1, "09:20"), "The new tap is in and dry. The old one is in the van."),
+    log("j4", "Started", "Priya Nair", t(-1, "16:10")), log("j4", "Stopped", "Priya Nair", t(-1, "17:40"), "It comes from the upper wheel, not from the motor.", "Change the upper wheel. The part is on the shelf in the warehouse, with the name of the hotel on it."),
+    log("j1", "Started", "Ben Hall", timeOf(new Date(Date.now() - 25 * 60000))),
+  ]);
+  TABLES.parts.examples([{ line: "New tap in the kitchen", job: "j6", part: c("Kitchen tap"), amount: 1, van: c("Van 1"), who: "Ben Hall", on: t(-1, "09:15") }]);
+}
+redraw();
+</script>
+</body>
+</html>

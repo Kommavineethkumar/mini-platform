@@ -6,11 +6,11 @@ import { COLLAB_LIMITS } from "@mini/types";
 import { answerId, askable, askedOf, askId, askingFor, askProblem, needsOf, overAsks, type Asked, type Asking, type Need } from "./askHelp";
 import type { Context, Update } from "./core";
 import { plusDays, dayString } from "./days";
-import { AHEAD_DAYS, choices, LIST_EVENTS, meetId, meetProblem, nextTurn, readMeetings, stillId, whereOf, type Choice, type Meeting, type Where } from "./meet";
+import { AHEAD_DAYS, choices, LIST_EVENTS, meetId, meetProblem, nextTurn, POINT_ADD, POINT_UNDO, readMeetings, readPoint, stillId, toRaise, whereOf, type Choice, type Meeting, type OnList, type Where } from "./meet";
 import { clearedId, helpId, openBlockers, outdated, RECENT_MS, ROOM, wayKey, wayProblem, type OpenBlocker, type RoomEntry, type RoomValue, type WayList, type WayValue } from "./openBlockers";
 import { blockersOf, nameToKeep } from "./replies";
 import { listNames, type Person } from "./round";
-import type { Client } from "./service";
+import { isUnlistedAction, type Client } from "./service";
 import { usePeople } from "./usePeople";
 import { useNames, useRoom, whyNot, type Room, type RoomSpec } from "./useRoom";
 
@@ -58,8 +58,10 @@ export interface Way extends WayList {
   /** What to call somebody, when that is known. */
   /** Asks Schedule for the next meetings its writer, whoever helps or this person is on. Null when it did not answer. */
   meetings(b: OpenBlocker): Promise<Choice[] | null>;
-  /** Tells everyone which meeting it will be talked about in, or takes that back. */
+  /** Tells everyone which meeting it will be talked about in, or takes that back, off the meeting's list too. */
   bring(b: OpenBlocker, m: Meeting | null): Went;
+  /** Puts it on that meeting's own list, where Schedule can. Said why when it did not. */
+  toList(b: OpenBlocker, m: Meeting): Went;
   /** It is still in the way after that meeting. */
   still(b: OpenBlocker, m: Meeting): Went;
   /** Words being written as an answer, for each blocker. They are kept when the row moves, and come back when they could not be sent. */
@@ -222,6 +224,30 @@ export function useOpenBlockers({ on, ctx, client, feed, typing = false, refresh
     const read = lists.filter(l => l !== null);
     return read.length ? choices(read) : null;
   };
+  const meetOf = (b: OpenBlocker, m: Meeting, point?: OnList): RoomValue => ({ kind: "meet", who: b.who, words: b.words, name: myName, event: m.event, day: m.day, title: m.title, start: m.start, end: m.end, ...(point ? { point } : {}) });
+  /** What Schedule says to one of its two actions for a line; null where it has none, and then the words are opened with the meeting. */
+  const onList = async (action: string, input: object): Promise<Record<string, unknown> | null> => {
+    try { return await client.invoke<Record<string, unknown> | null>(action, { ...input, expectedWorkspace: ctx.workspace }) ?? {}; } catch (e) { return isUnlistedAction(e) ? null : {}; }
+  };
+  const why = (said: unknown, otherwise: string) => (typeof said === "string" && said ? said : otherwise);
+  const bring = async (b: OpenBlocker, m: Meeting | null): Went => {
+    const id = meetId(b.key, me), was = room?.get(id)?.value, had = was?.kind === "meet" ? readPoint(was.point) : undefined;
+    const failed = await put([[id, m && meetOf(b, m)]], m ? "The others were not told about the meeting." : "The meeting still shows for everyone.");
+    if (failed || m || !had?.added) return failed;
+    const said = await onList(POINT_UNDO, { id: had.id, version: had.version });
+    return !said || said.removed === true ? null : why(said.message, "It is still on the meeting’s list. Take it off there.");
+  };
+  const toList = async (b: OpenBlocker, m: Meeting): Went => {
+    const id = meetId(b.key, me), said = await onList(POINT_ADD, { key: m.event, start: m.start, text: toRaise(b) }), point = said ? readPoint(said) : undefined;
+    if (!said) return null;
+    if (!point) return why(said.message, "It is not on the meeting’s list yet. Open the meeting to add it.");
+    // Taken back while Schedule was asked: then it goes off the list too. The same words that were there before stay.
+    const now = room?.get(id)?.value;
+    if (now?.kind !== "meet" || now.event !== m.event || now.start !== m.start) { if (point.added) await onList(POINT_UNDO, { id: point.id, version: point.version }); return null; }
+    // Not saved, it only has its way to add the words still, and Schedule adds the same words once.
+    await put([[id, meetOf(b, m, point)]], "");
+    return null;
+  };
   return {
     ...list, entries, nameOf: id => names.get(id), ready, canWrite, offline: state.status === "offline",
     place: room?.scope.label.project || "this project",
@@ -231,7 +257,7 @@ export function useOpenBlockers({ on, ctx, client, feed, typing = false, refresh
     reopen: b => put([[clearedId(b.key), null]], "It was not put back on the list."),
     me, needs, people, meetings,
     where: b => where.get(b.key) ?? NOWHERE,
-    bring: (b, m) => put([[meetId(b.key, me), m ? { kind: "meet", who: b.who, words: b.words, name: myName, event: m.event, day: m.day, title: m.title, start: m.start, end: m.end } : null]], m ? "The others were not told about the meeting." : "The meeting still shows for everyone."),
+    bring, toList,
     still: (b, m) => put([[stillId(b.key), { kind: "still", who: b.who, words: b.words, name: myName, until: m.end }]], "That was not saved."),
     asked: b => asked.get(b.key) ?? NOBODY,
     ask: (b, to) => { const now = fresh(b.key, to), on = b.updates[0]; return on ? put(now.map(p => askOf(b, p, on)), notAsked(now)) : Promise.resolve(null); },

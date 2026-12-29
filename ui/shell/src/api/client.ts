@@ -12,6 +12,7 @@ import { noteActionNames, noteCatalog } from "../state/actionNames";
 import { iconVersion } from "../state/iconFresh";
 import { packIcon, packLayers } from "../state/iconPacks";
 import { PREVIEW } from "../state/packPreview";
+import { toldApart } from "../state/toldApart";
 import { noteWindowCall } from "../state/windowCalls";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
@@ -711,7 +712,7 @@ export type SlimManifest = Pick<
 > & { needsComputer?: boolean; requires?: string[]; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 /** `firstParty` is the host's word that the app came with Mini (never the manifest's); an older host does not send it. */
-export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim"; firstParty?: boolean; customisable?: boolean };
+export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim"; firstParty?: boolean; customisable?: boolean; /** Who shares an app made in Builder, as its Portal names them. */ sharedBy?: string; /** Its name for everyone, when it goes by a second one here (state/toldApart.ts). */ ownName?: string; /** Made in Builder, with a tour for someone new to it (state/appTour.ts). */ tour?: boolean; /** What an app made in Builder was called until now: it goes by its next version's name already. */ nameBefore?: string; /** Marks its new icon, which it shows before that version is taken. */ iconMark?: string };
 
 export interface CatalogWithStatus {
   entries: CatalogEntry[];
@@ -732,6 +733,7 @@ export const api = {
     const gen = coreSettingsGen;
     const key = `${base}\0${token}`;
     const r = await req<BootstrapPayload>("GET", "/api/v1/bootstrap?apps=slim");
+    if (Array.isArray(r?.apps)) r.apps = toldApart(r.apps);
     const settings = r?.settings;
     const st = r?.status;
     entryUrls = !!st && typeof st === "object" && typeof st.version === "string";
@@ -800,19 +802,19 @@ export const api = {
   disconnectChannelAccount: (id: string, accountId: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}`),
 
   // apps and catalog
-  apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
+  apps: async () => toldApart(await req<InstalledApp[]>("GET", "/api/v1/apps?context=current")),
   /** The space each installed app takes on this computer, and what removed apps left (crates/mini-host/src/app_storage.rs). */
   appsStorage: () => req<{ apps: { id: string; savedItems: number; savedBytes: number; filesBytes: number; serverBytes: number; copiesBytes: number }[]; removed: { apps: number; bytes: number } }>("GET", "/api/v1/apps/storage"),
   /** Slim app rows for `context` (default: the active one): the shell's `apps` list. */
-  shellApps: (context: URLSearchParams = new URLSearchParams({ context: "current" })) => {
+  shellApps: async (context: URLSearchParams = new URLSearchParams({ context: "current" })) => {
     const q = new URLSearchParams(context);
     q.set("view", "slim");
-    return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
+    return toldApart(await req<ShellApp[]>("GET", `/api/v1/apps?${q}`));
   },
-  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; storage?: { keys: number; bytes: number }; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown; customisable?: boolean }>("GET", `/api/v1/apps/${id}`)
+  app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; storage?: { keys: number; bytes: number }; uninstallReview?: { keep: string; purge: string }; actionNames?: unknown; customisable?: boolean; tour?: boolean }>("GET", `/api/v1/apps/${id}`)
     .then((a) => { noteActionNames(a?.actionNames); return a?.storage && a.storageBytes === undefined ? { ...a, storageBytes: a.storage.bytes } : a; }),
   /** Editable Builder source bundled with an installed app (`builder-source.json`). Shell-only. */
-  appSource: (id: string) => req<{ source: unknown }>("GET", `/api/v1/apps/${encodeURIComponent(id)}/source`),
+  appSource: (id: string) => req<{ source: unknown; teamKey?: string }>("GET", `/api/v1/apps/${encodeURIComponent(id)}/source`),
   /** Shell-mediated save of a personal skill copy (e.g. from a team skill). Local shell only. */
   savePersonalSkill: (body: { name: string; description: string; body: string }) =>
     req<{ id: string; name: string; description: string; source: string; bytes: number; hash?: string }>("POST", "/api/v1/skills/personal", body),
@@ -982,6 +984,8 @@ export const api = {
   inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string }; people?: string[]; vibe?: { result: unknown; confirmed: boolean; note?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
   /** Has Builder read an app against the style of the place it is for: a package in hand, or one that is shared or waits there. */
+  /** The page of an app that is listed but not added, to look at before adding it. */
+  listedSource: (b: { account: string; packageId: string; version: string }) => req<{ source: unknown }>("POST", "/api/v1/packages/source", b),
   vibeCheck: (b: { account: string; scope: { kind: string; id: string }; pkg?: string; listing?: { packageId: string; version: string } }) => req<{ sha256: string; result: unknown }>("POST", "/api/v1/vibe/check", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 

@@ -2,6 +2,7 @@ import { Button, Empty, Icon, Skeleton, Spinner } from "@mini/kit";
 import { useRef } from "preact/hooks";
 import { QUIET_LINE } from "../core/app/noAnswer";
 import { planForPeople } from "../core/app/planread";
+import type { CutWords } from "../core/app/unfinished";
 import { BUILD_STEPS, type BuildStep, changeWords, type StepsRead } from "../core/planSteps";
 import { useFirstLook, useTicked } from "./motion";
 import { PressPill, PressStage } from "./Press";
@@ -98,7 +99,7 @@ export function BuildStage({ step, detail, plan, press, quiet }: { step?: BuildS
 }
 
 /** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer first. `stopped`: the person stopped the first version. `docked`: the box to ask is under the app, not in a chat beside it. */
-export function EmptyStage({ asked, stopped, docked }: { asked?: boolean; stopped?: boolean; docked?: boolean }) {
+export function EmptyStage({ asked, stopped, docked }: { asked?: number; stopped?: boolean; docked?: boolean }) {
   const where = docked ? "below" : "in the chat";
   if (stopped && !asked) {
     return (
@@ -109,7 +110,7 @@ export function EmptyStage({ asked, stopped, docked }: { asked?: boolean; stoppe
   }
   return (
     <section class="bd-build" aria-label="Your app">
-      <Empty icon="window" title="Your app will show here" sub={asked ? `Builder has one question first. Answer it ${where}, or let Builder choose.` : `Describe it ${where}. The first version appears in this space, ready to try.`} />
+      <Empty icon="window" title="Your app will show here" sub={asked ? `Builder has ${asked > 1 ? "two questions" : "one question"} first. Answer ${asked > 1 ? "them" : "it"} ${where}, or let Builder choose.` : `Describe it ${where}. The first version appears in this space, ready to try.`} />
     </section>
   );
 }
@@ -136,6 +137,24 @@ export function FailedStage({ message, retry, edit }: { message: string; retry: 
         <p class="muted">{plainFailure(message)}</p>
         <div class="bd-turn-foot">
           <Button kind="primary" onClick={retry}>Try again</Button>
+          {edit && <Button onClick={edit}>Change what I asked</Button>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** The first version was cut off with something of it there: what happened, what is kept, and one press to go on. */
+export function CutStage({ words, failed, goOn, startOver, edit }: { words: CutWords; failed?: boolean; goOn: () => void; startOver?: () => void; edit?: () => void }) {
+  return (
+    <section class="bd-build" aria-label="Your app">
+      <div class="bd-build-card bd-failed" role={failed ? "alert" : "status"}>
+        <span class={`bd-turn-mark${failed ? " warn" : ""}`} aria-hidden="true"><Icon name={failed ? "warn" : "info"} size={20} /></span>
+        <p class="bd-build-h">{words.head}</p>
+        <p class="muted">{words.body}</p>
+        <div class="bd-turn-foot">
+          <Button kind="primary" onClick={goOn}>Go on</Button>
+          {startOver && <Button onClick={startOver}>Start over</Button>}
           {edit && <Button onClick={edit}>Change what I asked</Button>}
         </div>
       </div>

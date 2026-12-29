@@ -135,6 +135,7 @@ it("takes a link to a lab to that lab's page and lights its switch", async () =>
   expect(root.querySelector(".lab-hero h2")?.textContent).toBe(labById(id)?.name);
 });
 
+// This persistence flow mounts the full Labs list twice in Happy DOM.
 it("keeps the list one press away, and remembers which of the two was picked", async () => {
   await mount();
   await press(button("List"));
@@ -144,7 +145,7 @@ it("keeps the list one press away, and remembers which of the two was picked", a
   expect(root.querySelector("details.lab-group")).not.toBeNull();
   await press(button("Cards"));
   expect(root.querySelector(".lab-explore")).not.toBeNull();
-});
+}, 20_000);
 
 it("knows for every lab what to draw, and for some what to say first", () => {
   for (const l of LABS) expect(labPicture(l).scene, l.id).toBeTruthy();

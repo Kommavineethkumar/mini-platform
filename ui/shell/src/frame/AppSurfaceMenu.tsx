@@ -4,7 +4,7 @@
 // member "Fill the window" or "Restore Pair split". Rows run in the shell's menu order (docs/dev/SIMPLE_FIRST.md): what acts on
 // the app first (an open one's plus and its Close, the same as on its row in the sidebar), then its pin, its settings and where it appears; when the menu would pass its budget, "Where it appears" waits behind
 // More… (menuFold.ts).
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ShellApp } from "../api/client";
 import { arrangeApp, arrangeOptionsFor, isPinned, openApp, paneShowing, pinInSight, togglePin } from "../state/launcher";
@@ -14,7 +14,11 @@ import { labPair } from "../state/labSignals";
 import { closeOpenApp, openRows } from "../state/openApps";
 import { fillWithPair, pairApps, pairChoices, pairMenuFor, restorePair } from "../state/pair";
 import { newLabel } from "../state/teamWrites";
+import { inboxTeam } from "../state/inbox";
+import { chooseApp, sharingApps } from "../state/inboxApps";
 import { menuRows, setSurface, surfaces, wireSurfaces } from "../state/surfaces";
+import { asksLabel, canAskAbout, openAppAsks } from "../state/appAsksOpen";
+import { hasTour, showAround, TOUR_LABEL } from "../state/appTour";
 import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../state/builderHook";
 import { folds } from "./menuFold";
 import { MoreFold } from "./MoreFold";
@@ -26,6 +30,9 @@ const MODIFIER_CLICK = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.tes
 
 export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y: number; onClose: () => void }) {
   useEffect(() => { wireSurfaces(); }, []);
+  // What it sends to the inbox, for an app the team shares something in.
+  const team = inboxTeam.value, [shares, setShares] = useState(false);
+  useEffect(() => { let live = true; if (team) sharingApps().then((all) => { if (live) setShares(all.includes(a.id)); }, () => {}); return () => { live = false; }; }, [a.id, !!team]);
   const rows = menuRows(surfaces.value.find((s) => s.appId === a.id));
   const flip = (id: string, on: boolean) => { onClose(); void setSurface(a.id, id, { on: !on }).catch((e) => failToast(e)); };
   // With nothing open "beside" would be plain "Open"; with the window full it replaces the focused pane, and says so; an app
@@ -39,9 +46,12 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   const ofOpen = (isOpen ? 1 : 0) + (create ? 1 : 0);
   // Open, Open beside, Fill or Restore, the apps to pair with, the pin and Settings stay; the surfaces' rows are the rest.
   const mine = canChangeApp(a);
-  const customise = canCustomiseApp(a) && (!mine || !hasLocalHome(a.id));
+  const customise = canCustomiseApp(a);
+  const asks = canAskAbout(a);
+  // Whoever makes the app sees its tour in Builder, where they can change it.
+  const tour = hasTour(a) && !hasLocalHome(a.id);
   const pinned = isPinned(a.id);
-  const core = 4 + (mine ? 2 : 0) + (customise ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
+  const core = 4 + (team && shares ? 1 : 0) + (mine ? 2 : 0) + (asks ? 1 : 0) + (tour ? 1 : 0) + (customise ? 1 : 0) + (besideOpt ? 1 : 0) + (member ? 1 : 0) + beside.length;
   const where = rows.length > 0 && (
     <>
       <MenuSep />
@@ -62,10 +72,13 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
       <MenuSep />
       {mine && <MenuItem icon="wand" onClick={() => { onClose(); changeAppInBuilder(a.id); }}>Change in Builder</MenuItem>}
       {mine && <MenuItem icon="edit" onClick={() => { onClose(); nameAppInBuilder(a.id); }}>Name and icon…</MenuItem>}
-      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>{mine ? "Customise a copy…" : "Customise in Builder…"}</MenuItem>}
+      {customise && <MenuItem icon="wand" onClick={() => { onClose(); customiseAppInBuilder(a); }}>Make a copy…</MenuItem>}
+      {tour && <MenuItem icon="map" onClick={() => { onClose(); showAround(a.id); }}>{TOUR_LABEL}</MenuItem>}
+      {asks && <MenuItem icon="chat" onClick={() => { onClose(); openAppAsks(a.id); }}>{asksLabel(a.id)}</MenuItem>}
       <MenuItem icon="pin" onClick={() => { onClose(); if (pinned) togglePin(a); else pinInSight([a.id]); }}>{pinned ? "Unpin from the sidebar" : "Pin to the sidebar"}</MenuItem>
       <TileMoves a={a} onClose={onClose} />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("library", "", { appId: a.id }); }}>Settings and permissions</MenuItem>
+      {team && shares && <MenuItem icon="bell" onClick={() => { onClose(); chooseApp({ account: team.account, org: team.org, app: a.id, name: a.manifest.name }); }}>What it sends you…</MenuItem>}
       {isOpen && <><MenuSep /><MenuItem icon="x" onClick={() => { onClose(); closeOpenApp(a.id); }}>Close {a.manifest.name}</MenuItem></>}
       {where && (folds(core + ofOpen, rows.length) ? <MoreFold>{where}</MoreFold> : where)}
     </Popover>

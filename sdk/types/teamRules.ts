@@ -9,9 +9,11 @@ import type { CoreEntry } from "./coreRoom";
 import { ID, actor, type Actor } from "./discussionIndex";
 import { shortHash } from "./itemDiscussion";
 import { QUESTION_MAX, readyQuestion } from "./itemQuestion";
-import { dayAfter, eachWords, parseEach, type Each } from "./ruleDays";
+import { dayAfter, eachWords, inDays, parseEach, type Each } from "./ruleDays";
 import { oneLine } from "./oneLine";
-import { parseSharedKey } from "./sharedItem";
+import { isLine, lineWords, missingOther, otherFits, otherPeople, otherWords, parseLine, parseOther, withOther, withOtherPeople, type LineWhen, type OtherStep } from "./ruleAmounts";
+import { missingRecord, namesWhoever, parseRecordStep, parseRecordWhen, recordPeople, recordStepWords, recordWhenWords, sameTable, tableHere, takesFrom, withRecordPeople, withTable, type RecordStep, type RecordWhen, type TableHere } from "./ruleRecords";
+import { parseSharedKey, type RecordFields } from "./sharedItem";
 
 export type { Actor } from "./discussionIndex";
 
@@ -77,11 +79,13 @@ export type Standing = "still" | "free";
  *
  * `row`: a row was added to this table; or, with `where`, one of its rows says this under that column. The Mini of whoever wrote it sees to it, or the
  * first other one that notices.
+ * `record`: somebody adds a record to an app made in Builder that shares them, or gives one of its fields this value (ruleRecords.ts), or one of
+ * its numbers falls or rises to a line (ruleAmounts.ts).
  */
 export type When =
   | { on: "done"; label?: string } | { on: "added"; label?: string } | { on: "moved"; column: Column; label?: string } | { on: "given"; to?: Actor; label?: string } | { on: DueDay; label?: string } | { on: Standing; column: Column; days: number; label?: string }
   | { on: "all"; label: string } | { on: "all"; milestone: Milestone } | ({ on: "time" } & Each) | { on: Ending } | { on: "joined" } | { on: "row"; table: Column; where?: Says }
-  | { on: "kept" | "good" | "changes" | "decided" | "settled"; app?: App } | { on: "handed"; to?: Actor; app?: App };
+  | { on: "kept" | "good" | "changes" | "decided" | "settled"; app?: App } | { on: "handed"; to?: Actor; app?: App } | RecordWhen | LineWhen;
 /** Who gets a new task: nobody yet, whoever did what started the rule, or this person. */
 export type For = "none" | "who" | Actor;
 export type Step =
@@ -99,7 +103,11 @@ export type Step =
   | { do: "ask"; text: string; answers: string[]; days: number }
   | { do: "hand"; to: Actor }
   | { do: "note"; title: string }
-  | { do: "event"; title: string; /** From 1, the next day. */ days: number; /** Minutes from midnight, on the clock of whoever set it off. */ at: number };
+  | { do: "event"; title: string; /** From 1, the next day. */ days: number; /** Minutes from midnight, on the clock of whoever set it off. */ at: number }
+  /** Add a record to a made app, or change the one the rule is about, or the one its task was made from. */
+  | RecordStep
+  /** Change the record of another made app that this one names: a number up or down, once and as long as it is so, or a field (ruleAmounts.ts). */
+  | OtherStep;
 export type On = When["on"];
 export type Do = Step["do"];
 const TASK_ON: readonly On[] = ["done", "all", "moved", "added", "given", "soon", "late", "still", "free"];
@@ -115,10 +123,10 @@ export const startsWithTask = (on: On): boolean => TASK_ON.includes(on);
 export const aboutTeam = (on?: On): on is Ending | "joined" | "row" => isEnding(on) || on === "joined" || on === "row";
 /** What a rule may do about what starts it: only a task has a column, and what was just handed over is not handed on. A set of tasks is no
  *  one item: what is done about it is new. A day is for work to come, and a look back for what is behind the team. Where a day starts it there is no item at all.
- *  A goal and a poll are the team's own, not items in an app: nothing is written on them, nor are they handed on. A poll that closes asks no new one. Somebody who joins gets first tasks, and a time to say hello. A row has no discussion and nobody has it, so what is done about it is new. */
-export const stepsFor = (on: On): readonly Do[] => (on === "time" ? ["task", "ask", "note", "event", "look"] : on === "reached" ? ["look", "task", "ask", "note", "event"] : on === "closed" || on === "joined" || on === "row" ? ["task", "note", "event"] : on === "all" ? ["look", "task", "say", "ask", "note", "event"]
-  : startsWithTask(on) ? (["task", "say", "give", "move", "label", "due", "shelf", "look", "note", "event"] as const).filter((d) => (d !== "due" || on === "added" || on === "moved" || on === "given") && (d !== "look" || on === "done"))
-  : (["task", "say", "hand", "shelf", "note", "event"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
+ *  A goal and a poll are the team's own, not items in an app: nothing is written on them, nor are they handed on. A poll that closes asks no new one. Somebody who joins gets first tasks, and a time to say hello. A row has no discussion and nobody has it, so what is done about it is new. A record is changed where the rule is about it, or about a task that was made from it. */
+export const stepsFor = (on: On): readonly Do[] => (on === "time" ? ["task", "ask", "note", "event", "look", "record"] : on === "reached" ? ["look", "task", "ask", "note", "event", "record"] : on === "closed" || on === "joined" ? ["task", "note", "event", "record"] : on === "row" ? ["task", "note", "event"] : on === "all" ? ["look", "task", "say", "ask", "note", "event", "record"] : on === "record" ? ["task", "say", "hand", "shelf", "note", "event", "record", "set", "other"]
+  : startsWithTask(on) ? (["task", "say", "give", "move", "label", "due", "shelf", "look", "note", "event", "record", "set"] as const).filter((d) => (d !== "due" || on === "added" || on === "moved" || on === "given") && (d !== "look" || on === "done"))
+  : (["task", "say", "hand", "shelf", "note", "event", "record"] as const).filter((d) => !(on === "kept" && d === "shelf") && !(on === "handed" && d === "hand") && !(on === "settled" && d === "say")));
 /** Its data is a person's own, also where the app is used in a team: nothing done there starts a rule. */
 export const RULES_LEAVE: ReadonlySet<string> = new Set([MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon]);
 /** How long the event is that a rule puts on the Schedule. */
@@ -152,6 +160,7 @@ function parseWhen(v: unknown): When | null {
     const label = cleanLabel(v.label), milestone = named(v.milestone, "A milestone");
     return v.app != null || (v.label != null && v.milestone != null) ? null : label ? { on: "all", label } : milestone && { on: "all", milestone };
   }
+  if (isObj(v) && v.on === "record") return parseLine(v) ?? parseRecordWhen(v);
   if (isObj(v) && v.on === "time") { const each = parseEach(v); return each && v.label == null && v.app == null ? { on: "time", ...each } : null; }
   if (isObj(v) && v.on === "row") {
     const table = named(v.table, "A table"), col = named(v.where, "A column"), is = isObj(v.where) ? ruleLine(v.where.is, SAYS_MAX) : "";
@@ -194,12 +203,18 @@ function parseStep(v: unknown): Step | null {
   }
   if (v.do === "label") { const label = cleanLabel(v.label); return label ? { do: "label", label } : null; }
   if (v.do === "move") { const c = column(v.column); return c && { do: "move", column: c }; }
+  if (v.do === "record" || v.do === "set") return parseRecordStep(v);
+  if (v.do === "other") return parseOther(v);
   return null;
 }
+export const isRecordStep = (s: Step): s is RecordStep => s.do === "record" || s.do === "set";
+/** A rule about a record changes that one, and gives it something else than it waited for. A day has no name for what it adds. */
+const recordFits = (w: When, s: RecordStep): boolean => (w.on === "record" || !takesFrom(s)) && !(forNobody(w.on) && namesWhoever(s)) && !(w.on === "time" && s.do === "record" && !s.title)
+  && !(w.on === "record" && s.do === "set" && (!sameTable(w, s) || (w.is === "becomes" && w.field === s.field)));
 /** The words of a rule as they may be kept, or null when something is missing. */
 export function cleanRule(v: { when?: unknown; does?: unknown }): RuleWords | null {
   const when = parseWhen(v.when), all = Array.isArray(v.does) ? v.does : [], does = all.map(parseStep);
-  return when && does.length > 0 && does.length <= STEPS_MAX && does.every((s) => s !== null && stepsFor(when.on).includes(s.do) && !(forNobody(when.on) && s.do === "task" && s.to === "who")) ? { when, does: does as Step[] } : null;
+  return when && does.length > 0 && does.length <= STEPS_MAX && does.every((s) => s !== null && stepsFor(when.on).includes(s.do) && !(forNobody(when.on) && s.do === "task" && s.to === "who") && (!isRecordStep(s) || recordFits(when, s)) && (s.do !== "other" || (when.on === "record" && otherFits(when, s)))) ? { when, does: does as Step[] } : null;
 }
 
 export const ruleId = (id: string): string => `${RULE}${id}`;
@@ -247,11 +262,11 @@ export function whenWords(w: When): string {
     case "reached": return "a goal is reached";
     case "closed": return "a poll closes";
     case "joined": return "somebody joins";
+    case "record": return isLine(w) ? lineWords(w) : recordWhenWords(w);
     case "row": return w.where ? `a row in ${w.table.name} says “${w.where.is}” under ${w.where.name}` : `a row is added to ${w.table.name}`;
     case "settled": return `a discussion${app ? ` about ${it}` : ""} is resolved`;
   }
 }
-const inDays = (n: number): string => (n === 0 ? "the same day" : n === 1 ? "the next day" : n % 7 === 0 ? (n === 7 ? "a week later" : `${n / 7} weeks later`) : `${n} days later`);
 /** "10:00", or "10:00 AM" where people write it so. */
 export const clock = (minutes: number): string => new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 /** Whoever set the rule off. Nobody does anything to a task when a day passes: then it is whoever has it. A poll is whoever's who asked. When somebody joins it is they. A row was written by somebody. */
@@ -271,6 +286,8 @@ export function stepWords(s: Step, on?: On): string {
     case "hand": return `hand it to ${s.to.name}`;
     case "note": return `start a note “${s.title}”`;
     case "event": return `put “${s.title}” on the Schedule ${inDays(s.days)} at ${clock(s.at)}`;
+    case "other": return otherWords(s, whoWords(on));
+    case "record": case "set": return recordStepWords(s, on === "record", whoWords(on));
   }
 }
 const listed = (all: readonly string[]): string => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")}${all.length > 2 || all.some((a) => a.includes(",")) ? "," : ""} and ${all.at(-1)}`);
@@ -285,8 +302,12 @@ export function madeTitle(words: string, about: string, max: number): string {
   return all.length <= max ? all.join("") : `${all.slice(0, max - 1).join("").trimEnd()}…`;
 }
 
-/** Whom a step names, if anybody. */
-export const stepPerson = (s: Step): Actor | undefined => (s.do === "give" || s.do === "say" || s.do === "hand" ? s.to : s.do === "task" && typeof s.to === "object" ? s.to : undefined);
+/** Whom a step names. */
+export const stepPeople = (s: Step): Actor[] => (isRecordStep(s) ? recordPeople(s) : s.do === "other" ? otherPeople(s) : [s.do === "give" || s.do === "say" || s.do === "hand" ? s.to : s.do === "task" && typeof s.to === "object" ? s.to : undefined].filter((p) => p !== undefined));
+/** The step with each of them as they are called now. */
+export const withPeople = (s: Step, who: (a: Actor) => Actor): Step => { const [p] = stepPeople(s); return !p ? s : isRecordStep(s) ? withRecordPeople(s, who) : s.do === "other" ? withOtherPeople(s, who) : ({ ...s, to: who(p) } as Step); };
+/** What a rule names in apps made in Builder. */
+export const recordParts = (r: RuleWords): (RecordWhen | LineWhen | RecordStep)[] => [...(r.when.on === "record" ? [r.when] : []), ...r.does.filter(isRecordStep)];
 export const whenPerson = (w: When): Actor | undefined => (w.on === "given" || w.on === "handed" ? w.to : undefined);
 /** The label a task has to have, if the rule asks for one. */
 export const whenLabel = (w: When): string | undefined => ("label" in w ? w.label : undefined);
@@ -301,10 +322,10 @@ export const whenApp = (w: When): App | undefined => ("app" in w ? w.app : undef
 /** What this board asks of every new task that a rule cannot say, in words. Null when there is nothing, or the rule adds none. */
 export const askedOfNew = (needs: readonly string[] | undefined): string | null => (needs?.length ? `Every new task here needs ${new Intl.ListFormat("en").format(needs)}, which a rule cannot fill in.` : null);
 /** What a rule names that is no longer here: its column, its milestone, its table, or somebody who has left. Null when it can do all it says. */
-export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[]; tables?: readonly Table[]; needs?: readonly string[] }): string | null {
+export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[]; tables?: readonly Table[]; /** The tables of made apps. Not there: they could not be read. */ made?: readonly TableHere[]; needs?: readonly string[] }): string | null {
   const cols = new Set(place.columns.map((c) => c.id)), who = new Set(place.people.map((p) => p.id));
   const named = [whenColumn(r.when), ...r.does.map((s) => (s.do === "move" ? s.column : undefined))].filter((c) => c !== undefined);
-  const people = [whenPerson(r.when), ...r.does.map(stepPerson)].filter((p) => p !== undefined);
+  const people = [whenPerson(r.when), ...r.does.flatMap(stepPeople)].filter((p) => p !== undefined);
   const c = named.find((x) => !cols.has(x.id)), p = people.find((x) => !who.has(x.id));
   const m = whenMilestone(r.when);
   if (m && place.milestones && !place.milestones.some((x) => x.id === m.id)) return `The milestone ${m.name} is no longer here.`;
@@ -313,17 +334,22 @@ export function missingIn(r: RuleWords, place: { columns: readonly Column[]; peo
     if (!here) return `The table ${table.name} is no longer shared here.`;
     if (where && !here.columns.some((x) => x.id === where.id)) return `The column ${where.name} is no longer in ${here.name}.`;
   }
+  const { made } = place, lost = made && (recordParts(r).map((x) => missingRecord(x, made, r.when.on === "record" ? r.when : null)).find((x) => x) || r.does.map((s) => (s.do === "other" && r.when.on === "record" ? missingOther(s, r.when, made) : null)).find((x) => x));
+  if (lost) return lost;
   return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : r.does.some((s) => s.do === "task") ? askedOfNew(place.needs) : null;
 }
+/** The app of a rule that this person does not have, or that does not share its records any more: the rule waits for somebody who has it. */
+export const waitsFor = (r: RuleWords, made: readonly TableHere[] | undefined): string | null => (made ? ([...recordParts(r), ...r.does.filter((s) => s.do === "other")].find((x) => !tableHere(x, made))?.app.name ?? null) : null);
 /** The rule with the names its columns, people, milestone, table and app have now, for a list that says them. */
-export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[]; tables?: readonly Table[] }): T {
+export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[]; tables?: readonly Table[]; made?: readonly TableHere[] }): T {
   const col = (c: Column): Column => place.columns.find((x) => x.id === c.id) ?? c, who = (a: Actor): Actor => place.people.find((x) => x.id === a.id) ?? a;
   const app = whenApp(r.when), m = whenMilestone(r.when);
-  const w: When = m ? { on: "all", milestone: place.milestones?.find((x) => x.id === m.id) ?? m } : app ? ({ ...r.when, app: place.apps?.find((x) => x.id === app.id) ?? app } as When) : r.when;
+  const made = place.made ?? [];
+  const w: When = r.when.on === "record" ? withTable(r.when, made) : m ? { on: "all", milestone: place.milestones?.find((x) => x.id === m.id) ?? m } : app ? ({ ...r.when, app: place.apps?.find((x) => x.id === app.id) ?? app } as When) : r.when;
   return {
     ...r,
     when: w.on === "row" ? inTable(w, place.tables) : w.on === "moved" || w.on === "still" || w.on === "free" ? { ...w, column: col(w.column) } : (w.on === "given" || w.on === "handed") && w.to ? { ...w, to: who(w.to) } : w,
-    does: r.does.map((s): Step => { const p = stepPerson(s); return s.do === "move" ? { do: "move", column: col(s.column) } : p ? ({ ...s, to: who(p) } as Step) : s; }),
+    does: r.does.map((s): Step => (s.do === "move" ? { do: "move", column: col(s.column) } : withPeople(isRecordStep(s) ? withTable(s, made) : s.do === "other" && r.when.on === "record" ? withOther(s, r.when, made) : s, who))),
   };
 }
 
@@ -391,7 +417,13 @@ export type Back =
   /** Until somebody has written in it. */
   | { kind: "look"; id: string }
   /** Until somebody has answered. */
-  | { kind: "ask"; id: string };
+  | { kind: "ask"; id: string }
+  /** A record it added to a made app: nobody has changed it or said anything about it since. */
+  | { kind: "record"; app: string; key: string; seq: number }
+  /** A field of a record, while it is still what the rule gave it. */
+  | { kind: "set"; app: string; key: string; field: string; was: RecordFields[string]; to: RecordFields[string] }
+  /** What a number of another app's record went up or down by, as the book of it says (`move`, ruleAmounts.ts). It goes back by as much, whoever has changed it since. */
+  | { kind: "count"; app: string; table: string; move: string };
 export interface StepDone { /** What was done, or why it was not: "Added “Check it: Launch page” for Priya". */ words: string; ok: boolean; back?: Back }
 export interface RunItem { app: string; key: string; title: string }
 export interface Run {
@@ -419,6 +451,14 @@ function parseBack(v: unknown): Back | undefined {
     return id && typeof v.seq === "number" ? { kind: v.kind, id, seq: v.seq, ...(link && typeof l.seq === "number" ? { link: { id: link, seq: l.seq } } : {}) } : undefined;
   }
   if (v.kind === "due") { const to = text(v.to); return to ? { kind: "due", to } : undefined; }
+  if (v.kind === "record" || v.kind === "set") {
+    const app = text(v.app), key = parseSharedKey(v.key), field = text(v.field, 40), one = (x: unknown): RecordFields[string] | undefined => (x === null || typeof x === "boolean" || typeof x === "number" || (typeof x === "string" && x.length <= 500) ? x : undefined);
+    if (!app || !key) return undefined;
+    if (v.kind === "record") return typeof v.seq === "number" ? { kind: "record", app, key, seq: v.seq } : undefined;
+    const was = one(v.was), to = one(v.to);
+    return field && was !== undefined && to !== undefined ? { kind: "set", app, key, field, was, to } : undefined;
+  }
+  if (v.kind === "count") { const app = text(v.app), table = text(v.table, 40), move = text(v.move); return app && table && move ? { kind: "count", app, table, move } : undefined; }
   if (v.kind === "look" || v.kind === "ask") { const id = text(v.id, 200); return id ? { kind: v.kind, id } : undefined; }
   if (v.kind === "label") { const label = cleanLabel(v.label); return label ? { kind: "label", label } : undefined; }
   if (v.kind === "move") { const to = text(v.to), was = text(v.was); return to && was ? { kind: "move", was, to } : undefined; }

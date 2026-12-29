@@ -60,6 +60,10 @@ The versions are in a second room beside the first, named `<room>-past`, as Canv
 
 The room allows 2,000 entries and 4 MB. This piece stays well inside: 20 versions of an item, 600 entries, 2 MB, 64 KB each, deleted items for 30 days. Past a limit the oldest versions go first, and deleted items last. An item larger than one entry allows has no versions, and the question before deleting it says that it cannot be brought back.
 
+## Apps made in Builder
+
+Their shared records have a history that the Portal keeps, with who changed what: [builder-team-data.md](builder-team-data.md), "What a record was before".
+
 ## Using it in another app
 
 ```ts
@@ -77,5 +81,5 @@ Give it whole records that make sense on their own. Leave out what is written ma
 
 - An older Mini keeps no versions, so what somebody on it overwrites or deletes is not there.
 - Text added to a team note by quick capture, or a draft that Brief sends, is not a version by itself. Neither takes anything away; the next change made in the editor keeps it.
-- Versions hold text, not comments. Comments on a deleted note stay where they are and are there again when it is back.
+- Versions hold text, not comments. Comments on a deleted note stay where they are and are there again when it is back. They go when the note is deleted for good.
 - "Changes since" compares line by line. A line that was changed twice shows as one change.

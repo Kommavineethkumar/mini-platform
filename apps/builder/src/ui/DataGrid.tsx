@@ -70,7 +70,7 @@ export function DataGrid({ t, rows, bulk, named, ticked, onTicked, sort, onSort,
   const begin = (r: number, c: number) => {
     const rec = rows[r], f = fields[c];
     if (!rec || !f) return;
-    if (locked || f.works || f.type === "file" || f.type === "long" || f.type === "list" || (f.type === "link" && named(f.table ?? "").length > MENU_MOST)) { onOpen(rec.id); return; }
+    if (locked || f.works || f.type === "file" || f.type === "record" || f.type === "long" || f.type === "list" || (f.type === "link" && named(f.table ?? "").length > MENU_MOST)) { onOpen(rec.id); return; }
     if (f.type === "yesno") { void onKeep(rec, f, rec[f.name] !== true); return; }
     setEdit({ id: rec.id, col: c });
   };
@@ -162,7 +162,7 @@ export function DataGrid({ t, rows, bulk, named, ticked, onTicked, sort, onSort,
                           if (then === "next") go(n, c + 1);
                           return "";
                         }} />
-                    ) : <Value f={f} r={r} bulk={bulk} />}
+                    ) : <Value t={t} f={f} r={r} bulk={bulk} />}
                   </span>
                 );
               })}

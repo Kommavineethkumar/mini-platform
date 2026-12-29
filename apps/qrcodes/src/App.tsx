@@ -9,7 +9,8 @@ import { type CodeRow, countText, fieldsFor, givenText, isBlank, KIND_ICONS, KIN
 import { styledQr } from "./design";
 import { type Draft, make, Maker } from "./Maker";
 import { Picture, PictureButtons, type Shown } from "./Picture";
-import { pictureIn, ReadDialog } from "./ReadDialog";
+import { ReadDialog } from "./later";
+import { pictureIn } from "./ReadDialog";
 import { useCodes } from "./useCodes";
 import type { Undo } from "./worker";
 
@@ -138,7 +139,7 @@ export function App() {
         </header>
         <Maker draft={draft} of={editing?.id ?? ""} onChange={setDraft} onLinked={focusForm} onKind={() => requestAnimationFrame(focusForm)} onSave={() => setSaving(true)} onLarge={() => { if (made) setLarge({ name: nameFor(draft.kind, fieldsFor(draft.kind, draft.fields)), detail: "", code: made, of: { kind: draft.kind, fields: fieldsFor(draft.kind, draft.fields) } }); }} onSay={say} onFail={fail} />
         <ErrorNote error={error} />
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside */}
+        {/* The arrow keys only move between the buttons inside */}
         <section ref={list} onKeyDown={byArrows} aria-labelledby="qr-saved" hidden={!count}>
           <h2 id="qr-saved" class="qr-group mini-home-label">Saved</h2>
           {(count >= SEARCH_FROM || query) && <div class="qr-search"><SearchField label="Search your codes" placeholder="Search" value={query} onInput={setQuery} onEnter={() => { const first = shown[0]; if (query.trim() && first) void open(first.id); }} /></div>}

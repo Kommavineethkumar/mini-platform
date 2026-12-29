@@ -1,5 +1,6 @@
 // "Find in your organisation" in Mini's launcher: who may ask, what a search finds and in which order, what a row can do, and
 // that every place a row opens is one the Portal's own view reads.
+import { noteAppNames } from "@mini/types/appNames";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ICONS } from "@mini/kit";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherSection } from "@mini/types/launcher";
@@ -51,6 +52,7 @@ function run(input?: unknown, o: { actor?: unknown; task?: string; context?: unk
     actor: "actor" in o ? o.actor : PERSON, ...(o.task ? { task: o.task } : {}), context: o.context ?? CONTEXT, settings: {}, log() {},
     async invoke() { throw new Error("nothing else is called"); },
     async cap(cap: string, op: string, args: (typeof calls)[number]) {
+      if (cap === "actions.invoke" && op === "list" && t.actions) return { actions: t.actions };
       expect([cap, op]).toEqual(["portal.api", "request"]);
       calls.push(args);
       const key = args.path.startsWith("orgs/org_9/people?") ? "people" : args.path.startsWith("orgs/org_9/snapshots?") ? "snapshots" : args.path;
@@ -197,6 +199,8 @@ describe("what a row opens", () => {
     expect(await offered({ role: "admin" })).toEqual(["Apollo", "New Apollo site", "Old Apollo"]);
     expect(await offered({ workspaces: [{ id: "ws_1", name: "Eng", role: "admin", projects: [{ id: "p1", name: "Apollo", role: null }] }] })).toEqual(["Apollo"]);
     expect(await offered({ role: "guest" })).toEqual([]);
+    for (const [ws, project] of [["viewer", "viewer"], ["member", "viewer"], ["viewer", "member"]])
+      expect(await offered({ workspaces: [{ id: "ws_1", name: "Eng", role: ws, projects: [{ id: "p1", name: "Apollo", role: project }] }] }), `${ws}, ${project}`).toEqual([]);
     expect(await offered({ role: { a: 1 }, workspaces: [{ id: "ws_1", name: "Eng", role: ["admin"], projects: [{ id: "p1", name: "Apollo", role: {} }] }] })).toEqual([]);
   });
   it("offers no task for a guest", async () => {
@@ -250,6 +254,15 @@ describe("what teams work from", () => {
     expect(r.items[0]).toMatchObject({ subtitle: "Canvas · Fair booth, kept by Sara", actions: [{ do: "link", title: "Open in Canvas" }] });
     expect(r.items[0]?.actions).toHaveLength(1);
     expect(linkOf(r.items[0])).toEqual({ app: CANVAS, key: "board 1/a&b", view: "board", workspace: "ws_2", project: "prj_4" });
+  });
+  it("names an app somebody made as it is called now, not as its id says", async () => {
+    const LEADS = "me.asha.leads-0a1b2c", rooms = { ...quiet, [at("project/prj_4", "shelf")]: room(shelf(LEADS, "r1", "Acme renewal")) };
+    const now = await find("renewal", { table: table({ ...rooms, actions: [{ id: "x", appId: LEADS, appName: "Customers" }] }) });
+    expect(now.items[0]).toMatchObject({ subtitle: "Customers · Fair booth, kept by Sara", actions: [{ title: "Open in Customers" }] });
+    expect(linkOf(now.items[0])?.app).toBe(LEADS);
+    // Mini not saying is no reason to find nothing.
+    expect((await find("renewal", { table: table(rooms) })).items[0]?.title).toBe("Acme renewal");
+    noteAppNames([]);
   });
   it("puts what is with the person first, then the nearest names, then the newest, and says one fact about each", async () => {
     const r = await find("plan", { table: table({ ...quiet,

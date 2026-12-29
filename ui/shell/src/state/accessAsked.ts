@@ -5,6 +5,7 @@ import { parseMessage, type CollabScope, type Message } from "@mini/types";
 import { api } from "../api/client";
 import { bare, type InboxItem } from "./inboxLogic";
 import { teamOfRow } from "./itemDiscussions";
+import { sameRead } from "./sameRead";
 import { deedsFor, namesOf, type Deed } from "./whoCanSee";
 import { ACCESS_SUBJECT, readLists } from "./whoCanSeeStore";
 
@@ -18,11 +19,18 @@ export interface AccessAsked { scope: CollabScope; deed: Deed }
 /** Whether a row can hold such a question: something written to the reader alone. */
 export const mayAskAccess = (it: InboxItem): boolean => it.note.kind === "message" && "why" in it.note && it.note.why === "direct";
 
+/** The last messages of the conversation in this row, the oldest first. What looks for something in them shares one read. */
+export async function lastSaid(it: InboxItem): Promise<Message[]> {
+  if (it.note.kind !== "message") return [];
+  const path = `orgs/${encodeURIComponent(it.org)}/conversations/${encodeURIComponent(it.note.conversationId)}/messages?limit=30`;
+  const r = await sameRead(`${it.account} ${path}`, () => api.portal<{ messages?: unknown[] }>(it.account, "GET", path));
+  return (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).filter((m) => m !== null).sort((a, b) => a.seq - b.seq);
+}
+
 /** What the reader can do about the question in this row. Null when it asks for nothing, when it was answered or granted already, or when it is not the reader's to give. */
 export async function readAccessAsked(it: InboxItem, me: string): Promise<AccessAsked | null> {
   if (!mayAskAccess(it) || it.note.kind !== "message") return null;
-  const r = await api.portal<{ messages?: unknown[] }>(it.account, "GET", `orgs/${encodeURIComponent(it.org)}/conversations/${encodeURIComponent(it.note.conversationId)}/messages?limit=30`);
-  const said = (Array.isArray(r?.messages) ? r.messages : []).map(parseMessage).filter((m) => m !== null).sort((a, b) => a.seq - b.seq);
+  const said = await lastSaid(it);
   // An answer of the reader's ends it: what was asked before that is over.
   const answered = said.map((m) => m.from).lastIndexOf(`user:${me}` as Message["from"]);
   const asked = said.slice(answered + 1).filter((m) => !m.removed && placeAsked(m.subject)).pop(), at = placeAsked(asked?.subject), from = /^user:([^@/]+)$/.exec(asked?.from ?? "")?.[1];

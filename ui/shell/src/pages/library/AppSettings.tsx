@@ -16,6 +16,7 @@ import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import { apps as appsSignal, toast as notify } from "../../state";
 import { scopeLabel, scopeParam } from "../common/scopes";
+import { shellNavigate } from "../common/shell";
 import { AppIcon, BackLink, Body, Chips, ConfirmDialog, ErrorState, Loading, Page, useStagedFix } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
@@ -24,9 +25,14 @@ import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow }
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { TurnOnBackground } from "./TurnOnBackground";
+import { KeepBanner, KeeperValue } from "./KeepLine";
+import { keepPlace, useKeeping } from "./keepModel";
 import { HostAddOns } from "./AddOnLoad";
-import { canChangeApp, canCustomiseApp, changeAppInBuilder, customiseAppInBuilder, hasLocalHome, nameAppInBuilder } from "../../state/builderHook";
+import { asksLabel, canAskAbout, openAppAsks } from "../../state/appAsksOpen";
+import { hasTour, showAround, TOUR_LABEL } from "../../state/appTour";
+import { canCarryOn, canChangeApp, canCustomiseApp, carryOnInBuilder, changeAppInBuilder, customiseAppInBuilder, nameAppInBuilder } from "../../state/builderHook";
 import { AppAgentTouch } from "./AppAgentTouch";
+import { Pairs, usePairs } from "../shared/between";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { AllowAccess, accessLabel } from "./AllowAccess";
@@ -98,6 +104,10 @@ export function AppSettings(props: {
   const [agentsRead, setAgentsRead] = useState(0);
 
   const a = app.data;
+  // An app that people here share has somebody who looks after it.
+  const keptAt = a ? keepPlace(props.tree, { packageId: a.id, source: a.source }) : undefined, keeping = useKeeping(keptAt);
+  // Handed to them, and not in one of their Builders yet: they go on with this very app.
+  const mine = Boolean(a && keeping?.isOwner && !keeping.retired && !canChangeApp(a) && canCarryOn(a.id));
   // What it really used, and yeses for one call that wait (access.rs). An older host has no answer: the page is as it was.
   // An app that asks for nothing has used nothing: nothing is read for it.
   const asksAny = !!a?.manifest.capabilities?.length;
@@ -368,17 +378,20 @@ export function AppSettings(props: {
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: "1 1 200px", minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · {/^made /i.test(m.publisher.name) ? m.publisher.name : `Made by ${m.publisher.name}`} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Off</Pill>}
           {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
+          {mine && keeping && <Button onClick={() => { carryOnInBuilder(a.id, keeping.name, keeping.newest ?? ""); }}>Change in Builder</Button>}
           {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
-          {canCustomiseApp(a) && (!canChangeApp(a) || !hasLocalHome(a.id)) && (
+          {canCustomiseApp(a) && (
             <Button onClick={() => { customiseAppInBuilder(a); }}>
-              {canChangeApp(a) ? "Customise a copy" : "Customise in Builder"}
+              Make a copy…
             </Button>
           )}
+          {hasTour(a) && a.enabled && <Button onClick={() => { showAround(a.id); }}>{TOUR_LABEL}</Button>}
+          {canAskAbout(a) && <Button onClick={() => { openAppAsks(a.id); }}>{asksLabel(a.id)}</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" disabled={!installKey || app.loading || uninstall.busy} onClick={() => {
             if (!installKey || uninstalling.current) return;
@@ -400,6 +413,7 @@ export function AppSettings(props: {
           </div>
         ) : <>
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
+        {keptAt && keeping && <KeepBanner at={keptAt} keeping={keeping} installed />}
         {m.background && a.enabled && <TurnOnBackground appId={a.id} />}
 
         {/* First what a person comes here to change, then what the app can reach. What it looks like and is made of comes last. */}
@@ -454,6 +468,8 @@ export function AppSettings(props: {
           {allowing && <AllowAccess appId={a.id} appName={m.name} id={allowing} asked={m.capabilities.find((c) => c.id === allowing)} toast={props.toast}
             onAllowed={() => { void app.reload(); void lately.reload(); }} onClose={() => setAllowing(undefined)} />}
         </Section></div>
+
+        <WithMadeApps appId={a.id} toast={props.toast} />
 
         <div data-app-section="updates"><Section title="Updates" sub={policyText(policy)}>
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
@@ -522,6 +538,7 @@ export function AppSettings(props: {
             <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
             <SettingRow title="Comes from" sub={<span class="lib-cap1">{sourceText(a.source)}</span>} />
+            {keptAt && keeping && <SettingRow title="Looked after by" sub={<KeeperValue at={keptAt} keeping={keeping} />} />}
             <SettingRow title="Turned on" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Turn on ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
@@ -810,4 +827,16 @@ function UndrawnLedger(props: { appId: string; appName: string; areas: readonly 
     <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>See what you've allowed</Button>
     {stopped && <div class="app-areas-stopped"><ErrorNote error={stopped.text} /></div>}
   </>;
+}
+
+/** What this app may use in apps made in Builder, and what they may use in it: shown only when there is any. */
+function WithMadeApps({ appId, toast }: { appId: string; toast: (t: string) => void }) {
+  const pairs = usePairs(appId);
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) void pairs.reload(); }, 15_000); return () => clearInterval(t); }, [pairs.reload]);
+  if (!pairs.data?.pairs.length) return null;
+  return (
+    <div data-app-section="between"><Section title="With other apps" sub="What it may look at or change in other apps, and what they may in it.">
+      <Pairs pairs={pairs.data.pairs} props={{ toast, navigate: (page, params) => shellNavigate(page, params) }} reload={pairs.reload} />
+    </Section></div>
+  );
 }

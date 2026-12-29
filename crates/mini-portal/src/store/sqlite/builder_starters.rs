@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS builder_starters(
 CREATE INDEX IF NOT EXISTS builder_starters_org ON builder_starters(org_id, retracted_at, updated_at DESC);
 "#;
 
-const COLS: &str = "org_id, id, name, about, icon, has_json, header_json, html, plan, app_id, version, created_by, updated_by, created_at, updated_at, retracted_at";
+const COLS: &str = "org_id, id, name, about, icon, has_json, header_json, html, app_id, version, created_by, updated_by, created_at, updated_at, retracted_at";
 
 fn row(r: &Row<'_>) -> rusqlite::Result<BuilderStarterRow> {
     Ok(BuilderStarterRow {
@@ -39,14 +39,13 @@ fn row(r: &Row<'_>) -> rusqlite::Result<BuilderStarterRow> {
         has_json: r.get(5)?,
         header_json: r.get(6)?,
         html: r.get(7)?,
-        plan: r.get(8)?,
-        app_id: r.get(9)?,
-        version: r.get(10)?,
-        created_by: r.get(11)?,
-        updated_by: r.get(12)?,
-        created_at: r.get(13)?,
-        updated_at: r.get(14)?,
-        retracted_at: r.get(15)?,
+        app_id: r.get(8)?,
+        version: r.get(9)?,
+        created_by: r.get(10)?,
+        updated_by: r.get(11)?,
+        created_at: r.get(12)?,
+        updated_at: r.get(13)?,
+        retracted_at: r.get(14)?,
     })
 }
 
@@ -86,16 +85,18 @@ impl SqliteTx<'_> {
         Ok(count.max(0) as usize)
     }
 
+    /// The column `plan` is of older rows and holds nothing once one is written again. A starter shared under the id of a removed one
+    /// is its new maker's.
     pub fn builder_starter_upsert(&mut self, s: &BuilderStarterRow) -> MiniResult<()> {
         self.exec(
-            "INSERT INTO builder_starters(org_id, id, name, about, icon, has_json, header_json, html, plan, app_id, version, created_by, updated_by, created_at, updated_at, retracted_at) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16) \
+            "INSERT INTO builder_starters(org_id, id, name, about, icon, has_json, header_json, html, app_id, version, created_by, updated_by, created_at, updated_at, retracted_at) \
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) \
              ON CONFLICT(org_id, id) DO UPDATE SET \
                name=excluded.name, about=excluded.about, icon=excluded.icon, has_json=excluded.has_json, \
-               header_json=excluded.header_json, html=excluded.html, plan=excluded.plan, app_id=excluded.app_id, \
-               version=excluded.version, updated_by=excluded.updated_by, updated_at=excluded.updated_at, retracted_at=NULL",
+               header_json=excluded.header_json, html=excluded.html, plan='', app_id=excluded.app_id, \
+               version=excluded.version, created_by=excluded.created_by, created_at=excluded.created_at, updated_by=excluded.updated_by, updated_at=excluded.updated_at, retracted_at=NULL",
             params![
-                s.org_id, s.id, s.name, s.about, s.icon, s.has_json, s.header_json, s.html, s.plan,
+                s.org_id, s.id, s.name, s.about, s.icon, s.has_json, s.header_json, s.html,
                 s.app_id, s.version, s.created_by, s.updated_by, s.created_at, s.updated_at, s.retracted_at
             ],
         )?;

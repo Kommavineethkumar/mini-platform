@@ -3,11 +3,12 @@
 // then does not pull the main frame in, and the frame does not pull the runtime window in.
 import { useEffect } from "preact/hooks";
 import { lazyComponent } from "./lazy";
-import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen } from "../state/store";
+import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen, toast } from "../state/store";
 import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { appReview } from "../state/inbox";
+import { keepRequest } from "../state/keepApp";
 import { walkOpen } from "../state/inboxWalk";
 import { switchSheet } from "../state/islandSwitch";
 import { launcher, launcherOpen } from "../state/launcher";
@@ -26,17 +27,26 @@ import { missingSheet } from "../state/stepsMissingStore";
 import { handSheet } from "../state/handWorkStore";
 import { teamSheet, wireAbout } from "../state/aboutStore";
 import { wireWords, wordsSheet } from "../state/teamWordsStore";
+import { rolesSheet } from "../state/appRolesStore";
 import { seeSheet } from "../state/whoCanSeeStore";
 import { guestsSheet } from "../state/guestsStore";
+import { choosingApp } from "../state/inboxApps";
 import { askSheet, wireAsk } from "../state/whoToAskStore";
 import { goalsSheet } from "../state/goalsStore";
 import { wireAsked } from "../state/askedRoom";
+import { formsSheet, wireForms } from "../state/madeFormsOpen";
+import { addSheet, wireAdd } from "../state/addOpen";
+import { appAsksSheet } from "../state/appAsksOpen";
+import { wireAppUse } from "../state/appUse";
+import { builderAnswered } from "../state/builderHook";
 import { pollsSheet, wirePolls } from "../state/pollsStore";
 import { looksSheet, wireLooks } from "../state/lookBackStore";
 import { shapeSheet, starterSheet, storySheet } from "../state/starters";
 import { wireTakenBack } from "../state/takenBack";
 import { activitySheet, wireActivity } from "../state/teamActivity";
 import { rulesSheet, wireRules } from "../state/teamRulesOpen";
+import { remindSheet, wireRecordDue } from "../state/recordDueOpen";
+import { wireRecordLinks } from "../state/recordLinksOpen";
 import { linkedSheet, wireLinkedItems } from "../state/linkedItems";
 import { shelfSheet, wireShelf } from "../state/teamShelf";
 import { wireAlone } from "../state/teamSize";
@@ -74,6 +84,8 @@ import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand 
 import { ContactPickMount } from "./ContactPick";
 import { PlaceCopyMount } from "./PlaceCopyPanel"; // Copy to another workspace (labs)
 import { AcrossPickMount } from "./sidebar/AcrossMenu"; // Move tabs to another workspace (labs.pagesacross)
+import { wireProjectPins } from "../state/projectPins";
+import { workCard } from "./moveWorkFrames"; // Move or copy to another workspace
 import { itemPick, wireItemPick } from "./itemPickFrames";
 import { ProjectPickMount } from "./sidebar/ProjectPanels"; // Projects (labs.projects)
 import { EnvironmentSheetMount } from "./sidebar/ProjectEnvironment";
@@ -91,6 +103,7 @@ import { MoltMount } from "./Molt"; // An open app's new version changes in plac
 // Already in this chunk: the approval card opens the same sheet (frame/ApprovalCard.tsx).
 import { closeWidgetGlance, widgetGlanceOpen } from "../state/widgetGlance";
 import { comingSheet } from "../state/comingStore";
+import { wireAwayDays } from "../state/awayDays";
 import { awaySheet, wireCover } from "../state/coverStore";
 import { kickSheet } from "../state/kickOffStore";
 import { weekSheet } from "../state/weekRecapStore";
@@ -98,6 +111,7 @@ import { wrapSheet } from "../state/wrapUpStore";
 import { StainKeptAskSheet } from "../pages/settings/StainKept";
 import { copySkillRequest } from "../state/skillCopy";
 
+const MoveWorkMount = lazyComponent(() => import("./MoveWork").then((m) => m.MoveWorkMount));
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const CopySkillToPersonal = lazyComponent(() => import("./CopySkillToPersonal").then((m) => m.CopySkillToPersonal));
 const WidgetSetDialogs = lazyComponent(() => import("./sidebar/WidgetSetDialogs").then((m) => m.WidgetSetDialogs));
@@ -115,6 +129,7 @@ const WorkspaceEditDialog = lazyComponent(() => import("../pages/settings/Worksp
 // Settings › Models' shortest ways to a model, over the app that asked (`settings {section: "models", connect}`).
 const ConnectModelMount = lazyComponent(() => import("./ConnectModel").then((m) => m.ConnectModelMount));
 const AppReview = lazyComponent(() => import("./AppReview").then((m) => m.AppReview));
+const KeepApp = lazyComponent(() => import("../pages/library/KeepApp").then((m) => m.KeepAppNow));
 const CarryProjectMount = lazyComponent(() => import("./CarryProject").then((m) => m.CarryProjectMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
@@ -125,10 +140,12 @@ const ItemPick = lazyComponent(() => import("./ItemPick").then((m) => m.ItemPick
 const ItemDiscussion = lazyComponent(() => import("./ItemDiscussion").then((m) => m.ItemDiscussion));
 const FirstDayDialog = lazyComponent(() => import("./FirstDayDialog").then((m) => m.FirstDayDialog));
 const HandWorkDialog = lazyComponent(() => import("./HandWorkDialog").then((m) => m.HandWorkDialog));
+const RemindRecordDialog = lazyComponent(() => import("./RemindRecordDialog").then((m) => m.RemindRecordDialog));
 const MeetTeamDialog = lazyComponent(() => import("./MeetTeamDialog").then((m) => m.MeetTeamDialog));
 const TeamWordsDialog = lazyComponent(() => import("./TeamWordsDialog").then((m) => m.TeamWordsDialog));
 const WhoToAskDialog = lazyComponent(() => import("./WhoToAskDialog").then((m) => m.WhoToAskDialog));
 const GuestsDialog = lazyComponent(() => import("./GuestsDialog").then((m) => m.GuestsDialog));
+const AppRolesDialog = lazyComponent(() => import("./AppRolesDialog").then((m) => m.AppRolesDialog));
 const WhoCanSeeDialog = lazyComponent(() => import("./WhoCanSeeDialog").then((m) => m.WhoCanSeeDialog));
 const CanDoDialog = lazyComponent(() => import("./CanDoDialog").then((m) => m.CanDoDialog));
 const MissingStepDialog = lazyComponent(() => import("./MissingStepDialog").then((m) => m.MissingStepDialog));
@@ -140,8 +157,12 @@ const WrapUpDialog = lazyComponent(() => import("./WrapUpDialog").then((m) => m.
 const WeekDialog = lazyComponent(() => import("./WeekDialog").then((m) => m.WeekDialog));
 const RulesDialog = lazyComponent(() => import("./RulesDialog").then((m) => m.RulesDialog));
 const GoalsDialog = lazyComponent(() => import("./GoalsDialog").then((m) => m.GoalsDialog));
+const InboxAppDialog = lazyComponent(() => import("./InboxAppDialog").then((m) => m.InboxAppDialog));
 const InboxWalk = lazyComponent(() => import("./InboxWalk").then((m) => m.InboxWalk));
+const MadeFormsDialog = lazyComponent(() => import("./MadeFormsDialog").then((m) => m.MadeFormsDialog));
+const AddToAppDialog = lazyComponent(() => import("./AddToAppDialog").then((m) => m.AddToAppDialog));
 const PollsDialog = lazyComponent(() => import("./PollsDialog").then((m) => m.PollsDialog));
+const AppAsksDialog = lazyComponent(() => import("./AppAsksDialog").then((m) => m.AppAsksDialog));
 const LookBackDialog = lazyComponent(() => import("./LookBackDialog").then((m) => m.LookBackDialog));
 const StoryDialog = lazyComponent(() => import("./StoryDialog").then((m) => m.StoryDialog));
 const KeepShapeDialog = lazyComponent(() => import("./KeepShapeDialog").then((m) => m.KeepShapeDialog));
@@ -166,6 +187,7 @@ function DiscussionMount() {
 /** Choosing one of the team's items for the app that asked, in any window that shows apps. */
 function ItemPickMount() {
   useEffect(wireItemPick, []);
+  useEffect(wireProjectPins, []);
   const at = itemPick.value;
   return at && <ItemPick key={`${at.ctx.itemId} ${at.id}`} at={at} />;
 }
@@ -174,6 +196,7 @@ function ItemPickMount() {
 function ShelfMount() {
   useEffect(() => whenIdle(() => { wireShelf(); wireTitles(); wireStatus(); wireAsk(); wireWords(); wireAbout(); wireAlone(); wireZone(); wireAsked(); wirePolls(); wireLooks(); }), []);
   useEffect(() => wireCover(), []);
+  useEffect(() => wireAwayDays(), []);
   return shelfSheet.value ? <TeamShelf /> : null;
 }
 
@@ -189,9 +212,22 @@ function ActivityMount() {
   return activitySheet.value ? <TeamActivity /> : null;
 }
 
+/** What people ask of an app that a teammate made, in any window; and whether such an app is used, told once a day. */
+function AppAsksMount() {
+  useEffect(() => whenIdle(wireAppUse), []);
+  const said = builderAnswered.value;
+  // Answered in the Builder: whoever asked gets a message.
+  useEffect(() => {
+    if (!said) return;
+    builderAnswered.value = null;
+    void import("../state/appAsksStore").then((m) => m.answeredInBuilder(said.appId, said.ask)).then(({ missed }) => { if (missed) toast("The answer is on the list, but not everyone could be sent a message.", { icon: "warn" }); }, () => toast("The answer is on the list, but Mini could not send it as a message.", { icon: "warn" }));
+  }, [said]);
+  return appAsksSheet.value ? <AppAsksDialog /> : null;
+}
+
 /** The team's rules: heard in every window, and looked at in the one that asks. */
 function RulesMount() {
-  useEffect(() => whenIdle(wireRules), []);
+  useEffect(() => whenIdle(() => { wireRules(); wireRecordLinks(); wireForms(); wireRecordDue(); wireAdd(); }), []);
   return rulesSheet.value ? <RulesDialog /> : null;
 }
 
@@ -228,23 +264,29 @@ export function Overlays() {
       <LinkedMount />
       <ActivityMount />
       <RulesMount />
+      <AppAsksMount />
       {starterSheet.value && <StarterDialog />}
       {shapeSheet.value && <KeepShapeDialog />}
       {storySheet.value && <StoryDialog />}
       {goalsSheet.value && <GoalsDialog />}
       {walkOpen.value && <InboxWalk />}
+      {choosingApp.value && <InboxAppDialog />}
       {pollsSheet.value && <PollsDialog />}
+      {formsSheet.value && <MadeFormsDialog />}
+      {addSheet.value && <AddToAppDialog />}
       {looksSheet.value && <LookBackDialog />}
       {weekSheet.value && <WeekDialog />}
       {stepsSheet.value && <FirstStepsDialog />}
       {missingSheet.value && <MissingStepDialog />}
       {askSheet.value && <WhoToAskDialog />}
       {seeSheet.value && <WhoCanSeeDialog />}
+      {rolesSheet.value && <AppRolesDialog />}
       {canDoSheet.value && <CanDoDialog />}
       {guestsSheet.value && <GuestsDialog />}
       {teamSheet.value && <MeetTeamDialog />}
       {wordsSheet.value && <TeamWordsDialog />}
       {handSheet.value && <HandWorkDialog />}
+      {remindSheet.value && <RemindRecordDialog />}
       {kickSheet.value && <KickOffDialog />}
       {wrapSheet.value && <WrapUpDialog />}
       {comingSheet.value && <ComingDialog />}
@@ -264,6 +306,7 @@ export function Overlays() {
       <ProjectPickMount />
       <ContactPickMount />
       <PlaceCopyMount />
+      {workCard.value && <MoveWorkMount />}
       <AcrossPickMount />
       <ItemPickMount />
       <EnvironmentSheetMount />
@@ -296,6 +339,7 @@ export function Overlays() {
       <BuilderDialog />
       {copySkillRequest.value && <CopySkillToPersonal key={copySkillRequest.value.name} request={copySkillRequest.value} />}
       {appReview.value && <AppReview />}
+      {keepRequest.value && <KeepApp />}
       <QuickStyleMount />
       <PastedHandMount />
       <PastedPerformMount />

@@ -10,7 +10,7 @@ export const DATES_DAY_ACTION = "schedule.dates.day.v1";
 export const WAIT_MS = 1500;
 
 export interface DatesDay {
-  dates: (Omit<DateItem, "done"> & { app: string; appName: string; icon?: string })[];
+  dates: (Omit<DateItem, "done" | "move"> & { app: string; appName: string; icon?: string })[];
   /** Picked apps that did not answer in time, by name. */
   silent?: string[];
 }
@@ -34,7 +34,7 @@ export async function pickedDates(range: DatesInput, ctx: Pick<WorkerCtx, "cap" 
       const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("late")), WAIT_MS); });
       const list = parseDatesList(await Promise.race([ctx.invoke(action, range), late]));
       if (!list) throw new Error("not a list");
-      return list.dates.map(({ done: _done, ...d }) => ({ app, appName, ...(list.icon ? { icon: list.icon } : {}), ...d }));
+      return list.dates.map(({ done: _done, move: _move, ...d }) => ({ app, appName, ...(list.icon ? { icon: list.icon } : {}), ...d }));
     } catch { silent.push(appName); return []; }
     finally { clearTimeout(timer); }
   }));

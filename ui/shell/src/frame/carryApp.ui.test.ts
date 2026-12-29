@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Copy an app to another workspace (docs/design/builder-carry.md): Builder is told only yes or no, the window says what goes and what
+// Move or copy an app to another workspace (docs/design/builder-carry.md): Builder is told only yes or no, the window says what goes and what
 // stays, and nothing leaves before the press.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -16,7 +16,7 @@ import { BuilderDialog } from "./BuilderDialog";
 import { CARRY_COMMAND, wireCarryBuilder } from "./carryBuilder";
 
 const GARDEN = { id: "acc/g", name: "Garden", role: "admin", projects: [] }, YARD = { id: "acc/y", name: "Yard", role: "admin", projects: [] };
-const tree = (workspaces: object[]) => ({ local: [{ id: "personal", name: "Home" }], accounts: workspaces.length ? [{ id: "acc", portalUrl: "https://p.example", user: { id: "me", name: "Asha", email: "a@x" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces }] }] : [], active: { workspace: "personal" } }) as never;
+const tree = (workspaces: object[]) => ({ local: [{ id: "local:home", name: "Home" }], accounts: workspaces.length ? [{ id: "acc", portalUrl: "https://p.example", user: { id: "me", name: "Asha", email: "a@x" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces }] }] : [], active: { workspace: "local:home" } }) as never;
 const parcel: CarryParcel = { project: "p1", name: "Tally", about: "", picture: "", header: { name: "Tally" }, html: "<h1>x</h1>", number: 5, version: "a".repeat(64), keeps: true, uses: ["board.cards.list.v1"], fromTeam: false, shown: false };
 const row = (id: string, name: string, enabled = true, actions: string[] = []) => ({ id, enabled, scope: { kind: "user" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"] }], actions: actions.map((a) => ({ id: a })) } }) as never;
 
@@ -28,6 +28,7 @@ beforeEach(() => {
   layout.value = { mode: 1, items: [] }; toasts.value = []; contexts.value = tree([GARDEN]);
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   vi.spyOn(api, "shellApps").mockImplementation(async () => there);
+  vi.spyOn(api, "policyIn").mockImplementation((async () => ({ policy: null })) as never);
   vi.spyOn(api, "invoke").mockImplementation((async (r: { action: string; input: Record<string, unknown>; context: unknown }) => {
     if (r.action === "builder.app.copies.v1") { asked.push(r.input); return { status: "ok", output: { copies } }; }
     taken.push({ input: r.input, context: r.context });
@@ -39,7 +40,7 @@ afterEach(() => { act(() => { builderCarryRequest.value = null; render(null, roo
 
 const text = () => document.body.textContent ?? "";
 const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); });
-const open = async (over: Partial<CarryParcel> = {}) => { act(() => { builderCarryRequest.value = { parcel: { ...parcel, ...over }, from: "personal" }; render(h(BuilderDialog, {}), root); }); await settle(); };
+const open = async (over: Partial<CarryParcel> = {}) => { act(() => { builderCarryRequest.value = { parcel: { ...parcel, ...over }, from: "local:home" }; render(h(BuilderDialog, {}), root); }); await settle(); };
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
 const press = async (label: string) => { const b = button(label); if (!b) throw new Error(`no "${label}" in ${text()}`); act(() => b.click()); await settle(); };
 const choose = async (label: string) => {
@@ -51,14 +52,14 @@ const choose = async (label: string) => {
 describe("the window", () => {
   it("says what goes and what stays, and copies in one press when there is one place", async () => {
     await open();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Copy Tally to another workspace");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Move or copy Tally to another workspace");
     for (const words of ["Garden", "Acme", "The app as it is now, version 5", "What people put in it", "Only you see it in Garden, until you show it to the team."]) expect(text()).toContain(words);
     expect(taken).toEqual([]);
     await press("Copy to Garden");
-    expect(taken).toMatchObject([{ context: { account: "acc", org: "org_1", workspace: "acc/g" }, input: { name: "Tally", html: "<h1>x</h1>", from: { workspace: "personal", app: "p1", number: 5 } } }]);
+    expect(taken).toMatchObject([{ context: { account: "acc", org: "org_1", workspace: "acc/g" }, input: { name: "Tally", html: "<h1>x</h1>", from: { workspace: "local:home", app: "p1", number: 5 } } }]);
     expect(taken[0]?.input).not.toHaveProperty("onto");
     expect(builderCarryRequest.value).toBeNull();
-    expect(toasts.value.at(-1)).toMatchObject({ text: "Tally is in Garden too.", action: "Open it there" });
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Tally is in Garden too.", action: "Undo", undo: true, second: { label: "Open it there" } });
   });
   it("asks which one where there are several, and chooses none by itself", async () => {
     contexts.value = tree([GARDEN, YARD]);
@@ -89,7 +90,7 @@ describe("the window", () => {
     expect(text()).toContain("Try it there before you use it: Mini can’t check that both changes work well together.");
     await press("Put both together");
     expect(taken).toMatchObject([{ context: { workspace: "acc/g" }, input: { onto: "s1", origin: "s1", at: "c".repeat(64), both: true } }]);
-    expect(toasts.value.at(-1)).toMatchObject({ text: "Tally in Garden has version 1 now.", action: "Open it there" });
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Tally in Garden has version 1 now.", action: "Undo", undo: true, second: { label: "Open it there" } });
   });
   it("brings the app here to the version there when nothing is new here, and tells Builder to look", async () => {
     const newer = { ...parcel, project: "s1", number: 7, version: "c".repeat(64), html: "<h1>newer</h1>", uses: [] };
@@ -100,13 +101,37 @@ describe("the window", () => {
     await open({ origin: { workspace: "acc/g", app: "s1" } });
     expect(text()).toContain("The app as it is in Garden, version 7");
     await press("Bring this app to version 7");
-    expect(taken).toMatchObject([{ context: { workspace: "personal" }, input: { html: "<h1>newer</h1>", from: { workspace: "acc/g", app: "s1", number: 7 }, onto: "p1", at: parcel.version } }]);
+    expect(taken).toMatchObject([{ context: { workspace: "local:home" }, input: { html: "<h1>newer</h1>", from: { workspace: "acc/g", app: "s1", number: 7 }, onto: "p1", at: parcel.version } }]);
     expect(got).toContainEqual(expect.objectContaining({ name: CARRY_COMMAND, args: expect.objectContaining({ look: true }) }));
     r.unregister();
     // Not while Builder is making a change to it.
     await open({ origin: { workspace: "acc/g", app: "s1" }, busy: true });
     expect(button("Bring this app to version 7")?.disabled).toBe(true);
     expect(text()).toContain("Builder is still making a change to this app.");
+  });
+  it("leaves the newer version where it is when it may not be taken out of that workspace, asked again at the press", async () => {
+    const newer = { ...parcel, project: "s1", number: 7, version: "c".repeat(64), html: "<h1>newer</h1>", uses: [] };
+    copies = [{ project: "s1", name: "Tally", number: 1, version: "b".repeat(64), changed: true, news: false, now: 7, at: newer.version, source: true, newer }];
+    const policy = vi.spyOn(api, "policyIn"), admin = contexts.value, viewer = tree([{ ...GARDEN, role: "viewer" }]);
+    for (const [who, rules, words] of [
+      [viewer, async () => ({ policy: null }), "Only people who can change things in Garden can take an app out of it."],
+      [admin, async () => ({ policy: { data: { allowExport: false } } }), "Acme doesn’t let work be taken out of a workspace."],
+      [admin, async () => { throw new Error("offline"); }, "Mini couldn’t check what Acme allows. Close this and try again."],
+    ] as const) {
+      contexts.value = who; policy.mockImplementation(rules as never);
+      await open({ origin: { workspace: "acc/g", app: "s1" } });
+      expect(text()).toContain(words);
+      expect(text()).not.toContain("Bring this app to version 7");
+      expect(button("Copy to Garden")?.disabled).toBe(false);
+      act(() => { builderCarryRequest.value = null; });
+    }
+    contexts.value = admin; policy.mockImplementation((async () => ({ policy: null })) as never);
+    await open({ origin: { workspace: "acc/g", app: "s1" } });
+    policy.mockImplementation((async () => ({ policy: { data: { allowExport: false } } })) as never);
+    await press("Bring this app to version 7");
+    expect(taken).toEqual([]);
+    expect(text()).toContain("Acme doesn’t let work be taken out of a workspace.");
+    expect(button("Bring this app to version 7")).toBeUndefined();
   });
   it("makes no empty change to a copy that has this version", async () => {
     copies = [{ project: "c1", name: "Tally", number: 5, version: parcel.version, changed: false }];
@@ -124,7 +149,7 @@ describe("the window", () => {
   it("has nothing to press while Builder is off there", async () => {
     there = [row(BUILDER_APP, "Builder", false)];
     await open();
-    expect(text()).toContain("Builder is off in Garden. Turn it on there to copy this app.");
+    expect(text()).toContain("Builder is off in Garden. Turn it on there to move or copy this app.");
     expect(button("Copy to Garden")).toBeUndefined();
     expect(api.invoke).not.toHaveBeenCalled();
   });
@@ -155,7 +180,7 @@ describe("into a project there (Labs, Projects)", () => {
     await pick("pj_abcdefgh");
     await press("Copy to Garden");
     expect(JSON.parse(localStorage.getItem(projectsKey("acc/g")) ?? "{}").projects[0].items).toMatchObject([{ appId: BUILDER_APP, id: "app:new1", kind: "item", title: "Tally" }]);
-    expect(localStorage.getItem(projectsKey("personal"))).toBeNull();
+    expect(localStorage.getItem(projectsKey("local:home"))).toBeNull();
   });
   it("offers none with the lab off, or from a file a newer Mini wrote, which it never changes", async () => {
     localStorage.setItem(projectsKey("acc/g"), file());

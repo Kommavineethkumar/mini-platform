@@ -21,8 +21,8 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 /* The price, on a label with a hole for the string. */
 .label-card { position: relative; padding-top: 14px; }
 .label-card > svg { position: absolute; left: 10px; bottom: calc(50% - 7px); width: 78px; height: 96px; color: var(--muted); z-index: 1; pointer-events: none; }
-.label-face { position: relative; display: grid; align-content: center; gap: 4px; min-height: 164px; padding: 20px 22px 20px 68px; border-radius: 16px; background: var(--accent); color: var(--on-accent); clip-path: polygon(38px 0, 100% 0, 100% 100%, 38px 100%, 0 calc(100% - 38px), 0 38px); }
-.label-face::before { content: ""; position: absolute; left: 24px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; background: var(--page); box-shadow: 0 0 0 4px color-mix(in srgb, var(--on-accent) 30%, transparent); }
+.label-face { position: relative; display: grid; align-content: center; gap: 4px; min-height: 164px; padding: 20px 22px 20px 68px; border-radius: 16px; background: linear-gradient(145deg, color-mix(in srgb, var(--accent-light) 60%, var(--card)), var(--accent-light)); color: var(--accent-deep); clip-path: polygon(38px 0, 100% 0, 100% 100%, 38px 100%, 0 calc(100% - 38px), 0 38px); }
+.label-face::before { content: ""; position: absolute; left: 24px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; background: var(--page); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-deep) 24%, transparent); }
 .label-face p { overflow-wrap: anywhere; }
 .label-face .what { font-weight: 600; }
 .label-face .amount { font-size: clamp(38px, 11vw, 58px); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -33,8 +33,8 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 .inputs h2 span { font-weight: 500; font-variant-numeric: tabular-nums; }
 .lines { display: grid; gap: 8px; }
 .line { display: grid; grid-template-columns: minmax(90px, 1fr) 62px 12px 84px minmax(64px, auto) 32px; align-items: center; gap: 6px; }
-.line.pct { grid-template-columns: minmax(90px, 1fr) 72px 12px minmax(64px, auto) 32px; }
-.line .field { padding: 0 10px; }
+.line.pct { grid-template-columns: minmax(90px, 1fr) 72px auto minmax(64px, auto) 32px; }
+.line .field { min-width: 0; padding: 0 10px; }
 .line .sum { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .line i { color: var(--muted); font-style: normal; text-align: center; }
 .line .button { width: 32px; min-height: 32px; padding: 0; color: var(--muted); }
@@ -45,10 +45,10 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 .said .field { width: 84px; flex: none; }
 .number { text-align: end; font-variant-numeric: tabular-nums; }
 @container (max-width: 400px) {
-  .line { grid-template-columns: 62px 12px 84px minmax(0, 1fr) 32px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .line { grid-template-columns: minmax(0, 62px) 12px minmax(0, 84px) minmax(min-content, 1fr) 32px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
   .line > :first-child { grid-column: 1 / 5; }
   .line > .button { grid-column: 5; grid-row: 1; }
-  .line.pct { grid-template-columns: 72px 12px minmax(0, 1fr) 32px; }
+  .line.pct { grid-template-columns: minmax(0, 72px) auto minmax(min-content, 1fr) 32px; }
   .line.pct > :first-child { grid-column: 1 / 4; }
   .line.pct > .button { grid-column: 4; }
   .line-head { display: none; }
@@ -66,7 +66,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 /* What the price is made of. */
 .bar { display: block; width: 100%; height: 46px; border-radius: 9px; background: var(--off); overflow: hidden; }
 .key { display: grid; gap: 0; margin-top: 12px; }
-.key div { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 48px; align-items: center; gap: 8px; padding: 5px 0; font-variant-numeric: tabular-nums; }
+.key div { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto max(48px, 3.6em); align-items: center; gap: 8px; padding: 5px 0; font-variant-numeric: tabular-nums; }
 .key i { width: 12px; height: 12px; border-radius: 4px; }
 .key span:last-child { text-align: end; color: var(--muted); }
 .key .mine { font-weight: 650; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 9px; }
@@ -193,7 +193,7 @@ const $ = (id) => document.getElementById(id);
 
 let products = load("products", null);
 let currentId = load("current", null);
-let currency = load("currency", null) || REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+let currency = load("currency", null) || REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 let view = load("view", "price");
 let sort = load("sort", "name");
 

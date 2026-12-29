@@ -3,7 +3,7 @@
 // and send nothing. They are there only while this view is.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Icon, IconButton, motionLevel, Segmented, Select, Spinner } from "@mini/kit";
+import { Button, Icon, IconButton, motionLevel, Segmented, Select, Spinner, textScaleNow } from "@mini/kit";
 import { isPreviewNote } from "../core/app/uses";
 import { FRESH_SEED } from "../core/app/smoke";
 import { tablesOf } from "../core/app/records";
@@ -11,6 +11,7 @@ import { FILLS, type FillId, fillKv } from "../core/testData";
 import { buildAppDoc } from "../core/preview";
 import { type AppError, type Finding, fitScale, headline, OWN_MAX, OWN_MIN, readAppError, SEVERITY_WORD, type SizeId, SIZES, stillThere, type Theme, toFix } from "../core/testRun";
 import { drawFrame } from "./repaint";
+import { TestJobs } from "./TestJobs";
 import { channelOf, COPY_SANDBOX } from "./testCopies";
 import type { Fix, Tester } from "./useTestFix";
 import "./TestFix.css";
@@ -162,7 +163,7 @@ function Copy({ id, label, px, tall, theme, scale, small, html, kv, name, screen
   themeNow.current = theme;
   const page = useMemo(() => {
     const channel = channelOf();
-    return { channel, doc: buildAppDoc(html, { theme: themeNow.current, ...(kv ? { kv } : {}), views: true, noted: true, test: { smooth: motionLevel() === "full" } }, channel) };
+    return { channel, doc: buildAppDoc(html, { theme: themeNow.current, textScale: textScaleNow(), ...(kv ? { kv } : {}), views: true, noted: true, test: { smooth: motionLevel() === "full" } }, channel) };
   }, [html, kv]);
   const say = (type: string, body: Record<string, unknown> = {}) => frame.current?.contentWindow?.postMessage({ mini_preview_cmd: 1, channel: page.channel, type, ...body }, "*");
   const up = useRef(false);
@@ -250,6 +251,7 @@ function Findings({ t, html, open, onOpen, narrow, sheet, onSheet }: { t: Tester
         {good && !small.length && <AllGood full={r?.full === true} tried={r?.tried === true} forms={(r?.forms ?? 0) > 0} />}
         {small.length > 0 && (<><h3 class="bd-tf-h">Small things</h3><ul class="bd-tf-items">{small.map(rowOf)}</ul></>)}
         {stuck > 0 && !t.model && <p class="bd-tf-note"><Icon name="info" size={13} /> {can ? `${stuck === 1 ? "One of these needs" : `${stuck} of these need`} a model.` : "These need a model."} Connect one, and Builder changes the app itself.</p>}
+        <TestJobs t={t} html={html} />
         {fixed.length > 0 && (
           <><h3 class="bd-tf-h">Fixed</h3>
             <ul class="bd-tf-items done">{fixed.map((x) => (

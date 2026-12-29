@@ -13,7 +13,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1
 
 /* The stall: an awning over the things on sale. */
 .counter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.stall { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.stall { overflow: hidden; padding: 0; }
 .awning { height: 30px; background: repeating-linear-gradient(90deg, var(--accent) 0 28px, color-mix(in srgb, var(--accent) 22%, var(--card)) 28px 56px); -webkit-mask: linear-gradient(currentColor, currentColor) 0 0 / 100% 17px no-repeat, radial-gradient(circle at 14px 0, currentColor 13px, transparent 14px) 0 16px / 28px 14px repeat-x; mask: linear-gradient(currentColor, currentColor) 0 0 / 100% 17px no-repeat, radial-gradient(circle at 14px 0, currentColor 13px, transparent 14px) 0 16px / 28px 14px repeat-x; }
 .goods { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 12px; }
 .good { position: relative; display: grid; align-content: space-between; gap: 8px; min-height: 112px; padding: 12px 14px 14px; border: 1px solid color-mix(in srgb, var(--c) 38%, var(--card)); border-bottom-width: 5px; border-bottom-color: var(--c); border-radius: 12px; background: color-mix(in srgb, var(--c) 11%, var(--card)); color: var(--text); font: inherit; text-align: start; cursor: pointer; touch-action: manipulation; transition: transform 100ms, background-color 150ms; }
@@ -117,7 +117,7 @@ legend { padding: 0; margin-bottom: 10px; color: var(--muted); font-size: 12px; 
   <section data-tab="till" id="till">
     <p class="note" id="example" hidden><span>These products are examples, so you can try a sale. Sales with them are left behind when you start your own.</span><button class="button" type="button" id="own">Start my own</button></p>
     <div class="counter">
-      <section class="stall" aria-label="Products">
+      <section class="panel stall" aria-label="Products">
         <div class="awning" aria-hidden="true"></div>
         <div class="empty" id="no-goods" hidden><h2>Nothing on the stall yet</h2><p>Add what you sell, with a price, and it shows here as a large button.</p><button class="button primary" type="button" id="first">Add a product</button></div>
         <div class="goods" id="goods"></div>
@@ -144,7 +144,7 @@ legend { padding: 0; margin-bottom: 10px; color: var(--muted); font-size: 12px; 
               <p class="back" id="back" aria-live="polite"><span id="back-word"></span><strong class="digits" id="back-sum"></strong></p>
             </div>
             <p class="form-error" id="slip-error" role="alert" hidden></p>
-            <button class="button primary finish" id="finish"></button>
+            <button type="submit" class="button primary finish" id="finish"></button>
           </div>
         </form>
       </section>
@@ -183,7 +183,7 @@ legend { padding: 0; margin-bottom: 10px; color: var(--muted); font-size: 12px; 
     </div>
     <fieldset id="p-colours"><legend>Colour</legend><div class="colours" id="colours"></div></fieldset>
     <p class="form-error" id="edit-error" role="alert" hidden></p>
-    <div class="toolbar"><button class="button danger" type="button" id="edit-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" id="edit-cancel">Cancel</button><button class="button primary" id="edit-save">Save</button></div>
+    <div class="toolbar"><button class="button danger" type="button" id="edit-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" id="edit-cancel">Cancel</button><button type="submit" class="button primary" id="edit-save">Save</button></div>
   </form>
 </dialog>
 
@@ -200,7 +200,7 @@ const $ = (id) => document.getElementById(id);
 let products = load("products", null);
 let sales = load("sales", []);
 let sale = load("sale", null);
-let currency = load("currency", null) || REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+let currency = load("currency", null) || REGIONS[window.miniHome?.country || (/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
 let view = load("view", "till");
 let day = null, last = null, editing = null;
 
@@ -216,7 +216,7 @@ function el(tag, attrs, ...kids) {
   return node;
 }
 
-// ---- Money, days and words -------------------------------------------------------------------
+// ---- Money, days and words ----
 
 let digits = 2, moneyFormat = null, noteFormat = null;
 function setCurrency(code) {
@@ -250,7 +250,7 @@ function dayWords(key) {
 const timeWords = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const colour = (n) => `--c:var(--c${n || 1})`;
 
-// ---- The sale --------------------------------------------------------------------------------
+// ---- The sale ----
 
 const newSale = () => ({ lines: [], off: null, pay: (sale && sale.pay) || "cash", given: "" });
 if (!sale || !Array.isArray(sale.lines)) sale = newSale();
@@ -429,7 +429,7 @@ $("go-pay").addEventListener("click", () => { if ($("paper").scrollIntoView) $("
 // The bar at the foot of a phone is there only while the slip is out of sight.
 if (typeof IntersectionObserver === "function") new IntersectionObserver((seen) => { $("quick-pay").toggleAttribute("data-away", seen[seen.length - 1].isIntersecting); }, { rootMargin: "0px 0px -90px" }).observe($("total"));
 
-// ---- Takings ---------------------------------------------------------------------------------
+// ---- Takings ----
 
 function drawTakings() {
   const keys = [...new Set([today(), ...sales.map((s) => dayOf(s.at))])].sort();
@@ -476,7 +476,7 @@ function takeBack(s) {
 }
 $("to-till").addEventListener("click", () => openView("till"));
 
-// ---- Products --------------------------------------------------------------------------------
+// ---- Products ----
 
 function drawProducts() {
   $("products-words").textContent = products.length ? `${count(products.length, "product")}, in the order they stand on the till` : "";
@@ -578,7 +578,7 @@ $("currency").append(...CURRENCIES.map((c) => {
 }));
 $("currency").addEventListener("change", (e) => { setCurrency(e.target.value); save("currency", currency); keep(); draw(); });
 
-// ---- Views and keys --------------------------------------------------------------------------
+// ---- Views and keys ----
 
 function openView(name) {
   view = VIEWS.includes(name) ? name : "till";

@@ -4,7 +4,7 @@
 // and text from a record that looks like markup.
 import source from "./fixtures/blocks-app.html?raw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BLOCKS } from "../src/core/app/blocks";
+import { BLOCKS, COMPOSED } from "../src/core/app/blocks";
 import { checkApp } from "../src/core/app/check";
 import { blocksFor } from "../src/core/app/kit";
 import { applyStyle, DEFAULT_STYLE } from "../src/core/app/look";
@@ -19,7 +19,7 @@ import { unzipStored } from "../src/core/zip";
 
 type Block = (el: Element, options: Record<string, unknown>) => void;
 interface Form { read(): Record<string, unknown>; focus(): void; error(message: string): void; dirty(): boolean }
-interface Blocks { fields(el: Element, table: string, values?: unknown): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
+interface Blocks { fields(el: Element, table: string, values?: unknown, skip?: string[]): Form; board: Block; month: Block; chart: Block; picker: Block; undoToast(text: string, undo?: () => void): void }
 
 const HOSTILE = '<img src=x onerror="window.hit=1">';
 const TABLES = {
@@ -32,7 +32,8 @@ const TABLES = {
 };
 const CLIENTS = [{ id: "c2", name: "Birch" }, { id: "c1", name: "Alder" }];
 
-let mini: { table(name: string): { all(): unknown[] }; keepFile?: (f: unknown) => Promise<unknown> } | undefined;
+let mini: { table(name: string): { all(): unknown[]; get?(id: string): unknown }; keepFile?: (f: unknown) => Promise<unknown>; fileUrl?: (f: unknown) => Promise<string>; viewFile?: (...a: unknown[]) => boolean } | undefined;
+let viewed: unknown[][] = [];
 const load = () =>
   new Function("mini", `${blocksFor(Object.keys(BLOCKS).map((n) => `${n}();`).join(""))}\nreturn { ${Object.keys(BLOCKS).join(", ")} };`)(mini) as Blocks;
 
@@ -52,7 +53,8 @@ let b: Blocks;
 beforeEach(() => {
   document.head.innerHTML = "";
   document.body.innerHTML = `<script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><form id="form"><div id="host"></div><button id="save">Save</button></form>`;
-  mini = { table: () => ({ all: () => CLIENTS }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }) };
+  mini = { table: () => ({ all: () => CLIENTS, get: () => null }), keepFile: async () => ({ id: "abcdefgh1", name: "scan.pdf", type: "application/pdf", size: 3 }), fileUrl: async () => "data:image/png;base64,AA==", viewFile: (...a) => { viewed.push(a); return true; } };
+  viewed = [];
   host = $("#host");
   b = load();
 });
@@ -65,14 +67,21 @@ afterEach(() => {
 describe("fields", () => {
   it("draws a labelled control of the right kind for every field, and says which are needed", () => {
     b.fields($("#form"), "leads", {});
-    expect($$("[data-mini-fields] label").map((l) => l.textContent)).toEqual(["Company (required)", "Stage", "Value", "Follow up", "At", "Hot", "Client (required)", "Mail", "Site", "Tags", "Scan", "Notes"]);
+    expect($$("[data-mini-fields] label").map((l) => l.textContent)).toEqual(["Company (required)", "Stage", "Value", "Follow up", "At", "Hot", "Client (required)", "Mail", "Site", "Tags", "Scan", "Choose a file or drop it here", "Notes"]);
     expect($$("[data-mini-fields] [name]").map((n) => (n as HTMLInputElement).type)).toEqual(["text", "select-one", "number", "date", "datetime-local", "checkbox", "select-one", "email", "url", "text", "file", "textarea"]);
-    for (const n of $$("[data-mini-fields] [name]")) expect((n as HTMLInputElement).labels?.length, n.getAttribute("name") ?? "").toBe(1);
+    for (const n of $$("[data-mini-fields] [name]")) expect((n as HTMLInputElement).labels?.length, n.getAttribute("name") ?? "").toBe(n.getAttribute("name") === "scan" ? 2 : 1);
     expect($("[name=company]").getAttribute("aria-required")).toBe("true");
     expect($("[name=value]").hasAttribute("aria-required")).toBe(false);
     // The form's own controls are left where they were.
     expect($("#save").parentElement).toBe($("#form"));
     expect($<HTMLFormElement>("#form").noValidate).toBe(true);
+  });
+
+  it("offers how often a record comes back as a choice, and starts with not at all", () => {
+    $("script[data-mini-tables]").textContent = JSON.stringify({ jobs: { one: "job", title: "what", fields: { what: "text!", due: "date", done: "yesno", repeats: "repeat: due | note" } } });
+    expect(b.fields(host, "jobs", {}).read()).toMatchObject({ repeats: "Does not repeat" });
+    expect(texts("[name=repeats] option")).toEqual(["Does not repeat", "Every day", "Every weekday", "Every week", "Every 2 weeks", "Every month", "Every 3 months", "Every year"]);
+    expect(b.fields(host, "jobs", { repeats: "Every week" }).read()).toMatchObject({ repeats: "Every week" });
   });
 
   it("reads values the table takes: the first choice, null for blank, numbers, lists and true or false", () => {
@@ -121,6 +130,62 @@ describe("fields", () => {
     expect($$("[aria-invalid]")).toEqual([]);
   });
 
+  it("says beside a time whose it is, once somebody in the team writes times in another zone", () => {
+    b.fields(host, "leads", {});
+    expect(host.textContent).not.toContain("your own time");
+    host.replaceChildren();
+    mini = { ...mini, written: () => ({}) } as typeof mini;
+    b = load();
+    b.fields(host, "leads", {});
+    const at = $<HTMLInputElement>('[name="at"]');
+    expect((at.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent)).toEqual(["", "In your own time"]);
+    expect(host.textContent?.match(/In your own time/g)).toHaveLength(1);
+  });
+  it("leaves out what the app fills in itself, but never the title a person has to give", () => {
+    const names = () => $$("#form [name]").map((el) => el.getAttribute("name"));
+    b.fields(host, "leads", {}, ["company", "value"]);
+    expect(names()).toContain("company");
+    expect(names()).not.toContain("value");
+    const said = $("script[data-mini-tables]"), spec = JSON.parse(said.textContent ?? "{}");
+    spec.Leads.fields.company = "text";
+    said.textContent = JSON.stringify(spec);
+    b.fields(host, "leads", {}, ["company", "value"]);
+    expect(names()).not.toContain("company");
+    // Hidden in the table alone, the title stays.
+    spec.Leads.hidden = ["company"];
+    said.textContent = JSON.stringify(spec);
+    b.fields(host, "leads", {});
+    expect(names()).toContain("company");
+  });
+
+  it("keeps several files in one field, one after another, takes each away, and stops at twelve", async () => {
+    const said = $("script[data-mini-tables]"), spec = JSON.parse(said.textContent ?? "{}");
+    spec.Leads.fields.scan = "files";
+    said.textContent = JSON.stringify(spec);
+    let n = 0;
+    if (mini) mini.keepFile = async (f) => ({ id: `abcdefgh${++n}`, name: (f as File).name, type: "application/pdf", size: 1 });
+    const give = (...names: string[]) => {
+      Object.defineProperty(input, "files", { value: names.map((name) => ({ name })), configurable: true });
+      input.dispatchEvent(new Event("change"));
+    };
+    const form = b.fields(host, "leads", {});
+    const input = $<HTMLInputElement>("[name=scan]");
+    expect(input.multiple).toBe(true);
+    expect(form.read().scan).toEqual([]);
+    expect(form.dirty()).toBe(false);
+    give("a.pdf", "b.pdf");
+    expect($("[data-mini-fields]").textContent).toContain("Adding file 1 of 2");
+    await vi.waitFor(() => expect(form.read().scan).toMatchObject([{ name: "a.pdf" }, { name: "b.pdf" }]));
+    expect(form.dirty()).toBe(true);
+    expect($(".mk-drop").textContent).toContain("Add more");
+    $("[aria-label='Remove the file a.pdf']").click();
+    expect(form.read().scan).toMatchObject([{ name: "b.pdf" }]);
+    give(...Array.from({ length: 12 }, (_, i) => `${i}.pdf`));
+    await vi.waitFor(() => expect(form.read().scan).toHaveLength(12));
+    expect($(".mk-drop").hidden).toBe(true);
+    expect($("[data-mini-fields]").textContent).toContain("can hold up to 12 files, so not all of them were added");
+  });
+
   it("keeps a chosen file, says so, and takes it away again", async () => {
     const form = b.fields(host, "leads", {});
     const input = $<HTMLInputElement>("[name=scan]");
@@ -129,8 +194,32 @@ describe("fields", () => {
     expect(() => form.read()).toThrow("Wait a moment: the scan is still being added.");
     await vi.waitFor(() => expect(form.read().scan).toMatchObject({ name: "scan.pdf" }));
     expect($(".mk-file").textContent).toContain("scan.pdf");
-    $(".mk-file button").click();
+    expect($(".mk-drop").hidden).toBe(true);
+    $(".mk-file .mk-see").click();
+    expect(viewed).toEqual([[expect.objectContaining({ name: "scan.pdf" }), undefined]]);
+    $(".mk-file [aria-label='Remove the scan']").click();
     expect(form.read().scan).toBeNull();
+    expect($(".mk-drop").hidden).toBe(false);
+  });
+
+  it("goes on from a field's only file to the others the app names", () => {
+    const { miniFile } = new Function("mini", `${blocksFor("miniFile();")}\nreturn { miniFile };`)(mini) as { miniFile(v: unknown, small?: boolean, all?: unknown[]): HTMLElement };
+    const plan = { id: "a", name: "plan.pdf", type: "application/pdf" }, all = [plan, { id: "b", name: "photo.png", type: "image/png" }];
+    miniFile([plan], false, all).click();
+    expect(viewed).toEqual([[plan, all]]);
+  });
+
+  it("takes a file that is dropped on it, and says why one cannot be kept", async () => {
+    const form = b.fields(host, "leads", {});
+    const drop = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new Blob(["x"])] } });
+    $(".mk-drop").dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(form.read().scan).toMatchObject({ name: "scan.pdf" }));
+    $(".mk-file [aria-label='Remove the scan']").click();
+    if (mini) mini.keepFile = async () => { throw new Error("\"film\" is too large: a file can be up to 2 MB."); };
+    $(".mk-drop").dispatchEvent(Object.assign(new Event("drop", { bubbles: true }), { dataTransfer: { types: ["Files"], files: [new Blob(["x"])] } }));
+    await vi.waitFor(() => expect($(".form-error:not([hidden])").textContent).toContain("too large"));
+    expect($(".mk-drop").hidden).toBe(false);
   });
 
   it("leaves a file field out where files cannot be kept, and names a table that is not there", () => {
@@ -184,6 +273,7 @@ describe("board", () => {
   });
 
   it("moves a card with [ and ], keeps the focus on it, says so, and stops at the ends", () => {
+    vi.useFakeTimers();
     draw();
     $('[data-id="2"] .mk-open').focus();
     key(document.activeElement as Element, "]");
@@ -191,7 +281,54 @@ describe("board", () => {
     key(document.activeElement as Element, "[");
     expect(lanes()[1]).toEqual(["Talking", "Two"]);
     expect(document.activeElement).toBe($('[data-id="2"] .mk-open'));
-    expect($("[role=status]").textContent).toBe("Two moved to Talking");
+    vi.advanceTimersByTime(50);
+    expect(texts("[role=status] span")).toEqual(["Two moved to Talking"]);
+  });
+
+  const undoKey = (from: Element = document.body) => from.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+  it("puts a card back with Undo, or Ctrl+Z, to where the first of several key presses found it", () => {
+    vi.useFakeTimers();
+    draw();
+    $('[data-id="1"] .mk-open').focus();
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true, cancelable: true }));
+    vi.advanceTimersByTime(500);
+    key(document.activeElement as Element, "]");
+    vi.advanceTimersByTime(50);
+    expect(lanes()[2]).toEqual(["Won", HOSTILE, "Two"]);
+    $("form").append(document.createElement("input"));
+    undoKey($("form > input"));
+    expect(lanes()[0]).toEqual(["New"]);
+    undoKey();
+    expect(lanes()[0]).toEqual(["New", HOSTILE]);
+    expect(document.activeElement).toBe($('[data-id="1"] .mk-open'));
+    undoKey();
+    expect(lanes()[0]).toEqual(["New", HOSTILE]);
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    set('[data-id="2"] select', "Talking");
+    vi.advanceTimersByTime(50);
+    $("[data-mini-toast] button").click();
+    expect(lanes()[0]).toEqual(["New", HOSTILE, "Two"]);
+  });
+
+  it("uses the way back the app gives, leaves the app's own words alone, and says nothing of a move that was not taken", () => {
+    vi.useFakeTimers();
+    const back = vi.fn();
+    draw({ onMove: () => back });
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    undoKey();
+    expect(back).toHaveBeenCalledTimes(1);
+    draw({ onMove: () => b.undoToast("Saved") });
+    set('[data-id="2"] select', "New");
+    vi.advanceTimersByTime(50);
+    expect(texts("[data-mini-toast] span")).toEqual(["Saved"]);
+    vi.advanceTimersByTime(9000);
+    const refuse = () => draw({ onMove: () => { records = [...records]; refuse(); } });
+    refuse();
+    set('[data-id="2"] select', "New");
+    expect($("[data-mini-toast]")).toBeNull();
   });
 
   it("moves a card with its Move menu, which names the card and offers the other columns", () => {
@@ -254,6 +391,22 @@ describe("board", () => {
     expect($(".mk-ghost")).toBeNull();
   });
 
+  it("draws fifty cards of a long lane and a button for the next, counts them all, and shows a card moved there", () => {
+    records = Array.from({ length: 130 }, (_, i) => ({ id: `n${i}`, name: `Card ${i}`, stage: "Talking" }));
+    records.push({ id: "z", name: "Last", stage: "New" });
+    draw();
+    const talking = () => $$('[data-lane="Talking"] .mk-open').map((n) => n.textContent);
+    const more = () => $$('[data-lane="Talking"] button').find((n) => /^Show/.test(n.textContent ?? ""));
+    expect(texts(".lane .tag")).toEqual(["1", "130", "0"]);
+    expect(talking()).toHaveLength(50);
+    expect(more()?.textContent).toBe("Show 50 more of 80");
+    more()?.click();
+    expect(talking()).toHaveLength(100);
+    set('[data-id="z"] select', "Talking");
+    expect(talking()).toContain("Last");
+    expect(texts(".lane .tag")).toEqual(["0", "131", "0"]);
+  });
+
   it("shows a record whose value is no column in a lane of its own, never as moved", () => {
     records.push({ id: "3", name: "Odd", stage: "Lost" }, { id: "4", name: "Bare", stage: "" });
     draw();
@@ -291,6 +444,15 @@ describe("month", () => {
     expect(cell("24").querySelector(".mk-now")?.textContent).toBe("24, today");
     draw({ onDay: () => undefined });
     expect(cell("24").querySelector("button")?.getAttribute("aria-label")).toBe("Thursday, December 24, today, 5");
+  });
+
+  it("draws the shown month alone out of many, with what began before it and is not over", () => {
+    const many = Array.from({ length: 2000 }, (_, i) => ({ id: `o${i}`, name: `Old ${i}`, due: `2025-${String((i % 12) + 1).padStart(2, "0")}-10` }));
+    draw({ records: [...many, { id: "long", name: "Long one", due: "2025-06-10", until: "2026-12-03" }, { id: "in", name: "In it", due: "2026-12-24" }], end: "until" });
+    expect(cell("24").textContent).toContain("In it");
+    expect(cell("3").textContent).toContain("Long one");
+    expect(cell("4").textContent).not.toContain("Long one");
+    expect(host.textContent).not.toContain("Old ");
   });
 
   it("shows three on a full day and the rest behind a button that opens the day", () => {
@@ -341,6 +503,148 @@ describe("month", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Friday, January 1");
     (document.activeElement as HTMLElement).click();
     expect(days).toEqual(["2027-01-01"]);
+  });
+
+  describe("moving to another day", () => {
+    type Job = { id: string; name: string; due: string | null; until?: string };
+    let jobs: Job[];
+    const moved: unknown[] = [];
+    const movable = (more: Record<string, unknown> = {}) =>
+      draw({
+        records: jobs, end: "until", onOpen: () => moved.push("opened"),
+        onMove: (id: string, values: Partial<Job>) => {
+          moved.push([id, values]);
+          jobs = jobs.map((j) => (j.id === id ? { ...j, ...values } : j));
+          movable(more);
+        },
+        ...more,
+      });
+    const item = (k: string) => $(`[data-k="${k}"]`);
+    const alt = (k: string) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, altKey: true, bubbles: true, cancelable: true }));
+    const undo = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true, cancelable: true }));
+    const layOut = () => {
+      $$(".mk-month td").forEach((td, i) => { td.getBoundingClientRect = () => ({ left: (i % 7) * 100, right: (i % 7) * 100 + 99, top: 100 + Math.floor(i / 7) * 100, bottom: 199 + Math.floor(i / 7) * 100 }) as DOMRect; });
+      $$(".mk-turn").forEach((n, i) => { n.getBoundingClientRect = () => ({ left: 600 + i * 50, right: 640 + i * 50, top: 0, bottom: 40 }) as DOMRect; });
+    };
+    const pointer = (type: string, x: number, y: number, target: Element = host) =>
+      target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", button: 0 }));
+    beforeEach(() => {
+      moved.length = 0;
+      jobs = [...records.map((r) => ({ ...r })), { id: "h", name: "Call", due: "2026-12-10T14:30" }];
+    });
+
+    it("moves by a day and by a week with the keys, keeps the time of day and the focus, and Undo goes back to the first day", () => {
+      movable();
+      item("i:2026-12-10:h").focus();
+      alt("ArrowRight");
+      vi.advanceTimersByTime(300);
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(moved).toEqual([["h", { due: "2026-12-11T14:30" }], ["h", { due: "2026-12-18T14:30" }]]);
+      expect(document.activeElement).toBe(item("i:2026-12-18:h"));
+      expect(texts("[data-mini-toast] span")).toEqual(["Call moved to Fri, Dec 18"]);
+      undo();
+      expect(jobs.at(-1)?.due).toBe("2026-12-10T14:30");
+      expect(document.activeElement).toBe(item("i:2026-12-10:h"));
+      key(document.activeElement as Element, "[");
+      expect(jobs.at(-1)?.due).toBe("2026-12-09T14:30");
+    });
+
+    it("says why where the day does not fit what the table takes, and moves nothing", () => {
+      draw({ records: jobs, onMove: () => { throw Object.assign(new Error("The due cannot be before today."), { check: "due" }); } });
+      item("i:2026-12-30:f").focus();
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(texts("[data-mini-toast] span")).toEqual(["The due cannot be before today."]);
+      expect($("[data-mini-toast] button")).toBeNull();
+      expect($("h2").textContent).toBe("December 2026");
+      expect(document.activeElement).toBe(item("i:2026-12-30:f"));
+    });
+
+    it("goes along into the next month and the next year, and back with Undo", () => {
+      const months: string[] = [];
+      movable({ onMonth: (m: string) => months.push(m) });
+      item("i:2026-12-30:f").focus();
+      alt("ArrowDown");
+      vi.advanceTimersByTime(50);
+      expect(moved).toEqual([["f", { due: "2027-01-06", until: "2027-01-09" }]]);
+      expect($("h2").textContent).toBe("January 2027");
+      expect(document.activeElement).toBe(item("i:2027-01-06:f"));
+      expect(texts("[data-mini-toast] span")).toEqual(["Trip moved to Wed, Jan 6, 2027"]);
+      undo();
+      expect(jobs[5]).toMatchObject({ due: "2026-12-30", until: "2027-01-02" });
+      expect(months).toEqual(["2027-01"]);
+    });
+
+    it("opens a full day that it moves to, so that what moved is seen", () => {
+      movable();
+      item("i:2026-12-10:h").focus();
+      alt("ArrowDown");
+      alt("ArrowDown");
+      expect(cell("24").querySelectorAll(".mk-item")).toHaveLength(7);
+      expect(document.activeElement).toBe(item("i:2026-12-24:h"));
+    });
+
+    it("drags by the day that was taken hold of, marks the day under the mouse, and a drag opens nothing", () => {
+      movable({ onDay: () => moved.push("day") });
+      layOut();
+      pointer("pointerdown", 450, 510, item("i:2026-12-31:f"));
+      pointer("pointermove", 250, 310);
+      expect($(".mk-ghost").textContent).toBe("Trip");
+      expect($("[data-over]").dataset.at).toBe("2026-12-15");
+      pointer("pointerup", 250, 310);
+      item("i:2026-12-15:f").click();
+      expect(moved).toEqual([["f", { due: "2026-12-14", until: "2026-12-17" }]]);
+      expect($(".mk-ghost")).toBeNull();
+      expect($("[data-over]")).toBeNull();
+    });
+
+    it("turns to the next month while something is held over its button, and Escape puts it back", () => {
+      movable();
+      layOut();
+      pointer("pointerdown", 450, 210, item("i:2026-12-10:h"));
+      pointer("pointermove", 660, 20);
+      expect($("[data-over]").getAttribute("aria-label")).toBe("Next month");
+      vi.advanceTimersByTime(650);
+      expect($("h2").textContent).toBe("January 2027");
+      layOut();
+      pointer("pointermove", 150, 210);
+      vi.advanceTimersByTime(3000);
+      expect($("h2").textContent).toBe("January 2027");
+      pointer("pointerup", 150, 210);
+      expect(moved).toEqual([["h", { due: "2027-01-04T14:30" }]]);
+      vi.advanceTimersByTime(50);
+      undo();
+      expect($("h2").textContent).toBe("December 2026");
+      expect(jobs.at(-1)?.due).toBe("2026-12-10T14:30");
+      moved.length = 0;
+      layOut();
+      pointer("pointerdown", 450, 210, item("i:2026-12-10:h"));
+      pointer("pointermove", 150, 210);
+      key(document.body, "Escape");
+      pointer("pointerup", 150, 210);
+      expect(moved).toEqual([]);
+    });
+
+    it("moves nothing the app keeps in place, and puts the focus back where a move is refused", () => {
+      movable({ fixed: (j: Job) => j.id === "h" });
+      expect(item("i:2026-12-10:h").hasAttribute("data-move")).toBe(false);
+      item("i:2026-12-10:h").focus();
+      alt("ArrowRight");
+      expect(moved).toEqual([]);
+      const said = vi.fn((e: ErrorEvent) => e.preventDefault());
+      window.addEventListener("error", said as unknown as EventListener);
+      draw({ records: jobs, onOpen: () => undefined, onMove: () => { throw new Error("You can look at these records but not change them."); } });
+      item("i:2026-12-30:f").focus();
+      try { alt("ArrowDown"); } catch {}
+      window.removeEventListener("error", said as unknown as EventListener);
+      expect($("h2").textContent).toBe("December 2026");
+      expect(document.activeElement).toBe(item("i:2026-12-30:f"));
+      expect($("[data-mini-toast]")).toBeNull();
+      draw({ records: jobs });
+      expect($("[data-move]")).toBeNull();
+      expect($(".mk-hint")).toBeNull();
+    });
   });
 
   it("is a list of the days with something on them where there is little room", () => {
@@ -416,6 +720,53 @@ describe("chart", () => {
   });
 });
 
+describe("insights", () => {
+  const ago = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const LEADS = [
+    { id: "a", company: "Alder", stage: "Won", client: "c1", value: 100, followUp: ago(1) },
+    { id: "b", company: HOSTILE, stage: "New", client: "c2", value: 50, followUp: ago(29) },
+    { id: "c", company: "Cedar", stage: "New", client: "c2", value: 30, followUp: ago(30) },
+    { id: "d", company: "Dogwood", stage: "", client: "", value: null, followUp: ago(200) },
+    { id: "e", company: "Elm", stage: "New", client: "", value: 7, followUp: "" },
+  ];
+  type Insights = (el: Element, table: string, options?: Record<string, unknown>) => void;
+  const insights: Insights = (el, table, options) => (b as unknown as { insights: Insights }).insights(el, table, options);
+  const figures = () => $$(".mk-figs > div").map((d) => [...d.children].map((c) => c.textContent));
+  const bars = () => $$(".mk-by").map((l) => [...l.querySelectorAll("button")].map((x) => `${x.children[0].textContent} ${x.children[1].textContent}`));
+  beforeEach(() => {
+    localStorage.clear();
+    mini = { table: (name) => ({ all: () => (name === "clients" ? CLIENTS : LEADS), get: (id) => (name === "clients" ? CLIENTS : LEADS).find((x) => x.id === id) ?? null }) };
+    b = load();
+  });
+  const by = { by: ["stage", "client"], date: "followUp", sum: "value", format: (v: number) => `$${v}` };
+
+  it("adds up the last 30 days beside the 30 before, and splits them by each field", () => {
+    insights(host, "leads", by);
+    expect(figures()).toEqual([["Leads", "2", "Before: 1"], ["Value", "$150", "Before: $30"], ["Average", "$75", "Before: $30"]]);
+    // A choice keeps the order of its field; the rest goes by size, and a linked record shows its name.
+    expect(bars()).toEqual([["New $50", "Won $100"], ["Alder $100", "Birch $50"]]);
+  });
+  it("shows another stretch when one is picked, and opens on it next time", () => {
+    insights(host, "leads", by);
+    $$("[role=radio]").find((x) => x.textContent === "All")?.click();
+    // One without its day counts in the whole, and nothing stands beside the whole.
+    expect(figures()).toEqual([["Leads", "5"], ["Value", "$187"], ["Average", "$46.75"]]);
+    insights(host, "leads", by);
+    expect($("[role=radio][aria-checked=true]").textContent).toBe("All");
+  });
+  it("opens the records behind a number, their names as they were written", () => {
+    insights(host, "leads", by);
+    $$(".mk-by button")[0].click();
+    expect(texts("dialog h2")).toEqual(["New"]);
+    expect(texts("dialog li button")).toEqual([HOSTILE]);
+  });
+  it("counts when there is nothing to add up, and says what field it does not know", () => {
+    insights(host, "leads", { by: "stage", date: "followUp" });
+    expect(figures()).toEqual([["Leads", "2", "Before: 1"]]);
+    expect(() => insights(host, "leads", { by: "colour" })).toThrow('has no field called "colour"');
+  });
+});
+
 describe("picker", () => {
   it("is one tab stop whose arrow keys choose, and keeps the focus when the app redraws", () => {
     const picked: string[] = [];
@@ -475,10 +826,60 @@ describe("undoToast", () => {
   });
 });
 
+describe("what the ready-made apps call", () => {
+  const c = () => new Function(`${COMPOSED.written}\n${COMPOSED.readsOnce}\n${COMPOSED.partsBy}\nreturn { written, readsOnce, partsBy };`)() as {
+    written(v: Date | number, how: Record<string, unknown>): string;
+    readsOnce(): { once<T>(key: string, read: () => T): T; whileRead(work: () => void): void };
+    partsBy<T>(records: T[], of: (r: T) => string): Map<string, T[]>;
+  };
+  it("writes dates and numbers as the computer does", () => {
+    const { written } = c();
+    expect(written(new Date(2026, 11, 24), { month: "long", day: "numeric" })).toBe("December 24");
+    expect([1234.5, 2, 3].map((n) => written(n, { maximumFractionDigits: 2 }))).toEqual(["1,234.5", "2", "3"]);
+    expect(written(5, { minimumFractionDigits: 2 })).toBe("5.00");
+    // What is no date is shown as before, and does not stop the page from being drawn.
+    expect(written(new Date("soon"), { month: "long" })).toBe("Invalid Date");
+  });
+  it("reads a table once while the page is drawn, and again for the next drawing, also after one that failed", () => {
+    const { once, whileRead } = c().readsOnce(), read = vi.fn(() => ["a"]);
+    whileRead(() => { once("t", read); once("t", read); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(() => whileRead(() => { once("t", read); throw new Error("no"); })).toThrow("no");
+    once("t", read);
+    once("t", read);
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+  it("puts records under what is said of them, in the order they come", () => {
+    expect([...c().partsBy(["bee", "ant", "bat"], (w) => w.charAt(0))]).toEqual([["b", ["bee", "bat"]], ["a", ["ant"]]]);
+  });
+  it("marks a person with their initials, in one colour for the first name and the whole name", () => {
+    const faceOf = new Function(`${blocksFor("faceOf();")}\nreturn faceOf;`)() as (name: string, mine?: boolean) => HTMLElement;
+    const [ana, whole, none] = [faceOf("Ana"), faceOf(" Ana  Costa Lima", true), faceOf("")];
+    expect([ana, whole, none].map((el) => el.textContent)).toEqual(["A", "AC", "?"]);
+    expect(whole.style.getPropertyValue("--hue")).toBe(ana.style.getPropertyValue("--hue"));
+    expect([ana, whole, none].map((el) => [el.hasAttribute("data-me"), el.hasAttribute("data-none")])).toEqual([[false, false], [true, false], [false, true]]);
+  });
+  it("draws a long list a hundred at a time, with a button for more at its end that keeps its key", () => {
+    const again = vi.fn();
+    const upTo = (new Function(`${blocksFor("inParts();")}\nreturn inParts;`)() as (again: () => void) => (key: string, all: number[], draw: (n: number) => HTMLElement) => HTMLElement[])(again);
+    const row = (n: number) => Object.assign(document.createElement("li"), { textContent: String(n) }), all = Array.from({ length: 230 }, (_, i) => i);
+    expect(upTo("few", all.slice(0, 100), row)).toHaveLength(100);
+    expect(upTo("few", [], row)).toEqual([]);
+    const press = (parts: HTMLElement[]) => { const more = parts.at(-1)?.querySelector("button"); more?.click(); return [parts.length - 1, more?.textContent, more?.dataset.key]; };
+    expect(press(upTo("all", all, row))).toEqual([100, "Show 100 more of 130", "more all"]);
+    expect(press(upTo("all", all, row))).toEqual([200, "Show 30 more of 30", "more all"]);
+    expect(upTo("all", all, row)).toHaveLength(230);
+    // Rows of a table: the button stands in a row of its own, as wide as the table.
+    const line = () => document.createElement("tr"), last = upTo("table", all, line as unknown as typeof row).at(-1) as HTMLElement;
+    expect([last.tagName, last.firstElementChild?.tagName, last.querySelector("td > button")?.textContent]).toEqual(["TR", "TD", "Show 100 more of 130"]);
+    expect(again).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("in the page", () => {
   const APP = sanitize(applyStyle(source, DEFAULT_STYLE)).html;
 
-  it("an app that uses all six passes the checks, and keeps none of them in its own html", () => {
+  it("an app that uses all of them passes the checks, and keeps none of them in its own html", () => {
     expect(checkApp(APP, { icon: "list" })).toEqual([]);
     expect(APP).not.toContain("function board(");
     expect(APP).toContain("function days("); // a small helper, as before
@@ -494,7 +895,7 @@ describe("in the page", () => {
   it("the preview and the installed page both get them, once, after the app's own lines", () => {
     const draft: Draft = { ...draftOf("focus"), app: { html: APP, header: { name: "Jobs", description: "Jobs.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} } };
     for (const doc of [buildAppDoc(APP, { theme: "light" }), unzipStored(installPackage(draft))["ui/index.html"] ?? ""]) {
-      for (const name of [...Object.keys(BLOCKS), "miniEl", "miniKeep"]) expect(doc.split(`function ${name}(`), name).toHaveLength(2);
+      for (const name of [...Object.keys(BLOCKS), "miniEl", "miniKeep", "miniSpec"]) expect(doc.split(`function ${name}(`), name).toHaveLength(2);
       expect(doc.indexOf("function board(")).toBeGreaterThan(doc.indexOf("jobs.onChange(draw)"));
     }
     expect(buildAppDoc(sanitize("<main></main><script>document.title = 'x';</script>").html, { theme: "light" })).not.toContain("function miniEl(");

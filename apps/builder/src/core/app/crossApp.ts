@@ -67,7 +67,7 @@ export function actionIdOk(id: string): boolean {
 }
 
 /** Ids of what Mini's own surfaces ask for: launcher screens, widgets, kept items, and the Agent's guide and its own store. */
-const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|^platform\.(?:guide|store)\./;
+const SURFACE_ID = /\.(?:launcher|widgets?|kept)\.|\.(?:dates\.list|linked\.items|live)\.v\d+$|^platform\.(?:guide|store)\./;
 /**
  * What an action's own description says that makes it no use to a made app: it is behind a Labs switch or for diagnosis,
  * it answers a surface of Mini's or one app in particular, or it refuses any other app (or answers it with nothing).
@@ -205,10 +205,22 @@ function named(html: string, call: RegExp, plain: RegExp): UsedActions {
   return { ids, dynamic };
 }
 
+const CHANGE_RE = /(?<![\w$.])mini\s*\.\s*change(?![\w$])/g;
+/** What `mini.change` may name (crossChange.ts): adding, changing or removing one record of an app made with Mini. */
+const CHANGE_ID = /^(local\.[a-z0-9_-]+\.[A-Za-z0-9_-]+)\.(add|update|remove)\.v1$/;
+export const changeIdOk = (id: string): boolean => id.length <= ID_MAX && CHANGE_ID.test(id);
+/** The most changes in other apps one app may name. */
+export const MAX_CHANGES = 6;
+/** The changes `html` makes in other apps, from its `mini.change("…")` calls. */
+export const usedChanges = (html: string): UsedActions => namedCalls(html, CHANGE_RE);
+/** The action that does the same while the other app's records are shared with a team: its own page does it, as the person (records.ts). */
+export const sharedTwin = (id: string): string => id.replace(CHANGE_ID, (_all, table: string, verb: string) => `${table}.${verb === "remove" ? "remove" : "change"}-shared.v1`);
+const changesOf = (html: string): string[] => usedChanges(html).ids.filter(changeIdOk).slice(0, MAX_CHANGES);
+
 /** What an app with a setup for the Agent (agentSetup.ts) may ask of it when its page calls `mini.work`: the work of its own setup. */
 export const agentActions = (html: string): readonly string[] => (WORK_USE.test(html) && agentSetupOf(html) ? AGENT_WORK_IDS : []);
 /** Every action of another app the page may call, as the manifest and the installed page name them. */
-export const reachedActions = (html: string): string[] => [...usedActions(html).ids.filter(actionIdOk).slice(0, MAX_USES), ...agentActions(html)];
+export const reachedActions = (html: string): string[] => [...usedActions(html).ids.filter(actionIdOk).slice(0, MAX_USES), ...new Set(changesOf(html).flatMap((id) => [id, sharedTwin(id)])), ...agentActions(html)];
 
 /** True when the app's script calls or mentions `mini.use` or `mini.watch`, so the page must be given them. */
 export function usesActions(html: string): boolean {
@@ -257,6 +269,9 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
 /** Why the app asks, in the install review's "reason" line. */
 export const INVOKE_REASON = "Read what you already keep in your other apps, to show it here. It cannot change anything there.";
 
+/** The same for an app that also changes records there. The host asks once for each kind (crates/mini-host/src/made_access.rs). */
+export const CHANGE_REASON = "Use what you keep in your other apps, and add or change records there. Mini asks you before the first change of each kind.";
+
 /** The same for an app that also has a setup for the Agent. */
 export const AGENT_REASON = "Show the Agent's work panel and canvas when it works by this app's setup, fill in its boxes, turn its controls and set stage stops.";
 
@@ -267,8 +282,9 @@ export const AGENT_REASON = "Show the Agent's work panel and canvas when it work
  * make the manifest invalid; `useProblems` has already refused them at build time.
  */
 export function invokeCapability(html: string): Record<string, unknown>[] {
-  const ids = reachedActions(html), agent = agentActions(html).length;
-  return ids.length === 0 ? [] : [{ id: "actions.invoke", actions: ids, reason: !agent ? INVOKE_REASON : ids.length === agent ? AGENT_REASON : `${AGENT_REASON} Read what you already keep in your other apps, to show it here.` }];
+  const ids = reachedActions(html), agent = agentActions(html).length, changes = changesOf(html).length > 0;
+  const others = changes ? CHANGE_REASON : agent ? "Read what you already keep in your other apps, to show it here." : INVOKE_REASON;
+  return ids.length === 0 ? [] : [{ id: "actions.invoke", actions: ids, reason: !agent ? others : ids.length === agent ? AGENT_REASON : `${AGENT_REASON} ${others}` }];
 }
 
 // ---- consent -----------------------------------------------------------------------------------------------------
@@ -280,8 +296,8 @@ export interface AskedUse {
   title: string;
   /** "Notes", or the site of website data (webCatalog.ts) or of a website API (siteCalls.ts); empty when it is not known. */
   app: string;
-  /** It changes something there, and Mini asks each time. */
-  changes?: true;
+  /** It changes something there, and Mini asks each time. `once`: in another app made with Mini, where one yes holds for the kind. */
+  changes?: true | "once";
 }
 
 /** The actions `next` reads from that `prev` (the app's page before this turn; absent for a new app) did not. */
@@ -306,10 +322,11 @@ export function usesSentence(asked: readonly AskedUse[]): string {
 
 /** The whole question before the app is kept: what it may read, and what an app with a setup for the Agent does there. */
 export function usesLine(asked: readonly AskedUse[]): string {
-  const others = asked.filter((u) => !AGENT_WORK_IDS.includes(u.id)), agent = others.length < asked.length, reads = others.filter((u) => !u.changes), does = others.filter((u) => u.changes);
+  const others = asked.filter((u) => !AGENT_WORK_IDS.includes(u.id)), agent = others.length < asked.length, reads = others.filter((u) => !u.changes), does = others.filter((u) => u.changes === true), kept = others.filter((u) => u.changes === "once");
   return [
-    reads.length ? `This lets the app ${usesSentence(reads)}.${does.length ? "" : " It can only read, never change anything there."}` : "",
-    does.length ? `It ${reads.length ? "also " : ""}lets the app ${does.map((u) => `do "${u.title}"${u.app ? ` on ${u.app}` : ""}`).join(" and ")}. Mini asks you each time before that.` : "",
+    reads.length ? `This lets the app ${usesSentence(reads)}.${does.length + kept.length ? "" : " It can only read, never change anything there."}` : "",
+    kept.length ? `It ${reads.length ? "also " : ""}lets the app do ${kept.map((u) => `"${u.title}"`).join(" and ")}. Mini asks you the first time.` : "",
+    does.length ? `It ${reads.length + kept.length ? "also " : ""}lets the app ${does.map((u) => `do "${u.title}"${u.app ? ` on ${u.app}` : ""}`).join(" and ")}. Mini asks you each time before that.` : "",
     agent ? `This lets the app show the Agent's work panel and canvas when it works by ${others.length ? "the app's" : "this app's"} setup, with what you fill in and what came out, fill in its boxes, turn its controls and set stage stops. It does not see the chat itself.` : "",
   ].filter(Boolean).join(" ");
 }
@@ -327,7 +344,7 @@ export const CROSS_APP_PLATFORM_ROW = {
 
 const bytes = (text: string): number => new TextEncoder().encode(text).length;
 
-function oneLine(text: string, max: number): string {
+export function oneLine(text: string, max: number): string {
   const flat = String(text).replace(/\s+/g, " ").trim();
   return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
 }
@@ -357,7 +374,7 @@ function inputType(schema: unknown): string {
 }
 
 /** Input fields as `name type`, required ones first as `name* type`: at most eight, and no more than fit in `INPUT_MAX`. */
-function inputFields(schema: unknown): string[] {
+export function inputFields(schema: unknown): string[] {
   if (!isObject(schema) || !isObject(schema.properties)) return [];
   const required = Array.isArray(schema.required) ? schema.required : [];
   const all = Object.entries(schema.properties).map(([name, s]) => ({

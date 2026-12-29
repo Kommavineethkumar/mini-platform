@@ -1,6 +1,6 @@
 // "Linked work" on a task: what was added to it from other apps, with a way to open each and take it off. What the team shares and
 // what only this person has (privateWork.ts) are one list, oldest first. "Link something…" (LinkFind.tsx) adds one, from under the task's notes.
-// A meeting says when it is next (meetingTimes.ts).
+// A meeting says when it is next (meetingTimes.ts), and a record of a made app how it stands (recordsNow.ts).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -9,6 +9,8 @@ import { NO_TIMES, linkNow, whenSaid } from "./meetingTimes";
 import type { MeetingTimes } from "./meetingTimes";
 import { faceOf, isPrivate } from "./privateWork";
 import type { AnyLink, AppNames, WorkFace } from "./privateWork";
+import { NO_RECORDS, recordSaid } from "./recordsNow";
+import type { RecordsNow } from "./recordsNow";
 
 const hostUrl = (): string => { try { return mini.hostUrl ?? ""; } catch { return ""; } };
 /** The app's own icon on a quiet tile; a plain one stands in until it is there. The app's name is always beside it. */
@@ -27,10 +29,12 @@ export function LinkedCount({ count }: { count: number }) {
 const stillThere = (f: WorkFace): string => (f.site ? "The page itself has not changed." : `It is still in ${f.name}.`);
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function LinkedWork({ links, times = NO_TIMES, today = "", canWrite, personal = false, names, fresh, onOpen, onRemove, onPutBack }: {
+export function LinkedWork({ links, times = NO_TIMES, records = NO_RECORDS, today = "", canWrite, personal = false, names, fresh, onOpen, onRemove, onPutBack }: {
   links: readonly AnyLink[];
   /** What Schedule says of the meetings among them, by the link's key. */
   times?: MeetingTimes; today?: string;
+  /** What their apps say of the records among them, by the link's key. */
+  records?: RecordsNow;
   /** Whether this person may change what the board shares. Their own private links are always theirs to take off. */
   canWrite: boolean;
   /** Everything on a personal board is only here, so nothing says so. */
@@ -51,7 +55,7 @@ export function LinkedWork({ links, times = NO_TIMES, today = "", canWrite, pers
     const want = next.current;
     if (want === null) return;
     const to = [...(box.current?.querySelectorAll<HTMLElement>("[data-work]") ?? [])].find((el) => el.dataset.work === want)
-      // A meeting that is gone has no Open button: its row's Remove takes the focus.
+      // A meeting or a record that is gone, or not for this person, has no Open button: its row's Remove takes the focus.
       ?? [...(box.current?.querySelectorAll<HTMLElement>("li[data-row]") ?? [])].find((el) => el.dataset.row === want)?.querySelector<HTMLElement>("button");
     if (to) { next.current = null; to.focus({ preventScroll: true }); }
   }, [links, removed]);
@@ -69,8 +73,10 @@ export function LinkedWork({ links, times = NO_TIMES, today = "", canWrite, pers
     try { await step(); } catch (e) { next.current = null; setError(messageOf(e)); }
     finally { busy.current = false; }
   };
+  const titleOf = (l: AnyLink): string => { const r = records.get(l.key); return r && typeof r !== "string" ? r.title : linkNow(l, times).title; };
+  const goneNow = (l: AnyLink): boolean => times.get(l.key) === "gone" || records.get(l.key) === "gone";
   const remove = (link: AnyLink) => run(async () => {
-    const said = { title: linkNow(link, times).title, gone: times.get(link.key) === "gone" };
+    const said = { title: titleOf(link), gone: goneNow(link) };
     await onRemove(link);
     next.current = "undo"; setRemoved({ link, ...said });
   });
@@ -82,14 +88,14 @@ export function LinkedWork({ links, times = NO_TIMES, today = "", canWrite, pers
       {links.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back.
         <ul class="work-list" role="list">{links.map((l) => {
-          const face = faceOf(l, names), at = times.get(l.key), { title } = linkNow(l, times);
-          const meta = whenSaid(at, faceWords(face), today, Date.now());
+          const face = faceOf(l, names), at = times.get(l.key), record = records.get(l.key), title = titleOf(l);
+          const meta = record ? recordSaid(record, face) : whenSaid(at, faceWords(face), today, Date.now());
           return (
             <li key={l.key} data-row={l.key}>
               <WorkIcon face={face} />
-              <span class="work-t"><span title={title}>{title}</span> <span class={at ? "work-meta work-when" : "work-meta"} title={at ? meta : undefined}>{meta}</span></span>
+              <span class="work-t"><span title={title}>{title}</span> <span class={at || record ? "work-meta work-when" : "work-meta"} title={at || record ? meta : undefined}>{meta}</span></span>
               {!personal && isPrivate(l) && <span class="work-mine muted" title="Nobody else on this board sees this link"><Icon name="lock" size={12} />Only you</span>}
-              {at !== "gone" && <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>}
+              {!goneNow(l) && record !== "closed" && <button type="button" class="btn sm" data-work={l.key} aria-label={`Open ${title} in ${face.name}`} title={`Open in ${face.name}`} onClick={() => void open(l)}>Open</button>}
               {mayChange(l) && <IconButton icon="x" size={12} label={`Remove ${title} from this task`} onClick={() => void remove(l)} />}
             </li>
           );

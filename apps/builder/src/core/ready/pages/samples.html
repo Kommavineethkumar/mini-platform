@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab samples</title>
+<style>
+/*together*/
+
+.panel > .field { width: 100%; }
+.index { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.index:empty { display: none; }
+.index .part { padding: 10px 10px 2px; color: var(--muted); font-size: 12px; }
+.index .open { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px; border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.index .open:hover { background: var(--faint); }
+.index .open[aria-current] { background: var(--accent-soft); }
+.index strong { display: block; overflow-wrap: anywhere; }
+#one-name { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+h3 { font-size: 16px; overflow-wrap: anywhere; }
+.note { padding: 12px 16px; border-radius: 14px; background: var(--faint); }
+.note, .words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.row { flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
+.row > .grow { flex: 1 1 220px; min-width: 0; }
+.row strong { font-weight: 600; overflow-wrap: anywhere; }
+.value { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.enter { display: flex; align-items: center; gap: 8px; }
+.enter .field { width: 104px; font-variant-numeric: tabular-nums; }
+.runs { display: grid; gap: var(--gap, 20px); }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Lab samples</h1><p class="sub">What came in, what was measured, and who checked it</p></div><button class="button primary" type="button" id="new" data-mini-needs="add samples">New sample</button></header>
+  <div data-mini-team></div>
+  <p class="examples" id="examples" hidden>These are examples. They go when you add a sample or a measurement of your own.</p>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="samples">Samples</button>
+    <button type="button" role="tab" data-view="measure">To measure</button>
+    <button type="button" role="tab" data-view="check">To check</button>
+    <button type="button" role="tab" data-view="methods">What we measure</button>
+  </nav>
+
+  <section class="view" data-tab="samples">
+    <div class="panel empty" id="none"><h2>Add your first sample</h2><p>It gets the next number. Then choose what to measure in it.</p></div>
+    <div class="panes" id="panes">
+      <section class="panel pane-index" aria-label="Samples"><input class="field" type="search" id="find" placeholder="Find a number, a place, a name" aria-label="Find a sample"><ul class="index" id="all"></ul><p class="sub" id="all-none">Nothing fits those words.</p></section>
+      <section class="panel pane-detail" id="one" aria-labelledby="one-name">
+        <button class="button quiet back" type="button" id="back">Back</button>
+        <div><h2 id="one-name"></h2><p class="words" id="one-what"></p><p class="sub" id="one-where"></p></div>
+        <p class="bad" id="one-twice"></p>
+        <div class="note" id="one-note"></div>
+        <div class="toolbar" id="one-acts"></div>
+        <ul class="list" id="tests"></ul>
+        <div><h3 id="ask-name"></h3><div class="toolbar" id="ask"></div></div>
+      </section>
+    </div>
+  </section>
+  <section class="view" data-tab="measure" hidden>
+    <div class="head"><h2 class="grow" id="measure-name"></h2><div class="whose" id="whose"></div></div>
+    <p class="sub" id="measure-hint">Type a value and press Enter: the next sample is ready to type in.</p>
+    <div class="runs" id="runs"></div>
+  </section>
+  <section class="view" data-tab="check" hidden>
+    <div class="head"><h2 class="grow" id="check-name"></h2></div>
+    <p class="sub">Somebody else looks at every value before it goes out.</p>
+    <div class="panel" id="check-box"><ul class="list" id="check"></ul></div>
+  </section>
+  <section class="view" data-tab="methods" hidden>
+    <div class="head"><h2 class="grow">What we measure</h2><button class="button" type="button" id="add-method" data-mini-needs="add methods">Add one</button></div>
+    <div class="panel"><ul class="list" id="methods"></ul><p class="sub" id="methods-none">Add what you measure often, with its unit and what is normal. Then it is one press on each sample.</p></div>
+  </section>
+  <p class="sub">Everybody who uses this app can read all of it. A number stands for a person: never write the name of a patient.</p>
+</main>
+<!--together-->
+<script type="application/json" data-mini-tables>
+{"samples":{"one":"sample","many":"samples","title":"code","fields":{"code":"text!","what":"text!","from":"text","came":"date!","due":"date","kept":"text","who":"text","about":"long","sent":"text","gone":"text"},"labels":{"code":"number","what":"what is it?","from":"where it comes from","came":"came in on","due":"results by","kept":"where it is kept","who":"who looks after it","about":"good to know","sent":"results sent on","gone":"thrown away on"}},
+ "methods":{"one":"measurement we do","many":"measurements we do","title":"name","fields":{"name":"text!","unit":"text","low":"number","high":"number","how":"long"},"labels":{"name":"what do you measure?","low":"normal from","high":"normal to","how":"how, and with which machine"}},
+ "tests":{"one":"measurement","many":"measurements","title":"name","fields":{"name":"text!","sample":"link!: samples","unit":"text","low":"number","high":"number","who":"text"},"labels":{"name":"what do you measure?","low":"normal from","high":"normal to","who":"who measures it"}},
+ "results":{"one":"value","many":"values","title":"line","fields":{"line":"text","test":"link!: tests","value":"text!","by":"text","at":"text","note":"text"},"labels":{"by":"who measured it","at":"measured at","note":"anything unusual?"}},
+ "checks":{"one":"second look","many":"second looks","title":"line","fields":{"line":"text","result":"link!: results","value":"text","says":"choice: Fine | Measure again","by":"text","why":"text"},"labels":{"by":"your name","why":"why?"}}}
+</script>
+<script>
+// ---- What this app keeps ----
+// Each value and each second look is a record of its own: a value measured again stands beside the first, and nothing is written over.
+const TABLES = { samples: mini.table("samples"), methods: mini.table("methods"), tests: mini.table("tests"), results: mini.table("results"), checks: mini.table("checks") };
+const PARTS = { samples: [["tests", "sample"]], tests: [["results", "test"]], results: [["checks", "result"]] };
+const WHO = { samples: ["who"], tests: ["who"], results: ["by"], checks: ["by"] };
+const HOLDS = { samples: "who", tests: "who" };
+const QUIET = { samples: ["sent", "gone"], tests: ["sample"], results: ["line", "test", "at"], checks: ["line", "result", "value", "says"] };
+const [FINE, AGAIN] = ["Fine", "Measure again"];
+const range = (v) => (v.low !== null && v.high !== null && v.low > v.high ? "Normal from is more than normal to." : "");
+const CHECK = {
+  samples: (v) => (v.due && v.due < v.came ? "The results are due before it came in." : twice({ ...v, id: editing.id }) ? `There is a ${v.code.trim()} already. The next free number is ${nextCode()}.` : ""),
+  methods: (v) => range(v) || (rows("methods").some((m) => m.id !== editing.id && !m.demo && same(m.name, v.name)) ? `${v.name.trim()} is already here.` : ""),
+  tests: range,
+  checks: (v) => (v.says === AGAIN && !(v.why || "").trim() ? "Say why, for whoever measures it again." : isOwn(TABLES.results.get(v.result), v.by) ? "Somebody else has to look at it, not who measured it." : ""),
+};
+
+//together
+
+const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
+const old = (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+const sampleOf = (t) => get("samples", t?.sample);
+
+// ---- Numbers ----
+/** The number after the highest that is like the last one: S-0042, 26/107. */
+function nextCode(like) {
+  const all = rows("samples").filter((s) => !s.demo).sort(old), [, head, tail] = /^(.*?)(\d+)\s*$/.exec(like || all.at(-1)?.code || "") || ["", "S-", "0000"];
+  const top = Math.max(Number(tail), ...all.map((s) => (s.code.startsWith(head) && /^\d+\s*$/.test(s.code.slice(head.length)) ? Number(s.code.slice(head.length)) : 0)));
+  return head + String(top + 1).padStart(tail.length, "0");
+}
+/** One that has the same number and had it first. Two people without a connection can give the same one. */
+const twice = (s) => rows("samples").find((x) => x.id !== s.id && !x.demo && !s.demo && same(x.code, s.code) && (!s.createdAt || old(x, s) < 0));
+
+// ---- Values ----
+const testsOf = (s) => partsOf("tests", "sample", s.id).sort(old);
+const valuesOf = (t) => partsOf("results", "test", t.id).sort(old);
+/** How a measurement stands: its last value, and what somebody else said about exactly that value. */
+function stateOf(t) {
+  return once(`state ${t.id}`, () => {
+    const last = valuesOf(t).at(-1), look = last && partsOf("checks", "result", last.id).filter((c) => c.value === last.value).sort(old).at(-1);
+    return { last, look, is: !last || look?.says === AGAIN ? "measure" : look ? "done" : "check" };
+  });
+}
+/** "7,2" and "<0.5" are numbers too. What is no number has no range. */
+function outside(t, r) {
+  const [, sign, n] = /^\s*([<>]?)\s*(-?\d+(?:[.,]\d+)?)\s*$/.exec(r.value) || [], v = n && Number(n.replace(",", "."));
+  if (!n) return "";
+  if (t.low !== null && (v < t.low || (sign === "<" && v === t.low))) return `Below ${t.low}`;
+  return t.high !== null && (v > t.high || (sign === ">" && v === t.high)) ? `Above ${t.high}` : "";
+}
+const normal = (t) => (t.low !== null && t.high !== null ? `Normal ${t.low} to ${t.high}` : t.low !== null ? `Normal from ${t.low}` : t.high !== null ? `Normal up to ${t.high}` : "");
+const withUnit = (t, r) => line(`${r.value}${t.unit ? ` ${t.unit}` : ""}`);
+const measuredBy = (r) => line(r.by && `Measured by ${r.by}`, r.at && `${nearly(r.at.slice(0, 10))}, ${clock(r.at)}`);
+/** Nobody looks at one's own value, except where one works alone. */
+const isOwn = (r, name) => !!r?.by && teammates().length > 1 && (same(r.by, name) || (isMe(r.by) && isMe(name)));
+/** The value of the same measurement in the sample before, from the same place. */
+function before(t) {
+  const s = sampleOf(t);
+  return !s?.from ? null : rows("tests").filter((x) => same(x.name, t.name) && x.id !== t.id && stateOf(x).is === "done").map((x) => [sampleOf(x), stateOf(x).last]).filter(([x]) => x && x.id !== s.id && same(x.from, s.from) && same(x.what, s.what) && (x.came < s.came || (x.came === s.came && old(x, s) < 0))).sort(([a], [b]) => b.came.localeCompare(a.came) || old(b, a))[0];
+}
+const beforeWords = (t) => { const was = before(t); return was && `Last time ${was[1].value} (${was[0].code}, ${nearly(was[0].came)})`; };
+
+const inLine = (t, value) => `${sampleOf(t)?.code || ""} ${t.name}: ${value}`.trim();
+function keep(t, value) {
+  const r = add("results", { line: inLine(t, value), test: t.id, value, by: me(), at: timeOf(new Date()) }), out = outside(t, r);
+  undoToast(line(r.line, out), () => { if (TABLES.results.get(r.id)) TABLES.results.remove(r.id); });
+}
+/** What is half typed stays while the page is drawn again. */
+const typed = new Map();
+function enter(t, key) {
+  const box = named(make("input", "field"), `${t.name}, ${sampleOf(t)?.code}${t.unit ? `, in ${t.unit}` : ""}`), id = `value ${key} ${t.id}`;
+  box.dataset.key = id;
+  box.value = typed.get(t.id) || "";
+  box.maxLength = 60;
+  box.autocomplete = "off";
+  box.addEventListener("input", () => typed.set(t.id, box.value));
+  const go = () => {
+    const value = box.value.trim(), boxes = [...document.querySelectorAll(".enter .field")].filter((el) => !el.closest("[hidden]")), next = boxes[boxes.indexOf(box) + 1]?.dataset.key;
+    if (!value) return box.focus();
+    try { keep(t, value); } catch (err) { return undoToast(err.message); }
+    typed.delete(t.id);
+    redraw();
+    if (next) document.querySelector(`[data-key="${CSS.escape(next)}"]`)?.focus();
+  };
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); } });
+  return needs(make("span", "enter", box, t.unit && make("span", "sub", t.unit), named(button("Save", "", go, `save ${key} ${t.id}`), `Save ${t.name}, ${sampleOf(t)?.code}`)), "add", "results");
+}
+function say(t, r, says) {
+  const said = inLine(t, says), given = { line: said, result: r.id, value: r.value, says, by: me() };
+  if (says === FINE && me()) { const c = add("checks", given); return undoToast(said, () => { if (TABLES.checks.get(c.id)) TABLES.checks.remove(c.id); }); }
+  edit("checks", { given, title: says, why: `${sampleOf(t)?.code} \u00b7 ${t.name}: ${withUnit(t, r)}`, then: (c) => { if (!me()) { save("me", c.by); redraw(); } } });
+  $("editor-fields").querySelector('[name="by"]').closest(".label").hidden = !!me();
+}
+/** The second look at a value, by whoever did not measure it. */
+const looks = (t, r, key) => (isOwn(r, me()) ? [make("span", "sub", "Somebody else looks at it")] : [named(adder(FINE, "", "checks", () => say(t, r, FINE), `fine ${key} ${t.id}`), `Fine: ${r.line}`), named(adder(AGAIN, "quiet", "checks", () => say(t, r, AGAIN), `again ${key} ${t.id}`), `Measure again: ${r.line}`)]);
+const valueLine = (t, r) => { const out = outside(t, r); return make("p", "", make("span", "value", withUnit(t, r)), out && make("span", "bad", ` \u00b7 ${out}`)); };
+const words = (look) => (look ? line(look.says === FINE ? `Checked by ${look.by || "somebody"}` : `${look.by || "Somebody"}: measure it again`, look.why) : "");
+
+// ---- One sample ----
+const STAGES = ["No measurement yet", "To measure", "To check", "Ready to send", "Sent", "Thrown away"];
+function stageOf(s) {
+  if (s.gone) return "Thrown away";
+  const is = testsOf(s).map((t) => stateOf(t).is);
+  return s.sent ? "Sent" : !is.length ? STAGES[0] : is.includes("measure") ? "To measure" : is.includes("check") ? "To check" : "Ready to send";
+}
+const isLate = (s) => !!s.due && s.due < today() && !s.sent && !s.gone;
+const byDue = (a, b) => (a.due || "9").localeCompare(b.due || "9") || a.came.localeCompare(b.came) || old(a, b);
+const isOver = (s) => !!(s.sent || s.gone);
+const inOrder = () => once("in order", () => rows("samples").map((s) => [s, STAGES.indexOf(stageOf(s))]).sort(([a, x], [b, y]) => x - y || (isOver(a) ? byDue(b, a) : byDue(a, b))).map(([s]) => s));
+const current = () => get("samples", load("open", "")) || inOrder()[0];
+const dueWords = (s) => (s.gone ? nearly(s.gone) : s.sent ? nearly(s.sent) : s.due ? `${isLate(s) ? "Was due" : "Due"} ${nearly(s.due)}` : "");
+
+function drawSamples() {
+  const find = $("find").value.trim().toLowerCase(), all = inOrder(), some = all.filter((s) => !find || find.split(/\s+/).every((w) => [s.code, s.what, s.from, s.kept, s.who, s.about].join(" ").toLowerCase().includes(w))), s = current();
+  $("none").hidden = all.length > 0;
+  $("panes").hidden = !all.length;
+  $("all-none").hidden = some.length > 0;
+  let part = "";
+  $("all").replaceChildren(...upTo("samples", some, (x) => {
+    const stage = stageOf(x), head = stage !== part && make("li", "part", stage), el = button("", "", () => openSample(x), `open ${x.id}`);
+    part = stage;
+    el.className = "open";
+    el.append(make("span", "grow", make("strong", "", line(x.code, x.what)), make("span", isLate(x) ? "bad sub" : "sub", line(dueWords(x), x.from))), x.who && face(x.who));
+    if (x.id === s.id) el.setAttribute("aria-current", "true");
+    return [head, make("li", "", el)].filter(Boolean);
+  }));
+  if (s) drawOne(s);
+}
+function drawOne(s) {
+  const tests = testsOf(s), stage = stageOf(s), first = twice(s), asked = tests.map((t) => t.name.trim().toLowerCase());
+  $("one-name").textContent = s.code;
+  $("one-what").textContent = line(s.what, s.from);
+  $("one-where").textContent = line(`Came in ${nearly(s.came)}`, !isOver(s) && dueWords(s), s.sent && `Results sent ${nearly(s.sent)}`, s.gone ? `Thrown away ${nearly(s.gone)}` : s.kept && `Kept in ${s.kept}`);
+  $("one-twice").hidden = !first;
+  $("one-twice").replaceChildren(...(first ? [`${first.what} has the number ${s.code} too, and had it first. `, changer(`Make this ${nextCode(s.code)}`, "", "samples", s.id, () => changeAll("samples", [[s.id, { code: nextCode(s.code) }]], "It has a number of its own"), `number ${s.id}`)] : []));
+  $("one-note").hidden = !s.about;
+  $("one-note").replaceChildren(s.about ? mini.long(s.about) : "");
+  const set = (label, name, values, said) => changer(label, name, "samples", s.id, () => changeAll("samples", [[s.id, values]], said), `${label} ${s.id}`);
+  $("one-acts").replaceChildren(...[taker("samples", s.id, s.who, s.code, () => changeAll("samples", [[s.id, { who: me() }]], `You look after ${s.code}`), "Look after it", "Nobody looks after it yet"),
+    tests.length > 0 && button("Results as text", stage === "Ready to send" ? "primary" : "", () => copyText(`Results of ${s.code}`, () => asText(s)), "text"),
+    stage === "Ready to send" && set("They are sent", "", { sent: today() }, `Sent: ${s.code}`), s.sent && !s.gone && set("Not sent after all", "quiet", { sent: "" }), s.sent && !s.gone && set("Thrown away", "quiet", { gone: today() }, `Thrown away: ${s.code}`), s.gone && set("Still here", "quiet", { gone: "" }),
+    adder("Another like it", "quiet", "samples", () => another(s), "another"), changer("Change", "quiet", "samples", s.id, () => edit("samples", { id: s.id }), "change"), ...talk("samples", s)].filter(Boolean));
+  $("tests").hidden = !tests.length;
+  $("tests").replaceChildren(...tests.map((t) => testRow(t)));
+  // What was measured before without being on the list is one press too.
+  const left = [...partsBy([...rows("methods"), ...rows("tests").sort((a, b) => old(b, a))].filter((m) => (!m.demo || s.demo) && !asked.includes(m.name.trim().toLowerCase())), (m) => m.name.trim().toLowerCase()).values()].map(([m]) => m).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 24);
+  $("ask").parentElement.hidden = isOver(s) || !may("add", "tests");
+  $("ask-name").textContent = tests.length ? "Measure more in it" : "What do you measure in it?";
+  $("ask").replaceChildren(...left.map((m) => named(adder(m.name, "", "tests", () => ask(s, m), `ask ${m.id}`), `Measure ${m.name} in ${s.code}`)), adder(left.length ? "Something else" : "Add a measurement", left.length ? "quiet" : "", "tests", () => edit("tests", { given: { sample: s.id }, why: `In ${s.code}. Next time it is one press.` }), "ask else"));
+}
+/** What is normal goes along, so an old result keeps what was normal then. */
+const ask = (s, { name, unit, low, high }, who = "") => add("tests", { name, unit, low, high, sample: s.id, who });
+function testRow(t) {
+  const { last, look, is } = stateOf(t), values = valuesOf(t).slice(0, -1), out = last && outside(t, last);
+  return make("li", "item row", make("div", "grow", make("p", "", nameOf("tests", t, t.name)), last && valueLine(t, last), make("p", "sub", line(normal(t), is === "check" && beforeWords(t))),
+    last && make("p", "sub words", line(measuredBy(last), last.note)), look && make("p", is === "done" ? (out ? "sub" : "good") : "bad", words(look)),
+    values.length > 0 && make("p", "sub words", `Before: ${values.map((r) => line(withUnit(t, r), r.by, partsOf("checks", "result", r.id).sort(old).at(-1)?.why)).join("; ")}`)),
+  is === "measure" ? [taker("tests", t.id, t.who, `${t.name}, ${sampleOf(t)?.code}`, () => changeAll("tests", [[t.id, { who: me() }]], `You measure ${t.name}`), "I measure it", "Nobody has it"), enter(t, "one")]
+    : [is === "check" && looks(t, last, "one"), is === "check" && (isMe(last.by) || !last.by) && changer("Correct it", "quiet", "results", last.id, () => edit("results", { id: last.id, why: "A slip of the pen. Once somebody has looked at it, it is measured again instead.", then: (r) => TABLES.results.update(r.id, { line: inLine(t, r.value) }) }), `correct ${t.id}`)]);
+}
+/** The next one of a series: the same place and the same measurements, with the next number. */
+function another(s) {
+  const { what, from, kept, who, about } = s, days = s.due ? daysTo(s.due) - daysTo(s.came) : null;
+  edit("samples", { given: { code: nextCode(s.code), what, from, kept, who, about, came: today(), due: days === null ? null : inDays(days) }, title: `Another like ${s.code}`, why: "It gets the same measurements.", then: (next) => { for (const t of testsOf(s)) ask(next, t, t.who); openSample(next); } });
+}
+function asText(s) {
+  const tests = testsOf(s), open = tests.filter((t) => stateOf(t).is !== "done").length;
+  return [`${s.code}: ${s.what}`, ...(s.from ? [s.from] : []), `Came in ${dateWords(s.came)}. Written ${dateWords(today())}.`, ...(open ? [`Not complete: ${open} of ${count(tests.length, "value")} still to measure or to check.`] : []), "",
+    ...tests.map((t) => { const { last, look, is } = stateOf(t), out = last && outside(t, last); return is === "done" ? `${t.name}: ${withUnit(t, last)}${normal(t) ? ` (${normal(t).toLowerCase()})` : ""}${out ? `, ${out.toLowerCase()}` : ""}${last.note ? `. ${last.note}` : ""}. ${line(last.by && `Measured by ${last.by}`, look.by && `checked by ${look.by}`)}` : `${t.name}: ${is === "check" ? "measured, not checked yet" : "not measured yet"}`; })].join("\n");
+}
+
+// ---- To measure and to check ----
+const openTests = (is) => once(`open ${is}`, () => inOrder().filter((s) => !isOver(s)).sort(byDue).flatMap(testsOf).filter((t) => stateOf(t).is === is));
+function drawMeasure() {
+  const all = openTests("measure"), some = all.filter((t) => forMe(t.who)), kinds = [...partsBy(some, (t) => t.name.trim().toLowerCase()).values()].sort(([a], [b]) => a.name.localeCompare(b.name));
+  drawWhose($("whose"));
+  document.querySelector('[data-view="measure"]').textContent = all.length ? `To measure (${all.length})` : "To measure";
+  $("measure-name").textContent = some.length ? `${count(some.length, "value")} to measure` : all.length ? "Nothing for you to measure" : "Nothing to measure";
+  $("measure-hint").hidden = !some.length || !may("add", "results");
+  $("runs").replaceChildren(...kinds.map((list) => {
+    const m = rows("methods").find((x) => same(x.name, list[0].name));
+    return make("section", "panel", make("div", "head", make("h2", "grow", list[0].name), make("span", "sub", count(list.length, "sample"))), m?.how && make("div", "sub words", mini.long(m.how)), make("ul", "list", upTo(`run ${list[0].name}`, list, (t) => {
+      const s = sampleOf(t), { look } = stateOf(t);
+      return [make("li", "item row", make("div", "grow", make("strong", "", named(button(line(s.code, s.what), "press", () => openSample(s), `run ${t.id}`), `Open ${s.code}`)), make("p", isLate(s) ? "bad sub" : "sub", line(dueWords(s), s.kept && `Kept in ${s.kept}`)), look && make("p", "bad words", words(look))),
+        taker("tests", t.id, t.who, `${t.name}, ${s.code}`, () => changeAll("tests", [[t.id, { who: me() }]], `You measure ${t.name} in ${s.code}`), "I measure it", "Nobody has it", `run ${t.id}`), enter(t, "run"))];
+    })));
+  }));
+}
+function drawCheck() {
+  const all = openTests("check"), other = all.filter((t) => !isOwn(stateOf(t).last, me()));
+  document.querySelector('[data-view="check"]').textContent = other.length ? `To check (${other.length})` : "To check";
+  $("check-name").textContent = all.length ? `${count(all.length, "value")} to check` : "Every value is checked";
+  $("check-box").hidden = !all.length;
+  $("check").replaceChildren(...upTo("check", [...other, ...all.filter((t) => !other.includes(t))], (t) => {
+    const s = sampleOf(t), { last } = stateOf(t);
+    return [make("li", "item row", make("div", "grow", make("strong", "", named(button(line(s.code, t.name), "press", () => openSample(s), `check ${t.id}`), `Open ${s.code}`)), valueLine(t, last), make("p", "sub", line(normal(t), beforeWords(t))), make("p", "sub words", line(measuredBy(last), last.note))), looks(t, last, "list"))];
+  }));
+}
+function drawMethods() {
+  const all = rows("methods").sort((a, b) => a.name.localeCompare(b.name));
+  $("methods-none").hidden = all.length > 0;
+  $("methods").replaceChildren(...all.map((m) => make("li", "item row", make("div", "grow", make("strong", "", nameOf("methods", m, m.name)), make("p", "sub", line(m.unit, normal(m))), m.how && make("div", "words", mini.long(m.how))))));
+}
+
+// ---- Pressing and opening ----
+function openSample(s) { save("open", s.id); $("panes").dataset.view = "detail"; show("samples"); scrollTo(0, 0); }
+$("back").addEventListener("click", () => { delete $("panes").dataset.view; document.querySelector(`[data-key="open ${current()?.id}"]`)?.focus(); });
+$("find").addEventListener("input", () => redraw());
+$("new").addEventListener("click", () => edit("samples", { given: { code: nextCode(), came: today(), who: me() }, why: "Write the number on it. A person gets a number too, never a name.", then: openSample }));
+$("add-method").addEventListener("click", () => edit("methods"));
+function openRecord(table, r) {
+  if (table === "methods") return show("methods");
+  if (table === "checks") r = TABLES.results.get(r.result);
+  if (table === "checks" || table === "results") r = TABLES.tests.get(r?.test);
+  const s = table === "samples" ? r : TABLES.samples.get(r?.sample);
+  if (s) openSample(s);
+}
+
+// ---- The widget and the reminders ----
+const isOf = (own, list) => { const ids = new Set(own("samples").map((s) => s.id)); return list.filter((t) => ids.has(t.sample)); };
+const widget = (own) => {
+  const mine = isOf(own, openTests("measure")).filter((t) => !me() || isMe(t.who)), look = isOf(own, openTests("check")).filter((t) => !isOwn(stateOf(t).last, me())), ready = own("samples").filter((s) => stageOf(s) === "Ready to send");
+  const items = [...mine.map((t) => [t, "Measure"]), ...look.map((t) => [t, "Check"])].slice(0, 6).map(([t, what]) => { const s = sampleOf(t); return { title: `${s.code} ${t.name}`, subtitle: line(what, dueWords(s)), table: "samples", record: s.id }; });
+  return { label: "Lab samples", value: String(mine.length), caption: line("to measure", look.length && `${look.length} to check`, ready.length && `${ready.length} ready to send`), items };
+};
+/** In the morning of the day the results are due, for whoever still has something to do in it. */
+const reminders = (own) => own("samples").filter((s) => s.due && !isOver(s)).flatMap((s) => {
+  const open = testsOf(s).filter((t) => stateOf(t).is !== "done"), mine = isMe(s.who) || open.some((t) => stateOf(t).is === "measure" && isMe(t.who));
+  return mine && open.length ? [{ at: +new Date(`${s.due}T08:00`), text: `${s.code} is due today: ${count(open.length, "measurement")} still open` }] : [];
+});
+function draw() {
+  drawSamples(); drawMeasure(); drawCheck(); drawMethods();
+  const s = view === "samples" && current();
+  mini.viewing?.(s ? "samples" : undefined, s?.id);
+}
+
+// ---- Examples ----
+TABLES.methods.examples([
+  { id: "m1", name: "pH", unit: "", low: 6.5, high: 8.5, how: "pH meter on the left bench. Check it with buffer 7 first." },
+  { id: "m2", name: "Chlorine", unit: "mg/l", low: 0.3, high: 0.6, how: "Photometer, within an hour" },
+  { id: "m3", name: "Lead", unit: "\u00b5g/l", high: 10 },
+  { id: "m4", name: "Germs at 36 \u00b0C", unit: "per ml", high: 100, how: "Count after 44 hours in the incubator" },
+]);
+TABLES.samples.examples([
+  { id: "s0", code: "S-0007", what: "Pool water", from: "Hill Street pool", came: inDays(-8), due: inDays(-5), kept: "Fridge 1, shelf A", who: "Mira Olsen", sent: inDays(-6) },
+  { id: "s1", code: "S-0012", what: "Pool water", from: "Hill Street pool", came: inDays(-1), due: inDays(1), kept: "Fridge 1, shelf A", who: "Mira Olsen" },
+  { id: "s2", code: "S-0013", what: "Tap water", from: "Canteen, ground floor", came: inDays(-1), due: inDays(2), kept: "Fridge 1, shelf B", who: "Tom Reed", about: "The first water of the morning, before anybody used the tap." },
+  { id: "s3", code: "S-0014", what: "Tap water", from: "Old school, kitchen", came: today(), due: inDays(3), kept: "Fridge 2" },
+]);
+{
+  const t = (id, sample, name, unit, low, high, who = "") => ({ id, sample, name, unit, low, high, who }), r = (id, test, line, value, by, n, time, note = "") => ({ id, test, line, value, by, at: `${inDays(n)}T${time}`, note });
+  TABLES.tests.examples([t("t0", "s0", "pH", "", 6.5, 8.5), t("t1", "s0", "Chlorine", "mg/l", 0.3, 0.6), t("t2", "s1", "pH", "", 6.5, 8.5, "Tom Reed"), t("t3", "s1", "Chlorine", "mg/l", 0.3, 0.6, "Tom Reed"), t("t4", "s1", "Germs at 36 \u00b0C", "per ml", null, 100, "Mira Olsen"), t("t5", "s2", "pH", "", 6.5, 8.5, "Tom Reed"), t("t6", "s2", "Lead", "\u00b5g/l", null, 10), t("t7", "s3", "pH", "", 6.5, 8.5), t("t8", "s3", "Lead", "\u00b5g/l", null, 10)]);
+  TABLES.results.examples([r("r0", "t0", "S-0007 pH: 7.3", "7.3", "Tom Reed", -8, "10:10"), r("r1", "t1", "S-0007 Chlorine: 0.5", "0.5", "Tom Reed", -8, "10:20"), r("r2", "t2", "S-0012 pH: 7.4", "7.4", "Tom Reed", -1, "14:05"), r("r3", "t3", "S-0012 Chlorine: 0.9", "0.9", "Tom Reed", -1, "14:15", "Smells of chlorine"), r("r4", "t5", "S-0013 pH: 7.1", "7.1", "Tom Reed", -1, "14:30")]);
+  const c = (id, result, value, by, says = FINE, why = "") => ({ id, result, value, by, says, why, line: says });
+  TABLES.checks.examples([c("c0", "r0", "7.3", "Mira Olsen"), c("c1", "r1", "0.5", "Mira Olsen"), c("c2", "r2", "7.4", "Mira Olsen"), c("c3", "r3", "0.9", "Mira Olsen", AGAIN, "Twice as much as last time. Is the photometer clean?")]);
+}
+redraw();
+</script>
+</body>
+</html>

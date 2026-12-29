@@ -122,14 +122,37 @@ export interface AwayNotification extends OrgNotificationBase {
   from: string;
   until: string;
 }
-/** The rows that are not about work: a shared app, an announcement, or time away. */
-export type AppNotification = AppListingNotification | AnnouncementNotification | AwayNotification;
-export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided" || n.kind === "announcement" || n.kind === "time_away";
+/** What a row about looking after a shared app says (docs/PORTAL_API.md, "Who looks after an app"). */
+export const APP_KEEPING_KINDS = ["app_offer", "app_passed", "app_declined", "app_given", "app_alone", "app_retired"] as const;
+/**
+ * A row about who looks after a shared app, or that it was retired, given only to who asks for them (`?keeping=1`): the reader is
+ * asked to look after it, somebody said yes or no, its owner left, or it is not used any more. `title` is the app's name.
+ */
+export interface AppKeepingNotification extends OrgNotificationBase {
+  kind: (typeof APP_KEEPING_KINDS)[number];
+  packageId: string;
+  /** What to use from now on, when the app was retired for another one. */
+  instead?: { packageId: string; name: string };
+}
+export const isKeepingNotification = (n: { kind?: unknown }): n is AppKeepingNotification => (APP_KEEPING_KINDS as readonly unknown[]).includes(n.kind);
+const KEEPING_SAYS: Record<AppKeepingNotification["kind"], string> = {
+  app_offer: "asks you to look after", app_passed: "now looks after", app_declined: "said no to looking after",
+  app_given: "left, so you now look after", app_alone: "left, so who looks after", app_retired: "retired",
+};
+/** Somebody offers the reader's workspace a part in one project (docs/PORTAL_API.md, "Projects shared between workspaces"), given only to who asks for them (`?shares=1`). `title` is the project's name. */
+export interface ProjectShareNotification extends OrgNotificationBase {
+  kind: "project_share";
+}
+/** The rows that are not about work: a shared app, who looks after one, an announcement, time away, or a project offered. */
+export type AppNotification = AppListingNotification | AppKeepingNotification | AnnouncementNotification | AwayNotification | ProjectShareNotification;
+export const isAppNotification = (n: OrgNotification | AppNotification): n is AppNotification => n.kind === "app_shared" || n.kind === "app_review" || n.kind === "app_decided" || n.kind === "announcement" || n.kind === "time_away" || n.kind === "project_share" || isKeepingNotification(n);
 
 /** {@link notificationWords} for a row about an app, an announcement or time away. */
 export function appNotificationWords(n: AppNotification): { who: string; action: string } {
   if (n.kind === "time_away") return { who: n.sender, action: n.asks ? "asks you to cover" : "cannot cover for you" };
+  if (n.kind === "project_share") return { who: n.sender, action: "offers you a project" };
   if (n.kind === "announcement") return { who: n.sender, action: n.confirm ? "asks you to confirm you read" : "announced" };
+  if (isKeepingNotification(n)) return { who: n.sender, action: KEEPING_SAYS[n.kind] };
   return { who: n.sender, action: n.kind === "app_shared" ? "shared an app with you" : n.kind === "app_review" ? "asks to share an app" : n.status === "approved" ? "said yes to sharing" : "said no to sharing" };
 }
 

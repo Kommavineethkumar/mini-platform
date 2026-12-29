@@ -20,9 +20,10 @@ function setup(rows: RecordRow[] = [], did?: Did, after?: Parameters<typeof page
     remove: async (id) => { calls.push({ op: "del", id }); if (refuse) throw new Error(refuse); shared.delete(id); },
     subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
   };
-  const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
-  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
-  return { page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
+  const there: { table: string; id: string }[] = [], names: { id: string; name: string }[] = [];
+  const state = { using: "mine" as TeamState["using"], offline: false, readOnly: false, can: "edit" as TeamState["can"] }, states = new Set<() => void>(), say = vi.fn();
+  const team = { state: () => state, onState: (cb: () => void) => { states.add(cb); return () => states.delete(cb); }, may: (what: string) => what === "add" || state.can !== "add", store: () => store, records: () => there, say, checked: Promise.resolve(), people: () => names, sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  return { names, state, level: (can: TeamState["can"]) => { state.can = can; for (const cb of states) cb(); }, page: pageStore(own, team, ["leads"], did, undefined, undefined, after), team, kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; }, theirs: (table: string, id: string) => { there.push({ table, id }); } };
 }
 
 describe("the page's store", () => {
@@ -34,6 +35,50 @@ describe("the page's store", () => {
     expect(after.mock.calls).toEqual([[{ table: "leads", id: "a" }, { name: "Acme", createdAt: 1 }, { name: "Acme", createdAt: 1, owner: "Ben" }]]);
     s.refuse("No."); s.page.put("leads", { ...lead("a", "Acme"), owner: "Lee" }); await tick();
     expect(after).toHaveBeenCalledOnce();
+  });
+  it("keeps the record that comes after another where the rest are, and is content with the one a teammate made first", async () => {
+    const s = setup();
+    await s.page.follow!("leads", lead("a_r2", "Next"));
+    expect([s.kept.get("a_r2"), s.calls]).toEqual([lead("a_r2", "Next"), []]);
+    s.use("team"); await s.page.load("leads");
+    await s.page.follow!("leads", lead("t_r2", "Next"));
+    expect(s.calls).toEqual([{ op: "set", id: "t_r2", value: { name: "Next", createdAt: 1, addedBy: "Sam", addedById: "usr_sam" }, base: undefined }]);
+    s.refuse("Somebody else changed this first.");
+    await expect(s.page.follow!("leads", lead("u_r2", "Next"))).rejects.toThrow("changed this first");
+    s.theirs("leads", "u_r2");
+    await expect(s.page.follow!("leads", lead("u_r2", "Next"))).resolves.toBeUndefined();
+  });
+  it("tells the page who looks at it, also when they may only look and others cannot choose their name", () => {
+    const s = setup();
+    expect(s.page.people?.()).toEqual([]);
+    s.use("team");
+    expect(s.page.people?.()).toEqual([]);
+    s.state.readOnly = true;
+    expect(s.page.people?.()).toEqual([{ name: "Sam", me: true }]);
+    s.names.push({ id: "kim", name: "Kim" });
+    expect(s.page.people?.()).toEqual([{ name: "Kim", me: false }, { name: "Sam", me: true }]);
+  });
+  it("has the page drawn again when the names come after the records, and not for a state that changes none", async () => {
+    const s = setup(), seen = vi.fn();
+    s.use("team"); s.page.watch(seen); await tick();
+    seen.mockClear();
+    s.level("edit"); await tick();
+    expect(seen).not.toHaveBeenCalled();
+    s.names.push({ id: "usr_sam", name: "Sam" });
+    s.level("edit"); await tick();
+    expect(seen).toHaveBeenCalledOnce();
+    expect(seen).toHaveBeenCalledWith();
+  });
+  it("says the same of each one changed together, and nothing of those that are new or removed", async () => {
+    const after = vi.fn(), s = setup([{ id: "a", value: { name: "Acme", createdAt: 1 }, at: 1 }, { id: "b", value: { name: "Birch", createdAt: 1 }, at: 1 }], undefined, after);
+    Object.assign(s.team, { many: async (_t: string, all: unknown[], saved: (i: number) => void) => { all.forEach((_, i) => { saved(i); }); return []; } });
+    s.use("team"); await s.page.load("leads");
+    await s.page.saveAll?.([
+      { table: "leads", from: lead("a", "Acme"), to: { ...lead("a", "Acme"), owner: "Ben" } },
+      { table: "leads", to: { ...lead("n", "New"), owner: "Ben" } },
+      { table: "leads", from: lead("b", "Birch") },
+    ] as never, () => {});
+    expect(after.mock.calls).toEqual([[{ table: "leads", id: "a" }, { name: "Acme", createdAt: 1 }, { name: "Acme", createdAt: 1, owner: "Ben" }]]);
   });
   it("is the app's own until records are shared, and nothing goes to the team", async () => {
     const s = setup();
@@ -59,6 +104,17 @@ describe("the page's store", () => {
     ]);
     s.page.drop("leads", "t");
     expect([...s.kept.keys()]).toEqual(["mine"]);
+  });
+
+  it("keeps who added a record when the page changes it before it hears that it was signed", async () => {
+    const s = setup([]);
+    s.use("team");
+    await s.page.load("leads");
+    // An app that names what was just added: it adds, and changes the record it got back at once.
+    s.page.put("leads", lead("a", "New"));
+    s.page.put("leads", lead("a", "Acme for Kim"), lead("a", "New"));
+    await tick();
+    expect(s.calls.map((c) => c.value)).toMatchObject([{ name: "New", addedBy: "Sam", addedById: "usr_sam" }, { name: "Acme for Kim", addedBy: "Sam", addedById: "usr_sam" }]);
   });
 
   it("says who added a shared record, and whether that was this person", async () => {
@@ -122,11 +178,20 @@ describe("the page's store", () => {
     expect(await s.page.load("leads")).toEqual([]);
   });
 
+  it("has the page look again when what this person may do changes, and answers what that is", async () => {
+    const s = setup(), look = vi.fn();
+    s.use("team"); s.page.watch(look);
+    expect(s.page.may?.("edit", "leads", "a")).toBe(true);
+    s.level("edit"); await tick(); expect(look).not.toHaveBeenCalled();
+    s.level("add"); await tick(); expect(look).toHaveBeenCalledOnce();
+    expect(s.page.may?.("edit", "leads", "a")).toBe(false);
+  });
+
   it("says a change that did not hold once: the page has it with its words, so the line above does not say it too", async () => {
     const why = "Someone else changed this first, so your change was not saved.", told: string[] = [];
     let notice: string | undefined = why;
     const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost: (_t: string, _r: PageRecord, w: string) => { told.push(w); } } as unknown as PageStore;
-    const team = { state: () => ({ using: "team", notice }), dismiss: () => { notice = undefined; }, say: vi.fn(), me: () => ({ id: "usr_sam", name: "Sam" }), sent: () => true, store: () => ({ set: async () => { throw new Error(why); } }) } as unknown as TeamRecords;
+    const team = { state: () => ({ using: "team", notice }), dismiss: () => { notice = undefined; }, say: vi.fn(), me: () => ({ id: "usr_sam", name: "Sam" }), sent: () => true, records: () => [], store: () => ({ set: async () => { throw new Error(why); } }) } as unknown as TeamRecords;
     const page = pageStore(own, team, ["leads"]);
     page.put("leads", lead("a", "Acme")); await tick();
     expect(told).toEqual([why]);
@@ -178,5 +243,33 @@ describe("the page's store", () => {
     // It waits on this device: nobody has it yet, and the Portal may still refuse it.
     s.use("team", true); s.page.put("leads", lead("e", "Offline")); s.page.drop("leads", "d"); await tick();
     expect(said).toHaveLength(3);
+  });
+});
+
+describe("when a shared record is due", () => {
+  const words = { leads: { one: "lead", title: "name", fields: [{ name: "name", type: "text" }, { name: "due", type: "date" }, { name: "visit", type: "date" }, { name: "owner", type: "text" }] } };
+  const team = (o: object) => ({ state: () => ({ using: "team", offline: false, opening: false, ...o }), checked: Promise.resolve(), me: () => ({ id: "s", name: "Sam Hill" }), people: () => [{ id: "s", name: "Sam Hill" }, { id: "b", name: "Ben Ode" }],
+    store: () => ({ subscribe: () => () => {} }),
+    records: () => [{ table: "leads", id: "a", value: { name: "Acme", due: "2099-01-02", owner: "Ben Ode" }, at: 1 }, { table: "leads", id: "v", value: { name: "Vera", visit: "2099-01-03" }, at: 1 }, { table: "leads", id: "n", value: { name: "None" }, at: 1 }] }) as unknown as TeamRecords;
+  const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {} } as PageStore;
+  const store = (o: object, ask = vi.fn(), reminds = true) => pageStore(own, team(o), ["leads"], undefined, undefined, { at: () => {}, can: () => true, hand: () => {}, onHanded: () => {}, ask }, undefined, undefined, undefined, words, reminds);
+  it("the page can say so, with whom Mini reminds, and open the person's own choice", () => {
+    const ask = vi.fn(), page = store({}, ask), due = page.due?.("leads", "a");
+    expect(due?.line).toMatch(/^Due on .*2099.*\. Mini reminds Ben on the day\.$/);
+    due?.remind?.(); expect(ask).toHaveBeenCalledWith({ table: "leads", id: "a" }, "remind");
+    // A plain date reminds nobody by itself, and can be asked for.
+    expect(page.due?.("leads", "v")).toEqual({ line: "", remind: expect.any(Function) });
+    expect([page.due?.("leads", "n"), page.due?.("leads", "gone"), page.due?.("other", "a")]).toEqual([null, null, null]);
+    expect(page.reminded?.()).toEqual([{ title: "Acme", day: "2099-01-02" }]);
+  });
+  it("an older Mini reminds nobody of them, so the app's own reminders stay and nothing says that Mini does", () => {
+    const page = store({}, vi.fn(), false);
+    expect(page.reminded?.()).toEqual([]);
+    expect(page.due?.("leads", "a")).toEqual({ line: expect.stringMatching(/^Due on [^.]*2099\.$/) });
+  });
+  it("private records are the app's own to remind of", () => {
+    expect([store({ using: "mine" }).due?.("leads", "a"), store({ using: "mine" }).reminded?.()]).toEqual([null, []]);
+    expect(store({ opening: true }).reminded?.()).toBeNull();
+    expect(store({ offline: true }).due?.("leads", "a")).toEqual({ line: expect.stringContaining("Due on") });
   });
 });

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tasks</title></head>
+<body><main class="page">
+<h1>Tasks</h1><p>Everything the team has to do.</p>
+<div class="toolbar"><input class="field" type="search" id="q" aria-label="Search tasks" placeholder="Search"><button class="button primary" id="new">New task</button></div>
+<ul class="list" id="list"></ul>
+<p>Last done: <span id="last"></span></p>
+<dialog class="dialog" id="d" aria-labelledby="t"><h2 id="t">New task</h2><form id="f"><label class="label">Title <input class="field" name="title" required></label><button class="button primary">Save</button></form></dialog>
+</main>
+<script>
+const $ = (s) => document.querySelector(s), KEY = "app:tasks";
+const load = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+if (!localStorage.getItem("app:seeded")) { localStorage.setItem(KEY, JSON.stringify([{ title: "Book the van", done: "2026-03-01" }, { title: "Order paint", done: "" }])); localStorage.setItem("app:seeded", "1"); }
+function draw() {
+  const q = $("#q").value.toLowerCase(), all = load();
+  $("#list").replaceChildren(...all.filter((t) => t.title.toLowerCase().includes(q)).map((t) => { const li = document.createElement("li"); li.className = "item"; li.textContent = t.title; return li; }));
+  $("#last").textContent = String(all.find((t) => t.done)?.title);
+}
+$("#q").oninput = draw; $("#new").onclick = () => $("#d").showModal();
+$("#f").onsubmit = (e) => { e.preventDefault(); localStorage.setItem(KEY, JSON.stringify([...load(), { title: e.target.title.value, done: "" }])); $("#d").close(); draw(); };
+draw();
+</script></body></html>

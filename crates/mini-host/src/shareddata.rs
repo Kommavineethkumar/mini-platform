@@ -22,7 +22,7 @@ use crate::{apps, dispatch};
 use axum::extract::State;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use mini_contract::shared_data::{FieldKind, SharedSet, KINDS, ROW_ID};
+use mini_contract::shared_data::{FieldKind, SharedSet, KINDS, ROW_ID, ROW_WAS, ROW_WAS_MAX};
 use mini_contract::{now_ms, ActionDef, Actor, CapCall, CapOutput, Context, ErrorCode, Event, Grant, Handler, InstalledApp, MiniError, MiniResult, RequestKind, RuleDecision, SideEffect};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -83,6 +83,18 @@ struct Seen {
     /// The worker is giving the rows now: what it writes meanwhile is its own bookkeeping, not a change.
     reading: bool,
 }
+impl Seen {
+    /// A confirmed source refusal retires the cached rows, not the reader's separate grant.
+    fn source_unavailable(&mut self, now: i64) -> bool {
+        let changed = !self.rows.is_null();
+        if changed {
+            self.rows = Arc::new(Value::Null);
+            self.changed_at = now;
+        }
+        self.read_at = now;
+        changed
+    }
+}
 struct Watch {
     reader: String,
     ctx: Context,
@@ -127,6 +139,17 @@ fn is_for(c: &Value, app: &str, set: &str) -> bool {
 fn covers(c: &Value, app: &str, set: &SharedSet) -> bool {
     is_for(c, app, &set.id) && c["fields"].as_array().is_some_and(|had| set.fields.iter().all(|f| had.iter().any(|h| h == &json!(f.id))))
 }
+/// What a yes to this set says.
+fn yes_for(app: &InstalledApp, set: &SharedSet) -> Value {
+    json!({ "app": app.id, "set": set.id, "fields": field_ids(set), "appName": app.manifest.name, "title": set.title })
+}
+pub(crate) fn yes_to(app: &InstalledApp, set: &str) -> Option<Value> {
+    app.manifest.shared_data.iter().find(|s| s.id == set).map(|s| yes_for(app, s))
+}
+/// The person allowed it on their page: an earlier no is forgotten.
+pub(crate) fn forget_no(state: &HostState, reader: &str, app: &str, set: &str) {
+    lock(&state.shareddata).refused.remove(&(reader.into(), app.into(), set.into()));
+}
 fn yes_of(state: &S, reader: &InstalledApp, o: &Offered) -> MiniResult<Option<String>> {
     net_ask::said_yes(state, reader, SHARED, &|c| covers(c, &o.app.id, &o.set))
 }
@@ -139,6 +162,7 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
     }
     let no_key = (reader.id.clone(), o.app.id.clone(), o.set.id.clone());
     let from = &o.app.manifest.name;
+    crate::made_access::set_closed(state, reader, &o.app, &o.set.id)?;
     if lock(&state.shareddata).refused.get(&no_key).is_some_and(|at| now_ms() - at < NO_MS) {
         return Err(MiniError::forbidden(format!("You did not let {} read “{}” from {from}.", reader.manifest.name, o.set.title)).with_detail(json!({ "reason": "said_no" })));
     }
@@ -146,13 +170,13 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
     let question = Question {
         capability: SHARED,
         kind: RequestKind::Capability,
-        constraints: json!({ "app": o.app.id, "set": o.set.id, "fields": field_ids(&o.set), "appName": from, "title": o.set.title }),
+        constraints: yes_for(&o.app, &o.set),
         same: &["app", "set", "fields"],
         host: o.app.id.clone(),
         place: from.clone(),
         summary: format!("{} wants to read “{}” from {from}", reader.manifest.name, o.set.title),
         what: format!("Read “{}”", o.set.title),
-        where_sub: "On this computer".into(),
+        where_sub: format!("{}{}", where_words(&o.set.id), crate::made_access::lists_words(reader)),
         // All of it: a manifest whose names do not fit here is not accepted (mini_contract::shared_data).
         what_sub: Some(names.join(", ")),
         sends: Vec::new(),
@@ -164,6 +188,15 @@ async fn allowed(state: &S, call: &CapCall, reader: &InstalledApp, o: &Offered) 
         refuse(state, no_key);
     }
     answer
+}
+/// Whose the rows are and how far the yes goes: it is for the app and the set, in each workspace the person opens the app in. A set
+/// that a team shares has an id that begins with `team-` (developer/shared-data.md).
+fn where_words(set: &str) -> &'static str {
+    if set == "team" || set.starts_with("team-") {
+        "What your team shares, in every workspace you use it in"
+    } else {
+        "On this computer, in every workspace you use it in"
+    }
 }
 fn refuse(state: &HostState, key: (String, String, String)) {
     let mut all = lock(&state.shareddata);
@@ -186,7 +219,8 @@ async fn may(state: &S, reader: &InstalledApp, call: &CapCall) -> MiniResult<Off
             return Err(MiniError::forbidden(format!("The person has not let {} read that data. They are asked when they open the app themselves.", reader.manifest.name)).with_detail(json!({ "reason": "not_allowed_yet" })));
         }
     }
-    let o = found?;
+    // Why it is not there is said only to an app that was let read it before.
+    let o = found.map_err(|e| crate::made_access::set_away(state, &call.context, reader, app, set).unwrap_or(e))?;
     allowed(state, call, reader, &o).await?;
     Ok(o)
 }
@@ -214,8 +248,12 @@ fn checked(set: &SharedSet, said: &Value) -> MiniResult<Value> {
         }
         if set.record.is_some() {
             // Whole or not at all: a cut id would be another record's.
-            let id = row.get(ROW_ID).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= MAX_ID && !s.chars().any(char::is_control));
-            clean.insert(ROW_ID.into(), id.map_or(Value::Null, |s| json!(s)));
+            let id = |v: &Value| v.as_str().filter(|s| !s.is_empty() && s.len() <= MAX_ID && !s.chars().any(char::is_control)).map(|s| json!(s));
+            clean.insert(ROW_ID.into(), row.get(ROW_ID).and_then(id).unwrap_or(Value::Null));
+            let was: Vec<Value> = row.get(ROW_WAS).and_then(Value::as_array).map(|l| l.iter().filter_map(id).take(ROW_WAS_MAX).collect()).unwrap_or_default();
+            if !was.is_empty() {
+                clean.insert(ROW_WAS.into(), Value::Array(was));
+            }
         }
         out.push(Value::Object(clean));
     }
@@ -229,6 +267,12 @@ fn is_day(s: &str) -> bool {
     let b = s.as_bytes();
     let num = |r: std::ops::Range<usize>| s.get(r).and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
     b.len() == 10 && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }) && (1..=12).contains(&num(5..7)) && (1..=31).contains(&num(8..10))
+}
+
+/// The worker bridge keeps a recognized Mini error code and nests its original detail.
+/// Only the explicit room-read refusal is a source retirement, never a generic failure or grant denial.
+fn refused_source(e: &MiniError) -> bool {
+    e.code == ErrorCode::Forbidden && e.detail.as_ref().and_then(|d| d["detail"]["code"].as_str()) == Some("collab_forbidden")
 }
 
 async fn ask_worker(state: &S, ctx: &Context, o: &Offered) -> MiniResult<Value> {
@@ -245,7 +289,7 @@ async fn ask_worker(state: &S, ctx: &Context, o: &Offered) -> MiniResult<Value> 
         // What the offering app says went wrong is its own: the reader is another app.
         Ok(Err(e)) => {
             tracing::warn!(app = %o.app.id, set = %o.set.id, code = ?e.code, "shared data was not given");
-            Err(failed(ErrorCode::UpstreamError, "failed"))
+            Err(failed(ErrorCode::UpstreamError, if refused_source(&e) { "source_unavailable" } else { "failed" }))
         }
         Ok(Ok(said)) => checked(&o.set, &said),
     }
@@ -272,7 +316,17 @@ async fn read(state: &S, ctx: &Context, o: &Offered) -> MiniResult<(Arc<Value>, 
     mark(true);
     let rows = ask_worker(state, ctx, o).await;
     mark(false);
-    let (rows, now) = (Arc::new(rows?), now_ms());
+    let rows = match rows {
+        Err(e) if e.detail.as_ref().and_then(|d| d["reason"].as_str()) == Some("source_unavailable") => {
+            let changed = lock(&state.shareddata).seen.get_mut(&key).is_some_and(|s| s.source_unavailable(now_ms()));
+            // Tell the existing authorized watches to read again. No row or source detail is sent.
+            // The null sentinel also lets a later confirmed empty table recover as a change.
+            if changed { spread(state, &key); }
+            return Err(e);
+        }
+        other => other?,
+    };
+    let (rows, now) = (Arc::new(rows), now_ms());
     let mut all = lock(&state.shareddata);
     let Some(s) = all.seen.get_mut(&key) else {
         return Ok((rows, now, false));
@@ -298,6 +352,7 @@ fn still_may(state: &HostState, reader: &str, ctx: &Context, key: &Key) -> bool 
     let check = || -> MiniResult<bool> {
         let Some(r) = apps::visible_app_arc(state, ctx, reader)?.filter(|a| a.enabled) else { return Ok(false) };
         let o = offered(state, ctx, &key.app, &key.set)?;
+        crate::made_access::set_closed(state, &r, &o.app, &o.set.id)?;
         dispatch::grant_constraints(state, &r, CAPABILITY)?;
         Ok(yeses(state)?.iter().any(|g| g.app_id == r.id && covers(&g.constraints, &o.app.id, &o.set)))
     };
@@ -318,7 +373,11 @@ fn sets_for(state: &S, reader: &InstalledApp, call: &CapCall, all: bool) -> Mini
             let o = Offered { app: app.clone(), set: set.clone() };
             let yes = yes_of(state, reader, &o)?.is_some();
             if yes || all {
-                let line = json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "allowed": yes });
+                let mut line = json!({ "app": app.id, "appName": app.manifest.name, "set": set.id, "title": set.title, "description": set.description, "fields": set.fields, "record": set.record, "allowed": yes });
+                // Turned off by the person: a question would change nothing, so the app can say where to turn it on.
+                if let Some(e) = (!yes).then(|| crate::made_access::set_closed(state, reader, &o.app, &o.set.id).err()).flatten() {
+                    line["says"] = json!(e.message);
+                }
                 sets.push((o.set, line));
             }
         }
@@ -339,7 +398,23 @@ pub(crate) async fn call(state: &S, reader: &InstalledApp, call: CapCall) -> Min
             let kinds: Vec<&str> = limits[KINDS].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let of_kind = |set: &SharedSet| set.record.as_ref().is_some_and(|r| kinds.contains(&r.kind.as_str()));
             let sets = sets_for(state, reader, &call, !call.actor.is_agentic())?;
-            json!({ "sets": sets.into_iter().filter(|(set, _)| of_kind(set)).map(|(_, line)| line).collect::<Vec<_>>() })
+            let sets: Vec<Value> = sets.into_iter().filter(|(set, _)| of_kind(set)).map(|(_, line)| line).collect();
+            // `known`: what the app read before. Why one of those is not here now is said without a question.
+            let known: Vec<Value> = call.args["known"].as_array().into_iter().flatten().take(12).cloned().collect();
+            let away: Vec<Value> = known
+                .iter()
+                .filter(|k| !sets.iter().any(|s| s["app"] == k["app"] && s["set"] == k["set"]))
+                .filter_map(|k| {
+                    let (app, set) = (k["app"].as_str()?, k["set"].as_str()?);
+                    let e = crate::made_access::set_away(state, &call.context, reader, app, set)?;
+                    Some(json!({ "app": app, "set": set, "says": e.message }))
+                })
+                .collect();
+            let mut out = json!({ "sets": sets });
+            if !away.is_empty() {
+                out["away"] = json!(away);
+            }
+            out
         }
         "read" => {
             let o = may(state, reader, &call).await?;
@@ -371,7 +446,7 @@ fn used(state: &S, reader: &InstalledApp, o: &Offered) -> MiniResult<()> {
     if let Some(id) = yes_of(state, reader, o)? {
         crate::trust::note_use(state, &format!("grant:{id}"), &format!("cap:{SHARED}"));
     }
-    Ok(())
+    crate::made_access::set_used(state, reader, &o.app, &o.set.id)
 }
 
 // ---------------------------------------------------------------- watching
@@ -449,6 +524,23 @@ pub(crate) fn taken(state: &HostState, reader: &str) {
     }
 }
 
+/// `provider` is no longer installed anywhere, or comes for the first time: what the person allowed others to read of an app with this
+/// id is over, and the next one is asked about by its own name.
+pub(crate) fn provider_gone(state: &HostState, provider: &str) -> MiniResult<()> {
+    let mut readers: Vec<String> = Vec::new();
+    for g in state.store.grant_list(None)?.into_iter().filter(|g| g.capability == SHARED && g.constraints["app"] == json!(provider)) {
+        state.store.grant_delete(&g.id)?;
+        if !readers.contains(&g.app_id) {
+            readers.push(g.app_id);
+        }
+    }
+    lock(&state.shareddata).refused.retain(|(_, app, _), _| app != provider);
+    for reader in readers {
+        taken(state, &reader);
+    }
+    Ok(())
+}
+
 /// An app wrote to its storage: what others watch of it is read again, a moment later. Cheap when nobody watches.
 pub(crate) fn wrote(state: &S, app: &str, ctx: &Context) {
     let keys: Vec<Key> = {
@@ -500,6 +592,7 @@ fn ctx_matches_collab(ctx: &Context, account: &str, org: &str, workspace_id: Opt
 }
 
 /// A Portal collab room of `app` changed (via SSE `collab.ops` or local `/collab/.../ops`): re-read any matching watched sets.
+/// Also while one is being read: a worker only reads rooms while it gives its rows, so this is never its own doing, and that read may be older.
 pub(crate) fn collab_changed(state: &S, app: &str, account: &str, org: &str, workspace_id: Option<&str>, project_id: Option<&str>) {
     let keys: Vec<Key> = {
         let mut all = lock(&state.shareddata);
@@ -508,7 +601,7 @@ pub(crate) fn collab_changed(state: &S, app: &str, account: &str, org: &str, wor
         }
         all.seen
             .iter_mut()
-            .filter(|(k, s)| k.app == app && !s.waiting && !s.reading && ctx_matches_collab(&s.ctx, account, org, workspace_id, project_id))
+            .filter(|(k, s)| k.app == app && !s.waiting && ctx_matches_collab(&s.ctx, account, org, workspace_id, project_id))
             .map(|(k, s)| {
                 s.waiting = true;
                 k.clone()
@@ -537,7 +630,7 @@ pub(crate) fn collab_resync(state: &S, account: &str, org: &str) {
         }
         all.seen
             .iter_mut()
-            .filter(|(_, s)| !s.waiting && !s.reading && ctx_matches_collab(&s.ctx, account, org, None, None))
+            .filter(|(_, s)| !s.waiting && ctx_matches_collab(&s.ctx, account, org, None, None))
             .map(|(k, s)| {
                 s.waiting = true;
                 k.clone()
@@ -667,6 +760,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_confirmed_room_refusal_retires_the_sources_cached_rows() {
+        let refusal = MiniError::forbidden("fictional source detail").with_detail(json!({"detail":{"code":"collab_forbidden"}}));
+        assert!(refused_source(&refusal));
+        assert!(!refused_source(&MiniError::forbidden("ordinary refusal")));
+        assert!(!refused_source(&MiniError::new(ErrorCode::UpstreamError, "offline").with_detail(json!({"detail":{"code":"collab_forbidden"}}))));
+        let mut s = Seen {
+            ctx: Context { account: None, org: None, workspace: "local:fixture".into(), project: None },
+            rows: Arc::new(json!([{"name":"fictional"}])), changed_at: 1, read_at: 1, waiting: false, reading: false,
+        };
+        assert!(s.source_unavailable(2));
+        assert!(s.rows.is_null());
+        assert_eq!((s.changed_at, s.read_at), (2, 2));
+        assert!(!s.source_unavailable(3), "no repeated changed notification");
+        assert_eq!((s.changed_at, s.read_at), (2, 3));
+        assert_ne!(*s.rows, json!([]), "a fresh authorized empty set can recover");
+    }
+
+    #[test]
     fn a_reader_gets_the_declared_fields_of_the_right_kind_and_nothing_else() {
         let set: SharedSet = serde_json::from_value(json!({ "id": "s", "title": "S", "description": "d", "fields": [
             { "id": "name", "name": "Name", "kind": "text" }, { "id": "day", "name": "Day", "kind": "date" }, { "id": "n", "name": "N", "kind": "number" }, { "id": "at", "name": "At", "kind": "time" }, { "id": "on", "name": "On", "kind": "flag" }] })).unwrap();
@@ -679,10 +790,10 @@ mod tests {
     #[test]
     fn a_row_carries_its_records_id_only_when_the_set_says_what_it_is() {
         let of = |record: Value| -> SharedSet { serde_json::from_value(json!({ "id": "s", "title": "S", "description": "d", "fields": [{ "id": "name", "name": "Name", "kind": "text" }], "record": record })).unwrap() };
-        let said = json!({ "rows": [{ "_id": "r1", "name": "a" }, { "_id": "x".repeat(MAX_ID + 1), "name": "b" }, { "name": "c" }] });
+        let said = json!({ "rows": [{ "_id": "r1", "_was": ["r0", 7, "", "x".repeat(MAX_ID + 1), "a\nb"], "name": "a" }, { "_id": "x".repeat(MAX_ID + 1), "name": "b" }, { "name": "c" }] });
         assert_eq!(checked(&of(Value::Null), &said).unwrap()[0], json!({ "name": "a" }));
         let rows = checked(&of(json!({ "kind": "thing", "one": "thing", "name": "name" })), &said).unwrap();
-        assert_eq!(rows, json!([{ "_id": "r1", "name": "a" }, { "_id": null, "name": "b" }, { "_id": null, "name": "c" }]));
+        assert_eq!(rows, json!([{ "_id": "r1", "_was": ["r0"], "name": "a" }, { "_id": null, "name": "b" }, { "_id": null, "name": "c" }]));
     }
 
     #[test]

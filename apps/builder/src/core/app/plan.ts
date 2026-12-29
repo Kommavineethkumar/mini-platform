@@ -5,11 +5,12 @@
 import { BLOCKS } from "./blocks";
 import { type Minded, notesText } from "../appnotes";
 import { MAX_CHANGE_PLAN_CHARS } from "./history";
-import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
+import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer, withoutNext } from "./planread";
 import { jobsOf, jobWords } from "./jobs";
 import { platformPromptLines } from "./platform";
 import { EDIT_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
-import { TEAM_PLAN_TEXT, tablesOf } from "./records";
+import { type PlanQuestion, readQuestions } from "./questions";
+import { TEAM_PLAN_TEXT, tablesOf, typeWord } from "./records";
 import { workText } from "./worked";
 import { toolsOf } from "./tools";
 
@@ -39,7 +40,7 @@ export interface PlanHistory {
  * without a plan (an old draft, a small-memory model, a plan that failed).
  */
 export function storedBrief(app: PlanHistory | undefined): string | undefined {
-  const brief = app?.turns[0]?.plan?.trim();
+  const brief = withoutNext(app?.turns[0]?.plan ?? "").trim();
   if (!app || !brief) return undefined;
   // A change made without a plan is told in the person's words: the next planner has to know what the app has become.
   const changes = app.turns
@@ -60,27 +61,20 @@ function foldedChange(ask: string, plan: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// One question, when it truly matters
-
-const ASK_LINE = /^\s*@@ASK[ \t]+(.+)$/m;
+// A question first, when the request says too little
 
 /**
- * The single question a planning reply asks in place of a plan, or null when it is a plan (or anything else). Only a reply
- * that starts with the marked line counts, so a plan that merely mentions a question is still a plan.
+ * The one or two questions a planning reply asks in place of a plan (questions.ts), or none when it is a plan or anything
+ * else. Only a reply that starts with the marked line counts, so a plan that merely mentions a question is still a plan.
  */
-export function planQuestion(reply: string): string | null {
-  const text = stripThinking(reply).trim();
-  if (!text.startsWith("@@ASK")) return null;
-  const question = ASK_LINE.exec(text)?.[1]?.replace(/\s+/g, " ").trim() ?? "";
-  return question.length >= 8 ? clip(question, 240) : null;
-}
+export const planQuestions = (reply: string): PlanQuestion[] => readQuestions(stripThinking(reply));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Planning a large change
 
 const SMALL_CHANGE = /^\s*(?:please\s+)?(?:rename|recolou?r|reword|rephrase|fix|undo|revert|remove|delete|hide|move|swap|align|centre|center|resize|shrink|enlarge|tidy|polish|make\s+(?:it|the|this|that|them)\b)/i;
 const LOOKS = /\b(?:fonts?|bigger|smaller|larger|wider|narrower|taller|shorter|bold|italic|padding|margin|spacing|rounded|radius|shadow|darker|lighter|brighter|typo|spelling|wording)\b/i;
-const BUILDS = /\b(?:add|adds|adding|new|create|build|include|introduce|support|keep|link|connect|split|separate|turn\s+into|show|let\s+(?:me|us|people)|allow|able\s+to|so\s+(?:that\s+)?i\s+can|i\s+want\s+to|track|keep\s+track|record|remember|calculate|sum|total|filter|sort|search|group|remind|export|import|undo|history|archive|repeat|recurring|schedule)\b/i;
+export const BUILDS = /\b(?:add|adds|adding|new|create|build|include|introduce|support|keep|link|connect|split|separate|turn\s+into|show|let\s+(?:me|us|people)|allow|able\s+to|so\s+(?:that\s+)?i\s+can|i\s+want\s+to|track|keep\s+track|record|remember|calculate|sum|total|filter|sort|search|group|remind|export|import|undo|history|archive|repeat|recurring|schedule)\b/i;
 const THINGS = /\b(?:view|views|page|pages|screen|screens|tab|tabs|section|sections|mode|chart|graph|report|summary|dashboard|calendar|categor(?:y|ies)|tags?|filters?|search|totals?|stats|statistics|streaks?|goals?|budgets?|reminders?|timer|form|lists?|tables?|board|column|columns|settings|history|notes?|due\s+dates?|priorit(?:y|ies)|subtasks?)\b/i;
 /** A change this long describes something to work out, whatever its words. */
 const LONG_CHANGE_CHARS = 120;
@@ -89,14 +83,14 @@ const SHORT_CHANGE_CHARS = 12;
 
 /** Words that rename, take out or put together something, and what they are said of when only the page changes. */
 const RESHAPES = /\b(?:rename|remove|delete|drop|replace|merge|combine|split|call)\b|\bchange\b.{1,60}\bto\b|\btake\b.{0,40}\bout\b|\bget rid of\b/i;
-const ON_PAGE = /\b(?:buttons?|headings?|headers?|titles?|labels?|captions?|placeholders?|tabs?|icons?|colou?rs?|columns?|words?|texts?)\b/i;
+export const ON_PAGE = /\b(?:buttons?|headings?|headers?|titles?|labels?|captions?|placeholders?|tabs?|icons?|colou?rs?|columns?|words?|texts?)\b/i;
 /** Said of records that are already there. */
 const SAVED = /\b(?:already|existing|old|saved)\b.{0,20}\b(?:saved|entered|added|records?|items?|entries|data)\b/i;
 /** Several records in one go: "tick several and change them together", "bulk reject". */
 const IN_BULK = /\b(?:in\s+)?bulk\b|\b(?:several|multiple|many|selected|ticked)\b.{0,60}\b(?:at\s+once|together|in\s+one\s+go|change|remove|delete|move|assign|update|edit)\b|\b(?:change|remove|delete|move|assign|update|edit|tick|select)\b.{0,60}\b(?:several|multiple|many|all\s+at\s+once|in\s+one\s+go)\b/i;
 
 /** Whether the change's words name something the app keeps: a table, a field, or a word of a choice field. */
-function namesSaved(text: string, html: string): boolean {
+export function namesSaved(text: string, html: string): boolean {
   const said = ` ${plainWords(text)} `;
   const has = (name: string): boolean => {
     const w = plainWords(name);
@@ -108,7 +102,7 @@ function namesSaved(text: string, html: string): boolean {
 const plainWords = (s: string): string => s.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** Whether a change reaches what the app has saved: several records at once, or something kept that is renamed or taken out. */
-function reachesSaved(text: string, html: string): boolean {
+export function reachesSaved(text: string, html: string): boolean {
   const page = ON_PAGE.test(text) || LOOKS.test(text);
   if (IN_BULK.test(text) && !page) return true;
   return RESHAPES.test(text) && (SAVED.test(text) || (!page && (/\beverywhere\b/i.test(text) || namesSaved(text, html))));
@@ -134,7 +128,7 @@ export function appNow(html: string): string {
   const views = [...new Set([...html.matchAll(/<section\b[^>]*\bdata-tab="([^"<>]{1,40})"/gi)].map((m) => m[1] ?? ""))];
   if (views.length > 1) lines.push(`Views: ${views.join(", ")}`);
   for (const t of tablesOf(html)) {
-    const type = (f: (typeof t.fields)[number]) => `${f.name} ${f.works ? workText(f.works) : f.type}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
+    const type = (f: (typeof t.fields)[number]) => `${f.name} ${f.works ? workText(f.works) : typeWord(f)}${f.required ? "!" : ""}${f.options ? ` (${f.options.join(" | ")})` : ""}${f.table ? ` to ${f.table}` : ""}`;
     lines.push(`Table ${t.name}: ${t.fields.map(type).join(", ")}`);
   }
   for (const t of toolsOf(html)) lines.push(`Tool ${t.id}: ${t.title} (${t.input.map((f) => f.name).join(", ") || "no input"}; ${t.does})`);
@@ -148,7 +142,7 @@ HOW TO WORK (think it through silently; write only the change plan)
 1. Keep what the person said, exactly: every name, field, number and word. Answer in the language the person wrote in.
 2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
 3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
-   Adding a field to a table is safe: old records have it empty. To rename or retype one, add a new field beside it, copy the old value across once where the new one is empty, and leave the old field in the table.
+   Adding a field to a table is safe: old records have it empty. To rename one, use the new name everywhere and declare "moved": {"newName": "oldName: oldType"} in that table: Mini shows the old values under the new name, and nothing is copied. A field may take another type: values that fit it are shown, the others are kept out of sight. One that becomes a record of another app takes a new name with "moved".
    To rename a word of a choice field, keep the old word last in its list and rewrite the saved records that have it once at start; until then records with the old word show and filter like the new one.
    An app that already keeps a list under an "app:" key keeps it there, with nothing moved, unless the change is for Mini's Agent or another app to use those records. Then move them once: read the old list, add() each to the table, and remove the old key.
 4. Stay inside what Mini gives an app (below); swap in the closest thing it can do for the rest, and say so.
@@ -174,17 +168,28 @@ export function changeSystemPrompt(): string {
   return CHANGE_SYSTEM_PROMPT;
 }
 
+/** Other people use the app (sayFirst.ts): the lines that say what a change means for them, said before it is made. */
+export const PEOPLE_FORMAT = `PEOPLE: <1-3 short sentences, each on a line of its own, on what is different in the app for the people who use it. Say it of the app ("Each task has a due date, and late ones come first"), so that the same words can be shown to them. Name what goes away too>
+RECORDS: <start with "Stays:" when everything people put in is still there and still shows, or with "Goes:" when some of it is taken out, changed or no longer shown. Then one or two short sentences: what happens to it, and what records from before the change look like>
+Use everyday words in both: no field names, keys or code, and nothing about how it is made.`;
+
+const PEOPLE_TEXT = `
+
+OTHER PEOPLE ALREADY USE THIS APP. After DONE WHEN, write these two parts as well. They are shown before the change is made.
+${PEOPLE_FORMAT}`;
+
 /**
  * The planning turn before a large change: the plan the app was built from, then the change the person asked for. `catalog` is
  * what the app may read from other apps (`catalogText`), when the change is about any of it. `now` is what the app's file holds
- * today (`appNow`), which the plan may have fallen behind.
+ * today (`appNow`), which the plan may have fallen behind. `people`: others use the app, so the plan also says what it means for them.
  */
-export function changePlanMessages(brief: string, change: string, notes?: Minded, catalog?: string, now = ""): PromptMessage[] {
+export function changePlanMessages(brief: string, change: string, notes?: Minded, catalog?: string, now = "", people = false): PromptMessage[] {
+  const system = people ? `${CHANGE_SYSTEM_PROMPT}${PEOPLE_TEXT}` : CHANGE_SYSTEM_PROMPT;
   const asked = `${now ? `${now}\n\n` : ""}The change the person asked for:\n${change}${notesText(notes)}${catalog ? `\n\n${catalog}` : ""}\n\nWrite the change plan.`;
   const intro = "The plan the app was built from:";
-  const fitted = fitBrief(brief, estimateTokens(CHANGE_SYSTEM_PROMPT) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);
+  const fitted = fitBrief(brief, estimateTokens(system) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);
   return [
-    { role: "system", content: CHANGE_SYSTEM_PROMPT },
+    { role: "system", content: system },
     { role: "user", content: fitted ? `${intro}\n${fitted}\n\n${asked}` : asked },
   ];
 }

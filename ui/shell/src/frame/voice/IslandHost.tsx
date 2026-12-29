@@ -12,6 +12,7 @@ import { AppFrame } from "../AppFrame";
 import { frameById, post, tapFrameMessages, waitReady } from "../bridge";
 import { micActive, micBridge } from "../micRuntime";
 import { api } from "../../api/client";
+import { mayAddHere } from "../../state/addOpen";
 import { appById, apps, hooks, islandEntries, paletteOpen, sidebarMode, sidebarWidth, toast, winH, winW } from "../../state/store";
 import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp } from "../../state/island";
 import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
@@ -130,7 +131,6 @@ export { dockRect };
 /** The microphone is on for Voice (or the retired Voice Island): the shell's own indicator says so. */
 const voiceMicLive = () => { const m = micActive.peek(); return !!m && (m.appId === VOICE_ID || m.appId === VOICE_ISLAND_ID); };
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-const nameOf = (id: string) => (id.startsWith("core") ? "Mini" : appById.value.get(id)?.manifest.name ?? id);
 
 export function IslandHost() {
   const app = takeoverApp(apps.value);
@@ -186,7 +186,7 @@ export function IslandHost() {
       // offers Go to the pane the request came from when it is on screen and not in front (./tideIslandGoTo.ts).
       const items = tideWaitItems(tideGoToItems(tideAnswerItems([...bandNow(), ...islandSettled()])));
       // `hold`: One island as a controller (labs.islandcc) is on, so a press and hold on the app's pill opens the control centre.
-      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek(), timers: canStartTimers.peek(), place: true });
+      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek(), timers: canStartTimers.peek(), place: true, add: mayAddHere.peek() });
       noteTidePushed();
     };
     let lastSig = "";
@@ -194,7 +194,7 @@ export function IslandHost() {
     const stopState = effect(() => {
       const items = tideWaitItems(tideGoToItems(tideAnswerItems([...bandNow(), ...islandSettled()])));
       // The presenter is in it: what was pushed before the app took the island over went nowhere, so it is told again.
-      const sig = `${presenter.value}${labIslandControls.value ? 1 : 0}${canStartTimers.value ? 1 : 0}${JSON.stringify(items)}`;
+      const sig = `${presenter.value}${labIslandControls.value ? 1 : 0}${canStartTimers.value ? 1 : 0}${mayAddHere.value ? 1 : 0}${JSON.stringify(items)}`;
       if (sig === lastSig) return;
       lastSig = sig;
       pushState();

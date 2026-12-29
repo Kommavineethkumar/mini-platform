@@ -146,7 +146,7 @@ export function recordEvent(r: RecordStart): KnownEvent {
     .map((f): EventThing => ({ key: f.name, types: FITS[f.type] ?? ["text"], use: HAPPENS.test(f.words) ? `the day the ${r.one} ${f.words}` : `the ${r.one}’s ${isDue(f.words) ? "due date" : f.words}`, ...(f.type === "url" ? { max: 2048 } : {}) }));
   return {
     ...RECORD_EVENT, appId: r.appId, app: r.app, label: recordWhen(r).replace(/^a/, "A"), when: recordWhen(r), past: recordPast(r), things,
-    causes: (["add", "update", "import", "change-shared"] as const).map((v) => besideList(r.list, v)),
+    causes: (["add", "update", "import", "change-shared", "change-many-shared"] as const).map((v) => besideList(r.list, v)),
   };
 }
 /** Why this recipe can’t run for this, or null: only an agent part that may change the same table could start it again and again. */

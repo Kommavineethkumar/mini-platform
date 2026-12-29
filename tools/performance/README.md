@@ -41,11 +41,39 @@ and opening a tab, search, idle work and memory, each with the time to the scree
 TABS=500 OUT=/tmp/browser-many-tabs.json node tools/performance/browser-many-tabs.mjs
 ```
 
+What twelve apps made in Builder cost when they are open together, with 500 shared records in each, in about a minute and a half:
+opening them, waiting, changes in the app on screen and in one out of sight, and going from app to app. Linux only. Measure the old and
+the new build in turn, twice each. The apps are built from the source, so a change to `apps/builder/src` needs no new `mini`.
+
+```sh
+OUT=/tmp/made-apps-open.json node tools/performance/made-apps-open.mjs
+```
+
+How large the package of an app made in Builder is, for each ready-made app, in a few seconds and with no Mini. `APPS=desk,stock` takes
+only those, `PARTS=1` shows each file.
+
+```sh
+node tools/performance/made-app-size.mjs
+```
+
 App open times (first open and second instance of five apps, with p95 budgets; `BUDGET_SCALE=2` on a slower machine):
 
 ```sh
 OUT=/tmp/mini-frame-opens.json pnpm --filter @mini/sdk exec node ../../tools/performance/frame-opens.mjs
 ```
+
+What a big team costs: Home and a long Board while teammates change it, the inbox and an app made in Builder with many records, with
+everybody online. Linux only (it reads `/proc`). It starts its own Portal and Mini in a new folder and removes both.
+
+```sh
+pnpm --filter @mini/sdk exec node ../../tools/performance/big-team.mjs --people 50 --tasks 1500 --items 300 --records 5000 --out /tmp/big-team.json
+pnpm --filter @mini/sdk exec node ../../tools/performance/big-team.mjs --check
+```
+
+`--check` takes about a minute and looks only at counts, never at a time, so a busy computer cannot fail it: how much each screen
+draws and how often it asks Mini. It exits with 1 and lists what was asked when a count is over `big-team.limits.json`. The limits leave
+room for a request or two more; when a feature needs more than that, raise the limit in the same change and say why. Build the apps first
+(`pnpm build`), then the host.
 
 The protocol probe uses two app-view tokens and real event sockets. The UI probe
 opens two actual Browser views through the shell. Both stream local animated

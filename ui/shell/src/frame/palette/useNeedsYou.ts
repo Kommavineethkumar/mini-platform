@@ -4,7 +4,7 @@
 // main window (state/launcherLink.ts), and with no answer it leads to the inbox in Mini's window.
 import { untracked } from "@preact/signals";
 import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
-import type { ActionInfo } from "@mini/types";
+import { type ActionInfo, isKeepingNotification } from "@mini/types";
 import { agentInbox, dismissFinished, openAgent } from "../../state/agentAttention";
 import { lockedNow, presenting, shieldFromGlance } from "../../state/audience";
 import { appWords } from "../../state/askWords";
@@ -72,7 +72,7 @@ function open(n: Need, d: Pick<NeedsDeps, "close">): void {
     case "request": untilLetGo(); reviewRequestId.value = n.request.id; return;
     case "agent": openAgent(n.row.appId); break;
     case "row": void sidebarCommand(n.entry, "activate"); break;
-    case "note": openInboxItem(n.view.item.key); if (n.view.item.note.kind === "app_review") return; break;
+    case "note": openInboxItem(n.view.item.key); if (n.view.item.note.kind === "app_review" || isKeepingNotification(n.view.item.note)) return; break;
     default: return;
   }
   focusFrontView();

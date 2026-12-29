@@ -5,8 +5,8 @@ import { dayStamp } from "@mini/bring/text";
 import { mini } from "@mini/sdk";
 import { AutoChunkSentinel, Avatar, Button, Checkbox, Chip, ChipGroup, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, mayShareHere, mayWriteHere, MenuItem, Pill, Popover, Segmented, Select, TextArea, useAutoChunk, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
-import { CalendarPage, type Place } from "./CalendarPage";
-import { CheckPanel } from "./CheckPanel";
+import { CalendarPage, CheckPanel, SharePage, HighlightsPage, GoalsPage } from "./later";
+import type { Place } from "./CalendarPage";
 import { addedLines, addLines, sameText, taskBase, unsaid, wordsOf, type Kept, type Step, type Words } from "./draftStep";
 import { EXAMPLE, HINTS, ONLY_YOU, ONLY_YOU_HERE } from "./example";
 import { EditCheckin } from "./EditCheckin";
@@ -39,7 +39,6 @@ import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
 import { placeAsked, type Way } from "./places";
 import { goalAsked, type Other } from "./otherGoals";
-import { SharePage } from "./SharePage";
 import { SumUp } from "./SummaryPage";
 import { CatchUpLine, NewMark } from "./CatchUpLine";
 import { useCatchUp } from "./useCatchUp";
@@ -51,8 +50,6 @@ import { lastOwn as ownIn } from "./leftOff";
 import { feedNews } from "./feedNews";
 import { DoneLines } from "./DoneLines";
 import { EntryFoot } from "./EntryHighlights";
-import { HighlightsPage } from "./HighlightsPage";
-import { GoalsPage } from "./GoalsPage";
 import { EntryGoals, GoalSays } from "./GoalSays";
 import { QuietGoal } from "./QuietGoal";
 import { tiedIn, type Saying } from "./goals";
@@ -96,6 +93,7 @@ import { useHandovers } from "./useHandovers";
 import { HoldingList } from "./HoldingList";
 import { OwnChecklist, SignoffList } from "./SignoffList";
 import { canShareSignoffs, useSignoffs } from "./useSignoffs";
+import { followAppNames } from "@mini/sdk/appNamesNow";
 import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
@@ -144,6 +142,9 @@ const updateOf = (params: unknown): string | null => {
 
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
+  // What people show with a check-in says which app it is in, by the name the app has now.
+  const [, setNamed] = useState(0);
+  useEffect(() => followAppNames(mini, () => setNamed((n) => n + 1)), []);
   const activeContext = useRef(ctx);
   const labs = useLabs();
   const [mode, setMode] = useState<Mode>("checkins");

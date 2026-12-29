@@ -3177,7 +3177,6 @@ export function App() {
   const closingTab = tabs.find((t) => t.path === confirmClose?.path), closingName = closingTab?.name ?? "file";
   // The title already has the name; two files can share one, so the line under it says which folder.
   const closingDir = closingTab && !closingTab.draft ? dirname(closingTab.path) : "";
-  const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
   const cp = checkpoint && tab && checkpoint.path === tab.path ? checkpoint : null;
   const diffRows = twins.diff ? twins.diff.rows : diffBase === "commit" ? commitRows : diffBase === "saved" ? unsaved : cp && "rows" in cp ? cp.rows : [];
   // Round two hundred and eighty-seven: the checkpoint's added lines, what a write through Files brought in, are drawn with a

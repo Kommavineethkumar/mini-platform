@@ -6,7 +6,7 @@ import { readWhole } from "../src/paste";
 import { readMeals, weekOut } from "../src/plan";
 import { SAMPLES } from "../src/samples";
 import { listed } from "../src/sentences";
-import { changeLine, groupsOf, type Line, lineAmount, lineText, linesOf, listText, needsOf, partText, put, readBasics, readShopping, type Shopping, takeOut, typedNeeds } from "../src/shopping";
+import { BASICS, changeLine, groupsOf, type Line, lineAmount, lineText, linesOf, listText, needsOf, partText, put, readBasics, readShopping, type Shopping, takeOut, typedNeeds } from "../src/shopping";
 
 const dish = (over: Partial<Dish> = {}): Dish => ({ v: 1, id: "d1", name: "Palak paneer", serves: 4, ingredients: ["200 g paneer, cubed", "1 onion", "1 tsp salt"], steps: ["Cook."], tags: ["quick"], at: 1, ...over });
 
@@ -85,7 +85,7 @@ describe("dishes", () => {
     expect(tidyFields({ steps: ["10 minutes later, stir.", "2.5 cm slices are best."] }).steps).toEqual(["10 minutes later, stir.", "2.5 cm slices are best."]);
     const wrong = (f: Parameters<typeof dishProblem>[0]): string | undefined => dishProblem(f)?.text;
     expect(wrong({ name: "" })).toBe("Give the dish a name.");
-    expect(wrong({ serves: 0 })).toBe("Serves must be a whole number from 1 to 100.");
+    expect(wrong({ serves: 0 })).toBe("Serves must be a whole number from 1 to 1000.");
     expect(wrong({ serves: 2.5 })).toMatch(/whole number/);
     expect(wrong({ minutes: -5 })).toMatch(/whole minutes/);
     expect(wrong({ source: "my aunt" })).toMatch(/Give a web address/);
@@ -156,7 +156,7 @@ describe("a whole recipe, pasted", () => {
 });
 
 describe("shopping", () => {
-  const empty = (): Shopping => ({ lines: {}, meals: {}, groups: {} });
+  const empty = (): Shopping => ({ lines: {}, meals: {}, groups: {}, known: {} });
   let n = 0;
   const id = (): string => `i${++n}`;
   const type = (s: Shopping, text: string) => put(s, typedNeeds(text, s.groups), id, ++n);
@@ -167,6 +167,11 @@ describe("shopping", () => {
     const s = empty();
     type(s, "2 onions\n200 g flour\n3 Onions\n0.5 kg flour\n1 cup flour\n1 (400 g) tin tomatoes\n1 tin (400 g) tomatoes\n2 tins tomatoes");
     expect(texts(s)).toEqual(["Onions, 5", "Flour, 700 g + 1 cup", "Tomatoes, 2 tins (400 g) + 2 tins"]);
+  });
+  it("adds up spoons, cups and millilitres, and says many pinches in spoons", () => {
+    const s = empty();
+    type(s, "1.2 l milk\n1 cup milk\n2 tbsp milk\n8 fl oz water\n1 cup water\n6 pinches salt\n6 pinches salt\n1 tsp cumin\n2 pinches cumin\n3 pinches saffron\n1 (400 ml) tin coconut milk\n1 cup coconut milk");
+    expect(texts(s)).toEqual(["Milk, 1.47 l", "Water, 2 cups", "Salt, ¾ tsp", "Cumin, 1 tsp", "Saffron, 3 pinches", "Coconut milk, 1 tin (400 ml) + 1 cup"]);
   });
   it("takes typed lists with commas, and leaves a comma inside one thing alone", () => {
     const s = empty();
@@ -199,6 +204,12 @@ describe("shopping", () => {
     expect(leftOut).toEqual(["olive oil", "salt"]);
     expect(needs.map((x) => [x.name, x.n, x.unit])).toEqual([["Pepper", undefined, undefined], ["Garlic", 3, "clove"], ["1 egg + 1 yolk", undefined, undefined]]);
     expect(needsOf(dish(), 8, {}, {}, []).needs.map((x) => x.n)).toEqual([400, 2, 2]);
+  });
+  it("buys the basics and what is at home for many people, because nobody knows whether there is enough; water still comes from the tap", () => {
+    const d = dish({ ingredients: ["100 ml oil", "Salt and pepper", "1 kg rice", "2 l cold water"] }), of = (n: number) => { const r = needsOf(d, n, {}, {}, BASICS, (name) => name === "rice"); return { needs: r.needs.map((x) => x.name), leftOut: r.leftOut, atHome: r.atHome }; };
+    expect(of(19)).toEqual({ needs: ["Pepper"], leftOut: ["oil", "salt", "water"], atHome: ["rice"] });
+    expect(of(20)).toEqual({ needs: ["Oil", "Salt", "Pepper", "Rice"], leftOut: ["water"], atHome: [] });
+    expect(needsOf(d, 120, {}, {}, BASICS).needs.map((x) => [x.n, x.unit])).toEqual([[3, "l"], [undefined, undefined], [undefined, undefined], [30, "kg"]]);
   });
   it("says what a thing is for, and takes one dinner out again", () => {
     const s = empty();

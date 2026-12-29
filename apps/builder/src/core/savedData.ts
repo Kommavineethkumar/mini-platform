@@ -5,8 +5,9 @@
 // An act is a list of `Move`s (records.ts), and `ValueMove`s for what an app keeps outside its tables. Applying one looks at what is
 // there now: only the fields it is about are written, and what someone else changed since stays. Undo is the same, backwards.
 // Pure: no DOM, no Preact.
+import { SAMPLES_KEY } from "./app/sampleRecords";
 import { recordBulk } from "./app/bulk";
-import { type AppRecord, type Move, RECORD_LIMITS, RECORD_PREFIX, recordTools, SEEDED_KEY, type TableField, type TableSpec } from "./app/records";
+import { type AppRecord, type Move, RECORD_LIMITS, RECORD_PREFIX, recordTools, NUMBERS_KEY, SEEDED_KEY, type TableField, type TableSpec } from "./app/records";
 
 export const tools = recordTools(RECORD_LIMITS);
 export type Kv = Record<string, unknown>;
@@ -40,7 +41,7 @@ export const titled = (s: string) => capital(s);
 export const num = (n: number) => n.toLocaleString();
 export const count = (n: number, t: Pick<TableSpec, "one" | "many">) => `${num(n)} ${n === 1 ? t.one : t.many}`;
 export const an = (word: string) => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
-export const nameOf = (t: TableSpec, r: AppRecord) => tools.title(t, r) || `${titled(t.one)} without a name`;
+export const nameOf = (t: TableSpec, r: AppRecord) => tools.called(t, r) || `${titled(t.one)} without a name`;
 
 // ---- records ------------------------------------------------------------------------------------------
 
@@ -111,7 +112,7 @@ export function fitMoves(tables: readonly TableSpec[], moves: readonly Move[], n
       continue;
     }
     const mine = fields.filter((f) => !alike(here[f.name], m.to?.[f.name]));
-    if (mine.length > 0) out.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(mine.map((f) => [f.name, m.to?.[f.name]])), updatedAt: Date.now() } });
+    if (mine.length > 0) out.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(mine.map((f) => [f.name, m.to?.[f.name]])), here), updatedAt: Date.now() } });
   }
   return { moves: out, left };
 }
@@ -137,7 +138,7 @@ export function undoMoves(tables: readonly TableSpec[], done: readonly Move[], r
     else {
       const fields = changedFields(t, m);
       const mine = fields.filter((f) => alike(here[f.name], m.to?.[f.name]));
-      if (mine.length > 0) back.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(mine.map((f) => [f.name, m.from?.[f.name]])), updatedAt: Date.now() } });
+      if (mine.length > 0) back.push({ table: t.name, from: here, to: { ...here, ...tools.along(t, Object.fromEntries(mine.map((f) => [f.name, m.from?.[f.name]])), here), updatedAt: Date.now() } });
       if (mine.length < fields.length) stays++;
     }
   }
@@ -227,7 +228,7 @@ export function makeRecord(tables: readonly TableSpec[], t: TableSpec, given: Re
     if (!m) { m = new Map((rows.get(name) ?? []).map((r) => [r.id, r])); maps.set(name, m); }
     return tools.over(m);
   };
-  const fields = tools.make([...tables], t, given, from, over, true);
+  const fields = tools.rules(t, tools.make([...tables], t, given, from, over, true), from);
   const now = Date.now();
   const last = rows.get(t.name)?.at(-1)?.createdAt ?? 0;
   return from ? { ...from, ...fields, updatedAt: now } : { ...fields, id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
@@ -236,7 +237,7 @@ export function makeRecord(tables: readonly TableSpec[], t: TableSpec, given: Re
 // ---- what an app keeps outside its tables ------------------------------------------------------------
 
 /** Marks that Mini and the app set for themselves. */
-const MARKS = new Set([SEEDED_KEY]);
+const MARKS = new Set([SEEDED_KEY, SAMPLES_KEY, NUMBERS_KEY]);
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** `raw`: words kept as they are, not as JSON. */
 export interface PlainValue { key: string; name: string; value: Json; raw: boolean }
@@ -251,7 +252,7 @@ function parsed(saved: unknown): { value: Json; raw: boolean } {
   try { return { value: JSON.parse(saved) as Json, raw: false }; } catch { return { value: saved, raw: true }; }
 }
 export const readValues = (kv: Kv): PlainValue[] =>
-  Object.keys(kv).filter((k) => !/^(tb|tb-once|team):/.test(k) && !MARKS.has(k)).sort().map((key) => ({ key, name: valueName(key), ...parsed(kv[key]) }));
+  Object.keys(kv).filter((k) => !/^(tb|tb-once|tb-undo|team):/.test(k) && !MARKS.has(k)).sort().map((key) => ({ key, name: valueName(key), ...parsed(kv[key]) }));
 
 /** One value in few words: "12 items", "Yes", "Weekly". */
 export function valueWords(v: Json): string {

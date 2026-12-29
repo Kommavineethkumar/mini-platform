@@ -128,8 +128,9 @@ node tools/team-live.mjs down
 ```
 
 Everyone has a Mini of their own and Mini's real shell in a Chromium window: an admin, two members, somebody who may only look and a
-guest, or whoever `--people` names. `--made` adds ready-made apps of Builder to all of them. A script gets the people and presses
-what a person would press:
+guest, or whoever `--people` names. `--made` adds ready-made apps of Builder to all of them, and `--made-html /tmp/board.html` apps
+from pages you wrote (`local.liveboard`). `--shelf tools/fixtures/thirty-made-apps.json` has the people share the apps of a list, as a team
+that has made many does. A script gets the people and presses what a person would press:
 
 ```js
 export default async ({ who, check, until, must }) => {
@@ -144,6 +145,41 @@ export default async ({ who, check, until, must }) => {
 
 * `two-people.ts` is what it stands on. A check that should stay goes there as a test, or into `tools/e2e`; this is for finding out.
 * After a rebuilt shell alone, start it with `MINI_DEV_UI=ui/shell/dist`. After `pnpm build` changed an app, build `mini` again.
+
+### Old and new Minis together: `tools/e2e/older-mini.mjs`
+
+A team updates one by one, and its Portal at another time again. What a feature adds to shared data (a room, an entry, a field, a word in
+a request) therefore meets Minis and Portals that have never heard of it. `older-mini.mjs` builds the Mini of the day before, or of any
+commit, into a folder beside this one (where that day's main does not build, it takes one a little earlier), and `two-people.ts` gives it to
+whoever you say:
+
+```sh
+pnpm build && cargo build -p mini
+node tools/e2e/older-mini.mjs                             # or: … older-mini.mjs <commit> <folder>
+export MINI_E2E_BINARY=$PWD/target/debug/mini MINI_E2E_OLDER=$PWD/../mini-older
+cd apps/builder && npx vitest run test/older-and-newer    # apps made in Builder, in every mix of versions
+```
+
+```ts
+const t = await team({ people: ["Asha", { name: "Ben", mini: "older" }], apps: ["dev.mini.notes"], portal: "older" });
+const { openTeamRecords } = await t.of("Ben").module<typeof import("…/teamRecords")>("sdk/js/src/teamRecords.ts");   // as Ben's Mini has it
+await t.of("Ben").update();            // Ben updates: the same profile, with what waited in it
+await t.portal.start("newer");         // after t.portal.stop()
+```
+
+* Mini's own apps work together in their `*two-people*` tests, where everybody has the newest Mini. `mixed-teams.mjs` runs the same tests
+  with one of the two on the older Mini and the older page: `node tools/e2e/mixed-teams.mjs`, or with names of apps. `MINI_E2E_MIX=older,newer`
+  says who has which, by place (as it stands, the second person has the older one). It lists what fails only with an older teammate. Read
+  each of those: the older page may just lack the button that the test presses, and only what somebody loses is a fault.
+* An app's own page as each version has it, one beside the other: `page-of.ts`, used in `apps/tables/test/older-and-newer.integration.test.ts`
+  and in Board's.
+* What only Mini's window does (rules, request forms, due dates, a record and its Board task) is in `ui/shell/src/state/olderAndNewer.e2e.test.ts`.
+  Two computers of one person, one of them from before: `await t.join({ name: "Laptop", sameAs: "Kim", mini: "older" })`, used in
+  `apps/builder/test/own-devices.integration.test.ts`.
+* Without `MINI_E2E_OLDER` such a test is skipped (`hasOlder`), so CI does not run it: run it when you change what people share.
+* `MINI_E2E_OLDER_BINARY` names the older binary where it is not in that folder's own `target/debug`. Never build two checkouts into one
+  `CARGO_TARGET_DIR`: Cargo takes the crates of one for the other's, and both binaries are then the same version.
+* What an older Mini sends to the Portal of today is also in `crates/mini-portal/tests/integration/older_minis.rs`, which CI runs.
 
 There is no automated check of the macOS and Windows windows yet; verify those by hand when you change `mini-desktop` (`crates/mini-desktop/README.md` lists what to look at on each platform).
 

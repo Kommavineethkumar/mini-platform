@@ -14,6 +14,7 @@ import {
 import type { Board, Person } from "./model";
 import type { Stacks } from "./stacks";
 import { setLiveExtra } from "./liveExtra";
+import { RecordBlock, RecordWords } from "./RecordBlock";
 import {
   addReaction, ASIDE_KEY, asideOf, asideText, END_TEXT, EXPLORE_TEXT, MAX_STOPS, moveStop, PATH_TEXT, pathKinds, PRESENT_LABEL, presentingText, presentLab,
   REJOIN_TEXT, sizeOf, START_TEXT, stepText, stopLine, stopSaid, suggestPath, topAnswered, viewOf, warmth, YOUR_CARD_TEXT, GONE_TEXT,
@@ -140,7 +141,8 @@ function StopCards({ view, mine }: { view: StopView; mine: boolean }) {
     return (
       <article class={`show-card big ${sizeOf(c.text)}`}>
         {mine && <span class="show-yours"><Icon name="star" size={12} />{YOUR_CARD_TEXT}</span>}
-        <p class="show-text">{c.text}</p>
+        <p class="show-text"><RecordWords card={c} plain /></p>
+        <RecordBlock card={c} />
         <span class="show-meta muted">{view.lane}{c.by ? ` · ${c.by}` : ""}</span>
       </article>
     );
@@ -153,7 +155,8 @@ function StopCards({ view, mine }: { view: StopView; mine: boolean }) {
         <div class="show-fan">
           {shown.map((c, i) => (
             <article key={c.id} class={`show-card ${sizeOf(c.text)}`} style={{ "--i": i, "--n": shown.length } as JSX.CSSProperties}>
-              <p class="show-text">{c.text}</p>
+              <p class="show-text"><RecordWords card={c} plain /></p>
+              <RecordBlock card={c} look />
               {c.by && <span class="show-meta muted">{c.by}</span>}
             </article>
           ))}
@@ -171,7 +174,8 @@ function StopCards({ view, mine }: { view: StopView; mine: boolean }) {
         <div class="show-grid">
           {shown.map((c, i) => (
             <article key={c.id} class="show-card small" style={{ "--i": i } as JSX.CSSProperties}>
-              <p class="show-text">{c.text}</p>
+              <p class="show-text"><RecordWords card={c} plain /></p>
+              <RecordBlock card={c} look />
               {c.by && <span class="show-meta muted">{c.by}</span>}
             </article>
           ))}

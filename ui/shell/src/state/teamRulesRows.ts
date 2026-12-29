@@ -145,10 +145,12 @@ function lookAgain(scope: CollabScope, ms: number): void {
   clearTimeout(was?.timer);
   waiting.set(scope.key, { at, timer: setTimeout(() => { waiting.delete(scope.key); void lookForRows(scope); }, ms) });
 }
-/** Somebody wrote in a table a rule waits for, or set such a rule: then each Mini learns right away which rows are there. */
+/** Somebody wrote in a table a rule waits for, or set such a rule: then each Mini learns right away which rows are there. When it could not hear
+ *  the team for a while, it looks where a rule waits. */
 export function rowsHeard(ev: MiniEvent): void {
-  const rules = isObj(ev.target) && ev.target.id === "core/rules";
-  for (const s of places()) if (eventIn(ev, s)) lookAgain(s, rules ? LEARN_MS + SPREAD_MS / 10 : ROW_REST_MS + 500);
+  const wrote = ev.type === "portal.collab.ops", rules = isObj(ev.target) && ev.target.id === "core/rules", waits = wrote ? [] : Object.keys(known());
+  const meant = (s: CollabScope): boolean => (wrote ? eventIn(ev, s) : (!ev.account || ev.account === s.account) && waits.some((k) => k.startsWith(`${placeKey(s)} `)));
+  for (const s of places()) if (meant(s)) lookAgain(s, wrote && !rules ? ROW_REST_MS + 500 : LEARN_MS + SPREAD_MS / 10);
 }
 /** This person switched rules on or off for what they do here: what was written meanwhile is no longer new. */
 export function rowsAnew(scope: CollabScope): void { drop(scope, []); lookAgain(scope, LEARN_MS); }

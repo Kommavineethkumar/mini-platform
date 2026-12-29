@@ -1,5 +1,6 @@
 // A host for the tests: a workspace folder in memory that answers `host.fs` as crates/mini-caps/src/fs.rs does (its codes, its
 // refusals, `append`, `rename` that replaces only when told), and the slice of `mini` Tables uses. `fault` breaks a call on purpose.
+import type { AppRecordKind, AppRecordsRead } from "@mini/sdk";
 import type { SidebarEntry } from "@mini/types";
 import { strToU8, strFromU8 } from "./bytes";
 
@@ -30,6 +31,16 @@ export class FakeHost {
   linkable: { key: string; title: string } | null = null;
   did: { words: string; key?: string; title?: string }[] = [];
   openers = new Set<(key: string) => unknown>();
+  /** What the team's own apps share (`mini.appRecords`): the kinds, null where they can't be asked for, and the records of each. */
+  made: AppRecordKind[] | null = [];
+  madeRecords = new Map<string, AppRecordsRead>();
+  /** Refuses the next changes with these words. */
+  madeNo = "";
+  madeChanges: { app: string; table: string; id: string; fields: Record<string, unknown>; expect?: Record<string, unknown> }[] = [];
+  openedItems: { app: string; key: string; context?: unknown }[] = [];
+  private madeLook = new Set<() => void>();
+  /** Something changed in one of those apps. */
+  madeTell(): void { for (const fn of [...this.madeLook]) fn(); }
   settings: Record<string, unknown> = {};
   /** The person's model: none, or what it says to a letter. */
   model: ((letter: { system: string; user: string }, signal?: AbortSignal) => Promise<string>) | undefined;
@@ -119,7 +130,25 @@ export class FakeHost {
         show: (item: { key: string; title: string } | null) => { host.onShow = item; },
         linkable: (item: { key: string; title: string } | null) => { host.linkable = item; },
         onOpen: (fn: (key: string) => unknown) => { host.openers.add(fn); return () => { host.openers.delete(fn); }; },
+        openItem: (o: { app: string; key: string; context?: unknown }) => { host.openedItems.push(o); return true; },
         did: (words: string, item?: { key: string; title: string }) => { const at = item ?? host.onShow; if (at) host.did.push({ words, key: at.key, title: at.title }); },
+      },
+      hostUrl: "http://host",
+      appRecords: {
+        kinds: (on: (k: AppRecordKind[] | null) => void) => { const look = () => on(structuredClone(host.made)); host.madeLook.add(look); queueMicrotask(look); return () => { host.madeLook.delete(look); }; },
+        watch: ({ app, table }: { app: string; table: string }, on: (r: AppRecordsRead) => void) => {
+          const look = () => on(structuredClone(host.madeRecords.get(`${app}/${table}`) ?? { state: "none", records: [], mayWrite: false, people: [] }));
+          host.madeLook.add(look); queueMicrotask(look); return () => { host.madeLook.delete(look); };
+        },
+        change: async (c: { app: string; table: string; id: string; fields: Record<string, string | number | boolean>; expect?: Record<string, unknown> }) => {
+          host.madeChanges.push(c);
+          await Promise.resolve();
+          if (host.madeNo) return { ok: false, says: host.madeNo };
+          const read = host.madeRecords.get(`${c.app}/${c.table}`);
+          if (read) host.madeRecords.set(`${c.app}/${c.table}`, { ...read, records: read.records.map((r) => (r.id === c.id ? { ...r, fields: { ...r.fields, ...c.fields } } : r)) });
+          host.madeTell();
+          return { ok: true };
+        },
       },
       model: {
         catalog: async () => ({ models: host.model ? [{ id: "m", provider: "p" }] : [] }),
@@ -172,6 +201,7 @@ export class FakeHost {
   /** Another app wrote the file: the host says so. */
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
+    this.made = []; this.madeRecords.clear(); this.madeNo = ""; this.madeChanges = []; this.openedItems = []; this.madeLook.clear();
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
     this.active.clear(); this.offered = []; this.asked = []; this.answer = () => null; this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = this.linkable = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
   }

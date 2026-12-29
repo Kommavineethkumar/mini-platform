@@ -22,19 +22,20 @@ export async function copiesThere(place: CarryPlace, from: string, parcel: Carry
 }
 
 /** The app, as the Builder that takes it wants it: `from` says where it comes from, and `known` what it has of the other one. */
-export const given = ({ project, name, about, icon, header, html, number, version }: CarryParcel, workspace: string, known: object): Record<string, unknown> =>
-  ({ from: { workspace, app: project, number, version }, name, about, ...(icon ? { icon } : {}), header, html, ...known });
+export const given = ({ project, name, about, icon, tour, header, html, number, version }: CarryParcel, workspace: string, known: object): Record<string, unknown> =>
+  ({ from: { workspace, app: project, number, version }, name, about, ...(icon ? { icon } : {}), ...(tour ? { tour } : {}), header, html, ...known });
 
 /** A workspace's Builder keeps the app, and says what it is called there and which version that is. */
-export async function takeWith(place: Pick<CarryPlace, "context">, parcel: CarryParcel, input: Record<string, unknown>): Promise<{ project: string; title: string; number: number }> {
-  const out = await askThere(place, TAKE, input) as { project?: unknown; name?: unknown; number?: unknown } | null;
+export async function takeWith(place: Pick<CarryPlace, "context">, parcel: CarryParcel, input: Record<string, unknown>): Promise<{ project: string; title: string; number: number; mark?: string }> {
+  const out = await askThere(place, TAKE, input) as { project?: unknown; name?: unknown; number?: unknown; mark?: unknown } | null;
   if (typeof out?.project !== "string") throw new Error("Builder did not answer there.");
-  return { project: out.project, title: typeof out.name === "string" && out.name ? out.name : parcel.name, number: typeof out.number === "number" ? out.number : parcel.number };
+  return { project: out.project, title: typeof out.name === "string" && out.name ? out.name : parcel.name, number: typeof out.number === "number" ? out.number : parcel.number, ...(typeof out.mark === "string" ? { mark: out.mark } : {}) };
 }
 
-/** The other workspace's Builder keeps the app: as a new one, or as the next version of `row`, there already, put together with it when `both`. */
-export const takeThere = (place: CarryPlace, from: string, parcel: CarryParcel, row?: CopyRow, both = false) => takeWith(place, parcel, {
-  ...given(parcel, from, knownTo(parcel, place.context.workspace)),
+/** The other workspace's Builder keeps the app: as a new one, or as the next version of `row`, there already, put together with it when `both`.
+ *  `token`: the press that asks, so that asking again makes no second copy. */
+export const takeThere = (place: CarryPlace, from: string, parcel: CarryParcel, row?: CopyRow, both = false, token?: string) => takeWith(place, parcel, {
+  ...given(parcel, from, knownTo(parcel, place.context.workspace)), ...(token ? { token } : {}),
   ...(row ? { onto: row.project, ...(row.source ? { origin: row.project } : {}), ...(row.at ? { at: row.at } : {}), ...(both ? { both: true } : {}) } : {}),
 });
 
@@ -44,7 +45,7 @@ export function CarryWhere({ places, place, busy, onPick }: { places: readonly C
     <fieldset class="cya-part" disabled={busy}>
       <legend>Where</legend>
       <div class={`cya-rows${places.length > SCROLL_FROM ? " long" : ""}`}>
-        {places.map((p) => <Radio key={p.context.workspace} name="carry-where" checked={p === place} disabled={busy} label={p.name} sub={p.whose} onChange={() => onPick(p.context.workspace)} />)}
+        {places.map((p) => <Radio key={p.context.workspace} name="carry-where" checked={p === place} disabled={busy} label={p.name} sub={p.whose === p.name ? undefined : p.whose} onChange={() => onPick(p.context.workspace)} />)}
       </div>
     </fieldset>
   );

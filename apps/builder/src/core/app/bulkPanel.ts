@@ -3,8 +3,9 @@
 // itself, the saving and the Undo, and hands them over as `ui`.
 //
 // One closed function, serialised with `toString()` into the window's file: nothing outside its own body.
-import type { recordBulk, Twins } from "./bulk";
-import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
+import type { Picked, recordBulk, Twins } from "./bulk";
+import type { AppRecord, Move, RecordsIo, SomeRecords, TableField, TableSpec } from "./records";
+import type { OutAsk } from "./takeOutPanel";
 
 export const BULK_CSS = [
   "dialog.wide{width:min(1040px,calc(100vw - 32px))}",
@@ -17,6 +18,7 @@ export const BULK_CSS = [
   ".bar p{margin-right:var(--sp-2)}",
   ".act{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-35);border-radius:var(--r-lg);background:var(--accent-soft,transparent)}",
   ".act select,.act input,.act textarea{flex:1 1 160px;width:auto;max-width:260px}",
+  ".act .with{display:flex;flex:1 1 160px;max-width:260px}",
   ".act p{flex:1 1 340px}",
   ".act p.all{flex-basis:100%}",
   ".act textarea{min-height:36px}",
@@ -30,6 +32,10 @@ export const BULK_CSS = [
   '.line[aria-selected="true"],.rows .line[aria-selected="true"]:hover{background:linear-gradient(var(--accent-soft,transparent),var(--accent-soft,transparent)),var(--card,Canvas)}',
   ".sheet:focus-visible .at{outline:2px solid var(--accent,currentColor);outline-offset:-2px}",
   ".head{position:sticky;top:0;z-index:2;border-bottom:1px solid var(--border,currentColor)}", // style-ok: over the rows of its own list
+  ".foot{position:sticky;bottom:0;z-index:2;height:auto;min-height:44px;border-top:1px solid var(--border,currentColor);font-weight:500}", // style-ok: under the rows of its own list
+  ".foot>.n{flex-direction:column;align-items:flex-end;justify-content:center}",
+  ".foot .sub{font-weight:400;font-size:var(--fs-xs,.85em)}",
+  ".foot select{width:auto;max-width:100%;min-height:32px;padding-left:0;border-color:transparent;background-color:transparent;font-weight:500}",
   ".line>*{display:flex;align-items:center;min-width:0;padding:0 var(--sp-3) 0 0;background:inherit}",
   ".line>*>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
   ".line>.n{justify-content:flex-end;padding-right:var(--sp-6)}",
@@ -51,7 +57,11 @@ export const BULK_CSS = [
   ".twins thead .sub{padding-left:var(--sp-6)}",
   ".twins .on{background:var(--accent-soft,transparent)}",
   ".twins del{color:var(--muted,inherit)}",
-  "@media (max-width:560px){.line>.f{position:static}.twins th[scope=row]{width:96px}}",
+  ".twins tbody label.c{color:inherit;gap:var(--sp-2);align-items:flex-start}",
+  ".twins tbody label.c input{margin-top:3px}", // style-ok: a radio on the line of its first word
+  ".twins th label.c{margin-top:var(--sp-1);font-weight:400}",
+  ".twins .p{white-space:pre-line}",
+  "@media (max-width:560px){.line>.f{position:static}.twins table{min-width:calc(84px + 118px*var(--n))}.twins th,.twins td{padding:var(--sp-2)}.twins th[scope=row]{width:84px}}",
   "@media (pointer:coarse){.sheet{--row:44px}input[type=search],input.v{min-height:44px}}",
 ].join("");
 
@@ -66,6 +76,8 @@ export interface PanelUi {
   num(n: number): string;
   count(n: number, t: TableSpec): string;
   capital(s: string): string;
+  /** Closes the window: back to the app. */
+  close(): void;
   label(f: TableField): string;
   said(err: unknown): string;
   breathe(): Promise<void>;
@@ -73,9 +85,21 @@ export interface PanelUi {
   act(words: string, moves: Move[]): Promise<void>;
   /** The note about the last act with its Undo, or false. `back` hears in words how taking it back went. */
   note(back: (words: string, bad?: boolean) => void): Child;
+  /** The groups of likely doubles that this person said are different ones. Kept on this computer. */
+  left: Set<string>;
+  /** Keeps them. */
+  leave(): void;
+}
+export interface BulkUi extends PanelUi {
+  /** Opens "Print or save" (takeOutPanel.ts). */
+  takeOut(ask: OutAsk): void;
+  /** Finished work that nobody touched for a while, and may be archived by this person. */
+  idle(t: TableSpec): AppRecord[];
+  /** For how many days nobody did. */
+  days: number;
 }
 
-export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk: ReturnType<typeof recordBulk>) {
+export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk: ReturnType<typeof recordBulk>) {
   const { el, button, choose, num, count, label } = ui;
   const { tools } = io;
   const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -106,16 +130,41 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
   const ticked = new Set<string>();
   let words = "";
   let by: { f: TableField; down: boolean } | null = null;
-  let form: "" | "change" | "delete" = "";
+  let form: "" | "change" | "hand" | "delete" = "";
+  /** Opened from the app's own list (`mini.several`): these records in that order, until all of the table are asked for. */
+  let picked: { ids: string[]; all: boolean; /** The screen of this window that asked for them. */ back?: () => void } | null = null;
+  /** What the line under the numbers says: 0 adds them up. */
+  let how = 0;
+  /** The archived ones are on the screen, not the ones in use (docs/design/builder-app-archive.md). */
+  let old = false;
+  const isOld = (r: AppRecord) => !!tools.old(r);
   const table = (word = "", bad = false) => {
-    if (!io.any(t.name)) t = full()[0] ?? t;
-    if (!io.any(t.name)) return ui.home();
+    if (!io.any(t.name) && !picked) t = full()[0] ?? t;
+    if (!io.any(t.name) && !picked) return ui.home();
     // What names a record first, then the rest as the app has them.
     const fields = [...t.fields.filter((f) => f.name === t.title), ...t.fields.filter((f) => f.name !== t.title)];
-    const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "url" ? 160 : 130);
-    const cols = `grid-template-columns:40px ${fields.map((f) => `minmax(${wide(f)}px,${wide(f)}fr)`).join(" ")}`;
-    const least = 40 + fields.reduce((n, f) => n + wide(f), 0);
+    const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "record" || f.type === "url" ? 160 : 130);
+    const cols = `grid-template-columns:40px ${fields.map((f) => `minmax(${wide(f)}px,${wide(f)}fr)`).join(" ")}${old ? " minmax(190px,190fr)" : ""}`;
+    const least = 40 + fields.reduce((n, f) => n + wide(f), 0) + (old ? 190 : 0);
     const high = win.matchMedia?.("(pointer:coarse)").matches ? 44 : 36;
+
+    // Fields that work themselves out are in no kept record: each is filled in once, for as long as it is the same record.
+    const works = fields.some((f) => f.works);
+    const filled = new WeakMap<AppRecord, AppRecord>();
+    const whole = (r: AppRecord): AppRecord => {
+      if (!works) return r;
+      let out = filled.get(r);
+      if (!out) {
+        out = tools.work(t, r);
+        filled.set(r, out);
+      }
+      return out;
+    };
+    /** The ones this screen is about. The archived ones come with the last one first. */
+    const filledIn = () => {
+      const list = io.rows(t.name).filter((r) => isOld(r) === old).map(whole);
+      return old ? list.sort((a, b) => (tools.old(b)?.at ?? 0) - (tools.old(a)?.at ?? 0)) : list;
+    };
 
     let shown: AppRecord[] = [];
     let at = -1;
@@ -133,10 +182,11 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       } });
       return el("div", { role: "columnheader", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, b);
     });
-    const head = el("div", { class: "line head", role: "row", style: `${cols};min-width:${least}px` }, el("div", { class: "t", role: "columnheader" }, every), ...heads);
+    const head = el("div", { class: "line head", role: "row", style: `${cols};min-width:${least}px` }, el("div", { class: "t", role: "columnheader" }, every), ...heads, old && el("div", { class: "sub", role: "columnheader" }, "Archived"));
     const rows = el("div", { class: "rows", role: "rowgroup" });
-    const none = el("p", { class: "none sub", hidden: true }, `No ${t.one} matches.`);
-    const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many) }, head, rows, none);
+    const none = el("p", { class: "none sub", hidden: true });
+    const foot = el("div", { class: "line foot", role: "row", hidden: true, style: `${cols};min-width:${least}px` });
+    const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many) }, head, rows, none, foot);
 
     // ---- drawing: only the rows that are in sight
 
@@ -145,9 +195,18 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
         el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
         ...fields.map((f) => {
-          const text = bulk.show(f, r[f.name]).slice(0, 200);
-          return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", text.length > 14 ? { title: text } : {}, text));
-        }));
+          // On one line, a long text is its words.
+          const shown = bulk.show(f, bulk.value(t, r, f)), said = (f.type === "long" ? tools.plain(shown.slice(0, 1000)) : shown).slice(0, 200);
+          // One that cannot be worked out says what is in the way.
+          const text = said || (f.works ? tools.unworked(t, r, f.name) : "");
+          return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", { ...(text.length > 14 ? { title: text } : {}), ...(said ? {} : { class: "sub" }) }, text));
+        }),
+        old && el("div", { class: "sub", role: "gridcell" }, el("span", {}, when(r))));
+    };
+    /** When it was archived, and by whom where others can. */
+    const when = (r: AppRecord) => {
+      const got = tools.old(r);
+      return got ? [new Date(got.at).toLocaleDateString(undefined, { dateStyle: "medium" }), got.by].filter(Boolean).join(", ") : "";
     };
     let from = -1;
     /** `again`: what is in the rows changed. A scroll keeps the rows that stay in sight, and draws only the ones that come into it. */
@@ -176,21 +235,75 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       });
     });
 
+    /** What there is to search: the table's records, or the ones the app's list showed. */
+    const base = () => {
+      const all = filledIn();
+      if (!picked || picked.all || old) return all;
+      const now = new Map(all.map((r) => [r.id, r]));
+      return picked.ids.flatMap((id) => now.get(id) ?? []);
+    };
+    /** The ticked ones this person may do that to: of shared records, some may be only their own. */
+    const mine = (what: "edit" | "remove") => [...ticked].filter((id) => io.may(what, t.name, id));
+    /** What the numbers of the ticked ones come to, or of all that are shown. Only of records that are here: nobody reads a total of others in it. */
+    const HOW = ["Total", "Average", "Lowest", "Highest"];
+    const totals = () => {
+      const list = ticked.size > 0 ? filledIn().filter((r) => ticked.has(r.id)) : shown;
+      const sums = new Map(fields.flatMap((f) => { const kind = tools.adding(t, f); return kind ? [[f, kind] as const] : []; }));
+      foot.hidden = list.length < 2 || sums.size === 0;
+      if (foot.hidden) return;
+      foot.replaceChildren(el("div", { class: "t", role: "gridcell" }), ...fields.map((f) => {
+        if (f.name === t.title) return el("div", { class: "f", role: "gridcell" }, choose("What the line under the numbers says", HOW.map((o, i) => ({ label: `${o} of ${num(list.length)}`, value: i })), how, (v) => {
+          how = v;
+          totals();
+          foot.querySelector("select")?.focus();
+        }));
+        const kind = sums.get(f);
+        if (!kind) return el("div", { role: "gridcell" });
+        const got = tools.total(f.name, list);
+        const mean = how === 1 || (how === 0 && kind === "average");
+        const figure = (g: typeof got) => (mean ? g.average : how === 0 ? g.sum : how === 2 ? g.lowest : g.highest), v = figure(got), each = tools.apart(t, f, list, figure);
+        const lacks = got.missing > 0 ? `${num(got.missing)} empty` : "";
+        const text = got.count === 0 ? "" : each.length > 0 ? each.join(", ") : v === null ? "Too large" : bulk.show(f, v);
+        return el("div", { class: "n", role: "gridcell" }, el("span", text.length > 12 ? { title: text } : {}, text), (lacks || (mean && how === 0)) && text ? el("span", { class: "sub" }, [mean && how === 0 && "average", lacks].filter(Boolean).join(", ")) : null);
+      }), old ? el("div", { role: "gridcell" }) : "");
+    };
     /** What the search and the ticks come to, in words, and what can be done with the ticked ones. */
     const ticks = () => {
-      const total = io.rows(t.name).length;
+      const all = filledIn().length;
+      const total = base().length;
       const inside = shown.reduce((n, r) => n + (ticked.has(r.id) ? 1 : 0), 0);
       const away = ticked.size - inside;
       every.checked = inside > 0 && inside === shown.length;
       every.indeterminate = inside > 0 && inside < shown.length;
       every.setAttribute("aria-label", words.trim() ? `Tick all ${num(shown.length)} that match` : `Tick all ${num(total)}`);
-      const problem = io.sharing()?.problem;
-      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : count(total, t)) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
+      const change = mine("edit").length;
+      const go = mine("remove").length;
+      const others = ticked.size - change;
+      const kinds = old ? `archived ${t.many}` : t.many;
+      // Nothing is ticked: what is out of the way, and what could be.
+      const rest = old || ticked.size > 0 ? [] : io.rows(t.name).filter(isOld);
+      const match = rest.length > 0 && words.trim() ? bulk.search(t, rest.map(whole), words).length : rest.length;
+      const idle = old || picked || ticked.size > 0 || words.trim() || io.sharing()?.problem ? [] : ui.idle(t);
+      const problem = io.sharing()?.problem ?? (change + go === 0 ? `You can change the ${t.many} you added. ${ticked.size === 1 ? "The ticked one is not yours" : "None of the ticked ones is yours"}.` : undefined);
+      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${num(total)} ${total === 1 ? (old ? `archived ${t.one}` : t.one) : kinds}` : `${old ? `${num(total)} ${total === 1 ? `archived ${t.one}` : kinds}` : count(total, t)}${total < all && !picked?.back ? ", as in the app" : ""}`) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
-        ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }), button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") })]),
-        ...(ticked.size === 0 ? [] : [button("Untick all", () => { ticked.clear(); ticks(); sheet.focus(); })]));
+        ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [
+          old && change > 0 && button("Bring back", () => shelve(mine("edit"), false), "go"),
+          !old && change > 0 && button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }),
+          !old && change > 0 && (io.handTo?.() ?? []).length > 0 && button("Hand over", () => open("hand"), "", { "aria-expanded": String(form === "hand") }),
+          !old && change > 0 && button("Archive", () => shelve(mine("edit"), true)),
+          go > 0 && button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") }),
+        ].filter((b) => b !== false)),
+        ...(ticked.size > 1 && ticked.size <= SIDE && !problem && !old ? [button("Join into one…", () => { pair = [...ticked]; first = false; form = ""; twice(); })] : []),
+        ...(total < all ? [button(`Show all ${num(all)}`, () => { if (picked) picked.all = true; fresh(); sheet.focus(); })] : []),
+        ...(shown.length + ticked.size === 0 ? [] : [button("Print or save", takeOut)]),
+        ...(idle.length > 0 ? [button(`Archive ${num(idle.length)} finished`, () => shelve(ui.idle(t).map((r) => r.id), true), "", { title: `Finished and not changed for ${num(ui.days)} days` })] : []),
+        ...(match > 0 ? [button(words.trim() ? `${num(match)} archived ${are(match, "matches", "match")}` : `Archived (${num(match)})`, () => turn(true))] : []),
+        ...(ticked.size === 0 ? [] : [button("Untick all", () => { ticked.clear(); ticks(); sheet.focus(); })]),
+        ...(ticked.size > 0 && !problem && others > 0 ? [el("p", { class: "sub" }, `${num(others)} of them ${are(others, "is not yours, so it stays as it is", "are not yours, so they stay as they are")}.`)] : []));
       if (ticked.size === 0 || problem) form = "";
       draw(true);
+      totals();
       fill();
     };
     const open = (what: typeof form) => {
@@ -198,12 +311,25 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       ticks();
       (act.querySelector("select,button") as HTMLElement | null)?.focus();
     };
+    /** The ticked ones as they stand here, the ones that match, and all: whichever there are. */
+    const takeOut = () => {
+      const inOrder = (list: AppRecord[]) => (by ? bulk.sort(list, by.f, by.down) : list).map((r) => r.id);
+      const all = filledIn();
+      const find = words.trim();
+      onChange = null;
+      ui.takeOut({ t, back: () => table(), choices: [
+        ...(ticked.size > 0 ? [{ label: ticked.size === 1 ? "the ticked one" : `the ${num(ticked.size)} ticked`, ids: inOrder(all.filter((r) => ticked.has(r.id))) }] : []),
+        ...(find && shown.length > 0 && shown.length < all.length ? [{ label: shown.length === 1 ? `the one that matches “${find}”` : `the ${num(shown.length)} that match “${find}”`, ids: shown.map((r) => r.id), about: `${shown.length === 1 ? "that matches" : "that match"} “${find}”` }] : []),
+        ...(!find && shown.length > 0 && shown.length < all.length ? [{ label: shown.length === 1 ? "the one shown in the app" : `the ${num(shown.length)} shown in the app`, ids: shown.map((r) => r.id) }] : []),
+        { label: `all ${count(all.length, t)}`, ids: inOrder(all) },
+      ] });
+    };
     const fresh = () => {
-      let list = bulk.search(t, io.rows(t.name), words);
+      let list = bulk.search(t, base(), words);
       if (by) list = bulk.sort(list, by.f, by.down);
       const was = shown[at]?.id;
       shown = list;
-      const here = new Set(io.rows(t.name).map((r) => r.id));
+      const here = new Set(filledIn().map((r) => r.id));
       for (const id of ticked) if (!here.has(id)) ticked.delete(id);
       at = was === undefined ? -1 : shown.findIndex((r) => r.id === was);
       heads.forEach((h, i) => {
@@ -216,6 +342,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       sheet.setAttribute("aria-rowcount", String(shown.length + 1));
       rows.setAttribute("style", `height:${shown.length * high}px;min-width:${least}px`);
       none.hidden = shown.length > 0;
+      none.textContent = words.trim() ? `No ${old ? "archived " : ""}${t.one} matches.` : old ? `No ${t.one} is archived.` : io.any(t.name) ? `Every ${t.one} is archived.` : `No ${t.one} is left here.`;
       rows.hidden = shown.length === 0;
       ticks();
     };
@@ -274,7 +401,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     // ---- acts
 
     /** Saves with the table still up: the bar says it is at work. */
-    const run = async (doing: string, words: string, moves: Move[]) => {
+    const run = async (doing: string, words: string, moves: Move[], more = false) => {
       work(true, sheet, bar);
       act.hidden = true;
       bar.replaceChildren(el("p", { role: "status" }, doing));
@@ -288,10 +415,22 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       work(false, sheet, bar);
       form = "";
       bulk.changed();
-      if (problem || !io.any(t.name)) return table(problem, true);
+      // Something comes after it: that says what went wrong.
+      if (more && problem) {
+        table(problem, true);
+        throw new Error(problem);
+      }
+      if (problem || (!io.any(t.name) && !picked)) return table(problem, true);
       fresh();
       say();
       sheet.focus({ preventScroll: true });
+    };
+    /** Out of the way in one press, or back. Nothing is lost by it, so it asks nothing: the note has Undo. */
+    const shelve = (ids: string[], on: boolean) => {
+      const { moves } = bulk.archive(t, ids, on ? (io.sharing()?.me?.name ?? "") : null);
+      const n = moves.length;
+      if (n === 0) return void fresh();
+      void run(`${on ? "Archiving" : "Bringing back"} ${count(n, t)}`, `${count(n, t)} ${are(n, "was", "were")} ${on ? "archived" : "brought back"}.`, moves);
     };
     const leftWords = (left: { message: string }[]) => (left.length === 0 ? "" : ` ${num(left.length)} ${are(left.length, "stays as it was", "stay as they were")}: ${left[0]?.message}`);
 
@@ -299,29 +438,38 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
     let drawn = "";
     const fill = () => {
       act.hidden = form === "" || ticked.size === 0;
+      const ids = mine(form === "delete" ? "remove" : "edit");
       if (act.hidden) {
         drawn = "";
         return;
       }
       if (form === "delete") {
-        const plan = bulk.remove(t, ticked);
-        const n = ticked.size - plan.left.length;
+        const may = (table: string, id: string) => io.may("edit", table, id);
+        const plan = bulk.remove(t, ids, may);
+        const n = ids.length - plan.left.length;
         const more = [
-          plan.links > 0 && `${num(plan.links)} ${are(plan.links, "link to them is", "links to them are")} emptied.`,
+          // Which records those are, and what of them is empty then.
+          ...io.tables.flatMap((o) => o.fields.map((f) => {
+            const n = f.type === "link" && f.table === t.name ? plan.moves.filter((m) => m.table === o.name && m.from?.[f.name] && m.to && !m.to[f.name]).length : 0;
+            return n > 0 && `${count(n, o)} ${are(n, "stays", "stay")}, with “${label(f)}” empty.`;
+          })),
+          !!plan.still && `${num(plan.still)} ${are(plan.still, "link to them is", "links to them are")} not yours to change and ${are(plan.still, "stays", "stay")}.`,
           plan.left.length > 0 && `${count(plan.left.length, t)} ${are(plan.left.length, "stays", "stay")}, because ${tools.or([...new Set(plan.left.map((l) => l.message))]).replace(" or ", " and ")} must have one.`,
-          io.sharing() && `Everyone in ${io.sharing()?.workspace} loses them.`,
+          io.sharing() && `${io.sharing()?.readers} loses them.`,
         ].filter(Boolean).join(" ");
         drawn = "";
         act.replaceChildren(el("p", {}, n > 0 ? `Delete ${count(n, t)}?${more ? ` ${more}` : ""}` : more),
           ...(n > 0 ? [button(`Delete ${count(n, t)}`, () => {
             // Worked out again now: a link may have come or gone since this was drawn.
-            const now = bulk.remove(t, ticked);
-            const gone = ticked.size - now.left.length;
+            const ids = mine("remove");
+            const now = bulk.remove(t, ids, may);
+            const gone = ids.length - now.left.length;
             return run(`Deleting ${count(gone, t)}`, `${count(gone, t)} ${are(gone, "was", "were")} deleted.${now.left.length > 0 ? ` ${num(now.left.length)} ${are(now.left.length, "stays", "stay")}, because other records must have ${are(now.left.length, "it", "them")}.` : ""}`, now.moves);
           }, "stop")] : []), button("Cancel", () => { open(""); sheet.focus(); }));
         return;
       }
-      const many = ticked.size > 1;
+      if (form === "hand") return handing(ids);
+      const many = ids.length > 1;
       const open_ = fields.filter((f) => bulk.canSet(f) && !(many && f.unique));
       const only = many ? fields.filter((f) => bulk.canSet(f) && f.unique) : [];
       if (!set || !open_.includes(set.f)) {
@@ -338,12 +486,14 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
         const problem = el("p", { class: "all bad", role: "alert", hidden: true });
         const apply = button("", () => {
           try {
-            const plan = bulk.change(t, ticked, f, now.v);
-            const n = plan.moves.length;
+            const ids = mine("edit");
+            const plan = bulk.change(t, ids, f, now.v);
+            const n = plan.moves.filter((m) => m.from).length;
+            const next = plan.moves.length - n;
             const value = tools.blank(now.v) ? "empty" : bulk.show(f, plan.moves[0]?.to?.[f.name] ?? now.v).slice(0, 80);
             const tail = `${plan.already > 0 ? ` ${num(plan.already)} had that already.` : ""}${leftWords(plan.left)}`;
-            if (n > 0) return void run(`Changing ${count(n, t)}`, `${label(f)} is now ${value} in ${count(n, t)}.${tail}`, plan.moves);
-            problem.textContent = plan.left.length > 0 ? tail.trim() : `${are(ticked.size, "It has", "They all have")} that already.`;
+            if (n > 0) return void run(`Changing ${count(n, t)}`, `${label(f)} is now ${value} in ${count(n, t)}.${next > 0 ? ` The next ${next === 1 ? "one is" : `${num(next)} are`} added.` : ""}${tail}`, plan.moves);
+            problem.textContent = plan.left.length > 0 ? tail.trim() : `${are(ids.length, "It has", "They all have")} that already.`;
           } catch (err) {
             problem.textContent = ui.said(err);
           }
@@ -363,10 +513,50 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       }
       words_();
     };
+    /** Whom they are handed to. The field that says who does something takes the name too, so that the list says it as well. */
+    let give: { to: string; f: TableField | null } | null = null;
+    const handing = (ids: string[]) => {
+      const names = io.handTo?.() ?? [];
+      if (names.length === 0) return void open("");
+      const who = fields.filter((f) => f.type === "text" && !f.unique && bulk.canSet(f) && (io.names?.(t.name, f.name) ?? []).length > 0);
+      // Not a field for what somebody did already ("Asked by").
+      const theirs = who.find((f) => /^(who|owner|assigne.*|responsible|lead|reviewer|approver|host|teammate|taken ?by|handled ?by)$/i.test(f.name.replace(/[_-]/g, " "))) ?? null;
+      if (!give || !names.includes(give.to) || (give.f && !who.includes(give.f))) give = { to: names[0] as string, f: theirs };
+      const now = give;
+      const mark = `hand:${ids.length}:${names.join()}`;
+      if (drawn === mark) return;
+      drawn = mark;
+      const problem = el("p", { class: "all bad", role: "alert", hidden: true });
+      const go = async () => {
+        const ids = mine("edit");
+        // In the order they stand in here: Mini's form opens on the first.
+        const order = [...shown.filter((r) => ids.includes(r.id)).map((r) => r.id), ...ids.filter((id) => !shown.some((r) => r.id === id))];
+        const { to, f } = now;
+        try {
+          const plan = f ? bulk.change(t, ids, f, to) : null;
+          if (plan && plan.left.length > 0) throw new Error(plan.left[0]?.message);
+          if (f && plan && plan.moves.length > 0) {
+            const n = plan.moves.filter((m) => m.from).length;
+            await run(`Putting ${to} on ${count(n, t)}`, `${label(f)} is now ${to} in ${count(n, t)}.`, plan.moves, true);
+          }
+        } catch (err) {
+          problem.textContent = ui.said(err);
+          problem.hidden = false;
+          return;
+        }
+        ui.close();
+        io.handOver?.(t.name, order, to);
+      };
+      act.replaceChildren(el("span", {}, "Hand to"), choose("Teammate", names.map((n) => ({ label: n, value: n })), names.indexOf(now.to), (v) => { now.to = v; }),
+        ...(who.length > 0 ? [el("span", {}, "and put their name in"), choose("Field for their name", [...who.map((f) => ({ label: label(f), value: f as TableField | null })), { label: "No field", value: null }], now.f ? who.indexOf(now.f) : who.length, (v) => { now.f = v; })] : []),
+        button(`Hand over ${count(ids.length, t)}…`, go, "go", { "data-go": "" }), button("Cancel", () => { open(""); sheet.focus(); }), problem,
+        el("p", { class: "all sub" }, "You can add a note before it is sent."));
+    };
     /** The button says how many, and that an empty value empties them. */
     const words_ = () => {
       const go = act.querySelector<HTMLButtonElement>("[data-go]");
-      if (go && set) go.textContent = tools.blank(set.v) ? `Empty it in ${count(ticked.size, t)}` : `Change ${count(ticked.size, t)}`;
+      const n = count(mine("edit").length, t);
+      if (go && set) go.textContent = tools.blank(set.v) ? `Empty it in ${n}` : `Change ${n}`;
     };
     const start = (f: TableField): unknown => (f.type === "choice" ? f.options?.[0] : f.type === "yesno" ? true : "");
     const control = (f: TableField, v: unknown, typed: (v: unknown) => void): HTMLElement => {
@@ -374,14 +564,19 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       if (f.type === "choice") return choose(name, (f.options ?? []).map((o) => ({ label: o, value: o })), Math.max(0, (f.options ?? []).indexOf(String(v))), typed);
       if (f.type === "yesno") return choose(name, [{ label: "Yes", value: true }, { label: "No", value: false }], v === false ? 1 : 0, typed);
       const to = f.type === "link" ? io.tables.find((o) => o.name === f.table) : undefined;
-      if (to && io.rows(to.name).length <= 200) return choose(name, [{ label: `No ${to.one}`, value: "" }, ...io.rows(to.name).map((r) => ({ label: tools.title(to, r), value: r.id }))], 0, typed);
+      const open = to ? io.rows(to.name).filter((r) => !isOld(r)) : [];
+      if (to && open.length <= 200) return choose(name, [{ label: `No ${to.one}`, value: "" }, ...open.map((r) => ({ label: tools.title(to, r), value: r.id }))], 0, typed);
       if (f.type === "long") {
         const box = el("textarea", { rows: "1", "aria-label": name, oninput: () => typed(box.value) });
         return box;
       }
       const type = f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : f.type === "email" ? "email" : "text";
       const box = el("input", { class: "v", type, "aria-label": name, ...(f.type === "number" ? { inputmode: "decimal" } : {}), placeholder: to ? `Name of the ${to.one}` : f.type === "list" ? "One, two" : "", oninput: () => typed(box.value), onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === "Enter") act.querySelector<HTMLButtonElement>("[data-go]")?.click(); } });
-      return box;
+      const names = f.type === "text" ? (io.names?.(t.name, f.name) ?? []) : [];
+      if (names.length === 0) return box;
+      // Whose work it is: a teammate's name spelled as they are called, and anyone else's can still be typed.
+      box.setAttribute("list", "names");
+      return el("span", { class: "with" }, box, el("datalist", { id: "names" }, ...names.map((value) => el("option", { value }))));
     };
 
     // ---- the screen
@@ -395,24 +590,24 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       note.hidden = note.childNodes.length === 0;
     };
     say(word, bad);
-    const find = el("input", { type: "search", "aria-label": `Search ${t.many}`, placeholder: "Search", value: words, oninput: () => {
+    const find = el("input", { type: "search", "aria-label": `Search ${old ? "archived " : ""}${t.many}`, placeholder: "Search", value: words, oninput: () => {
       words = find.value;
       sheet.scrollTop = 0;
       at = -1;
       fresh();
     } });
     const others = full();
-    ui.show("Look after many at once", [
+    ui.show(old ? `Archived ${t.many}` : picked ? `Select several ${t.many}` : "Look after many at once", [
       note,
       el("div", { class: "row" },
-        others.length > 1 && el("div", { class: "pick" }, choose("Show", others.map((o) => ({ label: ui.capital(o.many), value: o })), others.indexOf(t), (o) => {
+        others.length > 1 && !picked && !old && el("div", { class: "pick" }, choose("Show", others.map((o) => ({ label: ui.capital(o.many), value: o })), others.indexOf(t), (o) => {
           pick(o);
           table();
         })),
         find,
-        bulk.marks(t).length > 0 && button(`Find the same ${t.one} twice`, () => twice())),
+        bulk.marks(t).length > 0 && !picked && !old && button(`Find the same ${t.one} twice`, () => { first = false; twice(); })),
       bar, act, sheet,
-    ], [button("Back", () => {
+    ], [picked?.back && button("Back", picked.back), old ? button("Back", () => turn(false)) : picked ? button("Done", () => ui.close()) : button("Back", () => {
       onChange = null;
       ui.home();
     })], true);
@@ -427,9 +622,16 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
       const all = io.rows(t.name);
       for (let i = 0; i < all.length && sheet.isConnected; i++) {
         if (i % 1000 === 999) await ui.breathe();
-        bulk.text(t, all[i] as AppRecord);
+        bulk.text(t, whole(all[i] as AppRecord));
       }
     })();
+  };
+  /** To the archived ones, or back to the ones in use. What was searched for stays: it may be in there. */
+  const turn = (on: boolean) => {
+    old = on;
+    ticked.clear();
+    form = "";
+    table();
   };
   const pick = (o: TableSpec) => {
     if (o === t) return;
@@ -442,97 +644,196 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk
 
   // ---- the same one twice
 
-  /** Groups the person said are different ones, while the app is open. */
-  const fine = new Set<string>();
-  const nameOf = (g: Twins) => `${t.name}:${[...g.ids].sort().join()}`;
+  const nameOf = (o: TableSpec, g: Twins) => `${o.name}:${[...g.ids].sort().join()}`;
+  const doubles = (o: TableSpec) => bulk.twins(o).filter((g) => !ui.left.has(nameOf(o, g)));
   /** Next to each other on one screen; the rest of a larger group comes after. */
   const SIDE = 5;
+  /** The ones the person ticked in the table to make them one. */
+  let pair: string[] = [];
+  /** Which record's value stays, by field, while a group is on the screen. */
+  let values: Picked = {};
+  /** Asked from the window's first screen: it goes back there. */
+  let first = false;
   const twice = (word = "", bad = false, keep = "") => {
-    const groups = bulk.twins(t).filter((g) => !fine.has(nameOf(g)));
-    const title = `The same ${t.one} twice`;
+    const rowsNow = () => new Map(io.rows(t.name).map((r) => [r.id, r]));
+    const now = rowsNow();
+    if (pair.some((id) => !now.has(id))) {
+      pair = [];
+      return table(word || "One of them is not there any more.", true);
+    }
+    const mine = pair.length > 0;
+    const groups: Twins[] = mine ? [{ ids: pair, by: [] }] : doubles(t);
+    const title = mine ? `Join ${num(pair.length)} ${t.many}` : `The same ${t.one} twice`;
     const note = ui.note((words, bad) => twice(words, bad));
     const said = word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word);
-    const back = button("Back", () => table());
-    const now = new Map(io.rows(t.name).map((r) => [r.id, r]));
+    const leave = () => {
+      pair = [];
+      if (!first) return table();
+      onChange = null;
+      ui.home();
+    };
+    const back = button("Back", leave);
     onChange = () => {
       if (!body.isConnected) return;
       // Drawn again only when it is about one of these: the rest changes nothing here.
-      const rows = new Map(io.rows(t.name).map((r) => [r.id, r]));
+      const rows = rowsNow();
       if (group.length === 0 || group.some((r) => rows.get(r.id) !== r)) twice("", false, kept.id);
     };
     const g = groups[0];
     const group = (g?.ids ?? []).slice(0, SIDE).map((id) => now.get(id) as AppRecord);
     const body = el("div", { class: "twins", tabindex: "0", role: "group", "aria-label": title });
     let kept = group.find((r) => r.id === keep) ?? (group.length > 0 ? bulk.best(t, group) : ({ id: "" } as AppRecord));
+    if (kept.id !== keep) values = {};
     if (!g) {
       body.className = "";
-      body.append(el("p", {}, `No two ${t.many} have the same ${tools.or(bulk.marks(t).map((f) => tools.say(f)))}${fine.size > 0 ? ", apart from the ones you left" : ""}.`));
-      return ui.show(title, [note, said, body], [back], true);
+      const left = [...ui.left].filter((name) => name.startsWith(`${t.name}:`) && bulk.twins(t).some((o) => nameOf(t, o) === name));
+      const next = full().find((o) => o !== t && bulk.marks(o).length > 0 && doubles(o).length > 0);
+      body.append(el("p", {}, `No two ${t.many} have the same ${tools.or(bulk.marks(t).map((f) => tools.say(f)))}${left.length > 0 ? ", apart from the ones you left" : ""}.`));
+      return ui.show(title, [note, said, body], [back,
+        left.length > 0 && button("Show the ones you left", () => {
+          for (const name of left) ui.left.delete(name);
+          ui.leave();
+          twice();
+        }),
+        next && button(`Find the same ${next.one} twice`, () => {
+          pick(next);
+          twice();
+        }, "go")], true);
     }
     const all = g.ids.length;
-    const others = () => group.filter((r) => r !== kept);
+    const n = group.length - 1;
     const added = (r: AppRecord) => (r.createdAt > 0 ? `Added ${new Date(r.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}` : "");
     const fate = el("p", { class: "sub", role: "status" });
-    const go = button("", () => join(), "go", { disabled: !!io.sharing()?.problem });
-    const draw = () => {
-      const plan = bulk.join(t, kept.id, group.map((r) => r.id));
-      const lines = t.fields.filter((f) => group.some((r) => bulk.show(f, r[f.name]) !== "" && !(f.type === "yesno" && !group.some((o) => o[f.name] === true))));
+    const trouble = el("p", { class: "bad", role: "alert", hidden: true });
+    const go = button("", () => join(), "go");
+    /** Whoever joins two records changes one, deletes the other, and changes what is linked to that one: all of it has to be theirs to do. */
+    const stop = (plan: ReturnType<typeof bulk.join>): string => {
+      const problem = io.sharing()?.problem;
+      if (problem) return problem;
+      const not = plan.moves.filter((m) => !io.may(m.to ? "edit" : "remove", m.table, (m.from ?? m.to)?.id));
+      const own = not.filter((m) => group.some((r) => r.id === m.from?.id && m.table === t.name)).length;
+      if (own > 0) return `Joining changes one and deletes the ${are(n, "other", "others")}, and ${own === group.length ? "you may not do that here" : `${num(own)} of these ${are(own, "is", "are")} not yours to change`}. Someone who may change every ${t.one} can do it.`;
+      if (not.length > 0) {
+        const linked = io.tables.map((o) => [o, not.filter((m) => m.table === o.name).length] as const).filter(([, k]) => k > 0).map(([o, k]) => count(k, o));
+        return `${tools.or(linked).replace(" or ", " and ")} linked to the ${are(n, "other", "others")} ${are(not.length, "is", "are")} not yours to change. Someone who may change ${are(not.length, "it", "them")} can join these.`;
+      }
+      return plan.wrong.map((w) => w.message).join(" ");
+    };
+    const says = (f: TableField, r: AppRecord) => bulk.show(f, bulk.value(t, r, f));
+    const draw = (focus = "") => {
+      const plan = bulk.join(t, kept.id, group.map((r) => r.id), values);
+      const lines = t.fields.filter((f) => group.some((r) => says(f, r) !== "" && !(f.type === "yesno" && !group.some((o) => o[f.name] === true))));
+      const set = (f: TableField, value: string) => {
+        values = { ...values, [f.name]: value };
+        draw(`v:${f.name}`);
+      };
       body.replaceChildren(el("table", { style: `--n:${group.length}` },
         el("thead", {}, el("tr", {}, el("th", { scope: "row" }), ...group.map((r) => el("th", { scope: "col", class: r === kept ? "on" : "" }, el("label", { class: "c" }, el("input", { type: "radio", name: "keep", checked: r === kept, onchange: () => {
           kept = r;
-          draw();
-          (body.querySelector("input:checked") as HTMLElement | null)?.focus();
+          values = {};
+          draw("keep");
         } }), "Keep this one"), el("div", { class: "sub" }, added(r)))))),
         el("tbody", {}, ...lines.map((f) => {
           const got = Object.hasOwn(plan.filled, f.name);
-          const value = bulk.show(f, got ? plan.filled[f.name] : kept[f.name]);
-          return el("tr", {}, el("th", { scope: "row" }, label(f)), ...group.map((r) => {
-            if (r === kept) return el("td", { class: "on" }, value.slice(0, 400), got && el("div", { class: "sub" }, `From the other${group.length > 2 ? "s" : ""}`));
-            const words = bulk.show(f, r[f.name]).slice(0, 400);
-            // What will be gone is crossed out; what the kept one has too is not.
-            return el("td", {}, words && bulk.fold(words) !== bulk.fold(value) ? el("del", {}, words) : words);
+          const stayed = got ? plan.filled[f.name] : bulk.value(t, f.works ? { ...kept, ...plan.filled } : kept, f);
+          const value = bulk.show(f, stayed);
+          const sign = (r: AppRecord) => bulk.sign(f, bulk.value(t, r, f));
+          // They say different things: the person chooses, one line at a time.
+          const differ = bulk.canPick(f) && new Set(group.map(sign).filter(Boolean)).size > 1;
+          const from = values[f.name] ?? (says(f, kept) ? kept.id : (group.find((r) => says(f, r) !== "" && sign(r) === bulk.sign(f, stayed))?.id ?? ""));
+          const together = differ && bulk.canBoth(f);
+          const radio = (id: string, name: string, ...words: Child[]) => el("label", { class: "c" }, el("input", { type: "radio", name: `v:${f.name}`, checked: from === id, "aria-label": `${label(f)}: ${name}`.slice(0, 200), onchange: () => set(f, id) }), ...words);
+          return el("tr", {}, el("th", { scope: "row" }, label(f), together && radio("+", group.length > 2 ? "Keep all" : "Keep both", group.length > 2 ? "Keep all" : "Keep both")), ...group.map((r) => {
+            // What works itself out is worked out again from what stays.
+            const words = (r === kept && f.works ? value : says(f, r)).slice(0, 400);
+            // Where the kept one says nothing, what comes from another stands in its place.
+            if (r === kept && !words && got) return el("td", { class: "on" }, el("div", { class: "p" }, value.slice(0, 400)), el("div", { class: "sub" }, `From the other${group.length > 2 ? "s" : ""}`));
+            // What will be gone is crossed out; what stays is not, wherever it says so.
+            const stays = from === "+" || (r === kept && !!f.works) || sign(r) === bulk.sign(f, stayed);
+            const text = words && el(stays ? "span" : "del", { class: "p" }, words);
+            return el("td", { class: words && (from === r.id || from === "+") && (differ || r === kept) ? "on" : r === kept && !differ ? "on" : "" }, differ && words ? radio(r.id, words, text) : text);
           }));
         }))));
-      const n = group.length - 1;
-      fate.textContent = `Empty fields are filled from the ${are(n, "other", "others")}, and what is crossed out goes.${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link moves", "links move")} to the one you keep.` : ""}${io.sharing() ? ` Everyone in ${io.sharing()?.workspace} sees it.` : ""}`;
-      go.textContent = `Keep one, delete ${n === 1 ? "the other" : num(n)}`;
+      const own = lines.some((f) => !tools.blank(plan.filled[f.name]) && tools.blank(kept[f.name]));
+      const why = stop(plan);
+      trouble.hidden = !why;
+      trouble.textContent = why;
+      go.disabled = !!why;
+      fate.hidden = !!why;
+      fate.textContent = `What is crossed out goes.${own ? ` Empty fields are filled from the ${are(n, "other", "others")}.` : ""}${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link moves", "links move")} to the one you keep.` : ""}${io.sharing() ? ` ${io.sharing()?.readers} sees it.` : ""}`;
+      go.textContent = "Join into one";
+      if (focus) Array.from(body.querySelectorAll("input")).find((i) => i.name === focus && i.checked)?.focus();
     };
     const join = async () => {
       if (busy) return;
-      const rows = new Map(io.rows(t.name).map((r) => [r.id, r]));
+      const rows = rowsNow();
       if (group.some((r) => rows.get(r.id) !== r)) return twice(`One of these was changed just now. Look again before you go on.`, true, kept.id);
+      const plan = bulk.join(t, kept.id, group.map((r) => r.id), values);
+      // What this person may do can have changed since it was drawn.
+      if (stop(plan)) return draw();
       work(true, body, fate);
       fate.textContent = "One moment.";
       let problem = "";
       try {
-        const plan = bulk.join(t, kept.id, group.map((r) => r.id));
-        const n = others().length;
-        const name = tools.title(t, kept);
-        await ui.act(`${name ? `"${name.slice(0, 60)}"` : `One ${t.one}`} was kept and ${num(n)} ${are(n, "other", "others")} deleted.${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link was", "links were")} moved to it.` : ""}`, plan.moves);
+        const name = tools.title(t, plan.moves.find((m) => m.to?.id === kept.id)?.to ?? kept);
+        await ui.act(`${name ? `"${name.slice(0, 60)}"` : `One ${t.one}`} is one ${t.one} now, joined from ${num(group.length)}.${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link was", "links were")} moved to it.` : ""}`, plan.moves);
       } catch (err) {
         problem = ui.said(err);
       }
       work(false, body, fate);
       bulk.changed();
-      twice(problem, true);
+      // What was chosen is still chosen when it could not be saved.
+      if (problem) return twice(problem, true, kept.id);
+      values = {};
+      if (!mine) return twice();
+      pair = [];
+      ticked.clear();
+      table();
     };
     draw();
+    const same = tools.or(g.by.map((f) => tools.say(f))).replace(" or ", " and ");
+    const these = `These ${all > SIDE ? `${num(all)} (the first ${SIDE} are here)` : num(all)}`;
     ui.show(title, [
       note, said,
-      el("p", { role: "status" }, `${groups.length > 1 ? `${num(groups.length)} to look at. ` : ""}These ${all > SIDE ? `${num(all)} (the first ${SIDE} are here)` : num(all)} have the same ${tools.or(g.by.map((f) => tools.say(f))).replace(" or ", " and ")}.`),
-      body, fate,
-    ], [back, button("Leave them", () => {
-      fine.add(nameOf(g));
+      el("p", { role: "status" }, mine ? "They become one. Choose what stays." : `${groups.length > 1 ? `${num(groups.length)} to look at. ` : ""}${these} have ${g.near ? `almost the same ${same}. Look closely: they may be different ones.` : `the same ${same}.`}`),
+      body, trouble, fate,
+    ], [back, !mine && button("Leave them", () => {
+      ui.left.add(nameOf(t, g));
+      ui.leave();
       twice();
     }), go], true);
   };
 
   return {
-    open: () => {
-      // As it was left, but with nothing ticked from before.
+    /** `some`: the app's own list as it stands, with what it searches and how it sorts. `back`: another screen of this window asks. `archived`: the archived ones. */
+    open: (some?: SomeRecords, back?: () => void, archived = false) => {
+      // As it was left, but with nothing ticked from before, and with nothing left over from another way in.
+      const spec = some && io.tables.find((o) => o.name === some.table);
+      if (spec) t = spec;
+      old = archived;
+      if (spec || picked) {
+        words = "";
+        by = null;
+      }
+      picked = spec && !archived ? { ids: some.ids, all: false, ...(back ? { back } : {}) } : null;
       ticked.clear();
       form = "";
+      pair = [];
+      first = false;
       table();
+    },
+    /** The likely doubles at once, in the first table that has some. */
+    twins: () => {
+      old = false;
+      ticked.clear();
+      form = "";
+      pair = [];
+      first = true;
+      const can = full().filter((o) => bulk.marks(o).length > 0);
+      const some = can.find((o) => doubles(o).length > 0) ?? can[0];
+      if (!some) return ui.home();
+      pick(some);
+      twice();
     },
     /** The window was closed, or shows something else. */
     away: () => {

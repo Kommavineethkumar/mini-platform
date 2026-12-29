@@ -164,6 +164,325 @@
       "handler": "ui"
     },
     {
+      "id": "canvas.move.give.v1",
+      "title": "Give a board to another workspace",
+      "description": "What a board is, for another workspace of the person's: what goes along and what stays. Changes nothing. Only Mini's own window asks, on the person's press in Move or copy to another workspace; anyone else is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The board's key for Mini"
+          },
+          "rooms": {
+            "type": "object",
+            "description": "The entries of the team's rooms this step named in need. A team's things are read and written by Mini's window, as the person"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "mark": {
+            "type": "string",
+            "description": "Changes when it does"
+          },
+          "goes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stays": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "body": {
+            "type": "object"
+          },
+          "need": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The rooms whose entries are needed first"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "canvas.move.take.v1",
+      "title": "Take a board from another workspace",
+      "description": "Keeps a board given by another workspace of the person's, for the person or for everyone in the team. Nothing here is changed or replaced. Only Mini's own window asks, on the person's press in Move or copy to another workspace; anyone else is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "One for each move, so that asking twice makes one"
+          },
+          "from": {
+            "type": "object",
+            "description": "The workspace it comes from"
+          },
+          "parcel": {
+            "type": "object",
+            "description": "What the other workspace gave"
+          },
+          "team": {
+            "type": "boolean",
+            "description": "For everyone in the team workspace, not only the person"
+          },
+          "pictures": {
+            "type": "object",
+            "description": "Where its pictures are here, by where they were"
+          },
+          "rooms": {
+            "type": "object",
+            "description": "The entries of the team's rooms this step named in need. A team's things are read and written by Mini's window, as the person"
+          }
+        },
+        "required": [
+          "token",
+          "from",
+          "parcel"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "mark": {
+            "type": "string"
+          },
+          "need": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The rooms whose entries are needed first"
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What to write in the team's rooms"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 60000,
+      "preview": {
+        "kind": "text",
+        "template": "Keeps a copy of this board here"
+      }
+    },
+    {
+      "id": "canvas.move.leave.v1",
+      "title": "Take a moved board away here",
+      "description": "Puts a board that is in the other workspace now where deleted ones go, so it can be brought back. One changed since it was given stays. Only Mini's own window asks, on the person's press in Move or copy to another workspace; anyone else is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The board's key for Mini"
+          },
+          "mark": {
+            "type": "string",
+            "description": "How it was when it was given"
+          },
+          "token": {
+            "type": "string",
+            "description": "One for each move, so that asking twice makes one"
+          },
+          "me": {
+            "type": "object",
+            "description": "Who the person is to the team"
+          },
+          "rooms": {
+            "type": "object",
+            "description": "The entries of the team's rooms this step named in need. A team's things are read and written by Mini's window, as the person"
+          }
+        },
+        "required": [
+          "key",
+          "mark",
+          "token"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "need": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The rooms whose entries are needed first"
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What to write in the team's rooms"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 60000,
+      "preview": {
+        "kind": "text",
+        "template": "Moves this board to where deleted ones go. It can be brought back"
+      }
+    },
+    {
+      "id": "canvas.move.back.v1",
+      "title": "Bring a moved board back",
+      "description": "The way back of a move, in the workspace it left. One that never left stays as it is. Only Mini's own window asks, on the person's press in Move or copy to another workspace; anyone else is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The board's key for Mini"
+          },
+          "token": {
+            "type": "string",
+            "description": "One for each move, so that asking twice makes one"
+          },
+          "rooms": {
+            "type": "object",
+            "description": "The entries of the team's rooms this step named in need. A team's things are read and written by Mini's window, as the person"
+          }
+        },
+        "required": [
+          "key",
+          "token"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "need": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The rooms whose entries are needed first"
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What to write in the team's rooms"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 60000,
+      "preview": {
+        "kind": "text",
+        "template": "Brings this board back"
+      }
+    },
+    {
+      "id": "canvas.move.untake.v1",
+      "title": "Take back a board that came here",
+      "description": "The way back of a move or copy, in the workspace it came to. One changed here since stays. Only Mini's own window asks, on the person's press in Move or copy to another workspace; anyone else is refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The board's key for Mini"
+          },
+          "token": {
+            "type": "string",
+            "description": "One for each move, so that asking twice makes one"
+          },
+          "mark": {
+            "type": "string",
+            "description": "How it was put here"
+          },
+          "team": {
+            "type": "boolean"
+          },
+          "rooms": {
+            "type": "object",
+            "description": "The entries of the team's rooms this step named in need. A team's things are read and written by Mini's window, as the person"
+          }
+        },
+        "required": [
+          "key",
+          "token"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "need": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The rooms whose entries are needed first"
+          },
+          "writes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What to write in the team's rooms"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 60000,
+      "preview": {
+        "kind": "text",
+        "template": "Takes this board out again, unless it was changed here"
+      }
+    },
+    {
       "id": "canvas.board.forget.v1",
       "title": "Forget a deleted chat's board",
       "description": "Removes the board of a chat or bot that was deleted, with what was kept about it, from this device. The Agent app calls it when it deletes the chat; any other caller is refused.",
@@ -1258,7 +1577,7 @@
       "key": "labsThings",
       "type": "boolean",
       "title": "Labs: Cards from your other apps",
-      "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. You can also drag a note, a task, a file, a chat or another board from Mini's sidebar onto the board, or paste a link to a task or a note. On a board other people can open, only tasks from that board's own Board can be added. Make a card larger to see what is inside: a note's words, the first rows of a table, a picture. On a task's card you can move the task to another column. A chat with the Agent shows how its work stands, what it asks and its targets, and you can answer, pause, stop or tell it something from its card; an arrow from a note to it brings the note. In the Agent's Tasks, By setup, Lay out on a board puts all of them on one. Canvas reads your other apps only to list what you can add and to show the cards on the open board; what is inside is read only for a large card in sight. It keeps nothing but each card's title. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. You can also drag a note, a task, a file, a chat or another board from Mini's sidebar onto the board, or paste a link to a task, a note or a record. On a board other people can open, only tasks from that board's own Board and records from apps your team made can be added; a record's card shows its status, and you can change it there. Make a card larger to see what is inside: a note's words, the first rows of a table, a picture. On a task's card you can move the task to another column. A chat with the Agent shows how its work stands, what it asks and its targets, and you can answer, pause, stop or tell it something from its card; an arrow from a note to it brings the note. In the Agent's Tasks, By setup, Lay out on a board puts all of them on one. Canvas reads your other apps only to list what you can add and to show the cards on the open board; what is inside is read only for a large card in sight. It keeps nothing but each card's title. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

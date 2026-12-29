@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { deliverEdits, requestBoard } from "../src/core/liveboard/inbox";
-import { APPLY_ACTION, READ_ACTION, type ApplyInput, type BoardEdit, type LiveBoardOptions } from "../src/core/liveboard/types";
+import { APPLY_ACTION, BUILDER_KITS_ACTION, READ_ACTION, type ApplyInput, type BoardEdit, type LiveBoardOptions } from "../src/core/liveboard/types";
 import { boardStatus } from "../src/core/liveboard/view";
 import { runTurn } from "../src/core/loop";
 import type { CompleteRequest, Run } from "../src/core/types";
@@ -241,7 +241,7 @@ describe("live board: the hold rule", () => {
     expect(p.invocations.filter((i) => i.action === "mail.send.v1")).toHaveLength(1);
     expect(shown(p.requests[2])).toContain("board_respond");
     expect(shown(p.requests[2])).toContain("e1");
-    const order = p.invocations.map((i) => i.action).filter((a) => !a.startsWith("canvas."));
+    const order = p.invocations.map((i) => i.action).filter((a) => !a.startsWith("canvas.") && a !== BUILDER_KITS_ACTION);
     expect(order).toEqual(["notes.create.v1", "mail.send.v1"]);
   });
 

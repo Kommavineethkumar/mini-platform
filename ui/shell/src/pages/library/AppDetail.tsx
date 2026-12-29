@@ -16,17 +16,19 @@ import { apps as appsSignal } from "../../state";
 import { activeContext, appById, status as hostStatus } from "../../state/store";
 import { appTags, missingFor, missingLine } from "./appTags";
 import { openApp as openShellApp } from "../../state/launcher";
-import { canChangeApp, canCustomiseApp, customiseAppInBuilder } from "../../state/builderHook";
+import { canCarryOn, canChangeApp, canCustomiseApp, carryOnInBuilder, customiseAppInBuilder } from "../../state/builderHook";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips, Loading } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { contextKey } from "./savedCatalog";
 import { AppWidgets } from "../widgets/Gallery";
+import { KeepBanner, KeeperValue } from "./KeepLine";
+import { keepPlace, useKeeping } from "./keepModel";
 import { helpsWith } from "./findApps";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { addedLabel } from "./installSteps";
-import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, kindOf, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
+import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, isShared, kindLabel, kindOf, sourceFrom, sourceText, worksWith, type EnginePackView, type RichEntry } from "./logic";
 import { EngineFacts } from "./EngineFacts";
 import { AddOnWarningNote } from "./AddOnLoad";
 import { AddOnDiagram, hostNamer } from "./AddOnParts";
@@ -111,6 +113,8 @@ export function AppDetail(props: {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
   const versions = useVersions(e);
+  // Who looks after an app that people here share, and whether it was retired.
+  const keptAt = isShared(e) ? keepPlace(props.tree, e) : undefined, keeping = useKeeping(keptAt);
   // A saved catalogue row has no installed-version metadata. Use the already-read copy only for the same source,
   // not the saved listing's version or another source's copy of the package.
   const installedCopy = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
@@ -157,8 +161,10 @@ export function AppDetail(props: {
     <Sheet title={props.engine?.label ?? e.name} sub={entryByline(e, props.tree)} width={440} start="footer" onClose={() => { versions.leave(); props.onClose(); }}
       footer={(e.installed || e.updateAvailable || canInstall) && <>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
-        {shellApp && canCustomiseApp(shellApp) && !canChangeApp(shellApp) && (
-          <Button onClick={() => { customiseAppInBuilder(shellApp); props.onClose(); }}>Customise in Builder</Button>
+        {/* Whoever looks after it goes on with this app. A copy is for everybody else. */}
+        {shellApp && canCustomiseApp(shellApp) && !canChangeApp(shellApp) && (keeping?.isOwner && !keeping.retired && canCarryOn(shellApp.id)
+          ? <Button onClick={() => { carryOnInBuilder(shellApp.id, keeping.name, keeping.newest ?? ""); props.onClose(); }}>Change in Builder</Button>
+          : <Button onClick={() => { customiseAppInBuilder(shellApp); props.onClose(); }}>Make a copy…</Button>
         )}
         {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
@@ -168,6 +174,7 @@ export function AppDetail(props: {
         Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
       </div>}
       {blockWords && <BlockWords block={blockWords} sheet />}
+      {keptAt && keeping && <KeepBanner at={keptAt} keeping={keeping} installed={e.installed} />}
       <div class="lib-lead">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={48} />
         <div class="lib-lead-t">
@@ -244,7 +251,7 @@ export function AppDetail(props: {
         <Cap>About</Cap>
         <KV keyWidth={110} rows={[
           ["Version", versionLine],
-          ["Publisher", e.publisher],
+          keptAt && keeping ? ["Looked after by", <KeeperValue at={keptAt} keeping={keeping} />] : ["Publisher", e.publisher],
           ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
           ["From", <span class="lib-cap1">{sourceText(e.source)}</span>],
           ["Available to", e.availability === "required" ? "Required here" : AVAILABLE_TO[e.scopeKind] ?? e.scopeKind],

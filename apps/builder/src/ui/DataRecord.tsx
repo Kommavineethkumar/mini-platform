@@ -67,7 +67,7 @@ export function DataRecord({ t, tables, rows, bulk, named, record, onSave, onDel
       <div class="bd-dv-form">
         {why && <p class="bd-dv-why">{why}</p>}
         {fieldsOf(t).map((f) => (shown(f)
-          ? (opened || !f.works) && !(f.type === "file" && !opened) && <div key={f.name} class="bd-dv-shown"><span class="lbl">{label(f)}</span><div>{opened && <Value f={f} r={f.works ? tools.work(t, opened) : opened} bulk={bulk} whole />}{f.works && <span class="muted small">Worked out from other fields</span>}{f.type === "file" && !locked && <span class="muted small">Change it in the app</span>}</div></div>
+          ? (opened || !f.works) && !(f.type === "file" && !opened) && <div key={f.name} class="bd-dv-shown"><span class="lbl">{label(f)}</span><div>{opened && <Value t={t} f={f} r={f.works ? tools.work(t, opened) : opened} bulk={bulk} whole />}{f.works && <span class="muted small">Worked out from other fields</span>}{f.type === "file" && !locked && <span class="muted small">Change it in the app</span>}</div></div>
           : <FieldBox key={f.name} f={f} value={typed[f.name] ?? ""} named={named} disabled={busy} onChange={(v) => { setTyped((now) => ({ ...now, [f.name]: v })); setWrong(""); }} {...(about === f ? { error: wrong } : {})} />
         ))}
         {links.length > 0 && (

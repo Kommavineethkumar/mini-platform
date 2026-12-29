@@ -85,6 +85,18 @@ describe("sharing", () => {
     expect(dialog()).not.toContain("hidden in Excel");
   });
 
+  it("names the columns the person hides here, which go along", async () => {
+    await mount(); await openFile();
+    await act(async () => { everyPlace()[0]?.desk.layOut({ shown: [0] }); }); await wait();
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).toContain("2 rows in 2 columns");
+    expect(dialog()).toContain("The column “Town” is hidden here. It goes along too.");
+    await press("Cancel");
+    await act(async () => { everyPlace()[0]?.desk.layOut({ shown: undefined }); }); await wait();
+    await press("More"); await press("Share with Flat 4…");
+    expect(dialog()).not.toContain("hidden here");
+  });
+
   it("leaves nothing half there when it does not get through", async () => {
     await mount(); await openFile();
     await press("More"); await press("Share with Flat 4…");
@@ -309,8 +321,11 @@ describe("one table, several people", () => {
   });
 
   it("lets a viewer look, copy and nothing else", async () => {
+    const who = vi.fn(); Object.assign(team.collab, { who });
     lunch(); await mount("viewer"); await open();
     expect(line()).toContain("You can look at this table but not change it.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     expect(button("Add a row")).toBeUndefined();
     await act(async () => grid().focus()); await key("Enter");
     expect(document.querySelector(".tb-field.open")).toBeNull();
@@ -442,6 +457,33 @@ describe("one table, several people", () => {
     expect([root.textContent?.includes("This table is not in Flat 4 any more."), host.onShow]).toEqual([true, null]);
     await press("All tables");
     expect(root.textContent).toContain("Open a table");
+  });
+
+  it("taken off while somebody was away and wrote in it, it says that their words are kept", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => team.setStatus("offline"));
+    await key("ArrowDown"); await key("Enter"); await words("Wild rice"); await key("Enter", field()); await wait(40);
+    await act(async () => { team.setStatus("live"); team.drop("tables", "t:lunch"); }); await wait();
+    expect(root.textContent).toContain("What you changed while you were offline is kept, and is in the table if somebody brings it back");
+    await press("All tables");
+    // Nothing waits in another table that goes.
+    team.put("tables", "asha", "t:dinner", { ...LUNCH, name: "Dinner" }); await wait();
+    await act(async () => { all(".files-open").find((b) => b.textContent?.includes("Dinner"))?.click(); }); await wait(40);
+    await act(async () => team.drop("tables", "t:dinner")); await wait();
+    expect([root.textContent?.includes("This table is not in Flat 4 any more."), root.textContent?.includes("while you were offline")]).toEqual([true, false]);
+  });
+
+  it("does not call a team's table empty that this device never had, and shows it once the team is reached", async () => {
+    lunch(); await mount();
+    const rowsOf = team.all("table-lunch"); for (const e of rowsOf) team.drop("table-lunch", e.id);
+    await act(async () => team.setStatus("offline")); await open();
+    expect(root.textContent).toContain("This table was never opened on this device, so its rows are not here yet.");
+    expect([grid(), button("Add a row")]).toEqual([null, undefined]);
+    await act(async () => { for (const e of rowsOf) team.put("table-lunch", "asha", e.id, e.value); team.setStatus("live"); }); await wait(40);
+    expect(rows()[0]).toContain("Dal");
+    // Emptied by hand on the way home, it is an empty table and nothing else.
+    await act(async () => { team.setStatus("offline"); for (const e of rowsOf) team.drop("table-lunch", e.id); }); await wait(40);
+    expect(root.textContent).not.toContain("never opened");
   });
 
   it("can be linked by somebody who may only look, and a file of one's own can not", async () => {

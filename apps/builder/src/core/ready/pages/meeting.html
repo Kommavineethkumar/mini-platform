@@ -99,6 +99,10 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
   .rows div { grid-column: 1 / -1; justify-content: flex-end; }
   .rows .button.icon { width: 40px; }
 }
+@media (max-width: 300px) {
+  .order .step { grid-template-columns: 26px minmax(0, 1fr); row-gap: 2px; }
+  .order small { grid-column: 2; }
+}
 @media (pointer: coarse) { .keys { display: none; } }
 </style>
 </head>
@@ -190,7 +194,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
       <button class="button quiet" type="button" id="f-copy">Make a copy</button>
       <span class="grow"></span>
       <button class="button quiet" type="button" id="f-cancel">Cancel</button>
-      <button class="button primary">Save</button>
+      <button type="submit" class="button primary">Save</button>
     </div>
   </form>
 </dialog>
@@ -219,7 +223,7 @@ const kept = (key, or) => { const v = load(key, or); return Array.isArray(v) ? v
 let agendas = kept("agendas", STARTERS);
 let meetings = kept("meetings", []);
 let chosen = load("chosen", "weekly");
-let currency = load("currency", null) || OF_PLACE[String(navigator.language || "").split("-")[1]] || (/^(de|fr|es|it|nl|pt|fi|el|sk|sl|et|lv|lt|ga)\b/.test(navigator.language || "") ? "EUR" : "USD");
+let currency = load("currency", null) || OF_PLACE[window.miniHome?.country || String(navigator.language || "").split("-")[1]] || (/^(de|fr|es|it|nl|pt|fi|el|sk|sl|et|lv|lt|ga)\b/.test(navigator.language || "") ? "EUR" : "USD");
 let view = load("view", "meeting");
 /** The meeting that runs: its agenda, the item it is at, the time each item had (took, in ms), and since when this stretch runs. */
 let run = load("run", null);

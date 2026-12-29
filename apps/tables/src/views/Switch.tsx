@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Desk, OpenFile } from "../desk";
 import { TABLE } from "./look";
 import { VIEWS, type ViewKind, viewOf } from "./registry";
-import { NameView, type Naming, SavedList, SavedPage } from "./SavedMenu";
+import { NameView, SavedPage } from "../later";
+import { type Naming, SavedList } from "./SavedMenu";
 import { tileStep } from "./tiles";
 import "./views.css";
 

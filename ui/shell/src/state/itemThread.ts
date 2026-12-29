@@ -13,7 +13,7 @@ import { forgetHanded } from "./awayHanded";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, offIndex, orgPath, wroteIn } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
-import { itemDid, itemMoment, sharedRef } from "./sharedItems";
+import { itemDid, itemHanded, itemMoment, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
 import { addWaiting, dropWaiting, isAway, leaveWaiting, outOfReach, sendWaiting, waitingAt } from "./waitingComments";
 
@@ -276,7 +276,7 @@ const TOO_LONG = "That is too long for one comment. Split it in two.";
 const newId = (): string => `itm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 /** Send one message, in a channel made for it when there is none yet, and note it in the index. */
-async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string, via?: string): Promise<{ message: Message; noted: string | null }> {
+async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string, via?: string, replyTo?: string): Promise<{ message: Message; noted: string | null }> {
   if (utf8Bytes(body) > MESSAGE_LIMITS.bodyBytes) throw new Error(TOO_LONG);
   const { item, ref } = t, by = meIn(item.scope);
   const open = thread.peek();
@@ -287,7 +287,7 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
     id = c.id;
     patch(ref, (now) => ({ conversation: c.id, names: { ...now.names, ...c.names } }));
   }
-  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}), ...(via ? { via } : {}) });
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}), ...(via ? { via } : {}), ...(replyTo ? { replyTo } : {}) });
   const message = parseMessage(r?.message);
   if (!message) throw new Error("The Portal did not answer properly.");
   patch(ref, (now) => ({ messages: withMessages(now, [message]) }));
@@ -299,11 +299,13 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
   try { await changeEntry(item, id, then(message, by)); return { message, noted: null }; } catch (e) { return { message, noted: explain(e) }; }
 }
 
-/** What became of something said. `warning`: it went, and there is something the person should still know. `later`: it could not get out. */
-export type Said = { ok: true; warning?: string; later?: true } | { ok: false; message: string; later?: true };
+/** What became of something said. `warning`: it went, and there is something the person should still know. `later`: it could not get out. `there`: it went before, in other words. */
+export type Said = { ok: true; warning?: string; later?: true } | { ok: false; message: string; later?: true; there?: true };
 /** No connection, or no answer in time: the same message can go again. */
 const noWayOut = (e: unknown): boolean => e instanceof TypeError || (e instanceof HostError && (e.code === "upstream_error" || e.code === "timeout"));
-const notSaid = (e: unknown): Said => ({ ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e), ...(noWayOut(e) ? { later: true } : {}) });
+/** The Portal has a message with this `clientId`, and it says something else. */
+export const saidBefore = (e: unknown): boolean => e instanceof HostError && e.status === 409 && (e.detail as { code?: unknown } | undefined)?.code === "client_id_reused";
+const notSaid = (e: unknown): Said => ({ ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e), ...(noWayOut(e) ? { later: true } : {}), ...(saidBefore(e) ? { there: true } : {}) });
 
 /** Send what is in the composer. Without a connection it waits and goes by itself (waitingComments.ts); a refused one stays the draft. */
 export async function sendComment(t: Thread, d: Draft): Promise<Said> {
@@ -325,10 +327,10 @@ export async function sendComment(t: Thread, d: Draft): Promise<Said> {
 }
 
 /** Send a comment's body, or a question's. `gone`: it is on the Portal, whatever else is to be said of it. */
-export async function sendWords(t: Thread, picked: readonly Person[], body: string, clientId: string, gone: (m: Message) => void, subject?: string): Promise<Said> {
+export async function sendWords(t: Thread, picked: readonly Person[], body: string, clientId: string, gone: (m: Message) => void, subject?: string, replyTo?: string): Promise<Said> {
   try {
     const known = !!untracked(() => entryOf(t.item));
-    const { message, noted } = await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }), subject);
+    const { message, noted } = await say(t, body, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }), subject, undefined, replyTo);
     gone(message);
     // When the index did not take it, the next person to open the discussion puts that right. For the first comment nobody can.
     if (noted && !known) return { ok: true, warning: `Your comment is sent, but teammates will not see this discussion listed. ${noted}` };
@@ -337,11 +339,14 @@ export async function sendWords(t: Thread, picked: readonly Person[], body: stri
   } catch (e) { return notSaid(e); }
 }
 
-/** Send a comment that waited, whether or not its item's sheet is open. */
-export async function sendKept(item: DiscussedItem, picked: readonly Person[], body: string, clientId: string): Promise<Said> {
+/** This person is in an item's discussion from now on: only who is in it may read what was said there. */
+export const joinTalk = async (item: DiscussedItem): Promise<void> => { await join(item); };
+
+/** Send a comment that waited, whether or not its item's sheet is open. `replyTo`: the message it answers, whose writer hears of it. */
+export async function sendKept(item: DiscussedItem, picked: readonly Person[], body: string, clientId: string, replyTo?: string): Promise<Said> {
   try {
     const open = thread.peek(), here = open?.ref === refOf(item) && open.status === "ready" && open.conversation;
-    return await sendWords(here ? { ...open, item } : quietThread(item, await join(item)), picked, body, clientId, () => {});
+    return await sendWords(here ? { ...open, item } : quietThread(item, await join(item)), picked, body, clientId, () => {}, undefined, replyTo);
   } catch (e) { return notSaid(e); }
 }
 
@@ -360,10 +365,13 @@ export async function answerThread(item: DiscussedItem, text: string, clientId: 
 /** Resolve, reopen, or take back who it is with. Null when done, else why not. */
 export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Promise<string | null> {
   if (!t.conversation) return null;
+  // Whoever gave it has it again. When the one who got it is done with it, it was theirs all the same.
+  const me = meIn(t.item.scope).id, was = kind === "done" ? untracked(() => entryOf(t.item))?.with : undefined;
   try { await changeEntry(t.item, t.conversation, kind === "reopen" ? { kind } : { kind, at: Date.now(), by: meIn(t.item.scope) }); }
   catch (e) { return explain(e); }
   // Settled by this person themselves: no news when they are back.
   if (kind !== "reopen") forgetHanded(t.item);
+  if (was?.by.id === me && was.to.id !== me) itemHanded(t.item, null);
   if (kind === "resolve") { itemDid(t.item, DID_ITS_DISCUSSION); itemMoment(t.item, { m: "settled" }); }
   return null;
 }
@@ -411,7 +419,7 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT, via);
     itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
-    if (!(await notReached(t, [`user:${to.id}`], [])).length) { if (!via) itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
+    if (!(await notReached(t, [`user:${to.id}`], [])).length) { itemHanded(t.item, to.id); if (!via) itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
     // Nobody is told an item is with someone who cannot open it.
     const id = onScreen(t).conversation;
     if (id) await changeEntry(t.item, id, { kind: "done" }).catch(() => {});
@@ -433,6 +441,7 @@ export async function handItem(item: DiscussedItem, to: Actor, clientId: string)
   const m = parseMessage(r?.message);
   if (!m) throw new Error("The Portal did not answer properly.");
   await changeEntry(item, id, { kind: "hand", seq: m.seq, at: m.at, by, to });
+  itemHanded(item, to.id);
 }
 
 export const newClientId = newId;

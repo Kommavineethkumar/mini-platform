@@ -8,35 +8,36 @@
 // A request the team does not take on goes off the board, and `no:<task>` keeps why for a while, so that whoever asked can read it.
 // Pure: useForms.ts keeps them, RequestForms.tsx draws them.
 import { userAddress } from "@mini/types";
+import {
+  ABOUT_MAX, CHOICE_MAX, LABEL_MAX, MAX_CHOICES, MAX_FORMS, TITLE_MAX, YES, answerTo as answer, asksWords, cleanName, formLine as line, formOrder, formText as text, headProblem, isFormTime as isTime, isNamed as named, nameTaken,
+  type Answers, type AskKind, type Named,
+} from "@mini/types/requestForm";
 import { bare, type Person } from "./core";
 import { dueWords } from "./howGoing";
 import { TASK_ID, rec } from "./linkedWork";
 import type { NewTask } from "./portal";
 
 export const FORMS_ROOM = "board.forms", REQUESTS_ROOM = "board.requests";
-export const MAX_FORMS = 30, MAX_ASKS = 10, MAX_CHOICES = 12;
-export const NAME_MAX = 60, ABOUT_MAX = 300, LABEL_MAX = 120, CHOICE_MAX = 80;
+// What a form asks and what an answer has to be is the same for every request form (sdk/types/requestForm.ts).
+export {
+  ABOUT_MAX, CHOICE_MAX, FORM_CHANGED, FORM_FAILED, FORM_GONE, FORM_NOT_SENT, LABEL_MAX, LONG_MAX, MAX_ASKS, MAX_CHOICES, MAX_FORMS, NAME_MAX, TITLE_MAX, YES,
+  answerProblems, asksWords, cleanName, formOfKey, nameTaken, newFormId, type Answers, type AskKind, type Named,
+} from "@mini/types/requestForm";
 /** The longest label a task takes (`clean_labels` in crates/mini-portal/src/tasks.rs), and the longest one a form that was saved before could hold. */
 export const TAG_MAX = 24;
 const SAVED_TAG_MAX = 40;
 /** A task takes no more labels than this. */
 const MOST_TAGS = 8;
-/** A task's own limits (crates/mini-portal/src/tasks.rs). */
-export const TITLE_MAX = 200, NOTES_MAX = 10_000;
-export const LONG_MAX = 4_000;
-const ID_MAX = 200, FORM_ID = /^form\.[a-z0-9][a-z0-9-]{5,39}$/, ASK_ID = /^[a-z0-9]{1,24}$/;
-/** The form a shared item's key names (a form's own id, `form.<id>`), or undefined. Whether it is there, the board says. */
-export const formOfKey = (key: string): string | undefined => (FORM_ID.test(key) ? key : undefined);
-export const newFormId = (random: () => string = () => crypto.randomUUID()): string => `form.${random().toLowerCase()}`;
+/** A task's own limit, as TITLE_MAX is one (crates/mini-portal/src/tasks.rs). */
+export const NOTES_MAX = 10_000;
+const ASK_ID = /^[a-z0-9]{1,24}$/;
 
-export type AskKind = "line" | "text" | "choice" | "due" | "date" | "yes";
 /** In the order they are offered. */
 export const ASK_KINDS: readonly { value: AskKind; label: string }[] = [
   { value: "line", label: "Short answer" }, { value: "text", label: "Long answer" }, { value: "choice", label: "Pick from a list" },
   { value: "due", label: "Due date of the task" }, { value: "date", label: "Another date" }, { value: "yes", label: "Tick box" },
 ];
 export interface FormAsk { id: string; kind: AskKind; label: string; need?: true; choices?: string[]; /** What is picked is a label of the task, so its card says it. */ tag?: true }
-export interface Named { id: string; name: string }
 /** `asks[0]` is a short answer that has to be given: it is the task's title. `at`: when it was last saved (ms). */
 export interface FormEntry {
   v: 1; name: string; about?: string; asks: FormAsk[];
@@ -47,17 +48,8 @@ export interface FormEntry {
   by: Named; at: number;
 }
 export interface RequestForm extends FormEntry { id: string }
-export type Answers = Readonly<Record<string, string>>;
-
-const line = (t: string, most: number): string => t.replace(/\s+/g, " ").trim().slice(0, most).replace(/[\uD800-\uDBFF]$/, "").trim();
-export const cleanName = (t: string): string => line(t, NAME_MAX);
-export const YES = "yes";
 
 // ---------------------------------------------------------------- what the room holds
-
-const text = (v: unknown, most: number): v is string => typeof v === "string" && v.length > 0 && v.length <= most && v.trim() === v;
-const named = (v: unknown): boolean => { const r = rec(v); return !!r && text(r.id, ID_MAX) && typeof r.name === "string" && r.name.length <= LABEL_MAX; };
-const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
 function askProblem(v: unknown): string | null {
   const a = rec(v);
@@ -72,29 +64,21 @@ function askProblem(v: unknown): string | null {
 }
 /** Why this is not an entry of the room, or null. Asked of what is written and of what is read. */
 export function formProblem(id: string, value: unknown): string | null {
-  const f = rec(value);
-  if (!FORM_ID.test(id)) return "a form's id is form.<id>";
-  if (f?.v !== 1) return "a form is an object with v: 1";
-  if (!text(f.name, NAME_MAX) || cleanName(f.name) !== f.name) return `a name is 1 to ${NAME_MAX} characters on one line`;
-  if (f.about !== undefined && !text(f.about, ABOUT_MAX)) return `about is 1 to ${ABOUT_MAX} characters`;
-  const asks = f.asks;
-  if (!Array.isArray(asks) || !asks.length || asks.length > MAX_ASKS) return `a form has 1 to ${MAX_ASKS} questions`;
+  const f = rec(value), why = headProblem(id, f);
+  if (why || !f) return why ?? "a form is an object with v: 1";
+  const asks = f.asks as FormAsk[];
   for (const a of asks) { const why = askProblem(a); if (why) return why; }
-  if (new Set(asks.map((a: FormAsk) => a.id)).size !== asks.length) return "two questions have one id";
-  if (asks[0].kind !== "line" || asks[0].need !== true) return "the first question is a short answer that is needed";
-  if (asks.filter((a: FormAsk) => a.kind === "due").length > 1) return "a form asks for one due date";
+  if (new Set(asks.map((a) => a.id)).size !== asks.length) return "two questions have one id";
+  if (asks[0]?.kind !== "line" || asks[0].need !== true) return "the first question is a short answer that is needed";
+  if (asks.filter((a) => a.kind === "due").length > 1) return "a form asks for one due date";
   if (f.column !== undefined && !named(f.column)) return "column is {id, name}";
   if (f.give !== undefined && !named(f.give)) return "give is {id, name}";
-  if (f.label !== undefined && !text(f.label, SAVED_TAG_MAX)) return `label is 1 to ${SAVED_TAG_MAX} characters`;
-  if (f.shut !== undefined && f.shut !== true) return "shut is true or left out";
-  if (!named(f.by)) return "by is who saved it: {id, name}";
-  return isTime(f.at) ? null : "at is a time in milliseconds";
+  return f.label === undefined || text(f.label, SAVED_TAG_MAX) ? null : `label is 1 to ${SAVED_TAG_MAX} characters`;
 }
 /** The forms of a room, by name, those that take no requests last. */
 export const readForms = (entries: Iterable<{ id: string; value: unknown }>): RequestForm[] =>
   [...entries].flatMap(({ id, value }) => (formProblem(id, value) ? [] : [{ ...(value as FormEntry), id }]))
-    .sort((a, b) => Number(!!a.shut) - Number(!!b.shut) || a.name.localeCompare(b.name, undefined, { numeric: true }) || (a.id < b.id ? -1 : 1));
-export const nameTaken = (name: string, forms: readonly RequestForm[], but?: string): boolean => forms.some((f) => f.id !== but && f.name.toLocaleLowerCase() === cleanName(name).toLocaleLowerCase());
+    .sort(formOrder);
 
 /** A room's entries as the portal gives them, without those that were removed. */
 export function entriesOf(raw: unknown): { id: string; value: unknown; by: string }[] {
@@ -150,11 +134,13 @@ export const refusedOf = (requests: RequestsByTask, refusals: Refusals, me: stri
   }).sort((a, b) => b.no.at - a.no.at).slice(0, 5);
 /** "Priya: “We have no budget for it.”", under a request that was turned down. */
 export const refusedWords = ({ by, why }: Refusal): string => `${by.name || "A teammate"}${why ? `: “${why}”` : " gave no reason"}`;
-/** The form this task was asked for with, by name. Only the word of whoever added the task counts: a teammate cannot say it for them. */
-export const askedWith = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): string | undefined => {
+/** The request this task was made with. Only the word of whoever added the task counts: a teammate cannot say it for them. */
+export const requestFor = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): StoredRequest | undefined => {
   const r = requests.get(task.id);
-  return r && task.createdBy && bare(task.createdBy.id) === r.person ? r.form.name : undefined;
+  return r && task.createdBy && bare(task.createdBy.id) === r.person ? r : undefined;
 };
+/** The form this task was asked for with, by name. */
+export const askedWith = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): string | undefined => requestFor(requests, task)?.form.name;
 
 // ---------------------------------------------------------------- making a form
 
@@ -234,24 +220,6 @@ export function formOf(d: FormDraft, o: { columns: readonly Named[]; people: rea
 
 // ---------------------------------------------------------------- filling one in
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const answer = (a: FormAsk, answers: Answers): string => {
-  const v = (answers[a.id] ?? "").trim();
-  if (a.kind === "line") return line(v, a.need ? TITLE_MAX : LONG_MAX);
-  if (a.kind === "choice") return a.choices?.includes(v) ? v : "";
-  if (a.kind === "date" || a.kind === "due") return DAY.test(v) ? v : "";
-  return a.kind === "yes" ? (v === YES ? YES : "") : v.slice(0, LONG_MAX);
-};
-/** What still stops these answers from being sent, by question. */
-export function answerProblems(form: Pick<FormEntry, "asks">, answers: Answers, today: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const a of form.asks) {
-    const v = answer(a, answers);
-    if (a.need && !v) out[a.id] = a.kind === "choice" ? "Pick one." : a.kind === "date" || a.kind === "due" ? "Pick a date." : "This one needs an answer.";
-    else if (a.kind === "due" && v && v < today) out[a.id] = "This day has passed. Pick another.";
-  }
-  return out;
-}
 /** What was answered besides the title, as the task's notes: they are plain text on the Board, so each answer stands under its question. */
 export function answersText(form: Pick<FormEntry, "name" | "asks">, answers: Answers): string {
   const parts = form.asks.slice(1).flatMap((a) => {
@@ -278,7 +246,6 @@ export const tooLong = (notes: string): string => (notes.length > NOTES_MAX ? `Y
 
 // ---------------------------------------------------------------- words
 
-export const asksWords = (n: number): string => (n === 1 ? "1 question" : `${n} questions`);
 /** "3 questions · Goes to To do · Given to Priya", for a form in the list. */
 export function formWords(f: FormEntry, b: { columns: readonly Named[]; people: readonly Pick<Person, "id" | "name">[] }): string {
   const column = b.columns.find((c) => c.id === f.column?.id) ?? b.columns[0], give = b.people.find((p) => p.id === f.give?.id);
@@ -291,8 +258,4 @@ export const seenBy = (place: string): string =>
 export const FORMS_FULL = `There are ${MAX_FORMS} forms here, as many as Board keeps. Remove one first.`;
 export const FORMS_OFFLINE = "You are offline. Forms can be changed when you are back online.";
 export const FORMS_LOOK_ONLY = "You can only view this board now, so its forms stay as they are.";
-export const FORM_GONE = "That form is not here any more.";
-export const FORM_CHANGED = "Somebody changed this form meanwhile, so yours was not saved over it. Open it again to see theirs.";
-export const FORM_NOT_SENT = "Your request was not sent.";
 export const FORM_MOVED_ON = "This form or its board was changed while it was open, so your request was not sent yet. Check your answers, then send it.";
-export const FORM_FAILED = "The form was not changed. Check your connection and try again.";

@@ -71,10 +71,11 @@ export const sharedInfoOf = (v: Pick<SharedView, "scope" | "appId" | "key">): Sh
   sharedInfos.value.get(sharedRef(v.scope.key, v.appId, v.key)) ?? NO_SHARED_INFO;
 
 /** An app's `shared.ask`: who draws the discussion and the hand-over listens here. */
-export const sharedAsked = signal<{ view: SharedView; act: SharedAsk; to?: SharedTo } | null>(null);
-export function askShared(itemId: string, act: SharedAsk, to?: SharedTo): void {
-  const view = sharedViews.peek().get(itemId);
-  if (view && sharedInfoOf(view).available) sharedAsked.value = { view, act, ...(to ? { to } : {}) };
+export const sharedAsked = signal<{ view: SharedView; act: SharedAsk; to?: SharedTo; note?: string } | null>(null);
+export function askShared(itemId: string, act: SharedAsk, to?: SharedTo, note?: string): void {
+  const view = sharedViews.peek().get(itemId), info = view && sharedInfoOf(view);
+  // What `asks` names is open to somebody who may only look too, where talking and handing over are not.
+  if (view && (info?.available || info?.asks?.includes(act))) sharedAsked.value = { view, act, ...(to ? { to } : {}), ...(note ? { note } : {}) };
 }
 
 /** An item somebody did something to. */
@@ -85,22 +86,33 @@ export function itemDid(item: DoneItem, words?: string): void { for (const tap o
 /** Told when this person does one of the things a team's rules start with (teamRulesOpen.ts). Null: of what they said of its look, nothing is left. */
 export const momentTaps = new Set<(item: DoneItem, moment: Moment | null) => void>();
 export function itemMoment(item: DoneItem, moment: Moment | null): void { for (const tap of momentTaps) tap(item, moment); }
+/** Told when this person hands an item to somebody, by any of the ways there are, or takes it back (null). For the app it is an item of (AppFrame). */
+export const handTaps = new Set<(item: Pick<SharedView, "scope" | "appId" | "key">, to: string | null) => void>();
+export function itemHanded(item: Pick<SharedView, "scope" | "appId" | "key">, to: string | null): void { for (const tap of handTaps) tap(item, to); }
 /** An app's `shared.did`: about the item its view shows, or `named` (one of a list it shows), if it is one of a team's. */
 export function sharedDid(itemId: string, words?: string, named?: Said): void {
   const view = named ? untracked(() => inTeam(itemId, named, contexts.value)) : sharedViews.peek().get(itemId);
   if (view) itemDid(view, words);
 }
 
-/** An item its owner has taken back: it is not the team's any more. */
-export type GoneItem = Pick<SharedView, "scope" | "appId" | "key"> & { viewId?: string };
+/** An item its owner has taken back: it is not the team's any more. `under`: all of the app's whose keys start with `key`. */
+export type GoneItem = Pick<SharedView, "scope" | "appId" | "key"> & { viewId?: string; under?: true };
 /** Told of each item this person took back (state/takenBack.ts). */
 export const goneTaps = new Set<(item: GoneItem) => void>();
 /** Those that are still being taken out of what the team sees, by `sharedRef(scope, "", id)`: what is said of one meanwhile waits. */
 export const owing = new Set<string>();
-/** An app's `shared.gone`: the item named is no longer shared, in the team the view works in. */
-export function sharedGone(named: Pick<Said, "appId" | "viewId" | "key" | "bound">): void {
-  const view = untracked(() => inTeam("", { ...named, title: "" }, contexts.value));
-  if (view) for (const tap of goneTaps) tap({ scope: view.scope, appId: view.appId, key: view.key, viewId: view.viewId });
+/**
+ * An app's `shared.gone`: the item named is no longer shared, in the team the view works in. `under`: nor is any whose key starts so,
+ * in the whole workspace. An app that shares with a workspace is opened in its projects too, and an item is told of where it was open.
+ */
+export function sharedGone(named: Pick<Said, "appId" | "viewId" | "key" | "bound">, under?: true): void {
+  const tree = contexts.peek(), { bound } = named;
+  const projects = tree?.accounts.find((a) => a.id === bound?.account)?.orgs.find((o) => o.id === bound?.org)?.workspaces.find((w) => w.id === bound?.workspace)?.projects ?? [];
+  const places = under && bound ? [undefined, ...projects.map((p) => p.id)].map((project) => ({ ...bound, project })) : [bound];
+  for (const place of places) {
+    const view = untracked(() => inTeam("", { ...named, title: "", bound: place }, tree));
+    if (view) for (const tap of goneTaps) tap({ scope: view.scope, appId: view.appId, key: view.key, viewId: view.viewId, ...(under ? { under } : {}) });
+  }
 }
 
 /**

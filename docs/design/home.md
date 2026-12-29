@@ -10,14 +10,14 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | Greeting | "Good morning", with the account's name, and the date | This device's clock and the signed-in account | Never. Without an account there is no name |
 | The question | Asks the Agent, as many lines as it takes (Shift+Enter for a new one), sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
 | Ideas | Three things worth asking the Agent for, and "More ideas" (`agent-ideas.md`). A press asks, or opens the Agent with the words to finish | The shared list of ideas, for the apps that are here | No Agent is installed, the person has three chats with it, or the row was put away on this device |
-| Today across your workspaces | Only with its lab on. What is left of today in each workspace, a lane each on one line of hours, the one in front first; events of two workspaces that are on at the same time, marked and said in words; how many Board tasks are due today or late. Six workspaces, then "And 2 more workspaces" | Schedule's and Board's own lists, read in each workspace as the person | The lab is off, there is one workspace, someone else may be looking, or no other workspace has an event left today or a task due |
+| Your work across workspaces | Only with its lab on. What is left of today in each workspace, a lane each on one line of hours, the one in front first; events of two workspaces that are on at the same time, marked and said in words. Six workspaces, then "And 2 more workspaces". Under it one list from every workspace: what waits on the person, in the inbox's order, then their open tasks and the dated records of apps that are not from Mini, by day; each row with its workspace. Six rows, then "Show 3 more" | Schedule's own list; the inbox and the tasks of each organisation as its Portal gives them to the person; Board's list in a personal workspace; the apps' own `dates.items` | The lab is off, there is one workspace, someone else may be looking, or nothing of it is in another workspace |
 | Kept on Home | Only with its lab on. What the person keeps here, from any app and any of their workspaces, in their own order: its name, then the line they wrote or its app, and the workspace when it is not the one in front. Five, then "Show 2 more". Under them, up to three widgets as cards of one height | The person's own list on this computer, and the widgets' data as the sidebar has it | The lab is off, nothing is kept, the page is a project's, or someone else may be looking |
 | Right now | Requests waiting for an answer, rows that wait on the person, what is on now or starts within 15 minutes (a live session), runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more". Last, one line for the items teammates changed that no row above names: "Priya and Sam changed 5 things since you were here", which opens "What changed" | Who is here, the discussions' index, the inbox, the team layout and the list of what changed, which Mini keeps already | A personal workspace, or no news |
 | Polls | A question a teammate asked everybody here, with its answers to press; the others as rows; and what came of one that closed, until "Got it" (`collaboration-framework.md`, "A poll for everyone") | The room `core/asked` | A personal workspace, or no poll |
 | Look back | A teammate asks how a piece of work went, and how many have written; and what came of one that closed, until "Got it" (`collaboration-framework.md`, "A look back") | The room `core/asked` | A personal workspace, or no look back |
 | Goals | What this workspace or project is working toward, three at most: its name, how far it is by the work it is linked to ("3 of 7 done"), the day it is due, and a bar. A press opens the goal with its work (`project-starters.md`, "Goals") | The room `core/goals`, and the board and milestones once there is a goal | A personal workspace, or no goal |
-| How the week went | A teammate's recap of this week or the last one: their own words, then goals, what was finished, decided and is still open, three lines of each (`project-starters.md`, "How the week went"). A card above the page's sections, until "Got it" | The room `core/goals`, which is read for the goals | Nobody shared one, it was read, something in the place waits for the person, or a personal workspace |
+| How the week went | A teammate's recap of this week or the last one: their own words, then goals, what was finished, decided and is still open, three lines of each, and the week in the apps the team made, as far as this person may open them (`project-starters.md`, "How the week went"). A card above the page's sections, until "Got it" | The room `core/goals`, which is read for the goals, and the records of the apps that the recap marks | Nobody shared one, it was read, something in the place waits for the person, or a personal workspace |
 | Your projects | Only with Projects on (a Labs switch). The projects of this workspace with something for the person since they were last in each: its tile and name, a band in the colours of the apps it is in, one line ("Waiting on you: Approve the budget · 1 changed", "3 changed: Launch notes, Pricing") and when the newest was. Four, then "Show more". A press goes into the project, where the cards say which things changed | The person's projects and the sidebar's rows, with a mark for each project on this computer | No project has news, the window is in a project (one line there), or someone else may be looking |
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
@@ -49,7 +49,7 @@ right-click on an app, the command bar, and Settings › General, where search f
 * **What stays put:** the greeting, the question under it, and the cards about people and handed over work, which come from teammates and go
   once they are read. They come right after the question, or after the ideas when those are first.
 * **Two columns in a wide pane** turn at "Pick up where you left off": the lists before it are on the left, it and what follows on the right.
-  When it is the first list, it is the left column. A part that takes the page's width (Apps, Today across your workspaces) starts a new pair.
+  When it is the first list, it is the left column. A part that takes the page's width (Apps, Your work across workspaces) starts a new pair.
 * **Hiding a part takes nothing from another:** what "With your team" named is in "Pick up" again, and news that was not shown is not seen.
   "Keep on Home" brings its section back when it was hidden. Hiding from a section's own menu has an Undo.
 * **Cover.** None, or one of eight drawings in the theme's own tokens, so each has a light and a dark face; small or tall. The greeting stands
@@ -110,11 +110,18 @@ quickly, and not at all with reduced motion. What is in Right now can also be on
 
 * **Nothing is made up and nothing is fetched for it.** Every row is something Mini already lists; a section with nothing in it
   is not drawn, so first use is the greeting, the question and the apps. The exceptions are the next two rules and the goals.
-* **Today across your workspaces reads, and only with its lab on** (`labs.acrossDay`). It asks Schedule for today's events and Board
-  for the person's tasks, through their own read-only actions, as the person, in each workspace they have. It asks when the page
-  comes up, when the window comes back to the front and on a workspace switch, and otherwise at most every five minutes while the
-  page is in sight. What it read is kept in memory until Mini closes and is never written down. Each read is a line in the activity log, under the
-  person's name, where Activity folds look-ups away.
+* **Your work across workspaces reads, and only with its lab on** (`labs.acrossDay`). It asks Schedule for today's events and the apps that
+  are not from Mini for the next seven days (`dates.items`, four apps a workspace at most), through their own read-only actions, as the
+  person, in each workspace they have. Each organisation's Portal is asked for what waits on the person there and for their tasks, which
+  gives nothing they could not open; a personal workspace's Board is asked for its tasks. It asks when the page comes up, when the window
+  comes back to the front and on a workspace switch, and otherwise at most every five minutes while the page is in sight. What it read is
+  kept in memory until Mini closes and is never written down, and nothing read in one workspace is sent to another. Each action is a line
+  in the activity log, under the person's name, where Activity folds look-ups away.
+* **It says whose a thing is, and says it once.** In a team's workspace a record shows only when its app says that it is the person's
+  (`yours`); the others stay in the app. A task somebody also asks about is one row. What the list shows before "Show more" is not
+  repeated in "With your team" (its inbox lines) or in "Pick up where you left off" (its tasks).
+* **A row opens where it lives:** in a pane beside, or by going there when there is no room for one. Opening what somebody asked marks it
+  read, also in the inbox of an organisation that is not in front; when that fails, it is unread again and a message says so.
 * **Coming up and Work on these ask, and only while a project's page is in sight.** They ask Schedule and the Board as the person, through
   those apps' own read-only actions, in the workspace in front: once for each thing the app can know, 24 things at most for both together
   and four questions at a time, the things put in last first. The Board is asked about notes, canvases and sessions; Schedule about
@@ -244,8 +251,9 @@ team is `state/homeTeam.ts` (rows and marks, pure), `state/homeTeamStore.ts` and
 `state/homeVisit.ts` (pure); inside a project it is `state/homeProject.ts` (pure),
 `frame/HomeProject.tsx` and `frame/homeProject.css`; Coming up is `state/homeComing.ts` (pure) and
 `frame/HomeComing.tsx`, Work on these is `state/homeWork.ts` (pure) and `frame/HomeWork.tsx`, both are asked for in `state/homeWorkStore.ts`
-and stand together in `frame/HomeAhead.tsx`; how they and the next one ask an app is `state/askApp.ts`; Today across your workspaces is `state/acrossDay.ts` (pure),
-`state/acrossDayStore.ts` (reading, opening) and `frame/HomeAcross.tsx`; Kept on Home is `state/homeKept.ts` (pure),
+and stand together in `frame/HomeAhead.tsx`; how they and the next one ask an app is `state/askApp.ts`; Your work across workspaces is `state/acrossDay.ts` (the hours) and
+`state/acrossWork.ts` (the list), both pure, `state/acrossDayStore.ts` (when it reads, opening), `state/acrossWorkStore.ts` (reading the list, marking read),
+`frame/HomeAcross.tsx`, `frame/HomeAcrossWork.tsx` and `frame/homeAcrossCommands.ts`; Kept on Home is `state/homeKept.ts` (pure),
 `state/homeKeptStore.ts` (saving, opening), `frame/HomeKept.tsx` and `frame/homeKeptCommands.ts`, and its drop is in `frame/sidebar/dnd.ts`; its widgets are
 `state/homeWidgets.ts` (pure), `state/homeWidgetsStore.ts` (keeping, saving) and `frame/HomeWidgets.tsx`; the pane itself is
 `EmptySlot` in `frame/Panes.tsx`; Arrange Home is `state/homeParts.ts` (the list of parts), `state/homeCovers.ts`, `state/homeArrange.ts` (pure),
@@ -254,5 +262,5 @@ and stand together in `frame/HomeAhead.tsx`; how they and the next one ask an ap
 `frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`,
 `state/homeProject.test.ts`, `frame/homeProject.ui.test.ts`, `state/homeWork.test.ts`, `frame/homeWork.ui.test.ts`,
 `state/homeComing.test.ts`, `frame/homeComing.ui.test.ts`,
-`state/homeProjectsNews.test.ts`, `state/homeVisit.test.ts`, `frame/homeProjects.ui.test.ts`, `state/acrossDay.test.ts`, `frame/homeAcross.ui.test.ts`,
+`state/homeProjectsNews.test.ts`, `state/homeVisit.test.ts`, `frame/homeProjects.ui.test.ts`, `state/acrossDay.test.ts`, `state/acrossWork.test.ts`, `frame/homeAcross.ui.test.ts`, `frame/homeAcrossWork.ui.test.ts`,
 `state/homeKept.test.ts`, `frame/homeKept.ui.test.ts`, `state/homeWidgets.test.ts`, `frame/homeWidgets.ui.test.ts`.

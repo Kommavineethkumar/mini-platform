@@ -27,11 +27,13 @@ type Manifest = { launcher?: { commands: Array<Record<string, unknown>>; search?
 const manifest = (d = draft()) => draftToManifest(d) as unknown as Manifest;
 
 /** The worker as the host reads it, over one pretend storage. */
-function worker(kv: Map<string, unknown>, d = draft()) {
+type Room = (name: string) => object;
+function worker(kv: Map<string, unknown>, d = draft(), room?: Room) {
   const text = unzipStored(installPackage(d))["worker.js"] ?? "";
   const table = new Function(`return ${text.replace(/^\/\/.*\nexport default /, "").replace(/;\s*$/, "")}`)() as Record<string, (i: unknown, c: unknown) => Promise<any>>;
   const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-  const cap = async (_c: string, op: string, args: Record<string, any> = {}) => {
+  const cap = async (c: string, op: string, args: Record<string, any> = {}) => {
+    if (c === "collab.room") return room ? room(args.room) : { live: false };
     const keys = [...kv.keys()].filter((k) => k.startsWith(String(args.prefix ?? ""))).sort();
     if (op === "getPrefix") return { entries: keys.slice(0, args.limit).map((key) => ({ key, value: copy(kv.get(key)) })) };
     if (op === "list") return { keys };
@@ -39,6 +41,8 @@ function worker(kv: Map<string, unknown>, d = draft()) {
     if (op === "getMany") return { values: Object.fromEntries(args.keys.filter((k: string) => kv.has(k)).map((k: string) => [k, copy(kv.get(k))])) };
     if (op === "set") kv.set(args.key, copy(args.value));
     if (op === "delete") kv.delete(args.key);
+    if (op === "deleteMany") for (const k of args.keys) kv.delete(k);
+    if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, copy(v));
     return { ok: true };
   };
   const run = (id: string, input: unknown = {}, kind?: string) => {
@@ -131,6 +135,15 @@ describe("the screen of one table", () => {
     expect(bo?.actions?.find((a) => a.title === "Delete customer")).toMatchObject({ do: "run", tone: "danger", action: "com.acme.shop.customers.remove.v1", input: { id: "c1" } });
   });
 
+  it("says a long text in plain words, finds it by them and by where a link goes, and edits what was typed", async () => {
+    const notes = "# Wedding\n- white roses\n- [the plan](https://plan.example/hall)";
+    const { screen } = worker(new Map([["tb:customers:c", rec("c", { name: "Asha", notes })]]));
+    const [asha] = (await screen({ table: "customers" })).items;
+    expect((asha?.detail as { text: string } | undefined)?.text).toBe("Wedding\n\u2022 white roses\n\u2022 the plan");
+    expect(asha?.actions?.find((a) => a.do === "form")).toMatchObject({ input: { notes } });
+    for (const query of ["wedding roses", "plan.example"]) expect((await screen({ table: "customers", query })).items[0]?.title).toBe("Asha");
+  });
+
   it("names what a record belongs to, and gives the form that name", async () => {
     const { screen } = worker(seed());
     const [order] = (await screen({ table: "orders" })).items;
@@ -217,6 +230,31 @@ describe("the screen of one table", () => {
   });
 });
 
+describe("what people do most with a record, right after opening it (core/app/quickActs.ts)", () => {
+  const TASKS = { tasks: { one: "task", title: "title", fields: { title: "text!", who: "text", status: "choice: Open | Doing | Done", due: "date" } } };
+  const late = () => new Map<string, unknown>([["tb:tasks:t1", rec("t1", { title: "Chairs", status: "Open", due: "2020-01-02" })]]);
+  it("is one press, saves that and nothing else, and is not offered twice", async () => {
+    const kv = late(), w = worker(kv, draft(page(TASKS, 'const tasks = mini.table("tasks");')));
+    const { items } = await w.screen({ table: "tasks" }), got = titles(byTitle(items, "Chairs")) ?? [];
+    expect(got.slice(0, 4)).toEqual(["Open task", "Mark as Doing", "Mark as done", "Move to tomorrow"]);
+    expect(new Set(got).size).toBe(got.length);
+    const act = byTitle(items, "Chairs")?.actions?.[1] as unknown as { action: string; input: object };
+    await w.run(act.action.replace(/^com\.acme\.shop\.|\.v1$/g, ""), act.input);
+    expect(kv.get("tb:tasks:t1")).toMatchObject({ title: "Chairs", status: "Doing", due: "2020-01-02" });
+  });
+  it("goes by the words of an app in another language, and is left out where Mini has no words of it", async () => {
+    const asked = async (lang: string, options: string) => {
+      const kv = late(), got = kv.get("tb:tasks:t1") as object;
+      kv.set("tb:tasks:t1", { ...got, status: options.split(" | ")[0] });
+      const tables = { tasks: { ...TASKS.tasks, fields: { ...TASKS.tasks.fields, status: `choice: ${options}` } } };
+      const { items } = await worker(kv, draft(page(tables, 'const tasks = mini.table("tasks");').replace("<html>", `<html lang="${lang}">`))).screen({ table: "tasks" });
+      return titles(byTitle(items, "Chairs")) ?? [];
+    };
+    expect((await asked("de", "Offen | In Arbeit | Erledigt")).slice(0, 4)).toEqual(["Open task", "Mark as In Arbeit", "Mark as Erledigt", "Move to tomorrow"]);
+    expect(await asked("cy", "Open | Doing | Done")).not.toContain("Move to tomorrow");
+  });
+});
+
 describe("every table at once: what Mini's search asks", () => {
   it("one section for each table with something, the rest counted, and forms to add when nothing is typed", async () => {
     const kv = seed();
@@ -244,6 +282,20 @@ describe("records shared with the workspace", () => {
     expect(items[0]?.detail?.facts?.at(-1)).toEqual({ label: "Shared", value: "As it was when Shop was last open here" });
     const uses = (items[0]?.actions ?? []).flatMap((a) => ("action" in a ? [a.action] : []));
     expect(new Set(uses)).toEqual(new Set(["com.acme.shop.customers.change-shared.v1", "com.acme.shop.customers.remove-shared.v1"]));
+  });
+  const NOW: Room = (name) => ({ live: true, entries: name.endsWith(".t-customers") ? [{ id: "N", value: { name: "New Nora", stage: "New", createdAt: 5 }, at: 9 }] : [] });
+  it("are what the workspace has now where it answers, and nothing says they are old", async () => {
+    const { items } = await worker(shared(), undefined, NOW).screen({ table: "customers" });
+    expect(items.map((i) => i.title)).toEqual(["New Nora"]);
+    expect(JSON.stringify(items)).not.toContain("last open here");
+  });
+  it("are not there where the workspace says no; the copy stands in only while it cannot be asked", async () => {
+    for (const code of ["forbidden", "not_found"]) {
+      const { items } = await worker(shared(), undefined, () => { throw Object.assign(new Error("no"), { code }); }).screen({ table: "customers", query: "sam" });
+      expect(items.map((i) => i.title).join()).not.toContain("Shared Sam");
+    }
+    const { items } = await worker(shared(), undefined, () => { throw Object.assign(new Error("away"), { code: "upstream_error" }); }).screen({ table: "customers" });
+    expect(items.map((i) => i.title)).toEqual(["Shared Sam"]);
   });
   it("without those actions a row only opens and copies", async () => {
     const { screen } = worker(shared(), draft(page(TABLES), { teamKey: undefined }));
@@ -276,30 +328,11 @@ describe("adding from the words that were typed (core/app/quickWords.ts)", () =>
     const go = it[0]?.actions?.[0] as { action: string; input: object };
     expect(go.action).toBe("com.acme.shop.customers.add.v1");
     const done = await w.run("customers.add", go.input, "user");
-    expect(done).toMatchObject({ item: { name: "Ana Ruiz", stage: "Regular", vip: true, notes: "likes tea" }, message: "Added Ana Ruiz to Shop.", undo: { action: "com.acme.shop.launcher.undo.v1", input: { table: "customers", id: done.item.id } } });
+    expect(done).toMatchObject({ item: { name: "Ana Ruiz", stage: "Regular", vip: true, notes: "likes tea" }, message: "Added Ana Ruiz to Shop.", undo: { action: "com.acme.shop.records.undo.v1", input: { changeId: expect.any(String) }, title: "Take Ana Ruiz out again" } });
     expect(manifest().actions.find((a) => a.id === done.undo.action)).toMatchObject({ sideEffect: "local", handler: "worker" });
-    expect(await w.run("launcher.undo", done.undo.input, "user")).toEqual({ message: "Took Ana Ruiz out of Shop again." });
+    expect(await w.run("records.undo", done.undo.input, "user")).toEqual({ restored: 1, leftCount: 0, message: "Took Ana Ruiz out of Shop again." });
     expect(kv.size).toBe(before);
-    await expect(w.run("launcher.undo", done.undo.input, "user")).rejects.toThrow("no longer in Shop");
-  });
-
-  it("the undo is the person's only, for a while, and never takes what was changed or is used since", async () => {
-    const kv = lately(), w = worker(kv);
-    const add = async () => (await w.run("customers.add", { name: "Ana" }, "user")).item.id as string;
-    // The Agent and other apps hear of no undo, and cannot call it to get around the question before removing.
-    expect(await w.run("customers.add", { name: "Bea" }, "agent")).toEqual({ item: expect.anything() });
-    expect(await w.run("customers.add", { name: "Bea" })).toEqual({ item: expect.anything() });
-    const id = await add(), input = { table: "customers", id };
-    for (const kind of ["agent", "app", "external", undefined]) await expect(w.run("launcher.undo", input, kind)).rejects.toThrow("Only the person");
-    await w.run("orders.add", { what: "Roses", customer: id });
-    await expect(w.run("launcher.undo", input, "user")).rejects.toThrow("Some orders belong to this customer now");
-    const other = await add(), key = `tb:customers:${other}`;
-    kv.set(key, { ...(kv.get(key) as object), updatedAt: Date.now() + 5 });
-    await expect(w.run("launcher.undo", { table: "customers", id: other }, "user")).rejects.toThrow("was changed since");
-    await expect(w.run("launcher.undo", { table: "customers", id: "c1" }, "user")).rejects.toThrow(/changed since|a while ago/);
-    await expect(w.run("launcher.undo", { table: "customers", id: "../ls:x" }, "user")).rejects.toThrow("no longer in Shop");
-    await expect(w.run("launcher.undo", { table: "nothing", id: "c1" }, "user")).rejects.toThrow("no longer in Shop");
-    expect(kv.has(key) && kv.has(`tb:customers:${id}`)).toBe(true);
+    await expect(w.run("records.undo", done.undo.input, "user")).rejects.toThrow("cannot be taken back any more");
   });
 
   it("stands aside unless the line names the app or its records, or the app is in use and the pieces fit", async () => {

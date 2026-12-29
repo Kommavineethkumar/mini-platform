@@ -1,18 +1,21 @@
 // Sharing an app a person made (docs/design/builder-share.md): where it can go, who is there, what is shared now, and the calls
 // that change it. The Portal decides who may; this only asks. No DOM here (ShareApp.tsx draws it).
 import { readListingVibe } from "@mini/types/vibe";
-import { effectiveRole, isTeamWorkspace, type ContextsTree } from "@mini/types";
+import { effectiveRole, isTeamWorkspace, rolesInPlace, type ContextsTree } from "@mini/types";
 import type { VibeResult } from "@mini/types/vibe";
 import { api, HostError } from "../../api/client";
+import { fold } from "../../state/toldApart";
 
-/** One place an app can be shared in: a team workspace, or the project that is open. */
+/** One place an app can be shared in: a team workspace, the project that is open, or the person's own account (`ownPlaces`). */
 export interface SharePlace {
   key: string;
   account: string;
   me: string;
+  /** The Portal's own id of the organisation, and its name. */
+  org: string;
   orgName: string;
-  kind: "workspace" | "project";
-  /** The Portal's own id of the workspace or project. */
+  kind: "workspace" | "project" | "user";
+  /** The Portal's own id of the workspace or project, or of the person. */
   id: string;
   /** The workspace as the contexts tree names it, and its name: shared records are always the whole workspace's. */
   workspace: string;
@@ -31,17 +34,24 @@ export function sharePlaces(tree: ContextsTree | null | undefined): SharePlace[]
   const active = tree?.active;
   for (const a of tree?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) {
     if (!isTeamWorkspace({ account: a.id, org: o.id, workspace: w.id })) continue;
-    const at = { account: a.id, me: a.user.id, orgName: o.name, workspace: w.id, workspaceName: w.name };
-    const add = (kind: SharePlace["kind"], id: string, name: string, projectRole?: string) => {
-      const role = effectiveRole({ org: o.role, workspace: w.role, project: projectRole }, kind);
+    const at = { account: a.id, me: a.user.id, org: bare(o.id), orgName: o.name, workspace: w.id, workspaceName: w.name };
+    const add = (kind: "workspace" | "project", id: string, name: string, project?: Parameters<typeof rolesInPlace>[2]) => {
+      const role = effectiveRole(rolesInPlace(o.role, w.role, project), kind);
       if (!READS_ONLY.has(role)) out.push({ ...at, key: `${a.id}/${kind}/${bare(id)}`, kind, id: bare(id), name, decides: role === "owner" || role === "admin" || role === "manager" });
     };
     add("workspace", w.id, w.name);
     const p = active?.workspace === w.id && active.project ? w.projects.find((x) => x.id === active.project) : undefined;
-    if (p) add("project", p.id, p.name, p.role);
+    if (p) add("project", p.id, p.name, p);
   }
   const rank = (p: SharePlace) => (p.workspace !== active?.workspace ? 2 : p.kind === "project" ? 0 : 1);
   return out.sort((x, y) => rank(x) - rank(y));
+}
+
+/** The person's own account on each Portal, the open one first: an app kept there is theirs alone, and reaches the other computers they sign in on. */
+export function ownPlaces(tree: ContextsTree | null | undefined): SharePlace[] {
+  const all = (tree?.accounts ?? []).filter((a) => a.user?.id).map((a): SharePlace => ({ key: `${a.id}/user`, account: a.id, me: a.user.id, org: "", orgName: "", kind: "user", id: a.user.id, workspace: "", workspaceName: "", name: a.user.email || a.user.name, decides: true }));
+  const open = tree?.active?.account;
+  return all.sort((x, y) => Number(y.account === open) - Number(x.account === open));
 }
 
 export interface Member { id: string; name: string; email: string }
@@ -147,6 +157,11 @@ export async function shareApp(pkg: SharedPackage, place: SharePlace, people: st
 
 export const takeBack = (place: SharePlace, listing: string) => api.portal(place.account, "POST", `listings/${encodeURIComponent(listing)}/withdraw`, {});
 
+/** Takes every version of an app kept for oneself back from one's other computers. Copies there stay. */
+export async function stopKeeping(place: SharePlace, now: ShareState): Promise<void> {
+  for (const id of now.open) await takeBack(place, id);
+}
+
 /** Stops sharing every version in this place. Answers the names of others who share the same app there, if any. */
 export async function stopSharing(appId: string, place: SharePlace, now: ShareState): Promise<string[]> {
   const r = await api.portal<{ stillSharedBy?: { name?: string; email?: string }[] }>(place.account, "POST", `packages/${encodeURIComponent(appId)}/unshare`, { scopeKind: place.kind, scopeId: place.id }).catch(async (e) => {
@@ -155,6 +170,27 @@ export async function stopSharing(appId: string, place: SharePlace, now: ShareSt
     return undefined;
   });
   return (r?.stillSharedBy ?? []).map((u) => u.name || u.email || "Someone else");
+}
+
+/** The other apps in a place that go by the name this one would have there: one of them to say and to show, and how many there are. */
+export interface NameTaken { id: string; by: string; mine: boolean; about: string; count: number }
+/**
+ * Whether people in this place would have two apps with one name. Read from the list of apps that the Portal gives this person, so it
+ * says nothing of an app they may not see. Nothing where this app is out there under that name already: its next version changes nothing.
+ */
+export function nameTakenIn(items: unknown, pkg: Pick<SharedPackage, "appId" | "name">, me: string): NameTaken | undefined {
+  // The list has Mini's own store and the person's own uploads too: only what is shared with people counts.
+  const here = rowsOf(items).filter((i) => ["workspace", "project", "org"].includes(String(i.scopeKind)) && !i.retired && typeof i.packageId === "string" && fold(String(i.name ?? "")) === fold(pkg.name));
+  const first = here[0];
+  if (!first || here.some((i) => i.packageId === pkg.appId)) return undefined;
+  const by = first.publisher as Row | string | null | undefined, who = typeof by === "string" ? { name: by } : by;
+  return { id: String(first.packageId), by: String(who?.name || "Somebody"), mine: who?.id === me, about: typeof first.description === "string" ? first.description.trim() : "", count: here.length };
+}
+/** The same, asked of the Portal. An app can be shared without knowing: a list that cannot be read says nothing. */
+export async function nameTaken(pkg: Pick<SharedPackage, "appId" | "name">, place: SharePlace): Promise<NameTaken | undefined> {
+  const q = new URLSearchParams({ org: place.org, workspace: bare(place.workspace), ...(place.kind === "project" ? { project: place.id } : {}) });
+  const r = await api.portal<{ items?: unknown }>(place.account, "GET", `catalog?${q}`).catch(() => undefined);
+  return nameTakenIn(r?.items, pkg, place.me);
 }
 
 /** "Ravi", "Ravi and Priya", "Ravi, Priya and 2 more". */

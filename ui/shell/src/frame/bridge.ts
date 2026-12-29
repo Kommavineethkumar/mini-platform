@@ -147,12 +147,20 @@ const REFUSALS = new Map<string, (re: string) => Parameters<typeof post>[1]>([
   ["contextMenu", (re) => ({ type: "commandResult", re, error: { code: "invalid_input", message: REFUSED } })],
   ["ui/engineAction", (re) => ({ type: "ui/engineAction.result", re, ok: false, error: REFUSED })],
   ["shared.pick", (re) => ({ type: "shared.picked", re, item: null })],
+  ["shared.set", (re) => ({ type: "shared.set.result", re, ok: false, why: REFUSED })],
+  ["shared.look", (re) => ({ type: "shared.looked", re, looked: null })],
+  ["shared.find", (re) => ({ type: "shared.found", re, found: null })],
   ["links.of", (re) => ({ type: "links.result", re, links: [] })],
   ["addons.menu", (re) => ({ type: "addons.menu.result", re, items: [] })],
   ["addons.run", (re) => ({ type: "addons.run.result", re, ok: false, error: { code: "invalid_input", message: "That is too much to hand to an add-on." } })],
+  ["appRecords.read", (re) => ({ type: "appRecords.read.result", re, read: { state: "none" } })],
+  ["appRecords.change", (re) => ({ type: "appRecords.change.result", re, answer: { ok: false, says: "It could not be changed." } })],
+  ["appPins.read", (re) => ({ type: "appPins.read.result", re, read: { state: "none", pins: [], apps: [] } })],
+  ["appPins.change", (re) => ({ type: "appPins.change.result", re, answer: { ok: false, says: "It could not be changed." } })],
   ["places.read", (re) => ({ type: "places.read.result", re, answer: { ok: false, reason: "refused" } })],
   ["places.look", (re) => ({ type: "places.look.result", re, answer: { ok: false, reason: "refused" } })],
   ["places.take", (re) => ({ type: "places.take.result", re, answer: { ok: false, reason: "refused" } })],
+  ["work.move", (re) => ({ type: "work.move.result", re, ok: false })],
   ["open.outside", (re) => ({ type: "open.outside.result", re, ok: false })],
   ["room.ask", (re) => ({ type: "room.ask.result", re, ok: false, reason: "refused" })],
 ]);
@@ -311,9 +319,31 @@ function redactForApp(ev: MiniEvent): MiniEvent {
   return out;
 }
 
+/** `<key>.t-<table>`: the room a made app shares the records of one table in (sdk/types/recordLinks.ts). */
+const RECORDS_ROOM = /^([a-z0-9][a-z0-9.-]{1,99})\/[a-z0-9]{2,16}\.t-([a-z][a-z0-9_]{0,39})$/;
+/**
+ * `records.changed`, for Mini's own apps that show what a made app shares: which app and which table, so that they read it again the way
+ * they read it before. Never what changed or who changed it.
+ */
+function tellRecordsChanged(ev: MiniEvent) {
+  if (ev.type !== "portal.collab.ops") return;
+  const at = RECORDS_ROOM.exec(String((ev.target as { id?: unknown } | undefined)?.id ?? ""));
+  if (!at) return;
+  tellMinisOwn({ type: "records.changed", at: ev.at, app: at[1], table: at[2] });
+}
+/** `widget.changed`, for the Dashboard: a widget it shows was read again, so it takes what Mini has now. Which one, never what it says. */
+function tellWidgetChanged(ev: MiniEvent) {
+  if (ev.type === "widget.changed" && typeof ev.appId === "string" && typeof ev.widget === "string") tellMinisOwn({ type: ev.type, at: ev.at, app: ev.appId, widget: ev.widget });
+}
+function tellMinisOwn(event: MiniEvent) {
+  for (const c of frames.values()) if (c.ready && c.appId.startsWith("dev.mini.") && c.eventSubs.has(event.type)) post(c, { type: "host.event", event });
+}
+
 /** Forward a host event from the shell's single WebSocket to every subscribed, authorised app frame. */
 export function forwardHostEvent(ev: MiniEvent) {
   notePageOwner(ev);
+  tellRecordsChanged(ev);
+  tellWidgetChanged(ev);
   let redacted: MiniEvent | null = null;
   for (const c of frames.values()) {
     if (!c.ready || (!c.eventSubs.has(ev.type) && !c.eventSubs.has("*"))) continue;

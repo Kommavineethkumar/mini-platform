@@ -28,10 +28,10 @@ export interface CollabRefs {
 export function useRoomSync(
   { selRef, draftRef, taRef, workspace, pending, saving, timer, listVersion }: NotesRefs,
   { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy }: CollabRefs,
-  { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr }: {
+  { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, conflict, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr }: {
     room: NotesRoom | null; selId: string | null; focused: boolean; readOnly: boolean;
     connect: () => Promise<void>; load: () => Promise<void>; flush: () => Promise<boolean>; resetView: () => void; announce: Announce;
-    unsynced: (id: string) => boolean; showConflict: (c: NoteConflict) => void;
+    unsynced: (id: string) => boolean; conflict: () => NoteConflict | null; showConflict: (c: NoteConflict) => void;
     sync: NoteSync;
     order: <T extends Note>(list: T[]) => T[];
     setScope: (s: CollabScope | null) => void; setNoteHidden: (hidden: boolean) => void; setNotes: Dispatch<StateUpdater<NoteView[] | null>>;
@@ -83,6 +83,8 @@ export function useRoomSync(
           showConflict({ id: open, mine: draftRef.current, theirs: "", deleted: true, sentence: conflictSentence(e.by?.name, true, false) });
           return;
         }
+        // My offline edit was refused because the note is gone: my words are in the question already on the screen.
+        if (open && e.removed.includes(open) && conflict()?.id === open) return;
         if (open && e.removed.includes(open)) {
           pending.current = null; window.clearTimeout(timer.current);
           selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null);

@@ -4,7 +4,7 @@
 //
 // Fails closed: a team context whose role the shell cannot find is `viewer` (read-only), never an editor.
 import { computed, signal } from "@preact/signals";
-import { capabilitiesFor, collabScopeKey, effectiveRole, personalCollabScope, type CollabScope, type ContextsTree } from "@mini/types";
+import { capabilitiesFor, collabScopeKey, effectiveRole, personalCollabScope, rolesInPlace, type CollabScope, type ContextsTree } from "@mini/types";
 import { framesOf, post, type FrameCtx } from "../frame/bridge";
 import type { CollabStatusReport } from "./bridgeMsg";
 import { selfWindowId } from "./runtimeBus";
@@ -39,7 +39,7 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   // A local workspace, or the personal copy of a team one: owner, full access, nothing leaves the device.
   if (!act.account || mode === "personal") return personalCollabScope(act.workspace, label);
   const kind = act.project ? "project" : "workspace";
-  const role = effectiveRole({ org: org?.role, workspace: ws?.role, project: prj?.role }, kind);
+  const role = effectiveRole(rolesInPlace(org?.role, ws?.role, prj), kind);
   const ids = { account: act.account, orgId: act.org, workspaceId: act.workspace, projectId: act.project };
   const name = acct?.user.name || acct?.user.email || "";
   // Taken out of it: an account that is online lists every place its person is in. What an open view shows from there goes too.
@@ -47,9 +47,24 @@ export function scopeFor(tree: ContextsTree | null | undefined, mode?: CollabMod
   return {
     kind, key: collabScopeKey(kind, ids), account: act.account, ...(act.org ? { orgId: act.org } : {}), workspaceId: act.workspace,
     ...(act.project ? { projectId: act.project } : {}),
-    label, role, capabilities: { ...capabilitiesFor(role, kind), ...(gone ? { canRead: false } : {}) },
+    ...(prj?.sharedFrom ? { sharedFrom: prj.sharedFrom } : {}),
+    label, role, ...(org?.role === "guest" ? { guest: true } : {}), capabilities: { ...capabilitiesFor(role, kind), ...(gone ? { canRead: false } : {}) },
     ...(acct?.user.id ? { self: { id: acct.user.id, name } } : {}),
   };
+}
+
+/**
+ * Whether the person is still in the scope of that key: its account is signed in on this computer, and lists the workspace or project. The
+ * last is known only while the account is online. For what is kept on this computer of a team.
+ */
+export function stillIn(accounts: ContextsTree["accounts"], account: string, key: string): boolean {
+  const a = accounts.find((x) => x.id === account);
+  if (!a) return false;
+  if (a.status !== "online") return a.status !== "signed_out";
+  return a.orgs.some((o) => o.workspaces.some((w) => {
+    const ids = { account: a.id, orgId: o.id, workspaceId: w.id };
+    return key === collabScopeKey("workspace", ids) || w.projects.some((p) => key === collabScopeKey("project", { ...ids, projectId: p.id }));
+  }));
 }
 
 /** The Project Brief is the only frame allowed a second scope while editing a personal copy. */
@@ -157,3 +172,8 @@ export function resetCollab(): void {
   collabStatus.value = {};
   waitingByRoom.value = {};
 }
+
+/** The workspace a project is in; a workspace is its own. */
+export const workspaceOf = (s: CollabScope): CollabScope => (s.kind !== "project" ? s : {
+  ...s, kind: "workspace", projectId: undefined, sharedFrom: undefined, key: collabScopeKey("workspace", s), label: { workspace: s.label.workspace, ...(s.label.org ? { org: s.label.org } : {}) },
+});

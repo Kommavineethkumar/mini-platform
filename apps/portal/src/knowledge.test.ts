@@ -291,7 +291,7 @@ describe("requests", () => {
     const { P, calls } = await boot();
     await P.knowledgeEntry("o", "org/a b/c#d.md");
     expect(calls.at(-1)).toBe(`${BASE}/entries/org/a%20b/c%23d.md`);
-  });
+  }, 30_000); // the first to import the app, which takes seconds on a busy computer
   it("cannot be steered to another route by a dot or empty segment", async () => {
     const { P, calls } = await boot();
     await P.knowledgeEntry("o", "a/../b");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outcomeId } from "../../../../apps/schedule/src/cameOfIt";
+import { doneId, outcomeId, stepId, taskId } from "../../../../apps/schedule/src/cameOfIt";
 import { decidedWords } from "../../../../apps/notes/src/board/decided";
 import { DECISION_LABEL } from "../../../../apps/teamboard/src/decisions";
 import { pollKey, pollPickId, pollPickValue, pollValue } from "@mini/types/teamPolls";
@@ -24,6 +24,12 @@ describe("what a recap holds", () => {
     expect(got).toMatchObject({ week: "2026-12-21", by: "Asha", words: "A good\nweek", lines: { ...NONE, done: ["Copy", "Pictures"] } });
     const long = parseRecap(entry("2026-12-21", { v: 1, words: "x".repeat(5000), done: Array.from({ length: 200 }, (_, i) => `t${i}`), open: "no list", decided: [7, null, "b".repeat(999)] }));
     expect([long?.words.length, long?.lines.done.length, long?.lines.open, long?.lines.decided[0].length]).toEqual([1000, 30, [], 240]);
+  });
+  it("keeps marks of the team's apps and nothing else of them, and a recap of only those is one", () => {
+    const mark = "0123456789abcdef", value = recapValue({ words: "", lines: NONE, made: [mark, mark, "Repair desk"] }, "Asha");
+    expect(value.made).toEqual([mark]);
+    expect(parseRecap(entry("2026-12-21", value))).toMatchObject({ made: [mark], words: "" });
+    expect(recapValue({ words: "Hi", lines: NONE }, "Asha")).not.toHaveProperty("made");
   });
   it("is no recap when it says nothing, stands for no Monday, or is something else", () => {
     for (const e of [entry("2026-12-21", { v: 1, words: " ", done: [] }), entry("2026-12-22", { v: 1, words: "Hi" }), entry("nonsense", { v: 1, words: "Hi" }), entry("2026-12-21", { v: 2, words: "Hi" }), entry("2026-12-21", null), { ...entry("2026-12-21", { v: 1, words: "Hi" }), id: "goal-a" }])
@@ -78,6 +84,16 @@ describe("the lines Mini offers", () => {
     const got = linesFor({ ...offer([]), events: [row("e1", event), row("e3", null)], talk }, "2026-12-21", NOW);
     expect(got).toEqual({ ...NONE, decided: ["Design review: We open on a Tuesday"] });
     expect(JSON.stringify(got)).not.toContain("Asha");
+  });
+  it("has a meeting's next steps that are no task and that nobody ticked off as still open, and never whose they are", () => {
+    const start = at(22), place = { event: "e1", start, of: start }, event = { title: "Design review", kind: "meeting", start, end: start + 36e5, host: { id: "u_asha", name: "Asha" }, attendees: [] };
+    const row = (id: string, value: unknown) => ({ id, value, seq: 1, by: "u_asha", at: NOW }), id = (n: number) => stepId(`aaaaaaa${n}`, "u_asha");
+    const step = (n: number, text: string, more: object = {}) => row(id(n), { ...place, text, at: at(22) + n, name: "Asha", who: { id: "u_ben", name: "Ben" }, ...more });
+    const talk = [step(1, "Book the room"), step(2, "Ask legal", { due: "2026-12-29" }), step(3, "On the Board"), step(4, "Ticked off"), step(5, "Said the week after", { at: at(29) }), step(6, "Of an event that is gone", { event: "e2" }),
+      row(taskId(id(3)), { state: "made", name: "Asha", task: "t1" }), row(doneId(id(4)), { done: true, at: at(23), name: "Ben" })];
+    const o = { ...offer([task("t1", "On the Board", "todo", at(22))]), events: [row("e1", event)], talk }, got = linesFor(o, "2026-12-21", NOW);
+    expect(got.open).toEqual(["Design review: Book the room", `Design review: Ask legal, due ${day(29)}`, "1 open task on the board"]);
+    expect(JSON.stringify(got)).not.toMatch(/Asha|Ben/);
   });
   it("says what a poll came to in the week it closed, and nothing of one that is open or level", () => {
     const poll = (id: string, text: string, picks: number[], closed: number | null, asked = at(20)) => {

@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { boughtKey } from "../src/buyAgain";
-import { getsKey, gotKey, lineKey } from "../src/shared";
+import { getsKey, gotKey, knownKey, lineKey } from "../src/shared";
 import worker from "../src/worker";
 import { createTeam } from "./teamRoom";
 
@@ -421,10 +421,13 @@ describe("when the list cannot be changed or reached", () => {
   });
   it("lets a viewer read it and offers nothing else", async () => {
     team.say(team.scope({ role: "viewer" }));
+    const who = vi.fn(); Object.assign(team.collab, { who });
     await put(lineKey("a1"), thing("Leeks"));
     await run("cookbook.shopping.add.v1", { text: "milk" });
     await open();
     expect(text()).toContain("You can look at this list but not change it.");
+    await press("Ask for access…");
+    expect(who).toHaveBeenCalledWith({ ask: true });
     expect((find("Leeks") as HTMLInputElement).disabled).toBe(true);
     for (const name of ["Add something to buy", "Clear ticked", "More"]) expect(has(name)).toBe(false);
     await press("What Leeks is for, and changes");
@@ -470,6 +473,14 @@ describe("two people at the shared list in the same moment", () => {
     const id = (name: string) => team.all("shopping").find((e) => e.value.name === name)?.id.slice(2) ?? "";
     await put(gotKey(id("Leeks")), { name: "Asha" }); await put(getsKey(id("Limes")), { name: "Kim" }, "kim");
     await press("Undo"); expect(items().sort()).toEqual(["Limes, Kim gets it", "x Leeks, Asha got it"]); expect(text()).toContain("2 of them were changed since, so they stay.");
+  });
+  it("shows everyone where a thing is bought and what it costs, and keeps that when it is bought", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await open(); await more("Leeks"); await press("Change"); await write("Where you buy it", "Metro"); await write("Cost (", "2"); await press("Save");
+    expect(items()).toEqual(["Leeks, Metro, $2"]); expect(team.all("shopping").find((e) => e.id === knownKey("Leeks"))?.value).toMatchObject({ name: "Leeks", from: "Metro" });
+    await press("Undo"); expect(items()).toEqual(["Leeks"]); expect(ids()).toEqual([lineKey("a1")]);
+    await put(knownKey("Leeks"), { name: "Leeks", from: "Market", paid: { minor: 300, code: "EUR", amount: "" } }); expect(items()).toEqual(["Leeks, Market, €3"]);
+    await more("Leeks"); await press("Remove"); await write("Add something to buy", "leeks"); await press("Add"); expect(items()).toEqual(["Leeks, Market, €3"]);
+    await act(async () => { team.say(team.scope({ role: "viewer" })); }); await settle(); expect(items()).toEqual(["Leeks, Market, €3"]); expect(has("Change")).toBe(false);
   });
   it("says so when an amount was changed again before Undo", async () => {
     await put(lineKey("a1"), thing("Leeks")); await open(); await more("Leeks"); await press("Change"); await write("Amount", "3"); await press("Save");

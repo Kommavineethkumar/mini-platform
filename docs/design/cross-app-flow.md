@@ -582,6 +582,19 @@ to show it is in sight, kept in that view's memory and let go with the card. It 
 | `apps/agent/src/ui/work/Together.tsx` `layOnBoard` | `Lay out on a board` in Tasks, By setup | `params: { layWork: "all" }` and no words: Canvas reads the rest itself | `dev.mini.canvas` main | everything about the tasks | `apps/canvas/test/workBoard.ui.test.tsx` |
 | `apps/canvas/src/taskMove.ts` `moveTask`, `useTaskMoves.tsx` | a column chosen on a task's card, in its right-click menu or in the command menu, and Undo in the notice after it | `teamboard.task.update.v1` `{ id, column }`, in the place of the Board the card is read from | Board, which decides whether this person may; Mini asks first where their rules say so | the board's own content; nothing is offered where Board is read only, and a column a team's Board keeps for the person opens Board | `apps/canvas/test/thingInside.test.ts`, `things.ui.test.tsx` |
 
+### Records of an app the team made, on a board and in a note
+
+What a card is and what it says when it can't be read: [made-app-links](made-app-links.md).
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/thingReads.ts`, `useThings.tsx`; `apps/notes/src/teamrecords/useRecordCards.ts` | a board or a note's Preview that has a link to a record; again when the record changes, or the person comes back | `shared.look` `[{ app, key }]` | Mini's window, which reads the app's shared records as the person | everything about the board or note | `ui/shell/src/state/recordCards.test.ts`, `apps/canvas/test/recordThing.test.ts`, `apps/notes/test/teamrecords.ui.test.tsx` |
+| `apps/canvas/src/ThingPicker.tsx`; `apps/notes/src/teamrecords/RecordPicker.tsx` | "Add from your apps"; "/", "Record from a team app" | `shared.find` `{ query, limit }` | the same | the same | `apps/canvas/test/things.ui.test.tsx`, `apps/notes/test/teamrecords.ui.test.tsx` |
+| `apps/notes/src/insert/QuickInsert.tsx` | "[[" in a note, a moment after the typing rests | `shared.find` `{ query, limit }` | the same | the same | `apps/notes/test/teamrecords.ui.test.tsx` |
+| `ui/shell/src/state/recordNotes.ts` | a shared record is on show, or a note changed | action `notes.record.mentions.v1` `{ team: [{ value: { id, text, pinned, createdAt, updatedAt } }] }`, `text` being the note's name and its links to records | Notes on this computer, as the person | everything else the note says; the record's app is asked and told nothing | `ui/shell/src/frame/recordNotes.ui.test.ts`, `apps/notes/test/recordMentions.worker.test.ts` |
+| the same | "Write a note about it" | action `notes.create.v1` `{ text }`: the record's name as everyone there may see it, and its link | Notes, as a note of the person's own | the record's fields | `ui/shell/src/frame/recordNotes.ui.test.ts` |
+| `apps/canvas/src/recordMove.ts`; `apps/notes/src/teamrecords/useRecordCards.ts` | the status on the card, and its Undo | `shared.set` `{ app, key, fields: { <status>: value }, expect }` | Mini's window, which changes the record as the person | the same | the same |
+
 ### Run a recipe on this
 
 | Exit (file:line) | What is sent | To whom | What is left out | Test |
@@ -788,6 +801,12 @@ offer is there only while the other app is installed and on, and each app's `act
 | Reader, the same tag: a recipe (`cookbook.dish.add.v1`) | "Add to Cookbook" | `{ name, serves?, minutes?, ingredients[], steps[] }`, without lines that hold a link, an email or a long number | Cookbook | the rest of the page | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
 | Reader, the same tag: what it asks | a booking was found (`trips.list.v1` `{ filter: "ahead" }`); the tag was turned over (`bills.upcoming.v1` `{ days: 1 }`, `belongings.search.v1` `{ limit: 1 }`, `spending.setup.v1` `{}`, each only for the app chosen) | nothing of the PDF; the answers give the trips to choose from and the currency the app keeps, and are not stored | those apps | | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
 | Reader, the same tag: Undo (`bills.restore.v1`, `spending.delete.v1`, `cookbook.undo.v1`) | "Undo" in Mini's message after an add. Belongings and Trips take things back only by deleting them, which the Reader never asks for: their message has Open instead | the id the app gave for the thing just made, and only when its answer named this very action for it | that app | | `apps/reader/test/paper-places.test.ts` (the real workers), `paper.ui.test.tsx` |
+
+## Records of made apps on Creative's cards
+
+Not a hand-off: a card keeps `record` `{ app, key, name }` (`apps/creative/src/cardRecord.ts`), `name` being the app's. Mini reads the record for each
+person who looks ([made-app-links](made-app-links.md#cards-on-a-board-and-in-a-note)). An older Creative shows the card's words, "A record in Sales".
+Copies in the workspace (Take cards to a board, Remix, Last time) keep it; a recap and a report have the words.
 
 ## Canvas, Creative and Builder
 
@@ -1393,6 +1412,8 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start?, project? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
 | `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }`, and the project's context when the task is in another project than the one open | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
 
+**A name in a new task's words** (always on). "Borrow ten tables @Tom by Friday" gives the task to Tom, with the name at the end of the line, before all of it, or on either side of the day. The line under the box says "For Tom" before Enter, and one press keeps the name in the title. A name only begun ("@to") offers the people it could be. A name two people have, a name nobody here has, and a name the sentence is about ("Talk to @Tom") stay in the title. A pasted list is read the same way. `apps/teamboard/src/NewTaskWho.tsx`, `readWho` in `lineRead.ts`.
+
 **One line as a task** (Labs, Board setting `labsTaskLine`, off). "Write the launch post, 2 hours tomorrow at 3, due Friday @Asha" in the box
 a new task is typed in: `apps/teamboard/src/lineRead.ts` reads the end of the line on this device (days as `@mini/briefs/day`, times as
 Schedule's `typeEvent.ts`), and `TaskLine.tsx` asks for the rest. Nothing is asked of Schedule for a line that names no time.
@@ -1522,6 +1543,8 @@ titles in Focus, Capital, Check-ins, People and the Dashboard" (Schedule, on by 
 | `apps/schedule/src/day.ts` `mayReadDay`, `dayFor` (`schedule.day.v1`) | a call by one of the four apps | asked with `{ from?, to?, limit? }`, the list action's days and limits; the answer is `{ events: [{ title, start, end, day, kind, mine?, private?, busy? }], keptFree?: [{ start, end }], from, to, now, truncated, incomplete?, problem? }`; `keptFree` is when the team keeps its time free of meetings, without the words it was given | `dev.mini.focus`, `dev.mini.capital`, `dev.mini.dashboard`, `dev.mini.checkin`, by the actor the host states | notes, links, people, the host and ids of events. Refused before anything is read: every other app, an agent (also one working through one of the four), a guest, a command, and any call with a task. Setting off: no title of an Only me event. Mini locked: no events | `apps/schedule/test/day.test.ts` |
 | `apps/schedule/src/withPerson.ts` `mayAskWith`, `eventsWith` (`schedule.with.person.v1`) | the page of one person in People, while it is on screen | asked with `{ who, from, to }`: up to 6 full names and addresses of that person, at most 200 days; the answer is `{ events: [{ id, title, start, end, day, repeats?, host?, people?, private }], off?, incomplete?, problem? }`, only Only me events that name them | `dev.mini.people`, by the actor the host states | notes, links, and anything of an event that does not name them. Refused before anything is read: every other app, an agent (also through People), a guest, a command, and any call with a task. Setting off: no events | `apps/schedule/test/with-person.test.ts`, `apps/people/test/private-events.test.ts` |
 | `apps/dashboard/src/wrapUpState.ts` (`readDay` in `host.ts`) | "Wrap up the day" while it is open, at most every five minutes | asked with `{ from, to }`, both tomorrow; the first event's title and time, and how many more there are, in memory only | the Dashboard's own card, hidden while presenting | a tile, a pinned action and the widget builder are refused the action (`named` in `host.ts`) and do not list it: an assistant can choose a tile's action (`dashboard.widget.add.v1`), and what tiles show is handed to other apps (`dashboard.widgets.read.v1`) | `apps/dashboard/test/host-day.test.ts`, `wrapup.ui.test.tsx` |
+| `ui/shell/src/state/coverThings.ts` `readExtra`, the card of whoever covers on Home (`frame/CoverCard.tsx`) | somebody in the workspace says they are away and names this person | nothing is sent: the shared schedules of the workspace and its projects and the Dashboard's duties are read with the reader's own access; a row opens Schedule with `{ eventId, day }`, the task on its board, or the Dashboard | Home of the one who covers | every private event, which is in none of these rooms; a place the reader cannot open; events the other does not host | `ui/shell/src/state/coverThings.test.ts`, `ui/shell/src/frame/Cover.ui.test.ts` |
+| `ui/shell/src/state/coverStore.ts` `openBackToWork`, read by `apps/teamboard/src/cameBack.ts` `backParam` | "Back to work…" on Home, once they are back | view params exactly `{ back: { at, tasks } }`: when they went, and the ids of tasks that are done or with somebody else | Board's My tasks, which opens "Back to work" with them; nothing changes without a press there | titles, notes and who covered | `apps/teamboard/test/back-to-work.ui.test.tsx` |
 
 Focus and Check-ins are in the tables below. An app that reads the day must do it from its own view. A worker action that did would
 hand the titles to any app that runs that action, because Schedule would see the app in the middle. Agents stay agents through a
@@ -1646,7 +1669,9 @@ never its notes. A day without a time is the whole day, and days said together (
 14; a `start` that is a date alone is a whole day too, and an `end` that is one is the last day. Whole days are kept from midnight to midnight
 (`wholeDays.ts`), as a calendar file's are, so an older Schedule reads them, and stand in the week's All day row. Words with several days in them (`sentMany.ts`: an itinerary, a course plan, a match list) open as a list, each line ticked, with its
 name, day and time to change, or offer that list in the form when they only mention days; nothing is made until Add, and one Undo takes all of it
-back. The same list opens for a plan pasted on the schedule or into "Paste a plan…" in its More menu (`pasted.ts`); the words stay in the frame, and the
+back. The same list opens for a plan pasted on the schedule or into "Paste a plan…" in its More menu (`pasted.ts`), where a line that
+comes back ("every Tuesday 7pm from 5 January") is an event that repeats, dates in figures go by the one that can be read only one way, and lines with no
+day are named; the words stay in the frame, and the
 clipboard is never read, only what the person pastes. Focus (`share.text`, `share.url`, "Focus on this") makes the title the intention and puts focus on
 Start. `focus.start` from another app may carry `back`. View params come back when a window is restored, so a hand-off that was dealt with is
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
@@ -1695,6 +1720,9 @@ only the person sees needs no such right.
 | Exit | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|
 | Notes, Canvas, Creative, Schedule: "Add to a task…" | `params.addWork`, exactly `v: 1, id, at, from, title, back` - `id` 16 random letters and digits, `from` one of `"notes"`, `"canvas"`, `"creative"`, `"schedule"`, `title` one line of at most 120, `back` the view params that open it: Notes `{ noteId }`, Canvas `{ go?, board? }` (`{}` is the whole shared board), Creative `{ session, title, kind }`, and `card` (one card's id) when the link is about that card, Schedule `{ eventId, day }` | Board, view `main` | body text, cards, votes, names and ids of people, an event's time, notes and link | each sender's own; `apps/teamboard/test/linked-work.test.ts`, `linked-work.ui.test.tsx` |
+| A made app's shared record: "Add to the Board" (`ui/shell/src/state/recordBoard.ts`), and "Link something…" on a task, which finds one by its name (`apps/teamboard/src/findWork.ts`) | `params.addWork`, exactly `v: 1, id, at, from: "made", title, back: { app, key }` - `app` the made app's id, never one of Mini's own, `key` `record:<table>:<id>` | Board, view `main`, on the board the person is on; a record that is on a task there opens that task | the record's fields. Only a record the workspace shares has such a key; one that is the person's own is not found and not offered | `ui/shell/src/state/recordBoard.test.ts`, `apps/teamboard/test/made-records.ui.test.tsx`, `linked-work.test.ts` |
+| Board asks a made app how the record stands: `<ns>.linked.items.v1` (`apps/teamboard/src/recordsNow.ts`, `useRecords.ts`), when the task opens, when the person comes back, and a moment after the task was moved; never on a timer | `{ keys }` of the records on that task; the answer is each one's name and status, and `live`, true when the workspace itself was read | the made app; the name and status show on the task, "No longer in Leads" only when `live` | the task and the board; nothing of the answer is kept | `apps/teamboard/test/private-work.test.ts`, `made-records.ui.test.tsx`; `apps/builder/test/app-made-links.test.ts` |
+| A request form of a made app: "Send request" (`ui/shell/src/state/madeForms.ts` `sendAnswers`), also by somebody without the app ([request-forms.md](request-forms.md)) | the answers, as one record of the table the form fills, with who asked; beside it, in that person's own hand, which record it became | the made app's own shared records in the workspace, `<key>.t-<table>` and `<key>.requests`, written as the person; the app does not open | anything the form does not ask for. The workspace's list of forms holds app ids and no names | `ui/shell/src/frame/MadeForms.ui.test.ts`, `ui/shell/src/state/madeFormsModel.test.ts` |
 | Any app: "Add to a task…", built with `taskLink` (`sdk/js/src/taskLink.ts`) | the `task.link` intent (CONTRACT § 3.8), `{ title, back: { view, params } }` - `title` one line, cut to 120; which app it is from is only the host-told `from` (`apps/teamboard/src/taskLinks.ts` `readTaskLink`) | the app that takes it; Board, view `main`, which asks which task and writes nothing before that | the thing itself; any other key is not read. Where the link is kept, and who sees it, is below | `sdk/js/test/taskLink.test.ts`; `apps/teamboard/test/private-work.test.ts`, `linked-any-app.ui.test.tsx` |
 | Any app: what came as a new task (`share.url`, `share.text`, "Into Board" above), "Add to a task" in that form (`taskLinks.ts` `thingSent`) | a page: its address and title; words: the sender's `back` and its title, when there is one. The words themselves are left behind | the same | user name, password, session and tracking fields, and what is after `#`, are taken out of the address (`sourceUrl`) | the same |
 | Board: "Open" on a link (`apps/teamboard/src/linkedWork.ts` `openWork`, `privateWork.ts` `openAny`) | that `back`, as it came; for an event, `day` is the day Schedule said it is on now | the app it came from, view `main` | the task and the board | the same two |
@@ -1737,17 +1765,17 @@ layout that comes back opens the session without going to the card again (`apps/
 A link is one entry, `{ t: "work", v: 1, task, from, title, back, at }`, in Board's own room `board.work`, in the same scope as the
 board: shared with the team for a shared board, on this device for a personal one. Tasks in the portal do not change. The key is
 `w:<task>:<hash>`, the hash made from what the link points to (the note, the session whatever its title, the event whichever of its
-dates, or the shapes in any order and their board; one card of a session is a thing of its own), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
+dates, the app and the key of a record, or the shapes in any order and their board; one card of a session is a thing of its own), so the same thing is one link however often and by whomever it is added; an entry whose key does not fit
 its value is ignored. A task holds 20 links and a room 2,000 entries, and both limits are said in words. People who can only view
 the board see and open links but cannot add or remove them. The links of a deleted task are never shown; they go with the task
 when it is deleted here, and otherwise when someone who can write opens the board a day or more later and the portal confirms
 that the task is gone. A task moved to another project's board leaves its links behind.
 
-**Who sees a link.** The room takes five kinds, which a team can open: a note, a board, a session, a web page (`from: "browser"`,
+**Who sees a link.** The room takes six kinds, which a team can open: a note, a board, a session, a shared record of a made app (`from: "made"`), a web page (`from: "browser"`,
 `back: { url }`; words picked on the page are left out on a team's board) and an event that Schedule itself put there with `addWork`,
 which it offers only for an event everyone on that board sees. An event sent with "Send to…" may be an Only me event, so it is never
 put in the room (`taskLinks.ts` `SHARED`); when the same event is on a task both ways, only the shared link is shown. `readLink` accepts nothing else, so nobody who can
-write to the room can make a link that opens another app. The dialog says of a page that everyone on the board will see its title
+write to the room can make a link that opens another app, but for a made app at one of its shared records. The dialog says of a page that everyone on the board will see its title
 and address. Everything else (a file or folder, a PDF, a chat, an app made in Builder, an event sent by the intent, a thing of an app
 Board does not know), a note that is the person's own on a team's board, and anything linked by someone who can only view the board, is a link only this person sees (`apps/teamboard/src/privateWork.ts`): it is kept in Board's own `storage.kv` on this device
 under `teamboard.links.v1:<account>:<workspace>:<project>`, at most 20 a task and 200 a board, and is never put in the room or in a
@@ -1902,6 +1930,30 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | what changed: `ui/shell/src/state/teamActivity.ts` `tell`, from `mini.shared.did` and from Keep, Hand over and Resolve | a change the person made to an item on show, once the app has saved it; at most one write a minute for each item | the item's app, view, key and title, the person, and at most two phrases of 60 characters that the app wrote | the people of the item's workspace or project (Portal room `core/activity`, stored until 200 newer ones push it out) | nothing from the item itself; nothing for a viewer, a personal workspace or copy, or with "Show teammates what I have open" off | `teamActivityLogic.test.ts`, `TeamActivity.ui.test.ts`, `sharedItems.ui.test.ts`, `collab.e2e.mjs` `team-activity` |
 | taken back: `ui/shell/src/state/takenBack.ts` `takeBack`, from `mini.shared.gone` | the person stopped sharing an item of theirs, once the app has saved it | that there was such an item, as a hash, and "stopped sharing it" about "Something from <app>", with the item's key | the people of the item's workspace or project (Portal rooms `core/activity`, `core/items`, `core/shelf`) | the item's title, which is taken out of all three; nothing for a viewer, a personal workspace or copy | `takenBack.ui.test.ts`, `shared.test.ts` |
 
+## Apps made in Builder to Tables: one view over several of them
+
+"See several apps together…" on Tables' start screen, in a team's workspace. A view is an entry of the team's room `apps-views`: its name and, for each app in it, the app's id, the table and the names of the fields shown as status, person and date. No record is in it.
+
+| Where | Who asks | What crosses |
+|---|---|---|
+| `apps/tables/src/appsSource.ts`, `mini.appRecords` (CONTRACT § 5) | the open view, for the kinds in it; the dialog, for all kinds | the records people already see in those apps, read by the shell with the person's own access and held in memory only |
+| the same, `change` | a press on a status, person or date | the one field, with the value it had: a teammate's newer value stays and the row shows it |
+| `mini.shared.openItem` | a press on a record | `{ app, key: "record:<table>:<id>" }`, the app's own shared item, so it opens as from a hand-over |
+
+An app that is not in someone's Mini, or whose records are not shared with them, is named in one line above the list and the rest is shown. Tested in `apps/tables/test/appsView.ui.test.tsx`, `appsModel.test.ts` and `ui/shell/src/state/appRecords.test.ts`.
+
+## Apps made in Builder to a project's page in Portal
+
+"From the team's apps" on a project's Home ([made-app-pins.md](made-app-pins.md)). Only the person's press on "Add" puts one there.
+
+| Where | Who asks | What crosses |
+|---|---|---|
+| `apps/portal/src/sections/AppPins.tsx`, `mini.appPins` (CONTRACT § 5) | a project's Home that is open | the first five titles of a list with their date and stage, how many there are, or one number, from records the person may see in that app |
+| the same, `add` and `remove` | a press on an offer, or on the card's cross | which list or number, kept in the app's own room `<key>.pins`; nothing from a record |
+| `mini.shared.openItem`, `mini.ui.openView` | a press on a record or on the card's name | `{ app, key: "record:<table>:<id>" }`, or the app alone |
+
+Tested in `apps/portal/src/app-pins.ui.test.tsx`, `ui/shell/src/state/projectPins.test.ts` and `projectPinsModel.test.ts`.
+
 ## Browser, Tables and Notes: a log of a watched page
 
 "Keep a log" on a page the person watches ([page-watch.md](page-watch.md#a-log)). The Browser's worker sends a row after a check, with no
@@ -1978,6 +2030,34 @@ is not said here: that is the line of `landedOn.ts`, which comes first.
 
 Tests: `apps/schedule/test/rest-of-day.test.ts`, `rest-of-day.ui.test.tsx`, `day.test.ts`, `apps/focus/test/betweenMeetings.ui.test.tsx`.
 
+## Schedule and an app made in Builder: a record's dates, for everyone
+
+The whole of it is in [made-app-links.md](made-app-links.md), "Dates on the team's Schedule".
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| Schedule asks `<ns>.dates.list.v1` of an app that somebody put there for everyone | `{ from, to, shared: true }` goes out; names, days and how to move each come back and are not kept | `parseDatesList`, then `dateItems` in `apps/schedule/src/appDates.ts`: only the tables that app shares, only its own actions |
+| A date is dragged, moved with "Move to…", or marked done | `shared.set` with the record's key, the fields and what they said before | `ui/shell/src/state/madeRecords.ts`; the person's own right to write |
+| A record changes in the app, here or at a teammate's | `records.changed` with the app and the table, to Mini's own frames | `tellRecordsChanged` in `ui/shell/src/frame/bridge.ts` |
+
+Tests: `apps/schedule/test/team-dates.ui.test.tsx`, `app-dates.test.ts`, `week-grid-pointer.ui.test.tsx`, `ui/shell/src/frame/bridge.late.test.ts`.
+
+## Records of made apps, in the inbox
+
+A team's own app and Mini's inbox, for one shared record (`made-app-links.md`). Nothing goes to the Portal that was not there before: the app's rooms,
+the record's discussion and the room of answers. All of it is written as the person who said it.
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| A comment in the app names a teammate with "@", or the record has a discussion already (`ui/shell/src/state/recordTalk.ts`) | the comment's words, with the mention, into the record's discussion in the workspace, and so into the inbox | the record has to be in the shared room; one member of the workspace has to have that name; the comment's id is the message's `clientId`, so it goes once |
+| A note or other long text of a shared record names a teammate with "@" (`ui/shell/src/state/recordNames.ts`) | the line they are named in, with the mention, into the record's discussion, and so into the inbox; directly to them where some of the workspace cannot see the records | nobody named them there before; they can open the record; one member of the workspace has to have that name; it goes once for each change |
+| Something is said in that discussion, from the inbox too | the same words into `<key>.comments`, as that person's | only the workspace's own open channel, by its title; not what an agent wrote, nor a question; only by someone who may change the records |
+| "I have this" in the inbox | their name into the record's field for who has it | the field is empty or has the name of whoever handed it over; `setRecord` |
+| An ask for approval, its answers, its end (`recordApproval.ts`) | `approval:<table>:<id>` in `<key>.links`: how it stands, names and their words; and the table's own option for it | only the answers of the people asked; written with `ifSeq`, and only when it says something else. For somebody who may only look, the Mini of whoever asked writes it |
+| A record with a date is due (`ui/shell/src/state/recordDue.ts`, [made-app-due-dates.md](made-app-due-dates.md)) | the record's title and its app into the person's own reminders; `due-<userId>` in the workspace's `told` room, a mark with no words | in the Mini of whoever hears, after one of their devices wrote the mark (`ifSeq`); only that person writes their entry |
+
+Tests: `ui/shell/src/state/recordTalk.test.ts`, `recordNames.test.ts`, `recordApproval.test.ts`, `sdk/js/test/atNames.test.ts`, `teamBar.test.ts`.
+
 ## Studio integration mesh: Agent, Canvas, Creative and Builder
 
 Agent (`dev.mini.agent`), Canvas (`dev.mini.canvas`), Creative (`dev.mini.creative`) and Builder (`dev.mini.builder`) integrate exclusively through host-mediated seams (`actions.invoke`, `mini.ui.openView`, `sharedData` / `offerData`, and shared pure contracts in `@mini/types` and `@mini/sdk`) so every one of the 16 installed/absent combinations works cleanly with zero shared mutable state:
@@ -1991,3 +2071,14 @@ Agent (`dev.mini.agent`), Canvas (`dev.mini.canvas`), Creative (`dev.mini.creati
 | **Canvas live cards & Creative Bring in** | Canvas `AppThing` (`builder.apps.list.v1`) and `SessionThing` (`creative.sessions.cards.v1`), Creative `BringIn` sources `apps` (`builder.apps.list.v1`) and `boards` (`canvas.boards.cards.v1`) | Strictly personal boards/sessions only (`shared: false` on Canvas; team workspaces hide `Boards` tab quietly via `Refused`); UI-only actions (`canvas.boards.cards.v1`, `creative.sessions.cards.v1`) refuse agents and are listed in `NOT_FOR_AGENTS` | `apps/canvas/test/studio-live-cards.test.ts`, `apps/creative/test/bring-studio.test.ts` |
 | **Builder bot pack direct import & starter ideas** | `sendBotToAgent` invokes `agent.bot.import.v1` directly from Builder Export (`Ship.tsx`); 3 app-gated starter ideas in `sdk/types/agentIdeas.ts` (`Sketch and build`) | Validates locally first; triggers marked `app:dev.mini.builder`; existing bots protected (`owner_only`); degrades cleanly to `.bot.json` download when Agent is absent | `apps/builder/test/bot-import.test.ts`, `sdk/js/test/agentIdeas.test.ts`, `apps/agent/test/studio-loose-coupling.test.ts` |
 
+## Apps made in Builder: team rules and the Agent
+
+| Way | What crosses | Where it is checked |
+|---|---|---|
+| A record of a made app starts a team rule (`ui/shell/src/state/teamRulesRecords.ts`) | the app, table, field and value the rule names; the record's title in the run everybody reads | in the Mini of whoever changed it, once for a change (`ruleruns`); not for a rule's own writes, an example or more than ten at once |
+| A rule adds a record, or sets the one it is about (`teamRulesRecordSteps.ts`) | the values the rule says, as the person whose work set it off | `addRecord` and `setRecord` in `madeRecords.ts`: the table, its fields and options, the person's role; undone only while nobody changed it |
+| A record of one made app changes the one that goes with it in another (`teamRulesAmounts.ts`) | the number or value the rule names, and the id of the starting record. What that record says stays in its own app: the book `<key>.moves` in the other one has only a short hash of the field it is matched by. A new record gets the fields the rule says it takes over | `setRecord` as the person whose work set it off, so an app they may not change stays as it is and the history says so; once for each record, and moved by the difference when that is corrected | `teamRulesAmounts.test.ts`, `Rules.ui.test.ts` |
+| The Agent looks up and changes them: `<ns>.<table>.list.v1`, `<ns>.<table>.change-shared.v1` | the workspace's records; a change goes out under the person's name | the person is asked every time; the app's page checks the values, the Portal the role. `<ns>.dates.list.v1` is not offered to it |
+| What a made app sends a person's inbox (`ui/shell/src/state/inboxApps.ts`) | with "Everything": the names of records teammates added, and comments, as rows on that person's computer | only rooms the person can read; the choice is theirs alone and nobody else sees it (`made-app-links.md`) |
+
+Tests: `ui/shell/src/state/teamRulesRecords.test.ts`, `ui/shell/src/frame/Rules.ui.test.ts`, `apps/builder/test/app-records.test.ts`, `app-team.test.ts`, `apps/agent/test/not-for-agents.test.ts`.

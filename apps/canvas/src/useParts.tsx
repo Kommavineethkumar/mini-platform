@@ -12,7 +12,8 @@ import {
   reaches, resetOps, sameDrawing, strayOps, syncOps, takePart, type Part, type PartHome, type TakenPart,
 } from "./parts";
 import { PartBar } from "./PartBar";
-import { MakePartDialog, PartsPanel } from "./PartsPanel";
+import { MakePartDialog } from "./later";
+import { PartsPanel } from "./PartsPanel";
 import type { Palette } from "./render";
 import type { Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";

@@ -1,8 +1,9 @@
 // What a team's rules may say, when one fits, and how one is written (sdk/types/teamRules.ts, ruleDraft.ts).
 import { describe, expect, it } from "vitest";
-import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, freeTasks, lastTouched, stillNow, stillTasks, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, wholeSet, withNames, type RuleWords, type Run, type StepDone, type TaskDid } from "@mini/types/teamRules";
+import { RUNS_MAX, RUNS_MS, cleanRule, fits, fitsMoment, daySince, freeTasks, lastTouched, stillNow, stillTasks, dayTasks, madeTitle, missingIn, needless, offFor, oldRuns, parseRule, ruleId, rulesOf, ruleValue, ruleWords, runId, runsOf, sameId, runValue, stepsFor, undoable, waitsFor, wholeSet, withNames, type RuleWords, type Run, type StepDone, type TaskDid } from "@mini/types/teamRules";
 import { dayAfter, dayFor, eachWords, isDay, parseEach, spanWords, type Each } from "@mini/types/ruleDays";
-import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, listed, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, tableChoices, tablesOf, underChoices, withOn, withSet } from "./ruleDraft";
+import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices, draftOf, eachDays, eventDay, hourChoices, ideas, labelChoices, labelsOf, listed, milestonesOf, newDraft, newStep, placeOf, ruleOf, sameDraft, setChoices, setOf, tableChoices, tablesOf, underChoices, withOn, withSet, type Place } from "./ruleDraft";
+import { fromChoices, matchChoices, otherFields } from "./ruleOtherDraft";
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
@@ -66,7 +67,7 @@ describe("a day that comes", () => {
 describe("a goal that is reached and a poll that closes", () => {
   const does = [{ do: "task" as const, title: "Carry out", to: "who" as const }];
   it("starts what goes with it, for whoever asked, and nothing about an item", () => {
-    expect([stepsFor("reached"), stepsFor("closed")]).toEqual([["look", "task", "ask", "note", "event"], ["task", "note", "event"]]);
+    expect([stepsFor("reached"), stepsFor("closed")]).toEqual([["look", "task", "ask", "note", "event", "record"], ["task", "note", "event", "record"]]);
     expect(ruleWords({ when: { on: "closed" }, does })).toBe("When a poll closes, add a task “Carry out” for whoever asked");
     expect(ruleWords({ when: { on: "reached" }, does: [{ do: "look" }] })).toBe("When a goal is reached, start a look back on it");
     expect(cleanRule({ when: { on: "closed" }, does })).toEqual({ when: { on: "closed" }, does });
@@ -494,5 +495,88 @@ describe("writing one", () => {
   it("reads the board's columns, its finished one and its people, and nothing that is none", () => {
     expect(placeOf({ board: { columns: [{ id: "a", name: "A" }, { id: "b", name: "" }, null], reviewWorkflow: { doneColumn: "a" } }, people: [{ id: "u_1", name: "Asha" }, { name: "x" }] })).toEqual({ columns: [{ id: "a", name: "A" }, { id: "b", name: "A column" }], done: "a", people: [{ id: "u_1", name: "Asha" }] });
     expect(placeOf(null)).toEqual({ columns: [], done: null, people: [] });
+  });
+});
+
+describe("a record of an app the team made", () => {
+  const LEAD = { app: { id: "local.pipeline", name: "Pipeline" }, table: "leads", one: "lead" }, VISIT = { app: { id: "local.visits", name: "Visits" }, table: "visits", one: "visit" };
+  const WON = { on: "record", ...LEAD, is: "becomes", field: "stage", words: "stage", value: "Won" } as const, TASK = { do: "task", title: "Send it", to: "none" } as const;
+  const made = [{ appId: "local.pipeline", app: "Sales", table: "leads", one: "deal", many: "deals", title: "name", fields: [{ name: "name", words: "name", type: "text" }, { name: "stage", words: "status", type: "choice", options: ["New", "Won"] }, { name: "owner", words: "owner", type: "text" }] }];
+  const place = { columns: [], people: [PRIYA], made };
+
+  it("reads as people say it", () => {
+    const say = (when: object, ...does: object[]) => { const r = cleanRule({ when, does }); return r && ruleWords(r); };
+    expect(say(WON, TASK)).toBe("When a lead in Pipeline becomes Won, add a task “Send it”");
+    expect(say({ ...WON, field: "source", words: "source", value: "Website" }, TASK)).toMatch(/^When the source of a lead in Pipeline becomes Website/);
+    expect(say({ ...WON, field: "paid", words: "paid", value: false }, TASK)).toMatch(/^When “paid” is unticked on a lead in Pipeline/);
+    expect(say({ on: "record", ...LEAD, one: "idea", is: "added" }, { do: "record", ...VISIT, fields: [] })).toBe("When an idea is added in Pipeline, add a visit in Visits");
+    expect(say({ on: "done" }, { do: "set", ...LEAD, field: "call", words: "next call", value: { days: 7 } })).toBe("When a task is finished, set the next call of its lead in Pipeline to a week later");
+  });
+  it("is kept as a rule that an older Mini shows and does not run", () => {
+    expect(ruleValue({ when: WON, does: [TASK], on: true, by: PRIYA, pos: 1 })).toMatchObject({ v: 2, when: WON });
+    const kept = rulesOf([{ id: "rule-abcd", value: { v: 2, on: true, by: PRIYA, pos: 1, when: { ...WON, is: "leaves" }, does: [TASK] }, seq: 1, by: "u_priya", at: 1 }]);
+    expect(kept).toMatchObject([{ newer: true, does: [] }]);
+  });
+  it("is refused with anything in it that a rule cannot say", () => {
+    const bad: [object, object][] = [
+      [{ ...WON, app: { id: "dev.mini.vault", name: "Vault" } }, TASK], [{ ...WON, table: "../x" }, TASK], [{ ...WON, field: "addedById" }, TASK], [{ ...WON, value: { days: 1 } }, TASK], [{ ...WON, one: "" }, TASK], [{ ...WON, label: "x" }, TASK], [WON, { do: "move", column: { id: "a", name: "A" } }],
+      // It gives the record what it waited for, or another record than the one it is about.
+      [WON, { do: "set", ...LEAD, field: "stage", words: "stage", value: "Lost" }], [WON, { do: "set", ...VISIT, field: "day", words: "day", value: { days: 1 } }],
+      [WON, { do: "record", ...VISIT, fields: [{ field: "day", words: "day", value: { days: -1 } }] }], [WON, { do: "record", ...VISIT, fields: [{ field: "a", words: "a", value: "x" }, { field: "a", words: "a", value: "y" }] }], [WON, { do: "record", ...VISIT, fields: "all" }],
+      // Nobody does anything when a day comes, and a record made then has no name of its own.
+      [{ on: "time", each: "workday" }, { do: "record", ...VISIT, fields: [] }], [{ on: "time", each: "workday" }, { do: "record", ...VISIT, title: "Round", fields: [{ field: "host", words: "host", value: { who: "who" } }] }],
+    ];
+    for (const [when, does] of bad) expect(cleanRule({ when, does: [does] }), JSON.stringify([when, does])).toBeNull();
+  });
+  it("is told with the words the app has now, and says what is gone", () => {
+    const r = (o: object, ...does: object[]) => cleanRule({ when: { ...WON, ...o }, does: does.length ? does : [TASK] }) as RuleWords;
+    expect(ruleWords(withNames(r({}), place))).toBe("When a deal in Sales becomes Won, add a task “Send it”");
+    expect(missingIn(r({}), place)).toBeNull();
+    expect(missingIn(r({ value: "Signed" }), place)).toBe("“Signed” is no longer to choose for “status” in Sales.");
+    expect(missingIn(r({ field: "paid", words: "paid", value: true }), place)).toBe("Sales no longer has “paid” in its deals.");
+    expect(missingIn(r({}, { do: "set", ...LEAD, field: "owner", words: "owner", value: { who: { id: "u_gone", name: "Zoe" } } }), place)).toBe("Zoe is no longer here.");
+    expect(missingIn(r({}, { do: "record", ...LEAD, fields: [] }), { ...place, made: made.map((t) => ({ ...t, required: ["name", "owner"] })) })).toBe("Every deal in Sales needs “owner”, and the rule does not give it.");
+    expect(waitsFor(r({}, { do: "record", ...VISIT, fields: [] }), made)).toBe("Visits");
+  });
+  it("needs no link to the record that starts it, for a new one of the same app that must have one", () => {
+    const NOTE = { app: LEAD.app, table: "notes", one: "note", many: "notes" }, note = (...links: object[]) => ({ appId: LEAD.app.id, app: "Sales", table: "notes", one: "note", many: "notes", team: "k3y9k3y9", title: "text", fields: [{ name: "text", words: "text", type: "long" }, ...links], required: ["text", "deal"] });
+    const deal = { name: "deal", words: "deal", type: "link", to: "deal" }, says = (when: object, ...links: object[]) => missingIn(cleanRule({ when, does: [{ do: "record", ...NOTE, title: "Go", fields: [] }] }) as RuleWords, { ...place, made: [...made, note(...links)] } as never);
+    expect(says(WON, deal)).toBeNull();
+    // Two links to a deal: only a person knows which. And a rule that starts from something else has no deal to give.
+    for (const [when, links] of [[WON, [deal, { ...deal, name: "other", words: "other" }]], [{ on: "time", each: "workday" }, [deal]], [WON, [{ ...deal, to: "visit" }]]] as [object, object[]][]) expect(says(when, ...links)).toBe("Every note in Sales needs “deal”, and the rule does not give it.");
+  });
+  it("opens in the form as it was", () => {
+    const words = cleanRule({ when: WON, does: [{ do: "record", ...VISIT, title: "Go", fields: [{ field: "day", words: "day", value: { days: 2 } }, { field: "host", words: "host", value: { who: PRIYA } }, { field: "kind", words: "kind", value: "Short" }] }, { do: "set", ...LEAD, field: "paid", words: "paid", value: true }] }) as RuleWords;
+    for (const p of [place, { ...place, made: undefined }]) expect(ruleOf(draftOf(words), choices({ ...p, done: null } as Place, words))).toMatchObject({ when: { is: "becomes", value: "Won" }, does: [{ title: "Go", fields: words.does[0]?.do === "record" ? words.does[0].fields : [] }, { value: true }] });
+  });
+});
+
+describe("a record of one made app, and the one that goes with it in another", () => {
+  const LINE = { app: { id: "local.orders", name: "Orders" }, table: "lines", one: "item" }, GOODS = { app: { id: "local.goods", name: "Shop stock" }, table: "goods", one: "item" };
+  const added = { on: "record", ...LINE, is: "added" }, same = { field: "item", words: "item", from: "item", fromWords: "item" };
+  const take = { do: "other", ...GOODS, match: same, field: "stock", words: "in stock", how: "down", by: { from: "amount", words: "amount" } }, low = { on: "record", ...GOODS, is: "under", field: "stock", words: "in stock", value: 5 };
+  const words = (when: object, step: object) => { const r = cleanRule({ when, does: [step] }); return r && ruleWords(r); };
+  it("says it as somebody would, also with a field whose name is no noun", () => {
+    expect(words(added, take)).toBe("When an item is added in Orders, take its amount off “in stock” of the item in Shop stock with the same name");
+    expect(words(added, { ...take, how: "up", by: 2, match: { ...same, field: "code", words: "code" } })).toBe("When an item is added in Orders, add 2 to “in stock” of the item in Shop stock whose code is its item");
+    expect(words(added, { ...take, how: "to", by: undefined, field: "last", words: "last sold to", value: { from: "customer", words: "customer" } })).toBe("When an item is added in Orders, set the last sold to of the item in Shop stock with the same name to its customer");
+    expect(words(low, { do: "task", title: "Order more", to: "none" })).toBe("When “in stock” of an item in Shop stock falls to 5 or less, add a task “Order more”");
+  });
+  it("goes by the record that was picked, before anything that only has the same name", () => {
+    const F = (name: string, type: string, o = {}) => ({ name, words: name, type, ...o });
+    const jobs = { appId: "local.jobs", app: "Jobs", table: "jobs", one: "job", many: "jobs", title: "what", fields: [F("what", "text"), F("customer", "text", { fixed: true }), F("hours", "number")] };
+    const people = { appId: "local.clients", app: "Clients", table: "clients", one: "customer", many: "customers", title: "name", fields: [F("name", "text"), F("worked", "number"), F("last", "text"), F("from", "text", { fixed: true })] };
+    expect(matchChoices(jobs, people)[0]).toMatchObject({ value: "name customer", label: "The one in its “customer”" });
+    // What only the app itself can fill in is not offered, and its name can be given on.
+    expect(otherFields(people, "name customer").map((f) => f.name)).toEqual(["worked", "last"]);
+    expect(fromChoices(jobs, F("last", "text")).map((x) => x.value)).toContain("f customer");
+  });
+  it("is refused where it says too little, changes what it goes by or its own table, or could go round and round", () => {
+    const bad: [object, object][] = [
+      [added, { ...take, by: 0 }], [added, { ...take, by: -3 }], [added, { ...take, by: "5" }], [added, { ...take, how: "off" }], [added, { ...take, match: undefined }], [added, { ...take, match: { ...same, field: "stock" } }],
+      [added, { ...take, ...LINE }], [low, { ...take, ...LINE }], [{ on: "done" }, take], [{ on: "row", table: { id: "t", name: "T" } }, take],
+    ];
+    expect(bad.map(([when, step]) => words(when, step))).toEqual(bad.map(() => null));
+    expect([{ ...low, value: "5" }, { ...low, value: null }, { ...low, field: "" }].map((when) => words(when, { do: "task", title: "Order more", to: "none" }))).toEqual([null, null, null]);
   });
 });

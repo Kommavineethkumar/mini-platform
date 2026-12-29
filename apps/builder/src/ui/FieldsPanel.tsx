@@ -1,10 +1,10 @@
 // Fields (docs/design/builder-fields.md): the panel beside the live app that says what the app keeps and changes it by hand. Every
 // change shows on the app at once; Keep makes all of them one step in the chat, Cancel puts the app back. Where the app draws its
 // fields in a way of its own, the same change is written in the chat box for the model instead.
-import { Button, IconButton, Segmented, useListMotion, useMakesRoom } from "@mini/kit";
+import { Button, IconButton, Segmented, Toggle, useListMotion, useMakesRoom } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { lossesBetween } from "../core/app/keeps";
-import { applyFields, fieldsAsk, fieldsChanged, fieldsModelAsk, readFields, type TableRows, takenIn } from "../core/fieldsEdit";
+import { applyFields, fieldsAsk, fieldsChanged, fieldsModelAsk, onlyDeclared, readFields, type TableRows, takenIn } from "../core/fieldsEdit";
 import { type FieldRow, rowProblem } from "../core/fieldRows";
 import { examplesIn, examplesOf, workExample } from "../core/workExample";
 import { FieldRows } from "./FieldRows";
@@ -56,7 +56,8 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
   const first = useRef(html);
   useEffect(() => { if (first.current === html) return; first.current = html; setTables(was?.tables ?? []); setTried(false); }, [html]);
   const from = was?.tables ?? [];
-  const byHand = was?.byHand === true;
+  // What other apps can use, and what happens by itself, is changed here in any app, whoever drew its fields.
+  const byHand = was?.byHand === true || onlyDeclared(from, tables);
   const changed = useMemo(() => fieldsChanged(from, tables), [from, tables]);
   const got = useMemo(() => (byHand && changed ? applyFields(html, tables, taken) : null), [byHand, changed, html, tables, taken]);
   const page = got && "html" in got ? got.html : null;
@@ -90,6 +91,8 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
     onClose();
   };
   const cancel = () => { show(null); onClose(); };
+  const shown = (page !== null ? readFields(page) : was)?.tables.find((t) => t.name === now.name);
+  const offer = now.offer, says = shown?.offer?.says ?? offer?.says ?? "";
   const losses = fields.live && page !== null ? lossesBetween(fields.live, page) : [];
   const note = (r: FieldRow): string | undefined => {
     const b = old?.rows.find((x) => x.id === r.id) ?? old?.hidden.find((x) => x.id === r.id);
@@ -109,9 +112,17 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
         {tables.length > 1 && (tables.length <= 3
           ? <Segmented label="List" value={now.name} onChange={setAt} items={tables.map((t) => ({ value: t.name, label: capital(t.many) }))} />
           : <select class="inp" aria-label="List" value={now.name} onChange={(e) => setAt(e.currentTarget.value)}>{tables.map((t) => <option key={t.name} value={t.name} selected={t === now}>{capital(t.many)}</option>)}</select>)}
-        <FieldRows key={now.name} rows={now.rows} onChange={put} label={`What is kept of each ${now.one}`} strict={tried} note={note} worked={(r) => workExample(r, now.rows, records)}
+        <FieldRows key={now.name} rows={now.rows} onChange={put} label={`What is kept of each ${now.one}`} strict={tried} note={note} records worked={(r) => workExample(r, now.rows, records)}
           removeWord={(r) => (old?.rows.some((x) => x.id === r.id) ? "Hide" : "Remove")} max={30 - now.hidden.length} />
         <Hidden key={`${now.name}-hidden`} rows={now.hidden} onAgain={again} />
+        <Acts key={`${now.name}-acts`} acts={(now.acts ?? []).map((a) => shown?.acts?.find((x) => x.id === a.id) ?? a)}
+          onRemove={(id) => setTables(tables.map((t) => (t === now ? { ...t, acts: t.acts?.filter((a) => a.id !== id) } : t)))} />
+        {offer && (
+          <div class="bd-fields-offer">
+            <span><span aria-hidden="true">Your other apps can use these</span><span class="muted">{offer.on ? `${says} Mini asks you about each app first.` : `Only this app has its ${now.many}.`}</span></span>
+            <Toggle on={offer.on} label={`Your other apps can use its ${now.many}`} onChange={(on) => setTables(tables.map((t) => (t === now ? { ...t, offer: { ...offer, on } } : t)))} />
+          </div>
+        )}
         {losses.length > 0 && <LossNote losses={losses} />}
         {got && "problem" in got && !bad && <p class="bd-row-wrong" role="alert">{got.problem}</p>}
       </div>
@@ -140,6 +151,36 @@ function Hidden({ rows, onAgain }: { rows: readonly FieldRow[]; onAgain: (r: Fie
           <h3>Hidden</h3>
           <p class="muted">What people put in is kept.</p>
           <ul ref={list}>{rows.map((r) => <li key={r.id} data-flip-key={r.id}><span class="ell">{r.label}</span><Button size="sm" kind="ghost" label={`Show ${r.label} again`} onClick={() => onAgain(r)}>Show again</Button></li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What a record of the list does by itself when it reaches a stage, each with what takes it away. Another one is asked for in the chat. */
+function Acts({ acts, onRemove }: { acts: NonNullable<TableRows["acts"]>; onRemove: (id: string) => void }) {
+  const box = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null), next = useRef<number | null>(null);
+  useMakesRoom(box, acts.length ? "acts" : "");
+  useListMotion(list, acts.map((a) => a.id));
+  useEffect(() => {
+    if (next.current === null) return;
+    const left = [...(list.current?.querySelectorAll<HTMLElement>("button") ?? [])];
+    // The last one took the list with it: the keyboard stays in the panel.
+    (left[Math.min(next.current, left.length - 1)] ?? box.current?.closest<HTMLElement>(".bd-fields"))?.focus();
+    next.current = null;
+  }, [acts.length]);
+  return (
+    <div ref={box} class="bd-fields-aside">
+      {acts.length > 0 && (
+        <div class="bd-fields-hidden bd-fields-acts">
+          <h3>What happens by itself</h3>
+          <p class="muted">For another one, ask in the chat.</p>
+          <ul ref={list}>{acts.map((a, i) => (
+            <li key={a.id} data-flip-key={a.id}>
+              <span><span>{a.when}</span>{a.sets.map((s) => <span key={s} class="muted">{s}</span>)}</span>
+              <Button size="sm" kind="ghost" label={`Remove: ${a.when}`} onClick={() => { next.current = i; onRemove(a.id); }}>Remove</Button>
+            </li>
+          ))}</ul>
         </div>
       )}
     </div>

@@ -40,10 +40,12 @@ export function planCopy(tables: readonly TableSpec[], t: TableSpec, ids: Readon
     const r = tools.read(x, given) ?? given;
     const old = there(x, r);
     if (old) { placed.set(at, old.id); if (x === t && ids.has(given.id)) out.here.push(nameOf(x, r)); return old.id; }
-    const to: AppRecord = { ...r, id: tools.id(), createdAt: now, updatedAt: now };
+    // It gets a number of its own there.
+    const { [tools.noMark]: _no, [tools.askMark]: _ask, ...as } = r;
+    const to = { ...as, id: tools.id(), createdAt: now, updatedAt: now } as AppRecord;
     placed.set(at, to.id);
     for (const f of x.fields) {
-      if (f.type === "file" && r[f.name]) { to[f.name] = null; out.emptied++; }
+      if (f.type === "file" && !tools.blank(r[f.name])) { to[f.name] = f.many ? [] : null; out.emptied++; }
       if (f.type !== "link" || !r[f.name]) continue;
       const o = tables.find((y) => y.name === f.table), linked = o && rowsOf.get(o.name)?.get(String(r[f.name]));
       const inMini = o && linked && there(o, linked);

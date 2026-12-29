@@ -59,7 +59,7 @@ function randomExportId(random: () => number = Math.random): string {
 export function compileMoldScriptBody(source: string): string | undefined {
   const src = cleanSource(source);
   if (!src || src.length > EXPORT_LIMITS.source) return undefined;
-  let stmts;
+  let stmts: ReturnType<typeof parse>;
   try {
     stmts = parse(src);
   } catch {
@@ -217,6 +217,37 @@ export function sanitizeSample(value: unknown): unknown {
   return undefined;
 }
 
+/** How many rows made-up data has. */
+const MADE_UP = 3;
+/**
+ * Made-up data in the shape of `value`: the fields of its rows and the kinds of their values, none of the values. A name that is
+ * a key of anything else (totals by person, say) is kept only when `source`, which goes along anyway, has it.
+ */
+export function madeUpLike(value: unknown, source: string): unknown {
+  const said = new Set(source.match(/[\p{L}\p{N}_$]+/gu) ?? []);
+  const walk = (v: unknown, name: string, n: number, row: boolean): unknown => {
+    if (typeof v === "number") return Number.isInteger(v) ? n * 10 : n * 10 + 0.5;
+    if (typeof v === "boolean") return n % 2 === 1;
+    if (typeof v === "string") {
+      const day = `2026-01-${String(n).padStart(2, "0")}`;
+      if (/^\d{4}-\d\d-\d\d$/.test(v)) return day;
+      if (/^\d{4}-\d\d-\d\dT/.test(v)) return `${day}T09:00:00.000Z`;
+      if (/^https?:\/\//.test(v)) return `https://example.com/${n}`;
+      if (/^-?\d+(?:\.\d+)?$/.test(v)) return String(n * 10);
+      return `${name} ${n}`;
+    }
+    if (Array.isArray(v)) return v.slice(0, MADE_UP).map((x, i) => walk(x, name, i + 1, true));
+    if (typeof v !== "object" || v === null) return null;
+    const keys = Object.keys(v), some = row ? keys : keys.filter((k, i) => said.has(k) || i < MADE_UP);
+    return Object.fromEntries(some.map((k, i) => {
+      const as = row || said.has(k) ? k : `Item ${i + 1}`;
+      return [as, walk((v as Record<string, unknown>)[k], row || said.has(k) ? `${k.charAt(0).toUpperCase()}${k.slice(1)}` : "Item", row ? n : i + 1, false)];
+    }));
+  };
+  const plain = sanitizeSample(value);
+  return plain === undefined ? undefined : walk(plain, "Item", 1, false);
+}
+
 const VIEW_BUILDERS = ["bars", "line", "table", "list", "tree", "graph", "treemap", "code", "text"] as const;
 
 export function detectViewKind(source: string, sample?: unknown): string | undefined {
@@ -235,13 +266,14 @@ function buildExport(input: {
   source: string;
   about?: string;
   sample?: unknown;
+  like?: unknown;
   back?: { view: string; params: Record<string, unknown> };
   now?: number;
   random?: () => number;
 }): MoldableExport {
   const source = cleanSource(input.source).slice(0, EXPORT_LIMITS.source);
   const title = cleanLine(input.title, EXPORT_LIMITS.title) || (input.kind === "view" ? "Custom view" : input.kind === "page" ? "Notebook app" : "Moldable script");
-  const sample = sanitizeSample(input.sample);
+  const sample = input.sample !== undefined ? sanitizeSample(input.sample) : madeUpLike(input.like, source);
   const compiledBody = compileMoldScriptBody(source);
   const viewKind = detectViewKind(source, sample);
   const about = input.about ? cleanLine(input.about, EXPORT_LIMITS.about) : undefined;
@@ -262,10 +294,10 @@ function buildExport(input: {
   };
 }
 
-/** Promotes a Play script (and optional evaluated sample value) into a Builder export payload. */
+/** Promotes a Play script into a Builder export payload. `sample` goes along as it is; of `like`, only the shape. */
 export function exportFromScript(
   source: string,
-  opts: { title?: string; sample?: unknown; now?: number; random?: () => number } = {},
+  opts: { title?: string; sample?: unknown; like?: unknown; now?: number; random?: () => number } = {},
 ): MoldableExport {
   return buildExport({
     kind: "script",
@@ -273,16 +305,17 @@ export function exportFromScript(
     source,
     about: "Promoted from a Moldable script",
     sample: opts.sample,
+    like: opts.like,
     back: { view: "main", params: { surface: "play" } },
     now: opts.now,
     random: opts.random,
   });
 }
 
-/** Promotes a local saved Moldable view (Tool) into a Builder export payload. */
+/** Promotes a local saved Moldable view (Tool) into a Builder export payload. `sample` and `like` as in `exportFromScript`. */
 export function exportFromTool(
   tool: Pick<Tool, "id" | "title" | "source">,
-  opts: { sample?: unknown; now?: number; random?: () => number } = {},
+  opts: { sample?: unknown; like?: unknown; now?: number; random?: () => number } = {},
 ): MoldableExport {
   return buildExport({
     kind: "view",
@@ -290,6 +323,7 @@ export function exportFromTool(
     source: tool.source,
     about: `Promoted from the Moldable view “${cleanLine(tool.title, 60)}”`,
     sample: opts.sample,
+    like: opts.like,
     back: { view: "main", params: { surface: "tools", toolId: tool.id } },
     now: opts.now,
     random: opts.random,

@@ -4,6 +4,8 @@ If your app knows days, a trip, a renewal, a birthday, a due date, Schedule can 
 
 Apps that provide today: Trips, Bills, Chores, Keep in touch, Cookbook, Belongings, Shared costs, Portal, Canvas (what stands on a timeline of a board, in Labs) and Reader (the dates a person circles in PDFs, a Labs switch). The person picks which apps show under **More > Dates from your apps…** in Schedule (in Labs for now). An app they did not pick is never asked.
 
+An app made in Builder with shared records provides them too, without anything to write. Its dates can stand on the team's Schedule for everyone, and are moved from there: see [A team's records](#a-teams-records).
+
 It works like [`kept.items`](kept-items.md): you answer one read-only worker action, so your app does not need to be open. The shapes, limits and helpers are in `@mini/sdk/dates` (also exported from `@mini/sdk`).
 
 ## What a provider does
@@ -41,7 +43,9 @@ A date is:
 | `time?`, `minutes?` | Local time, `HH:mm`, and how long it lasts (5 to 1440; 30 when left out). |
 | `detail?` | A few more words, at most 120 characters. |
 | `open` | `{ view, params? }` in your own app, as for `kept.items`: where a press goes. |
+| `yours?` | `true` when it is the asking person's own to do: their name is on it. Leave it out otherwise. See "On Home". |
 | `done?` | `{ label, said, action, input? }`: how a person ticks it off without opening your app. See below. |
+| `move?` | `{ action, input?, day, until?, timed? }`: how a person puts it on another day without opening your app. See below. |
 
 At most 300 dates are read from one answer.
 
@@ -61,6 +65,12 @@ A date over several days (`until`) is what Schedule reads as being away: an even
 
 The person can also ask for one note in the morning with that day's dates, by `title` alone: a date over several days is named the day before it starts and on its first day. If your app has a morning reminder of its own, leave it off until it is asked for.
 
+## On Home
+
+A person in several workspaces can turn on "Your work across workspaces" (a Labs switch): one list on Home of what is theirs in each of them. Home asks apps that did not come with Mini for the next seven days, as the person, in each workspace, four apps a workspace at most, and only while that page is in front. It keeps nothing.
+
+In a personal workspace all your dates are shown. In a team's workspace only those with `yours: true` are, so a team's whole plan does not fill one person's list. Set it when the record names the person who asks by their id, never by guessing from a name in the text.
+
 ## Ticking a date off
 
 A chore that is done or a bill that is paid can be marked from Schedule (its Labs switch "Tick off from Schedule"). Say how on the date:
@@ -70,6 +80,35 @@ done: { label: "Mark done", said: "Marked done", action: "plants.watered.v1", in
 ```
 
 `action` is one of your own actions, declared `"sideEffect": "local"` and answered by your worker. Schedule runs no other, whatever the date names: never one that deletes, sends or spends, and never another app's. It runs only when the person presses. If the answer has `undo: { action, input }`, one of the same kind, they can take it back. Leave `done` out when something still has to be typed, or when it is not time yet.
+
+## Moving a date
+
+With `move`, a person drags the date to another day in Schedule's week, moves it with Alt and an arrow key, or presses it and picks **Move to…**. Without it, the date stays where your app put it.
+
+```ts
+move: { action: "plants.update.v1", input: { id: plant.id }, day: "waterOn" }
+```
+
+| Field | What it is |
+| --- | --- |
+| `action`, `input?` | One of your own actions, on the same terms as for `done`. |
+| `day` | The name of the input that takes the first day, `YYYY-MM-DD`. |
+| `until?` | The name of the one that takes the last day, or the end of a date with a time. It moves along: the length stays. |
+| `timed?` | `true` when both hold a day and a time, `YYYY-MM-DDTHH:mm`. |
+| `clock?` | `true` beside `timed` when `until` holds a time alone, `HH:mm`, on the same day. |
+
+Your action gets `input` with those names filled in, and Undo runs it once more with what they said before. When it throws, the date goes back to where it was and the person reads your message, so say why in a plain sentence.
+
+`movedTo(date, { day, time? })` in `@mini/sdk/dates` gives the fields for a new place, and `standsAt(date)` those for where it is now. A date with a time and an end stays within its day.
+
+## A team's records
+
+An app made in Builder names a date for what it is about: the record, the record it is linked to where it has one such link, and which date it is where a record has several ("Ben, ThinkPad 14: due back"). One that shares its records answers `dates.list` with two more differences.
+
+* **It may be asked for the workspace's records**, `{ from, to, shared: true }`: also for a person who has not opened the app. Schedule asks no other app that way.
+* **`move` and `done` name the record, not an action**: `move: { record, day, until?, timed?, clock? }` and `done: { label, said, record, set }`, where `record` is the shared item's key (`record:<table>:<id>`) and `set` is one field and its value. Mini changes the record as the person who pressed, only while the field still says what they saw, and says why when it does not. Schedule takes a `record` only from an app the team made, and only for a table that app shares.
+
+On the team's Schedule, anyone who may change it can turn such an app on **for everyone** under **More > Dates from your team's apps…**. That needs no Labs switch, and nothing shows until somebody does it. The list says who put an app there, and each person can put it away for themselves. Who may only look sees the dates and cannot move them. Schedule reads the app again when Mini tells it that one of its records changed.
 
 ## Time set aside for a date
 

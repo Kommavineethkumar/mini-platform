@@ -12,7 +12,6 @@ body { --hob: #25252a; --hob-edge: #25252a; --hob-up: #3a3a41; --hob-text: #f8f4
 section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
 .round { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.top { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 
 /* The hob: a dark plate with one glowing ring for each timer. */
 .hob { padding: 24px; border: 1px solid var(--hob-edge); border-radius: 28px; background: var(--hob); color: var(--hob-text); box-shadow: 0 22px 44px -26px rgba(0,0,0,.6); }
@@ -91,14 +90,14 @@ li[data-on] .lane-of i { background: var(--accent); }
   .rings:not([data-n="1"]) .knobs { gap: 5px; } .rings:not([data-n="1"]) .knob { padding: 0 8px; min-width: 44px; }
   .first, .dish { grid-template-columns: minmax(0, 1fr) 108px; } .first .button, .dish .button { grid-column: 1 / -1; }
   .meal { grid-template-columns: minmax(0, 1fr); padding: 20px; border-radius: 22px; } .meal .knob { justify-self: start; }
-  .bars li { grid-template-columns: minmax(0, 1fr) auto; } .bars .lane-of { grid-column: 1 / -1; grid-row: 2; height: 14px; }
+  .bars li { grid-template-columns: minmax(0, 1fr) fit-content(50%); } .does { flex-wrap: wrap; justify-content: flex-end; } .bars .lane-of { grid-column: 1 / -1; grid-row: 2; height: 14px; }
 }
 @media (pointer: coarse) { .keys { display: none; } .button, .name, .corner button { min-height: 44px; } }
 </style>
 </head>
 <body>
 <main class="page">
-  <header class="top"><div><h1>Kitchen timers</h1><p class="sub" id="headline"></p></div><button class="button" type="button" id="sound"></button></header>
+  <header class="toolbar"><div class="grow"><h1>Kitchen timers</h1><p class="sub" id="headline"></p></div><button class="button" type="button" id="sound"></button></header>
   <nav class="view-tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" id="tab-timers" data-view="timers" aria-controls="timers" aria-selected="true">Timers</button>
     <button type="button" role="tab" id="tab-together" data-view="together" aria-controls="together" aria-selected="false">Ready together</button>
@@ -117,7 +116,7 @@ li[data-on] .lane-of i { background: var(--accent); }
       <form class="first" id="add" novalidate>
         <label class="label">What is it for<input class="field" id="name" maxlength="40" autocomplete="off" placeholder="Pasta"></label>
         <label class="label">Minutes<input class="field" id="long" autocomplete="off" inputmode="text" placeholder="10 or 1:30"></label>
-        <button class="button primary">Start</button>
+        <button type="submit" class="button primary">Start</button>
       </form>
       <p class="form-error" id="add-error" role="alert" hidden></p>
       <ul class="chips" id="quick" aria-label="Start a timer of"></ul>
@@ -136,7 +135,7 @@ li[data-on] .lane-of i { background: var(--accent); }
       <form class="dish" id="add-dish" novalidate>
         <label class="label">Dish<input class="field" id="d-name" maxlength="40" autocomplete="off" placeholder="Rice"></label>
         <label class="label">Minutes it takes<input class="field" id="d-long" autocomplete="off" placeholder="12"></label>
-        <button class="button primary">Add dish</button>
+        <button type="submit" class="button primary">Add dish</button>
       </form>
       <p class="form-error" id="d-error" role="alert" hidden></p>
     </div>
@@ -151,7 +150,7 @@ li[data-on] .lane-of i { background: var(--accent); }
     <ul class="rows" id="rows"></ul>
     <button class="button" type="button" id="more">Add one</button>
     <p class="form-error" id="f-error" role="alert"></p>
-    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="cancel">Cancel</button><button class="button primary">Save</button></div>
+    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="cancel">Cancel</button><button type="submit" class="button primary">Save</button></div>
   </form>
 </dialog>
 

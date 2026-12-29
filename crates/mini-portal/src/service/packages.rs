@@ -89,6 +89,7 @@ pub fn check_publish(tx: &mut Tx<'_>, user: &User, scan: &ScanResult, input: &Pu
         }
         perm::require(tx, user, Perm::RequireListing, &Target::Scope(input.scope_kind, scope_id))?;
     }
+    app_keeping::refuse_if_retired(tx, target_org.as_deref(), &m.id)?;
     if let Some(p) = tx.package_by_id(&m.id)? {
         if !may_publish_version(tx, user, &p, target_org.as_deref())? {
             return Err(conflict(format!("{} is owned by another publisher.", m.id)));
@@ -187,6 +188,8 @@ pub fn request_listing(tx: &mut Tx<'_>, user: &User, package_id: &str, version: 
     let package_version = tx.version(package_id, version)?.ok_or_else(|| MiniError::not_found("Version not found."))?;
     let scope_id = normalized_scope_id(user, &input)?;
     perm::require(tx, user, Perm::Publish, &Target::Scope(input.scope_kind, scope_id.clone()))?;
+    let org_id = scope_org(tx, input.scope_kind, scope_id.as_deref())?;
+    app_keeping::refuse_if_retired(tx, org_id.as_deref(), package_id)?;
     let people = app_sharing::clean_people(tx, user, input.scope_kind, scope_id.as_deref(), input.people.clone())?;
     if input.availability == Availability::Required {
         if !matches!(input.scope_kind, ScopeKind::Org | ScopeKind::Workspace) || people.is_some() {
@@ -382,16 +385,25 @@ pub fn resolve_context(
     Ok((org_id, ws_id, project_id))
 }
 
-/// Approved listings visible in a context, latest approved version per package.
+/// Approved listings visible in a context, latest approved version per package, without the apps the organisation retired.
 pub fn catalog(tx: &mut Tx<'_>, user: &User, q: &CatalogQuery) -> MiniResult<Value> {
+    listed(tx, user, q, false)
+}
+/// `GET /retired-apps`: the retired ones of the same catalogue, each with `retired`. Whoever needs its records can still add one.
+pub fn retired(tx: &mut Tx<'_>, user: &User, q: &CatalogQuery) -> MiniResult<Value> {
+    listed(tx, user, q, true)
+}
+fn listed(tx: &mut Tx<'_>, user: &User, q: &CatalogQuery, retired: bool) -> MiniResult<Value> {
     let (org, ws, project) = resolve_context(tx, user, q.org.as_deref(), q.workspace.as_deref(), q.project.as_deref())?;
-    let items = catalog_items(tx, user, org.as_deref(), ws.as_deref(), project.as_deref(), q.q.as_deref())?;
+    let mut items = catalog_items(tx, user, org.as_deref(), ws.as_deref(), project.as_deref(), q.q.as_deref())?;
+    items.retain(|i| i["retired"].is_null() != retired);
     let mut result = json!({"context": {"org": org, "workspace": ws, "project": project}});
     result["items"] = Value::Array(items);
     Ok(result)
 }
 
-/// Visible catalog for an already-resolved context (permission checks done by the caller).
+/// Visible catalog for an already-resolved context (permission checks done by the caller). An app the organisation retired says so in
+/// `retired`: copies of it are still set up by what the catalogue holds.
 pub fn catalog_items(
     tx: &mut Tx<'_>,
     user: &User,
@@ -478,6 +490,10 @@ pub fn catalog_items(
             best.insert(l.package_id.clone(), l);
         }
     }
+    let gone: BTreeSet<String> = match org {
+        Some(o) => tx.app_retired_in(o)?.into_iter().collect(),
+        None => BTreeSet::new(),
+    };
     let mut out = Vec::with_capacity(best.len());
     let mut ls: Vec<Listing> = best.into_values().collect();
     ls.sort_by(|a, b| a.package_id.cmp(&b.package_id));
@@ -499,7 +515,15 @@ pub fn catalog_items(
         if l.people.is_some() {
             item["forPeople"] = json!(true);
         }
+        if let (Some(o), true) = (org, gone.contains(&p.id)) {
+            item["retired"] = app_keeping::retired_json(tx, user, o, &p.id)?.unwrap_or_default();
+            item["availability"] = json!(Availability::Available);
+        }
         item["manifest"] = v.manifest;
+        // what the package says of itself and of this version; absent when it says nothing
+        if let Some(words) = v.scan.get("listing").filter(|w| w.is_object()) {
+            item["listing"] = words.clone();
+        }
         // newest first; absent when none is blocked, so an older host sees the same entry as before
         if let Some(b) = blocked.get(&p.id) {
             let mut list: Vec<(&String, &i64)> = b.iter().collect();
@@ -601,6 +625,16 @@ pub fn get_package(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> 
     }))
 }
 
+/// A listing as `user` gets it: what was said about an app is for whoever shared it and those who let it in, not for everyone who
+/// can see it.
+fn listing_for(tx: &mut Tx<'_>, user: &User, l: &Listing) -> MiniResult<Value> {
+    let mut shown = listing_json(tx, l)?;
+    if l.requested_by != user.id && !perm::can(tx, user, Perm::Approve, &scope_target(l))? {
+        shown["vibe"] = Value::Null;
+    }
+    Ok(shown)
+}
+
 pub fn list_versions(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let p = tx.package_by_id(id)?.ok_or_else(|| MiniError::not_found("Package not found."))?;
     let versions = visible_versions(tx, user, &p)?;
@@ -611,12 +645,7 @@ pub fn list_versions(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value
     for (v, ls) in versions {
         let mut listings = Vec::new();
         for l in &ls {
-            let mut shown = listing_json(tx, l)?;
-            // What was said about an app is for whoever shared it and those who let it in, not for everyone who can get it.
-            if l.requested_by != user.id && !perm::can(tx, user, Perm::Approve, &scope_target(l))? {
-                shown["vibe"] = Value::Null;
-            }
-            listings.push(shown);
+            listings.push(listing_for(tx, user, l)?);
         }
         out.push(json!({
             "version": v.version, "sha256": v.sha256, "size": v.size, "manifest": v.manifest, "scan": v.scan,
@@ -647,7 +676,7 @@ pub fn pending(tx: &mut Tx<'_>, user: &User, org: Option<&str>, scope: Option<&s
         for l in tx.listings(Some(ListingStatus::Pending), Some(&p.org_id))? {
             let here = l.scope_kind == ScopeKind::Project && l.scope_id.as_deref() == Some(p.id.as_str());
             if here && (app_sharing::is_for(&l, &user.id) || can_review(tx, user, &l)?) {
-                out.push(listing_json(tx, &l)?);
+                out.push(listing_for(tx, user, &l)?);
             }
         }
         return Ok(json!({"listings": out}));

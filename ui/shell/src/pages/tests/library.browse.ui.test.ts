@@ -28,6 +28,10 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLibraryEnv, must } from "./library.fixture";
 
+// Who looks after an app and what is retired are read from the Portal too (library/keepApp.ui.test.ts tests them). Not here: these tests say
+// exactly what else the Library asks it, and when.
+vi.mock("../library/keepModel", async (actual) => ({ ...(await actual<object>()), retiredHere: async () => [], useKeeping: () => undefined }));
+
 const env = useLibraryEnv({ clearStorage: false });
 describe("Library · calm", () => {
   const entry = (name: string, o: Partial<RichEntry> = {}): RichEntry => ({
@@ -1175,11 +1179,6 @@ describe("Library · polish", () => {
 });
 
 describe("Library · shop", () => {
-  const entry = (name: string): RichEntry => ({
-    packageId: `dev.test.${name.toLowerCase()}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
-    scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local",
-  });
-
   beforeEach(() => { vi.stubGlobal("fetch", async () => new Response("", { status: 404 })); });
 
   describe("an app's own hue", () => {

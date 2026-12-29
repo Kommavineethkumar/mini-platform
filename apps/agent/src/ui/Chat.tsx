@@ -26,7 +26,8 @@ import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { UnreadReply } from "./UnreadReply";
 import { useChatZoom } from "./Zoom";
 import { BotWorking } from "./bots/Working";
-import { LookOffer, LookSheet, LookThread, useBotLooks } from "./bots/Looks";
+import { LookSheet, LookPanel, SideChat, FindInChat, CheckpointPicker, ReplayBranchPeek } from "../later";
+import { LookOffer, LookThread, useBotLooks } from "./bots/Looks";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { type ChecklistHelp, inShell, openView, PlanHelp, toast } from "./common";
 import { UndoNote } from "./UndoNote";
@@ -45,8 +46,7 @@ import { justSent, useSentMotion, useSwapRoom, useThreadSettle } from "./motion"
 import { DitherBackdrop } from "./DitherBackdrop";
 import { messageBox, useDrawerKeys, } from "./keyFocus";
 import { useLook } from "./look";
-import { ColumnResizer, LookPanel } from "./LookPanel";
-import { SideChat } from "./SideChat";
+import { ColumnResizer } from "./LookPanel";
 import { imageSrc } from "./images";
 import { SentPictures } from "./Pictures";
 import { useTypeToBox } from "./typeToBox";
@@ -59,19 +59,17 @@ import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { LATEST, mountedOf, withBetween, withEarlier, withItem, type ThreadWindow } from "./threadWindow";
 import { JumpToLatest } from "./JumpToLatest";
 import { RunPreview } from "./Porthole";
-import { FindInChat, openFindInChat, threadTexts } from "./FindInChat";
+import { openFindInChat, threadTexts } from "./FindInChat";
 import { keptWords } from "./keptWords";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { attention, ConvList } from "./ChatList";
 import { useThreadPlace, WENT_THERE } from "./chatPlace";
-import { CheckpointPicker } from "./Checkpoints";
 import { GoBack } from "./GoBack";
 import { GoBackNote } from "./Replay";
-import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
-import { ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { replayLaterProps } from "./ReplayScrubber";
 import { RunAnnouncer } from "./RunAnnouncer";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
@@ -129,6 +127,7 @@ const LazyGuideLine = lazyModule(() => import("./team/GuideLine").then((m) => m.
 const LazyTeamPrompts = lazyModule(() => import("./team/TeamPrompts").then((m) => m.TeamPrompts));
 const LazyTeamChats = lazyModule(() => import("./team/TeamChats").then((m) => m.TeamChats));
 const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
+const LazyReplayScrubber = lazyModule(() => import("./ReplayScrubber").then((m) => m.ReplayScrubber));
 const LazyAnswerMarks = lazyModule(() => import("./marks/AnswerMarks").then((m) => m.AnswerMarks));
 const LazyPinStrip = lazyModule(() => import("./marks/PinStrip").then((m) => m.PinStrip));
 const LazyHighlights = lazyModule(() => import("./marks/HighlightsPage").then((m) => m.HighlightsPage));
@@ -908,7 +907,7 @@ export function Chat({ c }: { c: Controller }) {
         {checkpoints && s.checkpointsOpen && conv && <CheckpointPicker key={conv.id} c={c} s={s} conv={conv} locked={replayLocked(s)} onClose={() => c.toggleCheckpoints(false)} />}
         {replay !== undefined && page === "chat" && conv && <ReplayBranchPeek c={c} s={s} conv={conv} locked={replay}
           {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
-        {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
+        {scrubbing && conv && <LazyReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: (key?: string) => setCompare({ convId: conv.id, ...(key ? { initial: key } : {}) }) } : {})} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} onLooks={() => setLooksOf(conv.id)} studio={!v2} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}

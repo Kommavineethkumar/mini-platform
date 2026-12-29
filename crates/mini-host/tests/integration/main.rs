@@ -26,6 +26,8 @@ mod invoke_receipts;
 mod layout_edit_setting;
 mod leash;
 mod links;
+mod listed_source;
+mod made_access;
 mod mcp_connect;
 mod mcp_sign_in;
 mod log_event_bench;

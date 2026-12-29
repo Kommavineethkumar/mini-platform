@@ -303,6 +303,9 @@ describe("mini.collab", () => {
     const asked = shell.fromApp.filter((m) => m.type === "collab.who");
     expect(asked[0]).not.toHaveProperty("ask");
     expect(asked[1]).toMatchObject({ mini: 1, item: "Price list", ask: true });
+    mini.collab.away?.({ from: "2026-12-28", to: "2026-12-30", words: "", cover: { id: "u_ben", name: "Ben" } });
+    await tick();
+    expect(shell.fromApp.find((m) => m.type === "collab.away")).toEqual(expect.objectContaining({ mini: 1, from: "2026-12-28", to: "2026-12-30", cover: { id: "u_ben", name: "Ben" } }));
   });
 
   it("keeps explicit team rooms separate from personal mode and closes them when the actor changes", async () => {
@@ -377,6 +380,30 @@ describe("fresh presence snapshot", () => {
       vi.advanceTimersByTime(1);
       expect(room.presence().map(p => p.id)).toEqual(["ben"]);
       expect(seen.mock.lastCall?.[0].left.map((p: { id: string }) => p.id)).toEqual(["bob"]);
+    } finally { room.close(); vi.useRealTimers(); }
+  });
+
+  it("tells somebody who just came that we are here at once, one time, and not in a crowd", async () => {
+    vi.useFakeTimers();
+    const { d, room } = await open("member", { presenceMs: 20_000 });
+    try {
+      const peer = (n: number) => ({ id: `p${n}`, session: `s${n}`, role: "member" as const, name: `P${n}`, at: 1 });
+      vi.advanceTimersByTime(5_000);
+      const before = d.presences.length;
+      d.push({ k: "presence", peer: peer(1) });
+      d.push({ k: "presence", peer: peer(2) });
+      vi.advanceTimersByTime(1_000);
+      expect(d.presences).toHaveLength(before + 1);
+      // Their next beat is no arrival.
+      d.push({ k: "presence", peer: peer(1) });
+      vi.advanceTimersByTime(1_000);
+      expect(d.presences).toHaveLength(before + 1);
+      for (let n = 3; n <= 20; n += 1) d.push({ k: "presence", peer: peer(n) });
+      vi.advanceTimersByTime(1_500);
+      expect(d.presences).toHaveLength(before + 2);
+      d.push({ k: "presence", peer: peer(21) });
+      vi.advanceTimersByTime(1_500);
+      expect(d.presences).toHaveLength(before + 2);
     } finally { room.close(); vi.useRealTimers(); }
   });
 });

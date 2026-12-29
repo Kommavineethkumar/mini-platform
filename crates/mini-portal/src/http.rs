@@ -22,7 +22,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Digest;
 use std::path::PathBuf;
@@ -593,6 +593,7 @@ pub fn router(state: PortalState) -> Router {
             post(request_listing),
         )
         .route("/packages/{id}/unshare", post(unshare_package))
+        .route("/packages/{id}/use", get(read_app_use).post(app_opened))
         .route("/catalog", get(catalog))
         .route("/catalog/bundle", get(catalog_bundle_status))
         .route("/listings/pending", get(pending_listings))
@@ -711,6 +712,7 @@ pub fn router(state: PortalState) -> Router {
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/ops",
             post(collab_ops).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
+        .route("/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/past", get(collab_past_read).delete(collab_past_forget))
         .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/notes-brief-initialize-v1",
             post(collab_notes_brief_initialize).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
@@ -1061,12 +1063,14 @@ pub fn router(state: PortalState) -> Router {
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
         .merge(announcements::routes())
+        .merge(app_keeping::routes())
         .merge(builder_starters::routes())
         .merge(time_away::routes())
         .merge(workspace_access::routes())
         .merge(profiles::routes())
         .merge(thanks::routes())
         .merge(project_access_request::routes())
+        .merge(project_shares::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
         .merge(message_later::routes())
@@ -1075,7 +1079,8 @@ pub fn router(state: PortalState) -> Router {
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
         .fallback(not_found)
-        .layer(middleware::from_fn_with_state(state.clone(), crate::guest_view::hide_addresses));
+        .layer(middleware::from_fn_with_state(state.clone(), crate::guest_view::hide_addresses))
+        .layer(middleware::from_fn(crate::packed::pack_large_answers));
 
     Router::new()
         .route("/", get(crate::setup_page::front))
@@ -1156,7 +1161,9 @@ async fn health() -> Json<Value> {
             // Portal would ignore the names and share with everyone.
             // `policy.keys`: one key of a policy can be changed by itself (`PATCH /orgs/{org}/policies/{area}`), which Settings needs.
             // `listing.vibe`: it knows the vibe check, so a Mini may send one with a share.
-            "features": ["listing.people", "policy.keys", "listing.vibe"]}),
+            // `app.use`: it counts how many people open a shared app, and tells its publisher.
+            // `app.keeping`: a shared app can change hands and be retired.
+            "features": ["listing.people", "policy.keys", "listing.vibe", "app.keeping", "app.use"]}),
     )
 }
 
@@ -1178,10 +1185,27 @@ macro_rules! tx_json {
                 $body
             })
             .await?;
-        Ok(Json(
-            serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))?,
-        ))
+        Ok(Json(as_value(v)?))
     }};
+}
+
+/// `v` as JSON. Most reads answer a [`Value`] already: that one is passed on, since `to_value` would copy every part of it.
+fn as_value<T: Serialize + 'static>(v: T) -> Result<Value, MiniError> {
+    let mut v = Some(v);
+    if let Some(already) = (&mut v as &mut dyn std::any::Any).downcast_mut::<Option<Value>>().and_then(Option::take) {
+        return Ok(already);
+    }
+    serde_json::to_value(v).map_err(|e| MiniError::internal(e.to_string()))
+}
+
+#[cfg(test)]
+#[test]
+fn an_answer_that_is_json_already_is_passed_on_and_not_copied() {
+    let v = json!({"tasks": ["a long title"]});
+    let at = v["tasks"].as_array().unwrap().as_ptr();
+    assert_eq!(as_value(v).unwrap()["tasks"].as_array().unwrap().as_ptr(), at);
+    assert_eq!(as_value(Value::Null).unwrap(), Value::Null);
+    assert_eq!(as_value(vec![Some("a"), None]).unwrap(), json!(["a", null]));
 }
 macro_rules! write {
     ($state:expr, $caller:expr, |$tx:ident, $u:ident| $body:expr) => {
@@ -1223,12 +1247,14 @@ macro_rules! tx_handler_item {
 
 /// Declares thin Axum handlers that extract `State(s)`, `Auth(c)`, and optional extractors,
 /// then run a single `read!`, `write!`, or `private_json_response` store transaction.
-/// `apps=1`: rows about shared apps too; `news=1`: announcements too; `away=1`: who asks the caller to cover too. An older Mini does not ask, since it would show them as something else.
+/// `apps=1`: rows about shared apps too; `keeping=1`: who looks after them, and retired ones, too; `news=1`: announcements too; `away=1`: who asks the caller to cover too; `shares=1`: projects offered to them too. An older Mini does not ask, since it would show them as something else.
 #[derive(serde::Deserialize, Default)]
 struct InboxQ {
     apps: Option<String>,
+    keeping: Option<String>,
     news: Option<String>,
     away: Option<String>,
+    shares: Option<String>,
 }
 
 macro_rules! tx_handlers {
@@ -1926,6 +1952,8 @@ async fn upload_package(
 tx_handlers! {
     read get_package(Path(id): Path<String>) |tx, u| packages::get_package(tx, u, &id);
     read list_versions(Path(id): Path<String>) |tx, u| packages::list_versions(tx, u, &id);
+    read read_app_use(Path(id): Path<String>) |tx, u| service::app_use::read_now(tx, u, &id);
+    write app_opened(Path(id): Path<String>) |tx, u| service::app_use::opened_now(tx, u, &id);
     write unshare_package(Path(id): Path<String>, JsonIn(b): JsonIn<service::app_sharing::StopIn>) |tx, u| service::app_sharing::stop(tx, u, &id, b);
 }
 async fn download(
@@ -2927,7 +2955,7 @@ tx_handlers! {
     write read_task_comments(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReadIn>) |tx, u| tasks::read_comments(tx, u, &id, b);
     write add_task_comment(Path(id): Path<String>, JsonIn(b): JsonIn<tasks::discussion::CommentInput>) |tx, u| tasks::discussion::add(tx, u, &id, b);
     write task_reaction(Path((id,comment)): Path<(String,String)>, JsonIn(b): JsonIn<tasks::discussion::ReactionInput>) |tx, u| tasks::discussion::react(tx,u,&id,&comment,b);
-    read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"),q.news.as_deref() == Some("1"),q.away.as_deref() == Some("1"));
+    read org_notifications(Path(org): Path<String>, Q(q): Q<InboxQ>) |tx, u| tasks::discussion::inbox(tx,u,&org,q.apps.as_deref() == Some("1"),q.news.as_deref() == Some("1"),q.away.as_deref() == Some("1"),q.keeping.as_deref() == Some("1"),q.shares.as_deref() == Some("1"));
     private_read open_assigned_plan_change(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_change(tx, u, &org, &id);
     private_read open_assigned_plan_revision(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_revision(tx, u, &org, &id);
     private_read open_assigned_plan_outcome(Path((org,id)): Path<(String,String)>) |tx, u| tasks::discussion::open_assigned_plan_outcome(tx, u, &org, &id);
@@ -3086,6 +3114,32 @@ async fn collab_ops(
             },
         )
         .await?;
+    Ok(Json(answer))
+}
+
+async fn collab_past_read(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    Q(q): Q<collab::collab_past::PastQuery>,
+) -> ApiResult {
+    read!(s, c, |tx, u| collab::collab_past::read(tx, u, &p, q))
+}
+
+async fn collab_past_forget(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    Q(q): Q<collab::collab_past::PastQuery>,
+) -> ApiResult {
+    let user = c.user;
+    let answer = s.store.write_after_commit(
+        move |tx| collab::collab_past::forget(tx, &user, &p, q),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
     Ok(Json(answer))
 }
 
@@ -3972,6 +4026,7 @@ mod webhook_inbox;
 mod workspace_access;
 mod profiles;
 mod project_access_request;
+mod project_shares;
 mod p59_blocked_escalation;
 
 // ---------------------------------------------------------------- run handoffs
@@ -4057,6 +4112,7 @@ async fn withdraw_handoff(
 ) -> ApiResult {
     handoff_write!(s, c, |tx, u| service::handoffs::withdraw(tx, u, &org, &id, b))
 }
+mod app_keeping;
 mod builder_starters;
 mod p39_external_review;
 mod time_away;

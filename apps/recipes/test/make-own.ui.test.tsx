@@ -18,6 +18,8 @@ const ACTIONS: ActionInfo[] = readdirSync(APPS).flatMap((dir) => {
   try { m = JSON.parse(readFileSync(join(APPS, dir, "manifest.json"), "utf8")); } catch { return []; }
   return (m.actions ?? []).map((a) => ({ ...a, appId: m.id, appName: m.name }));
 });
+/** The apps the shorter tests pick from: a list of every app's actions takes seconds to draw and search in happy-dom. */
+const FEW = ACTIONS.filter((a) => ["dev.mini.platform", "dev.mini.recipes", "dev.mini.notes", "dev.mini.browser"].includes(a.appId));
 let root: HTMLElement;
 let calls: string[];
 let save: { mock: { calls: [Recipe][] } };
@@ -38,7 +40,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
 const wait = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
-const open = async (o: { recipe?: Recipe; copyOf?: Recipe; onDraft?: (f: RecipeForm | null) => void } = {}) => { await act(() => render(<Editor {...o} actions={ACTIONS} onClose={() => {}} onSaved={() => {}} />, root)); await wait(); };
+const open = async (o: { recipe?: Recipe; copyOf?: Recipe; onDraft?: (f: RecipeForm | null) => void } = {}, actions = FEW) => { await act(() => render(<Editor {...o} actions={actions} onClose={() => {}} onSaved={() => {}} />, root)); await wait(); };
 const all = <T extends HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 const press = async (label: string) => {
   const b = all<HTMLElement>("button, [role=menuitem]").find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label || x.querySelector(".pk-t")?.textContent === label);
@@ -50,7 +52,7 @@ const type = async (sel: string, value: string) => { const el = all<HTMLInputEle
 const alerts = () => all('[role="alert"]').map((x) => x.textContent);
 
 it("makes “list the to-dos I finished in a note and tell me” from five presses and a name", { timeout: 20_000 }, async () => {
-  await open();
+  await open({}, ACTIONS);
   await press("Save");
   expect(alerts()).toEqual(["Give the recipe a title."]);
   await type('[aria-label="Recipe editor"] input', "Done this week");
@@ -136,7 +138,7 @@ it("Make it my own opens a copy with a name to change; the ready-made one and dr
   expect(own).toHaveBeenCalledTimes(1);
   await act(() => render(null, root));
   const drafts: unknown[] = [];
-  await open({ copyOf: week, onDraft: (f) => drafts.push(f) });
+  await open({ copyOf: week, onDraft: (f) => drafts.push(f) }, ACTIONS);
   expect(document.querySelector('[aria-label="Recipe editor"]')?.textContent).toContain("A copy of “My week in one note”, which stays as it is.");
   expect(all<HTMLInputElement>('[aria-label="Recipe editor"] input')[0]?.value).toBe("My week in one note (my copy)");
   expect(drafts).toEqual([null]);

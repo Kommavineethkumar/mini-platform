@@ -70,6 +70,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
 .cell .mood { width: 100%; height: 100%; }
 .cell:hover:not([data-later]) { outline: 1.5px solid var(--text); outline-offset: 1px; }
 .cell[data-today] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cell:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; z-index: 1; }
 .key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 18px; color: var(--muted); font-size: 13px; }
 .key span { display: inline-flex; align-items: center; gap: 6px; }
 .key .mood { --of: 18px; }
@@ -135,7 +136,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
         <label class="label">A few words, if you like<input class="field" id="note" maxlength="160" autocomplete="off" placeholder="What the day was like"></label>
         <div><p class="what" id="tags-name">Tags</p>
           <div class="tags" role="group" aria-labelledby="tags-name"><div class="tags" id="tags"></div>
-            <form id="tag-form"><input class="field" id="tag-text" maxlength="24" autocomplete="off" aria-label="New tag" placeholder="New tag"><button class="button" id="tag-add">Add</button></form></div></div>
+            <form id="tag-form"><input class="field" id="tag-text" maxlength="24" autocomplete="off" aria-label="New tag" placeholder="New tag"><button type="submit" class="button" id="tag-add">Add</button></form></div></div>
         <div class="day-ends"><button class="button quiet" type="button" id="blank">Leave this day blank</button><button class="button quiet" type="button" id="edit-tags">Edit tags</button></div>
       </div>
     </div>
@@ -175,7 +176,7 @@ section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: v
     <div><h2 id="tag-editor-title">Edit tags</h2><p class="sub">A new name shows on every day that has the tag.</p></div>
     <ul class="tag-rows" id="tag-rows"></ul>
     <p class="form-error" id="tag-error" role="alert"></p>
-    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="tag-cancel">Cancel</button><button class="button primary">Save</button></div>
+    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="tag-cancel">Cancel</button><button type="submit" class="button primary">Save</button></div>
   </form>
 </dialog>
 
@@ -237,6 +238,7 @@ const todayKey = () => keyOf(new Date());
 const startOfMonth = (key) => { const d = dateOf(key); return new Date(d.getFullYear(), d.getMonth(), 1); };
 /** The first day of the week where the person lives: 0 is Sunday. */
 const weekStart = (() => {
+  if (window.miniHome) return window.miniHome.first % 7;
   try { const here = new Intl.Locale(navigator.language), info = here.getWeekInfo ? here.getWeekInfo() : here.weekInfo; return info ? info.firstDay % 7 : 1; } catch { return 1; }
 })();
 

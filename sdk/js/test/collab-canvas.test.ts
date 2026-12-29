@@ -50,7 +50,7 @@ function mergingPortal() {
         const cur = p.entries[op.id];
         const live = cur && !cur.tomb ? cur.seq : 0;
         let value = op.value;
-        if (op.ifSeq !== undefined && op.ifSeq !== live) {
+        if ((op.ifSeq !== undefined && op.ifSeq !== live) || (op.base !== undefined && !live)) {
           const merged = op.base !== undefined && cur && !cur.tomb ? mergeFields(op.base, op.value, cur.value) : null;
           if (!merged?.ok) { rejected.push({ i, code: "conflict", ...(cur ? { current: copy(cur) } : {}) }); return; }
           value = merged.value;
@@ -93,6 +93,33 @@ describe("canvas edits", () => {
     // Whoever's write was merged on the server hears about the merge, so a canvas redraws it.
     expect(seenByA.at(-1)).toEqual(shape({ x: 40, fill: "ok" }));
     a.close(); b.close();
+  });
+
+  it("an entry made and changed without a connection arrives as a new one, beside other changes in the same request", async () => {
+    const portal = mergingPortal();
+    const h = portal.host("Asha");
+    const a = await createCollabRoom<Shape>(h.host, "canvas", { presenceMs: 0 });
+    await a.batch([{ op: "set", id: "a:1", value: shape(), ifSeq: 0 }]);
+    const refused = vi.fn(), clash = vi.fn();
+    a.subscribe("refused", refused); a.subscribe("conflict", clash);
+    portal.up = false;
+    for (const id of ["a:2", "a:3"]) {
+      await a.update(id, shape()).catch(() => {});
+      await a.update(id, shape({ fill: "pasted" }), { base: shape() }).catch(() => {});
+    }
+    await a.update("a:1", shape({ x: 40 }), { base: shape() }).catch(() => {});
+    await tick();
+    // Somebody took an entry of this name away meanwhile: that is still theirs to say.
+    portal.write("a:3", shape()); portal.entries["a:3"] = { tomb: true, seq: ++portal.head, by: "Ben", at: 9 };
+    portal.up = true;
+    h.hostEmit("portal.resync", { orgId: "org_1" });
+    await vi.waitFor(() => expect(a.get("a:2")).toMatchObject({ value: shape({ fill: "pasted" }) }));
+    await vi.waitFor(() => expect(a.entries().some((e) => e.pending)).toBe(false));
+    expect(portal.entries["a:2"].value).toEqual(shape({ fill: "pasted" }));
+    expect(portal.entries["a:1"].value).toEqual(shape({ x: 40 }));
+    expect(portal.entries["a:3"].tomb).toBe(true);
+    expect(clash.mock.calls.map(([e]) => e.id)).toEqual(["a:3"]);
+    a.close();
   });
 
   it("an unsent edit replaced by a later one keeps the base both started from", async () => {
@@ -457,9 +484,11 @@ describe("my own writes in a row", () => {
       room.close();
     });
 
-    it.each(["forbidden", "too_large", "invalid"])("team: my create refused (%s) leaves my update unsent, not applied over nothing", async (code) => {
+    it.each(["forbidden", "too_large", "invalid", "conflict"])("team: my create refused (%s) leaves my update unsent, not applied over nothing", async (code) => {
       const { portal, room, land } = await team();
       portal.refuse = (op) => (op.op === "set" && op.ifSeq === 0 && op.value && (op.value as Shape).fill === "accent" ? code : undefined);
+      const said: string[] = [];
+      room.subscribe("unsent", (e) => said.push(e.message));
       const first = create(room);
       const mine = settled(room.update("a:1", shape({ fill: "pasted" })));
       await land(first);
@@ -468,6 +497,8 @@ describe("my own writes in a row", () => {
       expect(portal.entries["a:1"]).toBeUndefined();
       expect(room.get("a:1")).toBeUndefined();
       expect(room.unsent()).toMatchObject([{ id: "a:1", op: "set", value: shape({ fill: "pasted" }), code }]);
+      // No portal was restored here: it says what happened.
+      expect(said.at(-1)).toBe(`1 change could not be saved, because ${code === "conflict" ? "someone changed it first" : "the change before it was not"}. It is kept on this device until it is sent again or discarded.`);
       room.close();
     });
 

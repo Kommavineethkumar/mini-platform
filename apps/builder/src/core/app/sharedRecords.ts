@@ -11,6 +11,8 @@
 // Pure: no DOM at module level. The boot functions are serialised with `toString()`, so none may reference anything outside its body.
 import type { RepairProblem } from "./prompt";
 import { kindOf, kindWords } from "./recordKinds";
+import { tablesOf } from "./records";
+import { linkedKinds } from "./sharedRecordLinks";
 import { type SharedBootHost, runnableScripts, sharedDataCalls, stripComments } from "./sharedData";
 
 /** `mini.records` as a call or feature check. */
@@ -34,10 +36,12 @@ export function usedRecordKinds(html: string): { kinds: string[]; words: Record<
       else loose = true;
     }
   }
+  // A field that holds a record of another app looks for its kind too (sharedRecordLinks.ts).
+  for (const kind of linkedKinds(tablesOf(html))) words[kind] = kind;
   return { kinds: [...new Set(Object.values(words))].sort(), words, loose };
 }
 
-export const usesRecords = (html: string): boolean => html.includes("records") && RECORDS_USE.test(stripComments(runnableScripts(html)));
+export const usesRecords = (html: string): boolean => (html.includes("records") && RECORDS_USE.test(stripComments(runnableScripts(html)))) || linkedKinds(tablesOf(html)).length > 0;
 
 export function recordKindProblems(html: string): RepairProblem[] {
   if (!usesRecords(html)) return [];
@@ -92,6 +96,8 @@ export interface RecordsInfo {
 export interface SharedRecordRow {
   /** `<app id>/<set id>/<record id>`: the same record wherever it is met. */
   ref: string;
+  /** The refs of records that were joined into this one, where there are any. */
+  was?: string[];
   id: string;
   name: string;
   app: string;
@@ -115,6 +121,8 @@ interface Found {
   fields: Array<{ id: string; name: string; kind: string }>;
   record: { kind: string; one: string; name: string; table?: string };
   allowed: boolean;
+  /** Why it may not be read, when the person turned it off in Mini. */
+  says?: string;
 }
 interface RecordsBootConfig {
   words: Record<string, string>;
@@ -157,7 +165,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
   if (!mb || typeof mb.plug !== "function") return;
   const doc = win.document;
   type Host = SharedBootHost & { watch?(fn: (keys: string[] | null) => void): void };
-  type Feed = { stop: () => void; rows: SharedRecordRow[]; full: boolean; state: RecordSource["state"]; says: string };
+  type Feed = { stop: () => void; rows: SharedRecordRow[]; full: boolean; state: RecordSource["state"]; says: string; asked: boolean };
   type Choice = { app: string; set: string; appName: string };
 
   mb.plug((given, _local, fail) => {
@@ -169,14 +177,24 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
     const text = (v: unknown) => (typeof v === "string" ? v : "");
     const keyOf = (s: { app: string; set: string }) => `${s.app}/${s.set}`;
 
+    const choiceOf = async (kind: string): Promise<Choice[]> => {
+      const got = (await host.cap("storage.kv", "get", { key: cfg.prefix + kind })) as { value?: { apps?: unknown } } | null;
+      const apps = got?.value?.apps;
+      return Array.isArray(apps) ? apps.filter((c): c is Choice => !!c && typeof c === "object" && text((c as Choice).app) !== "" && text((c as Choice).set) !== "").slice(0, 12) : [];
+    };
+
+    /** What Mini says of a chosen app that is not there: gone, turned off, or without these records now. */
+    const away = new Map<string, string>();
     // One question to the host for all the kinds of a page, however many lists start at once.
     let finding: Promise<Found[]> | null = null;
     let tooOld = false;
     const findAll = (): Promise<Found[]> => {
-      finding ??= host
-        .cap("shared.data", "find", {})
+      finding ??= Promise.all(Object.keys(cfg.says).map(choiceOf))
+        .then((had) => host.cap("shared.data", "find", { known: had.flat().map((c) => ({ app: c.app, set: c.set })).slice(0, 12) }))
         .then((r) => {
           tooOld = false;
+          away.clear();
+          for (const a of ((r as { away?: Array<Record<string, unknown>> } | null)?.away ?? []) as Array<Record<string, unknown>>) if (text(a?.says)) away.set(`${text(a.app)}/${text(a.set)}`, text(a.says));
           const sets = (r as { sets?: unknown } | null)?.sets;
           return Array.isArray(sets) ? (sets as Found[]).filter((s) => s && typeof s === "object" && s.record && Array.isArray(s.fields)) : [];
         })
@@ -200,7 +218,8 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         const values: Record<string, unknown> = {};
         for (const f of set.fields) values[f.id] = row[f.id] ?? null;
         const name = String(values[set.record.name] ?? "").trim() || `${set.record.one.charAt(0).toUpperCase()}${set.record.one.slice(1)} without a name`;
-        out.push({ ref: `${keyOf(set)}/${id}`, id, name, app: set.app, appName: set.appName, values, fields: set.fields.map((f) => ({ id: f.id, name: f.name, kind: f.kind, value: values[f.id] ?? null })) });
+        const was = Array.isArray(row?._was) ? row._was.filter((x): x is string => typeof x === "string" && x !== "").map((x) => `${keyOf(set)}/${x}`) : [];
+        out.push({ ref: `${keyOf(set)}/${id}`, ...(was.length > 0 ? { was } : {}), id, name, app: set.app, appName: set.appName, values, fields: set.fields.map((f) => ({ id: f.id, name: f.name, kind: f.kind, value: values[f.id] ?? null })) });
       }
       return out;
     };
@@ -216,12 +235,6 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       let lookTurn = 0;
       let queued = false;
 
-      const readChoice = async (): Promise<Choice[]> => {
-        const got = (await host.cap("storage.kv", "get", { key: cfg.prefix + kind })) as { value?: { apps?: unknown } } | null;
-        const apps = got?.value?.apps;
-        return Array.isArray(apps) ? apps.filter((c): c is Choice => !!c && typeof c === "object" && text((c as Choice).app) !== "" && text((c as Choice).set) !== "").slice(0, 12) : [];
-      };
-
       const rowsNow = (): SharedRecordRow[] => {
         if (preview) return samples();
         const all: SharedRecordRow[] = [];
@@ -234,6 +247,8 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
           return { ref: `sample.app/${kind}/${n}`, id: n, name, app: "sample.app", appName: "Sample app", values: { name }, fields: [{ id: "name", name: "Name", kind: "text", value: name }] };
         });
 
+      const mayNot = (appName: string) => `This app may not read ${say.many} from ${appName}. Choose it again to allow that.`;
+
       const infoNow = (): RecordsInfo => {
         if (preview) return { state: "ready", says: "", sources: [], more: false, sample: true };
         const picked = chosen ?? [];
@@ -242,9 +257,9 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
           const feed = feeds.get(keyOf(c));
           const appName = set?.appName ?? c.appName;
           const base = { app: c.app, appName, set: c.set, title: set?.title ?? "", chosen: true, count: feed?.rows.length ?? 0 };
-          if (found && !set) return { ...base, state: "gone", says: `${appName} is not here any more, or no longer keeps ${say.many}.`, count: 0 };
+          if (found && !set) return { ...base, state: "gone", says: away.get(keyOf(c)) ?? `${appName} is not here any more, or no longer keeps ${say.many}.`, count: 0 };
           if (feed) return { ...base, state: feed.state, says: feed.says };
-          if (set && !set.allowed) return { ...base, state: "asks", says: `This app may not read ${say.many} from ${appName}. Choose it again to allow that.` };
+          if (set && !set.allowed) return { ...base, state: "asks", says: set.says || mayNot(appName) };
           return { ...base, state: "waiting", says: "" };
         });
         for (const s of found ?? []) if (!picked.some((c) => keyOf(c) === keyOf(s))) sources.push({ app: s.app, appName: s.appName, set: s.set, title: s.title, chosen: false, state: "free", says: "", count: 0 });
@@ -256,9 +271,15 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         const mine = sources.filter((s) => s.chosen);
         if (mine.length === 0) return found.length === 0 ? done("none", `None of your apps keeps ${say.many} yet.`) : done("choose", `Choose which app your ${say.many} come from.`);
         const off = mine.find((s) => s.says);
-        if (mine.some((s) => s.state === "ready")) return done("ready", off?.says ?? "");
+        const ready = mine.filter((s) => s.state === "ready");
+        if (ready.length > 0) {
+          const empty = ready.length === mine.length && ready.every((s) => s.count === 0);
+          return done("ready", off?.says ?? (empty ? `There are no ${say.many} in ${ready.map((s) => s.appName).join(" or ")} yet.` : ""));
+        }
         if (off) return done(off.state === "asks" || off.state === "gone" ? off.state : "problem", off.says);
-        return done("looking", `Looking for ${say.many}…`);
+        // Mini's question can be missed at the edge of the window.
+        const asked = mine.filter((s) => feeds.get(keyOf(s))?.asked);
+        return done("looking", asked.length > 0 ? `Mini is asking whether this app may read ${say.many} from ${asked.map((s) => s.appName).join(" and ")}.` : `Looking for ${say.many}…`);
       };
 
       const tell = () => {
@@ -286,7 +307,8 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       const follow = (asking: readonly string[] = []) => {
         for (const key of [...feeds.keys()]) {
           const set = found?.find((s) => keyOf(s) === key);
-          // A fresh discovery says this source may no longer be read. Retire its earlier rows at once.
+          // Fresh discovery explicitly says this source is no longer readable.
+          // Retire the old feed; discovery never starts a new permission question.
           if (!chosen?.some((c) => keyOf(c) === key) || !set || set.allowed === false) drop(key);
         }
         for (const c of chosen ?? []) {
@@ -294,7 +316,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
           const set = found?.find((s) => keyOf(s) === key);
           if (asking.includes(key)) drop(key);
           if (!set || feeds.has(key) || !(set.allowed || asking.includes(key))) continue;
-          const feed: Feed = { stop: () => {}, rows: [], full: false, state: "waiting", says: "" };
+          const feed: Feed = { stop: () => {}, rows: [], full: false, state: "waiting", says: "", asked: !set.allowed };
           feeds.set(key, feed);
           feed.stop = calls.watch(
             set.app,
@@ -303,7 +325,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
               if (feeds.get(key) !== feed) return;
               set.allowed = true;
               const rows = (data as { rows?: unknown[] } | null)?.rows;
-              Object.assign(feed, { rows: rowsOf(set, data), full: Array.isArray(rows) && rows.length >= cfg.rowsMax, state: "ready", says: "" });
+              Object.assign(feed, { rows: rowsOf(set, data), full: Array.isArray(rows) && rows.length >= cfg.rowsMax, state: "ready", says: "", asked: false });
               tell();
             },
             (says, why) => {
@@ -313,9 +335,9 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
                 void look(true);
                 return;
               }
-              const no = why === "said_no";
-              // What was read stays while the other app only cannot answer now.
-              Object.assign(feed, { state: no ? "asks" : "problem", says, ...(no ? { rows: [] } : {}) });
+              const no = why === "said_no", unavailable = why === "source_unavailable";
+              // What was read stays on transient failure, but a confirmed retired source is not a new grant question.
+              Object.assign(feed, { state: no ? "asks" : "problem", says: no ? mayNot(set.appName) : says, asked: false, ...(no || unavailable ? { rows: [], full: false } : {}) });
               tell();
             },
           );
@@ -328,7 +350,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         lookedAt = Date.now();
         const turn = ++lookTurn;
         try {
-          const [sets, choice] = await Promise.all([findAll(), readChoice()]);
+          const [sets, choice] = await Promise.all([findAll(), choiceOf(kind)]);
           if (turn !== lookTurn) return;
           found = sets.filter((s) => s.record.kind === kind);
           chosen = choice;
@@ -344,6 +366,9 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
       const onVisible = () => {
         if (!hidden() && listeners.size > 0) void look();
       };
+      // Mini marks the page of an app in a tab that is not on screen, which raises no event of its own.
+      const Observer = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+      const seen = Observer ? new Observer(onVisible) : null;
       host.watch?.((keys) => {
         if (listeners.size > 0 && (keys === null || keys.includes(cfg.prefix + kind))) void look(true);
       });
@@ -352,11 +377,15 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
         if (typeof fn !== "function") return () => {};
         const own = (rows: SharedRecordRow[], info: RecordsInfo) => fn(rows, info);
         listeners.add(own);
-        if (listeners.size === 1) doc.addEventListener("visibilitychange", onVisible);
+        if (listeners.size === 1) {
+          doc.addEventListener("visibilitychange", onVisible);
+          seen?.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-frame-hidden"] });
+        }
         void look();
         return () => {
           if (!listeners.delete(own) || listeners.size > 0) return;
           doc.removeEventListener("visibilitychange", onVisible);
+          seen?.disconnect();
           for (const key of [...feeds.keys()]) drop(key);
         };
       };
@@ -371,7 +400,7 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
 
       const save = async (next: Choice[], asking: string[]) => {
         await host.cap("storage.kv", "set", { key: cfg.prefix + kind, value: { apps: next } });
-        lookTurn++;
+        lookTurn += 1;
         chosen = next;
         follow(asking);
       };
@@ -430,12 +459,12 @@ function bootSharedRecords(win: Window & { __mb?: unknown }, cfg: RecordsBootCon
  */
 export function recordChooser(doc: Document, say: { one: string; many: string }, apps: Array<{ key: string; name: string; note: string; on: boolean }>): Promise<string[] | null> {
   const CSS = [
-    ":host{all:initial}",
-    "dialog{box-sizing:border-box;width:min(25rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,13px)/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
+    ":host{all:initial;color-scheme:inherit}",
+    "dialog{box-sizing:border-box;width:min(25rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,calc(13px*var(--text-scale,1)))/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
     "dialog[open]{display:flex;flex-direction:column}",
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
     "header{padding:var(--sp-4,16px) var(--sp-4,16px) var(--sp-3,12px)}",
-    "h2{margin:0;font-size:var(--fs-lg,16px);font-weight:600;line-height:1.35;outline:none}",
+    "h2{margin:0;font-size:var(--fs-lg,calc(16px*var(--text-scale,1)));font-weight:600;line-height:1.35;outline:none}",
     "p{margin:var(--sp-1,4px) 0 0;color:var(--muted)}",
     ".list{flex:0 1 auto;min-height:0;overflow:auto;display:grid;gap:var(--sp-1,4px);padding:0 var(--sp-2,8px) var(--sp-3,12px)}",
     "label{display:flex;align-items:center;gap:var(--sp-3,12px);min-height:2.75rem;padding:var(--sp-1,4px) var(--sp-2,8px);border-radius:var(--r-lg,10px);cursor:pointer}",
@@ -443,8 +472,10 @@ export function recordChooser(doc: Document, say: { one: string; many: string },
     "label:focus-within{outline:2px solid var(--accent,Highlight);outline-offset:-2px}",
     "label>span{display:grid;min-width:0;flex:1}",
     "label b{font-weight:500;overflow-wrap:anywhere}",
-    "label small{font-size:var(--fs-sm,12px);color:var(--muted);overflow-wrap:anywhere}",
+    "label small{font-size:var(--fs-sm,calc(12px*var(--text-scale,1)));color:var(--muted);overflow-wrap:anywhere}",
     "input{flex:none;width:1.1rem;height:1.1rem;margin:0;accent-color:var(--accent);outline:none}",
+    // On Linux the browser draws an empty one white, also in the dark.
+    "input:not(:checked){appearance:none;border:1.5px solid var(--muted,GrayText);border-radius:4px;background:transparent}", // style-ok: a tick box in the made app, as round as the browser's own
     "footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2,8px);padding:var(--sp-3,12px) var(--sp-4,16px);border-top:1px solid var(--border,var(--hair))}",
     "button{font:inherit;font-weight:500;color:inherit;cursor:pointer;min-height:2.25rem;padding:0 var(--sp-3,12px);border:1px solid var(--border,var(--hair));border-radius:var(--r-lg,10px);background:transparent}",
     "button:hover{border-color:var(--muted)}",

@@ -10,7 +10,7 @@ export type { SharedFieldKind } from "@mini/types";
 interface Values { text: string; number: number; date: string; time: number; flag: boolean }
 export type SharedFields = Record<string, SharedFieldKind>;
 /** A value the offering app left out, or that is not of its kind, is null. */
-export type SharedRow<F extends SharedFields> = { [K in keyof F]: Values[F[K]] | null } & { /** The record's own id, in a set that says what its rows are. */ _id?: string | null };
+export type SharedRow<F extends SharedFields> = { [K in keyof F]: Values[F[K]] | null } & { /** The record's own id, in a set that says what its rows are. */ _id?: string | null; /** The ids of records that were joined into this one. */ _was?: string[] };
 export interface SharedSet<F extends SharedFields = SharedFields> { app: string; set: string; /** The fields this app uses, with their kinds. */ fields: F }
 /** Names a set and the fields used of it, so that its rows have types. */
 export const sharedSet = <const F extends SharedFields>(s: SharedSet<F>): SharedSet<F> => s;
@@ -47,11 +47,11 @@ function typed<F extends SharedFields>(set: SharedSet<F>, a: Raw): SharedDataAns
   const have = new Map(a.fields.map((f) => [f.id, f.kind])), ids = Object.keys(set.fields);
   const off = ids.find((id) => have.get(id) !== set.fields[id]);
   if (off) throw Object.assign(new Error(`${a.appName} does not share “${off}” the way this app reads it. Updating both apps may help.`), { code: "invalid_input", detail: { reason: "fields" } });
-  return { app: a.app, appName: a.appName, set: a.set, title: a.title, at: a.at, changedAt: a.changedAt, rows: a.rows.map((r) => ({ ...("_id" in r ? { _id: r._id } : {}), ...Object.fromEntries(ids.map((id) => [id, r[id] ?? null])) }) as SharedRow<F>) };
+  return { app: a.app, appName: a.appName, set: a.set, title: a.title, at: a.at, changedAt: a.changedAt, rows: a.rows.map((r) => ({ ...("_id" in r ? { _id: r._id } : {}), ...("_was" in r ? { _was: r._was } : {}), ...Object.fromEntries(ids.map((id) => [id, r[id] ?? null])) }) as SharedRow<F>) };
 }
 const why = (e: unknown): SharedProblem => {
   const reason = (e as { detail?: { reason?: unknown } } | null)?.detail?.reason, code = (e as { code?: unknown } | null)?.code;
-  return reason === "not_offered" ? "not_offered" : reason === "said_no" || reason === "not_allowed_yet" || code === "request_denied" ? "said_no" : "failed";
+  return ["not_offered", "app_missing", "app_off", "kind_gone", "changed"].includes(String(reason)) ? "not_offered" : reason === "said_no" || reason === "not_let" || reason === "not_allowed_yet" || code === "request_denied" ? "said_no" : "failed";
 };
 const words = (e: unknown): string => (e instanceof Error && e.message ? e.message : "The data could not be read.");
 

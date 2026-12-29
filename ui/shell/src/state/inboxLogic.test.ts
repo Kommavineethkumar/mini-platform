@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
-import type { AnnouncementNotification, AppListingNotification, AwayNotification, ContextsTree, OrgNotification } from "@mini/types";
-import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, placeFrom, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
+import type { AnnouncementNotification, AppKeepingNotification, AppListingNotification, AwayNotification, ProjectShareNotification, ContextsTree, OrgNotification } from "@mini/types";
+import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, placeFrom, sameWork, workKey, onlineIn, packShares, presenceLabel, hush, pruneBook, PORTAL_APP, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type InboxItem, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
 const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: `t_${id}`, commentId: "c1" });
@@ -65,6 +65,18 @@ describe("inbox rows", () => {
     // Once it is read it is history like the rest.
     expect(group(tree, items({ ...given, readAt: 9 } as OrgNotification), 60_000).map((x) => x.id)).toEqual(["earlier"]);
   });
+  it("keeps what the Board says of a task in the task's own row, and asks whether it is what was needed until it moves on", () => {
+    const link = "mini://open?app=dev.mini.teamboard&item=task%3At_f&ws=ws_1&prj=prj_1", mine = { app: () => undefined, item: () => undefined, me: () => "u" };
+    const told = (id: string, at: number, words: string) => ({ ...msg, id, messageId: id, createdAt: at, title: "the task “Logo”", body: `@{user:u}: ${words}\n${link}` }) as OrgNotification;
+    const ask = told("ask", 10, "Finished: moved from Doing to Done. Is this what you needed?");
+    // "Finished", with what was done, came right after: one row, that still asks.
+    const note = { ...task("n", 12), taskId: "t_f", title: "Logo", body: "Finished. @{u}\nIn two sizes." } as OrgNotification;
+    const all = items(told("m", 5, "Moved from To do to Doing."), ask, note), [g, ...more] = group(tree, all, 60_000, mine);
+    expect([unreadCount(all), more.length, g.id, g.items.length]).toEqual([1, 0, "yours", 1]);
+    expect(g.items[0]).toMatchObject({ what: "finished", title: "the task “Logo”", said: "In two sizes. Is this what you needed?", count: 3 });
+    // Moved out of Done again: nothing is asked any more.
+    expect(group(tree, items(ask, told("back", 20, "Moved from Done to Doing.")), 60_000, mine)[0]).toMatchObject({ id: "new", items: [{ said: "Moved from Done to Doing." }] });
+  });
   it("puts a question to the reader with what waits, after work that has answers of its own", () => {
     const asked = (id: string, at: number, body: string, more: object = {}) => ({ ...task(id, at), sender: "Ben", taskId: "t_q", title: "Fix it", body, ...more }) as OrgNotification;
     const mine = { app: () => undefined, item: () => undefined, me: () => "u" };
@@ -75,6 +87,20 @@ describe("inbox rows", () => {
     expect(one(asked("q", 9, "@{u} is Friday fine?"), asked("h", 5, "Handed over to @{u}."))).toEqual({ in: "yours", id: "h", what: "handed you" });
     // Finished since, so nothing is asked any more.
     expect(one(asked("q", 5, "@{u} is Friday fine?"), asked("f", 9, "Finished. @{u}")).in).toBe("new");
+  });
+  it("shows what somebody else wrote about work that was given, a question first, until it is read", () => {
+    const asked = (id: string, at: number, sender: string, body: string, more: object = {}) => ({ ...task(id, at), sender, taskId: "t_q", title: "Book the hall", body, ...more }) as OrgNotification;
+    const mine = { app: () => undefined, item: () => undefined, me: () => "u" }, given = asked("g", 1, "Asha", "", { kind: "task_assigned", assignee: "user:u", commentId: undefined });
+    const row = (...n: OrgNotification[]) => group(tree, items(...n), 60_000, mine)[0].items[0];
+    const v = row(given, asked("q", 5, "Mina", "@{u} the 14th is free, shall I book it?"), asked("l", 9, "Ben", "@{u} nice"));
+    expect(v).toMatchObject({ who: "Asha", what: "assigned you", also: { who: "Mina", words: "The 14th is free, shall I book it?" } });
+    expect(v.label).toContain("Mina: The 14th is free, shall I book it? ");
+    expect(row(given, asked("l", 9, "Ben", "@{u} nice")).also).toEqual({ who: "Ben", words: "Nice" });
+    // What was read, what the Board says itself, and more lines under a question say nothing extra.
+    expect(row(given).also).toBeUndefined();
+    expect(row(given, asked("q", 5, "Mina", "@{u} shall I?", { readAt: 6 })).also).toBeUndefined();
+    expect(row(given, { ...msg, id: "m", messageId: "m", createdAt: 5, title: "the task “Book the hall”", body: "@{user:u}: Moved from To do to Doing.\nmini://open?app=dev.mini.teamboard&item=task%3At_q&ws=ws_1&prj=prj_1" } as OrgNotification)).toMatchObject({ count: 2, also: undefined });
+    expect(row(asked("q", 5, "Mina", "@{u} shall I?"), asked("l", 9, "Ben", "@{u} nice")).also).toBeUndefined();
   });
   it("words a reminder and a message that was not sent as the reader's own, each a row that waits for them", () => {
     const own = (id: string, why: "saved" | "unsent", more = {}) => ({ ...msg, id, why, sender: "Ben", title: "launch", body: "Handed over to @{u}.", ...more }) as OrgNotification;
@@ -295,6 +321,14 @@ describe("presence", () => {
     const bye = applyPresence(b, ev("u2", "Ben", { data: { bye: true, peer: { id: "u2", name: "Ben" } } }), 3000);
     expect(onlineIn(bye, active, 3000).map((p) => p.name)).toEqual(["Asha"]);
   });
+  it("counts one heard earlier from then, and never over a newer one", () => {
+    const early = ev("u1", "Asha", { data: { session: "s", ago: 40_000, peer: { id: "u1", name: "Asha" } } });
+    const b = applyPresence(new Map(), early, 60_000);
+    expect(onlineIn(b, active, 60_000).map((p) => p.seenAt)).toEqual([20_000]);
+    expect(onlineIn(b, active, 20_001 + PRESENCE_TTL_MS)).toEqual([]);
+    const fresh = applyPresence(b, ev("u1", "Asha"), 61_000);
+    expect(applyPresence(fresh, early, 62_000)).toBe(fresh);
+  });
   it("words the accessible name", () => {
     const p = (name: string) => ({ id: name, name, seenAt: 0 });
     expect(presenceLabel([p("A"), p("B"), p("C")])).toBe("3 teammates online: A, B, C");
@@ -318,10 +352,51 @@ describe("rows about shared apps", () => {
     expect(t).toMatchObject({ appId: "core", viewId: "library", params: { tab: "apps", add: "com.asha.lunch", from: "Asha" } });
     expect(t?.context).toMatchObject({ account: "acc", org: "org_1" });
   });
+  it("says who looks after an app now, and puts what is asked of the reader first", () => {
+    const kept = (kind: AppKeepingNotification["kind"], over: object = {}): AppKeepingNotification => ({ ...base, id: kind, createdAt: 1, readAt: null, body: "", title: "Team lunch", projectId: null, workspaceId: null, kind, packageId: "com.asha.lunch", ...over });
+    const at = (n: AppKeepingNotification) => group(tree, toItems("acc", "org_1", "Acme", [n]), 0)[0];
+    expect(at(kept("app_offer"))).toMatchObject({ id: "yours", items: [{ who: "Asha", what: "asks you to look after", title: "Team lunch", openLabel: "Answer" }] });
+    expect(at(kept("app_alone"))).toMatchObject({ id: "yours", items: [{ what: "left, so who looks after", openLabel: "Choose someone" }] });
+    expect(at(kept("app_passed"))).toMatchObject({ id: "new", items: [{ what: "now looks after" }] });
+    expect(at(kept("app_retired"))).toMatchObject({ id: "new", items: [{ what: "retired", openLabel: "See what changes" }] });
+  });
   it("reading about one app does not read what is asked about it", () => {
     const [a, b, c] = toItems("acc", "org_1", "Acme", [app("a", "app_shared"), app("b", "app_review"), app("c", "app_shared")]).map(workKey);
     expect(a).toBe(c);
     expect(a).not.toBe(b);
+  });
+});
+
+describe("many apps shared with one place", () => {
+  const share = (id: string, over: Partial<AppListingNotification> = {}): AppListingNotification => ({ ...base, id, createdAt: Number(id), readAt: null, body: "", title: `App ${id}`, projectId: null, workspaceId: "ws_1", kind: "app_shared", listingId: `lst_${id}`, packageId: `local.app-${id}`, status: null, ...over } as AppListingNotification);
+  const rows = (all: InboxItem[]) => group(tree, all, 100).flatMap((g) => g.items);
+  const five = ["1", "2", "3", "4", "5"], items = (notes: AppListingNotification[]) => packShares(toItems("acc", "org_1", "Acme", notes));
+  it("is one row that names the newest, who shared them and how many", () => {
+    const all = items(five.map((id) => share(id, { sender: id === "5" ? "Lena" : "Asha" })));
+    expect(rows(all)).toHaveLength(1);
+    expect(rows(all)[0]).toMatchObject({ who: "Lena", by: "Lena and Asha", what: "shared 5 apps with you", title: "App 5, App 4 and 3 more", openLabel: "See the apps", count: 5, unread: true });
+    expect(unreadCount(all)).toBe(1);
+    expect(sameWork(all, all[0].key)).toHaveLength(5);
+    expect(rows(items(five.map((id) => share(id, { sender: `P${id}` }))))[0].by).toBe("P5 and 4 others");
+    expect(arrivalSentence(tree, all, 100)).toBe("Lena and Asha shared 5 apps with you: App 5, App 4 and 3 more.");
+  });
+  it("tells of the new ones alone, and names a single new one as any other", () => {
+    const one = rows(items(five.map((id) => share(id, id === "5" ? {} : { readAt: 9 }))))[0];
+    expect(one).toMatchObject({ what: "shared an app with you", title: "App 5", openLabel: "See the app", unread: true });
+    expect(rows(items(five.map((id) => share(id, Number(id) > 3 ? {} : { readAt: 9 }))))[0]).toMatchObject({ what: "shared 2 apps with you", title: "App 5 and App 4" });
+    expect(rows(items(five.map((id) => share(id, { readAt: 9 }))))[0]).toMatchObject({ what: "shared 5 apps with you", unread: false });
+  });
+  it("leaves a few apart, other places apart, and what is asked about an app apart", () => {
+    expect(rows(items(five.slice(0, 3).map((id) => share(id))))).toHaveLength(3);
+    expect(rows(items(five.map((id) => share(id, { workspaceId: Number(id) > 2 ? "ws_1" : "ws_2" }))))).toHaveLength(5);
+    expect(rows(items([...five.map((id) => share(id)), share("6", { kind: "app_review", status: "pending" })]))).toHaveLength(2);
+    // The same app told of four times is one app.
+    expect(items(["1", "2", "3", "4"].map((id) => share(id, { packageId: "local.app-1" }))).some((i) => i.pack)).toBe(false);
+  });
+  it("comes apart again when there are few", () => {
+    const all = items(five.map((id) => share(id)));
+    expect(packShares(all)).toEqual(all);
+    expect(packShares(all.slice(0, 2)).some((i) => i.pack)).toBe(false);
   });
 });
 
@@ -340,6 +415,16 @@ describe("announcements", () => {
     expect([g.id, g.items.length, g.items[0].count]).toEqual(["yours", 1, 2]);
     expect(g.items[0].label).toContain("Asha asks you to confirm you read Office closed on Friday.");
     expect(g.items[0].openLabel).toBe("Read and confirm");
+  });
+});
+
+describe("a project offered to a workspace", () => {
+  it("waits on the reader until it is answered, and opens where it is", () => {
+    const note: ProjectShareNotification = { id: "psh_1", kind: "project_share", title: "Handover", body: "Shall we?", sender: "Mia", workspaceId: null, projectId: null, createdAt: 1, readAt: null };
+    const [g] = group(tree, toItems("acc", "org_1", "Acme", [note]), 0), [v] = g.items;
+    expect(g.id).toBe("yours");
+    expect(`${v.who} ${v.what} ${v.title}: ${v.openLabel}`).toBe("Mia offers you a project Handover: Answer");
+    expect(targetOf(v.item)).toEqual({ appId: PORTAL_APP, viewId: "main", params: { section: "projects" } });
   });
 });
 

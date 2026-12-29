@@ -47,7 +47,15 @@ export interface Problem {
   message: string;
 }
 
-const SIZE_WARN_BYTES = 48 * 1024;
+/** A complete app with several views comes to 45 to 60 KB. */
+const SIZE_WARN_BYTES = 64 * 1024;
+/** A ready-made app for a team also carries the script they all share (src/core/ready/together.txt), which nobody has to change. */
+const TEAM_WARN_BYTES = 80 * 1024;
+/** A page goes without the pieces it never uses, so either of these says it is there. */
+const TEAM_SCRIPT = /function (?:drawWhose|redrawAll)\(/;
+/** One written from a spec carries the script and look of its kind (src/core/ready/app.txt, look.txt), some 36 KB nobody has to change. */
+const LIST_WARN_BYTES = 58 * 1024;
+const LIST_SCRIPT = "const DRAW = { list: drawList";
 /** More than this many problems of one code only repeats the point and costs repair tokens. */
 const MAX_PER_CODE = 5;
 
@@ -82,10 +90,10 @@ const REMOTE_URL_RES: readonly RegExp[] = [
  * a problem the model is asked to rewrite as a plain call.
  */
 const SCRIPT_MINI_RES: readonly RegExp[] = [
-  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|notify|inbox|table|open|send|show|watch|web|webRead|webCall|shared)\b/g,
-  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|webCall|show|inbox|table|shared)\s*\?\.\s*\(/g,
+  /(?<![\w$.])mini\s*\?\.\s*(?:fetch|ask|use|change|notify|inbox|table|open|send|show|watch|web|webRead|webCall|shared)\b/g,
+  /(?<![\w$.])mini\s*\.\s*(?:fetch|ask|use|change|watch|web|webRead|webCall|show|inbox|table|shared)\s*\?\.\s*\(/g,
   /(?<![\w$.])mini\s*(?:\?\.)?\s*\[/g,
-  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|watch|web|webRead|webCall|show|shared)\s*(?=[;,)\n}]|\.bind\b)/g,
+  /[=:(,]\s*mini\s*\.\s*(?:fetch|ask|use|change|watch|web|webRead|webCall|show|shared)\s*(?=[;,)\n}]|\.bind\b)/g,
 ];
 
 const SCRIPT_NAVIGATE_RES: readonly RegExp[] = [
@@ -198,11 +206,11 @@ export function checkApp(html: string, header: Pick<AppHeader, "icon">, fixes: r
   }
 
   const bytes = new TextEncoder().encode(html).length;
-  const kb = Math.round(bytes / 1024);
+  const kb = Math.round(bytes / 1024), most = TEAM_SCRIPT.test(html) ? TEAM_WARN_BYTES : html.includes(LIST_SCRIPT) ? LIST_WARN_BYTES : SIZE_WARN_BYTES;
   if (bytes > limit) {
     found.add("html.size", "error", undefined, `The app is too large (${kb} KB). Keep it under ${limit / 1024} KB.`);
-  } else if (bytes > SIZE_WARN_BYTES) {
-    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${SIZE_WARN_BYTES / 1024} KB.`);
+  } else if (bytes > most) {
+    found.add("html.size", "warn", undefined, `The app is large (${kb} KB), so changes will be slower. Keep it under ${most / 1024} KB.`);
   }
 
   if (!isGlyph(header.icon) || fixes.some(isIconFix)) found.add("app.icon", "warn", undefined, MESSAGES.icon);

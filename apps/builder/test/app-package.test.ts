@@ -55,7 +55,7 @@ const scripts = (doc: string) => [...doc.matchAll(/<script\b[^>]*>([\s\S]*?)<\/s
 
 describe("installPackage for an html app", () => {
   it("ships the manifest, the icon, the page, and editable source, and no worker", () => {
-    expect(Object.keys(files(appDraft())).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html"]);
+    expect(Object.keys(files(appDraft())).sort()).toEqual(["builder-source.json", "icon.svg", "manifest.json", "ui/index.html", "ui/tour.js"]);
   });
 
   it("has the app's one script plus the boot, with the app's code as written (no strip, no pretend SDK)", () => {
@@ -64,9 +64,9 @@ describe("installPackage for an html app", () => {
     expect(rest).toEqual([]);
     expect(boot).toContain("__mb");
     expect(boot).toContain("/api/v1/cap/");
-    expect(app.startsWith("__mb.start(function(localStorage,sessionStorage,mini){\n")).toBe(true);
+    expect(app).toMatch(/^__mb\.start\((?:\(Date=>)?function\(localStorage,sessionStorage,mini\)\{\n/);
     expect(app).toContain(`\n${SCRIPT}\n`);
-    expect(app).toMatch(/\n\},\{at:\d+,from:\d+\}\)$/);
+    expect(app).toMatch(/\n\}(?:\)\(globalThis\.__mbDate\|\|globalThis\.Date\))?,\{at:\d+,from:\d+\}\)$/);
     expect(html).not.toContain("__default");
     expect(html).not.toContain("createPreviewRuntime");
   });

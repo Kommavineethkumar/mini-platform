@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { checkApp } from "../src/core/app/check";
 import { lossesBetween } from "../src/core/app/keeps";
+import { movedTo } from "../src/core/app/moved";
 import { applyLook } from "../src/core/look";
 import { readTables, recordTools, RECORD_LIMITS, tablesOf } from "../src/core/app/records";
 import { sanitize } from "../src/core/app/sanitize";
@@ -33,13 +34,13 @@ describe.each([...WORK, ...HOME].map((s) => [s.id, composeApp(s).html] as const)
   });
   it("takes every kind of field, and every word of its choices renamed", () => {
     let tables = read(html);
-    const kinds = ["text", "number", "date", "choice", "yesno", "email", "url", "long", "file"] as const;
+    const kinds = ["text", "number", "date", "choice", "yesno", "email", "url", "long", "file", "files"] as const;
     for (const t of tables) tables = edit(tables, t.name, (rows) => [...rows.map((r) => ({ ...r, options: r.options?.map((o) => ({ ...o, word: `${o.word} "it's" \`$\{1}\`` })) })), ...kinds.map((k) => newRow(`Extra ${k}`, k, ["One", "Two"]))]);
     const out = done(html, tables);
     expect(checkApp(out, { icon: "users" }).filter((p) => p.severity === "error")).toEqual([]);
     expect(sanitize(out).html).toBe(out);
     expect(lossesBetween(html, out)).toEqual([]);
-    for (const t of tablesOf(out)) expect(t.fields.length).toBe((tablesOf(html).find((x) => x.name === t.name)?.fields.length ?? 0) + 9);
+    for (const t of tablesOf(out)) expect(t.fields.length).toBe((tablesOf(html).find((x) => x.name === t.name)?.fields.length ?? 0) + kinds.length);
     // No old word is left where the script compares or sorts.
     const js = out.slice(out.indexOf("// ---- What this app keeps"));
     for (const t of tablesOf(html)) for (const f of t.fields) for (const o of f.options ?? []) if (!SHARED_WORDS.has(o)) expect(js.includes(`=== "${o}"`), o).toBe(false);
@@ -75,6 +76,33 @@ describe("a change by hand", () => {
     // Its own name again leaves no label behind.
     expect(done(out, edit(read(out), "customers", row("phone", { label: "Phone" })))).toBe(html);
   });
+  it("keeps how often a record comes back as it was written, also under another name, and stops it when that is hidden", () => {
+    const page = pageOf("tracker"), named = done(page, edit(read(page), "tasks", row("repeats", { label: "Comes back" })));
+    expect(named).toMatch(/"repeats": ?"repeat: due"/);
+    expect(tablesOf(named)[1]).toMatchObject({ repeats: { date: "due" } });
+    expect(tablesOf(named)[1]?.fields.find((f) => f.name === "repeats")?.label).toBe("Comes back");
+    const off = done(page, read(page).map((t) => ({ ...t, rows: t.rows.filter((r) => r.id !== "repeats"), hidden: t.rows.filter((r) => r.id === "repeats") })));
+    expect(tablesOf(off)[1]).not.toHaveProperty("repeats");
+    expect(done(off, read(off).map((t) => ({ ...t, rows: [...t.rows, ...t.hidden], hidden: [] })))).toMatch(/"repeats": ?"repeat: due"/);
+  });
+  it("keeps what happens by itself in step with the words and fields it names", () => {
+    const plain = pageOf("tracker"), rules = { "status: Done": { due: "today", "owner?": "me" }, "status: Waiting": { due: "in 1 week" } };
+    const page = plain.replace('"projects": {', () => `"projects": {"rules": ${JSON.stringify(rules)},`), at = (h: string) => { expect(readTables(h).problems).toEqual([]); return tablesOf(h)[0]?.rules ?? []; };
+    expect(at(page)).toHaveLength(2);
+    expect(applyFields(page, read(page))).toEqual({ html: page });
+    const worded = done(page, edit(read(page), "projects", word("status", "Done", "Closed")));
+    expect(at(worded)).toHaveLength(2);
+    expect(worded).toContain("status: Done");
+    // A field that is hidden rests, and is set again once it is back.
+    const off = done(page, read(page).map((t) => (t.name !== "projects" ? t : { ...t, rows: t.rows.filter((r) => r.id !== "owner"), hidden: t.rows.filter((r) => r.id === "owner") })));
+    expect(at(off)).toHaveLength(2);
+    expect(JSON.stringify(at(off))).not.toContain("owner");
+    const back = done(off, read(off).map((t) => ({ ...t, rows: [...t.rows, ...t.hidden], hidden: [] })));
+    expect(JSON.stringify(at(back))).toContain("owner");
+    // A word that can no longer be chosen takes its part along.
+    const less = done(page, edit(read(page), "projects", (rows) => rows.map((r) => (r.id === "status" ? { ...r, options: r.options?.filter((o) => o.word !== "Waiting") } : r))));
+    expect(at(less)).toHaveLength(1);
+  });
   it("carries what records say over to a word that was typed over, also twice and back", () => {
     const one = done(html, edit(read(html), "customers", word("stage", "Talking", "In talks")));
     expect(one).toContain('"was": {"stage":{"Talking":"In talks"}}');
@@ -98,7 +126,7 @@ describe("a change by hand", () => {
     const desk = pageOf("desk");
     const out = done(desk, edit(read(desk), "requests", word("status", "Done", "Closed")));
     expect(out).toContain('const isOpen = (r) => r.status !== "Closed";');
-    expect(out).toContain('Closed: "calm"'.replace("Closed", '"Closed"'));
+    expect(out).toContain('"Closed": 150'); // its colour goes with it
     expect(out).toContain("A request moves here when its status is Closed.");
     // A tick's word is not the choice.
     const tracker = pageOf("tracker");
@@ -185,5 +213,36 @@ describe("rows", () => {
     const l = [1, 2, 3];
     expect(moved(l, 0, 2)).toEqual([2, 3, 1]);
     expect(moved(l, 0, -1)).toBe(l);
+  });
+
+  it("a list is kept from other apps, and offered again as it was said, without another change to the page", () => {
+    const page = '<h1>A</h1><script type="application/json" data-mini-tables>{"clients":{"one":"client","many":"clients","shareData":{"fields":["name"]},"fields":{"name":"text!","city":"text"}},"secrets":{"one":"secret","many":"secrets","fields":{"email":"email"}}}</script><p>B</p>';
+    const [clients, secrets] = read(page) as [TableRows, TableRows];
+    expect(clients.offer).toEqual({ on: true, says: "The name of each client." });
+    const off = applyFields(page, [{ ...clients, offer: { on: false, says: "" } }, secrets]);
+    if (!("html" in off)) throw new Error(off.problem);
+    expect(off.html).toMatch(/^<h1>A<\/h1><script [^>]*>[\s\S]*"shareData": false[\s\S]*<\/script><p>B<\/p>$/);
+    const again = read(off.html);
+    expect(again[0]?.offer).toEqual({ on: false, says: "The name and city of each client." });
+    expect(fieldsModelAsk([clients, secrets], again)).toBe("Keep clients away from my other apps.");
+  });
+});
+
+describe("a field that has another name than before", () => {
+  it("keeps saying so through a change by hand, until the old field is shown again", () => {
+    const html = pageOf("customers");
+    const t = read(html)[0] as TableRows, gone = t.rows.find((r) => r.type === "text" && r.id !== t.rows[0]?.id) as FieldRow;
+    const out = done(html, edit(read(html), t.name, (rows) => [...rows.filter((r) => r.id !== gone.id), newRow("Extra words", "text")]));
+    const [loss] = lossesBetween(html, out);
+    if (!loss?.move) throw new Error("nothing to move");
+    expect(loss.move.to[0]?.name).toBe("extraWords");
+    const next = movedTo(out, t.name, loss.move.from, "extraWords");
+    expect(lossesBetween(html, next)).toEqual([]);
+    const field = (page: string, name: string) => tablesOf(page).find((x) => x.name === t.name)?.fields.find((f) => f.name === name);
+    const more = done(next, edit(read(next), t.name, (rows) => [...rows, newRow("Later", "date")]));
+    expect(field(more, "extraWords")?.moved?.[0]?.name).toBe(gone.id);
+    const back = done(more, edit(read(more), t.name, (rows) => [...rows, gone]));
+    expect(field(back, "extraWords")?.moved).toBeUndefined();
+    expect(field(back, gone.id)).toBeDefined();
   });
 });

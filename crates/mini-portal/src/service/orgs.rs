@@ -188,11 +188,13 @@ pub fn patch_org(tx: &mut Tx<'_>, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 use super::people::member_json;
 
-/// A member as `user` may see them. A guest gets everybody's name, and an email only for themself.
+/// A member as `user` may see them. A guest gets everybody's name, and an email and when they leave only for themself.
 fn member_seen(m: &OrgMember, u: &User, user: &User, full: bool) -> Value {
     let mut v = member_json(m, u, full);
     if !full && u.id != user.id {
         v["email"] = json!("");
+        v["offboardAt"] = Value::Null;
+        v["transferTo"] = Value::Null;
     }
     v
 }
@@ -249,7 +251,7 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
     }
     let matches = |(m, u): &(OrgMember, User)| {
         (match status {
-            Some(MemberStatus::Removed) => restore_window(m, now).is_some(),
+            Some(MemberStatus::Removed) => full && restore_window(m, now).is_some(),
             Some(s) => m.status == s,
             None => m.status != MemberStatus::Removed,
         }) && role.map(|r| m.role == r).unwrap_or(true)
@@ -392,6 +394,10 @@ pub fn set_member_role(
         }
     }
     let u = find_user(tx, member_id)?;
+    // An open invite stands while whoever sent it may still send one like it. The operator may in every organization.
+    if role != old && !u.is_operator {
+        close_invites(tx, Some(user), &org.id, |i| i.created_by == u.id && (!role.is_admin() || (role != OrgRole::Owner && i.role == OrgRole::Owner)))?;
+    }
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
@@ -446,8 +452,9 @@ pub fn offboard(
     if at <= now {
         m = finalize_removal(tx, Some(user), m)?;
     } else {
-        // Accepting an invite calls the offboarding off (`accept_invite`), so from here it takes one sent after this.
-        close_invites(tx, Some(user), &org.id, |i| i.email == u.email)?;
+        // Accepting an invite calls the offboarding off (`accept_invite`), so from here it takes one sent after this. The ones they
+        // sent close now too, as in `finalize_removal`: they manage nobody from here on.
+        close_invites(tx, Some(user), &org.id, |i| i.email == u.email || (i.created_by == u.id && !u.is_operator))?;
     }
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
@@ -671,8 +678,14 @@ pub fn finalize_removal(
     m.status = MemberStatus::Removed;
     m.offboard_at = Some(m.offboard_at.unwrap_or(now).min(now));
     tx.upsert_org_member(&m)?;
+    super::app_keeping::owner_left(tx, actor, &m.org_id, &leaver, m.transfer_to.as_deref())?;
+    if !leaver.is_operator {
+        super::project_shares::offerer_left(tx, actor, &m.org_id, &leaver.id)?;
+    }
     for w in tx.workspaces_for_org(&m.org_id)? {
         super::people::drop_stale_leads(tx, actor, &w.id, None)?;
+        // Nobody else can open what they kept for themselves, so it goes with them.
+        tx.collab_delete_own(&w.id, Some(&m.user_id))?;
     }
     audit(
         tx,
@@ -1361,6 +1374,7 @@ pub(super) fn withdraw_scope_listings(
 pub fn delete_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let w = find_ws(tx, id)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(w.org_id.clone()))?;
+    super::project_shares::workspace_going(tx, user, &w.id)?;
     for p in tx.projects_for_workspace(&w.id)? {
         withdraw_scope_listings(tx, ScopeKind::Project, &p.id, "Project deleted")?;
     }
@@ -1373,6 +1387,7 @@ pub fn delete_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Va
     }
     tx.delete_app_config_scope("workspace", &w.id)?;
     tx.collab_delete_scope("workspace", &w.id)?;
+    tx.collab_delete_own(&w.id, None)?;
     tx.conversations_delete_scope(&ConversationScope::Workspace(w.id.clone()))?;
     tx.revoke_snapshots_of_workspace(&w.id, now_ms(), &user.id)?;
     tx.delete_workspace(&w.id)?;
@@ -1423,7 +1438,26 @@ pub fn scope_members(
     };
     perm::require(tx, user, view, &target)?;
     let kind = if scope == MemberScope::Workspace { ScopeKind::Workspace } else { ScopeKind::Project };
-    Ok(json!({"members": tx.scope_members(scope, id)?, "mayShareAlone": perm::may_share_alone(tx, user, kind, id)?}))
+    Ok(json!({"members": members_json(tx, scope, id)?, "mayShareAlone": perm::may_share_alone(tx, user, kind, id)?}))
+}
+
+/// The members of a workspace or project. Someone who is in a project through another workspace that takes part in it
+/// also says which one (`fromWorkspace`).
+fn members_json(tx: &mut Tx<'_>, scope: MemberScope, id: &str) -> MiniResult<Vec<Value>> {
+    let from = match scope {
+        MemberScope::Project => super::project_shares::sources(tx, id)?,
+        MemberScope::Workspace => Default::default(),
+    };
+    let mut out = Vec::new();
+    for m in tx.scope_members(scope, id)? {
+        let workspace = from.get(&m.user_id).cloned();
+        let mut v = json!(m);
+        if let Some(w) = workspace {
+            v["fromWorkspace"] = json!(w);
+        }
+        out.push(v);
+    }
+    Ok(out)
 }
 
 /// A workspace or project whose members are being changed, after checking the caller may change them.
@@ -1489,8 +1523,11 @@ impl Staffing {
         }
         for member in left {
             super::project_access::note_removal(tx, Some(user), self.scope, &self.id, member, "members")?;
+            if self.scope == MemberScope::Workspace {
+                super::project_shares::person_left(tx, Some(user), &self.id, member)?;
+            }
         }
-        Ok(json!({"members": tx.scope_members(self.scope, &self.id)?}))
+        Ok(json!({"members": members_json(tx, self.scope, &self.id)?}))
     }
 }
 
@@ -1513,12 +1550,16 @@ pub fn put_scope_members(
             )));
         }
     }
-    let left: Vec<String> = tx
-        .scope_members(scope, id)?
-        .into_iter()
-        .map(|m| m.user_id)
-        .filter(|u| !seen.contains(u))
-        .collect();
+    let before = tx.scope_members(scope, id)?;
+    if scope == MemberScope::Project {
+        // people another workspace chose stay as they are: a list that drops or changes one of them is refused
+        for m in &before {
+            if !input.members.iter().any(|n| n.user_id == m.user_id && n.role == m.role) {
+                super::project_shares::refuse_others_people(tx, id, &m.user_id)?;
+            }
+        }
+    }
+    let left: Vec<String> = before.into_iter().map(|m| m.user_id).filter(|u| !seen.contains(u)).collect();
     tx.clear_scope_members(scope, id)?;
     for m in &input.members {
         tx.set_scope_member(scope, id, &m.user_id, &m.role)?;
@@ -1551,6 +1592,9 @@ pub fn add_scope_member(
     let current = tx.scope_member_role(scope, id, &input.user_id)?;
     super::still_their_role(input.from.as_ref().map(|r| r.as_deref()), current.as_deref())?;
     if current.as_deref() != Some(input.role.as_str()) {
+        if scope == MemberScope::Project {
+            super::project_shares::refuse_others_people(tx, id, &input.user_id)?;
+        }
         tx.set_scope_member(scope, id, &input.user_id, &input.role)?;
         if scope == MemberScope::Workspace {
             super::profiles::bring_hours(tx, id, &input.user_id)?;
@@ -1574,6 +1618,9 @@ pub fn remove_scope_member(
         return s.done(tx, user, &[], &[]);
     };
     super::still_their_role(from.map(Some), Some(&current))?;
+    if scope == MemberScope::Project {
+        super::project_shares::refuse_others_people(tx, id, member_id)?;
+    }
     tx.remove_scope_member(scope, id, member_id)?;
     s.audit(tx, user, json!({"userId": member_id, "role": null, "from": current}))?;
     s.done(tx, user, &[member_id.to_string()], &[])

@@ -1,26 +1,32 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these strings are pieces of the app's own script, whose template literals run there
 // The ready-made apps for home (spec.ts says what each part is).
-import { js, on, type ReadySpec, STYLES } from "./spec";
+import { HUE, js, on, type ReadySpec, STYLES } from "./spec";
 
 const shopping: ReadySpec = {
   id: "shopping", name: "Shopping list", icon: "cart", style: STYLES.shopping,
   description: "What to buy, in the order of the shop, to tick off as you go.",
   tables: {
-    items: { one: "item", many: "items", title: "item", fields: { item: "text!", amount: "text", aisle: "choice: Fruit and vegetables | Bread | Milk and eggs | Meat and fish | Cupboard | Frozen | Drinks | Household | Other", got: "yesno" } },
+    items: { one: "item", many: "items", title: "item", fields: { item: "text!", amount: "text", aisle: "choice: Fruit and vegetables | Bread | Milk and eggs | Meat and fish | Cupboard | Frozen | Drinks | Household | Other", buyOn: "date", repeats: "repeat: buyOn", got: "yesno" }, labels: { got: "Bought" } },
   },
   main: "items",
   views: {
-    items: { kind: "list", label: "To buy", about: "what to buy by aisle, with what is in the basket below", table: "items", search: js("(r) => [r.item, r.amount, r.aisle]"),
+    items: { kind: "list", label: "To buy", about: "what to buy by aisle, with what is in the basket below", table: "items", keep: js("(r) => !waits(r)"), search: js("(r) => [r.item, r.amount, r.aisle]"),
       sort: js("(a, b) => a.got - b.got || aisleAt(a) - aisleAt(b) || a.createdAt - b.createdAt"), group: js('(r) => (r.got ? "In the basket" : r.aisle)'),
       quick: { label: "Add something to buy", hint: "Add something, like 2 lemons", makes: js("fromWords") }, sweep: "Clear the basket", empty: ["Nothing to buy", "Type what you need above. It goes under its aisle by itself."] },
+    later: { kind: "list", label: "Later", about: "what is to be bought on a later day, and what comes back by itself", table: "items", keep: js("waits"), search: js("(r) => [r.item, r.aisle]"), sort: js('byDate("buyOn")'), group: js("(r) => dueGroup(r.buyOn)"),
+      empty: ["Nothing for later", "Press something you buy again and again, like milk, and choose how often. Once it is bought, the next one waits here until its day."] },
   },
-  show: { items: { side: js("(r) => r.amount"), done: js("(r) => r.got"), tick: js("(r) => ({ got: !r.got })"), tickWord: "In the basket" } },
+  show: { items: { sub: js("(r) => often(r.repeats)"), due: js("(r) => (waits(r) ? r.buyOn : \"\")"), side: js("(r) => r.amount"), done: js("(r) => r.got"), tick: js("(r) => ({ got: !r.got })"), tickWord: "In the basket", tickOn: "items" } },
   pages: {},
+  hues: { "Fruit and vegetables": HUE.green, Bread: HUE.amber, "Milk and eggs": HUE.blue, "Meat and fish": HUE.red, Cupboard: HUE.orange, Frozen: HUE.teal, Drinks: HUE.violet, Household: HUE.pink, Other: HUE.grey },
+  marks: { "Fruit and vegetables": "apple", Bread: "bread", "Milk and eggs": "bottle", "Meat and fish": "fish", Cupboard: "jar", Frozen: "snow", Drinks: "glass", Household: "soap", Other: "basket" },
   headline: js(`() => {
-  const left = rows("items").filter((r) => !r.got).length;
+  const left = rows("items").filter((r) => !r.got && !waits(r)).length;
   return left ? \`\${count(left, "thing", "things")} left to buy\` : "Nothing left to buy";
 }`),
-  helpers: js(`/** Words that say which aisle something is in. What is not here goes under Other, and can be moved with a press. */
+  helpers: js(`/** Not to buy yet: its day has still to come. */
+const waits = (r) => !r.got && r.buyOn > today();
+/** Words that say which aisle something is in. What is not here goes under Other, and can be moved with a press. */
 const AISLE_WORDS = {
   "Fruit and vegetables": "apple banana orange lemon lime grape berr pear peach mango avocado tomato potato onion garlic carrot pepper cucumber lettuce salad spinach cabbage broccoli mushroom herb ginger bean",
   "Bread": "bread roll bun bagel tortilla wrap croissant pita",
@@ -47,7 +53,7 @@ function fromWords(text) {
 }`),
   widget: js(`(own) => {
   const all = own("items");
-  const left = all.filter((r) => !r.got);
+  const left = all.filter((r) => !r.got && !waits(r));
   return left.length
     ? { label: "To buy", caption: count(left.length, "thing", "things"), items: left.map((r) => ({ title: r.item, ...(r.amount ? { badge: r.amount } : {}), subtitle: r.aisle })) }
     : { label: "To buy", value: "Nothing", caption: "Everything is in the basket" };
@@ -56,15 +62,16 @@ function fromWords(text) {
     items: [
       { item: "Lemons", amount: "2", aisle: "Fruit and vegetables", got: false },
       { item: "Spinach", amount: "1 bag", aisle: "Fruit and vegetables", got: false },
-      { item: "Eggs", amount: "12", aisle: "Milk and eggs", got: false },
+      { item: "Eggs", amount: "12", aisle: "Milk and eggs", repeats: "Every week", got: false },
       { item: "Rice", amount: "1 kg", aisle: "Cupboard", got: false },
       { item: "Dish soap", amount: "", aisle: "Household", got: false },
       { item: "Bread", amount: "", aisle: "Bread", got: true },
+      { item: "Coffee", amount: "1 kg", aisle: "Drinks", buyOn: on(6), repeats: "Every 2 weeks", got: false },
     ],
   },
   plan: {
     who: "Someone doing the shopping for a home, with a phone or a small window in one hand.",
-    features: ["Type something and press Enter; it goes under its aisle by itself", "Tick things off as they go in the basket; clear the basket at the end, with Undo", "Press something to change its amount or its aisle"],
+    features: ["Type something and press Enter; it goes under its aisle by itself", "Tick things off as they go in the basket; clear the basket at the end, with Undo", "Press something to change its amount or its aisle", "Say how often you buy something: once it is bought, the next one waits under Later until its day"],
     rules: ["A number at the start is the amount: \"2 lemons\" is Lemons, 2", "Aisles are in the order of the shop; what is in the basket comes last"],
     widget: "what is left to buy", doneWhen: ["Typing \"2 lemons\" adds Lemons with the amount 2 under Fruit and vegetables"],
   },
@@ -74,47 +81,65 @@ const budget: ReadySpec = {
   id: "budget", name: "Monthly budget", icon: "wallet", style: STYLES.budget,
   description: "What you spend each month in each category, and what is left.",
   tables: {
-    categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthlyLimit: "number" } },
-    spending: { one: "expense", many: "expenses", title: "what", fields: { what: "text!", amount: "number!", date: "date!", category: "link: categories" } },
+    categories: { one: "category", many: "categories", title: "name", fields: { name: "text!", monthlyLimit: "number", currency: "text" } },
+    spending: { one: "expense", many: "expenses", title: "what", fields: { what: "text!", amount: "number!", date: "date!", category: "link: categories", paid: "choice: Paid | To pay", repeats: "repeat: date", currency: "text", receipts: "files" } },
   },
   main: "spending",
   views: {
     overview: { kind: "summary", label: "Overview", about: "spent and left this month, and where it went", table: "spending", top: js("monthBar"), of: js(`() => {
       const now = spentIn(shownMonth);
-      const total = sum(now);
+      const total = sum(now), due = toPayIn(shownMonth);
       const limit = rows("categories").reduce((n, c) => n + (c.monthlyLimit || 0), 0);
-      const parts = rows("categories").map((c) => ({ label: c.name, value: sum(now.filter((r) => r.category === c.id)) }));
+      const parts = rows("categories").map((c) => ({ label: c.name, value: spentOn(c) }));
       const loose = sum(now.filter((r) => !nameOf("categories", r.category)));
       return {
         figures: [
           ["Spent", money(total), count(now.length, "expense", "expenses")],
           ...(limit ? [[total > limit ? "Over by" : "Left", money(Math.abs(limit - total)), \`of \${money(limit)} for the month\`]] : []),
+          ...(due.length ? [["To pay", money(sum(due)), count(due.length, "expense", "expenses")]] : []),
         ],
         charts: [{ label: "Where it went", kind: "bars", format: money, rows: [...parts, ...(loose ? [{ label: "No category", value: loose }] : [])].filter((x) => x.value > 0).sort((a, b) => b.value - a.value), empty: "Nothing spent in this month yet." }],
         lists: [{ label: "Categories", table: "categories", records: rows("categories").sort(byName("name")), empty: "No categories yet. Add a few under Categories, with a limit for the month." }],
       };
     }`) },
-    spending: { kind: "list", label: "Expenses", about: "everything spent, the newest first, with search and a filter by category", table: "spending", search: js('(r) => [r.what, nameOf("categories", r.category)]'),
+    spending: { kind: "list", label: "Expenses", about: "everything spent, the newest first, with search and a filter by category", table: "spending", keep: js("(r) => !unpaid(r)"), search: js('(r) => [r.what, nameOf("categories", r.category)]'),
       filters: { Category: js('(r) => nameOf("categories", r.category)') }, sort: js('newestFirst("date")'), group: js("(r) => monthWords(r.date.slice(0, 7))"), empty: ["Nothing spent yet", "Add an expense as soon as you pay for something."] },
+    topay: { kind: "list", label: "To pay", about: "what is still to be paid, by its day, late ones first; what comes back every month is here by itself", table: "spending", keep: js("unpaid"), search: js('(r) => [r.what, nameOf("categories", r.category)]'), sort: js('byDate("date")'), group: js("(r) => dueGroup(r.date)"),
+      empty: ["Nothing to pay", "Add the rent or a subscription and choose how often it comes back. Each time you pay it, the next one is here."] },
     categories: { kind: "list", label: "Categories", about: "each category with its limit for a month", table: "categories", search: js("(r) => [r.name]"), sort: js('byName("name")'), empty: ["No categories yet", "Add the ones you use, like Food or Travel, with a limit for the month."] },
   },
   show: {
-    categories: { sub: js("(r) => { const s = spentOn(r); return r.monthlyLimit ? `${money(s)} of ${money(r.monthlyLimit)}` : `${money(s)}, no limit`; }"), tag: js('(r) => (r.monthlyLimit && spentOn(r) > r.monthlyLimit ? "Over" : "")'), side: js("(r) => (r.monthlyLimit && spentOn(r) <= r.monthlyLimit ? `${money(r.monthlyLimit - spentOn(r))} left` : \"\")") },
-    spending: { sub: js('(r, from) => line(dateWords(r.date), from !== "categories" && nameOf("categories", r.category))'), side: js("(r) => money(r.amount)") },
+    categories: { lead: js("(r) => mark(r.name)"), sub: js("(r) => { const s = spentOn(r); return r.monthlyLimit ? `${money(s)} of ${money(r.monthlyLimit)}` : `${money(s)}, no limit`; }"), tag: js('(r) => (r.monthlyLimit && spentOn(r) > r.monthlyLimit ? "Over" : "")'), side: js("(r) => (r.monthlyLimit && spentOn(r) <= r.monthlyLimit ? `${money(r.monthlyLimit - spentOn(r))} left` : \"\")") },
+    spending: { lead: js('(r) => mark(nameOf("categories", r.category))'), sub: js('(r, from) => line(!unpaid(r) && dateWords(r.date), from !== "categories" && nameOf("categories", r.category), often(r.repeats))'), due: js("(r) => unpaid(r) && r.date"), side: js("(r) => money(r.amount)"), tag: js("(r) => unpaid(r) && view !== \"topay\" && r.paid"),
+      done: js("(r) => !unpaid(r)"), tick: js('(r) => ({ paid: unpaid(r) ? "Paid" : "To pay" })'), tickWord: "Paid", tickOn: "topay" },
   },
   pages: {
     categories: { sub: js("() => monthWords(shownMonth)"), figures: js('(r) => [["Spent", money(spentOn(r))], ...(r.monthlyLimit ? [[spentOn(r) > r.monthlyLimit ? "Over by" : "Left", money(Math.abs(r.monthlyLimit - spentOn(r))), `of ${money(r.monthlyLimit)}`]] : [])]'), facts: [], texts: [],
       lists: [{ table: "spending", by: "category", sort: js('newestFirst("date")'), empty: "Nothing spent here yet." }] },
   },
   tones: { Over: "hot" },
+  hues: { "To pay": HUE.amber, Food: HUE.orange, Home: HUE.blue, Travel: HUE.teal, Fun: HUE.pink },
+  marks: { Food: "food", Home: "home", Travel: "plane", Fun: "ticket", Health: "health", Clothes: "bag", Gifts: "gift", Car: "car", Bills: "receipt" },
   headline: js("() => `${money(sum(spentIn(today().slice(0, 7))))} spent in ${monthWords(today().slice(0, 7))}`"),
   helpers: js(`/** The month the overview is about: "2026-03". */
 let shownMonth = today().slice(0, 7);
 const sum = (records) => records.reduce((n, r) => n + r.amount, 0);
-const spentIn = (m) => rows("spending").filter((r) => r.date.startsWith(m));
+const unpaid = (r) => r.paid === "To pay";
+const spentIn = (m) => rows("spending").filter((r) => !unpaid(r) && r.date.startsWith(m));
+const toPayIn = (m) => rows("spending").filter((r) => unpaid(r) && r.date.startsWith(m));
 /** What a category cost in the month shown. */
-const spentOn = (category) => sum(spentIn(shownMonth).filter((r) => r.category === category.id));
-const monthWords = (m) => asDate(\`\${m}-01\`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+const spentOn = (category) => sum(linked("spending", "category", category.id).filter((r) => !unpaid(r) && r.date.startsWith(shownMonth)));
+const monthWords = (m) => written(asDate(\`\${m}-01\`), { month: "long", year: "numeric" });
+
+/** Rent that is paid as it is written down comes back too: how often is set once it is there, which makes the next one. */
+function paidAlready(v, before) {
+  if (before.id || unpaid(v) || !often(v.repeats)) return {};
+  setTimeout(() => {
+    const made = TABLES.spending.all().filter((r) => !r.demo).sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (made?.what === v.what && mini.can("edit", "spending", made.id)) change("spending", made.id, { repeats: v.repeats });
+  });
+  return { repeats: "Does not repeat" };
+}
 
 /** Above the overview: a month back or on. */
 function monthBar() {
@@ -127,9 +152,10 @@ function monthBar() {
 }`),
   fresh: { spending: js("() => ({ date: today() })") },
   check: { spending: js('(v) => (v.amount > 0 ? "" : "Give an amount above zero.")') },
+  after: { spending: js("paidAlready") },
   widget: js(`(own) => {
   const m = today().slice(0, 7);
-  const spent = Math.round(sum(own("spending").filter((r) => r.date.startsWith(m))));
+  const spent = Math.round(sum(own("spending").filter((r) => !unpaid(r) && r.date.startsWith(m))));
   const limit = Math.round(own("categories").reduce((n, c) => n + (c.monthlyLimit || 0), 0));
   const label = \`Spent in \${monthWords(m)}\`;
   return limit > 0 ? { label, progress: { value: spent, max: limit }, caption: spent > limit ? \`\${money(spent - limit)} over\` : \`\${money(limit - spent)} left\` } : { label, value: money(spent) };
@@ -150,12 +176,13 @@ function monthBar() {
       { what: "Birthday present", amount: 82, date: on(-4), category: "k4" },
       { what: "Weekly shopping", amount: 78.9, date: on(-7), category: "k1" },
       { what: "New lamp", amount: 39, date: on(-26), category: "k2" },
+      { what: "Phone and internet", amount: 32, date: on(5), category: "k2", paid: "To pay", repeats: "Every month" },
     ],
   },
   plan: {
     who: "Someone who wants to know where the money goes, without a bank connection.",
-    features: ["Add, edit and remove expenses and categories, with Undo", "See what was spent and what is left this month, by category; step to other months", "Search expenses and filter them by category", "Choose the currency amounts are written in"],
-    rules: ["Spent: the sum of the expenses with a date in the month", "Left: the sum of the limits less what was spent"],
+    features: ["Add, edit and remove expenses and categories, with Undo", "See what was spent and what is left this month, by category; step to other months", "Search expenses and filter them by category", "Keep the receipts with an expense", "Say how often the rent or a subscription comes back: each time it is paid, the next one is under To pay", "Choose the currency amounts are written in"],
+    rules: ["Spent: the sum of the paid expenses with a date in the month; what is still to pay is not in it", "Left: the sum of the limits less what was spent"],
     widget: "how much of the month's limits is spent", doneWhen: ["Adding an expense of 10 raises Spent by 10 and lowers Left by 10"],
   },
 };
@@ -164,7 +191,7 @@ const reading: ReadySpec = {
   id: "reading", name: "Reading log", icon: "book", style: STYLES.reading,
   description: "Books you want to read, are reading and have finished.",
   tables: {
-    books: { one: "book", many: "books", title: "title", fields: { title: "text!", author: "text", shelf: "choice: Want to read | Reading | Finished", finished: "date", stars: "choice: No stars yet | 1 star | 2 stars | 3 stars | 4 stars | 5 stars", thoughts: "long" } },
+    books: { one: "book", many: "books", title: "title", rules: { "shelf: Finished": { "finished?": "today" } }, fields: { title: "text!", author: "text", shelf: "choice: Want to read | Reading | Finished", finished: "date", stars: "choice: No stars yet | 1 star | 2 stars | 3 stars | 4 stars | 5 stars", thoughts: "long" } },
   },
   main: "books",
   views: {
@@ -177,21 +204,20 @@ const reading: ReadySpec = {
       const months = Array.from({ length: Number(today().slice(5, 7)) }, (_, i) => \`\${today().slice(0, 4)}-\${String(i + 1).padStart(2, "0")}\`);
       return {
         figures: [["Finished", done.length, "this year"], ["Reading", rows("books").filter((r) => r.shelf === "Reading").length, "right now"], ["Want to read", rows("books").filter((r) => r.shelf === "Want to read").length, "waiting"]],
-        charts: [{ label: "Finished each month", kind: "bars", format: String, empty: "Books you finish this year show here.", rows: months.map((m) => ({ label: asDate(\`\${m}-01\`).toLocaleDateString(undefined, { month: "short" }), value: done.filter((r) => r.finished.startsWith(m)).length })) }],
+        charts: [{ label: "Finished each month", kind: "bars", format: String, empty: "Books you finish this year show here.", rows: months.map((m) => ({ label: written(asDate(\`\${m}-01\`), { month: "short" }), value: done.filter((r) => r.finished.startsWith(m)).length })) }],
         lists: [{ label: "Finished this year", table: "books", records: done, empty: "None yet." }],
       };
     }`) },
   },
-  show: { books: { sub: js("(r) => line(r.author, starred(r))"), tag: js("(r) => r.shelf"), side: js('(r) => (r.shelf === "Finished" ? dateWords(r.finished) : "")') } },
+  show: { books: { lead: js("(r) => cover(r.title)"), sub: js("(r) => line(r.author, starred(r))"), tag: js("(r) => r.shelf"), side: js('(r) => (r.shelf === "Finished" ? dateWords(r.finished) : "")') } },
   pages: { books: { sub: js("(r) => r.author"), quick: ["shelf", "stars"], facts: ["finished"], texts: ["thoughts"] } },
-  tones: { "Want to read": "calm" },
+  hues: { "Want to read": HUE.grey, Reading: HUE.blue, Finished: HUE.green },
   headline: js(`() => {
   const now = rows("books").filter((r) => r.shelf === "Reading").map((r) => r.title);
-  return now.length ? \`Reading \${now.join(" and ")}\` : \`\${count(finishedIn(today().slice(0, 4)).length, "book", "books")} finished this year\`;
+  return now.length ? \`Reading \${few(now, " and ")}\` : \`\${count(finishedIn(today().slice(0, 4)).length, "book", "books")} finished this year\`;
 }`),
   helpers: js(`const starred = (r) => (r.stars === "No stars yet" ? "" : r.stars);
 const finishedIn = (year) => rows("books").filter((r) => r.shelf === "Finished" && (r.finished || "").startsWith(year)).sort(newestFirst("finished"));`),
-  after: { books: js('(v, was) => (v.shelf === "Finished" && was.shelf !== "Finished" && !v.finished && !was.finished ? { finished: today() } : {})') },
   widget: js(`(own) => {
   const reading = own("books").filter((r) => r.shelf === "Reading");
   const next = own("books").filter((r) => r.shelf === "Want to read");

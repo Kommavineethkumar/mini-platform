@@ -8,6 +8,7 @@
 .sl-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .sl-people { display: flex; flex-direction: column; gap: 1px; max-height: 160px; padding-bottom: var(--sp-1); overflow: auto; } /* the space below: the press area of the last radio, which drew a scroll bar beside three rows */
 /* The kit's radios and boxes in these lists are as tall as a small control, as the plain rows beside them are. */
+fieldset.sl-people { min-width: 0; margin: 0; padding: 0 0 var(--sp-1); border: 0; }
 .sl-people > :is(.mini-radio, .mini-check) { flex: none; min-height: var(--hit-sm); align-items: center; }
 .sl-opt { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); }
 .sl-opt:hover { background: var(--c-row-hov-c, var(--hover)); }

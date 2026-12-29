@@ -77,16 +77,22 @@ export interface Draft {
   copyOf?: string;
   /** The teammate's app, and its version, that this one is a copy of, so that it can be suggested back (core/teamSuggest.ts). */
   fromTeam?: import("./teamBase").TeamOrigin;
+  /** The app that this one is built together with, and the version of it that this one has (core/teamOwn.ts). */
+  build?: import("./teamBase").BuildOrigin;
   /** The app in another workspace that this one was copied from, and its version then (core/carry.ts). */
   carried?: import("./carried").CarriedFrom;
   /** App notes (Labs): short lines the person keeps with this app, sent with every ask (core/appnotes.ts). */
   notes?: string[];
+  /** Ideas for this app that the person turned down, by what they are about (core/nextIdeas.ts). They are not offered again. */
+  passed?: string[];
   /** This app doesn't keep to the rules that the team has for its apps (core/teamRules.ts). */
   noTeamRules?: true;
   /** The app style it is made in (core/vibe/styles.ts), until there is an app: its page says it from then on. */
   style?: string;
   /** The icon the person chose (core/appIcon.ts). What it leaves out follows the app. */
   icon?: import("./appIcon").IconChoice;
+  /** The tour that someone new to the app gets, as its maker wants it (core/app/tour.ts). Absent: the app works one out. */
+  tour?: import("./app/tour").Tour;
   /** An icon drawn for this app before it was built, by the Agent in a chat (core/draftCreate.ts). The first build puts it in the app. */
   drawn?: import("@mini/draw").IconArt;
   /** What this app's shared records are kept under (core/app/team.ts). Made once and never changed: another key is another set of records. */
@@ -141,6 +147,10 @@ export interface Turn {
   fixes: number;
   /** Capabilities this turn added. */
   added: string[];
+  /** What does not work yet, though the app runs: faults Builder found by using it (core/app/flows.ts) and could not put right. */
+  left?: import("./app/leftover").Leftover[];
+  /** How the app's own tests came out for this version (core/app/jobTests.ts). Absent: it has none, or they were not run. */
+  tests?: import("./app/jobTests").JobTally;
   /**
    * Plan first: what was planned for this turn. On the first turn it is the build brief the app was written from; on a
    * later, large change it is that change's short plan. The brief sent with every change is read from these up to `head`
@@ -157,6 +167,20 @@ export interface Turn {
   mine?: true;
   /** What the person calls this version in History (core/versionHistory.ts). A named one is the last to go when space runs short. */
   called?: string;
+  /** What went with this change though its ask did not name it, in a few words each (core/app/kept.ts). Said under the change. */
+  gone?: string[];
+  /** Other people used the app when this change was made: what it means for them and for what they put in (core/app/sayFirst.ts). */
+  said?: Said;
+}
+
+/** What a change means for the people who use the app. */
+export interface Said {
+  /** What is different for them, a sentence each. */
+  people: string[];
+  /** What happens to what they put in. */
+  records: string;
+  /** Some of what they put in goes, changes or no longer shows. */
+  goes?: true;
 }
 
 /** A version that a new change took the place of, after an undo. `n` is the number it had. */

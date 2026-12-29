@@ -4,8 +4,9 @@
 // `places.take` has for words (CONTRACT § 5). Nothing here offers a personal board to a team's task: a personal board is kept in its
 // own workspace, which no other can write, and nothing of an organisation's is kept in the store that follows the person.
 // What: the title, and the notes, steps and date the person leaves ticked. Nothing else is ever read into a copy.
-import { capabilitiesFor, effectiveRole } from "@mini/types";
+import { capabilitiesFor, effectiveRole, rolesInPlace } from "@mini/types";
 import type { Context } from "@mini/types";
+import { withoutAsked } from "@mini/briefs/handover";
 import { taskLinkTitle } from "@mini/sdk/taskLink";
 import { bare, inOrganisation, isEmptyValue } from "./core";
 import type { BoardData, Ctx, Task } from "./core";
@@ -40,15 +41,14 @@ export function targetsOf(raw: unknown, account: string, from: Ctx): Tree | null
     for (const w of list(o.workspaces)) {
       const at = named(w, "Workspace");
       if (!at || !bare(at.id)) continue;
-      const projects = list(w.projects).flatMap((p) => { const n = named(p, "Project"); return n && bare(n.id) ? [{ ...n, role: role(p) }] : []; });
+      const projects = list(w.projects).flatMap((p) => { const n = named(p, "Project"); return n && bare(n.id) ? [{ ...n, role: role(p), sharedFrom: typeof p.sharedFrom === "string" ? p.sharedFrom : undefined }] : []; });
       const place: TeamPlace = { key: placeKey(account, org.id, at.id), kind: "org", ...at, account, org, projects: projects.map(({ id, name }) => ({ id, name })) };
-      const roles = { org: role(o), workspace: role(w) };
-      const add = (project: Named | null, kind: "workspace" | "project", own?: string) => {
+      const add = (project: Named | null, kind: "workspace" | "project", own?: Parameters<typeof rolesInPlace>[2]) => {
         const t: Target = { key: keyOf(account, org.id, at.id, project?.id), place, project, name: project?.name ?? at.name };
-        if (capabilitiesFor(effectiveRole({ ...roles, project: own }, kind), kind).canWrite && mayCopy(from, t) && !onThisBoard(t, from)) targets.set(t.key, t);
+        if (capabilitiesFor(effectiveRole(rolesInPlace(role(o), role(w), own), kind), kind).canWrite && mayCopy(from, t) && !onThisBoard(t, from)) targets.set(t.key, t);
       };
       add(null, "workspace");
-      for (const { role: own, ...p } of projects) add(p, "project", own);
+      for (const { role: own, sharedFrom, ...p } of projects) add(p, "project", { role: own, sharedFrom });
     }
   }
   return { me: raw.user.id, targets: [...targets.values()] };
@@ -80,9 +80,10 @@ export const seenBy = (t: Target, from: Ctx): string => `Everyone in ${t.name}${
 
 // ---------------------------------------------------------------- what goes
 
-/** Notes taken apart: the words, and the steps with what stands under each. */
+/** Notes taken apart: the words, and the steps with what stands under each. That it was asked for with a form stays with the first one. */
 export interface Parts { words: string; steps: string; count: number; done: number }
-export function partsOf(notes: string): Parts {
+export function partsOf(all: string): Parts {
+  const notes = withoutAsked(all);
   const steps = stepsOf(notes), blocks: string[] = [];
   let words = "", at = 0;
   for (const s of steps) {
@@ -102,8 +103,8 @@ export const firstPicks = (task: Pick<Task, "due">, today: string): Picks => ({ 
 
 /** The task to make. Steps keep their ticks: this is the same work somewhere else, not a new round of it. */
 export function copyFor(task: Pick<Task, "title" | "notes" | "due">, picks: Picks): NewTask {
-  const p = partsOf(task.notes);
-  const notes = picks.notes && picks.steps ? (task.notes.trim() ? task.notes : "") : picks.notes ? p.words : picks.steps ? p.steps : "";
+  const p = partsOf(task.notes), whole = withoutAsked(task.notes);
+  const notes = picks.notes && picks.steps ? (whole.trim() ? whole : "") : picks.notes ? p.words : picks.steps ? p.steps : "";
   return { title: task.title, ...(notes ? { notes } : {}), ...(picks.due && task.due ? { due: task.due } : {}) };
 }
 

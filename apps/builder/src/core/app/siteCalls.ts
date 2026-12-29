@@ -16,7 +16,8 @@ import type { RepairProblem } from "./prompt";
 import type { AppSample } from "./samples";
 import { plain } from "./webData";
 
-export interface CallInput { id: string; name: string; kind: "text" | "number" | "yesno"; example: string; choices?: string[]; optional?: true }
+/** An input by its name and type. The values Mini lists with one are the person's own from the site, and stay out of the app and its brief. `set`: the site takes only certain values. */
+export interface CallInput { id: string; name: string; kind: "text" | "number" | "yesno"; set?: true; optional?: true }
 export interface CallShape { type: string; fields?: Record<string, CallShape>; of?: CallShape }
 /** One call of a website API. `id` is `shop.example/cancel_order`, which is how a sample and the question name it. */
 export interface SiteCall { id: string; api: string; call: string; site: string; title: string; effect: "read" | "change"; inputs: CallInput[]; shape?: CallShape }
@@ -50,8 +51,7 @@ function readCall(api: unknown, site: unknown, v: unknown): SiteCall | null {
   if (typeof call !== "string" || !NAME.test(call) || (v.effect !== "read" && v.effect !== "change")) return null;
   const inputs = list(v.inputs).slice(0, 20).flatMap((i): CallInput[] => {
     if (!isObject(i) || typeof i.id !== "string" || !NAME.test(i.id)) return [];
-    const some = list(i.choices).slice(0, 12).map((c) => plain(c, 30)).filter(Boolean);
-    return [{ id: i.id, name: plain(i.name, 40) || i.id, kind: i.kind === "number" || i.kind === "yesno" ? i.kind : "text", example: plain(i.example, 40), ...(some.length ? { choices: some } : {}), ...(i.optional === true ? { optional: true as const } : {}) }];
+    return [{ id: i.id, name: plain(i.name, 40) || i.id, kind: i.kind === "number" || i.kind === "yesno" ? i.kind : "text", ...(i.set === true || list(i.choices).length ? { set: true as const } : {}), ...(i.optional === true ? { optional: true as const } : {}) }];
   });
   const shape = readShape(v.shape);
   return { id: `${api}/${call}`, api, call, site: plain(site, 80), title: plain(v.title, 60) || call, effect: v.effect, inputs, ...(shape ? { shape } : {}) };
@@ -74,6 +74,8 @@ export const callsCapability = (html: string): Record<string, unknown>[] => (cal
 
 export const CALLS_ATTR = "data-mini-calls";
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>\n?/gi;
+/** The page with its block written as this Builder writes it, for a copy that goes to others. */
+export const callsAsNow = (html: string): string => (html.includes(CALLS_ATTR) ? callsInto(html, callsIn(html)) : html);
 export const withoutCalls = (html: string): string => (html.includes(CALLS_ATTR) ? html.replace(SCRIPT_RE, (whole, attrs: string) => (attrsOf(attrs).has(CALLS_ATTR) ? "" : whole)) : html);
 /** What the page says of the calls it makes. The page may come from anyone, so it is read as strictly as Mini's list. */
 export function callsIn(html: string): SiteCall[] {
@@ -158,7 +160,7 @@ function shapeText(s: CallShape | undefined, deep = 0): string {
   return `{${keys.join(", ")}}`;
 }
 function line(c: SiteCall): string {
-  const input = c.inputs.map((i) => `${i.id}${i.optional ? "?" : ""}${i.kind === "text" ? "" : ` ${i.kind}`}${i.choices ? ` (${i.choices.slice(0, 4).map((x) => `"${x}"`).join(", ")}${i.choices.length > 4 ? ", …" : ""})` : i.example ? ` (like "${i.example}")` : ""}`).join(", ");
+  const input = c.inputs.map((i) => `${i.id}${i.optional ? "?" : ""}${i.kind === "text" ? "" : ` ${i.kind}`}${i.set ? " (only values the site knows: ask the person)" : ""}`).join(", ");
   const head = `- "${c.api}", "${c.call}": "${c.title}"${c.effect === "change" ? ", CHANGES something there" : ""}.${input ? ` Input: ${input}.` : ""}`, gives = shapeText(c.shape);
   const room = LINE_MAX - bytes(head) - 8;
   return `${head}${gives && room > 40 ? ` data: ${bytes(gives) <= room ? gives : `${gives.slice(0, Math.max(20, Math.floor(room / 2)))}…`}` : ""}`;

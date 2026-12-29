@@ -510,9 +510,10 @@ the person. A person's side of a team's project can be copied too, as a project 
   before **Copy to Garden**.
 * **A project with that name there**, the team's own among them: "Add to it" puts in only what is missing and leaves that project's own words,
   colour and environment. "Make another" gets "Trip 2".
-* **Apps** need the Builder setting `labsCarry` here and Builder on there. Without the setting they are only counted under what stays. With Builder
+* **Apps** need Builder on there, and its setting `labsCarry` on here, as it is by default. Without that they are only counted under what stays. With Builder
   off there the window says so. A copy that is there already is brought to this version. One that was changed there is left as it is, put in
-  the project, and named afterwards.
+  the project, and named afterwards. Where apps may not be taken out of this workspace ([builder-carry.md](builder-carry.md#who-may-do-what)),
+  the window says why, and they stay while the rest goes. It asks again at the press.
 * **One that fails undoes nothing.** The project and its pages are kept first, then the apps one by one. When something did not go, the window
   stays, lists what was copied and what was not, and "Try again" copies only what failed. Else it closes with "Trip is in Garden too" and
   "Open it there".

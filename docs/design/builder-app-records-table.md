@@ -11,25 +11,60 @@ Mini's own **Records** window (`builder-app-import.md`) has it, the same in ever
 | The window, the saving, the one Undo | `core/app/recordsPanel.ts` |
 | Many at once over what is stored by then | `batch` in `core/app/saving.ts` |
 
+## From the app's own list
+
+A list with search has **Select several** beside it: every finder (`core/app/everyday.ts`) and every list of the ready-made apps, with
+nothing to write for the model that makes the app. `mini.several(table)` (`recordsPanel.ts`) gives the button, `look(records)` tells it
+what the list shows. It is there when that is more than one record and the person may change or delete at least one; examples do not count.
+
+It opens the same table with just what the list shows, in the list's order, so that what was found there does not have to be found again.
+"Show all 40" brings the rest. Another table and the same one twice are not offered there, because they are not about this list, and
+**Done** goes back to the button. The window and its one Undo are the same from both ways in.
+
 ## On the screen
 
 - **The table.** One table at a time, a search over every field (as shown and as kept, without accents, words in any order), a press on
   a column to sort. A row is ticked by a press, a run with Shift, all that match in the head; by keyboard with the arrows, Space, Shift
-  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Delete**. Ticks stay when the search changes, and
+  and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Hand over**, **Archive**, **Delete**. Ticks stay when the search changes, and
   the line says how many of them are out of sight, because an act is for all of them.
 - **Change a field.** A field, a value, "Change 40 leads". An empty value says "Empty it in 40 leads". Not offered: a file, a kind of
   field this window does not know (it is shown, never written), and a field no two may share while more than one is ticked.
-- **Delete** first says what goes with it: links to them are emptied, and a record that another one must have (`link!`) stays, as with
-  Mini's Agent.
-- **Find the same one twice.** The same email address, phone number (its last nine digits) or name, without case, accents and spaces.
-  One group at a time, side by side, up to five; the one with most in it is offered. Its empty fields are filled from the others, what
-  is lost is crossed out, links to the others point at it, the others go. Nothing is made one without a press. "Leave them" hides a
-  group until the app is closed.
+- **Delete** first says what it changes elsewhere: which records stay with their link empty, and that a record another one must have
+  (`link!`) stays, as with Mini's Agent. [How they are linked](builder-app-ties.md) shows that for the whole app.
+- **Archive** takes them out of the app's lists, and **Archived (12)** shows those apart, to bring back or delete
+  (`builder-app-archive.md`).
+- **Hand over**, while the records are shared and there is a teammate to hand to. The person picks who, and the field their name goes
+  in (one like Owner or Assignee is offered, "No field" is a choice). The name is put in as one act with its Undo; then the window
+  closes and Mini's own "Hand to a teammate" opens on the first record, with a note about the others. Nothing is sent before the person
+  presses there.
+- **Find the same one twice.** The same email address, phone number (its last nine digits) or name, without case, accents and spaces;
+  then names that are almost the same ("Acme Ltd" and "Acme"), which the screen says to look at closely. One group at a time, side by
+  side, up to five. The one with most in it is on top. Where they differ every value is a choice, the first one's to begin with (long
+  text and lists can keep both), empty fields are filled from the others, and what is not chosen is crossed out. Nothing is made one
+  without a press. "Leave them" is remembered on this computer, and "Show the ones you left" brings them back. Two to five ticked rows
+  can be made one the same way ("Join into one…").
+
+What comes of two records together is held against the table's "checks": the start of one with the end of another is said and not
+saved, while what one of them had for long is no reason to refuse.
+
+**What pointed at a record that was joined into another** finds the one that stays, also when it was written with no connection after the two were joined. Links in the app's own tables are changed with it.
+What the app cannot change (a link from another app, a comment, a link someone kept) still holds the old id, so the record that stays
+notes the ids it took in under `~:joined` (`core/app/joined.ts`, at most 60). Opening an old id, the talk about it and a link from
+another app go by that note. Rows other apps read carry it as `_was`. Undo takes the note back, so each record has its own again.
+So do a saved view that shows one linked record, a meeting that goes through both (it is gone through once, with what was decided about
+either), what a person chose to be reminded of, and comments that are open as it happens: what somebody was writing goes along. None of
+these is written over, so Undo reaches them too. What Mini keeps beside the fields of the ones that go, such as labels, is taken over;
+what says where one record stands (its place, its number, that it was put away) goes with that record.
+The task it had on the Board is found from the one that stays, where that has none itself.
 
 Every act is one Undo in the note at the top, until the app is closed or another act takes its place.
 
+**Print or save** (`builder-app-take-out.md`) takes what the table shows: the ticked records, those that match the search, or all, in the
+order they stand in.
+
 ## Rules it keeps
 
+  The same name under another record of a needed link (`customer: "link!: customers"`) is another record: each customer can have a "Team plan".
 - The checks are `recordTools.make`: a value that is no good is said before anything is saved; a record it would not fit is left and
   counted.
 - **Nothing stale is written back.** An act is worked out from the records as they are when it is pressed, and changes only its own
@@ -37,7 +72,11 @@ Every act is one Undo in the note at the top, until the app is closed or another
   removed does not come back. Shared records go out with the record they started from, and the Portal merges the fields. Undo puts back
   only the fields the act changed, and only where nobody changed that field again.
 - The same-one-twice screen is drawn again when one of its records changes, and a press on what is no longer true is refused.
+- **Only who may change every record of a group can make it one**, those that link to the others included, by the Portal's word where
+  records are shared. Anyone else sees the comparison with the reason, and no button to press.
 - While records are shared the acts need a connection and a role that may change them; else the table can only be looked at.
+- Where a person may only add, an act is for the ticked records they added. The number on its button is of those, and the line says how
+  many of the ticked ones stay as they are. Links to what they delete are emptied in their own records, and left in those of others.
 
 ## Size and speed
 

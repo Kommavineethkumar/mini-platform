@@ -2740,7 +2740,8 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
         &with_src,
         &[
             ("manifest.json", manifest("com.acme.standup", "acme", json!([]), json!([])).to_string().into_bytes()),
-            ("ui/index.html", b"<p>runtime</p>".to_vec()),
+            ("ui/tour.js", b"window.__mbTour={}".to_vec()),
+            ("ui/index.html", br#"<script>boot((host),{"kv":true,"notify":false,"team":"k3y9k3y9"});</script><p>,{"kv":true,"notify":true,"team":"other"}</p>"#.to_vec()),
             ("worker.js", b"export default {}".to_vec()),
             ("builder-source.json", source.to_string().into_bytes()),
         ],
@@ -2759,13 +2760,17 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
     let rows = list["__body"].as_array().unwrap();
     let row = rows.iter().find(|a| a["id"] == "com.acme.standup").unwrap();
     assert_eq!(row["customisable"], json!(true));
+    assert_eq!(row["tour"], json!(true), "a made app says it has a tour");
     let plain_row = rows.iter().find(|a| a["id"] == "dev.test.plain").unwrap();
     assert!(plain_row.get("customisable").is_none());
+    assert!(plain_row.get("tour").is_none());
 
     // Shell reads editable source cleanly; apps without it answer 404.
     let (st, got) = t.get("/api/v1/apps/com.acme.standup/source", &t.shell).await;
     assert_eq!(st, 200, "{got}");
     assert_eq!(got["source"]["html"], source["html"]);
+    // With what its shared records are kept under, for whoever goes on with the app.
+    assert_eq!(got["teamKey"], "k3y9k3y9");
     let (st, miss) = t.get("/api/v1/apps/dev.test.plain/source", &t.shell).await;
     assert_eq!(st, 404, "{miss}");
 
@@ -2777,6 +2782,14 @@ async fn app_source_is_shell_only_and_rejects_symlinks() {
         let (st, e) = call_h("GET", t.url("/api/v1/apps/com.acme.standup/source"), tok, None, vec![]).await;
         assert!(matches!(st, 401 | 403), "{label} must be refused: {st} {e}");
         assert!(!e.to_string().contains("<h1>Standup</h1>"), "{label} leaked source: {e}");
+    }
+
+    // Nor may they have Mini fetch one that is only listed.
+    let own_app = t.app_token("com.acme.standup").await;
+    let ext = t.external_token("ExternalAgent").await;
+    for (label, tok) in [("own_app", own_app.as_str()), ("external", ext.as_str())] {
+        let (st, e) = t.post("/api/v1/packages/source", tok, json!({ "account": "acc", "packageId": "com.acme.standup", "version": "1.0.0" })).await;
+        assert!(matches!(st, 401 | 403), "{label} must be refused: {st} {e}");
     }
 
     // Static app asset route never serves builder-source.json directly.

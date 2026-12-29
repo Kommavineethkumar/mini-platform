@@ -2,11 +2,12 @@ import { stageInstant } from "./instantSidebar";
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { keyShown } from "../state/shortcuts";
-import { batch, effect, signal } from "@preact/signals";
+import { batch, effect } from "@preact/signals";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, ariaKeyShortcuts, arrive, formatShortcut, useBump, useLeaving, useTooltip, useMakesRoom } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, ariaKeyShortcuts, arrive, formatShortcut, useLeaving, useTooltip, useMakesRoom } from "@mini/kit";
 import { hideSidebarOnCollapse, sidebarMode, sidebarSheet, setSidebarCollapsed, sidebarCollapsed, sidebarHidden, sidebarToggleStyle, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, itemTitle, islandEntries, islandOpen, peerWindows, winW, relaySessionId } from "../state/store";
-import { alone } from "../state/teamSize";
+import { alone, sharedPlace } from "../state/teamSize";
+import { openCanDo } from "../state/canDoStore";
 import { openWhoSees } from "../state/whoCanSeeStore";
 import { sidebarGlidingIn, sidebarGlidingOut } from "./sidebarSlide";
 import { hasActivities } from "../state/islandActivities";
@@ -54,7 +55,8 @@ import { windowDrag } from "./windowDrag";
 import { windowChromePlatform } from "../state/windowOps";
 import { WindowCaption } from "./WindowCaption";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
-import { CollabStatusPill } from "@mini/kit";
+import { CollabStatusPill, textScaleOf } from "@mini/kit";
+import { textSizePref } from "../state/looks";
 import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabScope";
 import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -65,10 +67,9 @@ import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
 import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
-import { TITLE_NAME_MAX, centredRoom, pillShift, titleTaken } from "./voice/geometry";
+import { TITLE_NAME_MAX, TITLE_OPEN_READS, TITLE_SEP, pillRoom, pillShift, titleTaken } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
 import { TabletRoomsButton } from "./TabletRooms";
-import { TipButton } from "./TipButton";
 import { SwitcherButton, TrailButtons } from "./TrailButtons";
 
 /** Controls for what's playing (Labs, the Browser's `labsPlayer`): loads with the switch (docs/design/player.md). */
@@ -352,22 +353,27 @@ export function TopBand() {
         // The title takes all the band has left of the pill (styles.css `.tb-title`), but the pill's own room only leaves it the
         // view's name: otherwise a long title would hold the pill at the width it has now.
         const title = band.querySelector<HTMLElement>(".tb-title");
-        let left = f.left;
+        let left = f.left, reads = 0;
         if (title && b.width > 0 && title.getClientRects().length) {
           const t = title.getBoundingClientRect(), after = f.left - t.right;
           const name = title.querySelector<HTMLElement>(".app, .a");
           const named = name ? Math.min(TITLE_NAME_MAX, Math.ceil(name.getBoundingClientRect().left - t.left + name.scrollWidth) + 1) : 0;
           left = Math.min(f.left, t.left + named + after);
-          const taken = titleTaken({ lead: t.left - b.left, after, pill: pill?.getBoundingClientRect().width ?? 0 });
+          // What is open in the view keeps enough to be told by, before the pill gets more than the middle gives it.
+          const open = title.querySelector<HTMLElement>(".ttl");
+          reads = open ? Math.min(TITLE_OPEN_READS, open.scrollWidth + TITLE_SEP) : 0;
+          const pillW = pill?.getBoundingClientRect().width ?? 0, taken = titleTaken({ lead: t.left - b.left, after, pill: pillW });
+          // Where the pill stands left of the middle, before a view's own buttons, the title ends before it there.
+          const off = Math.max(0, Math.ceil(b.left + b.width / 2 + pillW / 2 + 8 - f.right));
           // Half the band is a percentage, so the title follows a gliding sidebar or a resize without another measure. Under Liquid
           // Glass the title's box is its own capsule, not the band, so there it is written out.
           const cs = getComputedStyle(band), pads = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
           const boxed = title.parentElement !== band && getComputedStyle(title.parentElement!).display !== "contents";
-          const most = boxed ? `${Math.floor(b.width / 2 - taken)}px` : `calc(50% - ${Math.ceil(taken - pads / 2)}px)`;
+          const most = boxed ? `${Math.floor(b.width / 2 - taken - off)}px` : `calc(50% - ${Math.ceil(taken + off - pads / 2)}px)`;
           const next = `max(${named}px, ${most})`;
           if (next !== lastTitle) { lastTitle = next; band.style.setProperty("--tb-title-w", next); }
         }
-        const room = centredRoom(b, { left, right: f.right });
+        const room = pillRoom(b, { left, right: f.right }, reads);
         if (room !== lastRoom) {
           lastRoom = room;
           band.style.setProperty("--tb-room-w", `${room}px`);
@@ -395,9 +401,10 @@ export function TopBand() {
     if (pill) ro.observe(pill);
     return () => { window.removeEventListener("mini:sidebar-settled", onSettled); ro.disconnect(); clear(); };
   }, []);
-  // Another view may have a longer name while its title keeps the same width, which no observer sees.
-  const named = solo ? itemTitle(solo).app : title;
-  useLayoutEffect(() => { measureTitle.current?.(); }, [named, solo?.id, bv?.itemId]);
+  // Another view may have a longer name while its title keeps the same width, which no observer sees. The same for what is open in
+  // it: an app says that a moment after it opens, and the title was cut to "G…" beside free room.
+  const said = solo ? itemTitle(solo) : null, named = said ? said.app : title;
+  useLayoutEffect(() => { measureTitle.current?.(); }, [named, said?.title, solo?.id, bv?.itemId]);
   // Another view in front: its name and its own buttons come in together, standing still, and the app's buttons with them when it is
   // another app's. Never as the window starts.
   const front = bv?.itemId ?? solo?.id ?? "";
@@ -475,9 +482,10 @@ export function TopBand() {
       <RecdoPill />
       {collab && (
         <span class="tb-collab nodrag">
-          <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} waiting={collab.waiting} compact={winW.value < 1100} personalCopy={collab.personalCopy}
+          <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} waiting={collab.waiting} compact={winW.value < 1100 * textScaleOf(textSizePref.value)} personalCopy={collab.personalCopy}
             readOnly={collab.report.readOnly} workspaceLabel={workspaceNamed ? "icon" : "name"}
             onWho={alone.value ? undefined : () => openWhoSees(collab.scope)}
+            onCanDo={sharedPlace.value ? () => openCanDo() : undefined}
             onPersonalCopy={inTeamContext.value ? (on) => { setAppCollabMode(collab.appId, on ? "personal" : "team"); } : undefined} />
         </span>
       )}

@@ -62,7 +62,9 @@ export const answer = (name, heading) => written(name, page(name, heading));
 /** A model's whole answer for an app: its header, then its page. */
 export const written = (name, html, permissions = ["storage.kv"]) => `@@SAY ${name} is ready.\n@@APP\n${JSON.stringify({ name, description: `${name} for the team.`, icon: "list", permissions })}\n@@END\n${html}\n`;
 export const plan = (name) => `APP: ${name} - a list the team keeps together.\nFOR: A small team.\nDATA: a table of orders: who, paid.\nVIEWS: One view: the list.\nSCREEN: The list, and a field to add to it.\nFEATURES:\n- Add → puts it in the list.\nMINI: Permissions: "storage.kv".\nDONE WHEN: Adding a name shows it in the list.\n`;
-let next = [];
+let next = [], means = "";
+/** What the stand-in says a change means for the people who use the app (docs/design/builder-says-first.md), until it is told otherwise. */
+export const tells = (text) => { means = text; };
 /** What the stand-in model answers next, one answer per request. */
 export const replies = (list) => { next = list; };
 const llm = createServer((q, s) => {
@@ -70,7 +72,9 @@ const llm = createServer((q, s) => {
   let b = "";
   q.on("data", (d) => { b += d; });
   q.on("end", () => {
-    const body = JSON.parse(b), text = /You draw (app icons|the pictures)/.test(b) ? "@@OK" : next.shift() ?? "@@OK";
+    const body = JSON.parse(b), asked = JSON.stringify(body.messages ?? b);
+    // A larger change to an app is planned first. A check that has no plan of its own among its answers gets a plain one.
+    const text = /You draw (app icons|the pictures)/.test(b) ? "@@OK" : asked.includes("you say what the change means for the people") ? means : asked.includes("write a short change plan") && !next[0]?.startsWith("CHANGE:") ? "CHANGE: as asked.\n" : next.shift() ?? "@@OK";
     if (!body.stream) { s.writeHead(200, { "content-type": "application/json" }); return s.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })); }
     s.writeHead(200, { "content-type": "text/event-stream" });
     const send = (o) => s.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", model: "stand-in", choices: [o] })}\n\n`);
@@ -138,7 +142,7 @@ export async function person(name, portalUrl, invite, at) {
         return (await words(f.locator("header").first())).includes(`Version ${version}`);
       }, 30000);
     },
-    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); await view.getByRole("dialog").first().waitFor({ timeout: 20000 }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await words(box()))); },
+    share: async () => { if (await view.getByRole("heading", { name: "Settings", exact: true }).first().isVisible()) await view.getByRole("button", { name: "Builder", exact: true }).first().click(); await frame(BUILDER).getByRole("button", { name: "Share", exact: true }).click(); const ask = frame(BUILDER).getByRole("dialog", { name: "Share this version?" }); await until("the Share window", async () => { if (await ask.count()) await ask.getByRole("button", { name: "Share", exact: true }).click({ timeout: 1000 }).catch(() => {}); return view.getByRole("dialog").first().isVisible(); }); await until("what is shared now", async () => /Who gets it|You are not in a team/.test(await words(box()))); },
     picture: async (file, of = view) => { await sleep(300); await of.screenshot({ path: join(out, `${file}.png`) }); },
   };
   people.push(self);

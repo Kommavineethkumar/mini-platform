@@ -226,7 +226,7 @@ export function FolderTile({ f, tab }: { f: Folder; tab: 0 | -1 }) {
   const at = (x: number, y: number) => setMenu({ x, y });
   return (
     <span class="app-wrap sp-tile" data-grid-cell="" data-tile={f.id} data-tile-kind="folder" {...tileMarks(f.id)}>
-      <button type="button" class="app-btn sb-pin sp-folder" {...anchor} aria-label={`${f.name}, folder, ${count}${n ? `, ${n} new` : asks ? ", needs attention" : ""}`} aria-expanded={open} aria-current={!open && !!front && f.apps.includes(front) ? "true" : undefined}
+      <button type="button" class="app-btn sb-pin sp-folder" {...anchor} aria-label={`${f.name}, folder, ${count}${n ? `, ${n} new` : asks ? ", needs attention" : ""}`} aria-expanded={open} aria-current={!open && front && f.apps.includes(front) ? "true" : undefined}
         aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight F2" tabIndex={tab} data-grid-focus="" style={ink(f.color)}
         onPointerDown={(e) => beginTileDrag(e, { kind: "folder", id: f.id, title: f.name })}
         onClick={() => setFolderOpen(f.id, !open)}

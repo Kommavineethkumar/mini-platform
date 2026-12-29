@@ -9,6 +9,9 @@
 //
 // Needs `pnpm build` (the packages in packages/.local), then a binary built with them in MINI_E2E_BINARY:
 //   cargo build -p mini --no-default-features && MINI_E2E_BINARY=$PWD/target/debug/mini pnpm --filter @mini-app/checkin test
+// People update one by one, so a person, and the Portal, can also run an older Mini: `{ name: "Ben", mini: "older" }` and
+// `portal: "older"`. The older one is a checkout with its own packages and binary, in MINI_E2E_OLDER (docs/dev/TESTING.md,
+// "Old and new Minis together"; `node tools/e2e/older-mini.mjs` makes one).
 // A test that uses this skips itself when that variable is missing. Profiles, ports and passwords are new for each run; nothing
 // secret is printed.
 import { spawn, type ChildProcess } from "node:child_process";
@@ -18,10 +21,30 @@ import { request } from "node:http";
 import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { capabilitiesFor, collabScopeKey, effectiveRole, type CollabScope, type ContextsTree } from "../../sdk/types";
 import { createMini, type Mini } from "../../sdk/js/src/mini";
 
 const ROOT = resolve(import.meta.dirname, "../..");
+/** Which Mini somebody has: the one of this checkout, or the one in MINI_E2E_OLDER. */
+export type Version = "newer" | "older";
+/** Both are here, so a test may use `"older"`. */
+export const hasOlder = !!process.env.MINI_E2E_BINARY && !!process.env.MINI_E2E_OLDER;
+/** Where the checkout of that version is. */
+export const rootOf = (version: Version) => (version === "older" ? resolve(ROOT, process.env.MINI_E2E_OLDER ?? "") : ROOT);
+const binaryOf = (version: Version) => {
+  const { MINI_E2E_BINARY: now, MINI_E2E_OLDER: older, MINI_E2E_OLDER_BINARY: olderBinary } = process.env;
+  if (version === "newer" && now) return resolve(ROOT, now);
+  if (version === "older" && older) return resolve(ROOT, olderBinary ?? join(older, "target/debug/mini"));
+  throw new Error(version === "newer" ? "Set MINI_E2E_BINARY to a mini binary." : "Set MINI_E2E_OLDER to a checkout of an older Mini, with its packages and its binary built.");
+};
+/** A module as that version has it, by its path in the checkout. */
+export const moduleOf = async <T>(version: Version, path: string): Promise<T> => (await import(/* @vite-ignore */ pathToFileURL(join(rootOf(version), path)).href)) as T;
+/** Who has which version where a test does not say, one after the other: `MINI_E2E_MIX="newer,older"` (mixed-teams.mjs). */
+const MIX = (process.env.MINI_E2E_MIX ?? "newer").split(",") as Version[];
+const versions = new WeakMap<object, Version>();
+/** The version of whoever has this `mini`. */
+export const versionOf = (mini: object): Version | undefined => versions.get(mini);
 type Person = string | {
   name: string;
   /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. An "org-admin" runs
@@ -31,6 +54,13 @@ type Person = string | {
   elsewhere?: true;
   /** Their Mini is the real window, not a headless host (`tools/team-window.ts`). Linux, on the display of DISPLAY. */
   window?: boolean;
+  /** The Mini they have, with the apps and the SDK that came with it. "newer" when left out. */
+  mini?: Version;
+  /** The time zone of their computer, like "Asia/Kolkata". This one's when left out. */
+  zone?: string;
+  /** Not somebody new but another computer of theirs, by the name they have here: their account, a Mini and a profile of its own.
+   *  For `join`, once they are here. `name` is what the test calls it. */
+  sameAs?: string;
 };
 // biome-ignore lint/suspicious/noExplicitAny: answers of the host and the Portal, read field by field
 type Json = any;
@@ -93,14 +123,12 @@ const json = async (method: string, url: string, token: string | null, body?: un
   return text ? JSON.parse(text) : null;
 };
 
-export async function team({ people, apps, project }: { people: Person[]; apps: string[]; project?: string }) {
-  const binary = process.env.MINI_E2E_BINARY;
-  if (!binary) throw new Error("Set MINI_E2E_BINARY to a mini binary.");
+export async function team({ people, apps, project, portal: portalVersion = "newer" }: { people: Person[]; apps: string[]; project?: string; portal?: Version }) {
   const tmp = mkdtempSync(join(tmpdir(), "mini-two-people-"));
   const procs: ChildProcess[] = [], ways: { cut: () => Promise<void> }[] = [];
-  const mini = (args: string[], home: string, env: Record<string, string> = {}) => {
+  const mini = (args: string[], home: string, env: Record<string, string> = {}, version: Version = "newer") => {
     mkdirSync(home, { recursive: true });
-    const p = spawn(resolve(ROOT, binary), args, { env: { ...process.env, ...env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(binaryOf(version), args, { env: { ...process.env, ...env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
     const said = { text: "", p };
     for (const s of [p.stdout, p.stderr]) s.on("data", d => { said.text += d; });
     procs.push(p);
@@ -119,9 +147,11 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
 
   try {
     const portal = `http://127.0.0.1:${await freePort()}`;
+    let portalIs = portalVersion;
     const startPortal = async () => {
-      const it = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"));
-      await until("the Portal", () => /Mini portal running at/.test(it.text));
+      const it = mini(["portal", "--data", join(tmp, "portal"), "--listen", new URL(portal).host], join(tmp, "portal-home"), {}, portalIs);
+      await until("the Portal", () => it.p.exitCode !== null || /Mini portal running at/.test(it.text));
+      if (it.p.exitCode !== null) throw new Error(`The Portal did not start: ${it.text.trim().split("\n").at(-1)}`);
       return it;
     };
     let ran = await startPortal();
@@ -136,40 +166,47 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
 
     let other: Promise<string> | undefined;
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
-    const join1 = async (who: Person) => {
-      const { name, role, elsewhere, window }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
+    const secrets = new Map<string, string>();
+    const join1 = async (who: Person, place = 0) => {
+      const { name, sameAs, role, elsewhere, window, zone, mini: has = MIX[place % MIX.length] ?? "newer" }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
       // A guest or an "org-admin" is one in the whole organisation; the other roles are the workspace's own.
       const guest = role === "guest", orgRole = guest ? "guest" : role === "org-admin" ? "admin" : "member";
       const workspaceRole = guest ? undefined : role === "org-admin" ? "admin" : role;
       const workspace = elsewhere ? await elsewhereId() : team1, projectId = elsewhere ? undefined : teamProject;
-      const email = `${name.toLowerCase()}@e2e.test`, secret = password();
-      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: orgRole, workspaceIds: [workspace] })).token;
+      const email = `${(sameAs ?? name).toLowerCase()}@e2e.test`, secret = (sameAs && secrets.get(sameAs)) || password();
+      secrets.set(name, secret);
+      const inviteToken: string | undefined = sameAs ? undefined : (await admin("POST", `/orgs/${org}/invites`, { email, role: orgRole, workspaceIds: [workspace] })).token;
       const home = join(tmp, name), profile = join(home, "profile");
-      let url: string, shell: string;
+      let url: string, shell: string, version = has, ran: { p: ChildProcess } | undefined;
+      const serve = async () => {
+        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home, zone ? { TZ: zone } : {}, version);
+        ran = host;
+        // Taken in the meantime by somebody else's Mini, it picks the next free one: the one it says is the person's own.
+        const at = await until(`${name}'s Mini`, () => /Mini host running at (http:\/\/[\d.]+:\d+)/.exec(host.text)?.[1], 30000);
+        return { url: at, shell: (await json("GET", `${at}/api/v1/dev/shell-token`, null)).token as string };
+      };
       if (window) {
         // The window picks its own port and says it, with the shell's token, in the profile's runtime.json.
-        const ran = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1" });
+        const opened = mini(["--profile", profile], home, { GDK_BACKEND: "x11", MINI_WEBVIEW_CONSOLE: "1", ...(zone ? { TZ: zone } : {}) }, version);
+        ran = opened;
         const run = await until(`${name}'s window`, async () => {
-          if (ran.p.exitCode !== null) throw new Error(ran.text.slice(-800));
+          if (opened.p.exitCode !== null) throw new Error(opened.text.slice(-800));
           const r = JSON.parse(readFileSync(join(profile, "runtime.json"), "utf8")) as { port: number; shellToken: string };
           await json("GET", `http://127.0.0.1:${r.port}/api/v1/contexts`, r.shellToken);
           return r;
         }, 30000);
         url = `http://127.0.0.1:${run.port}`; shell = run.shellToken;
       } else {
-        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home);
-        // Taken in the meantime by somebody else's Mini, it picks the next free one: the one it says is the person's own.
-        url = await until(`${name}'s Mini`, () => /Mini host running at (http:\/\/[\d.]+:\d+)/.exec(host.text)?.[1], 30000);
-        shell = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
+        ({ url, shell } = await serve());
       }
       const call = (method: string, path: string, body?: unknown) => json(method, `${url}/api/v1${path}`, shell, body);
       const way = await wayTo(portal);
       ways.push(way);
-      const account: string = (await call("POST", "/accounts", { portalUrl: way.url, email, name, password: secret, inviteToken })).id;
+      const account: string = (await call("POST", "/accounts", sameAs ? { portalUrl: way.url, email, password: secret } : { portalUrl: way.url, email, name, password: secret, inviteToken })).id;
       const member = (await admin("GET", `/orgs/${org}/members`)).members.find((m: Json) => (m.email ?? m.user?.email) === email);
       const id: string = member.userId ?? member.user?.id ?? member.id;
-      if (workspaceRole) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role: workspaceRole });
-      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: workspaceRole === "admin" ? "manager" : guest ? "viewer" : workspaceRole ?? "member" });
+      if (workspaceRole && !sameAs) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role: workspaceRole });
+      if (projectId && !sameAs) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: workspaceRole === "admin" ? "manager" : guest ? "viewer" : workspaceRole ?? "member" });
       const context = { account, org, workspace: `${account}/${workspace}`, ...(projectId ? { project: projectId } : {}) };
       /** The tree the shell reads, with the role just given in it. */
       const tree = async (): Promise<ContextsTree> => { await call("POST", `/accounts/${account}/refresh`, {}).catch(() => {}); return call("GET", "/contexts"); };
@@ -180,14 +217,20 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       await call("PUT", "/contexts/active", context);
       // From this binary's own catalogue, as people have them: the host trusts what Mini's own apps say about who writes, and a
       // package from a file is any app. A package built after the binary is installed from its file, or an old one would be tested.
-      const inside: Json[] = apps.length ? await call("GET", "/catalog?local=1") : [];
-      for (const app of apps) {
-        const path = join(ROOT, "packages/.local", `${app}.minipkg`), now = createHash("sha256").update(readFileSync(path)).digest("hex");
-        const own = inside.some(x => x.packageId === app && x.sha256 === now);
-        if (!own) console.warn(`${app} is newer than the binary: it runs as an app of somebody else's. Build the binary after pnpm build.`);
-        const r = await call("POST", "/apps/install", { source: own ? { kind: "catalog", packageId: app } : { kind: "file", path } });
+      const add = async (source: Json) => {
+        const r = await call("POST", "/apps/install", { source });
         if (r.status === "review") await call("POST", "/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c: Json) => !c.autoGranted).map((c: Json) => c.id) });
-      }
+      };
+      const install = async () => {
+        const inside: Json[] = apps.length ? await call("GET", "/catalog?local=1") : [];
+        for (const app of apps) {
+          const path = join(rootOf(version), "packages/.local", `${app}.minipkg`), now = createHash("sha256").update(readFileSync(path)).digest("hex");
+          const own = inside.some(x => x.packageId === app && x.sha256 === now);
+          if (!own) console.warn(`${app} is newer than the binary: it runs as an app of somebody else's. Build the binary after pnpm build.`);
+          await add(own ? { kind: "catalog", packageId: app } : { kind: "file", path });
+        }
+      };
+      await install();
       /** The scope the shell would send an app opened in this context (ui/shell/src/state/collabScope.ts `scopeFor`). */
       const scope = async (): Promise<CollabScope> => {
         const o = (await tree()).accounts.find(a => a.id === account)?.orgs.find(x => x.id === org);
@@ -198,13 +241,30 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         return {
           kind, key: collabScopeKey(kind, { account, orgId: org, workspaceId: context.workspace, projectId }), account, orgId: org, workspaceId: context.workspace,
           ...(projectId ? { projectId } : {}), label: { workspace: ws.name, org: o.name, ...(prj ? { project: prj.name } : {}) },
-          role: mine, capabilities: capabilitiesFor(mine, kind), self: { id, name },
+          role: mine, ...(o.role === "guest" ? { guest: true } : {}), capabilities: capabilitiesFor(mine, kind), self: { id, name: sameAs ?? name },
         };
       };
       let views = 0;
       const tell = new WeakMap<Mini, (m: Record<string, unknown>) => void>();
       return {
-        name, id, url, account, context, call, home,
+        name, id, account, context, call, home, scope,
+        get url() { return url; },
+        /** The Mini they have now. */
+        get version() { return version; },
+        /** A module as their Mini has it: `await p.module<typeof import("…/teamRecords")>("sdk/js/src/teamRecords.ts")`. */
+        module: <T>(path: string) => moduleOf<T>(version, path),
+        /** Adds a package from a file, the way the shell's own install window does. */
+        install: (path: string) => add({ kind: "file", path }),
+        /** Adds an app from where the host says it is, for example the team's catalogue: `{ kind: "catalog", from: account, packageId, version }`. */
+        add,
+        /** They close Mini and open another version on the same profile, with what waited in it. Views opened before are over. */
+        update: async (to: Version = "newer"): Promise<void> => {
+          if (window) throw new Error("Only a headless Mini can be updated here.");
+          if (ran) await stop(ran.p);
+          version = to;
+          ({ url, shell } = await serve());
+          await install();
+        },
         /** Their network goes away, and comes back. Their own Mini runs on. */
         offline: way.cut, online: way.mend,
         /** Runs an action of an installed app as this person, the way another app or the Agent would. */
@@ -221,32 +281,34 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         mini: async (app: string, settings: Record<string, unknown> = {}): Promise<Mini> => {
           const instance = `view-${++views}`;
           const [{ token }, collab, installed] = await Promise.all([call("POST", `/apps/${app}/token`, { instance, context }), scope(), call("GET", "/apps")]);
-          const version = ((installed.apps ?? installed) as Json[]).find(a => a.id === app)?.version ?? "0.0.0";
+          const appVersion = ((installed.apps ?? installed) as Json[]).find(a => a.id === app)?.version ?? "0.0.0";
           let hear: ((data: unknown, fromParent: boolean) => void) | undefined;
           const say = (m: Record<string, unknown>) => queueMicrotask(() => hear?.({ mini: 1, ...m }, true));
-          const m = createMini({
+          const make = version === "newer" ? createMini : (await moduleOf<{ createMini: typeof createMini }>(version, "sdk/js/src/mini.ts")).createMini;
+          const m = make({
             fetch: plainFetch, WebSocket: globalThis.WebSocket as never, root: null as never,
             bridge: {
               isTop: false, listen: (cb: (data: unknown, fromParent: boolean) => void) => { hear = cb; return () => { hear = undefined; }; },
               parent: { postMessage: (raw: unknown) => {
                 const msg = raw as { type?: string; id?: string };
-                if (msg.type === "hello") say({ type: "init", hostUrl: url, token, app: { id: app, version }, view: { id: "main", instance, slot: "pane", params: {} }, context, theme: "light", settings, collab, ...(msg.id ? { re: msg.id } : {}) });
+                if (msg.type === "hello") say({ type: "init", hostUrl: url, token, app: { id: app, version: appVersion }, view: { id: "main", instance, slot: "pane", params: {} }, context, theme: "light", settings, collab, ...(msg.id ? { re: msg.id } : {}) });
               } },
             },
           } as never);
           await m.ready();
           tell.set(m, say);
+          versions.set(m, version);
           return m;
         },
         /** Tells an open view its scope as it is now, as the shell does when a role or a name in it changed. */
         rescope: async (m: Mini) => { tell.get(m)?.({ type: "collab.scope", scope: await scope() }); },
       };
     };
-    const all = await Promise.all(people.map(join1));
+    const all = await Promise.all(people.map((who, i) => join1(who, i)));
     /** Somebody who joins once the others are at it. */
     const joinLate = async (who: Person) => { const p = await join1(who); all.push(p); return p; };
     return { people: all, join: joinLate, of: (name: string) => { const p = all.find(x => x.name === name); if (!p) throw new Error(`No ${name} here.`); return p; }, org, workspace: team1, project: teamProject, admin, end,
-      /** The Portal goes away for everyone, as when the network does, and comes back with all it had. */
-      portal: { stop: () => stop(ran.p), start: async () => { ran = await startPortal(); } } };
+      /** The Portal goes away for everyone, as when the network does, and comes back with all it had, as another version when one is named. */
+      portal: { stop: () => stop(ran.p), start: async (version?: Version) => { portalIs = version ?? portalIs; ran = await startPortal(); } } };
   } catch (e) { await end(); throw e; }
 }

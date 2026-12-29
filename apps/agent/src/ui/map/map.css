@@ -58,7 +58,7 @@
 .cm-plane.farther .cm-card { background: var(--hair3); box-shadow: none; }
 .cm-plane.farther .cm-card.on { background: var(--agent); }
 .cm-plane.farther .cm-lines path { stroke-width: 6; }
-.cm-plane.far .cm-tag { /* style-ok: grows as the map shrinks, to a limit */ font-size: min(calc(var(--fs-micro) / var(--k)), 28px); max-width: none; bottom: calc(100% - 12px); }
+.cm-plane.far .cm-tag { /* style-ok: grows as the map shrinks, to a limit */ font-size: min(calc(var(--fs-micro) / var(--k)), calc(28px * var(--text-scale))); max-width: none; bottom: calc(100% - 12px); }
 
 .cm-peek { position: absolute; /* style-ok: over the cards */ z-index: 2; box-sizing: border-box; max-height: 220px; overflow: hidden; padding: var(--sp-25) var(--sp-3); border-radius: var(--c-pop-r, var(--r-md)); background: var(--raised); box-shadow: var(--pop-shadow); pointer-events: none; font-size: var(--fs-sm); animation: cm-in var(--dur-fast) var(--ease); }
 .cm-peek p { margin: var(--sp-1) 0; line-height: var(--lh); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; }

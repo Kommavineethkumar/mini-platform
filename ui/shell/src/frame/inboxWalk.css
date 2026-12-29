@@ -1,6 +1,6 @@
 /* "Go through them" (InboxWalk.tsx): one large card, and the edges of the next two behind it. Every card has the same size, so nothing
    moves from one to the next but the card itself. */
-.inbox-walk { --walk-h: min(calc(48 * var(--dvh)), 400px); }
+.inbox-walk { --walk-h: min(calc(48 * var(--dvh)), 340px); }
 /* The ground is a shade off the cards, so they and the pile behind read as cards. */
 .inbox-walk > :is(.dh, .db) { background: var(--wash); }
 .inbox-walk > .dh { padding-bottom: var(--sp-05); }
@@ -45,7 +45,8 @@
 .walk-answers .btn.sm { min-height: var(--hit); padding-inline: var(--sp-3); font-size: var(--fs-body); }
 .walk-answers .inbox-say { margin: 0; }
 /* While a reply is written there is one Send, and nothing else to press by mistake. */
-.inbox-walk:has(.inbox-say) > .df > :not(.walk-move) { visibility: hidden; }
+.inbox-walk:has(.inbox-say) { --walk-rest: hidden; }
+.inbox-walk > .df > :not(.walk-move) { visibility: var(--walk-rest, inherit); }
 /* The footer: where the person is on one side, what to do with the card on the other. */
 .walk-move { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-end: auto; }
 .walk-until { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }

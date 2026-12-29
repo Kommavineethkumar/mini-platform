@@ -72,7 +72,7 @@ import { BringSheet, usePlacesCount } from "./BringSheet";
 import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { FrontRows, RestRows, rowsOf, type MenuRow } from "./menuRows";
-import { CardWords, namedLink, shortLinks } from "./CardWords";
+import { namedLink, shortLinks } from "./CardWords";
 import { topLine } from "./topLine";
 import { useHoldPress, WhoVoted } from "./WhoVoted";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
@@ -229,6 +229,9 @@ import { playHop, takeHop } from "./hop";
 import { useFirstField } from "./firstField";
 import { pressWithoutWords } from "./pressWords";
 import { isGuest } from "./door";
+import { RecordBlock, RecordWords } from "./RecordBlock";
+import { pastedRecord, type CardRecord } from "./cardRecord";
+import { Records, sharedHere, useCardRecords, useCardText, useRecordNames } from "./useCardRecords";
 import { openSourceOf, SourceChip, Sources, useCardSources } from "./SourceChip";
 import { useCardsSent, type CardsSent } from "./cardsSent";
 import { keysMark } from "./keysMark";
@@ -753,7 +756,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   // Keeping the session in step (Trail, Labs): what Builder wrote fades in gently, also when its words were written again.
   // Reduced motion (Settings, else the system) or a hidden frame: it simply appears.
   const told = arrived && !!card.fromApp && motionLevel() === "full" && !frameHidden();
-  const short = oneLine(card.text, 40);
+  const short = oneLine(useCardText(card), 40);
   // A long card shows its first few lines; "Show more" opens the rest in place, and "Show less" folds it again.
   const textEl = useRef<HTMLParagraphElement>(null);
   const [long, setLong] = useState(false);
@@ -1118,7 +1121,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       <CardInk card={view.id} />
       {draft === null ? (
         <>
-          <p ref={textEl} id={textId} dir="auto" class={`card-text${open ? "" : " clamped"}`}><CardWords text={card.text} /></p>
+          <p ref={textEl} id={textId} dir="auto" class={`card-text${open ? "" : " clamped"}`}><RecordWords card={card} /></p>
           {(long || open) && (
             <button type="button" class="card-text-toggle" aria-expanded={open} aria-controls={textId} onClick={() => setOpen(!open)}>
               {open ? "Show less" : "Show more"}
@@ -1136,6 +1139,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
           <Button size="sm" onClick={stopEdit}>Cancel</Button>
         </form>
       )}
+      {/* A record of an app the team made (RecordBlock.tsx): how it is now, for the person here. */}
+      <RecordBlock card={card} />
       <CardDetailMarks id={view.id} text={card.text} />
       <SizingNow id={view.id} />
       {/* Answers (CardAnswers.tsx): what people answered on a card that asks something, and Answer. */}
@@ -1680,7 +1685,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
       role={panel ? "tabpanel" : undefined}
       onDragEnter={onDragOver} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onLaneDrop}
     >
-      {/* keys-ok: The adjacent Lane options button opens Rename and Move left/right for this same lane; the dragged heading is a pointer shortcut. */}
+      {/* keys-ok: Rename in the menu beside it does the same */}
       {naming && tools ? <LaneNameField value={lane.title} label={`Name of ${lane.title}`} onDone={rename} /> : <h2 draggable={tools && !hidden && !panel ? true : undefined} title={tools ? "Double-click to rename, drag to move" : undefined} onDblClick={tools ? () => setNaming(true) : undefined}><span class="lane-ic" aria-hidden="true"><Icon name={LANE_ICON[lane.id] ?? "list"} size={14} /></span><span class="lane-name">{lane.title}</span>{inLane.length > 0 && <span class="count">{every ? `${cards.length} of ${every.length}` : cards.length}</span>}{takes && over && <span class="drop-here">Drop here</span>}</h2>}
       {tools && !naming && <LaneMenu lane={lane} tools={tools} onRename={() => setNaming(true)} onAddAfter={(i) => onLaneAfter?.(i)} onAll={() => onAllLanes?.()} />}
       <LaneOpen cards={inLane} lane={lane.id} />
@@ -1977,7 +1982,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
   );
 });
 
-interface StageView { id: string; text: string; lane: string; by: string }
+interface StageView { id: string; text: string; lane: string; by: string; record?: CardRecord }
 
 /** The label over the card on screen, on the stage and in Full view; the card menu says "Put on screen" and "Take off screen". */
 export const STAGE_LABEL = "On screen for everyone";
@@ -2120,9 +2125,10 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
       <span class="stage-label"><Icon name="eye" size={12} />{STAGE_LABEL}</span>
       <div class="stage-swap">
         {/* Keyed by the card, so the new text fades in over the old one, which fades out and is only a picture. */}
-        <p key={view.id} dir="auto" class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : view.text}</p>
+        <p key={view.id} dir="auto" class={`stage-text${pending ? " pending" : ""}`}>{pending ? PENDING_TEXT : <RecordWords card={view} plain />}</p>
         {swap.current?.id === view.id && <StageGhost key={`from-${view.id}`} text={swap.current.text} pending={swap.current.pending} onDone={swapOver} />}
       </div>
+      {!pending && <RecordBlock card={view} />}
       {!pending && <span key={view.id} class="muted stage-meta">{view.lane} · {view.by}</span>}
       <span class="stage-actions">
         <Button size="sm" icon="window" class="stage-full" title={FULL_VIEW_TITLE} haspopup="dialog" onClick={onFull}>Full view</Button>
@@ -2134,9 +2140,11 @@ function Stage({ view, pending, canShow, onTakeOff, onFull, box }: {
 
 /** What Full view shows of a card on screen: the label, its text sized to its length, and its lane and author. */
 function FocusFace({ view, pending }: { view: StageView; pending: boolean }) {
+  const text = useCardText(view);
   return <>
     <span class="stage-label"><Icon name="eye" size={14} />{STAGE_LABEL}</span>
-    {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p dir="auto" class={`focus-text ${focusSize(view.text)}`}>{view.text}</p>}
+    {pending ? <p class="focus-text pending">{PENDING_TEXT}</p> : <p dir="auto" class={`focus-text ${focusSize(text)}`}>{text}</p>}
+    {!pending && <RecordBlock card={view} />}
     <span class="muted focus-meta">{view.lane} · {view.by}</span>
   </>;
 }
@@ -2161,7 +2169,7 @@ function FocusView({ view, card, pending, readonly, onVote, onClose, veiled = fa
 }) {
   const votes = veiled ? "votes hidden" : voteCount(card?.votes ?? 0);
   const held = spent !== undefined && card !== undefined && !card.mine && !readonly;
-  const short = oneLine(view.text, 40);
+  const short = oneLine(useCardText(view), 40);
   // Another card put on screen cross-fades in over the last one, as on the stage, so the big text never blinks out.
   // As on the stage, the picture of the last one goes by itself (FocusGhost): Full view never renders for a swap.
   const last = useRef({ view, pending });
@@ -2733,6 +2741,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const room = useMemo(() => (openRoom ? calmPresence(openRoom, "people") : null), [openRoom]);
   const signalRoom = useMemo(() => (openRoom ? calmPresence(openRoom, "signals") : null), [openRoom]);
   const rs = useCollabRoom<Item, unknown>(room);
+  // Records of the team's own apps on the cards (cardRecord.ts), as each person may see them.
+  const records = useCardRecords(rs.entries, room !== null && room.scope.kind !== "personal");
   // Trail (Labs, trail.ts): this session's room is one Creative can say who is in; the trail asks who is at its earlier stops.
   useEffect(() => (room ? keepOpenRoom(opening.session, room) : undefined), [room, opening.session]);
   const trailHere = useStopsHere(trail, !!trail?.length);
@@ -2998,8 +3008,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const waits = useCallback((id: string) => asked.asks.has(id) && !asked.answered.has(id), [asked]);
   // Each card's notes, checklist and cover (cardDetails.ts); a search finds a card by them too.
   const detailsRead = useRef(NO_DETAILS);
+  // The names of the records on the cards, for as long as something is looked for.
+  const recordName = useRecordNames(records, finding(find));
   const cardDetails = useMemo(() => (detailsRead.current = detailsOf(entries, detailsRead.current)), [entries]);
-  const found = useMemo(() => findCards(board, find, waits, (id) => searchText(cardDetails.get(id))), [board, find, waits, cardDetails]);
+  const found = useMemo(() => findCards(board, find, waits, (id, card) => `${searchText(cardDetails.get(id))} ${recordName(card)}`), [board, find, waits, cardDetails, recordName]);
   const openDetailsNow = useRef<(card: string) => void>(() => {});
   const openQuestions = useMemo(() => board.lanes.reduce((n, l) => n + openIn(asked, l.cards), 0), [board, asked]);
   const counts = useMemo(() => labelCounts(board), [board]);
@@ -3110,7 +3122,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const shownCard = shown?.value.t === "card" ? shown.value : undefined;
   const shownPending = shown?.pending === true;
   const stageView = useMemo<StageView | null>(
-    () => shownCard && spot !== null ? { id: spot, text: shortLinks(shownCard.text), lane: laneOf(shownCard, kind, lanes).title, by: writerOf(shownCard) } : null,
+    () => shownCard && spot !== null ? { id: spot, text: shortLinks(shownCard.text), lane: laneOf(shownCard, kind, lanes).title, by: writerOf(shownCard), ...(shownCard.record ? { record: shownCard.record } : {}) } : null,
     [shownCard, spot, kind],
   );
   const stageLeaving = useStageExit(stageView);
@@ -4113,7 +4125,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Cards added in the same moment (a pasted list) keep the order they were given in: each is written a little later.
   const lastAdd = useRef(0);
   // `quiet`: one of a list, whose notice says it. `media`: a picture, link or file card (Labs, media.ts). Gives the card as written, and whether it got to the board.
-  const add = useCallback((lane: string, text: string, about?: CardAbout, quiet = false, media?: CardMediaValue, from?: CardSource): { id: string; card: Card; done: Promise<boolean> } | undefined => {
+  const add = useCallback((lane: string, said: string, about?: CardAbout, quiet = false, media?: CardMediaValue, from?: CardSource, given?: CardRecord): { id: string; card: Card; done: Promise<boolean> } | undefined => {
     const { room: r, me: self, session } = ctxRef.current;
     if (!r) return undefined;
     const epoch = addEpoch.current, scope = r.scope.key, id = crypto.randomUUID();
@@ -4122,11 +4134,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
     const at = Math.max(Date.now(), lastAdd.current + 1);
     lastAdd.current = at;
+    // Words that are only the link to a record of this workspace are that record.
+    const linked = given || media || from || r.scope.kind === "personal" || r.scope.sharedFrom || !sharedHere() ? null : pastedRecord(said, r.scope.workspaceId);
+    const text = linked?.text ?? said, record = given ?? linked?.record;
     // Where it came from goes on the card, or is kept on this device (SourceChip.tsx).
     const source = from && sourcesNow.current.keep(id, from);
     // Names off (Labs): the card goes in with no name, and only this device remembers it is this person's.
     const off = namesOffIn(ctxRef.current.entries);
-    const card: Card = off ? { ...anonCard(text, lane, at, keep ? { about } : undefined), ...(media ? { media } : {}), ...(source ? { source } : {}) } : { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}), ...(media ? { media } : {}), ...(source ? { source } : {}) };
+    const card: Card = off ? { ...anonCard(text, lane, at, keep ? { about } : undefined), ...(media ? { media } : {}), ...(source ? { source } : {}), ...(record ? { record } : {}) } : { t: "card", text, lane, by: self, at, ...(keep ? { about } : {}), ...(media ? { media } : {}), ...(source ? { source } : {}), ...(record ? { record } : {}) };
     if (off) rememberAnon(id);
     // Nor does the team's What changed list hear of it: that line would have this person's name and the card's own minute.
     // The field empties and keeps the focus, so nothing else tells a screen reader that the card is on the board.
@@ -4173,10 +4188,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const addList = useCallback((lane: string, list: readonly (string | NewCard)[], about: CardAbout | undefined, undone: () => void, says?: string): string[] => {
     const r = ctxRef.current.room;
     if (!r) return [];
-    const texts = list.map((c) => (typeof c === "string" ? { text: c, source: undefined, media: undefined } : c));
+    const texts = list.map((c) => (typeof c === "string" ? { text: c, source: undefined, media: undefined, record: undefined } : c));
     setFind((f) => (finding(f) && !texts.every(({ text }) => cardMatches({ text, by: ctxRef.current.me }, f)) ? NO_FIND : f));
     setSaid("");
-    const made = texts.flatMap(({ text, source, media }) => add(lane, text, about, true, media, source) ?? []);
+    const made = texts.flatMap(({ text, source, media, record }) => add(lane, text, about, true, media, source, record) ?? []);
     if (made.length === 0) return [];
     const offered = r.readOnly ? null : offerUndo(r, {
       text: says ?? `${cardsText(made.length)} added`, items: [], failed: LIST_UNDO_FAILED,
@@ -5841,6 +5856,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     <CardDetailsContext.Provider value={details}>
     <SizesContext.Provider value={sizing.cards}>
     <Sources.Provider value={sources}>
+    <Records.Provider value={records}>
     <CardTasksProvider value={cardTasks.value}>
     <LooksProvider value={looks.value}>
     <PlansProvider value={plans.value}>
@@ -6260,6 +6276,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     {looks.dialog}
     </LooksProvider>
     </CardTasksProvider>
+    </Records.Provider>
     </Sources.Provider>
     </SizesContext.Provider>
     </CardDetailsContext.Provider>

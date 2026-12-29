@@ -27,6 +27,9 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
+import type { AppPinChanged, AppPinsRead, PinWhat } from "./appPins";
+import type { AppFieldValue, AppRecordChanged, AppRecordKind, AppRecordsRead } from "./appRecords";
+import type { WorkAsk } from "./moveWork";
 import type { LookAnswer, PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
@@ -74,8 +77,9 @@ import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, Shell
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
 import type { KnownWord } from "./wordMarks";
-import type { SharedAsk, SharedInfo, SharedItem, SharedTo, ShownItem } from "./sharedItem";
+import type { RecordFields, RecordSet, SharedAsk, SharedInfo, SharedItem, SharedTo, ShownItem } from "./sharedItem";
 import type { PickedItem } from "./sharedPick";
+import type { Looked, RecordCard, RecordRef } from "./recordCard";
 import type { PagesInto, RowsInto } from "./pageDrop";
 import type { CarriedFile, FilesInto } from "./fileDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
@@ -145,7 +149,7 @@ export type CapabilityId = (typeof CAPABILITY_IDS)[number];
 /** A `date` is `YYYY-MM-DD`, a `time` is milliseconds. */
 export type SharedFieldKind = "text" | "number" | "date" | "time" | "flag";
 export interface SharedFieldDef { id: string; name: string; kind: SharedFieldKind; /** The field names a record of another app, of this kind: `<app id>/<set id>/<record id>`. */ ref?: string }
-/** What each row of a set is, so that other apps find it by `kind`. Its rows then carry the record's id as `_id`. `name` is the field that names a record; `table` the app's own table, which its view opens a record of. */
+/** What each row of a set is, so that other apps find it by `kind`. Its rows then carry the record's id as `_id`, and as `_was` the ids of records joined into it. `name` is the field that names a record; `table` the app's own table, which its view opens a record of. */
 export interface SharedRecordDef { kind: string; one: string; name: string; table?: string }
 export interface SharedSetDef { id: string; title: string; description: string; fields: SharedFieldDef[]; record?: SharedRecordDef }
 
@@ -559,6 +563,8 @@ export interface InvokeRequest {
    * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
    */
   idempotencyKey?: string;
+  /** Run it only if the action changes nothing: any other is `denied` with `error.detail.reason: "only_reads"`. An older host ignores this. */
+  onlyReads?: boolean;
   /** The person is in the chat this call comes from. Counted only for Mini's own Agent calling from its open view (CONTRACT § 4.2). */
   attended?: boolean;
 }
@@ -999,7 +1005,7 @@ export interface HostEventMap {
 export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniEvent & { type: K } & HostEventMap[K];
 
 // Contexts tree (GET /api/v1/contexts)
-export interface ProjectNode { id: string; name: string; role: string }
+export interface ProjectNode { id: string; name: string; role: string; /** The workspace that owns it, when this one only takes part in it (added 2026-12-28). */ sharedFrom?: string; /** The workspaces that take part in it (added 2026-12-28). */ sharedWith?: string[] }
 export interface WorkspaceNode { id: string; /** Raw Portal ID from the Host; never inferred from a display name or slug. */ portalId?: string; name: string; slug?: string; role: string; projects: ProjectNode[]; /** The folder it has on this computer (D104). Only this host knows it. */ folder?: string }
 export interface OrgNode {
   id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[];
@@ -1029,6 +1035,8 @@ export interface CatalogEntry {
   kind?: AppKind;
   /** The widgets the package offers, with previews, so the Widget Gallery can show them before install (AK8). */
   widgets?: CatalogWidget[];
+  /** It is shared with chosen people of its workspace or project, not with everyone there. */
+  forPeople?: true;
 }
 
 export interface Layout {
@@ -1089,6 +1097,22 @@ export type BridgeMessage =
   | { mini: 1; type: "beside.item"; item: BesideItem | null }
   // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
   | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
+  // The records apps made in Builder share with the workspace (`mini.appRecords`, CONTRACT § 5): app → shell `appRecords.kinds` asks which
+  // there are (`null`: could not be asked), `appRecords.read` for those of one kind, `appRecords.change` changes some fields of one; shell → app
+  // the answers, and `appRecords.changed` when to ask again: for one kind, or without one for which apps share what. Only for the apps the shell lists.
+  | { mini: 1; type: "appRecords.kinds"; id: string }
+  | { mini: 1; type: "appRecords.kinds.result"; re: string; kinds: readonly AppRecordKind[] | null }
+  | { mini: 1; type: "appRecords.read"; id: string; app: string; table: string }
+  | { mini: 1; type: "appRecords.read.result"; re: string; read: AppRecordsRead }
+  | { mini: 1; type: "appRecords.change"; id: string; app: string; table: string; record: string; fields: Record<string, AppFieldValue>; expect?: Record<string, AppFieldValue> }
+  | { mini: 1; type: "appRecords.change.result"; re: string; answer: AppRecordChanged }
+  | { mini: 1; type: "appRecords.changed"; app?: string; table?: string }
+  // A list or a number from one of those apps on the page of the project in `context` (`mini.appPins`, CONTRACT § 5): app → shell
+  // `appPins.read` and `appPins.change`, which adds one or takes one off; shell → app the answers. `appRecords.changed` says when to read again.
+  | { mini: 1; type: "appPins.read"; id: string; context: Context }
+  | { mini: 1; type: "appPins.read.result"; re: string; read: AppPinsRead }
+  | { mini: 1; type: "appPins.change"; id: string; context: Context; add?: PinWhat; remove?: { app: string; id: string } }
+  | { mini: 1; type: "appPins.change.result"; re: string; answer: AppPinChanged }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
   // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
   | { mini: 1; type: "places.count"; id: string }
@@ -1101,12 +1125,15 @@ export type BridgeMessage =
   // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
   | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
   | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
+  // `work.move` (`mini.places.canMove`, `move` and `follow`): one thing of the app's to another workspace, in the shell's own window.
+  | ({ mini: 1; type: "work.move"; id: string } & WorkAsk)
+  | { mini: 1; type: "work.move.result"; re: string; ok: boolean }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; /** This Mini tells people of due shared records of made apps itself. An older one says nothing here. */ remindsDue?: boolean; re?: string }
   // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
   | { mini: 1; type: "events.sub"; types: string[] }
   | { mini: 1; type: "host.event"; event: MiniEvent }
@@ -1219,12 +1246,20 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared; `under`: so are all its items whose keys start with that. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
-  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
+  | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo; /** What the hand-over's note starts with: the person reads and changes it. */ note?: string }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
+  // app → shell: open Mini's own window for who can do what with the records this app shares under its sharing key; shell → app: it is open. An older shell ignores it.
+  | { mini: 1; type: "shared.roles"; key: string }
+  | { mini: 1; type: "shared.rolesOpen"; key: string }
+  /** The person handed this item to a teammate (`to`: their id), or took it back (null). */
+  | { mini: 1; type: "shared.handed"; key: string; to: string | null }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  // app → shell: the person is typing in it, or stopped: an app that was updated waits for that.
+  | { mini: 1; type: "typing"; on: boolean }
   | { mini: 1; type: "shared.gone"; key: string }
+  | { mini: 1; type: "shared.gone"; under: string }
   // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
   | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
   // `mini.shared.showLinked` (app → shell): open "Linked items" for the item `shared.linkable` named. The app hears nothing back.
@@ -1234,6 +1269,18 @@ export type BridgeMessage =
   // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
   | { mini: 1; type: "shared.pick"; id: string; title?: string }
   | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
+  // `mini.shared.set` (one of Mini's own apps → shell): change fields of a record that a made app shares with the workspace. The shell writes
+  // it as the person, and refuses any other app. `expect`: only while the record still says this. `was`: what to set to take it back.
+  | { mini: 1; type: "shared.set"; id: string; app: string; key: string; fields: RecordFields; expect?: RecordFields }
+  | ({ mini: 1; type: "shared.set.result"; re: string } & RecordSet)
+  // `mini.shared.look` and `find` (one of Mini's own apps → shell): how records that made apps share are now, as a card shows them, or the ones
+  // that a few words find. The shell reads them as the person; `looked: null` for any other app. `shared.changed` (shell → app): someone wrote in
+  // a table this view asked about; without `app`, any of them may be another one now.
+  | { mini: 1; type: "shared.look"; id: string; items: RecordRef[] }
+  | { mini: 1; type: "shared.looked"; re: string; looked: Looked[] | null }
+  | { mini: 1; type: "shared.find"; id: string; query: string; limit: number }
+  | { mini: 1; type: "shared.found"; re: string; found: { records: RecordCard[]; missed: boolean } | null }
+  | { mini: 1; type: "shared.changed"; app?: string; keys?: string[] }
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
   // `rows` (additive, sent only when it is so): it takes other rows of Mini's sidebar too, any app's or those of the apps named.
@@ -1505,6 +1552,8 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.keeps"; /** What the app calls it, up to 64 characters. */ room: string; /** Team changes the app keeps by itself, outside a room, until the Portal takes them; 0 when there are none. */ waiting: number }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   | { mini: 1; type: "collab.who"; item?: string; ask?: boolean }
+  // app → shell: open Mini's own "Going away" with these days, words and cover filled in. Nothing is said until the person presses its button.
+  | { mini: 1; type: "collab.away"; from: string; to: string; words?: string; cover?: { id: string; name: string } }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
   // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).

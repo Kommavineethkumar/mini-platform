@@ -3,19 +3,21 @@
 // Round two hundred and eleven (docs/dev/SIMPLE_FIRST.md, "A menu shows at most about 10 rows; longer lists open more rows in
 // place with a More… row"): with a split pane open and the labs' rows added, the menu ran to 12 or 13 rows. When it would pass
 // its budget, the rows that place the view and Close stay, and the less-used rows (Move to another window, Pass this pane…,
-// What crossed, Band steps aside…, What Notes can touch, Trust ledger for Notes and Move to workspace…) wait behind one More…
+// What crossed, Band steps aside…, What Notes can touch, Trust ledger for Notes, Move to workspace… and Make a copy…) wait behind one More…
 // row, which shows them in place and puts the keyboard on the first of them. Nothing is removed, and a short menu is as before.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ArrangeAction } from "../state/arrange";
 import { CORE, columns, type ViewItem } from "../state/layout";
 import type { ContextsTree } from "@mini/types";
-import { closeApp, closeViewGlided, contexts, dockSpan, itemTitle, layout, maxPanes, moveDialogFor, moveItem, openBeside, openView, peerWindows, popOut, slotsOf } from "../state/store";
+import { appById, closeApp, closeViewGlided, contexts, dockSpan, itemTitle, layout, maxPanes, moveDialogFor, moveItem, openBeside, openView, peerWindows, popOut, slotsOf } from "../state/store";
+import { canCustomiseApp, customiseAppInBuilder } from "../state/builderHook";
 import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
 import { KeptMenuItems, keptMenuRows } from "./KeptMenuItems";
 import { LINKED_ITEMS, LinkedButton } from "./LinkedButton";
+import { formsScope, openForms, sharing } from "../state/madeFormsOpen";
 import { linkableOf, openLinkedSheet } from "../state/linkedItems";
 import { ItemPeople } from "./ItemPeople";
 import { discussable, handable, shareable, talkable } from "./discussionCommands";
@@ -23,6 +25,8 @@ import { copyItemLink, linkOf } from "../state/itemLinks";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { openWhoSees } from "../state/whoCanSeeStore";
 import { keepable } from "./shelfCommands";
+import { follow, followable, followed } from "../state/recordFollows";
+import { followWords } from "./TellMe";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
 import { ChromeMenuItems, chromeMenuRows } from "./ChromeMenu";
@@ -61,6 +65,8 @@ export function PaneMenu({ item, x, y, from, onClose }: { item: ViewItem; x: num
   const toSide = item.slot !== "sidebar-panel" && slots.includes("sidebar-panel");
   // With one workspace there is nowhere to move a view to. Before the workspaces have been read, the row stays.
   const elsewhere = !contexts.value || workspaceCount(contexts.value) > 1;
+  // An app made in Builder: a copy of it as a starting point, also for another team (frame/CustomiseApp.tsx).
+  const made = appById.value.get(item.appId), copyable = made && canCustomiseApp(made) ? made : undefined;
   // Fledge (Labs, desktop app only): Open as an app, right after Open in new window, counted with the rows that always show.
   const asApp = canOpenAsApp(item);
   // Add a web page, a note, a chat: a pane's way to fill the next pane. Only a pane offers them, and not in a window too narrow
@@ -82,20 +88,25 @@ export function PaneMenu({ item, x, y, from, onClose }: { item: ViewItem; x: num
   // What it belongs with in other apps, for this person alone: also for something nobody else can open.
   const linkable = linkableOf(item.id);
   const linkRow = linkable ? [<MenuItem key="linked" icon="link" onClick={run(() => openLinkedSheet(linkable))}>{LINKED_ITEMS}</MenuItem>] : [];
-  const talkRows = [...linkRow, ...(talk ? [
+  const formRow = sharing.value.has(item.appId) && formsScope()?.self ? [<MenuItem key="forms" icon="hand" onClick={run(() => openForms({ app: item.appId }))}>Request forms…</MenuItem>] : [];
+  // Hearing what is new on a record is reading it: also for someone who may only look.
+  const seen = shareable(item.id);
+  const followRow = seen && followable(seen) ? [<MenuItem key="follow" icon="bell" onClick={run(() => { void follow(seen, !followed(seen)); })}>{followWords(followed(seen))}</MenuItem>] : [];
+  const talkRows = [...linkRow, ...formRow, ...(talk ? [
     ...(talkable(item.id) ? [<MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>] : []),
     ...(handable(item.id) ? [<MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>] : []),
+    ...followRow,
     ...(keepable(item.id) ? [<MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>] : []),
     ...(copy ? [copy] : []),
     ...(sees ? [sees] : []),
-  ] : [])];
+  ] : followRow)];
   // Someone who may only look has nothing to discuss yet, but can still pass the item on.
   const lone = talk ? [] : [copy, sees].filter((r) => r !== null);
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
   const core = fixed + talkShown;
   // The buttons its app has in the top bar: which show, and in what order (the bar's own ⋯ is there only when it holds more).
   const ownActions = strip.value?.appId === item.appId && !strip.value.preview && strip.value.model.all.length > 1;
-  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + keptMenuRows(item) + (elsewhere ? 1 : 0) + (ownActions ? 1 : 0);
+  const rest = talkRows.length - talkShown + lone.length + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + keptMenuRows(item) + (elsewhere ? 1 : 0) + (copyable ? 1 : 0) + (ownActions ? 1 : 0);
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
   const moreRoom = useMoreRoom(!folded);
@@ -144,8 +155,9 @@ export function PaneMenu({ item, x, y, from, onClose }: { item: ViewItem; x: num
           <PaneTouchMenuItem item={item} onClose={onClose} />
           <KeptMenuItems item={item} onClose={onClose} />
           {ownActions && <MenuItem icon="gear" onClick={run(() => { customizing.value = item.appId; })}>Customise actions…</MenuItem>}
-          {elsewhere && <MenuSep />}
+          {(elsewhere || copyable) && <MenuSep />}
           {elsewhere && <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>}
+          {copyable && <MenuItem icon="copy" onClick={run(() => { customiseAppInBuilder(copyable); })}>Make a copy…</MenuItem>}
         </>
       )}
       </div>
