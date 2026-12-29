@@ -1489,7 +1489,27 @@ pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
 
 #[path = "macos/page_container.rs"]
 mod page_container;
-pub use page_container::{round_layer, ChildContainer};
+pub use page_container::ChildContainer;
+
+/// Clip a page's layer to `corners` (WebKit's container and the built-in Chromium's own layer). The curve is the circular one the
+/// shell's CSS draws the card with, so the two edges are one line. A square layer is marked opaque, so WindowServer can cull the
+/// vibrancy behind the page; a round one is not, or its corners would be drawn black.
+pub fn round_layer(layer: &AnyObject, corners: crate::geometry::PageCorners) {
+    objc2_quartz_core::CATransaction::begin();
+    objc2_quartz_core::CATransaction::setDisableActions(true);
+    // SAFETY: CALayer getters and setters on the main thread, with the types CALayer declares.
+    unsafe {
+        let square = corners.square();
+        let _: () = msg_send![layer, setOpaque: square];
+        if !square {
+            let flipped: bool = msg_send![layer, contentsAreFlipped];
+            let _: () = msg_send![layer, setMaskedCorners: corners.layer_mask(flipped)];
+        }
+        let _: () = msg_send![layer, setCornerRadius: if square { 0.0 } else { corners.radius }];
+        let _: () = msg_send![layer, setMasksToBounds: true];
+    }
+    objc2_quartz_core::CATransaction::commit();
+}
 
 pub fn mount_page_container(window: &Window, bounds: Bounds, shown: bool) -> Option<ChildContainer> {
     MainThreadMarker::new()?;

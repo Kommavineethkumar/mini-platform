@@ -141,14 +141,11 @@ impl ChildContainer {
         }
     }
 
-    /// Round the corners that meet a round corner of the page card, and no other.
+    /// The layer that clips the page.
     #[allow(dead_code)] // the lifecycle example shares this file but never rounds corners
-    pub fn set_corners(&self, corners: crate::geometry::PageCorners) {
+    pub fn layer(&self) -> Option<Retained<AnyObject>> {
         // SAFETY: a layer read on the main thread.
-        let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*self.view, layer] };
-        if let Some(layer) = layer {
-            round_layer(&layer, corners);
-        }
+        unsafe { msg_send![&*self.view, layer] }
     }
 
     pub fn set_visible(&self, visible: bool) {
@@ -177,27 +174,6 @@ impl ChildContainer {
         wk.layoutSubtreeIfNeeded();
         objc2_quartz_core::CATransaction::commit();
     }
-}
-
-/// Clip a page's layer to `corners` (WebKit's container and the built-in Chromium's own layer). The curve is the circular one the
-/// shell's CSS draws the card with, so the two edges are one line. A square layer is marked opaque, so WindowServer can cull the
-/// vibrancy behind the page; a round one is not, or its corners would be drawn black.
-#[allow(dead_code)]
-pub fn round_layer(layer: &AnyObject, corners: crate::geometry::PageCorners) {
-    objc2_quartz_core::CATransaction::begin();
-    objc2_quartz_core::CATransaction::setDisableActions(true);
-    // SAFETY: CALayer getters and setters on the main thread, with the types CALayer declares.
-    unsafe {
-        let square = corners.square();
-        let _: () = msg_send![layer, setOpaque: square];
-        if !square {
-            let flipped: bool = msg_send![layer, contentsAreFlipped];
-            let _: () = msg_send![layer, setMaskedCorners: corners.layer_mask(flipped)];
-        }
-        let _: () = msg_send![layer, setCornerRadius: if square { 0.0 } else { corners.radius }];
-        let _: () = msg_send![layer, setMasksToBounds: true];
-    }
-    objc2_quartz_core::CATransaction::commit();
 }
 
 impl wry::raw_window_handle::HasWindowHandle for ChildContainer {

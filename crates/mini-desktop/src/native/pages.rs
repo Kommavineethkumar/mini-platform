@@ -287,7 +287,9 @@ impl Native {
                     return;
                 }
                 c.last_corners = Some(scaled);
-                c.container.set_corners(scaled);
+                if let Some(layer) = c.container.layer() {
+                    crate::macos::round_layer(&layer, scaled);
+                }
             }
         }
     }
