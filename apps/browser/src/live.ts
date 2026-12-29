@@ -293,21 +293,38 @@ export function dropKeepId(id: string): void {
   void saveDownloadHistory();
 }
 
-export async function loadDownloads(): Promise<boolean> {
+let latestDownloadRead: { scope: string; result: Promise<boolean> } | undefined;
+let downloadRead = 0;
+const downloadScope = () => JSON.stringify([mini.context?.account, mini.context?.workspace]);
+export function loadDownloads(): Promise<boolean> {
+  const scope = downloadScope(), read = ++downloadRead;
+  const result = readDownloads(scope, read);
+  latestDownloadRead = { scope, result };
+  return result;
+}
+
+async function readDownloads(scope: string, read: number): Promise<boolean> {
   const revision = historyRevision;
+  const superseded = () => read !== downloadRead;
+  const newer = () => latestDownloadRead?.scope === scope ? latestDownloadRead.result : Promise.resolve(false);
   try {
     // Reopening while a dismissal is saving must not read the old on-disk list.
     if (dismissalWrite) await dismissalWrite;
-    if (revision !== historyRevision) return false;
+    if (revision !== historyRevision || downloadScope() !== scope) return false;
+    if (superseded()) return await newer();
     const saved = readSavedDownloadRows(await mini.kv.get<unknown>(KV.downloads));
-    if (revision !== historyRevision) return false;
+    if (revision !== historyRevision || downloadScope() !== scope) return false;
+    if (superseded()) return await newer();
     // An incomplete snapshot is not an empty history. Keep live rows intact and let the UI offer a read-only retry.
     if (!saved) return false;
     if (!saved.length) return true;
     const live = downloads.value;
     downloads.value = retainDownloads([...live, ...missingSavedDownloads(saved, live)]);
     return true;
-  } catch { return false; }
+  } catch {
+    if (revision === historyRevision && downloadScope() === scope && superseded()) return await newer();
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- prompts

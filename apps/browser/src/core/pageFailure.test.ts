@@ -40,6 +40,34 @@ describe("a page that did not open (STA-02)", () => {
     expect(pageFailure({ failed: chromium("ERR_CERT_AUTHORITY_INVALID"), url: URL_ }).happened).toContain("not from an authority this computer trusts");
   });
 
+  // Only fictional engine messages and local-address strings; no connection or certificate is opened.
+  it("does not let a local development URL turn an actual certificate failure into a DNS error", () => {
+    const url = "https://localhost:5173/ERR_NAME_NOT_RESOLVED/ERR_CERT_DATE_INVALID";
+    const failed = `Could not open ${url}: net::ERR_CERT_AUTHORITY_INVALID`;
+    const f = pageFailure({ failed, url, engineName: "Chromium", offerBuiltIn: true });
+    expect(f.kind).toBe("cert");
+    expect(f.happened).toContain("not from an authority this computer trusts");
+    expect(f.happened).not.toContain("expired");
+    expect(f.secondary).toBeUndefined();
+    expect(f.details).toBe(failed);
+  });
+
+  it.each([
+    ["ERR_CERT_DATE_INVALID", "ERR_SSL_PROTOCOL_ERROR", "tls"],
+    ["ERR_INTERNET_DISCONNECTED", "ERR_CONNECTION_RESET", "reset"],
+    ["ERR_CONNECTION_REFUSED", "ERR_TIMED_OUT", "timeout"],
+  ] as const)("classifies the actual reason, not the address's %s", (path, code, kind) => {
+    const url = `https://localhost:5173/${path}`;
+    const f = pageFailure({ failed: `Could not open ${url}: net::${code}`, url });
+    expect(f.kind).toBe(kind);
+    if (kind === "reset" || kind === "timeout") expect(f.safe).not.toContain("Nothing was sent");
+  });
+
+  it("does not invent a certificate error from a bare failed URL with no reason", () => {
+    const url = "https://localhost:5173/ERR_CERT_AUTHORITY_INVALID";
+    expect(pageFailure({ failed: `Could not open ${url}`, url }).kind).toBe("other");
+  });
+
   it("each network kind gets its own words, and a safe line only where it holds", () => {
     const refused = pageFailure({ failed: chromium("ERR_CONNECTION_REFUSED"), url: URL_ });
     expect(refused.kind).toBe("refused");

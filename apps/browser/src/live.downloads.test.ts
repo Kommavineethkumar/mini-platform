@@ -1,11 +1,12 @@
 // Downloads that belong to a page that went away must not stay "started" for the rest of the session.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) } } }));
+const { context } = vi.hoisted(() => ({ context: { account: "a", workspace: "w1" } }));
+vi.mock("./mini", () => ({ mini: { context, kv: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) } } }));
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
 import { mini } from "./mini";
-import { downloads, downloadsUnseen, failDownloadsFor, noteDownload } from "./live";
+import { downloads, downloadsUnseen, failDownloadsFor, noteDownload, loadDownloads } from "./live";
 import type { Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
@@ -89,4 +90,51 @@ it("keeps live bytes current without writing history or flagging new activity on
   } finally {
     vi.useRealTimers();
   }
+});
+
+// These history rows and workspace selectors are inert stand-ins; no file is read or opened.
+it("does not append older download history after the newest read has already answered", async () => {
+  downloads.value = [];
+  const get = vi.mocked(mini.kv.get);
+  let finish!: (value: unknown) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }) as never);
+  const old = loadDownloads();
+  get.mockResolvedValueOnce([row("current", "new-session", "completed")] as never);
+  try {
+    expect(await loadDownloads()).toBe(true);
+    finish([row("retired", "old-session", "completed")]);
+    expect(await old).toBe(true); // an overtaken same-scope caller gets the result of the newer read
+    expect(downloads.peek().map(d => d.id)).toEqual(["current"]);
+  } finally { finish?.([]); get.mockReset().mockResolvedValue(null); }
+});
+
+it("does not append a history receipt from the earlier workspace", async () => {
+  downloads.value = [];
+  const get = vi.mocked(mini.kv.get);
+  let finish!: (value: unknown) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }) as never);
+  const old = loadDownloads();
+  try {
+    context.workspace = "w2";
+    get.mockResolvedValueOnce([row("current", "new-session", "completed")] as never);
+    expect(await loadDownloads()).toBe(true);
+    finish([row("retired", "old-session", "completed")]);
+    expect(await old).toBe(false);
+    expect(downloads.peek().map(d => d.id)).toEqual(["current"]);
+  } finally { context.workspace = "w1"; finish?.([]); get.mockReset().mockResolvedValue(null); }
+});
+
+it("lets an overtaken failed read report the newer successful history receipt", async () => {
+  downloads.value = [];
+  const get = vi.mocked(mini.kv.get);
+  let fail!: (error: Error) => void;
+  get.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }) as never);
+  const old = loadDownloads();
+  try {
+    get.mockResolvedValueOnce([row("current", "new-session", "completed")] as never);
+    expect(await loadDownloads()).toBe(true);
+    fail(new Error("fictional retired read failed"));
+    expect(await old).toBe(true);
+    expect(downloads.peek().map(d => d.id)).toEqual(["current"]);
+  } finally { get.mockReset().mockResolvedValue(null); }
 });

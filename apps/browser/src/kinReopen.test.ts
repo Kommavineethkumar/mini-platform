@@ -46,6 +46,22 @@ describe("Reopen a closed relative", () => {
     expect(s.scroll).toEqual([["t_ring", { x: 0, y: 300 }]]);
   });
 
+  it("does not put a reopened relative in another group merely because its name matches", async () => {
+    s.groups = [{ id: "g_replacement", name: "Queues", color: "#654321" }];
+    kv.set(KV.closed, [rec()]);
+    expect(await reopenKinTab("t_ring")).toMatchObject({ ids: ["t_ring"] });
+    expect(s.dispatch[0]).toMatchObject({ type: "open", group: null, activate: false });
+    expect(s.groups).toEqual([{ id: "g_replacement", name: "Queues", color: "#654321" }]);
+  });
+
+  it("preserves its saved tab label and explicit engine, with its original group even after a rename", async () => {
+    s.groups = [{ id: "g_1", name: "Renamed", color: "#654321" }];
+    kv.set(KV.closed, [rec({ name: "Read next", engine: "chromium" })]);
+    expect(await reopenKinTab("t_ring")).toMatchObject({ ids: ["t_ring"] });
+    expect(s.dispatch[0]).toMatchObject({ type: "open", group: "g_1", title: "Ring buffers", name: "Read next", engine: "chromium", activate: false });
+    expect(s.activeId).toBe("t_front");
+  });
+
   it("leaves a group that is gone alone, and refuses an unknown id, an open id or an odd id", async () => {
     s.groups = [];
     kv.set(KV.closed, [rec()]);

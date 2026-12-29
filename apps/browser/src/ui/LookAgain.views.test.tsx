@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { Fragment, h, render } from "preact";
 import { act } from "preact/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useLookAgainEnv, memKv, settle, must, DAY, lookParagraph as P, lookHtml as html, LOOK_FILLER as filler } from "./lookAgainHarness";
+import { useLookAgainEnv, memKv, must, DAY, lookParagraph as P, lookHtml as html, LOOK_FILLER as filler } from "./lookAgainHarness";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
@@ -700,6 +700,49 @@ describe("LookAgain · reload", () => {
         await done;
         expect(reloadNow).not.toHaveBeenCalled();
         expect(L.lookingAgain.value).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("an older pending Look again does not reload after a newer plain Reload", async () => {
+      await visit(P("Alpha"), P("Bravo"));
+      const snapshots = L.snapshots();
+      const baseline = await snapshots.read(URL_);
+      let complete!: (value: typeof baseline) => void;
+      const delayed = new Promise<typeof baseline>(resolve => { complete = resolve; });
+      const read = vi.spyOn(snapshots, "read").mockReturnValueOnce(delayed);
+      const retired = vi.fn(async () => { throw new Error("unexpected retired reload"); });
+      const fresh = vi.fn(async () => {});
+      try {
+        const done = R.reloadOrLookAgain("t1", retired).catch(() => {});
+        await R.reloadOrLookAgain("t1", fresh, true);
+        complete(baseline);
+        await done;
+        expect(retired).not.toHaveBeenCalled();
+        expect(fresh).toHaveBeenCalledExactlyOnceWith("t1");
+        expect(L.lookingAgain.value).toBeNull();
+      } finally { read.mockRestore(); }
+    });
+
+    it("switching off during the baseline read reloads plainly without starting a comparison", async () => {
+      await visit(P("Alpha"), P("Bravo"));
+      const snapshots = L.snapshots();
+      const baseline = await snapshots.read(URL_);
+      let complete!: (value: typeof baseline) => void;
+      const delayed = new Promise<typeof baseline>(resolve => { complete = resolve; });
+      const read = vi.spyOn(snapshots, "read").mockReturnValueOnce(delayed);
+      const started = vi.fn();
+      const reloadNow = vi.fn(async () => {
+        started(L.lookingAgain.peek());
+        // Finish without starting or waiting for a page read in this fake-only test.
+        throw new Error("fixture reload");
+      });
+      try {
+        const done = R.reloadOrLookAgain("t1", reloadNow).catch(() => {});
+        settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: false };
+        complete(baseline);
+        await done;
+        expect(reloadNow).toHaveBeenCalledExactlyOnceWith("t1");
+        expect(started).toHaveBeenCalledExactlyOnceWith(null);
       } finally { read.mockRestore(); }
     });
 

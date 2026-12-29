@@ -198,3 +198,33 @@ it("remembers the choice, and a choice made while it was read wins", async () =>
   T.setProjectOnly(true); await soon();
   expect(T.projectOnly.value).toBe(true);
 });
+
+// Only the fictional preference receipt is delayed; the existing in-memory store stands in for all other calls.
+it.each(["workspace returns", "view restarts"] as const)("does not restore an old project-only choice after the %s", async (why) => {
+  store.set(KV.projectOnly, false);
+  const get = kv.get.bind(kv);
+  let finish!: (value: unknown) => void;
+  let first = true;
+  const read = vi.spyOn(kv, "get").mockImplementation(async (key) => {
+    if (key === KV.projectOnly && first) {
+      first = false;
+      return new Promise<unknown>(resolve => { finish = resolve; });
+    }
+    return get(key);
+  });
+  try {
+    enter("pj_a");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    if (why === "workspace returns") {
+      context.workspace = "w2"; for (const fn of heard.context ?? []) fn({});
+      context.workspace = "w1"; for (const fn of heard.context ?? []) fn({});
+    } else {
+      stop(); stop = T.startProjectTrail();
+      enter("pj_a");
+    }
+    await soon();
+    expect(T.projectOnly.peek()).toBe(false);
+    finish(true); await soon();
+    expect(T.projectOnly.peek()).toBe(false);
+  } finally { finish?.(true); read.mockRestore(); }
+});

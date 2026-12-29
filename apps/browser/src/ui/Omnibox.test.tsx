@@ -1034,8 +1034,8 @@ describe("Omnibox middle-click", () => {
     await act(() => { row.dispatchEvent(ev); });
     return ev;
   };
-  const mount = async (onGo: (url: string) => void, onBackground: (url: string) => void) => {
-    await act(async () => render(h(Omnibox, { tab: { id: "a", url: "https://example.com/", title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop, onBackground }), root));
+  const mount = async (onGo: (url: string) => void, onBackground: (url: string) => void, canCommit?: () => boolean) => {
+    await act(async () => render(h(Omnibox, { tab: { id: "a", url: "https://example.com/", title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop, onBackground, canCommit }), root));
     await act(() => input().focus());
   };
   afterEach(() => { history.value = []; });
@@ -1052,6 +1052,36 @@ describe("Omnibox middle-click", () => {
     expect(go).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(input());
     expect(rowsOf().length).toBeGreaterThan(0);
+  });
+
+  it("does not middle-click a painted row after the parent address surface has retired", async () => {
+    history.value = [{ url: "https://fictional.invalid/a", title: "Fictional page", visitedAt: 1000, by: "you" }];
+    const go = vi.fn(), behind = vi.fn();
+    let current = true;
+    await mount(go, behind, () => current);
+    const row = titled("Fictional page");
+    current = false;
+    expect((await middle(row)).defaultPrevented).toBe(true);
+    expect(behind).not.toHaveBeenCalled();
+    current = true;
+    await middle(titled("Fictional page"));
+    expect(behind).toHaveBeenCalledExactlyOnceWith("https://fictional.invalid/a");
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("does not middle-click an old suggestion when the field has already received another draft", async () => {
+    history.value = [{ url: "https://fictional.invalid/a", title: "Fictional page", visitedAt: 1000, by: "you" }];
+    const go = vi.fn(), behind = vi.fn();
+    await mount(go, behind);
+    const row = titled("Fictional page");
+    await act(() => {
+      // The native editing event and press can reach JS before the suggested rows repaint.
+      input().value = "different draft";
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+      row.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+    });
+    expect(behind).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
   });
 
   it("opens a search row's search behind the current tab", async () => {

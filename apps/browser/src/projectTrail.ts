@@ -205,14 +205,14 @@ async function load(id: string): Promise<void> {
   if (hereId() === id && workspaceNow() === ws) trailHere.value = { id, trail: addRows(trail ?? emptyTrail(), waiting.get(id) ?? new Map()) };
 }
 
-let choiceRead = false;
+let choiceRead = false, choiceVisit = 0;
 async function loadChoice(): Promise<void> {
   if (choiceRead) return;
   choiceRead = true;
-  const ws = workspaceNow();
+  const ws = workspaceNow(), visit = ++choiceVisit;
   const on = await mini.kv.get<unknown>(KV.projectOnly, ws).then((v) => v === true, () => false);
   // A choice made while this was read is the newer one.
-  if (choiceRead && workspaceNow() === ws && !chosen) projectOnly.value = on;
+  if (choiceRead && visit === choiceVisit && workspaceNow() === ws && !chosen) projectOnly.value = on;
 }
 let chosen = false;
 /** The person picked what the lists show. Kept for the next list, the next project and the next start. */
@@ -241,7 +241,7 @@ export function startProjectTrail(): () => void {
     onProjectHere(enter),
     mini.on?.("context", () => {
       // Another workspace has other projects, and its own notes and choice.
-      waiting.clear(); opened.clear(); trailHere.value = null; projectOnly.value = false; choiceRead = chosen = false; id = undefined; tiedId = undefined;
+      waiting.clear(); opened.clear(); trailHere.value = null; projectOnly.value = false; ++choiceVisit; choiceRead = chosen = false; id = undefined; tiedId = undefined;
       enter(projectHere());
     }),
     mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
@@ -261,6 +261,6 @@ export function startProjectTrail(): () => void {
     document.removeEventListener("visibilitychange", hidden);
     window.removeEventListener("pagehide", leaving);
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = null; waiting.clear(); opened.clear(); trailHere.value = null; projectOnly.value = false; choiceRead = chosen = false; tiedId = undefined; since = Number.POSITIVE_INFINITY;
+    saveTimer = null; waiting.clear(); opened.clear(); trailHere.value = null; projectOnly.value = false; ++choiceVisit; choiceRead = chosen = false; tiedId = undefined; since = Number.POSITIVE_INFINITY;
   };
 }

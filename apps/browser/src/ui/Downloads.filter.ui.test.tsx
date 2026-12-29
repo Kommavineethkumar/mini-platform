@@ -141,6 +141,38 @@ describe("searching and filtering downloads", () => {
     expect(document.activeElement).toBe(pageSearch);
   });
 
+  it("leaves slash with an inline modal, including when its search owns the shortcut", async () => {
+    const layer = (search: boolean) => render(<>
+      <ListFilterField value="" onInput={() => {}} label="Behind" placeholder="Search" />
+      <div aria-modal="true" role="dialog">
+        <button type="button">Modal action</button>
+        {search && <ListFilterField value="" onInput={() => {}} label="Inside" placeholder="Search" />}
+      </div>
+    </>, root);
+    // First no foreground search: the hidden shortcut must not steal focus regardless of effect registration order.
+    await act(() => layer(false));
+    const button = root.querySelector("button")!;
+    button.focus();
+    const blocked = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    await act(() => { button.dispatchEvent(blocked); });
+    expect(blocked.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await act(() => layer(true));
+    const inside = root.querySelector('input[aria-label="Inside"]');
+    button.focus();
+    await act(() => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(inside);
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])("does not consume slash during composition (%o)", async (ime) => {
+    await act(() => render(<ListFilterField value="" onInput={() => {}} label="Search" placeholder="Search" />, root));
+    const e = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true, ...ime });
+    if ("keyCode" in ime) Object.defineProperty(e, "keyCode", { value: ime.keyCode });
+    await act(() => { document.body.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+    expect(document.activeElement).not.toBe(root.querySelector("input"));
+  });
+
   it("focuses the search on the / key", async () => {
     live.downloads.value = [row("a.pdf", 1), row("b.png", 2), row("c.png", 3), row("d.zip", 4)];
     await mount();
