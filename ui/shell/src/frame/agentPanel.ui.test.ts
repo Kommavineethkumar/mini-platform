@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The Agent button (flow SHL-07, shell.html#flow=SHL-07): the band's Agent button opens the Agent's panel view as a pane
 // on the right of what is open (never in the sidebar), reads "Close agent panel" while it is there, and closes it on a
-// second press. In front of a Browser page it asks the Browser (`browser.askAgent`), which opens it with the page attached.
+// second press. In front of a Browser page it also asks the Browser (`browser.askAgent`), which hands the open panel the page.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -71,11 +71,30 @@ it("with the sidebar as a rail, it opens the same way", () => {
   expect(agentItems()).toEqual([]);
 });
 
-it("in front of a Browser page, the Browser is asked to open it with the page", async () => {
+const page = { prompt: "", page: { url: "https://example.com/", title: "Example" } };
+/** What the Browser answers `browser.askAgent` with, as it comes back through the host. */
+const browserAnswers = () => act(() => { openView({ appId: AGENT, viewId: "panel", slot: "pane", params: page }); });
+
+it("in front of a Browser page it opens with the press, and the Browser hands it the page", async () => {
   act(() => { layout.value = { mode: 1, items: [{ id: "b1", appId: BROWSER, viewId: "main", slot: "pane" }] } as ShellLayout; focusedId.value = "b1"; });
   press();
+  expect(layout.value.items.map((i) => i.appId)).toEqual([BROWSER, AGENT]); // before the Browser has heard of it
+  const id = agentItems()[0]?.id;
   await vi.waitFor(() => expect(notifyView).toHaveBeenCalledWith("b1", "browser.askAgent"));
-  expect(agentItems()).toEqual([]); // the Browser opens it, with the page attached
+  browserAnswers();
+  expect(agentItems()).toEqual([expect.objectContaining({ id, viewId: "panel", slot: "pane", params: page })]);
+});
+
+it("closed again before the Browser answered, it stays closed, and the next press opens it", () => {
+  act(() => { layout.value = { mode: 1, items: [{ id: "b1", appId: BROWSER, viewId: "main", slot: "pane" }] } as ShellLayout; focusedId.value = "b1"; });
+  press(); press();
+  browserAnswers();
+  expect(agentItems()).toEqual([]);
+  press(); press(); // no answer to this one
+  press();
+  expect(agentItems()).toHaveLength(1);
+  browserAnswers();
+  expect(agentItems()).toHaveLength(1);
 });
 
 it("the Browser opening the panel in a pane puts it beside the page, never in its place", () => {

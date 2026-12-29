@@ -1,6 +1,6 @@
 // What the Browser asks of the shell. Occlusion goes through the SDK (`mini.ui.occlude`, `mini.ui.overlayRects`);
 // `postShell` is only for the Browser band's own messages (`toolbar.*`, `layoutEdit.*`), which the SDK has no wrapper for.
-import { setOverlayHold, setOverlayReady } from "@mini/kit";
+import { afterOverlayFrame, setOverlayAtOnce, setOverlayHold, setOverlayReady } from "@mini/kit";
 import { mini, standalone } from "./mini";
 import { trackOverlays, type OverlayMeasure } from "./overlayRects";
 
@@ -26,8 +26,8 @@ export const postShell = post;
 //   the Browser first takes its own page out of the way (pages.ts installs that step with `setLocalOcclusion`: a still in
 //   its page area, the view hidden), and only then tells the shell, for whatever other native pages the pop-up may cover.
 //
-// Kit overlays (Popover, Dialog, Sheet) hold it too and stay invisible until it is settled (`setOverlayHold` /
-// `setOverlayReady`), so a menu never flashes behind the page.
+// Kit overlays (Popover, Dialog, Sheet) hold it too (`setOverlayHold`). With Pictures they stay invisible until the page is
+// away (`setOverlayReady`), so a menu never flashes behind it. A live one is drawn at once.
 
 interface Holder { reason: string; live: boolean }
 const holders = new Map<symbol, Holder>();
@@ -40,8 +40,8 @@ type LocalOcclusion = (on: boolean) => Promise<void> | void;
 let local: LocalOcclusion | null = null;
 let ready: Promise<void> | null = null;
 let stopTracking: (() => void) | null = null;
-/** Lets a kit overlay that waits for a live pop-up's decision go on; called once that is decided one way or the other. */
-let settleLive: (() => void) | null = null;
+/** Takes back what is about to be told to the shell for a live pop-up that was only just drawn. */
+let cancelTell: (() => void) | null = null;
 /** Counts each start, so what an earlier one left running cannot act on a later one. */
 let run = 0;
 /** At the latest this long after a pop-up opens it is shown, even when the page could not be put away in time. */
@@ -73,12 +73,6 @@ const watchLive = () => {
   } catch { /* the SDK is not ready or is older: the answer from the handshake stands */ }
 };
 const everyLive = () => [...holders.values()].every((h) => h.live);
-/** Two frames: the time the desktop needs to lift the shell above the page once it was asked to. */
-const afterLift = () => new Promise<void>((r) => {
-  const cap = setTimeout(r, 120);
-  if (typeof requestAnimationFrame !== "function") return;
-  requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(cap); r(); }));
-});
 
 function syncOcclusion() {
   if (holders.size === 0) { if (mode !== "off") closed(); return end(); }
@@ -92,7 +86,7 @@ function end() {
   const was = mode, sent = liveSent;
   mode = "off"; liveSent = false; ready = null; run++;
   stopTracking?.(); stopTracking = null;
-  settleLive?.(); settleLive = null;
+  cancelTell?.(); cancelTell = null;
   if (was === "live" && !sent) return; // nothing was told to the shell
   tellOcclude(false);
   if (sent) sendRects(null);
@@ -151,46 +145,47 @@ if (typeof window !== "undefined") {
 function startPictures(): Promise<void> {
   const id = ++run;
   stopTracking?.(); stopTracking = null;
-  const settled = settleLive; settleLive = null;
+  cancelTell?.(); cancelTell = null;
   mode = "pictures";
   const taken = liveSent;
   const finish = () => { liveSent = false; if (taken) sendRects(null); };
-  if (!local) { tellOcclude(true); finish(); ready = null; settled?.(); return Promise.resolve(); }
+  if (!local) { tellOcclude(true); finish(); ready = null; return Promise.resolve(); }
   let step: Promise<void>;
   try { step = Promise.resolve(local(true)).catch(() => {}); } catch { step = Promise.resolve(); }
   const done = Promise.race([step, new Promise<void>((r) => setTimeout(r, OCCLUDE_READY_MS))]);
   ready = done;
   // The shell waits for the page itself, not for the pop-up's shorter limit (`OCCLUDE_TELL_MS`).
   void Promise.race([step, new Promise<void>((r) => setTimeout(r, OCCLUDE_TELL_MS))]).then(() => { if (id === run && mode === "pictures") { tellOcclude(true); finish(); } });
-  void done.then(() => settled?.());
   return done;
 }
 
-/** Live: wait for the menu's first usable box, tell the shell where it is, then ask for `occlude`; keep the boxes current. */
+/** Live: at the menu's first usable box tell the shell where it is and ask for `occlude`; keep the boxes current. The menu itself waits
+ *  for nothing: what lies beside the page shows at once, and the page makes room for the rest as soon as the desktop has heard. */
 function startLive() {
   const id = ++run;
   mode = "live";
   watchLive();
-  let settle!: () => void;
-  const decided = new Promise<void>((r) => { settle = r; });
-  settleLive = settle;
-  ready = decided.then(afterLift);
+  ready = null;
   const giveUp = setTimeout(() => {
     if (id !== run || liveSent) return;
     void startPictures();
   }, OCCLUDE_READY_MS);
+  let latest: OverlayMeasure | null = null;
   stopTracking = trackOverlays((m) => {
     // The first box with a backdrop is what makes it live; until then (the menu is still being laid out) wait for it.
     // After that a measure with no box or no backdrop (one menu swapping for another) is not sent: an empty report would make
     // the shell's hold a plain one, pictures for that moment. The boxes are taken back when the hold ends (`end`, `startPictures`).
     if (id !== run || mode !== "live" || !(m.rects.length > 0 && m.modal)) return;
-    sendRects(m);
-    if (liveSent) return;
-    liveSent = true;
+    if (liveSent) return sendRects(m);
     clearTimeout(giveUp);
-    tellOcclude(true);
-    settleLive = null;
-    settle();
+    latest = m;
+    // Once a frame has drawn it, so the page makes room for a menu that is there.
+    cancelTell ??= afterOverlayFrame(() => {
+      cancelTell = null;
+      liveSent = true;
+      sendRects(latest);
+      tellOcclude(true);
+    });
   });
 }
 
@@ -209,6 +204,7 @@ export const occlusionReady = (): Promise<void> | null => (holders.size > 0 ? re
 // Every kit overlay drawn in this view holds occlusion and waits for it (the shell does the same for its own overlays).
 setOverlayHold(occlude);
 setOverlayReady(occlusionReady);
+setOverlayAtOnce(() => mode === "live");
 
 if (typeof window !== "undefined") window.addEventListener("pagehide", () => { holders.clear(); syncOcclusion(); });
 

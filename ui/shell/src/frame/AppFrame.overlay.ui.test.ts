@@ -12,7 +12,7 @@ import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
 import { layout, winW } from "../state/store";
-import { backdropHeld, installOcclusion, liftable, liftRefused, occluded, receiveOcclusion, unliftableHeld } from "../state/occlusion";
+import { backdropHeld, installOcclusion, liftable, liftRefused, occluded, receiveOcclusion, shieldRefused, unliftableHeld } from "../state/occlusion";
 import { keepClearBoxes } from "../state/keepClear";
 import { must } from "../testSupport";
 
@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.spyOn(api, "settings").mockResolvedValue({});
   vi.spyOn(api, "started").mockResolvedValue({} as never);
   layout.value = { mode: 2, items: [itemA, itemB] }; winW.value = 1600;
-  // The macOS desktop, which lifts the shell over live pages: the only place an app's boxes count (state/occlusion.ts `liftsAtRest`).
+  // The macOS desktop, which lifts the shell over live pages: the only place an app's boxes count (state/occlusion.ts `liftsUnderShield`).
   vi.stubGlobal("__MINI__", { desktop: true, platform: "macos" });
   vi.stubGlobal("ipc", { postMessage: () => {} });
   sentToDesktop.length = 0;
@@ -44,7 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { render(null, rootA); render(null, rootB); }); rootA.remove(); rootB.remove();
   layout.value = { mode: 1, items: [] };
-  liftRefused.value = false;
+  liftRefused.value = false; shieldRefused.value = false;
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
@@ -229,19 +229,19 @@ it("a window that gives up lifting: the open menu stops counting and the app is 
   report(iframe, modal(menu));
   frame.handler({ type: "occlude", on: true });
   expect(state()).toEqual([true, true, true, false]);
-  act(() => { liftRefused.value = true; });
+  act(() => { shieldRefused.value = true; });
   expect(posted(iframe, "overlay.live")).toEqual([{ mini: 1, type: "overlay.live", on: false }]);
   expect(state()).toEqual([true, false, false, true]); // pictures, as for any other pop-up
   report(iframe, modal(menu, { ...menu, x: 40 })); // the app was still measuring
   expect(state()).toEqual([true, false, false, true]);
   frame.handler({ type: "occlude", on: false });
   expect(state()).toEqual([false, false, false, false]);
-  act(() => { liftRefused.value = true; }); // no change, no second message
+  act(() => { shieldRefused.value = true; }); // no change, no second message
   expect(posted(iframe, "overlay.live")).toHaveLength(1);
 });
 
 it("after a refusal a new menu is a plain hold, and a new document hears liveOverlays false", async () => {
-  liftRefused.value = true;
+  shieldRefused.value = true;
   const { frame, iframe } = await mount(rootA, itemA);
   await handshake(frame);
   expect(posted(iframe, "init").map((m) => (m as { liveOverlays?: boolean }).liveOverlays)).toEqual([false]);
@@ -251,11 +251,25 @@ it("after a refusal a new menu is a plain hold, and a new document hears liveOve
   expect(posted(iframe, "overlay.live")).toEqual([]);
 });
 
+it("a refusal that was only about small boxes (macOS 27) leaves a menu live, and turns down boxes with no click shield", async () => {
+  liftRefused.value = true;
+  const { frame, iframe } = await mount(rootA, itemA);
+  await handshake(frame);
+  expect(posted(iframe, "init").map((m) => (m as { liveOverlays?: boolean }).liveOverlays)).toEqual([true]);
+  report(iframe, modal(menu));
+  frame.handler({ type: "occlude", on: true });
+  expect(state()).toEqual([true, true, true, false]);
+  frame.handler({ type: "occlude", on: false });
+  report(iframe, { ...modal(menu), modal: false });
+  frame.handler({ type: "occlude", on: true });
+  expect(state()).toEqual([true, false, false, true]);
+});
+
 it("a frame that unmounts stops listening for the refusal", async () => {
   const { frame, iframe } = await mount(rootA, itemA);
   await handshake(frame);
   act(() => { render(null, rootA); });
-  act(() => { liftRefused.value = true; });
+  act(() => { shieldRefused.value = true; });
   expect(posted(iframe, "overlay.live")).toEqual([]);
 });
 

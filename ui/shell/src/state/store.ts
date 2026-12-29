@@ -949,11 +949,14 @@ export function openItemOf(l: ShellLayout, appId: string, viewId: string): ViewI
 }
 
 /** Note an "only if open" request a frame is about to send through the host (AppFrame). False when nothing is open to take it. */
-export function expectQuietOpen(appId: string, viewId: string, now = Date.now()): boolean {
+export function expectQuietOpen(appId: string, viewId: string, now = Date.now(), forMs = QUIET_FOR_MS): boolean {
   if (!openItemOf(layout.peek(), appId, viewId)) return false;
-  quietOpens = [...quietOpens.filter((q) => q.until > now).slice(-15), { appId, viewId, until: now + QUIET_FOR_MS }];
+  quietOpens = [...quietOpens.filter((q) => q.until > now).slice(-15), { appId, viewId, until: now + forMs }];
   return true;
 }
+
+/** A person asks for the view themselves: nothing noted before may take that open for the late answer to an earlier one. */
+const dropQuietOpens = (appId: string): void => { quietOpens = quietOpens.filter((q) => q.appId !== appId); };
 
 /** Hand `params` to the open `appId`/`viewId`, without opening it or moving the focus. The item id, or null when none is open. */
 export function retargetOpenView(appId: string, viewId: string, params: unknown): string | null {
@@ -1498,20 +1501,29 @@ export function openBeside(id: string) {
   openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params });
 }
 /**
- * The Agent button (flow SHL-07): open the Agent's panel view as a pane on the right of what is open; in front of a
- * Browser page, the Browser opens it with the page attached. Pressed again, close it wherever it is (state/agentPanel.ts).
+ * The Agent button (flow SHL-07): open the Agent's panel view as a pane on the right of what is open. In front of a Browser
+ * page the Browser then hands the open panel that page (`browser.askAgent`): the panel does not wait for it, so it moves with
+ * the press. Pressed again, close it wherever it is (state/agentPanel.ts).
  */
 export function toggleAgentPanel() {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
   const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, focused.peek(), BROWSER_APP_ID);
   if (step.kind === "close") { closeViewGlided(step.id); return; }
+  dropQuietOpens(ag.id);
   openGlide?.();
   if (step.kind === "page") {
-    const itemId = step.itemId;
+    const { itemId, viewId } = step;
+    if (viewId) {
+      openView({ appId: ag.id, viewId, slot: "pane", placement: "beside" });
+      // The Browser asks for the panel with the page: that goes to the one that is open, and opens nothing once it was closed again.
+      expectQuietOpen(ag.id, viewId, Date.now(), PAGE_FOR_AGENT_MS);
+    }
     void import("../frame/appCommand").then((m) => m.notifyView(itemId, "browser.askAgent")).catch(() => {});
   } else openView({ appId: ag.id, ...(step.viewId ? { viewId: step.viewId } : {}), slot: "pane", placement: "beside" });
 }
+/** How long the Browser has to hand its page to a panel that is open already. */
+const PAGE_FOR_AGENT_MS = 3000;
 /** The Agent is on screen, in the sidebar panel or a column: the band's button reads it (pressed, "Close agent panel"). */
 export const agentPanelOpen = computed(() => { const ag = agentApp.value; return !!ag && agentShown(layout.value, ag.id); });
 export function setSidePanel(id: string) {

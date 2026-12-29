@@ -723,6 +723,9 @@ body { overscroll-behavior: none; }
    and no dividing border, so the selected sidebar row joins the first pane seamlessly. */
 .shell { --shell-tint: transparent; --shell-glass: color-mix(in srgb, var(--side) 64%, transparent); --stage-r: var(--r-3xl); --pane-r: var(--r-2xl);
   background: linear-gradient(var(--shell-tint), var(--shell-tint)), var(--shell-glass); }
+/* On macOS 26 and later a window's own corner is 16 px (`mini-round`, set by the desktop). The card stands --card-gap inside it, so its
+   corner is that much smaller: the two arcs have one centre and the room between them is the same all the way round. */
+:where(html.mini-round) .shell { --stage-r: calc(var(--r-3xl) - var(--card-gap)); }
 .shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .14); }
 .shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .13); }
 .shell[data-tint="blue"], .shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .13); }
@@ -815,6 +818,11 @@ body { overscroll-behavior: none; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="first"] { border-radius: 0 0 0 var(--stage-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="mid"] { border-radius: 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="last"] { border-radius: 0 0 var(--stage-r) 0; }
+/* With the Agent panel on the plane there is no strip above the panes: the card and the panel beside it start under the bar (above).
+   The two are one surface with a straight seam, so what is round is that surface's four outer corners, the top ones too. */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes:has(> .pane[data-plane]) > .pane[data-pos="first"] { border-top-left-radius: var(--stage-r); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes > .pane[data-plane] { border-top-right-radius: var(--stage-r); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]):has(> .main .panes > .pane[data-plane])::before { border-radius: var(--stage-r) 0 0 var(--stage-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="all"] > .pane:not([data-dock]),
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"] > .pane[data-pos="first"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }

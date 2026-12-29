@@ -303,6 +303,8 @@ const ADDED_RULES: readonly string[] = [
   // A toast that its own action took away fades where it stood (toasts.tsx, motion.css).
   ".mini-toast{--exit: on;}",
   // A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts, motion.css).
+  // A menu over a native page is whole in the step that makes room for it (tokens.css, overlay.ts).
+  ".mini-menu[data-at-once]{animation: none;}",
   ".mini-menu[data-menu-ground]{pointer-events: none;animation: none;z-index: 69;}",
   ".mini-menu[data-ground-lent]{background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
   // A dialog that takes another size: the same, and its foot rides on the edge (dialogRoom.ts).

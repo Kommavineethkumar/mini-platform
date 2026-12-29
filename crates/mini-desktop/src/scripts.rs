@@ -179,6 +179,7 @@ pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, 
         .into_iter()
         .chain(vibrant.then(|| "mini-vibrant".to_string()))
         .chain(win.pop.then(|| "mini-pop".to_string()))
+        .chain(crate::platform::round_windows().then(|| "mini-round".to_string()))
         .collect();
     s.push_str(&html_classes_script(&classes));
     s.push_str(&ipc_nonce_script_for(platform, ipc_nonce));

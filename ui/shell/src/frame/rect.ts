@@ -122,6 +122,34 @@ export function bottomRadiusFromCss(cssRadius: string | undefined, zoom = 1): nu
   return Math.round(Math.min(l, r) * z);
 }
 
+/** The corners of a box in window pixels: top left, top right, bottom right, bottom left (the order of CSS `border-radius`). */
+export type Corners = readonly [number, number, number, number];
+export const NO_CORNERS: Corners = [0, 0, 0, 0];
+export const sameCorners = (a: Corners, b: Corners): boolean => a.every((v, i) => v === b[i]);
+
+/** Every corner of a frame's host box, from the `border-radius` shorthand the frame layer gives it ("0", "14px", "0 0 14px 14px"). */
+export function cornersFromCss(css: string | undefined, zoom = 1): Corners {
+  if (!css || css === "0") return NO_CORNERS;
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const v = css.trim().split(/\s+/).map((p) => Math.round(parsePxRange(p, 0, p.length) * z));
+  const [tl = 0, tr = tl, br = tl, bl = tr] = v;
+  return [tl, tr, br, bl];
+}
+
+/**
+ * The corners a native page at `b` needs inside its frame. A page is square except where it fills a corner of the frame that is
+ * itself round: each corner by its own, because a frame beside a second pane is round on its outer side only, and one number for
+ * both left the outer corner square, past the card's edge.
+ */
+export function pageCorners(frame: Rect, corners: Corners, b: Rect): Corners {
+  const near = (d: number) => Math.abs(d) <= 1;
+  const left = near(b.x - frame.x), right = near(b.x + b.w - (frame.x + frame.w));
+  const top = near(b.y - frame.y), bottom = near(b.y + b.h - (frame.y + frame.h));
+  const half = Math.max(0, Math.floor(Math.min(b.w, b.h) / 2));
+  const at = (i: number, on: boolean) => (on ? Math.min(corners[i] ?? 0, half) : 0);
+  return [at(0, top && left), at(1, top && right), at(2, bottom && right), at(3, bottom && left)];
+}
+
 /** Cached offset of an app's active native page inside its iframe (for 0-hop shell→desktop placement). */
 export interface PageInset {
   pageId: string;

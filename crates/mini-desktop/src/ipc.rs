@@ -463,7 +463,8 @@ pub enum ShellIpc {
     /// CONTRACT § 5 "Pop-ups over native pages": hold (`on`, repeated as a heartbeat) or release occlusion. `lift`:
     /// every open overlay can be drawn over live pages, so the window may lift its shell instead of taking snapshots
     /// (absent from older shells: snapshots). `backdrop` means the overlay catches clicks outside its own bounds.
-    Occlude { on: bool, lift: bool, backdrop: bool },
+    /// `region`: where the overlays are already, as in `overlayRects` (absent from older shells and from a heartbeat).
+    Occlude { on: bool, lift: bool, backdrop: bool, region: Option<Region> },
     /// The shell painted the snapshots of generation `seq`.
     OcclusionPainted { seq: u64 },
     /// `{type:"overlayRects", seq, rects:[{x,y,w,h,r}], modal, keyboard}`: where the overlays of lifted generation
@@ -558,9 +559,9 @@ pub enum ShellIpc {
     /// `{type:"environment.switch", id}`: show this window's shell from another environment (`"local"` is the running
     /// host). The answer is `__MINI_SHELL__.environmentResult({ok, code?, message?})`.
     EnvironmentSwitch { id: String },
-    /// `{type:"webview.bounds", id, viewInstance, bounds:{x,y,w,h}, radius?}`: direct native placement fast-path
+    /// `{type:"webview.bounds", id, viewInstance, bounds:{x,y,w,h}, radius?, radii?}`: direct native placement fast-path
     /// during 60-120fps sidebar/split transitions (validated against viewInstance + window ownership).
-    WebviewBounds { phase: PagePlacement, id: String, view_instance: String, bounds: crate::ops::Bounds, radius: Option<f64> },
+    WebviewBounds { phase: PagePlacement, id: String, view_instance: String, bounds: crate::ops::Bounds, corners: Option<crate::geometry::PageCorners> },
     /// `{type:"webview.slide", fromX, toX, durationMs, hold}`: run a single GPU CoreAnimation horizontal slide on
     /// this window's native pages during a sidebar toggle without resizing the WKWebViews mid-animation.
     WebviewSlide { from_x: f64, to_x: f64, duration_ms: f64, hold: bool },
@@ -1075,6 +1076,11 @@ fn overlay_flag(v: &Value, k: &str) -> MiniResult<bool> {
 /// come from it, so a bad box is refused rather than guessed.
 fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
     let seq = v.get("seq").and_then(|o| o.as_u64()).ok_or_else(|| MiniError::invalid("seq must be a whole number."))?;
+    Ok(ShellIpc::OverlayRects { seq, region: parse_region(v)? })
+}
+
+/// The boxes of the shell's overlays, in `overlayRects` and in the `occlude` that opens them.
+fn parse_region(v: &Value) -> MiniResult<Region> {
     let (modal, keyboard) = (overlay_flag(v, "modal")?, overlay_flag(v, "keyboard")?);
     let rects = v.get("rects").and_then(|o| o.as_array()).ok_or_else(|| MiniError::invalid("rects must be a list."))?;
     if rects.len() > MAX_OVERLAY_BOXES {
@@ -1094,7 +1100,7 @@ fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
             _ => Err(MiniError::invalid("Each overlay box needs x, y, w and h.")),
         })
         .collect::<MiniResult<Vec<_>>>()?;
-    Ok(ShellIpc::OverlayRects { seq, region: Region { boxes, modal, keyboard } })
+    Ok(Region { boxes, modal, keyboard })
 }
 
 /// Whether a `glance.act` is a message to Mini's agent that carries files, or what the person just said in the menu bar window; its other
@@ -1114,7 +1120,7 @@ fn ask_with_files(v: &Value) -> bool {
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
-/// `{"type":"occlude","on":bool,"lift"?:bool,"backdrop"?:bool}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`;
+/// `{"type":"occlude","on":bool,"lift"?:bool,"backdrop"?:bool,"rects"?,"modal"?,"keyboard"?}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`;
 /// `{"type":"window","op":"showMain"}`, `{"type":"window","op":"stage","value":"strip"|"full","width"?:n}`,
 /// `{"type":"window","op":"grow","edge":"right","by":n}`; and the runtime messages `runtime.views`, `runtime.send`,
 /// `runtime.absorbed`, `runtime.focus` and `runtime.pull`; and `glass` (see [`ShellIpc`]).
@@ -1245,9 +1251,16 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             if w < 1.0 || h < 1.0 {
                 return Err(MiniError::invalid("bounds width and height must be positive."));
             }
-            let radius = match v.get("radius") {
-                None | Some(Value::Null) => None,
-                Some(r) => Some(r.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n <= 256.0).ok_or_else(|| MiniError::invalid("radius must be between 0 and 256."))?),
+            let corner = |r: &Value| r.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n <= 256.0).ok_or_else(|| MiniError::invalid("radius must be between 0 and 256."));
+            // `radii`: each corner's own (top left, top right, bottom right, bottom left); `radius` alone is both bottom corners.
+            let corners = match (v.get("radii"), v.get("radius")) {
+                (Some(Value::Array(list)), _) => {
+                    let radii: [f64; 4] = list.iter().map(corner).collect::<MiniResult<Vec<_>>>()?.try_into().map_err(|_| MiniError::invalid("radii must have four numbers."))?;
+                    Some(crate::geometry::PageCorners::new(radii))
+                }
+                (Some(Value::Null) | None, None | Some(Value::Null)) => None,
+                (Some(Value::Null) | None, Some(r)) => Some(crate::geometry::PageCorners::bottom(corner(r)?)),
+                (Some(_), _) => return Err(MiniError::invalid("radii must have four numbers.")),
             };
             let phase = match v.get("phase") {
                 None => PagePlacement::Commit,
@@ -1260,7 +1273,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 Some(Value::String(s)) if s == "slide" => PagePlacement::Slide,
                 _ => return Err(MiniError::invalid("Invalid webview placement phase.")),
             };
-            Ok(ShellIpc::WebviewBounds { phase, id, view_instance, bounds: crate::ops::Bounds { x, y, w, h }, radius })
+            Ok(ShellIpc::WebviewBounds { phase, id, view_instance, bounds: crate::ops::Bounds { x, y, w, h }, corners })
         }
         Some("webview.slide") => {
             let from_x = v.get("fromX").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && x.abs() <= MAX_COORD).ok_or_else(|| MiniError::invalid("fromX must be a finite number."))?;
@@ -1283,6 +1296,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             on: v.get("on").and_then(Value::as_bool).ok_or_else(|| MiniError::invalid("on must be true or false."))?,
             lift: overlay_flag(&v, "lift")?,
             backdrop: overlay_flag(&v, "backdrop")?,
+            region: v.get("rects").map(|_| parse_region(&v)).transpose()?,
         }),
         Some("overlayRects") => parse_overlay_rects(&v),
         Some("occlusionPainted") => match v.get("seq").and_then(|o| o.as_u64()) {
@@ -1639,15 +1653,21 @@ mod tests {
 
     #[test]
     fn occlusion_and_viewport_messages_parse() {
-        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false, backdrop: false });
-        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false, backdrop: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false, backdrop: false, region: None });
+        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false, backdrop: false, region: None });
         assert!(parse(r#"{"type":"occlude","on":"yes"}"#).is_err());
         assert!(parse(r#"{"type":"occlude"}"#).is_err());
-        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true, backdrop: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true, backdrop: false, region: None });
         assert!(parse(r#"{"type":"occlude","on":true,"lift":1}"#).is_err());
-        assert_eq!(parse(r#"{"type":"occlude","on":true,"backdrop":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false, backdrop: true });
-        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true,"backdrop":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true, backdrop: true });
-        assert_eq!(parse(r#"{"type":"occlude","on":false,"backdrop":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false, backdrop: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"backdrop":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false, backdrop: true, region: None });
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true,"backdrop":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true, backdrop: true, region: None });
+        assert_eq!(parse(r#"{"type":"occlude","on":false,"backdrop":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false, backdrop: false, region: None });
+        let over = Region { boxes: vec![OverlayBox { rect: Rect { x: 4.0, y: 10.0, w: 200.0, h: 80.0 }, radius: 12.0 }], modal: true, keyboard: true };
+        assert_eq!(
+            parse(r#"{"type":"occlude","on":true,"lift":true,"backdrop":true,"rects":[{"x":4,"y":10,"w":200,"h":80,"r":12}],"modal":true,"keyboard":true}"#).unwrap(),
+            ShellIpc::Occlude { on: true, lift: true, backdrop: true, region: Some(over) }
+        );
+        assert!(parse(r#"{"type":"occlude","on":true,"lift":true,"rects":[{"x":4}]}"#).is_err());
         for invalid in ["null", "1", r#""true""#, "[]", "{}"] {
             assert!(parse(&format!(r#"{{"type":"occlude","on":true,"backdrop":{invalid}}}"#)).is_err());
         }
@@ -2333,7 +2353,7 @@ mod tests {
             ShellIpc::Window(WindowOp::Close),
             ShellIpc::Window(WindowOp::Title("t".into())),
             ShellIpc::Windows,
-            ShellIpc::Occlude { on: true, lift: true, backdrop: false },
+            ShellIpc::Occlude { on: true, lift: true, backdrop: false, region: None },
             ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
             ShellIpc::Log { error: false, text: "x".into() },
@@ -2411,11 +2431,11 @@ mod tests {
             ShellIpc::RuntimePull { window_id: MAIN_WINDOW.into(), edge: AbsorbEdge::Left },
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
             ShellIpc::AppStopped { app_id: "notes".into() },
-            ShellIpc::WebviewBounds { phase: PagePlacement::Commit, id: "wv_1".into(), view_instance: "v_1".into(), bounds: crate::ops::Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }, radius: Some(14.0) },
+            ShellIpc::WebviewBounds { phase: PagePlacement::Commit, id: "wv_1".into(), view_instance: "v_1".into(), bounds: crate::ops::Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }, corners: Some(crate::geometry::PageCorners::bottom(14.0)) },
             ShellIpc::WebviewSlide { from_x: 252.0, to_x: 0.0, duration_ms: 190.0, hold: false },
             ShellIpc::Windows,
             ShellIpc::OpenExternal("https://example.com/".into()),
-            ShellIpc::Occlude { on: true, lift: false, backdrop: false },
+            ShellIpc::Occlude { on: true, lift: false, backdrop: false, region: None },
             ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::OcclusionPainted { seq: 1 },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
@@ -2670,6 +2690,7 @@ mod tests {
 
     #[test]
     fn parses_and_validates_webview_bounds_fast_path() {
+        use crate::geometry::PageCorners;
         let ok = parse(r#"{"type":"webview.bounds","id":"wv_1","viewInstance":"v_abc","bounds":{"x":12,"y":48,"w":900,"h":700},"radius":14}"#).unwrap();
         assert_eq!(
             ok,
@@ -2678,9 +2699,15 @@ mod tests {
                 id: "wv_1".into(),
                 view_instance: "v_abc".into(),
                 bounds: crate::ops::Bounds { x: 12.0, y: 48.0, w: 900.0, h: 700.0 },
-                radius: Some(14.0),
+                corners: Some(PageCorners { radius: 14.0, round: [false, false, true, true] }),
             }
         );
+        // Each corner's own: beside another pane only the corner on the card's outer edge is round.
+        let split = r#"{"type":"webview.bounds","id":"cef_1","viewInstance":"v_abc","bounds":{"x":12,"y":48,"w":900,"h":700},"radius":0,"radii":[0,0,0,13]}"#;
+        assert!(matches!(parse(split), Ok(ShellIpc::WebviewBounds { corners: Some(PageCorners { radius: 13.0, round: [false, false, false, true] }), .. })));
+        for bad in ["[0,0,13]", "[0,0,0,0,0]", "[0,0,0,-1]", "[0,0,0,999]", r#"[0,0,0,"13"]"#, "13"] {
+            assert!(parse(&split.replace("[0,0,0,13]", bad)).is_err(), "{bad}");
+        }
         for (name, expected) in [("slide", PagePlacement::Slide), ("prepare", PagePlacement::Prepare)] {
             let input = r#"{"type":"webview.bounds","id":"cef_1","viewInstance":"v_abc","phase":"PHASE","bounds":{"x":12,"y":48,"w":900,"h":700}}"#.replace("PHASE", name);
             assert!(matches!(parse(&input), Ok(ShellIpc::WebviewBounds { phase, .. }) if phase == expected));

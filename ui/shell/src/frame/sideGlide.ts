@@ -5,15 +5,16 @@
 // the page card's edge by it, and the app frames are placed in the same frame it is written (as sidebarSlide.ts does).
 import { syncFrameLayerNow } from "./layer/placeNow";
 
-/** A little longer than the sidebar slide: the view beside the panel is resized on the way, and an unhurried edge reads calmer. */
-export const SIDE_GLIDE_MS = 300;
+/** A little longer than the sidebar slide (sidebarSlide.ts): most of the way is behind it in the first third. */
+export const SIDE_GLIDE_MS = 220;
 /** The class the shell wears while the side column glides. */
 export const SIDE_GLIDING = "side-gliding";
 /** The variable the glide writes on the shell: the px of the side column still off-screen. */
 export const SIDE_HIDE = "--side-hide";
 
-/** Smootherstep: zero speed and zero acceleration at both ends, so the edge neither jerks away nor stops short. */
-const ease = (t: number): number => { const c = Math.min(Math.max(t, 0), 1); return c * c * c * (c * (c * 6 - 15) + 10); };
+/** Fast away, soft to rest: the panel answers a press, so it is seen to move with it. An ease that also starts softly spent its
+ *  first frames in place, and read as a panel that opens late. */
+const ease = (t: number): number => { const c = 1 - Math.min(Math.max(t, 0), 1); return 1 - c * c * c; };
 
 function reducedMotion(): boolean {
   const pref = document.documentElement.getAttribute("data-motion");
@@ -21,6 +22,8 @@ function reducedMotion(): boolean {
   if (pref === "full") return false;
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+
+const FRAME_MS = 1000 / 60;
 
 interface Glide { shell: HTMLElement; raf: number; hide: number; settle: () => void }
 let active: Glide | null = null;
@@ -62,7 +65,8 @@ function run(shell: HTMLElement, from: number, to: number, done: () => void): Gl
   write(g, from);
   const step = (now: number) => {
     if (over) return;
-    if (!start) start = now;
+    // The first frame moves already. Counted from that frame, not from the press: a slow mount then never skips part of the way.
+    if (!start) start = now - FRAME_MS;
     const t = (now - start) / SIDE_GLIDE_MS;
     if (t >= 1) { g.raf = 0; g.settle(); return; }
     // Whole pixels, so the seam, the card's edge and the frames agree on every frame.

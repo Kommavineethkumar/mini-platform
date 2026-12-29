@@ -36,7 +36,7 @@ import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
 import { sourceChanged } from "../state/seamTake";
 import { cableSelection } from "../state/cablesStore";
 import { noteAppDid } from "../state/recdoStore";
-import { isDesktop, liftsAtRest, occludeApp, postDesktop, type AppHold } from "../state/occlusion";
+import { isDesktop, liftsAtRest, liftsUnderShield, occludeApp, postDesktop, type AppHold } from "../state/occlusion";
 import { parseOverlayEvent, type AppOverlay, type FrameBox } from "../state/appOverlay";
 import { keepClearShown, setKeepClear } from "../state/keepClear";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
@@ -50,7 +50,7 @@ import { teamLook, teamWire } from "../state/teamLook";
 import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
-import { bottomRadius, bottomRadiusFromCss, computePageInset, predictPageBounds, sameRect, shellZoom, toWindowRect, type PageInset, type Rect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, computePageInset, cornersFromCss, NO_CORNERS, pageCorners, predictPageBounds, sameCorners, sameRect, shellZoom, toWindowRect, type Corners, type PageInset, type Rect } from "./rect";
 import { slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
@@ -465,6 +465,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
 
     // Rect pushes (native pages follow them): measured once per animation frame, sent only when they changed.
     let lastRect: (Rect & { radius: number }) | null = null;
+    /** Every corner of the frame at `lastRect`, for the page that fills it (the app is only told `radius`). */
+    let lastCorners: Corners = NO_CORNERS;
     let followUntil = 0; // keep measuring every frame until then (CSS transitions, drags, live resizes)
     // `radius`: the frame's bottom-corner radius (its host box wears the pane's corners), so a native page can round the same way.
     let cachedZoom = 0;
@@ -476,14 +478,18 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       cachedZoomAt = now;
       return cachedZoom;
     };
+    let corners: Corners = NO_CORNERS; // of the last `measure`
     const measure = (placed?: PlacedInfo): (Rect & { radius: number }) | null => {
       const z = readZoom();
       if (placed) {
+        corners = cornersFromCss(placed.radiusCss, z);
         return { ...toWindowRect(placed, z), radius: bottomRadiusFromCss(placed.radiusCss, z) };
       }
       const el = ref.current;
       if (!el) return null;
-      return { ...toWindowRect(el.getBoundingClientRect(), z), radius: el.parentElement ? bottomRadius(getComputedStyle(el.parentElement), z) : 0 };
+      const host = el.parentElement ? getComputedStyle(el.parentElement) : null;
+      corners = host ? cornersFromCss([host.borderTopLeftRadius, host.borderTopRightRadius, host.borderBottomRightRadius, host.borderBottomLeftRadius].map((v) => v || "0").join(" "), z) : NO_CORNERS;
+      return { ...toWindowRect(el.getBoundingClientRect(), z), radius: host ? bottomRadius(host, z) : 0 };
     };
     let activePageInset: PageInset | null = null;
     let lastPredictedAt = 0;
@@ -503,9 +509,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (activePageInset?.pageId === last.pageId) void handler(last);
     };
     type Placement = "prepare" | "slide" | "commit";
-    let lastPostedBounds: { phase: Placement; id: string; x: number; y: number; w: number; h: number; radius?: number } | null = null;
+    let lastPostedBounds: { phase: Placement; id: string; x: number; y: number; w: number; h: number; radius?: number; radii?: Corners } | null = null;
     const sendWebviewBounds = (id: string, b: { x: number; y: number; w: number; h: number }, radius?: number, phase: Placement = "commit") => {
       const prev = lastPostedBounds;
+      const radii = lastRect ? pageCorners(lastRect, lastCorners, b) : undefined;
       if (
         prev &&
         prev.phase === phase && prev.id === id &&
@@ -513,11 +520,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         Math.abs(prev.y - b.y) < 0.5 &&
         Math.abs(prev.w - b.w) < 0.5 &&
         Math.abs(prev.h - b.h) < 0.5 &&
-        prev.radius === radius
+        prev.radius === radius &&
+        sameCorners(prev.radii ?? NO_CORNERS, radii ?? NO_CORNERS)
       ) {
         return;
       }
-      lastPostedBounds = { phase, id, x: b.x, y: b.y, w: b.w, h: b.h, radius };
+      lastPostedBounds = { phase, id, x: b.x, y: b.y, w: b.w, h: b.h, radius, radii };
       postDesktop({
         type: "webview.bounds",
         ...(phase === "commit" ? {} : { phase }),
@@ -525,6 +533,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         viewInstance: live.current.item.id,
         bounds: { x: b.x, y: b.y, w: b.w, h: b.h },
         ...(radius !== undefined ? { radius } : {}),
+        ...(radii ? { radii } : {}),
       });
     };
     const macOS = (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "macos";
@@ -564,7 +573,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (!rectOn) return;
       const r = measure(placed);
       const sliding = !!document.querySelector(".shell.sb-sliding");
-      const changed = !!(r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius));
+      const changed = !!(r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius && sameCorners(corners, lastCorners)));
       if (r && (changed || (skippedRect && !sliding))) {
         if (changed) {
           // Instant moves the same edge in a single layout. Present the page
@@ -572,6 +581,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const instant = !!lastRect && lastRect.x !== r.x && lastRect.x + lastRect.w === r.x + r.w
             && sidebarToggleStyle.peek() === "instant" && !document.querySelector(".shell.sb-live, .shell.is-resizing, .shell.is-dragging");
           lastRect = r;
+          lastCorners = corners;
           const now = performance.now();
           lastRectAt = now;
           // Predict directly from FrameLayer placement without a round trip through the app iframe.
@@ -697,7 +707,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             roomSent = roomWire(roomNow);
             const team = teamNow();
             teamSent = teamWire(team);
-            liveTold = liftsAtRest();
+            liveTold = liftsUnderShield();
             const movedKeys = appKeysFor(a.id);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold, remindsDue: true,
@@ -938,7 +948,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A child refresh must not overwrite the placement between Instant
           // prepare and commit, or between two Slide ticks.
           const r = (skippedRect || staging !== null || (layered && activePageInset && macOS && activePageInset.pageId.startsWith("cef_"))) && lastRect ? lastRect : measure();
-          if (r) { lastRect = r; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
+          if (r) { lastRect = r; lastCorners = corners; post(reg.ctx, { type: "rect", ...r, ...(msg.id ? { re: msg.id } : {}) }); }
           break;
         }
         case "webview.bounds": {
@@ -1005,7 +1015,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (a.id === DASHBOARD_APP && !hid) void placeFromDashboard(msg);
           break;
         case "occlude":
-          if (msg.on && !hid) { if (!appHold) appHold = occludeApp(a.id, frameBox, liftsAtRest() ? appOverlay : null); }
+          if (msg.on && !hid) { if (!appHold) appHold = occludeApp(a.id, frameBox, appOverlay); }
           else dropHold();
           break;
         case "keepClear": // kept while hidden too: it counts again when the frame is back on screen
@@ -1132,7 +1142,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const onOverlayRects = (ev: MessageEvent) => {
       const report = parseOverlayEvent(ev, reg.ctx.win, reg.ctx.hostOrigin);
       if (!report || live.current.hidden) return;
-      appOverlay = report.rects.length > 0 && liftsAtRest() ? report : null;
+      appOverlay = report.rects.length > 0 && (report.modal ? liftsUnderShield() : liftsAtRest()) ? report : null;
       appHold?.set(appOverlay);
     };
     window.addEventListener("message", onOverlayRects);
@@ -1178,9 +1188,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       post(reg.ctx, { type: "words", words });
     });
     // The desktop refused a lift (a window that cannot lift a page): the app's boxes stop counting and the app is told, so it
-    // puts its own page away like for any other pop-up. `liftsAtRest` reads the signal, so this runs when it flips.
+    // puts its own page away like for any other pop-up. `liftsUnderShield` reads the signal, so this runs when it flips.
     const stopLive = effect(() => {
-      const on = liftsAtRest();
+      const on = liftsUnderShield();
       if (!reg.ctx.ready || on === liveTold) return;
       liveTold = on;
       if (!on) { appOverlay = null; appHold?.set(null); }

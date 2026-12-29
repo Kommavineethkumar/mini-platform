@@ -11,8 +11,9 @@
 // - snapshots (Windows, Linux on Wayland, or an overlay that cannot be lifted): the desktop swaps the pages for pictures.
 //
 // Wire protocol (desktop IPC, `window.ipc.postMessage`):
-//   shell → desktop  {type:"occlude", on:true, lift?:true}   first hold, then every HEARTBEAT_MS while held (a
-//                    lease); again at once when `lift` changes. `lift` = every holder is a box `measureOverlays` finds
+//   shell → desktop  {type:"occlude", on:true, lift?:true, backdrop?:true, rects?, modal?, keyboard?}   first hold, then every
+//                    HEARTBEAT_MS while held (a lease); again at once when `lift` changes. `lift` = every holder is a box
+//                    `measureOverlays` finds, and `rects` is where they are now, so the page makes room in the same step
 //   desktop → shell  __MINI_SHELL__.occlusion({seq, lifted:true, pages:[]})      lifted: no pictures, overlays may show
 //   shell → desktop  {type:"overlayRects", seq, rects:[{x,y,w,h,r}], modal, keyboard}   while lifted, on every change
 //   desktop → shell  __MINI_SHELL__.occlusion({seq, format?, pages:[{id,x,y,w,h,png}]})   snapshots, CSS px of the shell
@@ -27,8 +28,9 @@
 //                `occlude on:true` and on every change; no boxes = closed. A hold with boxes counts as liftable
 //   shell → app  {mini:1, type:"overlay.live", on}   whether a page can stay live under the app's menus (false after a refused lift)
 import { batch, computed, effect, signal } from "@preact/signals";
-import { nextOverlayFrame, OVERLAY_READY_CAP_MS, restingBox, setOverlayHold, setOverlayReady } from "@mini/kit";
+import { afterOverlayFrame, nextOverlayFrame, OVERLAY_READY_CAP_MS, restingBox, setOverlayAtOnce, setOverlayHold, setOverlayReady } from "@mini/kit";
 import { placeAppRects, type AppOverlay, type FrameBox } from "./appOverlay";
+import { nativePageRects } from "./tooltipSetup";
 
 const holders = signal<ReadonlyMap<symbol, string>>(new Map());
 
@@ -63,6 +65,12 @@ export const desktopHeld = signal(false);
  *  Linux on Wayland, a window that gave up). A small box that stays up must then never hold, or the pages would stay pictures. */
 export const liftRefused = signal(false);
 
+/** The same for a hold with a full click shield (a menu, a dialog). macOS 27 lifts those and gives everything else pictures, so a
+ *  toast that was answered with pictures says nothing about a menu. */
+export const shieldRefused = signal(false);
+/** True once this desktop lifted the shell. Linux learns it so: only under X11 can it. */
+const liftSeen = signal(false);
+
 /**
  * Watches the holds the shell posts, to tell whether pictures that arrive answer a hold that asked to be lifted from its
  * start (the desktop cannot lift) rather than one that an overlay needing pictures joined (expected). Pure.
@@ -70,17 +78,21 @@ export const liftRefused = signal(false);
 export function createLiftWatch() {
   let on = false;
   let asked = false;
+  let shielded = false;
   return {
     /** A message the link posted. */
     posted(msg: Record<string, unknown>): void {
       if (msg.type !== "occlude") return;
       const next = msg.on === true;
-      if (next && !on) asked = msg.lift === true;
+      if (next && !on) { asked = msg.lift === true; shielded = msg.backdrop === true; }
       else if (!next || msg.lift !== true) asked = false;
+      if (msg.backdrop !== true) shielded = false;
       on = next;
     },
     /** Pictures arrived. True when they answer a hold that asked to be lifted all along. */
     pictures(): boolean { const refused = asked; asked = false; return refused; },
+    /** Whether the hold those pictures answer had a click shield all along. Ask before `pictures`. */
+    get shielded(): boolean { return asked && shielded; },
   };
 }
 const liftWatch = createLiftWatch();
@@ -292,6 +304,8 @@ export interface LinkDeps {
   clearTimeout(t: unknown): void;
   setInterval(fn: () => void, ms: number): unknown;
   clearInterval(t: unknown): void;
+  /** Where the overlays are now, for a hold that can be lifted. */
+  region?(): OverlayRegion | null;
 }
 
 /** Turns "is anything held" (and "can it be lifted") into the IPC conversation: on (+ heartbeat), a short-delayed
@@ -302,7 +316,7 @@ export function createLink(d: LinkDeps) {
   let backdrop = false;
   let beat: unknown = null;
   let pendingOff: unknown = null;
-  const hold = () => d.post({ type: "occlude", on: true, ...(lifting && { lift: true }), ...(lifting && backdrop && { backdrop: true }) });
+  const hold = (where?: OverlayRegion | null) => d.post({ type: "occlude", on: true, ...(lifting && { lift: true }), ...(lifting && backdrop && { backdrop: true }), ...(lifting && where) });
   return {
     get on() { return on; },
     set(held: boolean, lift = false, catchesOutside = false) {
@@ -313,8 +327,8 @@ export function createLink(d: LinkDeps) {
         const first = !on;
         on = true;
         lifting = lift;
-        hold();
-        if (first) beat = d.setInterval(hold, HEARTBEAT_MS);
+        hold(lift ? d.region?.() : null);
+        if (first) beat = d.setInterval(() => hold(), HEARTBEAT_MS);
         return;
       }
       if (!on || pendingOff !== null) return;
@@ -340,6 +354,17 @@ export const isDesktop = () => !!w?.__MINI__?.desktop && !!w?.ipc;
  *  until it has answered a lift with pictures. Elsewhere such a hold would turn the pages into pictures for as long.
  *  Reads `liftRefused`, so a component that calls it while rendering follows it. */
 export const liftsAtRest = (): boolean => !liftRefused.value && isDesktop() && (w?.__MINI__ as { platform?: string } | undefined)?.platform === "macos";
+
+/** True where a menu or a dialog (a hold with a click shield) is drawn over live pages, a menu of an app's own included. */
+export const liftsUnderShield = (): boolean => !shieldRefused.value && isDesktop() && (w?.__MINI__ as { platform?: string } | undefined)?.platform === "macos";
+
+/**
+ * Whether an overlay that has just asked for room may be drawn now, before the desktop says it is lifted. A menu that waits for that
+ * word opens late, and the desktop then shows its two halves one after the other: what lies over the page as soon as there is room,
+ * and what lies over the sidebar when the word has come back. Drawn at once it is whole when the page makes room for it.
+ */
+const drawnFirst = (): boolean => !unliftableHeld.peek() && snapshots.peek() === null &&
+  (nativePageRects().length === 0 || (backdropHeld.peek() && !shieldRefused.peek() && (liftSeen.peek() || liftsUnderShield())));
 
 /** Post a message to the desktop (no-op elsewhere). */
 export function postDesktop(msg: Record<string, unknown>): void {
@@ -386,10 +411,13 @@ export function receiveOcclusion(raw: unknown): boolean {
     // The pages stay live under the shell: nothing to paint first, the overlays may show now.
     snapshots.value = null;
     lifted.value = m.seq;
+    liftSeen.value = true;
     if (!unliftableHeld.peek()) readiness.paint();
     return true;
   }
   lifted.value = null;
+  tintLifted(false);
+  if (liftWatch.shielded) shieldRefused.value = true;
   if (liftWatch.pictures()) liftRefused.value = true;
   pendingSwap = m.seq;
   snapshots.value = { seq: m.seq, pages: m.pages };
@@ -402,6 +430,9 @@ export function receiveOcclusion(raw: unknown): boolean {
   }
   return true;
 }
+
+/** Marks the root while overlays are drawn over live pages, so their materials get a stronger tint (frame/native.css). */
+const tintLifted = (on: boolean): void => { document.documentElement.toggleAttribute("data-overlays-lifted", on); };
 
 /** A page moved while hidden. Exposed as `window.__MINI_SHELL__.occlusionMove`. */
 export function moveSnapshot(raw: unknown): boolean {
@@ -467,15 +498,14 @@ function installRegionReports(): void {
     cancel = null;
     seq = next;
     last = "";
-    const root = document.documentElement;
     if (next === null) {
       observer?.disconnect();
       observer = null;
       for (const e of events) window.removeEventListener(e, schedule, true);
-      root.removeAttribute("data-overlays-lifted");
+      tintLifted(false);
       return;
     }
-    root.setAttribute("data-overlays-lifted", "");
+    tintLifted(true);
     if (!observer) {
       observer = new MutationObserver(schedule);
       observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "data-ready", "hidden"] });
@@ -496,7 +526,8 @@ export function installOcclusion(): void {
   // Every kit Popover, Dialog and Sheet holds occlusion while open (also when not on the desktop: harmless).
   setOverlayHold(occlude);
   // ...and waits, invisible, until the pictures are up (a menu must never be seen behind a native page). A promise only on the desktop.
-  setOverlayReady(() => (isDesktop() ? whenOcclusionReady() : null));
+  setOverlayAtOnce(() => isDesktop() && nativePageRects().length > 0 && drawnFirst());
+  setOverlayReady(() => (isDesktop() && !drawnFirst() ? whenOcclusionReady() : null));
   const hook = () => { w.__MINI_SHELL__ = Object.assign(w.__MINI_SHELL__ ?? {}, { occlusion: receiveOcclusion, occlusionMove: moveSnapshot, occlusionHidden }); };
   hook();
   // main.tsx replaces `__MINI_SHELL__` after the imports ran: add ours again once it did.
@@ -519,8 +550,23 @@ export function installOcclusion(): void {
     clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
     setInterval: (f, ms) => setInterval(f, ms),
     clearInterval: (t) => clearInterval(t as ReturnType<typeof setInterval>),
+    region: () => withAppBoxes(measureOverlays(document, document.activeElement)),
   });
-  effect(() => link.set(occluded.value, liftable.value, backdropHeld.value));
+  // A first hold whose overlay is drawn at once is told as soon as a frame has drawn it, so the page makes room for a menu that is there.
+  let cancelFirst: (() => void) | null = null;
+  effect(() => {
+    const [held, lift, shield] = [occluded.value, liftable.value, backdropHeld.value];
+    cancelFirst?.();
+    cancelFirst = null;
+    // An app drew and measured its own menu before it asked.
+    if (!held || !lift || link.on || appRegions.peek().size > 0 || !drawnFirst()) {
+      link.set(held, lift, shield);
+      if (!link.on) tintLifted(false);
+      return;
+    }
+    if (nativePageRects().length > 0) tintLifted(true);
+    cancelFirst = afterOverlayFrame(() => { cancelFirst = null; link.set(true, lift, shield); });
+  });
   installRegionReports();
   // The desktop learns the shell's viewport (CSS px) to check that CSS y = 0 is the window's top.
   let raf = 0;
