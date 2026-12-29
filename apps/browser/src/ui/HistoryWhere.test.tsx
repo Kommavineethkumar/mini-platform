@@ -124,12 +124,16 @@ it("retires a saved All-workspaces choice arriving after the switch was turned o
     await lab(true);
     expect(waiting).toHaveLength(1);
     await lab(false);
-    await act(async () => { waiting[0]!(true); await wait(); });
+    const earlier = waiting[0];
+    if (!earlier) throw new Error("missing earlier history preference read");
+    await act(async () => { earlier(true); await wait(); });
     expect(W.everyWorkspace.peek()).toBe(false);
     await lab(true);
     expect(waiting).toHaveLength(2);
     expect(W.everyWorkspace.peek()).toBe(false);
-    await act(async () => { waiting[1]!(true); await wait(); });
+    const current = waiting[1];
+    if (!current) throw new Error("missing current history preference read");
+    await act(async () => { current(true); await wait(); });
     expect(W.everyWorkspace.peek()).toBe(true);
   } finally { read.mockRestore(); }
 });

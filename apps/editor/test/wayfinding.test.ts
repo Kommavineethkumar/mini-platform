@@ -175,7 +175,10 @@ it("only publishes the newest mounted buffer placement, and retries an untold sa
     expect(last).toBeTruthy();
     requests.length = 0;
     const hold = vi.spyOn(globalThis, "queueMicrotask").mockImplementation(fn => { queued.push(fn); });
-    try { last!(); } finally { hold.mockRestore(); }
+    try {
+      if (!last) throw new Error("Expected a pending measure");
+      last();
+    } finally { hold.mockRestore(); }
   };
   const drain = () => { for (const fn of queued.splice(0)) fn(); };
   const make = (heading: string) => EditorState.create({

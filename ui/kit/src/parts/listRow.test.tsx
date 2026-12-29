@@ -183,7 +183,8 @@ describe("ListRow: slots and truncation", () => {
   it("retires a measured name tooltip on a renamed or wrapped row without replacing its focused button", () => {
     const onClick = vi.fn();
     const first = mount({ title: "Original long name", onClick });
-    const name = first.querySelector<HTMLElement>(".mini-lr-title")!;
+    const name = first.querySelector<HTMLElement>(".mini-lr-title");
+    if (!name) throw new Error("Expected the mounted ListRow title");
     Object.defineProperties(name, { scrollWidth: { value: 200, configurable: true }, clientWidth: { value: 80, configurable: true } });
     act(() => { first.focus(); syncCutTip(name); });
     expect(name.title).toBe("Original long name");

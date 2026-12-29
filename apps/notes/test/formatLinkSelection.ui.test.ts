@@ -10,7 +10,11 @@ import { LinkField } from "../src/format/LinkField";
 const A = "Fiction Alpha", B = "Fiction Beta", C = "Fiction Gamma";
 let host: HTMLDivElement;
 const show = async (titles: string[]) => { await act(async () => { render(h(LinkField, { start: "Fiction", linked: false, titles, onPut: fake.forbidden, onClose: fake.forbidden }), host); }); };
-const input = () => host.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+const need = <T>(value: T | null | undefined, what: string): T => {
+  if (value === null || value === undefined) throw new Error(`Missing ${what}`);
+  return value;
+};
+const input = () => need(host.querySelector<HTMLInputElement>('input[role="combobox"]'), "link suggestion input");
 const chosen = () => {
   const id = input().getAttribute("aria-activedescendant");
   const picked = [...host.querySelectorAll<HTMLElement>('[role="option"][aria-selected="true"]')];
@@ -50,7 +54,7 @@ describe("format link suggestions keep the chosen visible title", () => {
   });
   it("a hovered selection follows that label and retires when it is no longer visible", async () => {
     await show([A, B, C]);
-    await act(async () => { [...host.querySelectorAll('[role="option"]')][2]!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    await act(async () => { need([...host.querySelectorAll('[role="option"]')][2], "third link suggestion").dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
     expect(chosen()).toBe(C);
     await show([C, A, B]); const same = chosen();
     await show([A, B]); const removed = chosen();

@@ -28,6 +28,11 @@ vi.mock("../src/newhere/useNewHere", () => ({ clockNow: () => ({ now: Date.now()
 
 type Request = { resolve: (days: Day[]) => void; reject: (error: Error) => void };
 const requests: Request[] = [];
+const requestAt = (i: number) => {
+  const request = requests[i];
+  if (!request) throw new Error(`Missing fictional history read ${i}`);
+  return request;
+};
 const look = vi.fn(async () => {}), all = vi.fn(async () => {});
 const count = { state: { whole: false, seen: 0, counting: false }, on: () => () => {}, look, all, run: vi.fn(async () => {}) } as unknown as Count;
 const data = (mb: number) => [dayOf([{ path: "fictional", size: mb * 1024 * 1024 }], () => "document", Date.now())];
@@ -37,8 +42,8 @@ const notify = async () => { await act(async () => { for (const fn of fake.heard
 const storage = async (key = DAYS_KEY) => { await act(async () => { for (const fn of fake.events.get("storage.changed") ?? []) fn({ key }); }); };
 // The initial read has a catch/await chain and then two count awaits. Settle it before act flushes the paint.
 const drain = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-const reply = async (i: number, mb: number) => { await act(async () => { requests[i]!.resolve(data(mb)); await drain(); }); };
-const fail = async (i: number, message: string) => { await act(async () => { requests[i]!.reject(new Error(message)); await drain(); }); };
+const reply = async (i: number, mb: number) => { await act(async () => { requestAt(i).resolve(data(mb)); await drain(); }); };
+const fail = async (i: number, message: string) => { await act(async () => { requestAt(i).reject(new Error(message)); await drain(); }); };
 beforeEach(async () => {
   requests.length = 0; fake.heard.clear(); fake.events.clear(); fake.read.mockReset(); fake.note.mockReset(); fake.clear.mockReset();
   look.mockClear(); all.mockClear();

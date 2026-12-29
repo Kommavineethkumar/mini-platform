@@ -9,7 +9,7 @@ import type { Draft, FileKey, SurfaceId } from "../src/core/types";
 vi.mock("@mini/kit", () => ({ Tabs: () => null, formatShortcut: () => "Save shortcut" }));
 vi.mock("../src/core/generate", () => ({ byteLength: (s: string) => s.length }));
 vi.mock("../src/core/edit", () => ({
-  resetFile: (draft: Draft, key: FileKey) => ({ ...draft, files: { ...draft.files, [key]: "Fixture baseline " + key } }),
+  resetFile: (draft: Draft, key: FileKey) => ({ ...draft, files: { ...draft.files, [key]: `Fixture baseline ${key}` } }),
   setFile: () => { throw new Error("unexpected text write"); },
 }));
 

@@ -38,6 +38,16 @@ const context = async (workspace: string, update = true) => {
 };
 const setLab = (on: boolean) => { sdk.settings = { labsOverTime: on }; emit("settings", sdk.settings); };
 const open = async () => { await act(async () => { result.open?.(); }); };
+const menuSelect = () => {
+  const row = result.rows[0];
+  if (!row) throw new Error("Missing Over time menu row");
+  return row.onSelect;
+};
+const firstQueued = () => {
+  const fn = queued[0];
+  if (!fn) throw new Error("Missing deferred guard");
+  return fn;
+};
 const panel = () => {
   expect(isValidElement(result.layer)).toBe(true);
   return (result.layer as VNode<OverHost>).props;
@@ -51,14 +61,14 @@ beforeEach(async () => {
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
 it("retires an old More menu even after a workspace round trip", async () => {
-  const from = result.rows[0]!.onSelect;
+  const from = menuSelect();
   await context("w-b"); await context("w-a");
   await act(async () => { from(); });
   expect(result.layer).toBeFalsy();
   await open(); expect(panel().workspace).toBe("w-a");
 });
 it("retires an old menu when Off and On are delivered together", async () => {
-  const from = result.rows[0]!.onSelect;
+  const from = menuSelect();
   await act(async () => { setLab(false); setLab(true); from(); });
   expect(result.layer).toBeFalsy();
   await open(); expect(panel().workspace).toBe("w-a");
@@ -68,27 +78,27 @@ it("does not follow a deferred guard after a workspace change", async () => {
   await act(async () => { old.open("fictional-a", "file"); });
   expect(queued).toHaveLength(1);
   await context("w-b");
-  await act(async () => { queued[0]!(); });
+  await act(async () => { firstQueued()(); });
   expect(show).not.toHaveBeenCalled();
 });
 it("an old guard or close cannot close a newer sheet", async () => {
   await open(); const old = panel();
   await act(async () => { old.open("fictional-a", "file"); });
   await open(); const current = panel();
-  await act(async () => { queued[0]!(); old.onClose(); });
+  await act(async () => { firstQueued()(); old.onClose(); });
   expect(show).not.toHaveBeenCalled();
   expect(panel().onClose).toBeDefined();
   await act(async () => { current.onClose(); });
   expect(result.layer).toBeFalsy();
 });
 it("retires a menu when its folder is unavailable", async () => {
-  const from = result.rows[0]!.onSelect;
+  const from = menuSelect();
   needs = { ...needs, hasFolder: false }; await draw();
   await act(async () => { from(); needs = { ...needs, hasFolder: true }; render(<Probe {...needs} />, root); });
   expect(result.layer).toBeFalsy();
 });
 it("does not expose an old menu when SDK context is ahead of props", async () => {
-  const from = result.rows[0]!.onSelect;
+  const from = menuSelect();
   await context("w-b", false);
   await act(async () => { from(); });
   expect(result.layer).toBeFalsy();
@@ -99,7 +109,7 @@ it("ordinary accepted guard follows the chosen fictional row once; cancelled gua
   await act(async () => { old.open("fictional-a", "file"); });
   expect(show).not.toHaveBeenCalled();
   expect(panel().workspace).toBe("w-a");
-  await act(async () => { queued[0]!(); });
+  await act(async () => { firstQueued()(); });
   expect(show).toHaveBeenCalledExactlyOnceWith("fictional-a", "file");
   expect(result.layer).toBeFalsy();
 });

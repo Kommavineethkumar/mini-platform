@@ -151,7 +151,8 @@ describe("searching and filtering downloads", () => {
     </>, root);
     // First no foreground search: the hidden shortcut must not steal focus regardless of effect registration order.
     await act(() => layer(false));
-    const button = root.querySelector("button")!;
+    const button = root.querySelector("button");
+    if (!button) throw new Error("missing modal action");
     button.focus();
     const blocked = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
     await act(() => { button.dispatchEvent(blocked); });

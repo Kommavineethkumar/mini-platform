@@ -383,7 +383,8 @@ describe("Builder HTML apps live shared.data", () => {
       if (c === "storage.kv" && op === "getMany") return { values: { "tb:bills:r1": { name: "Own", amount: 5 } } };
       throw new Error("Unexpected call.");
     } };
-    const result = (await worker["shared.data.host.v1"]!({ set: "upcoming" }, ctx)) as { rows: unknown[] };
+    if (!worker["shared.data.host.v1"]) throw new Error("Missing offered-table read action in fixture.");
+    const result = (await worker["shared.data.host.v1"]({ set: "upcoming" }, ctx)) as { rows: unknown[] };
     expect(result.rows).toMatchObject([{ _id: "r1", name: "Own", amount: 5 }]);
     expect(calls).toEqual(["storage.kv/list", "storage.kv/getMany"]);
   });
