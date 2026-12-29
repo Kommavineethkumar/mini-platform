@@ -15,8 +15,10 @@ it("opens the panel view as a pane on the right, never as the sidebar panel", ()
   expect(agentPanelStep(L([notes]), { id: AG.id, views: [{ id: "main", slots: ["pane"] }] }, notes, BROWSER)).toEqual({ kind: "pane" });
 });
 
-it("in front of a Browser page, the Browser opens it so the page goes along", () => {
-  expect(agentPanelStep(L([page]), AG, page, BROWSER)).toEqual({ kind: "page", itemId: "b1" });
+it("in front of a Browser page, the Browser is asked for the page too", () => {
+  expect(agentPanelStep(L([page]), AG, page, BROWSER)).toEqual({ kind: "page", itemId: "b1", viewId: "panel" });
+  // An agent with no companion view: the Browser alone says what to open.
+  expect(agentPanelStep(L([page]), { id: AG.id, views: [{ id: "main", slots: ["pane"] }] }, page, BROWSER)).toEqual({ kind: "page", itemId: "b1" });
   // Another Browser view (a pop-out reader, the sidebar list) does not carry a page.
   expect(agentPanelStep(L([page]), AG, { ...page, viewId: "history" }, BROWSER)).toEqual({ kind: "pane", viewId: "panel" });
   expect(agentPanelStep(L([page]), AG, { ...page, slot: "sidebar-panel" }, BROWSER)).toEqual({ kind: "pane", viewId: "panel" });

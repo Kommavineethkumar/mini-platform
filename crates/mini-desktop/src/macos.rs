@@ -1489,7 +1489,7 @@ pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
 
 #[path = "macos/page_container.rs"]
 mod page_container;
-pub use page_container::ChildContainer;
+pub use page_container::{round_layer, ChildContainer};
 
 pub fn mount_page_container(window: &Window, bounds: Bounds, shown: bool) -> Option<ChildContainer> {
     MainThreadMarker::new()?;

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type VNode } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, Disclosure, markActed, useMakesRoom } from "./index";
+import { applyMotion, Disclosure, markActed, uncover, useMakesRoom } from "./index";
 
 const ROW = 40, BODY = 100;
 interface Played { el: HTMLElement; frames: Keyframe[]; opts: KeyframeAnimationOptions; ended: boolean; onfinish: (() => void) | null; oncancel: (() => void) | null; cancel: () => void }
@@ -102,6 +102,32 @@ describe("a native <details>", () => {
     expect(last("in")?.opts).toMatchObject({ fill: "backwards", delay: 70 });
     // The heading, the card that grew and what stands above did not move.
     expect([...of("s"), ...of("d"), ...of("card"), ...of("top")]).toEqual([]);
+  });
+
+  it("in a list that names its ground, what opens is seen only as far as what it pushes has gone, and nothing is painted on the rows", () => {
+    const list = document.head.appendChild(document.createElement("style"));
+    for (const named of ["black", "none"]) {
+      list.textContent = `div, p { --list-ground: ${named}; }`;
+      played = [];
+      act(() => { render(null, root); });
+      show(<Page />); press("#s");
+      const [clip, enters] = of("in");
+      expect(clip?.frames[0]).toEqual({ offset: 0, clipPath: `inset(-4px -4px ${BODY}px -4px)` });
+      expect(clip?.frames.at(-1)).toEqual({ offset: 1, clipPath: "inset(-4px -4px 0px -4px)" });
+      expect(clip?.opts).toMatchObject({ duration: last("next")?.opts.duration, easing: last("next")?.opts.easing });
+      expect(enters?.frames).toEqual(arrives);
+      expect(last("next")?.frames).toEqual(slide(-BODY));
+      for (const id of ["next", "foot"]) expect($(`#${id}`).getAttribute("style") ?? "").not.toMatch(/background|z-index/);
+    }
+    list.remove();
+  });
+
+  it("the clip follows the edge of what goes down, and there is none where the two never meet", () => {
+    const edge = (f: Keyframe[] | null) => f?.map((k) => [k.offset, Number(/inset\(-4px -4px ([\d.]+)px/.exec(String(k.clipPath))?.[1])]);
+    expect(edge(uncover(100, 200, 100, 200))).toEqual([[0, 100], [1, 0]]);
+    expect(edge(uncover(140, 180, 100, 200))).toEqual([[0, 40], [0.4, 40], [0.8, 0], [1, 0]]); // the second of three rows
+    expect(uncover(100, 200, 200, 300)).toBeNull();
+    expect(uncover(100, 200, 180, 120)).toBeNull();
   });
 
   it("closed again, what was under it slides back up", () => {

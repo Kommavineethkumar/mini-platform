@@ -1,3 +1,5 @@
+use crate::geometry::PageCorners;
+
 // CEF's content_rect is in capture pixels. CALayer.contentsRect is in unit
 // coordinates of that same surface, independent of the current window or DPI.
 pub(super) fn normalized(width: u32, height: u32, [x, y, w, h]: [i32; 4]) -> Option<[f64; 4]> {
@@ -56,7 +58,7 @@ fn centered(source_width: f64, viewport_width: f64) -> [f64; 4] {
 pub(super) struct Reveal {
     ticket: u64,
     waiting: Option<(f64, f64, f64, f64)>,
-    commit: Option<f64>,
+    commit: Option<PageCorners>,
 }
 
 impl Reveal {
@@ -72,16 +74,16 @@ impl Reveal {
         self.ticket
     }
 
-    pub(super) fn defer(&mut self, bounds: (f64, f64, f64, f64), radius: f64) -> bool {
+    pub(super) fn defer(&mut self, bounds: (f64, f64, f64, f64), corners: PageCorners) -> bool {
         if self.waiting != Some(bounds) {
             self.cancel();
             return false;
         }
-        self.commit = Some(radius);
+        self.commit = Some(corners);
         true
     }
 
-    pub(super) fn painted(&mut self, ticket: u64) -> Option<((f64, f64, f64, f64), f64)> {
+    pub(super) fn painted(&mut self, ticket: u64) -> Option<((f64, f64, f64, f64), PageCorners)> {
         if ticket != self.ticket {
             return None;
         }
@@ -249,18 +251,18 @@ mod tests {
         let narrow = (320., 48., 1477., 900.);
         let wide = (3., 48., 1794., 900.);
         let first = gate.prepare(narrow);
-        assert!(gate.defer(narrow, 12.));
+        assert!(gate.defer(narrow, PageCorners::bottom(12.)));
         let second = gate.prepare(narrow);
         assert_eq!(gate.painted(first), None);
-        assert!(gate.defer(narrow, 10.));
-        assert_eq!(gate.painted(second), Some((narrow, 10.)));
+        assert!(gate.defer(narrow, PageCorners::bottom(10.)));
+        assert_eq!(gate.painted(second), Some((narrow, PageCorners::bottom(10.))));
         assert_eq!(gate.painted(second), None);
         let early = gate.prepare(narrow);
         assert_eq!(gate.painted(early), None);
-        assert!(!gate.defer(narrow, 0.));
+        assert!(!gate.defer(narrow, PageCorners::bottom(0.)));
         let reversed = gate.prepare(narrow);
-        assert!(gate.defer(narrow, 0.));
-        assert!(!gate.defer(wide, 0.));
+        assert!(gate.defer(narrow, PageCorners::bottom(0.)));
+        assert!(!gate.defer(wide, PageCorners::bottom(0.)));
         assert_eq!(gate.painted(reversed), None);
     }
 

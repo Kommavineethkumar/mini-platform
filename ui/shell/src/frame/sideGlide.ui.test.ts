@@ -44,8 +44,9 @@ describe("glideSideIn", () => {
     expect(hide(shell)).toBe("360px");
     expect(place).toHaveBeenCalledWith(true);
     tick(16);
-    tick(SIDE_GLIDE_MS / 2);
-    expect(hide(shell)).toBe("180px");
+    expect(Number.parseFloat(hide(shell))).toBeLessThan(300); // the first frame moves already
+    tick(SIDE_GLIDE_MS / 3);
+    expect(Number.parseFloat(hide(shell))).toBeLessThan(120); // and most of the way is behind it by a third of the time
     tick(SIDE_GLIDE_MS);
     expect(shell.classList.contains(SIDE_GLIDING)).toBe(false);
     expect(hide(shell)).toBe("");
@@ -73,8 +74,8 @@ describe("glideSideOut", () => {
     expect(glideSideOut("a1", close)).toBe(true);
     expect(hide(shell)).toBe("0px");
     tick(16);
-    tick(SIDE_GLIDE_MS / 2);
-    expect(hide(shell)).toBe("180px");
+    tick(SIDE_GLIDE_MS / 3);
+    expect(Number.parseFloat(hide(shell))).toBeGreaterThan(240);
     expect(close).not.toHaveBeenCalled();
     tick(SIDE_GLIDE_MS);
     expect(close).toHaveBeenCalledTimes(1);

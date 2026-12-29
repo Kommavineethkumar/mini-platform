@@ -15,7 +15,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { leaveRow, sameLook, type RowPlace } from "./exit";
 import { begun, drawnOff, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
-import { lift } from "./lift";
+import { clearGround, lift } from "./lift";
 import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, FEW, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
@@ -326,6 +326,8 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
     const by = carried(el.parentElement, s.of), dx = s.dx - by.dx, dy = s.dy - by.dy;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
     moves++;
+    // On a ground that is seen through, a row cannot cover the words it would pass: it goes to its new place unseen and arrives there.
+    if (s.lifted && clearGround(el)) { play(el, [{ opacity: 0 }, { opacity: 1 }], { duration, easing, delay: toMs(getComputedStyle(el).getPropertyValue("--dur-fast"), 70), fill: "backwards" }); continue; }
     slide(el, dx, dy, { duration, easing }, s.lifted ? lift(el) : undefined, (box) => s.of.above.get(box)?.y);
   }
   for (const f of arrivals) f();

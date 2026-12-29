@@ -146,7 +146,7 @@ host origin; anything else is ignored.
 | `{"type":"window","op":"title","value":"…"}` | set the window's native title (the shell sends app name and live view title) |
 | `{"type":"windows"}` | ask for the open pop-outs; answered with `__MINI_SHELL__.windows([{id, appId, viewId}])` |
 | `{"type":"openExternal","url":"https://…"}` | open the link in the system browser (`open` / `xdg-open`); only `http` and `https` |
-| `{"type":"occlude","on":bool}` | pop-ups over native pages: hold (repeated every second as a lease) or release; see below. Per window: the message belongs to the window that sent it |
+| `{"type":"occlude","on":bool,"lift"?,"backdrop"?,"rects"?,"modal"?,"keyboard"?}` | pop-ups over native pages: hold (repeated every second as a lease) or release; see below. The first one that can be lifted says where the overlays are. Per window: the message belongs to the window that sent it |
 | `{"type":"occlusionPainted","seq":n}` | the shell painted the snapshots of occlusion `seq`; the pages are hidden |
 | `{"type":"viewport","w":n,"h":n}` | the shell's CSS viewport, so the desktop can detect a top inset and place pages under it |
 

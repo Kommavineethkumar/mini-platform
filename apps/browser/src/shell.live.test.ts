@@ -78,15 +78,9 @@ describe("a Browser menu over a live page", () => {
     release();
   });
 
-  it("holds readiness until the decision, then lets the menu show", async () => {
+  it("lets the menu show at once: what lies beside the page does not wait for the page to make room", () => {
     const release = sh.occlude("menu-backdrop");
-    let shown = false;
-    void sh.occlusionReady()?.then(() => { shown = true; });
-    await wait();
-    expect(shown).toBe(false);
-    drawMenu({ x: 5, y: 5, w: 90, h: 60 });
-    await wait(200);
-    expect(shown).toBe(true);
+    expect(sh.occlusionReady()).toBeNull();
     release();
   });
 

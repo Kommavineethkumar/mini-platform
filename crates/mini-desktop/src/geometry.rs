@@ -111,6 +111,50 @@ pub fn appkit_frame(b: Bounds, parent_h: f64, flipped: bool) -> (f64, f64, f64, 
     }
 }
 
+/// Which corners of a native page are round, and how round: the ones where the page meets a round corner of the shell's page
+/// card. The others are square, where the page touches the top bar or the pane beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PageCorners {
+    /// Logical pixels.
+    pub radius: f64,
+    /// Top left, top right, bottom right, bottom left.
+    pub round: [bool; 4],
+}
+
+impl PageCorners {
+    /// Both bottom corners: what a caller means that gives one radius (`setBounds`, shells from before `radii`).
+    pub fn bottom(radius: f64) -> Self {
+        Self::new([0.0, 0.0, radius, radius])
+    }
+
+    /// One radius for each corner (0: square). A layer has one radius, so the largest is used for every round corner.
+    pub fn new(radii: [f64; 4]) -> Self {
+        let clean = radii.map(|r| if r.is_finite() && r >= 0.01 { r } else { 0.0 });
+        Self { radius: clean.into_iter().fold(0.0, f64::max), round: clean.map(|r| r > 0.0) }
+    }
+
+    /// The same corners with the radius in other pixels (the shell's zoom).
+    pub fn scaled(self, by: f64) -> Self {
+        let by = if by.is_finite() && by > 0.0 { by } else { 1.0 };
+        Self { radius: self.radius * by, ..self }
+    }
+
+    pub fn square(self) -> bool {
+        !self.round.contains(&true)
+    }
+
+    /// The `CACornerMask` of these corners. A layer's own `y` grows upwards, so `minY` is its bottom edge, unless it is drawn
+    /// upside down (`-[CALayer contentsAreFlipped]`): then `minY` is the top.
+    pub fn layer_mask(self, flipped: bool) -> usize {
+        const MIN_X_MIN_Y: usize = 1;
+        const MAX_X_MIN_Y: usize = 2;
+        const MIN_X_MAX_Y: usize = 4;
+        const MAX_X_MAX_Y: usize = 8;
+        let bits = if flipped { [MIN_X_MIN_Y, MAX_X_MIN_Y, MAX_X_MAX_Y, MIN_X_MAX_Y] } else { [MIN_X_MAX_Y, MAX_X_MAX_Y, MAX_X_MIN_Y, MIN_X_MIN_Y] };
+        self.round.iter().zip(bits).filter(|(on, _)| **on).map(|(_, bit)| bit).sum()
+    }
+}
+
 /// Inverse of [`appkit_frame`]: an AppKit frame back to a top-left rect.
 pub fn from_appkit_frame(frame: (f64, f64, f64, f64), parent_h: f64, flipped: bool) -> Bounds {
     let (x, y, w, h) = frame;
@@ -173,6 +217,23 @@ pub(crate) fn window_button_origins(bar_h: f64, flipped: bool, heights: [f64; 3]
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_is_round_only_where_the_card_is_whichever_way_up_its_layer_is() {
+        let (bl, br, tl, tr) = (1, 2, 4, 8);
+        // Both bottom corners and never the top ones, which stand under the straight line of the top bar.
+        assert_eq!(PageCorners::bottom(13.0).layer_mask(false), bl | br);
+        assert_eq!(PageCorners::bottom(13.0).layer_mask(true), 4 | 8, "minY is the top edge of a layer drawn upside down");
+        // Beside another pane, one corner.
+        assert_eq!(PageCorners::new([0.0, 0.0, 0.0, 13.0]).layer_mask(false), bl);
+        assert_eq!(PageCorners::new([0.0, 0.0, 13.0, 0.0]).layer_mask(false), br);
+        assert_eq!(PageCorners::new([13.0; 4]).layer_mask(false), bl | br | tl | tr);
+        assert_eq!(PageCorners::new([13.0; 4]).layer_mask(true), 15);
+        assert!(PageCorners::default().square() && PageCorners::bottom(0.0).square() && PageCorners::bottom(f64::NAN).square());
+        assert!(!PageCorners::bottom(13.0).square());
+        assert_eq!(PageCorners::bottom(13.0).scaled(2.0), PageCorners::bottom(26.0));
+        assert_eq!(PageCorners::bottom(13.0).scaled(f64::NAN), PageCorners::bottom(13.0));
+    }
+
     #[test]
     fn a_window_on_a_display_with_another_scale_is_laid_out_again() {
         let at_100 = (1280.0, 800.0, 1.0);

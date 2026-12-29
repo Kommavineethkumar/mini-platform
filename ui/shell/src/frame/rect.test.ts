@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bottomRadius, bottomRadiusFromCss, computePageInset, intersects, predictPageBounds, sameRect, toWindowRect } from "./rect";
+import { bottomRadius, bottomRadiusFromCss, computePageInset, cornersFromCss, intersects, pageCorners, predictPageBounds, sameRect, toWindowRect } from "./rect";
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
 
@@ -67,5 +67,28 @@ describe("computePageInset & predictPageBounds (0-hop native placement)", () => 
     expect(predictPageBounds({ x: 3, y: 48, w: 1434, h: 849, radius: 14 }, splitInset)?.radius).toBe(0);
     // Collapsed box returns null
     expect(predictPageBounds({ x: 3, y: 48, w: 10, h: 20, radius: 14 }, inset)).toBeNull();
+  });
+});
+
+describe("a page's own corners", () => {
+  it("reads every border-radius shorthand, with zoom", () => {
+    expect(cornersFromCss(undefined)).toEqual([0, 0, 0, 0]);
+    expect(cornersFromCss("0")).toEqual([0, 0, 0, 0]);
+    expect(cornersFromCss("13px")).toEqual([13, 13, 13, 13]);
+    expect(cornersFromCss("0 0 13px 13px", 2)).toEqual([0, 0, 26, 26]);
+    expect(cornersFromCss("12px 8px")).toEqual([12, 8, 12, 8]);
+    expect(cornersFromCss("12px 10px 6px")).toEqual([12, 10, 6, 10]);
+  });
+  const frame = { x: 250, y: 48, w: 900, h: 700 };
+  it("is round where it fills a round corner of its frame, and square under a bar of the app's own", () => {
+    expect(pageCorners(frame, [13, 13, 13, 13], frame)).toEqual([13, 13, 13, 13]);
+    expect(pageCorners(frame, [13, 13, 13, 13], { ...frame, y: 80, h: 668 })).toEqual([0, 0, 13, 13]);
+  });
+  it("beside a second pane keeps the corner on the card's outer side", () => {
+    expect(pageCorners(frame, [0, 0, 0, 13], frame)).toEqual([0, 0, 0, 13]);
+  });
+  it("is square where it stops short of the frame, and never rounder than half its short side", () => {
+    expect(pageCorners(frame, [13, 13, 13, 13], { ...frame, w: 600 })).toEqual([13, 0, 0, 13]);
+    expect(pageCorners({ ...frame, h: 20 }, [13, 13, 13, 13], { ...frame, h: 20 })).toEqual([10, 10, 10, 10]);
   });
 });

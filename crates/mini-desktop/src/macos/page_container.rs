@@ -8,13 +8,6 @@ use objc2_app_kit::{NSAutoresizingMaskOptions, NSUserInterfaceItemIdentification
 use objc2_foundation::{MainThreadMarker, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
-/// `CACCornerMask` of the bottom corners in an unflipped layer (MinX|MaxX at minY).
-#[allow(dead_code)] // the lifecycle example shares this file but never rounds corners
-const BOTTOM_CORNERS: usize = 0b0011;
-/// The same for a flipped view, where the bottom is maxY.
-#[allow(dead_code)]
-const BOTTOM_CORNERS_FLIPPED: usize = 0b1100;
-
 /// Each page owns a clipped sibling space for WebKit's docked inspector.
 pub struct ChildContainer {
     view: Retained<NSView>,
@@ -148,36 +141,13 @@ impl ChildContainer {
         }
     }
 
-    /// Round the bottom two corners only (logical points; 0 is square). The layer keeps `masksToBounds`, so the
-    /// page is clipped to the rounded shape; `maskedCorners` limits the radius to the bottom edge. When `radius == 0`,
-    /// the layer is marked opaque so WindowServer can occlusion-cull vibrancy behind the page.
-    #[allow(dead_code)]
-    pub fn set_bottom_radius(&self, radius: f64) {
-        let radius = if radius.is_finite() { radius.max(0.0) } else { 0.0 };
-        let flat = radius < 0.01;
-        // SAFETY: CALayer setters on the main thread, only when the container has a layer.
-        unsafe {
-            let layer: Option<Retained<AnyObject>> = msg_send![&*self.view, layer];
-            let Some(layer) = layer else { return };
-            objc2_quartz_core::CATransaction::begin();
-            objc2_quartz_core::CATransaction::setDisableActions(true);
-            if flat {
-                let _: () = msg_send![&*layer, setCornerRadius: 0.0f64];
-                let _: () = msg_send![&*layer, setOpaque: true];
-            } else {
-                // The container's own flip decides which edge is "bottom": an unflipped (AppKit default) layer has its
-                // minY at the visual bottom (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner = 1 | 2); a flipped one
-                // has it at the top, so the bottom corners are MinXMaxY | MaxXMaxY = 4 | 8.
-                let mask: usize = if self.view.isFlipped() { BOTTOM_CORNERS_FLIPPED } else { BOTTOM_CORNERS };
-                let _: () = msg_send![&*layer, setOpaque: false];
-                let _: () = msg_send![&*layer, setMaskedCorners: mask];
-                // The continuous curve is the one macOS windows and controls use: it eases into the straight edge
-                // instead of meeting it at the end of a circular arc.
-                let _: () = msg_send![&*layer, setCornerCurve: objc2_quartz_core::kCACornerCurveContinuous];
-                let _: () = msg_send![&*layer, setCornerRadius: radius];
-            }
-            let _: () = msg_send![&*layer, setMasksToBounds: true];
-            objc2_quartz_core::CATransaction::commit();
+    /// Round the corners that meet a round corner of the page card, and no other.
+    #[allow(dead_code)] // the lifecycle example shares this file but never rounds corners
+    pub fn set_corners(&self, corners: crate::geometry::PageCorners) {
+        // SAFETY: a layer read on the main thread.
+        let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*self.view, layer] };
+        if let Some(layer) = layer {
+            round_layer(&layer, corners);
         }
     }
 
@@ -207,6 +177,27 @@ impl ChildContainer {
         wk.layoutSubtreeIfNeeded();
         objc2_quartz_core::CATransaction::commit();
     }
+}
+
+/// Clip a page's layer to `corners` (WebKit's container and the built-in Chromium's own layer). The curve is the circular one the
+/// shell's CSS draws the card with, so the two edges are one line. A square layer is marked opaque, so WindowServer can cull the
+/// vibrancy behind the page; a round one is not, or its corners would be drawn black.
+#[allow(dead_code)]
+pub fn round_layer(layer: &AnyObject, corners: crate::geometry::PageCorners) {
+    objc2_quartz_core::CATransaction::begin();
+    objc2_quartz_core::CATransaction::setDisableActions(true);
+    // SAFETY: CALayer getters and setters on the main thread, with the types CALayer declares.
+    unsafe {
+        let square = corners.square();
+        let _: () = msg_send![layer, setOpaque: square];
+        if !square {
+            let flipped: bool = msg_send![layer, contentsAreFlipped];
+            let _: () = msg_send![layer, setMaskedCorners: corners.layer_mask(flipped)];
+        }
+        let _: () = msg_send![layer, setCornerRadius: if square { 0.0 } else { corners.radius }];
+        let _: () = msg_send![layer, setMasksToBounds: true];
+    }
+    objc2_quartz_core::CATransaction::commit();
 }
 
 impl wry::raw_window_handle::HasWindowHandle for ChildContainer {
