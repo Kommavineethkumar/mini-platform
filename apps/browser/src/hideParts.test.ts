@@ -111,6 +111,24 @@ describe("pointing at parts", () => {
     await pick.setOnly(true); expect(kept()[0]?.page).toBe("/today"); await pick.setOnly(false); expect(kept()[0]).not.toHaveProperty("page");
     pick.stopHiding(); expect(h.stopped).toBe(1); expect(kept()).toHaveLength(1);
   });
+  it("does not carry a queued Only on this page choice into a fresh pointing round", async () => {
+    await begin(); expect(await pick.startHiding("a")).toBe(true);
+    let finish!: (answer: unknown) => void;
+    h.taken = new Promise(resolve => { finish = resolve; });
+    await press(1);
+    expect(h.evals.filter(e => e.what === "take")).toHaveLength(1);
+    const old = pick.setOnly(true);
+    pick.stopHiding(); expect(await pick.startHiding("a")).toBe(true);
+    expect(pick.hiding.value?.only).toBe(false);
+    finish({ no: "gone" });
+    await old;
+    expect(pick.hiding.value?.only).toBe(false);
+    expect(pick.hiding.value?.done).toEqual([]);
+    expect(h.kv.size).toBe(0);
+    await pick.setOnly(true);
+    expect(pick.hiding.value?.only).toBe(true);
+    expect(h.kv.size).toBe(0);
+  });
   it("says why a part stays, and keeps nothing", async () => {
     await begin(); await pick.startHiding("a"); h.taken = { no: "asks" }; await press(1);
     expect(pick.hiding.value?.note?.text).toBe("This part asks you to subscribe or sign in, so it stays."); expect(h.kv.size).toBe(0);

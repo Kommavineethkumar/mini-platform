@@ -150,6 +150,32 @@ it("with the lab off reads, learns and shows nothing, and turning it off takes a
   expect(secs()).toEqual([[240, 250, 260]]);
 });
 
+it.each([false, true])("does not learn a command that crossed Lab Off (same turn: %s)", async (sameTurn) => {
+  await past("npm run build", "/w/shop", [45]);
+  await boot();
+  await feed(prompt("/w/shop"));
+  await feed(start("npm run build"));
+  if (sameTurn) {
+    await act(async () => {
+      f.settings = {};
+      for (const fn of f.on.get("settings") ?? []) fn();
+      f.settings = { labsRunTime: true };
+      for (const fn of f.on.get("settings") ?? []) fn();
+    });
+  } else {
+    await settings({});
+    await settings({ labsRunTime: true });
+  }
+  later(30 * S);
+  await feed(`${osc("133;D;0")}${prompt("/w/shop")}`);
+  await pause(100);
+  expect(secs()).toEqual([[45]]);
+  expect(f.asked).toEqual([]);
+  await once("npm run build", 34 * S);
+  await vi.waitFor(() => expect(secs()).toEqual([[45, 34]]));
+  expect(f.asked).toEqual([]);
+});
+
 it("learns from runs that ended well and were the command's own, and keeps no words of them", async () => {
   await boot();
   await feed(prompt("/w/shop"));

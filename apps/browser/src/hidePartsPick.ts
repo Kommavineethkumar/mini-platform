@@ -107,14 +107,18 @@ export const stepHide = (way: 1 | -1): Promise<void> => next(async () => {
 });
 
 /** "Only on this page", or on every page of the site, for everything in this round. */
-export const setOnly = (on: boolean): Promise<void> => next(async () => {
-  const h = hiding.peek(), page = h && pageMark(h.url);
-  if (!h || h.only === on) return;
-  if (on && !page) { say("This page's address is too long to remember, so it stays for the whole site."); return; }
-  const change = (x: HiddenPart): HiddenPart => { const { page: _was, ...rest } = x; return on && page ? { ...rest, page } : rest; };
-  const ids = new Set(h.done.map((x) => x.id));
-  patch({ only: on, done: h.done.map(change) });
-  if (ids.size) await changeParts({ id: h.tabId, private: h.private }, h.site, (l) => l.map((x) => (ids.has(x.id) ? change(x) : x)));
-});
+export const setOnly = (on: boolean): Promise<void> => {
+  const mine = turn;
+  return next(async () => {
+    const h = hiding.peek(), page = h && pageMark(h.url);
+    // The option belongs to the round in which it was pressed, even while earlier work is queued.
+    if (!h || !hidePartsOn.peek() || !here(h, mine) || h.only === on) return;
+    if (on && !page) { say("This page's address is too long to remember, so it stays for the whole site."); return; }
+    const change = (x: HiddenPart): HiddenPart => { const { page: _was, ...rest } = x; return on && page ? { ...rest, page } : rest; };
+    const ids = new Set(h.done.map((x) => x.id));
+    patch({ only: on, done: h.done.map(change) });
+    if (ids.size) await changeParts({ id: h.tabId, private: h.private }, h.site, (l) => l.map((x) => (ids.has(x.id) ? change(x) : x)));
+  });
+};
 
 export const lastName = (h: Hiding): string => { const p = h.done.at(-1); return p ? partName(p) : ""; };

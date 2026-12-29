@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Chip, ChipGroup, Icon } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { EXAMPLES } from "../core/examples";
@@ -10,7 +10,7 @@ import type { Draft, FileKey } from "../core/types";
 /** Ask Mini's agent and get its answer as text. Null when Builder is outside Mini. */
 export type Ask = (prompt: string) => Promise<string>;
 
-interface Proposal { plan: Plan; base: Draft; draft: Draft; diff: DraftDiff; note: string; score: number }
+interface Proposal { typedRevision: number; plan: Plan; base: Draft; draft: Draft; diff: DraftDiff; note: string; score: number }
 const FILE_NAME: Record<FileKey, string> = { view: "src/main.tsx", styles: "src/styles.css", worker: "src/worker.ts", skill: "SKILL.md", bot: "bot pack" };
 
 /**
@@ -25,6 +25,10 @@ export function DraftBar({ draft, ask, onApply, extra, initial, quiet }: {
   quiet?: boolean;
 }) {
   const [text, setText] = useState(initial ?? "");
+  const typedRevision = useRef(0);
+  const changeText = (words: string) => { typedRevision.current += 1; setText(words); };
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [busy, setBusy] = useState(false);
   const [p, setP] = useState<Proposal | null>(null);
   const [applied, setApplied] = useState("");
@@ -38,6 +42,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial, quiet }: {
     e.preventDefault();
     const words = text.trim();
     if (!words || busy || applying) return;
+    const submittedRevision = typedRevision.current;
     setBusy(true); setP(null); setApplied(""); setRejected(false);
     const base = planFromPrompt(words);
     let plan = base;
@@ -52,17 +57,23 @@ export function DraftBar({ draft, ask, onApply, extra, initial, quiet }: {
       }
     }
     const next = applyPlan(plan, draft);
-    setP({ plan, base: draft, draft: next, diff: diffDrafts(draft, next), note, score: readiness(next).score });
+    if (!mounted.current) return;
+    setP({ typedRevision: submittedRevision, plan, base: draft, draft: next, diff: diffDrafts(draft, next), note, score: readiness(next).score });
     setBusy(false);
   };
   const close = () => { if (!applying) { setP(null); input.current?.focus(); } };
   const apply = async () => {
     if (!p || applying || p.base !== draft || rejected) return;
+    const origin = document.activeElement;
+    const ownedFocus = !!origin && !!sheet.current?.contains(origin);
     setApplying(true);
     const success = await onApply(p.draft, p.base);
+    if (!mounted.current) return;
     setApplying(false);
     if (!success) { setRejected(true); return; }
-    setApplied(`Applied: ${p.draft.name}.`); setP(null); setText(""); input.current?.focus();
+    setApplied(`Applied: ${p.draft.name}.`); setP(null);
+    if (typedRevision.current === p.typedRevision) changeText("");
+    if (ownedFocus && (document.activeElement === origin || document.activeElement === document.body)) input.current?.focus();
   };
 
   const target = p ? blueprint(p.plan.blueprint).title : "";
@@ -73,7 +84,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial, quiet }: {
         <span class="db-ico"><Icon name="wand" size={14} /></span>
         <label class="sr" for="db-in">Describe what to build</label>
         <input id="db-in" ref={input} class="inp" value={text} maxLength={600} placeholder="Describe what to build…" autocomplete="off" aria-describedby="db-help"
-          onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+          onInput={(e) => changeText((e.target as HTMLInputElement).value)} />
         <button type="submit" class="btn primary" disabled={!text.trim() || busy || applying}>{busy ? "Drafting…" : "Draft"}</button>
         {extra}
       </form>
@@ -81,7 +92,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial, quiet }: {
       <ChipGroup label="Examples" class="db-ex">
         {EXAMPLES.map((x) => (
           <Chip key={x.label} size="sm" pressed={text === x.text} disabled={busy || applying} title={x.text}
-            onClick={() => { setText(x.text); input.current?.focus(); }}>{x.label}</Chip>
+            onClick={() => { changeText(x.text); input.current?.focus(); }}>{x.label}</Chip>
         ))}
       </ChipGroup>
       <p id="db-help" class="muted small">
