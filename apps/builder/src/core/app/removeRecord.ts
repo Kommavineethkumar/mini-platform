@@ -93,7 +93,10 @@ export function recordRemoval(tables: readonly TableSpec[], words: ReturnType<ty
     return [...by.values()].map(({ t, rows, fields }) => ({ t, rows: rows.sort((a, b) => b.updatedAt - a.updatedAt), lost, says: says([...fields]) }));
   };
 
-  return (table, id, done, parts = []) => {
+  // What a table calls a part ("partOf") goes along without the app saying so on each press.
+  const own = tables.flatMap((o) => (o.partOf ? [[o.name, o.partOf] as const] : []));
+  return (table, id, done, more = []) => {
+    const parts = [...own, ...more];
     const t = spec(table);
     if (!t) throw new Error(`This app has no table called "${String(table)}".`);
     const find = () => mini().table(t.name).get(String(id));

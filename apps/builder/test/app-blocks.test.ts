@@ -720,6 +720,53 @@ describe("chart", () => {
   });
 });
 
+describe("insights", () => {
+  const ago = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const LEADS = [
+    { id: "a", company: "Alder", stage: "Won", client: "c1", value: 100, followUp: ago(1) },
+    { id: "b", company: HOSTILE, stage: "New", client: "c2", value: 50, followUp: ago(29) },
+    { id: "c", company: "Cedar", stage: "New", client: "c2", value: 30, followUp: ago(30) },
+    { id: "d", company: "Dogwood", stage: "", client: "", value: null, followUp: ago(200) },
+    { id: "e", company: "Elm", stage: "New", client: "", value: 7, followUp: "" },
+  ];
+  type Insights = (el: Element, table: string, options?: Record<string, unknown>) => void;
+  const insights: Insights = (el, table, options) => (b as unknown as { insights: Insights }).insights(el, table, options);
+  const figures = () => $$(".mk-figs > div").map((d) => [...d.children].map((c) => c.textContent));
+  const bars = () => $$(".mk-by").map((l) => [...l.querySelectorAll("button")].map((x) => `${x.children[0].textContent} ${x.children[1].textContent}`));
+  beforeEach(() => {
+    localStorage.clear();
+    mini = { table: (name) => ({ all: () => (name === "clients" ? CLIENTS : LEADS), get: (id) => (name === "clients" ? CLIENTS : LEADS).find((x) => x.id === id) ?? null }) };
+    b = load();
+  });
+  const by = { by: ["stage", "client"], date: "followUp", sum: "value", format: (v: number) => `$${v}` };
+
+  it("adds up the last 30 days beside the 30 before, and splits them by each field", () => {
+    insights(host, "leads", by);
+    expect(figures()).toEqual([["Leads", "2", "Before: 1"], ["Value", "$150", "Before: $30"], ["Average", "$75", "Before: $30"]]);
+    // A choice keeps the order of its field; the rest goes by size, and a linked record shows its name.
+    expect(bars()).toEqual([["New $50", "Won $100"], ["Alder $100", "Birch $50"]]);
+  });
+  it("shows another stretch when one is picked, and opens on it next time", () => {
+    insights(host, "leads", by);
+    $$("[role=radio]").find((x) => x.textContent === "All")?.click();
+    // One without its day counts in the whole, and nothing stands beside the whole.
+    expect(figures()).toEqual([["Leads", "5"], ["Value", "$187"], ["Average", "$46.75"]]);
+    insights(host, "leads", by);
+    expect($("[role=radio][aria-checked=true]").textContent).toBe("All");
+  });
+  it("opens the records behind a number, their names as they were written", () => {
+    insights(host, "leads", by);
+    $$(".mk-by button")[0].click();
+    expect(texts("dialog h2")).toEqual(["New"]);
+    expect(texts("dialog li button")).toEqual([HOSTILE]);
+  });
+  it("counts when there is nothing to add up, and says what field it does not know", () => {
+    insights(host, "leads", { by: "stage", date: "followUp" });
+    expect(figures()).toEqual([["Leads", "2", "Before: 1"]]);
+    expect(() => insights(host, "leads", { by: "colour" })).toThrow('has no field called "colour"');
+  });
+});
+
 describe("picker", () => {
   it("is one tab stop whose arrow keys choose, and keeps the focus when the app redraws", () => {
     const picked: string[] = [];

@@ -54,8 +54,8 @@ describe("app history (§1.11)", () => {
     await expect(commit(undefined, { ...turn(1, { html: page(1, 161 * 1024) }), header })).rejects.toThrow(/too large to save/);
   });
 
-  it("saves every source the checks accept: a 60 KB app only warns, so it must not be lost on save", async () => {
-    const html = page(1, 60 * 1024);
+  it("saves every source the checks accept: a 70 KB app only warns, so it must not be lost on save", async () => {
+    const html = page(1, 70 * 1024);
     const sizeProblems = checkApp(html, header).filter((p) => p.code === "html.size");
     expect(sizeProblems.map((p) => p.severity)).toEqual(["warn"]);
     const one = await commit(undefined, { ...turn(1, { html }), header });

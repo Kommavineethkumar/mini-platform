@@ -53,6 +53,9 @@ export const WAYS_BLOCKS: Readonly<Record<string, string>> = {
   }
   if (!el.miniWays) {
     el.classList.add("mk-ways");
+    // The switch belongs above the list, wherever the page has the div.
+    const own = [].concat(o.list || [])[0];
+    if (own && own.parentNode === el.parentNode && own.compareDocumentPosition(el) & 4) own.before(el);
     el.append(...(el.miniWays = [miniEl("div"), miniEl("div"), miniEl("div", "mk-undated"), miniEl("div", "panel")]));
   }
   const [pick, lanes, more, cal] = el.miniWays, title = o.title || ((x) => String(x[s.title] || "")), open = o.onOpen || ((id) => editor(s.key, table.get(id)));

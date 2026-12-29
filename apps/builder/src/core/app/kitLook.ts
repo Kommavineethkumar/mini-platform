@@ -40,7 +40,7 @@ export const TONE_LIGHTS = {
 const TONE_MIDS = { blue: "#5b8def", teal: "#2fb5a4", green: "#4fb868", amber: "#eba33f", red: "#ee6f69", rose: "#e96f9e", violet: "#9476ea" } as const satisfies Record<Tone, string>; // style-ok: colours for the generated app, not Mini
 
 const names = Object.keys(TONES) as Tone[];
-const values = (at: 0 | 1) => names.map((n) => `--tone-${n}:${TONES[n][at]};--tone-${n}-light:${TONE_LIGHTS[n][at]}`).join(";");
+const values = (at: 0 | 1) => names.map((n) => `--tone-${n}:${TONES[n][at]};--tone-${n}-light:${TONE_LIGHTS[n][at]}${at ? "" : `;--tone-${n}-mid:${TONE_MIDS[n]}`}`).join(";");
 export const TONE_VARS_CSS: readonly string[] = [
   `:root{${values(0)}}`,
   `@media (prefers-color-scheme:dark){:root:not(.light){${values(1)}}}`,
@@ -52,8 +52,8 @@ export const TONE_SOFT = 12;
 const soft = `color-mix(in srgb,var(--tone,var(--accent)) ${TONE_SOFT}%,transparent)`;
 
 export const LOOK_PARTS_CSS: readonly string[] = [
-  ...names.map((n) => `[data-tone="${n}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light);--tone-mid:${TONE_MIDS[n]}}`),
-  ...Object.entries(TONE_WORDS).map(([word, n]) => `[data-tone="${word}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light);--tone-mid:${TONE_MIDS[n]}}`),
+  ...names.map((n) => `[data-tone="${n}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light);--tone-mid:var(--tone-${n}-mid)}`),
+  ...Object.entries(TONE_WORDS).map(([word, n]) => `[data-tone="${word}"]{--tone:var(--tone-${n});--tone-light:var(--tone-${n}-light);--tone-mid:var(--tone-${n}-mid)}`),
   `.tag[data-tone]{background:${soft};color:var(--tone,var(--accent))}`,
   // A row of figures: no boxes, only a line between them.
   ".stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px 0}",
@@ -106,7 +106,9 @@ const lit = (from: string, to: string) => `linear-gradient(145deg,${from},${to})
 /** A shadow in the app's colour: `share` of its deep tone. */
 const shade = (share: number) => `color-mix(in srgb,var(--soft-shade) ${share}%,transparent)`;
 const CARD_EDGE = "0 0 0 1px color-mix(in srgb,var(--border) 75%,transparent)";
-const CARD_SHADOW = `${CARD_EDGE},0 1px 2px ${shade(5)},0 16px 36px -20px ${shade(32)}`;
+/** Light along the top edge, as a raised thing has it. */
+const TOP_LIGHT = "inset 0 1px 0 color-mix(in srgb,#fff var(--soft-shine,70%),transparent)"; // style-ok: light on the generated app
+const CARD_SHADOW = `${TOP_LIGHT},0 0 0 1px color-mix(in srgb,var(--accent) 5%,color-mix(in srgb,var(--border) 45%,transparent)),0 2px 6px -2px ${shade(7)},0 22px 48px -26px ${shade(38)}`;
 const OPEN_SHADOW = `${CARD_EDGE},0 24px 60px -20px ${shade(55)}`;
 const RAISED = `background:var(--soft-raised);box-shadow:0 1px 3px ${shade(18)}`;
 const PICKED = "var(--accent-soft)";
@@ -118,7 +120,7 @@ export const SELECT_CSS =
 
 export const LOOK_CSS: readonly string[] = [
   // The light falls on the page from the top left too, so faintly that it is felt more than seen.
-  "body{background:radial-gradient(900px 420px at 12% -120px,color-mix(in srgb,var(--accent-light) 34%,transparent),transparent) no-repeat,var(--page)}",
+  "body{background:radial-gradient(1000px 520px at 8% -140px,color-mix(in srgb,var(--accent-light) 62%,transparent),transparent) no-repeat,radial-gradient(820px 480px at 96% -160px,color-mix(in srgb,var(--accent-near) 50%,transparent),transparent) no-repeat,var(--page)}",
   "h1{font-weight:700;line-height:1.15;letter-spacing:-.02em;text-wrap:balance}",
   "h2{letter-spacing:-.008em;text-wrap:balance}",
   "p{text-wrap:pretty}",
@@ -140,7 +142,10 @@ export const LOOK_CSS: readonly string[] = [
   ":where(.result>strong)>*{letter-spacing:normal;line-height:1.3}",
   // Cards: no grey line, a soft shadow in the app's own colour.
   `.panel{border-color:transparent;box-shadow:${CARD_SHADOW}}`,
-  ".panel.lead-panel{box-shadow:none}",
+  // Its one large fill has two lights, as an icon has: its own tone, and the one beside it where the light leaves.
+  `.panel.lead-panel{background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,var(--card) 62%,transparent),transparent 55%),linear-gradient(135deg,color-mix(in srgb,var(--accent-light) 88%,var(--card)),color-mix(in srgb,var(--accent-near) 88%,var(--card)));box-shadow:${TOP_LIGHT},0 22px 44px -28px ${shade(48)}}`,
+  // Under other cards of its row it is a wash, so what is written on it stays the first thing seen.
+  ".lead-panel .stat-row strong,.lead-panel>:where(p,strong){color:var(--accent-deep)}",
   // The last row of a list and the card's own edge are not two spaces under each other.
   ":where(.panel)>.list:where(:last-child,:has(+[hidden]:last-child)){margin-bottom:calc(var(--row-pad,12px)/-2)}",
   // A card in a card is a second frame around the same thing.
@@ -156,7 +161,7 @@ export const LOOK_CSS: readonly string[] = [
   ".panes .back.quiet{margin-inline-start:-14px}",
   // And one that ends a line ends where what stands under it does.
   ":where(.toolbar:has(>.grow))>:where(.button.quiet:not(.icon),.menu-anchor:has(>.button.quiet:not(.icon))):last-child:not(:first-child){margin-inline-end:-14px}",
-  `.button.primary{border-color:transparent;background:${lit("var(--accent-lit)", "var(--accent)")};box-shadow:0 8px 18px -10px ${shade(70)}}`,
+  `.button.primary{border-color:transparent;background:${lit("var(--accent-lit)", "var(--accent)")};box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 20px -10px color-mix(in srgb,var(--accent) 60%,transparent)}`,
   `.button.primary:hover{background:${lit("var(--accent-lit)", "var(--accent)")};filter:brightness(1.05)}`,
   ".button:active{transform:scale(.98)}",
   ".field{border-color:color-mix(in srgb,var(--accent) 8%,var(--border))}",
@@ -164,21 +169,21 @@ export const LOOK_CSS: readonly string[] = [
   "body .mk-check input,.tick{border-radius:6px}",
   // Rows: the chosen one has a soft fill with round ends.
   ".item{border-top-color:color-mix(in srgb,var(--border) 70%,transparent)}",
-  `${CHOSEN}{border-radius:12px;border-top-color:transparent;background:${PICKED};box-shadow:-8px 0 ${PICKED},8px 0 ${PICKED}}`,
+  `${CHOSEN}{border-radius:14px;border-top-color:transparent;background:${PICKED};box-shadow:-8px 0 ${PICKED},8px 0 ${PICKED}}`,
   `${CHOSEN}+.item{border-top-color:transparent}`,
   `.item:has(>.button.grow,>.two-line button):not([aria-current="true"],[aria-selected="true"]):hover{border-radius:12px;background:${wash(5)};box-shadow:-8px 0 ${wash(5)},8px 0 ${wash(5)}}`,
   ".item>.button.quiet.grow:hover{background:none}",
   ":where(.item)>.button.grow:has(>.mark-tile){gap:12px}",
-  `.mark-tile{width:40px;height:40px;border-radius:13px;background:${lit("color-mix(in srgb,var(--tone-light,var(--accent-light)) 55%,var(--card))", "var(--tone-light,var(--accent-light))")};color:var(--tone,var(--accent-deep))}`,
+  `.mark-tile{width:42px;height:42px;border-radius:14px;background:${lit("color-mix(in srgb,var(--tone-light,var(--accent-light)) 50%,var(--card))", "var(--tone-light,var(--accent-light))")};color:var(--tone,var(--accent-deep));box-shadow:${TOP_LIGHT},0 6px 12px -8px color-mix(in srgb,var(--tone,var(--accent)) 45%,transparent)}`,
   ".mark-tile>svg{width:22px;height:22px}",
   ".tag[data-tone],.notice-bar[data-tone]{background:color-mix(in srgb,var(--tone-light) 62%,var(--card))}",
   // On the fill of a chosen row a tile and a tag in the same colour would melt into it.
   `${CHOSEN} :is(.mark-tile:not([data-tone]),.tag){background:var(--card)}`,
-  ".notice-bar{border-radius:16px;padding:12px 16px}",
+  ".notice-bar{border-radius:18px;padding:13px 18px}",
   // Bars, from the middle tone to the strong one.
   ".meter-bar,body .mk-track{height:10px;border-radius:999px;background:color-mix(in srgb,var(--tone-light,var(--accent-light)) 55%,var(--card))}",
   ".meter-bar::before{background:linear-gradient(90deg,var(--accent-mid),var(--accent-strong))}",
-  ".meter-bar[data-tone]::before{background:var(--tone-mid)}",
+  ".meter-bar[data-tone]::before{background:linear-gradient(90deg,color-mix(in srgb,var(--tone-mid) 72%,var(--card)),var(--tone-mid))}",
   "body .mk-track i{border-radius:999px;box-shadow:none;background:linear-gradient(90deg,var(--accent-mid),var(--accent-strong))}",
   "body .mk-bar1{fill:var(--accent-strong)}",
   "body .mk-line{stroke:var(--accent-strong);stroke-width:3}",
@@ -186,28 +191,28 @@ export const LOOK_CSS: readonly string[] = [
   "body .mk-dot{fill:var(--accent-strong);stroke-width:2.5}",
   "body .mk-split{height:24px;gap:3px;border-radius:999px}",
   // Views and filters: a soft trough with the chosen one raised in it.
-  `.view-tabs{justify-self:start;align-self:flex-start;max-width:100%;padding:4px;border:0;border-radius:14px;background:${wash(8)}}`,
-  ".view-tabs>button{min-height:calc(var(--control,36px) - 4px);border:0;border-radius:10px}",
+  `.view-tabs{justify-self:start;align-self:flex-start;max-width:100%;padding:4px;border:0;border-radius:18px;background:${wash(8)}}`,
+  ".view-tabs>button{min-height:calc(var(--control,36px) - 2px);border:0;border-radius:14px}",
   `.view-tabs>button[aria-selected="true"]{${RAISED};color:var(--text)}`,
   // It is as wide as what is in it, also where its place would stretch it.
   "body .mk-pick{flex:0 1 auto;width:fit-content}",
   "body .mk-pick.grow{margin-inline-end:auto}",
-  `body .mk-pick{padding:4px;border-color:transparent;border-radius:14px;background:${wash(8)}}`,
-  "body .mk-pick button{border-radius:10px}",
+  `body .mk-pick{padding:4px;border-color:transparent;border-radius:16px;background:${wash(8)}}`,
+  "body .mk-pick button{border-radius:12px}",
   `body .mk-pick button[aria-checked=true]{${RAISED};color:var(--text)}`,
   // A board right under what filters it.
   ":where(section)>:where(*)+:where(.lanes){margin-top:16px}",
   ":where(section)>:where(.toolbar,.mk-find)+:where(.mk-pick){margin-top:12px}",
   // Lanes are quiet troughs in the page and the cards in them stand out.
   `.lane{padding:12px;border-color:transparent;background:${wash(6)}}`,
-  `.tile{padding:12px 14px;border-color:transparent;border-radius:16px;background:var(--card);box-shadow:0 1px 2px ${shade(8)},0 8px 18px -14px ${shade(40)}}`,
+  `.tile{padding:13px 15px;border-color:transparent;border-radius:18px;background:var(--card);box-shadow:0 1px 2px ${shade(8)},0 8px 18px -14px ${shade(40)}}`,
   "body .mk-move{border-color:transparent;background:color-mix(in srgb,var(--accent) 8%,var(--card))}",
   "body .mk-item{border-radius:8px}",
   `.stage{border-color:transparent;box-shadow:${CARD_SHADOW}}`,
   // A square picture is as high as it is wide, also in a narrow window.
   ".stage.fit,.stage.fit>:is(svg,canvas){min-height:0}",
   ".empty{padding:36px 16px}",
-  `.dialog{border-color:transparent;border-radius:24px;box-shadow:${OPEN_SHADOW}}`,
+  `.dialog{border-color:transparent;border-radius:28px;box-shadow:${OPEN_SHADOW}}`,
   ".dialog::backdrop{background:rgba(22,24,44,.34)}", // style-ok: the generated app's
   `.menu-list{border-color:transparent;border-radius:16px;box-shadow:${OPEN_SHADOW}}`,
   ".menu-list>button{border-radius:10px}",

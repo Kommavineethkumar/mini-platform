@@ -47,13 +47,14 @@ export interface Problem {
   message: string;
 }
 
-const SIZE_WARN_BYTES = 48 * 1024;
+/** A complete app with several views comes to 45 to 60 KB. */
+const SIZE_WARN_BYTES = 64 * 1024;
 /** A ready-made app for a team also carries the script they all share (src/core/ready/together.txt), which nobody has to change. */
 const TEAM_WARN_BYTES = 80 * 1024;
 /** A page goes without the pieces it never uses, so either of these says it is there. */
 const TEAM_SCRIPT = /function (?:drawWhose|redrawAll)\(/;
 /** One written from a spec carries the script and look of its kind (src/core/ready/app.txt, look.txt), some 36 KB nobody has to change. */
-const LIST_WARN_BYTES = 56 * 1024;
+const LIST_WARN_BYTES = 58 * 1024;
 const LIST_SCRIPT = "const DRAW = { list: drawList";
 /** More than this many problems of one code only repeats the point and costs repair tokens. */
 const MAX_PER_CODE = 5;

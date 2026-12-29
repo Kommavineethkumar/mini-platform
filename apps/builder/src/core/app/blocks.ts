@@ -16,6 +16,7 @@ import { REPEAT_OPTIONS } from "@mini/types/recordRepeat";
 import { EVERYDAY_BLOCKS, EVERYDAY_NEEDS, EVERYDAY_PARTS } from "./everyday";
 import { SELECT_CSS } from "./kitLook";
 import { HAND_NEEDS, HAND_PARTS } from "./hand";
+import { INSIGHTS_BLOCKS, INSIGHTS_NEEDS } from "./insights";
 import { RECORD_LIMITS } from "./records";
 import { STARTS_BLOCK, STARTS_NEEDS } from "./starts";
 import { NAMED_BLOCK, NAMED_NEEDS, VIEWS_BLOCK, VIEWS_NEEDS } from "./views";
@@ -877,6 +878,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
 }`,
   ...EVERYDAY_BLOCKS,
   ...WAYS_BLOCKS,
+  ...INSIGHTS_BLOCKS,
 };
 
 /**
@@ -1073,5 +1075,6 @@ export const BLOCK_NEEDS: Readonly<Record<string, readonly string[]>> = {
   undoToast: ["miniEl"],
   ...EVERYDAY_NEEDS,
   ...WAYS_NEEDS,
+  ...INSIGHTS_NEEDS,
   ...HAND_NEEDS,
 };
