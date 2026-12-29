@@ -44,7 +44,7 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
     const out = linked(t);
     const others = t.fields.filter((f) => f.type === "record" && f.kind);
     const into = naming(t);
-    const from = (must: boolean) => into.filter(({ o, f }) => f.required === must && (!must || o !== t));
+    const from = (must: boolean) => into.filter(({ o, f }) => f.required === must && o.partOf !== f.name && (!must || o !== t));
     const list = (at: typeof into) => [...new Set(at.map(({ o }) => o.many))];
     const row = (what: string, says: (string | false)[]) => { const lines = says.filter((s): s is string => !!s); return lines.length > 0 ? [el("dt", {}, what), el("dd", {}, ...lines.map((s) => el("div", {}, s)))] : []; };
     // While the shared records cannot be reached, what is missing may only not be here yet.
@@ -74,6 +74,7 @@ export function recordTies(io: RecordsIo, ui: PanelUi, some: (records: SomeRecor
           return `${capital(o.many)}${n > 0 ? ` (${num(n)})` : ""}`;
         })),
         ...row("When one is removed", into.length === 0 ? ["Nothing else changes."] : [
+          ...into.filter(({ o, f }) => o.partOf === f.name).map(({ o }) => `${capital(o.many)} are removed with it.`),
           from(true).length > 0 && `It can’t go while it has ${tools.or(list(from(true)))}, unless they go with it.`,
           ...from(false).filter(({ o, f }) => !f.required || o === t).map(({ o, f }) => (f.required ? `${capital(o.many)} stay as they are, and still name it.` : `${capital(o.many)} stay, with “${label(f)}” empty.`)),
         ])),

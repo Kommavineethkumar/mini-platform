@@ -1,5 +1,6 @@
 import { textScaleNow } from "@mini/kit";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { drawnUrl } from "../core/appIcon";
 import { type FrameMode, MAX_REPORT_CHARS, readSmokePass, runSmoke, SMOKE_FRAME_STYLE, SMOKE_NARROW_STYLE, SMOKE_SANDBOX, type SmokePass, type SmokeResult, smokeDoc } from "../core/app/smoke";
 import { type PreviewAnswer, previewAsker } from "../core/app/reach";
 import { runJobs } from "../core/app/jobRun";
@@ -293,12 +294,12 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     const channel = previewChannel();
     // With the person's own data in it the page is locked, and has none of the parts that tell Builder what is on it.
     if (draft.app && pointer?.real) {
-      return { channel, real: pointer.real.ids, html: buildAppDoc(draft.app.html, { theme, textScale: textScaleNow(), motion: motionNow(), real: true, ...(kv ? { kv } : {}), ...(pointer.views ? { views: true } : {}) }, channel) };
+      return { channel, real: pointer.real.ids, html: buildAppDoc(draft.app.html, { theme, icon: drawnUrl(draft), textScale: textScaleNow(), motion: motionNow(), real: true, ...(kv ? { kv } : {}), ...(pointer.views ? { views: true } : {}) }, channel) };
     }
     if (tried.current?.base !== base && !tried.current?.mine) tried.current = null;
     const held = tried.current?.kv ?? kv;
     const html = draft.app
-      ? buildAppDoc(draft.app.html, { theme, textScale: textScaleNow(), motion: motionNow(), tried: true, documents: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
+      ? buildAppDoc(draft.app.html, { theme, icon: drawnUrl(draft), textScale: textScaleNow(), motion: motionNow(), tried: true, documents: true, ...(held ? { kv: held } : {}), ...(pointer && pointer.point !== false ? { point: true } : {}), ...(pointer?.hand ? { hand: true } : {}), ...(pointer?.words ? { words: true } : {}), ...(pointer?.look ? { look: true } : {}), ...(pointer?.where ? { where: true } : {}), ...(pointer?.spots ? { spots: true } : {}), ...(pointer?.together ? { together: pointer.together } : {}), ...(pointer?.watch ? { watch: true } : {}), ...(pointer?.pointAt ? { pointAt: true } : {}), ...(pointer?.views ? { views: true } : {}), ...(answers ? { answers: true } : {}), ...(pointer?.noted ? { noted: true } : {}) }, channel)
       : buildPreviewDoc(draft, { theme, endpointUp }, channel);
     return { channel, html };
   };

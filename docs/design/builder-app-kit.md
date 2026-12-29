@@ -106,6 +106,42 @@ arrow (`SELECT_CSS`, also in the form blocks); a big number is small enough for 
 wide as what is in it; in a narrow window the title goes to a second line before a button does, except beside a field; and no table or board
 pushes the page sideways.
 
+**Richer, and softer still.** The page has a tinted light from the top, `.lead-panel` runs from the app's colour to the hue beside it, a
+card stands on a deep, wide shadow, rows and views have symbols, and rings, bars and columns are thick shapes in two tones of one hue.
+
+## The frame
+
+An app with several views says so in its markup, and `core/app/kitFrame.ts` does the rest. Nothing else changes, so an app from before
+keeps its layout.
+
+| Markup | What it becomes |
+| --- | --- |
+| `.view-tabs.side` | From 1000px wide the views stand down the side, each with its symbol and a `.count`. Under that they are along the top. Beside an open record only the symbols are left. |
+| `.mark-tile.app-mark` | The app's own icon beside its name. Where Builder drew one, the page shows that drawing (`drawnUrl`); else the symbol the page names. |
+| `.overview` | The first view as a grid that fills the window: a child takes a third, `.half`, `.two-thirds` or `.whole`, and the cards of a row are of one height. |
+
+What Mini adds under a page (its jobs, records from other apps) stands under the cards, not under the side.
+
+## Symbols
+
+`data-icon="phone"` puts a symbol in front of a button, a view, a menu row, a tile or a heading. The drawings are Mini's own icons
+(`core/app/kitIcons.ts`), put into a page as masks, so they take the colour of the words, and only the ones the page names. A name Mini
+does not have shows nothing. The writer is given the list of names.
+
+## Insights
+
+`insights(div, table, { by, date, sum, format, records })` draws a whole view of totals (`core/app/insights.ts`): the last 7 days, 30 days, 3
+months or all; each figure beside the stretch before it; how it went; a bar list for each field in `by`, where every bar opens its
+records; and Print. The stretches end today and are as long as the one before, so a month that has only begun is never held against a
+whole one.
+
+## What the first prompt plans
+
+People should not have to ask again for what an app of its kind plainly needs. So the plan has three to five views (an overview of what
+needs attention, one for each main kind, insights), what happens at each step of the work, and what the app uses of Mini where it fits: a
+reminder at a time, work at set hours, a line typed in the launcher, a tool for the Agent, a Home widget, printing. A plan may be up to
+16,000 characters, since a shorter limit cut off its last part, the steps to try. The app still has to fit in one file.
+
 ## Calm motion
 
 What a press did can be seen, in every made app and with no word of it in the app's own code (`core/app/calm.ts`):
@@ -207,7 +243,7 @@ block for what is particular to the app and to leave the base classes and colour
 
 The numbers were changed together; the comment above `MIN_TOKENS` in `core/app/prompt.ts` has the sums. In short: a
 new app's reply budget is 16,000 tokens (at most 22,000 for a large file being rewritten), the whole build prompt is
-kept inside 24,000 tokens, and the prompts name 20-35 KB as the usual size. The checks warn over 48 KB and treat
+kept inside 24,000 tokens, and the prompts ask for less than 65 KB. The checks warn over 64 KB and treat
 more than an app may hold as an error: 160 KB, or 96 KB with an AI model that takes in less than 100,000 tokens at once
 (`prompt.ts` `sourceLimit`). A change to a file over 60 KB is told its size and what is left. The kit and the style
 element are put in by Mini, so none of those bytes count against the app.

@@ -157,6 +157,9 @@ export function faceSvg(face: AppFace): string {
 /** The icon as an image address. */
 export const faceUrl = (face: AppFace): string => `data:image/svg+xml,${encodeURIComponent(faceSvg(face).trim())}`;
 
+/** The icon Mini drew for the app, for the tile beside its name in the page (app/kitFrame.ts). None: the tile keeps the symbol the page gave it. */
+export const drawnUrl = (d: FaceSource): string | undefined => { const face = faceOf(d); return drawnFiles(face.drawn) ? faceUrl(face) : undefined; };
+
 /** A mark from storage, or undefined when it cannot be drawn. */
 export function reviveMark(raw: unknown): AppMark | undefined {
   const { glyph, colour } = (raw && typeof raw === "object" ? raw : {}) as { glyph?: unknown; colour?: unknown };

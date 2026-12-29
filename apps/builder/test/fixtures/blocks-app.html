@@ -22,6 +22,7 @@
       <section class="panel"><h2>Value by stage</h2><br><div id="split"></div></section>
       <section class="panel"><h2>Value by client</h2><br><div id="rows"></div></section>
     </div>
+    <div id="sums"></div>
   </section>
 </main>
 <script type="application/json" data-mini-tables>
@@ -60,6 +61,7 @@ function draw() {
   chart($("line"), { rows: days(all.map((r) => ({ at: r.start, n: r.value })), "at", "n", 30), kind: "line", format: (v) => money.format(v), label: "Value per day" });
   chart($("split"), { rows: STAGES.map((s) => ({ label: s, value: total(all.filter((r) => r.stage === s)) })), kind: "split", format: (v) => money.format(v), label: "Value by stage" });
   chart($("rows"), { rows: clients.all().map((c) => ({ label: c.name, value: total(all.filter((r) => r.client === c.id)) })), kind: "bars", format: (v) => money.format(v), label: "Value by client" });
+  insights($("sums"), "jobs", { by: ["stage", "client"], date: "start", sum: "value", format: (v) => money.format(v) });
 }
 $("add").addEventListener("click", () => open(null));
 $("tabs").addEventListener("click", (e) => {

@@ -22,6 +22,8 @@
 
 import { BLOCK_NEEDS, BLOCK_PARTS, BLOCKS, COMPOSED } from "./blocks";
 import { STILL_CSS } from "./calm";
+import { FRAME_CLASSES, FRAME_CSS, FRAME_PART_CLASSES, markCss } from "./kitFrame";
+import { symbolCss } from "./kitIcons";
 import { LOOK_CLASSES, LOOK_CSS, LOOK_PARTS_CSS, SELECT_CSS, TONE_VARS_CSS } from "./kitLook";
 import { ROOM_CSS } from "./kitRoom";
 import { WIDE_CSS } from "./wideRoom";
@@ -270,10 +272,11 @@ export const APP_KIT_CLASSES: ReadonlyArray<readonly [name: string, use: string]
   ["form-error", "the sentence that says what did not fit"],
   ["menu-list", "the buttons a More button opens, inside a .menu-anchor with it; hidden closes it"],
   ...LOOK_CLASSES,
+  ...FRAME_CLASSES,
 ];
 
 /** Classes that go with one of those, named in its words. */
-export const APP_KIT_PART_CLASSES = ["table-wrap", "cell-number", "whole", "menu-anchor"] as const;
+export const APP_KIT_PART_CLASSES = ["table-wrap", "cell-number", "whole", "menu-anchor", ...FRAME_PART_CLASSES] as const;
 
 /** `APP_KIT_CLASSES` as the model reads them, in one line. */
 export const APP_KIT_CLASS_TEXT = APP_KIT_CLASSES.map(([name, use]) => `.${name} (${use})`).join("; ");
@@ -389,15 +392,15 @@ export function appKitCss(html?: string): string {
   const room = [...WIDE_CSS, ...ROOM_CSS].join("\n");
   if (html === undefined) return `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const style = readStyle(html);
-  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${room}` : `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
+  if (style) return style.soft ? `${APP_KIT_CSS}\n${LOOK_CSS.join("\n")}\n${FRAME_CSS.join("\n")}\n${symbolCss(html)}\n${room}` : `${APP_KIT_CSS}\n${SELECT_CSS}\n${room}`;
   const own = ownedByApp(html);
   const gone = (name: string) => own.classes.includes(name) || own.classes.includes(LEGACY_NEEDS[name] ?? "");
   return [...VARS_CSS, ...(own.base ? [] : LEGACY_BASE_CSS), ...LEGACY_CLASS_CSS.flatMap(([owner, rules]) => (gone(owner) ? [] : rules))].join("\n");
 }
 
-/** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page). */
-export function appKitStyle(html?: string): string {
-  const room = html === undefined ? "" : languageCss(pageLanguage(html));
+/** The kit as the <style> element the preview and the installed page put before the app's own styles (`html`: that app's page, `icon`: the drawing of its icon as a data: address). */
+export function appKitStyle(html?: string, icon?: string): string {
+  const room = html === undefined ? "" : [icon && readStyle(html)?.soft && html.includes("app-mark") ? markCss(icon) : "", languageCss(pageLanguage(html))].filter(Boolean).join("\n");
   // What stops motion is no part of a style: it is for every app, also one made before styles.
   return `<style ${APP_KIT_ATTR}>\n${sizesByText(`${appKitCss(html)}${room ? `\n${room}` : ""}\n${STILL_CSS.join("\n")}`)}\n</style>`;
 }

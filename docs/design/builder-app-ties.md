@@ -21,6 +21,8 @@ each of which opens. The button says how many go: **Remove**, or **Remove all 4*
 - `done(undo, record)` is called once it is gone. `undo()` brings back everything that went and every link that was emptied. A record that
   somebody changed since keeps what they wrote.
 - `parts` are pairs of a table and its link: `[["visits", "client"], ["photos", "visit"]]`. What belongs to a part goes with it.
+- **A table can say it once.** `"partOf": "client"` beside its `fields` names the link that says what its records belong to: comments, lines,
+  payments, history. They then go with it and come back with it, also from the editor, with no `parts` given.
 - **It is worked out again on the press.** When a teammate added a visit while the question was up, that is said first, and nothing is removed.
 - **It reads what this page has.** Links from other apps are not looked for, so nothing is said about them.
 - A person who may not remove it is asked nothing: the shared records refuse it, as before.

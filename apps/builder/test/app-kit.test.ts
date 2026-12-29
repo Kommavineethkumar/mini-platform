@@ -1,3 +1,4 @@
+import { FRAME_CSS } from "../src/core/app/kitFrame";
 // The app kit (core/app/kit.ts): the stylesheet Mini supplies to every generated html app. It must be in the preview and in
 // the installed page, before the app's own styles, and the prompt must describe exactly what it holds. A new app (with
 // the style element look.ts writes) always gets all of it; an app made before styles keeps the look it had.
@@ -71,18 +72,18 @@ const declared = (block: string) => [...block.matchAll(/(--[\w-]+)\s*:/g)].map((
 
 describe("the kit stylesheet", () => {
   it("stays small", () => {
-    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(16 * 1024);
+    expect(new TextEncoder().encode(APP_KIT_CSS).length).toBeLessThan(17 * 1024);
   });
 
   it("defines exactly the classes the prompt teaches, the ones the page structures use, and .wide for older apps", () => {
     const expected = [...APP_KIT_CLASSES.map(([name]) => name), ...APP_KIT_FRAME_CLASSES, ...APP_KIT_PART_CLASSES, "wide"];
-    expect(classesIn(APP_KIT_CSS).sort()).toEqual(expected.sort());
+    expect([...new Set([...classesIn(APP_KIT_CSS), ...classesIn(FRAME_CSS.join("\n"))])].sort()).toEqual(expected.sort());
   });
 
   it("uses only the colour variables it tells apps about and the layout variables look.ts sets, each of those with a fallback", () => {
     const used = [...new Set([...APP_KIT_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1] ?? ""))];
     // The tones and what a part is given on itself (its tone, how full a meter is, the lead panel's colours) are the kit's own. `--mini-saves` is set by saving.ts.
-    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), ...Object.keys(TONES).map((tone) => `--tone-${tone}-light`), ...APP_TONE_VARS, "--tone", "--v", "--mini-saves"];
+    const parts = [...Object.keys(TONES).map((tone) => `--tone-${tone}`), ...Object.keys(TONES).flatMap((tone) => [`--tone-${tone}-light`, `--tone-${tone}-mid`]), ...APP_TONE_VARS, "--tone", "--v", "--mini-saves"];
     const known = new Set<string>([...APP_KIT_VARS, ...APP_KIT_LAYOUT_VARS, ...parts]);
     expect(used.filter((v) => !known.has(v))).toEqual([]);
     for (const name of APP_KIT_LAYOUT_VARS) {
@@ -292,11 +293,11 @@ describe("an app made before the kit", () => {
 describe("the prompt and the kit", () => {
   it("the system prompt names no class the kit lacks and no variable an app may not use", () => {
     const prompt = systemPrompt();
-    const kitClasses = new Set(classesIn(APP_KIT_CSS));
+    const kitClasses = new Set(classesIn([APP_KIT_CSS, ...FRAME_CSS].join("\n")));
     const named = [...new Set([...prompt.matchAll(/(?<![\w)])\.([a-z][a-z-]*)\b/g)].map((m) => m[1] ?? ""))];
     expect(named.filter((n) => !kitClasses.has(n))).toEqual([]);
     const vars = [...new Set([...prompt.matchAll(/(--[a-z][\w-]*)/g)].map((m) => m[1] ?? ""))];
-    const may = new Set<string>([...APP_KIT_VARS, ...Object.keys(TONES).flatMap((tone) => [`--tone-${tone}`, `--tone-${tone}-light`]), ...APP_TONE_VARS, "--r-panel", "--r-control", "--r-field", "--v"]);
+    const may = new Set<string>([...APP_KIT_VARS, ...Object.keys(TONES).flatMap((tone) => [`--tone-${tone}`, `--tone-${tone}-light`, `--tone-${tone}-mid`]), ...APP_TONE_VARS, "--r-panel", "--r-control", "--r-field", "--v"]);
     expect(vars.filter((v) => !may.has(v))).toEqual([]);
   });
 

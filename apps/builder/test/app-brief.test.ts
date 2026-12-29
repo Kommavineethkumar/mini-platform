@@ -92,7 +92,7 @@ describe("the meta-prompt", () => {
     expect(text).toContain("Omit optional extras before adding another toolbar.");
     expect(text).toContain("A small tool is one view with 3–5 linked actions, finished.");
     expect(text).toContain("SCREEN: <main object, labelled result, primary action, selected item if any>");
-    expect(text).toContain("FEATURES: <action → state change → visible result, including invalid input and recovery>");
+    expect(text).toContain("FEATURES: <action → state change → visible result, including invalid input and recovery; view by view, everything that is done there>");
     expect(text).not.toContain("search, dates, statuses, history and summaries");
   });
 

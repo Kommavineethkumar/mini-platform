@@ -425,6 +425,6 @@ describe("what the models are told", () => {
 
   it("the plan says in everyday words what the app keeps, and works a short request out", () => {
     expect(briefSystemPrompt()).toMatch(/KEEPS: <one line for each kind of thing/);
-    expect(briefSystemPrompt()).toContain("however short it is");
+    expect(briefSystemPrompt()).toContain("also when the request is three words long");
   });
 });

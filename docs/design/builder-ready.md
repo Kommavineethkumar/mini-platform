@@ -102,7 +102,7 @@ Asked for a stock list app, the Agent need not have a model write one (`core/rea
   can be changed by hand (`builder-fields.md`). A model asked for a change edits those constants first; the
   plan kept on the first turn (`planOf`) says so, and says what the app is for.
 - **Forms, boards, calendars, charts and Undo are the kit's blocks** (`app/blocks.ts`), so a ready-made app gets better with them.
-- **41 to 53 KB each,** some 36 KB of it the shared script and styles, so Builder warns about the size of one from 56 KB (48 KB for a page with no
+- **41 to 57 KB each,** some 36 KB of it the shared script and styles, so Builder warns about the size of one from 58 KB (64 KB for a page with no
   such script). `test/ready.test.ts` holds them to it, so a new part of the shared script or styles goes between `//#name` and `//#end` when not
   every app needs it.
 - The files that hold the apps load only when one is used or pictured.

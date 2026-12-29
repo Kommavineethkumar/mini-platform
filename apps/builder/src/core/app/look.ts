@@ -16,6 +16,7 @@
 // Pure: no DOM, no Preact.
 
 import { EVERYDAY_SIGNATURES } from "./everyday";
+import { INSIGHTS_SIGNATURE } from "./insights";
 import { WAYS_SIGNATURE } from "./ways";
 
 export const LAYOUTS = ["focus", "list-detail", "board", "dashboard", "canvas"] as const;
@@ -123,7 +124,10 @@ function lch(l: number, c: number, h: number): Hex {
  * `deep` can be read on `light` (4.5:1). At night they keep their order and `light` is the darkest. A greyish colour stays greyish.
  */
 export interface Tones { light: Hex; mid: Hex; strong: Hex; deep: Hex }
-export interface SoftColours extends Tones { page: Hex; card: Hex; border: Hex; pale: Hex; accent: Hex; on: string; lit: Hex }
+/** `near` is `light` in the hue beside it: a second light on the page and in its one large fill, as an icon has two. */
+export interface SoftColours extends Tones { near: Hex; page: Hex; card: Hex; border: Hex; pale: Hex; accent: Hex; on: string; lit: Hex }
+/** From reds and yellows the hue beside goes back toward rose, from the others on toward violet: never into a dull green or brown. */
+const beside = (h: number): number => { const at = (((h * 180) / Math.PI) % 360 + 360) % 360; return h + ((at > 335 || at < 125 ? -42 : 42) * Math.PI) / 180; };
 /* style-ok: colours for the generated app, not Mini */
 export function softColours(hex: Hex, theme: "light" | "dark"): SoftColours {
   const [l, c, h] = lchOf(hex), k = Math.min(1, c / 0.1), day = theme === "light";
@@ -137,9 +141,10 @@ export function softColours(hex: Hex, theme: "light" | "dark"): SoftColours {
     }
     return day ? "#000000" : "#ffffff"; // style-ok
   };
-  const card = day ? ("#ffffff" as Hex) : lch(0.225, 0.009 * k, h); // style-ok
-  const page = day ? lch(0.982, 0.006 * k, h) : lch(0.172, 0.006 * k, h);
+  const card = day ? ("#ffffff" as Hex) : lch(0.228, 0.012 * k, h); // style-ok
+  const page = day ? lch(0.976, 0.0095 * k, h) : lch(0.168, 0.009 * k, h);
   const light = day ? lch(0.91, 0.06 * k, h) : lch(0.37, 0.07 * k, h);
+  const near = day ? lch(0.92, 0.055 * k, beside(h)) : lch(0.36, 0.065 * k, beside(h));
   const mid = day ? lch(0.79, 0.125 * k, h) : lch(0.56, 0.12 * k, h);
   const strong = until(day ? 0.67 : 0.7, 0.17 * k, (x) => contrast(x, card) >= 3);
   const deep = until(day ? 0.42 : 0.88, (day ? 0.12 : 0.06) * k, (x) => contrast(x, light) >= 4.5);
@@ -149,7 +154,7 @@ export function softColours(hex: Hex, theme: "light" | "dark"): SoftColours {
   const accent = until(day ? Math.min(l, 0.64) : Math.max(l, 0.74), Math.min(c, day ? 0.19 : 0.13), reads), on = onAccent(accent);
   // The main button's lighter edge: as much light as its words allow.
   const [al, ac] = lchOf(accent), lit = [0.06, 0.045, 0.03, 0.015].map((n) => lch(Math.min(0.98, al + n), ac, h)).find((x) => contrast(x, on) >= 4.5) ?? accent;
-  return { light, mid, strong, deep, page, card, border, pale, accent, on, lit };
+  return { light, near, mid, strong, deep, page, card, border, pale, accent, on, lit };
 }
 
 /** Spacing and control sizes the kit reads (each with today's value as its fallback, so `regular` changes nothing). */
@@ -166,7 +171,10 @@ export const DISPLAY_FACES: Readonly<Record<Display, string | null>> = {
 };
 
 /** The corners of the soft look, round as an icon's (the kit reads each with the older, smaller value as its fallback). */
-const SOFT_CORNERS = "--r-panel:22px;--r-control:12px;--r-field:12px;--r-tag:999px";
+const SOFT_CORNERS = "--r-panel:26px;--r-control:14px;--r-field:14px;--r-tag:999px";
+
+/** The room of the soft look: cards and controls breathe more, and a compact app stays compact. */
+const SOFT_ROOM: Readonly<Record<Density, string>> = { regular: ";--panel-pad:22px;--control:38px;--field:42px", compact: ";--panel-pad:16px" };
 
 /** The page column: 760px for one task, 1040px where two things sit side by side. */
 export const LAYOUT_WIDTH: Readonly<Record<Layout, number>> = { focus: 760, "list-detail": 1040, board: 1040, dashboard: 1040, canvas: 1040 };
@@ -214,10 +222,10 @@ function softVars(accent: Accent | Hex, theme: "light" | "dark"): string {
   const c = softColours(isHex(accent) ? accent : (ACCENT_COLOURS[accent].light[0] as Hex), theme);
   return [
     `--accent:${c.accent};--on-accent:${c.on};--accent-soft:${c.pale};--accent-lit:${c.lit}`,
-    `--accent-light:${c.light};--accent-mid:${c.mid};--accent-strong:${c.strong};--accent-deep:${c.deep}`,
+    `--accent-light:${c.light};--accent-near:${c.near};--accent-mid:${c.mid};--accent-strong:${c.strong};--accent-deep:${c.deep}`,
     `--page:${c.page};--card:${c.card};--border:${c.border}`,
     // Shadows are the colour itself by day and plain dark at night; what is raised in a trough is a card by day and lighter at night.
-    theme === "light" ? `--soft-shade:${c.deep};--soft-raised:${c.card}` : `--soft-shade:#000000;--soft-raised:${c.light}`, // style-ok
+    theme === "light" ? `--soft-shade:${c.deep};--soft-raised:${c.card}` : `--soft-shade:#000000;--soft-shine:7%;--soft-raised:${c.light}`, // style-ok
   ].join(";");
 }
 
@@ -231,7 +239,7 @@ export function styleCss(input: Style): string {
   // In the soft look the heading face is also the face of its large numbers.
   const faced = soft ? "h1,h2,.result>strong,.stat-row strong" : "h1,h2";
   return [
-    `body{${theme("light")};--page-max:${width}px;${DENSITY_VARS[style.density]}${soft ? `;${SOFT_CORNERS}` : ""}}`,
+    `body{${theme("light")};--page-max:${width}px;${DENSITY_VARS[style.density]}${soft ? `;${SOFT_CORNERS}${SOFT_ROOM[style.density]}` : ""}}`,
     `:root.dark body,:root[data-theme="dark"] body{${theme("dark")}}`,
     `@media (prefers-color-scheme:dark){:root:not(.light):not([data-theme="light"]) body{${theme("dark")}}}`,
     ...(face ? [`${faced}{font-family:${face}}`] : []),
@@ -257,13 +265,29 @@ export const HELPER_SIGNATURES = [
   'const form = fields(div, "leads", record or {}) -> the labelled inputs alone, for a form that is no dialog; leads.add(form.read()) or leads.update(id, form.read(), opened) in try/catch with form.error(err.message); form.focus(), form.dirty(). Call it when the form opens, not at each redraw',
   ...EVERYDAY_SIGNATURES,
   WAYS_SIGNATURE,
+  INSIGHTS_SIGNATURE,
   'board(div, { columns: ["New", "Won"], records, by: "stage", title: (r) => r.company, sub: (r) => r.owner, onMove: (id, column) => leads.update(id, { stage: column }), onOpen: (id) => editor("leads", leads.get(id)) }): drag, keys and a Move menu, with Undo',
   'month(div, { records, date: "due", end: "until", title: (r) => r.name, at: "2026-12", onMove: (id, values) => leads.update(id, values), onOpen: (id) => ..., onDay: ("2026-12-24") => ..., onMonth: ("2027-01") => ... }): onMove makes records movable, with Undo',
   'chart(div, { rows: [{ label, value }], kind: "bars", "line" or "split" (shares of a total), format: (v) => money(v), label: "Spending per day" })',
   'picker(div, { options: ["All", "Open"], value, onPick: (v) => ..., label: "Show" }): a filter; undoToast("Lead removed", () => leads.restore(removed))',
 ].join("\n");
 
-const HEADER = (action: string) => `  <header class="toolbar"><div class="grow"><h1>Title</h1><p class="sub">What matters today, in one line</p></div><button class="button primary" id="add">${action}</button></header>`;
+const APP_MARK = '<span class="mark-tile app-mark" data-icon="SUBJECT" aria-hidden="true"></span>';
+const HEADER = (action: string) => `  <header class="toolbar">${APP_MARK}<div class="grow"><h1>Title</h1><p class="sub">What matters today, in one line</p></div><button class="button primary" id="add" data-icon="plus">${action}</button></header>`;
+/** Only for an app of two or more views, which most are. */
+const VIEWS = (second: string, first = "overview") => [
+  "  <!-- with two or more views: -->",
+  `  <nav class="view-tabs side" role="tablist" aria-label="Views"><button role="tab" aria-selected="${first === "overview"}" data-view="overview" data-icon="home">Overview</button><button role="tab" aria-selected="${first === "items"}" data-view="items" data-icon="list">${second} <span class="count">3</span></button><button role="tab" aria-selected="false" data-view="insights" data-icon="chart">Insights</button></nav>`,
+].join("\n");
+const OVERVIEW = (hidden = "") => [
+  `  <section data-tab="overview" class="overview"${hidden}>`,
+  '    <section class="panel two-thirds"><div class="toolbar"><h2 class="grow">Needs you now</h2><span class="tag" data-tone="bad">2 late</span></div><ul class="list"><!-- rows with their action --></ul></section>',
+  '    <section class="panel lead-panel"><p class="result"><span class="sub">Left this month</span><strong class="digits">$140.00</strong></p><div class="meter-bar" role="progressbar" aria-label="Share of the budget" style="--v:0.62"></div><p class="sub">$12.40 less than last month</p></section>',
+  '    <section class="panel half"><h2>Next seven days</h2><!-- a strip of days or a list --></section>',
+  '    <section class="panel half"><h2>Last 14 days</h2><div id="per-day"></div></section><!-- chart(perDay, { rows: days(...), ... }) -->',
+  "  </section>",
+].join("\n");
+const INSIGHTS = '  <section data-tab="insights" hidden><div id="insights"></div></section><!-- insights(insightsDiv, ...) draws the whole view -->';
 const ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
 const EMPTY = `<div class="empty" id="empty" hidden>${ART}<h2>Nothing here yet</h2><p>One line on what to add.</p></div>`;
 const MORE = '<button class="button quiet" id="more" aria-haspopup="menu">More</button>';
@@ -272,7 +296,7 @@ const ROW = '<li class="item"><span class="mark-tile" data-tone="teal" aria-hidd
 const FRAMES: Readonly<Record<Layout, string>> = {
   focus: [
     '<main class="page">',
-    `  <header class="toolbar"><div class="grow"><h1>Title</h1><p class="sub">One line on what this does</p></div>${MORE}</header>`,
+    `  <header class="toolbar">${APP_MARK}<div class="grow"><h1>Title</h1><p class="sub">One line on what this does</p></div>${MORE}</header>`,
     '  <section class="panel center">',
     "    <!-- the picture of the app's own data, or the result as one large number -->",
     '    <p class="result big"><span class="sub">Result label</span><strong class="digits" id="result">0</strong></p>',
@@ -286,6 +310,9 @@ const FRAMES: Readonly<Record<Layout, string>> = {
   "list-detail": [
     '<main class="page">',
     HEADER("New item"),
+    VIEWS("Items"),
+    OVERVIEW(),
+    '  <section data-tab="items" hidden>',
     '  <div class="panes" id="panes"><!-- set data-view="detail" to show the item on a narrow screen -->',
     '    <section class="panel pane-index" aria-label="All items">',
     '      <div id="find"></div><!-- finder(find, ...) -->',
@@ -300,32 +327,36 @@ const FRAMES: Readonly<Record<Layout, string>> = {
     `      <div class="toolbar">${MORE}</div>`,
     "    </section>",
     "  </div>",
+    "  </section>",
+    INSIGHTS,
     "</main>",
   ].join("\n"),
   board: [
     '<main class="page">',
     HEADER("Add card"),
+    VIEWS("Board", "items"),
+    OVERVIEW(" hidden"),
+    '  <section data-tab="items">',
     '  <div class="toolbar"><div id="find" class="grow"></div><span class="sub" id="count">9 cards, 2 late</span></div><!-- finder(find, ...): the board draws what it lets through -->',
     '  <div id="board"></div><!-- board(boardDiv, { ... }) draws the lanes, counts, cards and the ways to move them, or recordViews(...) with first: "board" -->',
     `  ${EMPTY}`,
+    "  </section>",
+    INSIGHTS,
     "</main>",
   ].join("\n"),
   dashboard: [
     '<main class="page">',
     HEADER("Add entry"),
-    '  <div class="dash">',
-    '    <section class="panel lead-panel"><p class="result"><span class="sub">This week</span><strong class="digits" id="total">$0.00</strong></p>',
-    '      <p class="sub" id="change">Up $12.40 on last week</p><div class="meter-bar" id="share" role="progressbar" aria-label="Share of the budget" style="--v:0.62"></div></section>',
-    '    <section class="panel"><h2>Last 14 days</h2><div id="per-day"></div></section><!-- chart(perDay, { rows: days(...), ... }) -->',
-    "  </div>",
-    '  <div class="stat-row"><div><span class="sub">Largest</span><strong>$84.00</strong><span class="sub">Groceries</span></div><div><span class="sub">Each day</span><strong>$21.10</strong></div><div><span class="sub">Left</span><strong>$140.00</strong></div></div>',
-    `  <section class="panel"><h2>History</h2><ul class="list" id="items">${ROW}</ul>`,
-    `  ${EMPTY}</section>`,
+    VIEWS("Entries"),
+    OVERVIEW(),
+    `  <section data-tab="items" hidden><section class="panel"><div id="find"></div><!-- finder(find, ...) --><ul class="list" id="items">${ROW}</ul>`,
+    `  ${EMPTY}</section></section>`,
+    INSIGHTS,
     "</main>",
   ].join("\n"),
   canvas: [
     '<main class="page">',
-    `  <header class="toolbar"><h1 class="grow">Title</h1><button class="button" id="undo">Undo</button><button class="button primary" id="add">Add shape</button></header>`,
+    `  <header class="toolbar">${APP_MARK}<h1 class="grow">Title</h1><button class="button" id="undo" data-icon="undo">Undo</button><button class="button primary" id="add">Add shape</button></header>`,
     '  <div class="workspace">',
     '    <section class="stage" aria-label="Canvas"><svg id="stage" role="img" aria-label="Drawing"><!-- each shape tabindex="0"; Enter selects it --></svg></section>',
     '    <aside class="panel inspector" aria-label="Selected shape">',

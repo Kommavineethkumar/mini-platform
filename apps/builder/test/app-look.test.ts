@@ -2,7 +2,7 @@
 // value written by code. The accents must read in light and dark, the element must be one, marked and code-written,
 // and each layout's example structure must use only classes the kit has.
 import { describe, expect, it } from "vitest";
-import { APP_HELPERS, APP_KIT_CLASSES, APP_KIT_CSS, APP_KIT_FRAME_CLASSES, APP_KIT_LAYOUT_VARS, HELPER_NAMES, helpersFor } from "../src/core/app/kit";
+import { APP_HELPERS, APP_KIT_CLASSES, APP_KIT_CSS, APP_KIT_FRAME_CLASSES, APP_KIT_LAYOUT_VARS, APP_KIT_PART_CLASSES, HELPER_NAMES, helpersFor } from "../src/core/app/kit";
 import {
   ACCENTS,
   ACCENT_COLOURS,
@@ -181,12 +181,12 @@ describe("applyStyle and readStyle", () => {
 });
 
 describe("frameFor", () => {
-  const kitClasses = new Set<string>([...APP_KIT_CLASSES.map(([n]) => n), ...APP_KIT_FRAME_CLASSES]);
+  const kitClasses = new Set<string>([...APP_KIT_CLASSES.map(([n]) => n), ...APP_KIT_FRAME_CLASSES, ...APP_KIT_PART_CLASSES]);
 
   for (const layout of LAYOUTS) {
     it(`${layout}: a short structure that uses only kit classes, with one primary action and an empty or result slot`, () => {
       const { markup } = frameFor({ ...DEFAULT_STYLE, layout });
-      expect(markup.split("\n").length).toBeLessThanOrEqual(25);
+      expect(markup.split("\n").length).toBeLessThanOrEqual(32);
       const used = [...markup.matchAll(/class="([^"]+)"/g)].flatMap((m) => (m[1] ?? "").split(/\s+/));
       expect(used.filter((c) => !kitClasses.has(c))).toEqual([]);
       expect(markup.replace(/<dialog[\s\S]*?<\/dialog>/g, "").match(/button primary/g)).toHaveLength(1);
@@ -203,7 +203,7 @@ describe("frameFor", () => {
     expect(m("list-detail")).toContain('<div id="find"></div><!-- finder(find, ...) -->');
     const dash = m("dashboard");
     expect(dash.indexOf('class="result"')).toBeLessThan(dash.indexOf("chart(perDay"));
-    expect(dash.indexOf("chart(perDay")).toBeLessThan(dash.indexOf("<h2>History"));
+    expect(dash.indexOf("chart(perDay")).toBeLessThan(dash.indexOf('id="insights"'));
     expect(m("canvas")).toMatch(/class="stage"[\s\S]*class="panel inspector"/);
   });
 

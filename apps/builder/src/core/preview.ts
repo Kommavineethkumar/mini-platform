@@ -178,6 +178,8 @@ export const previewSandbox = (d: Pick<Draft, "app">): string => (d.app ? "allow
 
 export interface AppPreviewOptions {
   theme: "light" | "dark";
+  /** The app's icon as a data: address (appIcon.ts `drawnUrl`), which a page with an `.app-mark` shows beside its name. */
+  icon?: string;
   /** What localStorage holds at start, keyed as the app names it (the "With sample data" fixture). Absent: empty. */
   kv?: Record<string, unknown>;
   /**
@@ -305,7 +307,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const shots = o.shots && !o.smoke ? `\n(${inScript(bootShots.toString())})(window, ${asJson({ ...screens, ...(o.shots === "first" ? { settle: 40, wait: 60 } : { settle: SHOT_SETTLE_MS, wait: SHOT_WAIT_MS }) })}, ${inScript(screenTabs.toString())});` : "";
   const boot = `${room}\n${inScript(languageBoot(page, (!o.smoke && (globalThis as { miniHome?: Home }).miniHome) || null))}\n${inScript(daysSource(scriptText(page), Boolean(surfacesOf(page).tables)))}\n${inScript(appBootSource(surfacesOf(page), page, o.kv?.[SAMPLES_KEY] ? samplesAtStartSource() : ""))}\n${o.smoke ? `(${inScript(o.smoke)})(window, ${preview});` : `${preview};`}${pointer}${words}${look}${where}${spots}${watch}${pointAt}${tour}${test}${views}${shots}`;
   // Changed by hand, each part of the page says which tag of it it is (core/hand.ts).
-  const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${documents ? CSP_DOCUMENTS : CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page)}\n<script>${boot}</script>\n`);
+  const doc = appPage(pointer && o.hand ? markSource(page) : page, `\n${documents ? CSP_DOCUMENTS : CSP_META}\n<style>${inStyle(previewTokens)}</style>\n${appKitStyle(page, o.icon)}\n<script>${boot}</script>\n`);
   return real ? lockPage(doc, CSP_META) : doc;
 }
 

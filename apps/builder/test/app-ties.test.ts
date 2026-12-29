@@ -4,6 +4,7 @@
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { blocksFor } from "../src/core/app/kit";
+import { readTables } from "../src/core/app/records";
 import { appBootSource } from "../src/core/app/runtime";
 import { surfacesOf } from "../src/core/app/surfaces";
 
@@ -12,6 +13,7 @@ const TABLES = {
   jobs: { one: "job", title: "what", fields: { what: "text!", client: "link: clients" } },
   visits: { one: "visit", title: "day", fields: { day: "text!", client: "link!: clients" } },
   photos: { one: "photo", title: "name", fields: { name: "text!", visit: "link!: visits" } },
+  notes: { one: "note", title: "text", fields: { text: "text!", client: "link!: clients" }, partOf: "client" },
 };
 const SCRIPT = `for (const t of ${JSON.stringify(Object.keys(TABLES))}) mini.table(t);`;
 const page = (lang = "en") => `<!doctype html><html lang="${lang}"><head><title>Clients</title></head><body><main></main><script type="application/json" data-mini-tables>${JSON.stringify(TABLES)}</script><script>${SCRIPT}</script></body></html>`;
@@ -231,5 +233,21 @@ describe("removing a record", () => {
     p.press("Remove");
     expect(p.mini.table("clients").get("c2")).toBeNull();
     expect(form()?.open ?? false).toBe(false);
+  });
+
+  it("takes along what its table calls a part, and brings it back", async () => {
+    const p = await open({ ...SEED, "tb:notes:n1": rec("n1", { text: "Called", client: "c3" }) });
+    p.remove("clients", "c3");
+    expect(p.says()).toContain("Removed with it.");
+    p.press("Remove all 2");
+    expect([p.mini.table("clients").get("c3"), p.mini.table("notes").all()]).toEqual([null, []]);
+    p.undo();
+    expect(p.mini.table("notes").get("n1")).toMatchObject({ text: "Called", client: "c3" });
+  });
+
+  it("asks for a link when a table says what it is part of", () => {
+    const html = page().replace('"partOf":"client"', '"partOf":"owner"');
+    expect(readTables(html).problems.join()).toContain('"partOf" of the table "notes"');
+    expect(readTables(page()).tables.find((t) => t.name === "notes")?.partOf).toBe("client");
   });
 });

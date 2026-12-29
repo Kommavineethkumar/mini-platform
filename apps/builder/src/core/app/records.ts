@@ -149,6 +149,8 @@ export interface TableSpec {
   steps?: Step[];
   /** What a record does by itself when a field becomes something (sdk/types/recordRules.ts). Absent: nothing. */
   rules?: RecordRule[];
+  /** The link that says whose part each of its records is ("partOf": a comment's "bug"): they go and come back with that one. */
+  partOf?: string;
   /** Who sees the records. Absent: this Mini only. Reserved for shared tables; nothing reads another value yet. */
   share?: string;
   /**
@@ -283,6 +285,8 @@ export function readTables(html: string): TablesRead {
     const own = fields.filter((f) => !f.works);
     const title = own.find((f) => f.name === wanted) ?? own.find((f) => f.type === "text" && f.required) ?? own.find((f) => f.type === "text") ?? own[0];
     if (wanted && title?.name !== wanted) problems.push(`"title" of the table "${given}" must be one of its fields${fields.some((f) => f.name === wanted) ? ", and not one that is worked out" : ""}.`);
+    const partOf = fields.find((f) => f.name === def.partOf && f.type === "link")?.name;
+    if (def.partOf !== undefined && !partOf) problems.push(`"partOf" of the table "${given}" must be one of its "link!" fields: the one that says what its records belong to.`);
     const share = plain(def.share, 20);
     const rawShareData = def.shareData;
     const shareData =
@@ -307,6 +311,7 @@ export function readTables(html: string): TablesRead {
       ...(repeats ? { repeats } : {}),
       ...(steps.length && stepPlanOf(fields) ? { steps } : {}),
       ...(acts.rules.length ? { rules: acts.rules } : {}),
+      ...(partOf ? { partOf } : {}),
       ...(share ? { share } : {}),
       ...(shareData !== undefined ? { shareData } : {}),
     });
@@ -449,14 +454,14 @@ Declare the tables once, before the app's script. A type is one of ${PLAIN_TYPES
 "checks": "1 to 5", "today or later", "after start" (a field), "3 to 20 characters". "defaults", for a new one: a value, "today", "me" (their name) or "last" (as before). Mini's forms check and keep drafts: write neither.
 In the script (not async; Mini saves):
 - const leads = mini.table("leads"); leads.all() -> copies, oldest first: id, createdAt, updatedAt and the fields. Empty is "" for text, null for a number, date or link, [] for a list or files. date is "YYYY-MM-DD", datetime "YYYY-MM-DDTHH:MM", yesno true or false, a link the other record's id (contacts.get(lead.contact) may be null).
-- leads.get(id); leads.add({ company: "Acme" }) -> it; leads.update(id, { stage: "Won" }) sets only those; leads.remove(id) -> the record; leads.restore(record) is its Undo. A change's: leads.restore(was, saved), from get() before and update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. People remove with mini.removeRecord("leads", id, (undo) => ...): it says what breaks.
+- leads.get(id); leads.add({ company: "Acme" }) -> it; leads.update(id, { stage: "Won" }) sets only those; leads.remove(id) -> the record; leads.restore(record) is its Undo. A change's: leads.restore(was, saved), from get() before and update(); null: changed since, theirs stays. null or "" clears one not required; a choice keeps its word. People remove with mini.removeRecord("leads", id, (undo) => ...): it says what breaks. A "link!" to it stops that, so a table of parts (comments, lines, payments, history) says "partOf": "lead", its "link!" field: they go and come back with it.
 - add and update throw an Error saying what does not fit: show err.message. Your own form saves with leads.update(id, values, opened), the record as it opened: what others changed stays.
 - Work that comes back (the rent): "repeats": "repeat: due | outcome" in a table with a status or a yesno "done". First the date that moves on, then what the next starts without. It is a choice of ${REPEAT_OPTIONS.map((o) => `"${o}"`).join(", ")}. Mini adds the next once one is finished: show open ones apart. table.next(id) -> the one that followed, or null.
 - What a stage does by itself, beside "fields": "rules": {"stage: Won": {"owner": "me", "followUp": "in 3 days", "note?": "Call"}} ("?": if empty; "me": who changed it; also "same as askedBy", "2 days before due"). Mini says why, with Undo. leads.why(id) -> { text, undo() } or null, for its page.
 ${STEPS_BUILD_TEXT}
 - leads.onChange(render): after every change, by anyone: never call it yourself. A table holds ${RECORD_LIMITS.rows.toLocaleString("en")} records: call all() once a redraw.
 - Show a long text with el.append(mini.long(lead.notes)): headings, lists, links, names.
-- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own: demo: true, never saved. Give 4 to 8 that differ, linked tables first, with ids; log lines too, never with add().
+- leads.examples([{ company: "Birch Dental", stage: "Talking" }]) shows examples until the person has a record of their own: demo: true, never saved. Give 4 to 8 that differ, linked tables first, with ids. A log (check-ins, payments, changes) has up to 300, over the last two months, so charts and streaks have something to show; never with add().
 ${FILES_BUILD_TEXT}
 - Mini's Records button imports, exports and backs up: write none.
 ${OPEN_RECORD_BUILD_TEXT}
@@ -2266,12 +2271,12 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           /** Shows these until the person has a record of their own. Never saved, and never seen outside the page. */
           examples: (list: unknown) => {
             if (!Array.isArray(list)) return;
-            starts.set(t.name, list.slice(0, 50));
+            starts.set(t.name, list.slice(0, 300));
             if (real) return;
             const into = examples.get(t.name) as Map<string, AppRecord>;
             const now = Date.now();
             const by = tools.numbers(t);
-            list.slice(0, 50).forEach((given, i) => {
+            list.slice(0, 300).forEach((given, i) => {
               const fields = tools.make(cfg.tables, t, given, null, rowsOf);
               const own = given && typeof given === "object" ? (given as { id?: unknown }).id : undefined;
               const id = typeof own === "string" && own ? own : tools.id();

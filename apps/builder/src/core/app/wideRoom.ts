@@ -49,7 +49,9 @@ export function bootBeside(win: Window & typeof globalThis): Beside {
   const room = () => {
     // A list and its open record are side by side already: a third column needs a very wide window.
     const two = Array.from(doc.querySelectorAll(".panes")).some((p) => shown(p.querySelector(".pane-index")) && shown(p.querySelector(".pane-detail")));
-    return win.innerWidth - wide() - 16 >= (two ? 1080 : 720) * text();
+    // Views down the side (kitFrame.ts) keep a strip of symbols beside an open record.
+    const side = shown(doc.querySelector(".page>.view-tabs.side")) && win.innerWidth >= 1000 * text() ? 90 : 0;
+    return win.innerWidth - wide() - 16 - side >= (two ? 1080 : 720) * text();
   };
   /** The id of the record a row is for, as Mini's blocks (longList, board) or the app wrote it. */
   const idOf = (row: Element | null | undefined) => String((row as { miniId?: unknown } | null | undefined)?.miniId ?? row?.getAttribute("data-id") ?? row?.querySelector("[data-id]")?.getAttribute("data-id") ?? "");
@@ -74,11 +76,13 @@ export function bootBeside(win: Window & typeof globalThis): Beside {
     const at = ["fixed", rtl ? "16px auto auto 16px" : "16px 16px auto auto", "0", `${wide()}px`, "none", "calc(100vh - 32px - var(--mini-dock,0px))", "auto", "39"];
     PLACE.forEach((k, i) => { d.style.setProperty(k, at[i] ?? ""); });
     root.style.setProperty("padding-inline-end", `${wide() + 16}px`);
+    root.toggleAttribute("data-mini-narrowed", win.innerWidth < 1720 * text());
   };
   const free = (d: HTMLDialogElement) => {
     for (const k of PLACE) d.style.removeProperty(k);
     d.removeAttribute("data-mini-beside");
     root.style.removeProperty("padding-inline-end");
+    root.removeAttribute("data-mini-narrowed");
     seen?.disconnect();
     unmark();
     now = null;

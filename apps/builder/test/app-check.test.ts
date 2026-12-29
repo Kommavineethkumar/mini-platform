@@ -92,10 +92,10 @@ describe("checkApp: each code fires on a minimal sample", () => {
     expect(codes(errors(doc({ script })))).toEqual(["html.storage"]);
   });
 
-  it("html.size warns over 48 KB and errors over the most an app may hold", () => {
+  it("html.size warns over 64 KB and errors over the most an app may hold", () => {
     const filler = (kb: number) => `<p>${"x".repeat(kb * 1024)}</p>`;
-    expect(run(doc({ body: filler(40) }))).toEqual([]);
-    expect(run(doc({ body: filler(50) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
+    expect(run(doc({ body: filler(60) }))).toEqual([]);
+    expect(run(doc({ body: filler(66) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
     expect(run(doc({ body: filler(150) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "warn" })]);
     expect(run(doc({ body: filler(161) }))).toEqual([expect.objectContaining({ code: "html.size", severity: "error" })]);
     // A ready-made app for a team carries the script those share, and is large from 80 KB on.
@@ -103,7 +103,7 @@ describe("checkApp: each code fires on a minimal sample", () => {
     expect([team(70), team(82)]).toEqual([[], ["html.size"]]);
     // Also one that has no use for the row of names, and so goes without it.
     expect(run(doc({ body: filler(70), script: "let all = 0;\nfunction redrawAll() { all += 1; }" }))).toEqual([]);
-    // One written from a spec carries the script of its kind, and is large from 56 KB on.
+    // One written from a spec carries the script of its kind, and is large from 58 KB on.
     const list = (kb: number) => run(doc({ body: filler(kb), script: "const DRAW = { list: drawList };\nfunction drawList(el) { el.hidden = true; }" })).map((p) => p.code);
     expect([list(52), list(58)]).toEqual([[], ["html.size"]]);
     // With a model that takes in less at once, less.

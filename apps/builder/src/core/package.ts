@@ -23,7 +23,7 @@ import { withoutCalls } from "./app/siteCalls";
 import { withoutWeb } from "./app/webData";
 import { appWorkerSource, scriptText, surfacesOf } from "./app/surfaces";
 import { addonPackageFiles } from "./addonApp";
-import { faceOf, faceSvg, iconLayerFiles } from "./appIcon";
+import { drawnUrl, faceOf, faceSvg, iconLayerFiles } from "./appIcon";
 import { appCapabilities, scaffoldFiles, draftToManifest } from "./generate";
 import { installedAppRuntime, installedHost, installedRuntime } from "./installedRuntime";
 import { BUILDER_SOURCE_FILE, builderSourceJson } from "./sourceParcel";
@@ -111,7 +111,7 @@ function appPackage(draft: Draft, app: AppDraft): Uint8Array {
     ...(surfaces.tables ? { [`ui/${PANEL_FILE}`]: recordsPanelSource(draft.name.trim() || "App"), [`ui/${REPORTS_FILE}`]: reportsPanelSource(draft.name.trim() || "App", wordsFor(pageLanguage(page))) } : {}),
     ...(tour ? { [`ui/${TOUR_FILE}`]: tourSource({ ...tourAboutOf(draft, page), steps: draft.tour?.steps ?? [] }) } : {}),
     // What it reads from websites is in the boot script by now.
-    "ui/index.html": appPage(withoutCalls(withoutWeb(page)), `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page)}\n<script>${script(boot)}</script>\n`),
+    "ui/index.html": appPage(withoutCalls(withoutWeb(page)), `\n<meta charset="utf-8">\n${APP_CSP}\n${KIT}\n${appKitStyle(page, drawnUrl(draft))}\n<script>${script(boot)}</script>\n`),
   });
 }
 

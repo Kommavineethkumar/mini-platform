@@ -30,6 +30,14 @@
       "reason": "The CSS of generated apps, as in kit.ts: it is written into the app, not drawn in Mini."
     },
     {
+      "path": "apps/builder/src/core/app/kitFrame.ts",
+      "reason": "The CSS of generated apps, as in kitLook.ts: it is written into the app, not drawn in Mini."
+    },
+    {
+      "path": "apps/builder/src/core/app/kitIcons.ts",
+      "reason": "The CSS of generated apps, as in kitLook.ts: it is written into the app, not drawn in Mini."
+    },
+    {
       "path": "apps/builder/src/core/app/kitRoom.ts",
       "reason": "The CSS of generated apps, as in kit.ts: it is written into the app, not drawn in Mini."
     },
