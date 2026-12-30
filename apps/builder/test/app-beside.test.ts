@@ -124,6 +124,19 @@ describe("a copy that is put back", () => {
   }, 30_000);
 });
 
+describe("work that comes back, pinned to the top", () => {
+  it("is pinned once: the next one takes the pin, and gives it back when the finished one is opened again", async () => {
+    const p = await alone([job("a", { repeats: "Every week" }), job("b")]), pins = () => api(p).jobs.all().filter((j) => api(p).mini.hand("jobs").pinned(j.id)).map((j) => j.due);
+    api(p).mini.hand("jobs").pin("a", true);
+    api(p).mini.steps("jobs", "a")?.set("photos-taken", true);
+    api(p).jobs.update("a", { status: "Done" });
+    expect(pins()).toEqual(["2099-01-12"]);
+    api(p).jobs.update("a", { status: "Planned" });
+    expect(api(p).jobs.next("a")).toBeNull();
+    expect(pins()).toEqual(["2099-01-05"]);
+  }, 20_000);
+});
+
 const offline = (p: Person) => { p.portal = "down"; p.win.dispatchEvent(new p.win.Event("offline") as never); };
 const online = (p: Person) => { p.portal = "up"; p.win.dispatchEvent(new p.win.Event("online") as never); };
 describe("a pin or a place in the list, and somebody else who removes the record", () => {

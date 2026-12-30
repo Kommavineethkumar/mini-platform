@@ -114,6 +114,8 @@ export function repeatRules() {
   const DAY = "_repeatDay";
   /** What an import wrote on the record it brought in: the next one was made here (apps/builder/src/core/app/broughtIn.ts). */
   const IMPORT = "broughtIn";
+  /** Pinned to the top (apps/builder/src/core/app/hand.ts): the one that is to be done is, not every time it was done. */
+  const PIN = "~:pin";
   // "~:s.": what was done of its steps (recordSteps.ts), which the next one has still to do.
   const META = ["id", "createdAt", "updatedAt", "addedBy", "addedById", "mine", IMPORT, DAY, "~:old", "_auto", "~:joined"];
   const two = (n: number) => String(n).padStart(2, "0");
@@ -174,7 +176,8 @@ export function repeatRules() {
     if (is && often && (!was || from[plan.field] !== to[plan.field])) {
       const next = after(plan, names, to, now);
       if (!next) return { to };
-      return { to: { ...to, [plan.field]: NEVER }, ...(there(next.id) ? {} : { next }) };
+      const { [PIN]: _pin, ...own } = to;
+      return { to: { ...own, [plan.field]: NEVER } as R, ...(there(next.id) ? {} : { next }) };
     }
     if (!was || is) return { to };
     const next = there(nextId(from.id));
@@ -184,7 +187,8 @@ export function repeatRules() {
     if (!Object.hasOwn(EVERY, String(next[plan.field]))) return { to: stays };
     const made = typeof next.createdAt === "number" ? after(plan, names, { ...from, [plan.field]: next[plan.field] }, new Date(next.createdAt)) : null;
     if (!made || !names.every((k) => JSON.stringify(made[k] ?? null) === JSON.stringify(next[k] ?? null))) return { to: stays };
-    return { to: often ? to : { ...to, [plan.field]: next[plan.field] }, drop: next.id, stays };
+    const again = PIN in next ? { ...to, [PIN]: next[PIN] } : to;
+    return { to: often ? again : { ...again, [plan.field]: next[plan.field] }, drop: next.id, stays };
   };
 
   return { nextDate, nextId, after, roll };

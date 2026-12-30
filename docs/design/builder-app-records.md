@@ -114,6 +114,7 @@ to "Every year" (`sdk/types/recordRepeat.ts`). The app puts it in its form like 
 - **The next date is never in the past.** It is the first date of the row after both the old date and today, so a round that was three weeks late
   comes back once. The 31st stays the 31st: a short month gets its last day, and the month after it the 31st again. A second date of the
   record, such as an end, moves by the same days.
+- **A pin goes along:** the finished one is not at the top any more, and has the pin again when it is opened again.
 - **What it starts without:** files, fields marked `unique`, the date it was finished on, and the names after `|`. Notes, comments and records
   that link to it stay with the finished one.
 - **One next one, whoever finishes it.** Its id is worked out from the finished one (`<id>_r2`, then `_r3`), and it is only ever made, never written
