@@ -43,6 +43,11 @@ describe("intent chooser logic", () => {
     expect(pinnedView([])).toBe(false);
     expect(pinnedView([h("a/view:x"), h("b/view:y")])).toBe(false);
   });
+  it("names a file link whose name has a bare percent sign", () => {
+    expect(summarize("open.url", { url: "file:///tmp/100% done.txt" })).toBe("/tmp/100% done.txt");
+    expect(summarize("open.url", { url: "file:///tmp/a%20b.txt" })).toBe("/tmp/a b.txt");
+  });
+
   it("summarizes what is sent", () => {
     expect(summarize("share.url", { url: "https://example.com/a", title: "A page" })).toBe("A page · example.com");
     expect(summarize("share.url", { url: "https://example.com/a", title: "example.com" })).toBe("example.com");

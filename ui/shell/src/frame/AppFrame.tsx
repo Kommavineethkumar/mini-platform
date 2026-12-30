@@ -20,7 +20,7 @@ import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
 import { expectBesideOpen } from "../state/besideOpen";
 import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
-import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, closeViewGlided, connection, contexts, deliverParams, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
 import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
@@ -51,6 +51,7 @@ import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
 import { bottomRadius, bottomRadiusFromCss, computePageInset, cornersFromCss, NO_CORNERS, pageCorners, predictPageBounds, sameCorners, sameRect, shellZoom, toWindowRect, type Corners, type PageInset, type Rect } from "./rect";
+import { firstFor, restFor } from "../state/handoffQueue";
 import { slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame } from "./bridge";
 import { frameBusyWanted } from "./frameBusy";
@@ -693,7 +694,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (gone || thisDoc !== handoffDoc) break;
             const ho = live.current.handoff;
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
-            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : (thisDoc.given ??= { params: live.current.item.params });
+            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : (thisDoc.given ??= { params: firstFor(it.id, live.current.item.params) });
             const scopes = scopePayload();
             const collab = scopes?.scope;
             scopeSent = scopes && !scopes.teamScope ? JSON.stringify(scopes) : "";
@@ -729,6 +730,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             markReady(reg.ctx);
             // The frame has its params: a question in them is asked once, not again each time this pane starts (state/agentHandoff.ts).
             if (thisDoc.given) handoffTaken(it.id, thisDoc.given.params);
+            // More was handed over while it started: each reaches it as it would an open view.
+            if (thisDoc.given) for (const params of restFor(it.id)) deliverParams(it.id, params);
             if (scopes?.teamScope) pushScope();
             if (!bundled) post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);

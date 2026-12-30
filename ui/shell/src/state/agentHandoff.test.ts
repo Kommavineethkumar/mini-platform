@@ -190,3 +190,22 @@ describe("something to start is started once", () => {
     }
   });
 });
+
+describe("something sent to an app that keeps it is not sent again at every start", () => {
+  const sent = (intent: string) => ({ intent, data: { text: "Paris 2027-04-02", url: "https://a.test" }, from: "dev.mini.notes" });
+  const KEEPS: [string, string[]][] = [
+    ["dev.mini.browser", ["open.url"]], ["dev.mini.texttools", ["share.text"]], ["dev.mini.editor", ["share.text"]], ["dev.mini.countdowns", ["share.text"]],
+    ["dev.mini.flashcards", ["share.text"]], ["dev.mini.cookbook", ["share.url", "share.text"]], ["dev.mini.watchread", ["share.url", "share.text"]],
+    ["dev.mini.invoices", ["share.text"]], ["dev.mini.articles", ["share.url"]], ["dev.mini.qrcodes", ["share.url", "share.text"]],
+  ];
+  it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
+    for (const [app, intents] of KEEPS) for (const intent of intents) {
+      expect(withoutHandoff(app, sent(intent)), `${app} ${intent}`).toBeUndefined();
+      expect(restingParams(app, { ...sent(intent), tab: "2" }), `${app} ${intent}`).toEqual({ tab: "2" });
+    }
+  });
+  it("leaves a file link in the Editor, and what an app of somebody else's was sent, as they are", () => {
+    for (const app of ["dev.mini.editor", "com.acme.viewer"]) expect(withoutHandoff(app, sent("open.url"))).toEqual(sent("open.url"));
+    expect(withoutHandoff("com.acme.viewer", sent("share.text"))).toEqual(sent("share.text"));
+  });
+});

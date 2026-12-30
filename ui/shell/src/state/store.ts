@@ -53,7 +53,8 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
-import { restingParams, withoutHandoff } from "./agentHandoff";
+import { isHandoff, restingParams, withoutHandoff } from "./agentHandoff";
+import { hasHad, waitFor } from "./handoffQueue";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -966,7 +967,7 @@ export function retargetOpenView(appId: string, viewId: string, params: unknown)
   const it = openItemOf(layout.peek(), appId, viewId);
   if (!it) return null;
   commit({ ...layout.peek(), items: layout.peek().items.map((i) => (i === it ? { ...i, params } : i)) });
-  deliverParams(it.id, params);
+  deliverParams(it.id, params, it.params);
   return it.id;
 }
 
@@ -1084,7 +1085,7 @@ export function openView(req: OpenRequest): string | null {
     const target = layout.value.items.find((i) => i.id === req.instance && i.appId === req.appId && i.viewId === viewId);
     if (target) {
       commit({ ...layout.value, items: layout.value.items.map((i) => i === target && req.params !== undefined ? { ...i, params: req.params } : i) }, [], target.id);
-      if (req.params !== undefined) deliverParams(target.id, req.params);
+      if (req.params !== undefined) deliverParams(target.id, req.params, target.params);
       return target.id;
     }
     if (slot !== "window") {
@@ -1109,7 +1110,8 @@ export function openView(req: OpenRequest): string | null {
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
-  const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
+  const held = layout.value.items.find((i) => i.id === r.id);
+  const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || !!held);
   if (req.appId !== CORE) noteFrameAsk(r.id);
   if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
@@ -1117,7 +1119,7 @@ export function openView(req: OpenRequest): string | null {
   if (slot === "sidebar-panel" && !toolsOpen.peek()) setToolsOpen(true);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
-  if (reopened) deliverParams(r.id, req.params);
+  if (reopened) deliverParams(r.id, req.params, held?.params);
   return r.id;
 }
 
@@ -1132,17 +1134,23 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
 
 /**
  * Post `view.params` to the running iframe of `itemId` (AF1). A frame that has not answered `hello` yet needs nothing:
- * its `init` carries the item's latest params.
+ * its `init` carries the item's latest params. When something else was handed to it and no frame had that yet (`before`, what the
+ * item held), both wait for the frame in the order they came (state/handoffQueue.ts).
  */
-export function deliverParams(itemId: string, params: unknown) {
+export function deliverParams(itemId: string, params: unknown, before?: unknown) {
   const ctx = frameById(itemId);
-  if (!ctx?.ready) return;
+  if (!ctx?.ready) {
+    const it = findItem(layout.peek(), itemId);
+    if (it) waitFor(itemId, isHandoff(it.appId, before) ? before : undefined, params);
+    return;
+  }
   post(ctx, viewParamsCommand(params));
   handoffTaken(itemId, params);
 }
 
 /** The frame of `itemId` has `params`: a question handed to the Agent in them, or something sent to the phone, leaves the pane (state/agentHandoff.ts). */
 export function handoffTaken(itemId: string, params: unknown) {
+  hasHad(params);
   const l = layout.peek();
   const it = findItem(l, itemId);
   // Something newer was handed over since: that one stays until the frame has it.

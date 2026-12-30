@@ -36,6 +36,24 @@ const ONCE_INTENTS: ReadonlySet<string> = new Set(["open.terminal", "show.change
 const PEOPLE = MINI.people, PEOPLE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.file"]);
 const REMOTE = MINI.remote, REMOTE_ONCE: ReadonlySet<string> = new Set(["share.text", "share.url"]);
 /**
+ * What an app of Mini's own puts away itself the moment it gets it: the Browser has the link in a tab, Text tools has the words in its box and
+ * keeps them, the others put it in a form or a list. Kept with the pane, the last link opened again at every start of Mini, a form came back
+ * after it was filled in, and in Text tools the old words went over what the person had written since. An app of somebody else's may show what
+ * it was sent and keep no copy, so it goes on getting it.
+ */
+const SENT_ONCE: Readonly<Record<string, readonly string[]>> = {
+  [MINI.articles]: ["share.url"],
+  [MINI.browser]: ["open.url"],
+  [MINI.cookbook]: ["share.text", "share.url"],
+  [MINI.countdowns]: ["share.text"],
+  [MINI.editor]: ["share.text"],
+  [MINI.flashcards]: ["share.text"],
+  [MINI.invoices]: ["share.text"],
+  [MINI.qrcodes]: ["share.text", "share.url"],
+  [MINI.texttools]: ["share.text"],
+  [MINI.watchread]: ["share.text", "share.url"],
+};
+/**
  * The project a new app is for, sent to Builder with what the project is for (state/builderHook.ts `startInBuilder`). Builder holds it from
  * there. The projects stay on this device, so none of it is kept with the pane, and a start later opens the last app and not a new one.
  */
@@ -56,7 +74,7 @@ const withoutIntent = (params: Record<string, unknown>): Record<string, unknown>
   const { intent: _intent, data: _data, from: _from, ...rest } = params;
   return Object.keys(rest).length ? rest : undefined;
 };
-const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (PICTURE_ONCE.has(appId) && params.intent === "share.file") || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)));
+const usedOnce = (appId: string, params: Record<string, unknown>): boolean => typeof params.intent === "string" && (ONCE_INTENTS.has(params.intent) || (PICTURE_ONCE.has(appId) && params.intent === "share.file") || (appId === PEOPLE && PEOPLE_ONCE.has(params.intent)) || (appId === REMOTE && REMOTE_ONCE.has(params.intent)) || (Object.hasOwn(SENT_ONCE, appId) && SENT_ONCE[appId]?.includes(params.intent) === true));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -81,6 +99,9 @@ export function withoutHandoff(appId: string, params: unknown): unknown {
   const rest = Object.fromEntries(Object.entries(params).filter(([k]) => !ONCE.has(k)));
   return Object.keys(rest).length ? rest : undefined;
 }
+
+/** Something was handed over in these params, and is lost if the frame never gets them. Everything else only says where to be. */
+export const isHandoff = (appId: string, params: unknown): boolean => isRecord(params) && (typeof params.intent === "string" || withoutHandoff(appId, params) !== params);
 
 /** A view's params as they come back from something saved: a question in them waits in the message box. */
 export function restingParams(appId: string, params: unknown): unknown {

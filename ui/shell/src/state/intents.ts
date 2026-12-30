@@ -281,12 +281,18 @@ const linksWords = (data: Record<string, unknown>): string => {
   return [clip(str(data.title), 70), `${n} ${n === 1 ? "link" : "links"}`].filter(Boolean).join(" · ");
 };
 
+/** The path in a file link, as people read it. A name with a bare "%" in it ("100% done.txt") is no code to undo: it stays as it is. */
+const filePathOf = (url: string): string => {
+  const path = url.replace(/^file:\/\//, "");
+  try { return decodeURIComponent(path); } catch { return path; }
+};
+
 /** One line saying what is being sent. */
 export function summarize(intent: string, data: Record<string, unknown>): string {
   const title = str(data.title), url = str(data.url);
   switch (intent) {
     case "share.url": case "open.url": {
-      if (url.startsWith("file:")) return clip(decodeURIComponent(url.replace(/^file:\/\//, "")), 90);
+      if (url.startsWith("file:")) return clip(filePathOf(url), 90);
       let host = url;
       try { host = new URL(url).host || url; } catch { /* keep */ }
       // A long title gives way before the site does: where the link goes is what the person checks.

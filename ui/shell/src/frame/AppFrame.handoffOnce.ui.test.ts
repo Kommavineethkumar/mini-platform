@@ -10,7 +10,7 @@ import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
 import type { ShellLayout } from "../state/layout";
-import { deliverParams, layout, winW } from "../state/store";
+import { apps, deliverParams, layout, openView, winW } from "../state/store";
 
 const appId = "dev.mini.agent";
 const asked = { prompt: "Tidy my notes", send: true, source: "palette", conversationId: "c1" };
@@ -54,4 +54,35 @@ it("takes a question handed to an open pane off it as well", async () => {
   deliverParams("a1", next);
   expect(JSON.stringify(posted.at(-1))).toContain("And the week?");
   expect(now().params).toBeUndefined();
+});
+
+it("gives an app that is still starting everything handed to it, in the order it was sent", async () => {
+  // Three links pressed in Notes while the Browser starts: the sender was told each had opened.
+  const link = (url: string) => ({ intent: "open.url", data: { url }, from: "dev.mini.notes" });
+  const browser = { ...app, id: "dev.mini.browser" } as unknown as InstalledApp, was = apps.value;
+  apps.value = [browser] as never;
+  layout.value = { mode: 1, items: [] } as ShellLayout;
+  const id = openView({ appId: browser.id, viewId: "main", params: link("https://one.example/") });
+  const drawIt = () => act(async () => { render(h(AppFrame, { item: now(), app: browser as never }), root); });
+  await drawIt();
+  for (const url of ["https://two.example/", "https://three.example/"]) expect(openView({ appId: browser.id, viewId: "main", params: link(url) })).toBe(id);
+  await drawIt();
+  await act(async () => { frameById(id as string)!.handler({ type: "hello", doc: "d1" } as never); await new Promise((r) => setTimeout(r, 5)); });
+  const urls = posted.flatMap((m) => /https:\/\/(\w+)\.example/.exec(JSON.stringify(m))?.[1] ?? []);
+  expect(urls).toEqual(["one", "two", "three"]);
+  expect(now().params).toBeUndefined();
+  apps.value = was;
+});
+
+it("gives a starting app only where to be last when nothing was handed to it", async () => {
+  const browser = { ...app, id: "dev.mini.browser" } as unknown as InstalledApp, was = apps.value;
+  apps.value = [browser] as never;
+  layout.value = { mode: 1, items: [] } as ShellLayout;
+  const id = openView({ appId: browser.id, viewId: "main", params: { tabId: "t1" } }) as string;
+  openView({ appId: browser.id, viewId: "main", params: { tabId: "t2" } });
+  await act(async () => { render(h(AppFrame, { item: now(), app: browser as never }), root); });
+  await act(async () => { frameById(id)!.handler({ type: "hello", doc: "d1" } as never); await new Promise((r) => setTimeout(r, 5)); });
+  expect(inits()).toEqual([{ tabId: "t2" }]);
+  expect(JSON.stringify(posted)).not.toContain("t1");
+  apps.value = was;
 });
