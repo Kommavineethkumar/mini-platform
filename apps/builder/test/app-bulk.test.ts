@@ -400,6 +400,155 @@ describe("the table in the window", () => {
   });
 });
 
+describe("one value, changed where it stands", () => {
+  /** The box over the cell, and what a person does with it. */
+  const boxOf = (h: ReturnType<typeof hand>) => {
+    const box = () => h.dialog().querySelector(".cell:not([hidden]) :is(input,select,textarea)") as HTMLInputElement | null;
+    const event = (type: string, more: object) => Object.assign(new (h.dialog().ownerDocument.defaultView as unknown as { Event: typeof Event }).Event(type, { bubbles: true, cancelable: true }), more);
+    const fire = (type: string, more = {}) => box()?.dispatchEvent(event(type, more));
+    return {
+      box,
+      name: () => box()?.getAttribute("aria-label") ?? "",
+      key: (key: string, more = {}) => fire("keydown", { key, ...more }),
+      type: (words: string) => { (box() as HTMLInputElement).value = words; fire("input"); },
+      pick: (words: string) => { const s = box() as unknown as HTMLSelectElement; s.selectedIndex = [...s.options].findIndex((o) => o.textContent === words); fire("change"); },
+      twice: (row: string, column: string) => {
+        const i = [...h.dialog().querySelectorAll(".head > [role=columnheader]")].findIndex((e) => e.textContent?.startsWith(column));
+        for (let n = 0; n < 2; n++) h.rows().find((r) => r.querySelector(".f")?.textContent === row)?.children[i]?.dispatchEvent(event("click", { clientX: 5, clientY: 5, shiftKey: false }));
+      },
+    };
+  };
+
+  it("opens on a second press, saves with Enter as one step, and ticks nothing by it", async () => {
+    const { h } = await alone(FOUR);
+    const c = boxOf(h);
+    await h.says("Press a value twice to change it.");
+    c.twice("Birch", "Value");
+    expect([c.name(), c.box()?.value, h.names()]).toEqual(["Value of Birch", "1", "Acme,Birch,Cedar,Dune"]);
+    c.type("lots");
+    c.key("Enter");
+    await h.says("The value must be a number.");
+    expect(h.api().deals.get("b")?.value).toBe(1);
+    c.type("1,250");
+    c.key("Enter");
+    await h.says("Value of Birch is now 1,250.");
+    expect(h.stored("deals").map((r) => r.value)).toEqual([3, 1250, null, 2]);
+    // The next row is where Enter goes on, in the same field.
+    expect([c.box(), h.dialog().querySelector(".sheet")?.getAttribute("aria-activedescendant")]).toEqual([null, "r2"]);
+    h.key("Enter");
+    expect(c.name()).toBe("Value of Cedar");
+    c.type("7");
+    c.key("Escape");
+    expect([c.box(), h.api().deals.get("c")?.value]).toEqual([null, null]);
+    await h.press("Undo");
+    await h.says("It is as it was before.");
+    expect(h.api().deals.get("b")?.value).toBe(1);
+  });
+
+  it("goes along a row with Tab, and a value that was only looked at is not saved", async () => {
+    const person = (id: string, name: string): [string, unknown] => [`tb:people:${id}`, { id, name, email: "", mobile: "", badge: "", boss: null, vip: false, createdAt: 1, updatedAt: 1 }];
+    const { h } = await alone([...FOUR, person("p", "Ann"), person("q", "Bo")]);
+    h.choose("Show", "Deals");
+    const c = boxOf(h), draws = h.api().draws;
+    h.key("ArrowDown");
+    h.key("Enter");
+    expect(c.name()).toBe("Name of Acme");
+    c.key("Tab");
+    await wait(() => expect(c.name()).toBe("Stage of Acme"));
+    c.pick("Talking");
+    c.key("Tab");
+    await wait(() => expect(c.name()).toBe("Value of Acme"));
+    expect(h.api().deals.get("a")?.stage).toBe("Talking");
+    c.key("Tab");
+    await wait(() => expect(c.name()).toBe("Due of Acme"));
+    c.type("2026-05-01");
+    c.key("Tab");
+    await wait(() => expect(c.name()).toBe("Who of Acme"));
+    c.pick("Bo");
+    c.key("Tab", { shiftKey: true });
+    await wait(() => expect(c.name()).toBe("Due of Acme"));
+    c.type("");
+    c.key("Enter");
+    await h.says("Due of Acme is now empty.");
+    expect(h.api().deals.get("a")).toMatchObject({ name: "Acme", stage: "Talking", value: 3, due: null, who: "q" });
+    expect(h.api().draws - draws).toBeLessThanOrEqual(8);
+    // Opened again it stands on what the record says.
+    c.twice("Acme", "Who");
+    expect((c.box() as unknown as HTMLSelectElement).selectedOptions[0]?.textContent).toBe("Bo");
+  });
+
+  it("takes what is typed down a column without waiting for each to be saved, also when the list is sorted by it", async () => {
+    const { h } = await alone(FOUR);
+    const c = boxOf(h);
+    await h.press("Value");
+    expect(h.names()).toBe("Birch,Dune,Acme,Cedar");
+    c.twice("Birch", "Value");
+    for (const v of ["90", "80", "70", "60"]) {
+      c.type(v);
+      c.key("Enter");
+      h.key("Enter");
+    }
+    c.key("Escape");
+    await wait(() => expect(h.api().deals.all().map((d) => `${d.name} ${d.value}`)).toEqual(["Acme 70", "Birch 90", "Cedar 60", "Dune 80"]));
+    await wait(() => expect(h.names()).toBe("Cedar,Acme,Dune,Birch"));
+  });
+
+  it("says once that somebody else changed it meanwhile, and closes when the record is gone", async () => {
+    const { h } = await alone(FOUR);
+    const c = boxOf(h);
+    c.twice("Acme", "Value");
+    c.type("40");
+    h.api().deals.update("a", { value: 50, stage: "Won" });
+    c.key("Enter");
+    await h.says("This was changed to “50” in the meantime. Press Enter to put yours in its place.");
+    expect(h.api().deals.get("a")?.value).toBe(50);
+    c.key("Enter");
+    await wait(() => expect(h.api().deals.get("a")).toMatchObject({ value: 40, stage: "Won" }));
+    c.twice("Birch", "Value");
+    h.api().deals.remove("b");
+    await wait(() => expect(c.box()).toBeNull());
+  });
+
+  it("keeps the lines of a long text, and saves what was typed when the person goes elsewhere", async () => {
+    const { p, h } = await alone([deal("a", "Acme", { notes: "One\nTwo" }), deal("b", "Birch")]);
+    const c = boxOf(h);
+    c.twice("Acme", "Notes");
+    expect([c.box()?.tagName, c.box()?.value]).toEqual(["TEXTAREA", "One\nTwo"]);
+    c.key("Enter", { shiftKey: true });
+    c.type("One\nTwo\nThree");
+    c.box()?.blur();
+    c.box()?.dispatchEvent(new (p.win as unknown as { Event: typeof Event }).Event("focusout", { bubbles: true }));
+    await wait(() => expect(h.api().deals.get("a")?.notes).toBe("One\nTwo\nThree"));
+    expect(c.box()).toBeNull();
+  });
+
+  it("is not there for who may only look, and says so for a record that is not theirs", async () => {
+    const o = office(draft, { levels: true }), sam = o.person("Sam"), kim = o.person("Kim");
+    const says = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await says(sam, "Only you"); sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    sam.add("One");
+    await wait(() => expect(o.text()).toContain("One"));
+    o.say("Sam", "add");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    kim.add("Mine"); kim.add("Mine too");
+    await wait(() => expect(sam.list()).toBe("One:New,Mine:New,Mine too:New"));
+    const h = hand(kim), c = boxOf(h);
+    await h.open();
+    c.twice("One", "Value");
+    await h.says("You can change the deals you added. This one is not yours.");
+    expect(c.box()).toBeNull();
+    c.twice("Mine", "Value");
+    c.type("9");
+    c.key("Enter");
+    await wait(() => expect(hand(sam).api().deals.all().map((d) => d.value)).toEqual([null, 9, null]));
+    o.say("Sam", "view");
+    await wait(() => expect(h.text()).not.toContain("Press a value twice"));
+    c.twice("Mine", "Value");
+    await h.says("You can look at these records");
+    expect(c.box()).toBeNull();
+  });
+});
+
 describe("the same one twice, in the window", () => {
   const TWO = [deal("a", "Acme", { value: 3 }, 1), deal("b", " acme", { value: 5, notes: "Called" }, 2), deal("c", "Cedar", {}, 3), deal("e", "cedar", {}, 4)];
   it("shows them side by side, makes them one only when asked, and takes it back", async () => {
@@ -679,7 +828,7 @@ describe("from the app's own list", () => {
     await wait(() => expect(h.names()).toBe("Dune,Cedar,Birch,Acme"));
     expect(h.text()).toContain("4 deals, as in the app");
     // Only this table, and nothing that is about all of it.
-    expect(h.text()).not.toContain("twice");
+    expect(h.text()).not.toContain("Find the same");
     expect(h.dialog().querySelector('select[aria-label="Show"]')).toBeNull();
     h.tick("Cedar"); h.tick("Acme");
     await h.press("Change a field");

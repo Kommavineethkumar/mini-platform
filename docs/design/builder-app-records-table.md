@@ -27,6 +27,11 @@ It opens the same table with just what the list shows, in the list's order, so t
   a column to sort. A row is ticked by a press, a run with Shift, all that match in the head; by keyboard with the arrows, Space, Shift
   and ⌘A. What can be done shows only while rows are ticked: **Change a field**, **Hand over**, **Archive**, **Delete**. Ticks stay when the search changes, and
   the line says how many of them are out of sight, because an act is for all of them.
+- **One value** is changed where it stands, as in a spreadsheet: press it twice, or Enter on its row. Enter saves and goes down a row, Tab
+  saves and goes to the next field, Escape leaves it as it was, and a press anywhere else saves too. What is typed is saved while the
+  person goes on, so typing down a column never waits. A value that does not fit is said under the box, which stays open; so is one that
+  somebody else changed while it was open, and a second Enter puts the person's own in its place. Each value is an act with its Undo. What works
+  itself out, a file and a record of another app are not changed here, and pressing one twice says so.
 - **Change a field.** A field, a value, "Change 40 leads". An empty value says "Empty it in 40 leads". Not offered: a file, a kind of
   field this window does not know (it is shown, never written), and a field no two may share while more than one is ticked.
 - **Delete** first says what it changes elsewhere: which records stay with their link empty, and that a record another one must have

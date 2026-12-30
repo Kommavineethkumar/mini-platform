@@ -381,14 +381,19 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const body = el("div", { class: "body" });
   const foot = el("footer");
   let busy = false;
+  /** What is being saved is one value: "small". The window goes when it is, unless it did not hold. */
+  let small = false, leaving = false;
   const close = () => {
     if (!busy) dialog.close();
+    else if (small) leaving = true;
   };
   const x = el("button", { type: "button", class: "x", "aria-label": "Close", onclick: close });
   x.append(icon("M6 6l12 12M18 6L6 18"));
   const dialog = el("dialog", { class: "base", "aria-labelledby": "t" }, el("header", {}, heading, x), body, foot);
   dialog.addEventListener("cancel", (e) => {
-    if (busy) e.preventDefault();
+    if (!busy) return;
+    e.preventDefault();
+    close();
   });
   shadow.append(dialog);
   // The app's own keys and drops are for the app: nothing typed or dropped here reaches it.
@@ -1086,13 +1091,18 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
 
   const lent = {
     el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today, left, leave: remember,
-    act: async (words: string, moves: Move[]) => {
+    act: async (words: string, moves: Move[], one = false) => {
       busy = true;
+      small = one;
+      let held = false;
       try {
         // Records that go, with others that change for it (links, a joined one): then it is all of it or nothing.
         move(words, await io.apply(moves, moves.some((m) => !m.to) && moves.some((m) => m.to)));
+        held = true;
       } finally {
-        busy = false;
+        busy = small = false;
+        if (leaving && held) dialog.close();
+        leaving = false;
       }
     },
   };

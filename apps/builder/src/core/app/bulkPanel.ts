@@ -22,7 +22,7 @@ export const BULK_CSS = [
   ".act p{flex:1 1 340px}",
   ".act p.all{flex-basis:100%}",
   ".act textarea{min-height:36px}",
-  "dialog.wide .sheet{--row:36px;flex:0 1 480px;min-height:200px;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg);overscroll-behavior:contain}",
+  "dialog.wide .sheet{--row:36px;position:relative;flex:0 1 480px;min-height:200px;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg);overscroll-behavior:contain}",
   ".sheet:focus-visible{outline-offset:-2px}",
   ".sheet .none{padding:var(--sp-6);text-align:center}",
   ".line{display:grid;height:var(--row);background:var(--card,Canvas)}",
@@ -47,7 +47,14 @@ export const BULK_CSS = [
   ".head button:focus-visible{outline-offset:-2px}",
   ".head button span{overflow:hidden;text-overflow:ellipsis}",
   ".t input{width:16px;height:16px;margin:0;accent-color:var(--accent,auto)}",
-  ".rows{position:relative}",
+  ".rows{position:relative;touch-action:manipulation}", // a second tap is for the cell, not to zoom
+  ".word{display:grid;gap:var(--sp-2)}",
+  ".cell{position:absolute;z-index:3;display:grid;gap:var(--sp-1)}", // style-ok: over the cell it changes
+  ".cell :is(input,select,textarea){width:100%;min-height:var(--row);padding:0 var(--sp-2);border-color:var(--accent,currentColor);border-radius:var(--r-md);background-color:var(--card,Canvas)}",
+  ".cell select{padding-right:var(--sp-8)}",
+  ".cell textarea{min-height:120px;padding:var(--sp-2)}",
+  ".cell :focus-visible{outline-offset:0}",
+  ".cell p{padding:var(--sp-15) var(--sp-2);border:1px solid var(--danger,currentColor);border-radius:var(--r-md);background:var(--card,Canvas);font-size:var(--fs-body,1em)}",
   ".rows .t input{pointer-events:none}",
   ".twins{overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
   ".twins table{table-layout:fixed;min-width:calc(96px + 150px*var(--n))}",
@@ -81,8 +88,8 @@ export interface PanelUi {
   label(f: TableField): string;
   said(err: unknown): string;
   breathe(): Promise<void>;
-  /** Saves an act, so that it can be taken back as one. Its words are what the note with Undo says. */
-  act(words: string, moves: Move[]): Promise<void>;
+  /** Saves an act, so that it can be taken back as one. Its words are what the note with Undo says. `small`: closing the window meanwhile waits for it. */
+  act(words: string, moves: Move[], small?: boolean): Promise<void>;
   /** The note about the last act with its Undo, or false. `back` hears in words how taking it back went. */
   note(back: (words: string, bad?: boolean) => void): Child;
   /** The groups of likely doubles that this person said are different ones. Kept on this computer. */
@@ -123,6 +130,14 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   const work = (on: boolean, screen: HTMLElement, but?: HTMLElement) => {
     busy = on;
     for (const e of screen.closest("dialog")?.querySelectorAll<HTMLElement>(".body>*,footer") ?? []) if (e !== but) e.inert = on;
+  };
+
+  /** While a pointer is down nothing may move: its press would land on something else. */
+  let down = false;
+  for (const type of ["pointerdown", "pointerup", "pointercancel"]) win.addEventListener(type, () => { down = type === "pointerdown"; }, true);
+  const released = async () => {
+    for (let i = 0; down && i < 60; i++) await new Promise((next) => setTimeout(next, 25));
+    await ui.breathe();
   };
 
   // ---- the table
@@ -171,7 +186,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     /** Where a run of rows starts: the last one ticked by hand. */
     let anchor = "";
 
-    const note = el("div");
+    const note = el("div", { class: "word" });
     const bar = el("div", { class: "bar" });
     const act = el("div", { class: "act", hidden: true });
     const every = el("input", { type: "checkbox", onchange: () => tickEvery() });
@@ -186,7 +201,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     const rows = el("div", { class: "rows", role: "rowgroup" });
     const none = el("p", { class: "none sub", hidden: true });
     const foot = el("div", { class: "line foot", role: "row", hidden: true, style: `${cols};min-width:${least}px` });
-    const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many) }, head, rows, none, foot);
+    const spot = el("div", { class: "cell", hidden: true });
+    const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many), "aria-describedby": "how" }, head, rows, none, foot, spot);
 
     // ---- drawing: only the rows that are in sight
 
@@ -287,6 +303,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       const problem = io.sharing()?.problem ?? (change + go === 0 ? `You can change the ${t.many} you added. ${ticked.size === 1 ? "The ticked one is not yours" : "None of the ticked ones is yours"}.` : undefined);
       const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${num(total)} ${total === 1 ? (old ? `archived ${t.one}` : t.one) : kinds}` : `${old ? `${num(total)} ${total === 1 ? `archived ${t.one}` : kinds}` : count(total, t)}${total < all && !picked?.back ? ", as in the app" : ""}`) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
       bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
+        ...(ticked.size === 0 && !old && !io.sharing()?.problem && shown.length > 0 && io.may("add", t.name) ? [el("p", { class: "sub" }, "Press a value twice to change it.")] : []),
         ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [
           old && change > 0 && button("Bring back", () => shelve(mine("edit"), false), "go"),
           !old && change > 0 && button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }),
@@ -345,7 +362,171 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       none.textContent = words.trim() ? `No ${old ? "archived " : ""}${t.one} matches.` : old ? `No ${t.one} is archived.` : io.any(t.name) ? `Every ${t.one} is archived.` : `No ${t.one} is left here.`;
       rows.hidden = shown.length === 0;
       ticks();
+      pin();
     };
+
+    // ---- one value, changed where it stands, as in a spreadsheet
+
+    /** What is being typed. `was`: what the record had when that began, `said`: how that stands in the box. */
+    let cell: { id: string; f: TableField; was: unknown; said: string; v: unknown; bad: HTMLElement } | null = null;
+    /** The field that Enter opens: the last one that was changed. */
+    let last: TableField | null = null;
+    /** One after the other: each is worked out from the record as the one before left it. `under`: the ones on their way. */
+    let queue: Promise<void> = Promise.resolve();
+    const under = new Set<string>();
+    const alike = (a: unknown, b: unknown) => (tools.blank(a) && tools.blank(b)) || JSON.stringify(a) === JSON.stringify(b);
+    const settable = fields.filter((f) => bulk.canSet(f));
+    /** The box over its cell. The rows may have moved under it: a teammate added one, or the list is sorted by it. */
+    const pin = () => {
+      const now = cell;
+      if (!now) return;
+      const n = shown.findIndex((r) => r.id === now.id);
+      if (n < 0) return void close();
+      const h = heads[fields.indexOf(now.f)] as HTMLElement, first = heads[0] as HTMLElement;
+      const wide = Math.min(Math.max(h.offsetWidth, now.f.type === "long" ? 320 : 180), Math.max(160, sheet.clientWidth - 16));
+      const left = now.f === fields[0] ? 40 : Math.max(0, Math.min(h.offsetLeft, Math.max(least, sheet.clientWidth) - wide));
+      spot.setAttribute("style", `top:${head.offsetHeight + n * high}px;left:${left - 8}px;width:${wide}px`);
+      settle();
+      return { left, wide, stays: now.f !== fields[0] && win.getComputedStyle(first).position === "sticky" ? 40 + first.offsetWidth : 0 };
+    };
+    /** Without saving. The keyboard goes back to the rows, where it still was in the box. */
+    const close = () => {
+      const held = !!spot.contains((sheet.getRootNode() as ShadowRoot).activeElement);
+      cell = null;
+      spot.hidden = true;
+      spot.replaceChildren();
+      if (held) sheet.focus({ preventScroll: true });
+    };
+    /** All of the box in sight, with what it says under it: the line with the totals stands over the last rows. */
+    const settle = () => {
+      // One that is taller than what is left under the last row stands higher.
+      const end = Math.max(head.offsetHeight + shown.length * high, sheet.clientHeight - (foot.hidden ? 0 : foot.offsetHeight)) - 2;
+      if (spot.offsetTop + spot.offsetHeight > end) spot.style.top = `${Math.max(head.offsetHeight, end - spot.offsetHeight)}px`;
+      const over = spot.offsetTop + spot.offsetHeight + (foot.hidden ? 0 : foot.offsetHeight) + 4 - sheet.scrollTop - sheet.clientHeight;
+      if (over > 0) sheet.scrollTop += over;
+    };
+    const edit = (n: number, f: TableField) => {
+      const r = shown[n];
+      if (!r || old || busy) return;
+      // Straight back to what is still being saved: it opens on that.
+      if (under.has(`${r.id}:${f.name}`)) return void queue.then(() => edit(shown.findIndex((x) => x.id === r.id), f));
+      const problem = io.sharing()?.problem ?? (!io.may("edit", t.name, r.id) ? `You can change the ${t.many} you added. This one is not yours.` : bulk.canSet(f) ? "" : f.works ? `The ${tools.say(f)} works itself out from other fields.` : `The ${tools.say(f)} is changed in the app itself.`);
+      if (problem) return say(problem);
+      const was = bulk.value(t, r, f);
+      const all = Array.isArray(was) ? was.map(String) : null;
+      // A comma that is in one of the words does not part them.
+      const by = all?.some((s) => s.includes(",")) ? "\n" : ", ";
+      const near = f.type === "link" && was ? bulk.show(f, was) : "";
+      const begin = all ? all.join(by) : was ?? "";
+      const bad = el("p", { class: "bad", role: "alert", hidden: true });
+      const now = { id: r.id, f, was, said: String(begin), v: begin as unknown, bad };
+      const typed = (v: unknown) => {
+        now.v = all && by === "\n" ? String(v).split("\n") : v;
+        bad.hidden = true;
+      };
+      const gone = f.type === "choice" && !(f.options ?? []).includes(String(was ?? ""));
+      const made = gone ? choose(label(f), [String(was ?? ""), ...(f.options ?? [])].map((o) => ({ label: o, value: o })), 0, typed) : control(by === "\n" ? { ...f, type: "long" } : f, begin, typed);
+      const box = (made.matches("input,select,textarea") ? made : made.querySelector("input")) as HTMLInputElement;
+      // A list too long to choose from is found by the name.
+      if (near && box.matches("input")) now.said = now.v = box.value = near as string;
+      box.setAttribute("aria-label", `${label(f)} of ${tools.title(t, r) || t.one}`);
+      box.addEventListener("keydown", (e) => {
+        const key = e as KeyboardEvent;
+        if (key.isComposing || !["Enter", "Tab", "Escape"].includes(key.key) || (key.key === "Enter" && key.shiftKey && box.matches("textarea"))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (key.key === "Escape") return close();
+        const back = key.shiftKey ? -1 : 1;
+        const next = key.key === "Tab" ? settable[settable.indexOf(f) + back] : undefined;
+        void finish(key.key === "Enter" ? { row: back } : next ? { f: next } : {});
+      });
+      form = "";
+      say();
+      ticks();
+      cell = now;
+      last = f;
+      at = n;
+      spot.replaceChildren(made, bad);
+      spot.hidden = false;
+      go(n, false);
+      const put = pin();
+      if (put) {
+        if (put.left < sheet.scrollLeft + put.stays) sheet.scrollLeft = f === fields[0] ? 0 : put.left - put.stays;
+        else if (put.left + put.wide > sheet.scrollLeft + sheet.clientWidth) sheet.scrollLeft = put.left + put.wide - sheet.clientWidth;
+      }
+      box.focus({ preventScroll: true });
+      if (box.matches("input")) box.select?.();
+    };
+    /** Saves what was typed, if anything was, and goes on to another row or field. It stays open where that is no good. */
+    const finish = async (to: { row?: number; f?: TableField } | null) => {
+      const now = cell;
+      if (!now) return;
+      const { id, f } = now;
+      const n = shown.findIndex((r) => r.id === id);
+      const after = to?.row ? shown[n + to.row]?.id ?? id : id;
+      const move = () => {
+        if (!to || !sheet.isConnected) return;
+        const row = shown.findIndex((r) => r.id === after);
+        if (to.f) return edit(shown.findIndex((r) => r.id === id), to.f);
+        sheet.focus({ preventScroll: true });
+        if (row >= 0) go(row, false);
+      };
+      const wrong = (words: string) => {
+        now.bad.textContent = words;
+        now.bad.hidden = false;
+        settle();
+      };
+      if (String(Array.isArray(now.v) ? now.v.join("\n") : now.v) === now.said) {
+        close();
+        return move();
+      }
+      const plan = () => {
+        const got = bulk.change(t, [id], f, now.v);
+        if (got.left[0]) throw new Error(got.left[0].message);
+        return got.moves;
+      };
+      // As it is kept now, which this screen may show a moment later.
+      const r = io.rows(t.name).find((x) => x.id === id), here = r ? bulk.value(t, r, f) : now.was;
+      try {
+        // Somebody else changed it while this was typed: said once, then what is typed here counts.
+        if (!alike(here, now.was)) {
+          now.was = here;
+          return wrong(`This was ${tools.blank(here) ? "emptied" : `changed to “${bulk.show(f, here).slice(0, 80)}”`} in the meantime. Press Enter to put yours in its place.`);
+        }
+        plan();
+      } catch (err) {
+        return wrong(ui.said(err));
+      }
+      const called = r ? tools.title(t, r).slice(0, 60) : "";
+      close();
+      const key = `${id}:${f.name}`;
+      under.add(key);
+      const save = async () => {
+        if (!to) await released();
+        try {
+          const moves = plan();
+          const v = moves.find((m) => m.from)?.to?.[f.name];
+          if (moves.length > 0) await ui.act(`${f.name === t.title || !called ? label(f) : `${label(f)} of ${called}`} is now ${tools.blank(v) ? "empty" : bulk.show(f, v).slice(0, 80)}.${moves.some((m) => !m.from) ? " The next one is added." : ""}`, moves, true);
+          if (!sheet.isConnected) return;
+          bulk.changed();
+          fresh();
+          say();
+        } catch (err) {
+          if (sheet.isConnected) say(ui.said(err), true);
+        } finally {
+          under.delete(key);
+        }
+      };
+      // On to the next one at once: who types down a column does not wait for each to be saved.
+      move();
+      queue = queue.then(save);
+      await queue;
+    };
+    spot.addEventListener("focusout", (e) => {
+      // Another window of the computer, or Mini around the app: what is typed waits.
+      if (!cell || spot.contains((e as FocusEvent).relatedTarget as Node | null) || !win.document.hasFocus()) return;
+      void finish(null);
+    });
 
     // ---- ticking
 
@@ -366,11 +547,23 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       at = n;
       ticks();
     };
+    /** The last press on a value: a second one there, soon after, is to change it. */
+    let press: { id: string; f: TableField; time: number; x: number; y: number } | null = null;
     rows.addEventListener("click", (e) => {
       const hit = (e.target as HTMLElement).closest<HTMLElement>("[data-n]");
       if (!hit || busy) return;
       // Its box is only a picture of the tick: the row is what is pressed.
       e.preventDefault();
+      const one = press;
+      press = null;
+      // By where the pointer is: the first press may have made room above the rows for what can be done with a ticked one.
+      if (one && Date.now() - one.time < 500 && Math.abs(e.clientX - one.x) + Math.abs(e.clientY - one.y) < 12 && !e.shiftKey) {
+        if (!ticked.delete(one.id)) ticked.add(one.id);
+        ticks();
+        return edit(shown.findIndex((r) => r.id === one.id), one.f);
+      }
+      const f = fields[Array.from(hit.children).indexOf((e.target as HTMLElement).closest('[role="gridcell"]') as Element) - 1], r = shown[Number(hit.dataset.n)];
+      if (f && r) press = { id: r.id, f, time: Date.now(), x: e.clientX, y: e.clientY };
       tick(Number(hit.dataset.n), e.shiftKey);
       sheet.focus({ preventScroll: true });
     });
@@ -391,6 +584,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       const to = { ArrowDown: at + 1, ArrowUp: Math.max(at, 1) - 1, PageDown: at + page, PageUp: at - page, Home: 0, End: shown.length - 1 }[e.key];
       if (to !== undefined) go(to, e.shiftKey);
       else if (e.key === " ") tick(Math.max(at, 0), e.shiftKey);
+      else if ((e.key === "Enter" || e.key === "F2") && !old && settable[0]) edit(Math.max(at, 0), last ?? settable[0]);
       else if (e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey)) {
         for (const r of shown) ticked.add(r.id);
         ticks();
@@ -565,13 +759,18 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       if (f.type === "yesno") return choose(name, [{ label: "Yes", value: true }, { label: "No", value: false }], v === false ? 1 : 0, typed);
       const to = f.type === "link" ? io.tables.find((o) => o.name === f.table) : undefined;
       const open = to ? io.rows(to.name).filter((r) => !isOld(r)) : [];
-      if (to && open.length <= 200) return choose(name, [{ label: `No ${to.one}`, value: "" }, ...open.map((r) => ({ label: tools.title(to, r), value: r.id }))], 0, typed);
+      if (to && open.length <= 200) {
+        // What it says now is one of them, also where that one is archived.
+        const now = v ? io.rows(to.name).find((r) => r.id === v) : undefined;
+        const all = [{ label: `No ${to.one}`, value: "" }, ...(now && isOld(now) ? [now, ...open] : open).map((r) => ({ label: tools.title(to, r), value: r.id }))];
+        return choose(name, all, Math.max(0, all.findIndex((o) => o.value === v)), typed);
+      }
       if (f.type === "long") {
-        const box = el("textarea", { rows: "1", "aria-label": name, oninput: () => typed(box.value) });
+        const box = el("textarea", { rows: "1", "aria-label": name, oninput: () => typed(box.value) }, String(v ?? ""));
         return box;
       }
       const type = f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : f.type === "email" ? "email" : "text";
-      const box = el("input", { class: "v", type, "aria-label": name, ...(f.type === "number" ? { inputmode: "decimal" } : {}), placeholder: to ? `Name of the ${to.one}` : f.type === "list" ? "One, two" : "", oninput: () => typed(box.value), onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === "Enter") act.querySelector<HTMLButtonElement>("[data-go]")?.click(); } });
+      const box = el("input", { class: "v", type, "aria-label": name, ...(f.type === "number" ? { inputmode: "decimal" } : {}), placeholder: to ? `Name of the ${to.one}` : f.type === "list" ? "One, two" : "", value: String(v ?? ""), oninput: () => typed(box.value), onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === "Enter") act.querySelector<HTMLButtonElement>("[data-go]")?.click(); } });
       const names = f.type === "text" ? (io.names?.(t.name, f.name) ?? []) : [];
       if (names.length === 0) return box;
       // Whose work it is: a teammate's name spelled as they are called, and anyone else's can still be typed.
@@ -606,7 +805,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
         })),
         find,
         bulk.marks(t).length > 0 && !picked && !old && button(`Find the same ${t.one} twice`, () => { first = false; twice(); })),
-      bar, act, sheet,
+      bar, act, sheet, !old && el("p", { class: "sr", id: "how" }, "Space ticks a row. Enter changes a value in it, and Tab goes to the next value."),
     ], [picked?.back && button("Back", picked.back), old ? button("Back", () => turn(false)) : picked ? button("Done", () => ui.close()) : button("Back", () => {
       onChange = null;
       ui.home();
