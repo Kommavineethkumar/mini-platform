@@ -9,13 +9,14 @@ import { amountOf, categoryOf, needId, newId, textOf } from "./fields";
 import { entriesWord } from "./importPlan";
 import { plainMoney, toDecimal } from "./money";
 import { fits, intact, leftIn, PARTS_MAX, partsOf, partsWith, wholeOf } from "./split";
-import { bytesOf, change, type Draft, eachMonth, look, lookFor, refuse } from "./store";
+import { bytesOf } from "./parts";
+import { change, type Draft, eachMonth, look, lookFor, refuse, STEP_BYTES } from "./store";
 import type { Saved, Undo } from "./worker";
 
 /** The most entries one change takes: a full month of them. */
 export const SOME_MAX = 2500;
-/** What the months of one write may take: they are sent as they were and as they are now, and storage takes 4 MB for both, with the trash. */
-const STEP_BYTES = 1_300_000;
+/** The most months in one write: storage takes 500 keys, and each is named twice. */
+export const MONTHS_MAX = 100;
 /** An undo longer than this is left out of the Agent's answer anyway (sdk/js/src/undo.ts). */
 const REDO_MAX = 300;
 
@@ -28,18 +29,31 @@ export function idsOf(v: unknown): string[] {
   return [...new Set(v.map(needId))];
 }
 
-/** Changes the months that hold such an entry: in one write, or in as few as storage takes. `whole`: only if one is enough. */
-export async function changeAll<T>(ctx: WorkerCtx, has: (e: Entry) => boolean, work: (d: Draft) => T, whole = false): Promise<T[]> {
-  const steps: string[][] = [];
+/**
+ * Changes the entries that `has` says: in one write, or in as few as storage takes. `work` gets those of its write, and leaves none
+ * of them as `has` wants them. `whole`: only if one write is enough.
+ */
+export async function changeAll<T>(ctx: WorkerCtx, has: (e: Entry) => boolean, work: (d: Draft, some: Entry[]) => T, whole = false): Promise<T[]> {
+  const steps: string[][] = [], many = (): Error => refuse("These are spread over too many full months to change at once. Choose fewer.");
   let room = 0;
   await eachMonth(ctx, (month, entries) => {
     if (!entries.some(has)) return;
     const size = bytesOf(entries), last = steps[steps.length - 1];
-    if (last && size <= room) { last.push(month); room -= size; } else { steps.push([month]); room = STEP_BYTES - size; }
+    if (last && size <= room && last.length < MONTHS_MAX) { last.push(month); room -= size; } else { steps.push([month]); room = STEP_BYTES - size; }
   });
-  if (whole && steps.length > 1) throw refuse("These are spread over too many full months to change at once. Choose fewer.");
+  if (whole && steps.length > 1) throw many();
   const out: T[] = [];
-  for (const months of steps) out.push(await change(ctx, months, work));
+  for (const months of steps) {
+    for (let more = true; more;) {
+      const done = await change(ctx, months, (d) => {
+        const { some, rest } = d.pick(has);
+        if (whole && rest) throw many();
+        return { out: work(d, some), rest };
+      });
+      out.push(done.out);
+      more = done.rest;
+    }
+  }
   return out;
 }
 
@@ -47,8 +61,7 @@ export async function changeAll<T>(ctx: WorkerCtx, has: (e: Entry) => boolean, w
 
 export async function deleteMany(ctx: WorkerCtx, given: unknown): Promise<{ deleted: number; total: number; currency: string; message: string; undo: Undo }> {
   const wanted = new Set(idsOf(given)), set = newId("d");
-  const [done] = await changeAll(ctx, (e) => wanted.has(e.id), (d) => {
-    const gone = [...d.months.values()].flat().filter((e) => wanted.has(e.id));
+  const [done] = await changeAll(ctx, (e) => wanted.has(e.id), (d, gone) => {
     for (const e of gone) d.take(e);
     if (gone.length) d.binAll(gone, set);
     return { gone, cash: d.book.cash };

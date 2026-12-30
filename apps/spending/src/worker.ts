@@ -26,8 +26,9 @@ import { daysOfYear, type DaysOut, type Find, insights, type InsightsIn, type In
 import { shopKey } from "./insights";
 import { planIn, setPlan } from "./plans";
 import { asWholes, intact } from "./split";
+import { bytesOf, PART_BYTES } from "./parts";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
-import { changeAll, deleteMany, idsOf, joinParts, type PartIn, restoreMany, SOME_MAX, splitEntry } from "./tidy";
+import { changeAll, deleteMany, idsOf, joinParts, MONTHS_MAX, type PartIn, restoreMany, SOME_MAX, splitEntry } from "./tidy";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -130,8 +131,8 @@ const SEARCH_LIMIT = 50;
 const MONTH_LIMIT = 50;
 const LIST_MAX = MONTH_MAX;
 const LEFT_ROWS = 100;
-/** Entries one step of an import writes together: with what is there already, well under storage's 4 MB for a step. */
-const IMPORT_STEP = 6000;
+/** Room one step of an import takes at most, with the trash well under storage's 4 MB, and what an entry says beside the words of its row, about. */
+const IMPORT_STEP = 2_400_000, ROW_MORE = 200;
 
 const today = (): string => dayOf(new Date());
 const howMany = (v: unknown, usual: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(LIST_MAX, Math.max(1, Math.floor(v))) : usual);
@@ -214,7 +215,25 @@ function filesOf(input: FilesInput | undefined, cash: Cash): Given[] {
   return given.map(({ name, read, again }) => ({ name, read: told.size === 1 && dayFirst !== undefined && read.dayFirstUnclear ? again(dayFirst) : read }));
 }
 const allRows = (files: readonly Given[]): FileRead["rows"] => files.flatMap((f) => f.read.rows);
-const inMonths = (files: readonly Given[], months: readonly string[]): FileRead[] => files.map(({ read: f }) => ({ ...f, rows: f.rows.filter((r) => months.includes(monthOf(r.date))) }));
+const onDays = (files: readonly Given[], days: ReadonlySet<string>): FileRead[] => files.map(({ read: f }) => ({ ...f, rows: f.rows.filter((r) => days.has(r.date)) }));
+
+/** The days each step of an import writes: as many as storage takes in one go, with what is in their months already. A day stays whole, as equal rows are told apart within it. */
+function importSteps(rows: FileRead["rows"], kept: ReadonlyMap<string, readonly Entry[]>): string[][] {
+  const sizes = new Map<string, number>(), steps: string[][] = [];
+  for (const r of rows) sizes.set(r.date, (sizes.get(r.date) ?? 0) + bytesOf(r.what) + bytesOf(r.note) + ROW_MORE);
+  // A month is sent as it was and as it is now: at most the value that is filled up, both ways, and its first one.
+  const held = new Map([...kept].map(([m, entries]) => [m, bytesOf(entries)])), sent = (m: string): number => Math.min(2 * (held.get(m) ?? 0), 3 * PART_BYTES);
+  let step: string[] = [], months = new Set<string>(), size = 0;
+  for (const [day, of] of [...sizes].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const m = monthOf(day);
+    if (step.length && (size + of + (months.has(m) ? 0 : sent(m)) > IMPORT_STEP || months.size >= MONTHS_MAX)) { steps.push(step); step = []; months = new Set(); size = 0; }
+    size += of + (months.has(m) ? 0 : sent(m));
+    held.set(m, (held.get(m) ?? 0) + of);
+    months.add(m);
+    step.push(day);
+  }
+  return step.length ? [...steps, step] : steps;
+}
 
 const categorySetup = (c: Category, cash: Cash): CategorySetup => ({ id: c.id, name: c.name, hidden: !!c.hidden, limit: c.limit ? toDecimal(c.limit, cash) : null, ...(c.carry ? { carryOver: true as const } : {}) });
 
@@ -323,11 +342,10 @@ export default defineWorker<Actions>({
     if (list.length > SOME_MAX) throw refuse(`Up to ${SOME_MAX} entries can change at once.`);
     const { book } = await read(ctx), onlyFrom = input.onlyFrom === undefined ? null : categoryOf(input.onlyFrom, book, true);
     const wanted = new Map((list as ({ id?: unknown; category?: unknown } | null)[]).map((e) => [needId(e?.id), categoryOf(e?.category, book, true)]));
-    const steps = await changeAll(ctx, (e) => wanted.has(e.id), (d) => {
+    const steps = await changeAll(ctx, (e) => (wanted.get(e.id) ?? e.cat) !== e.cat && (onlyFrom === null || e.cat === onlyFrom), (d, some) => {
       const step: { id: string; category: string }[] = [], names: string[] = [];
-      for (const entries of d.months.values()) for (const e of [...entries]) {
-        const cat = wanted.get(e.id);
-        if (!cat || cat === e.cat || (onlyFrom !== null && e.cat !== onlyFrom)) continue;
+      for (const e of some) {
+        const cat = wanted.get(e.id) ?? e.cat;
         step.push({ id: e.id, category: entryOut(e, d.book).category });
         const next: Entry = { ...e, cat };
         // As with one entry: what the person changed is theirs, and stays when its import is taken back.
@@ -517,21 +535,17 @@ export default defineWorker<Actions>({
     const files = filesOf(input, book.cash), all = allRows(files);
     const months = monthsOf(all), words = await learned(ctx);
     const { months: kept } = await read(ctx, months);
-    const sizes = months.map((m) => ({ month: m, rows: all.filter((r) => monthOf(r.date) === m).length, kept: kept.get(m)?.length ?? 0 }));
     // Which categories are made is settled for all of it, as in the preview: the steps below each see only some of the rows.
     const whole = planImport(files.map((f) => f.read), [...kept.values()].flat(), book, words), allow = new Set(whole.newCategories.map((c) => c.name.toLowerCase()));
-    const full = sizes.find((s) => whole.entries.filter((e) => monthOf(e.date) === s.month).length + s.kept > MONTH_MAX);
-    if (full) throw refuse(`${monthTitle(full.month)} would have more than ${MONTH_MAX} entries, the most a month holds. Nothing was added.`, "conflict");
+    const full = months.find((m) => whole.entries.filter((e) => monthOf(e.date) === m).length + (kept.get(m)?.length ?? 0) > MONTH_MAX);
+    if (full) throw refuse(`${monthTitle(full)} would have more than ${MONTH_MAX} entries, the most a month holds. Nothing was added.`, "conflict");
 
     const id = newId("i"), at = Date.now(), name = files.length === 1 ? files[0]?.name ?? "a file" : `${files.length} files`;
     const made: { id: string; name: string }[] = [];
     let added = 0, alreadyHere = 0;
     const touched: string[] = [];
-    while (sizes.length) {
-      const step = [sizes.shift()].flatMap((s) => (s ? [s] : []));
-      let size = step.reduce((n, s) => n + s.rows + 2 * s.kept, 0);
-      while (sizes[0] && size + sizes[0].rows + 2 * sizes[0].kept <= IMPORT_STEP) { size += sizes[0].rows + 2 * sizes[0].kept; step.push(...sizes.splice(0, 1)); }
-      const part = step.map((s) => s.month), some = inMonths(files, part);
+    for (const days of importSteps(all, kept)) {
+      const part = [...new Set(days.map(monthOf))], some = onDays(files, new Set(days));
       const before = { added, months: touched, made: [...made] };
       // Planned again on what is there at the moment of writing, so an entry added meanwhile is not doubled.
       const done = await change(ctx, part, (d) => {
@@ -540,12 +554,12 @@ export default defineWorker<Actions>({
         // The rows' order in the file is kept inside a day.
         plan.entries.forEach((e, i) => { d.put({ ...e, id: newId("e"), at: at + i / 1000, from: id }); });
         const total = before.added + plan.entries.length, fresh = [...before.made, ...plan.newCategories.map((c) => ({ id: c.id, name: c.name }))];
-        if (total) d.imported({ id, name, at, count: total, months: [...before.months, ...monthsOf(plan.entries)], ...(fresh.length ? { made: fresh } : {}) });
+        if (total) d.imported({ id, name, at, count: total, months: [...new Set([...before.months, ...monthsOf(plan.entries)])], ...(fresh.length ? { made: fresh } : {}) });
         return { added: plan.entries.length, known: plan.known, months: monthsOf(plan.entries), made: fresh };
       });
       added += done.added;
       alreadyHere += done.known;
-      touched.push(...done.months);
+      touched.push(...done.months.filter((m) => !touched.includes(m)));
       made.splice(0, made.length, ...done.made);
     }
     const message = [added ? `Added ${entriesWord(added)} from ${name}.` : "Nothing was added.", knownWords(alreadyHere)].filter(Boolean).join(" ");
@@ -556,18 +570,11 @@ export default defineWorker<Actions>({
     const id = needId(input?.id);
     const file = await look(ctx, (d) => d.imports.find((f) => f.id === id));
     if (!file) throw refuse("That import can no longer be taken back.", "not_found");
-    let removed = 0, categories = 0;
-    for (let i = 0; i < file.months.length; i += 6) {
-      const months = file.months.slice(i, i + 6), last = i + 6 >= file.months.length;
-      removed += await change(ctx, months, (d) => {
-        const gone = [...d.months.values()].flat().filter((e) => e.from === id);
-        for (const e of gone) d.take(e);
-        if (last && !file.made?.length) d.imports = d.imports.filter((f) => f.id !== id);
-        return gone.length;
-      });
-    }
+    const removed = (await changeAll(ctx, (e) => e.from === id, (d, gone) => { for (const e of gone) d.take(e); return gone.length; })).reduce((n, x) => n + x, 0);
+    let categories = 0;
     // Its categories go too, but only those nothing uses any more and the person did not rename, hide or give a budget.
-    if (file.made?.length) {
+    if (!file.made?.length) await change(ctx, [], (d) => { d.imports = d.imports.filter((f) => f.id !== id); });
+    else {
       const used = new Set<string>();
       await eachMonth(ctx, (_month, entries) => { for (const e of entries) { used.add(e.cat); if (e.part?.whole) used.add(e.part.whole.cat); } });
       categories = await change(ctx, [], (d) => {

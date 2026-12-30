@@ -51,7 +51,7 @@ export const OTHER = "other";
 export const NAME_MAX = 40;
 export const NOTE_MAX = 500;
 export const CATEGORIES_MAX = 40;
-/** The most entries one month holds: it stays well inside the 1 MB a stored value may have. */
+/** The most entries one month holds. With many words they take more than one stored value (parts.ts). */
 export const MONTH_MAX = 2500;
 
 export const BUILT_IN: readonly Category[] = [

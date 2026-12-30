@@ -1,4 +1,5 @@
-// Storage: `book` (currency, budgets and what they were, categories), one key per month of entries (`month:2026-12`), `trash` (what was deleted
+// Storage: `book` (currency, budgets and what they were, categories), one key per month of entries (`month:2026-12`, and
+// more beside it where a month is very large: parts.ts), `trash` (what was deleted
 // lately, for undo) and `imports` (the last files, for undo). The list of `month:` keys is the index of months: it is read
 // without opening one, and can never disagree with them. Every change reads what it touches, works on it, and is written in
 // one step only if nothing else changed it meanwhile; otherwise it starts again.
@@ -7,28 +8,35 @@ import { ASIDE } from "./aside";
 import { type Book, type Entry, readBook, readMonth, writeBook, writeMonth, MONTH_MAX, newestFirst } from "./book";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { isMonth, monthOf, monthTitle } from "./days";
+import { bytesOf, MONTH, moreKeys, partKey, readParts, spread } from "./parts";
 
 const BOOK = "book";
 const TRASH = "trash";
 const IMPORTS = "imports";
-const MONTH = "month:";
+/** The most keys storage reads in one go. */
+const KEYS_MAX = 500;
 
 /** How many deletes can be taken back, several at once counting as one, and the room they have together, well under the 1 MB of a stored value. */
 const TRASH_MAX = 100, TRASH_BYTES = 640_000;
 const TRASH_MS = 7 * 86_400_000;
 const IMPORTS_MAX = 5;
 const TRIES = 5;
+/** What the months of one write may take: they are sent as they were and as they are now, and storage takes 4 MB for both, with the trash. */
+export const STEP_BYTES = 1_300_000;
 
 export const refuse = (message: string, code = "invalid_input"): Error => Object.assign(new Error(message), { code });
 
 type Values = Record<string, unknown>;
 
-/** How much room a value takes in storage. */
-export const bytesOf = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v) ?? "").byteLength;
-
 async function getMany(ctx: WorkerCtx, keys: string[]): Promise<Values> {
-  const r = await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys });
-  return r.values ?? {};
+  const out: Values = {};
+  for (let i = 0; i < keys.length; i += KEYS_MAX) Object.assign(out, (await ctx.cap<{ values?: Values }>("storage.kv", "getMany", { keys: keys.slice(i, i + KEYS_MAX) })).values);
+  return out;
+}
+/** What is kept under the keys, with all there is of the months. */
+async function load(ctx: WorkerCtx, keys: readonly string[], months: readonly string[]): Promise<Values> {
+  const values = await getMany(ctx, [...keys, ...months.map((m) => partKey(m, 0))]), more = months.flatMap((m) => moreKeys(values[partKey(m, 0)], m));
+  return more.length ? { ...values, ...await getMany(ctx, more) } : values;
 }
 
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
@@ -44,9 +52,9 @@ export async function listMonths(ctx: WorkerCtx): Promise<string[]> {
 
 /** The book, and the entries of the months asked for. */
 export async function read(ctx: WorkerCtx, months: readonly string[] = []): Promise<{ book: Book; months: Map<string, Entry[]> }> {
-  const values = await getMany(ctx, [BOOK, ...months.map((m) => MONTH + m)]);
+  const values = await load(ctx, [BOOK], months);
   const book = readBook(values[BOOK], firstGuess());
-  return { book, months: new Map(months.map((m) => [m, readMonth(values[MONTH + m], m, book.cash)])) };
+  return { book, months: new Map(months.map((m) => [m, readParts(values, m, book.cash).entries])) };
 }
 
 export interface Imported {
@@ -84,14 +92,21 @@ export class Draft {
   imports: Imported[];
   readonly months = new Map<string, Entry[]>();
   private readonly touched = new Set<string>();
+  /** Which of a month's values each entry was in, how many each had, and the entries that were put in since. */
+  private readonly was = new Map<string, { at: Map<string, number>; counts: number[] }>();
+  private readonly fresh = new Set<string>();
   /** The keys that would lose something when they are written. */
   private readonly unread = new Set<string>();
 
   constructor(private readonly before: Values, months: readonly string[], readonly now: number) {
     this.book = readBook(before[BOOK], firstGuess());
-    for (const m of months) this.months.set(m, readMonth(before[MONTH + m], m, this.book.cash));
+    for (const m of months) {
+      const { entries, parts } = readParts(before, m, this.book.cash), at = new Map<string, number>();
+      parts.forEach((list, i) => { for (const e of list) at.set(e.id, i); if (partly(before[partKey(m, i)], "entries", list.length)) this.unread.add(partKey(m, i)); });
+      this.months.set(m, entries);
+      this.was.set(m, { at, counts: parts.map((list) => list.length) });
+    }
     if (bookPartly(before[BOOK], this.book)) this.unread.add(BOOK);
-    for (const [m, entries] of this.months) if (partly(before[MONTH + m], "entries", entries.length)) this.unread.add(MONTH + m);
     this.trash = readTrash(before[TRASH]);
     this.imports = readImports(before[IMPORTS]);
   }
@@ -112,11 +127,29 @@ export class Draft {
     const entries = this.month(monthOf(e.date));
     if (entries.length >= MONTH_MAX) throw refuse(`${monthTitle(monthOf(e.date))} is full: a month holds up to ${MONTH_MAX} entries.`, "conflict");
     entries.push(e);
+    this.fresh.add(e.id);
   }
 
   take(e: Entry): void {
     const entries = this.month(monthOf(e.date));
     entries.splice(entries.findIndex((x) => x.id === e.id), 1);
+  }
+
+  /** The entries of the opened months that fit, as many of a very large month as one write takes. `rest`: there are more. */
+  pick(fits: (e: Entry) => boolean): { some: Entry[]; rest: boolean } {
+    const some: Entry[] = [];
+    let room = STEP_BYTES, rest = false;
+    for (const [m, entries] of this.months) {
+      const { at, counts } = this.was.get(m) ?? { at: new Map<string, number>(), counts: [] }, hits = entries.filter(fits);
+      if (counts.length < 2) { some.push(...hits); continue; }
+      for (const part of new Set(hits.map((e) => at.get(e.id) ?? 0))) {
+        const size = bytesOf(this.before[partKey(m, part)]);
+        if (size > room && some.length) { rest = true; continue; }
+        room -= size;
+        some.push(...hits.filter((e) => (at.get(e.id) ?? 0) === part));
+      }
+    }
+    return { some, rest };
   }
 
   /** Keeps a deleted entry for a while, so it can come back. */
@@ -160,16 +193,21 @@ export class Draft {
     const set = (key: string, value: unknown): void => {
       if (JSON.stringify(this.before[key]) !== JSON.stringify(value)) entries[key] = value;
     };
-    for (const key of [BOOK, TRASH, IMPORTS, ...[...this.months.keys()].map((m) => MONTH + m)]) {
-      checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false };
-    }
+    const check = (key: string): void => { checks[key] = Object.hasOwn(this.before, key) ? { present: true, value: this.before[key] } : { present: false }; };
+    for (const key of [BOOK, TRASH, IMPORTS, ...[...this.months.keys()].map((m) => partKey(m, 0))]) check(key);
     set(BOOK, writeBook({ ...this.book, decided: true }));
     if (this.trash.length || this.before[TRASH]) set(TRASH, { v: 1, items: this.trash });
     if (this.imports.length || this.before[IMPORTS]) set(IMPORTS, { v: 1, files: this.imports });
     for (const m of this.touched) {
-      const list = this.months.get(m) ?? [];
-      if (list.length) set(MONTH + m, writeMonth(list.sort(newestFirst), this.book.cash));
-      else if (Object.hasOwn(this.before, MONTH + m)) deleteKeys.push(MONTH + m);
+      const { at, counts } = this.was.get(m) ?? { at: new Map<string, number>(), counts: [] }, list = this.months.get(m) ?? [], parts = list.length ? spread(list.sort(newestFirst), at) : [];
+      for (let i = 0; i < Math.max(parts.length, counts.length); i++) {
+        const key = partKey(m, i), part = parts[i] ?? [], first = i === 0 && parts.length > 0;
+        // A value whose entries are the same ones as before is left alone, and not sent. The first says how many there are.
+        if (i > 0 && i < parts.length && part.length === counts[i] && !part.some((e) => this.fresh.has(e.id) || at.get(e.id) !== i)) continue;
+        check(key);
+        if (part.length || first) set(key, { ...writeMonth(part, this.book.cash), ...(first && parts.length > 1 ? { more: parts.length } : {}) });
+        else if (Object.hasOwn(this.before, key)) deleteKeys.push(key);
+      }
     }
     // What could not be read whole is put aside as it was, in the same step that writes over it.
     for (const key of this.unread) if (Object.hasOwn(entries, key) || deleteKeys.includes(key)) entries[`${ASIDE}${key}:${this.now}`] = this.before[key];
@@ -186,9 +224,12 @@ export async function look<T>(ctx: WorkerCtx, work: (d: Pick<Draft, "trash" | "i
 export async function change<T>(ctx: WorkerCtx, months: readonly string[], work: (d: Draft) => T): Promise<T> {
   const wanted = [...new Set(months)];
   for (let i = 0; i < TRIES; i++) {
-    const draft = new Draft(await getMany(ctx, [BOOK, TRASH, IMPORTS, ...wanted.map((m) => MONTH + m)]), wanted, Date.now());
+    const draft = new Draft(await load(ctx, [BOOK, TRASH, IMPORTS], wanted), wanted, Date.now());
     const out = work(draft);
-    const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", draft.batch());
+    const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", draft.batch()).catch((e: unknown) => {
+      // The keys and values are this app's own, so all that storage can have against them is their size.
+      throw (e as { code?: unknown } | null)?.code === "invalid_input" ? refuse("That is too much to change in one go, so nothing was changed. Do it with fewer entries at a time.", "conflict") : e;
+    });
     if (r.swapped) return out;
   }
   throw refuse("Your entries were changed from another place at the same moment. Try again.", "conflict");

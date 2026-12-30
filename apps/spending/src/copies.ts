@@ -19,7 +19,7 @@ interface Inside { entries: Entry[]; categories: Category[]; limits: Map<string,
 const size = (c: Inside): number => c.entries.length + c.categories.length + c.limits.size;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const monthIn = (from: string): string | null => { const m = from.startsWith("month:") ? from.slice(6) : ""; return isMonth(m) ? m : null; };
+const monthIn = (from: string): string | null => { const m = from.startsWith("month:") ? from.slice(6).replace(/:\d+$/, "") : ""; return isMonth(m) ? m : null; };
 
 /** The entries of a month in this book's decimals. One that has more than the book keeps cannot be written down as it was, so it counts as not read. */
 function entriesIn(value: Record<string, unknown>, month: string, cash: Cash): Entry[] {
