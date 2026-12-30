@@ -2,11 +2,13 @@
 // A chat's schedules over the message box, in words: what is asked, how often and when next; Delete asks first.
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { scheduleSays } from "../src/core/scheduler";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextRun, scheduleSays } from "../src/core/scheduler";
+import { K } from "../src/core/store";
 import type { ChatSchedule } from "../src/core/types";
 import { stampText } from "../src/ui/bot";
 import { Chat } from "../src/ui/Chat";
+import { scheduleLine } from "../src/ui/ScheduleRows";
 import { button, chat, chatView, labelled, press, said } from "./chatView";
 
 let root: HTMLElement;
@@ -63,4 +65,45 @@ it("asks before it deletes one, keeps the keyboard's place, and then goes on in 
   await vi.waitFor(() => expect(root.querySelector('[aria-label="Schedules"]')).toBeNull());
   expect(await v.c.store.listSchedules()).toEqual([]);
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("ag-input"));
+});
+
+describe("a bot's schedule", () => {
+  const trigger = { id: "schedule_1", kind: "schedule" as const, label: "/schedule 0 9 * * *", enabled: true, scheduleHint: "0 9 * * *", prompt: "Sum up my inbox" };
+  const bot = () => ({ ...chat([said("m1", "Hello")]), bot: true, botTriggers: [trigger] });
+  async function startBot(o: Partial<ChatSchedule> = {}) {
+    const v = await chatView();
+    end = () => v.c.dispose();
+    await v.seed(bot());
+    await v.c.store.saveSchedule(schedule({ bot: true, expression: "0 9 * * *", ...o }));
+    await v.open("conv_1");
+    await act(async () => { await v.c.refreshSchedules(); });
+    return v;
+  }
+  const kept = async (v: Awaited<ReturnType<typeof startBot>>) => ({ row: (await v.c.store.listSchedules())[0]?.enabled, trigger: (await v.c.store.getConversation("conv_1"))?.botTriggers?.[0]?.enabled });
+
+  it("stays paused or deleted: neither is taken while a run that will save over it goes on", async () => {
+    const v = await startBot();
+    // a run holds the bot and keeps its own copy of the chat, which it saves whole as it ends
+    const lock = { id: "run_1", at: Date.now() };
+    await v.c.store.kv.set(K.lock("conv_1"), lock);
+    const held = (await v.c.store.getConversation("conv_1"))!;
+    await expect(v.c.changeSchedule("schedule_1", false)).rejects.toThrow("working now");
+    await expect(v.c.changeSchedule("schedule_1")).rejects.toThrow("working now");
+    await v.c.store.saveConversation(held);
+    expect(await kept(v)).toEqual({ row: true, trigger: true });
+    await v.c.store.kv.delete!(K.lock("conv_1"));
+    await v.c.changeSchedule("schedule_1", false);
+    expect(await kept(v)).toEqual({ row: false, trigger: false });
+    await v.c.changeSchedule("schedule_1");
+    expect(await kept(v)).toEqual({ row: undefined, trigger: undefined });
+    expect(await v.c.store.kv.get(K.lock("conv_1"))).toBeUndefined();
+  });
+
+  it("shows when it runs next, not when it was first due (the host fires it, so the row does not move on)", () => {
+    const old = Date.now() - 3 * 86_400_000;
+    const line = scheduleLine(schedule({ bot: true, expression: "0 9 * * *", nextRunAt: old }));
+    expect(line).not.toContain(stampText(old));
+    expect(line).toContain(`next ${stampText(nextRun("0 9 * * *", Date.now()))}`);
+    expect(scheduleLine(schedule({ bot: true, expression: "every 30m", nextRunAt: old }))).toBe("Every 30 minutes");
+  });
 });

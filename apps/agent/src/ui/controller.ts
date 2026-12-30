@@ -9308,19 +9308,24 @@ export class Controller {
   async changeSchedule(id: string, enabled?: boolean) {
     const schedule = (await this.store.listSchedules()).find(s => s.id === id);
     if (!schedule) return;
-    if (enabled === undefined) {
-      await this.store.deleteSchedule(id);
-      if (schedule.bot) await this.store.modifyConversation(schedule.chatId, chat => { chat.botTriggers = chat.botTriggers?.filter(t => t.id !== id); });
-    }
-    else {
-      await this.store.saveSchedule({ ...schedule, enabled, nextRunAt: enabled ? nextRun(schedule.expression, Date.now(), schedule.timeZone) : schedule.nextRunAt });
-      // a bot's schedule is its trigger: Pause and Resume switch the trigger, which the host follows
-      if (schedule.bot) await this.store.modifyConversation(schedule.chatId, chat => { chat.botTriggers = chat.botTriggers?.map(t => (t.id === id ? { ...t, enabled } : t)); });
-    }
+    const row = async () => void (enabled === undefined ? await this.store.deleteSchedule(id)
+      : await this.store.saveSchedule({ ...schedule, enabled, nextRunAt: enabled ? nextRun(schedule.expression, Date.now(), schedule.timeZone) : schedule.nextRunAt }));
+    // a bot's schedule is its trigger: Pause and Resume switch the trigger, which the host follows
+    if (schedule.bot) await this.changeBotSchedules(schedule.chatId, async () => {
+      await row();
+      await this.store.modifyConversation(schedule.chatId, chat => { chat.botTriggers = enabled === undefined ? chat.botTriggers?.filter(t => t.id !== id) : chat.botTriggers?.map(t => (t.id === id ? { ...t, enabled } : t)); });
+    });
+    else await row();
     if (schedule.bot) await registerBotSchedules(this.mini);
     await this.refreshSchedules();
     await this.scheduler?.tick();
     this.announce();
+  }
+
+  /** Under the bot's claim: a run saves its own copy of the bot as it ends, so a pause made beside it would be undone. */
+  private async changeBotSchedules(chatId: string, change: () => Promise<void>): Promise<void> {
+    if (await this.store.kv.get(K.lock(chatId))) throw new Error("The bot is working now. Change its schedules when it has finished, or stop it first.");
+    await this.store.withBotLock(chatId, change, true);
   }
 
   private async scheduleCommand(text: string): Promise<boolean> {
@@ -9337,10 +9342,13 @@ export class Controller {
     const chat = this.state.conv;
     if (!chat) throw new Error("Open a chat before creating a schedule.");
     const schedule: ChatSchedule = { id: partId("schedule"), chatId: chat.id, bot: !!chat.bot, expression: command.expression, prompt: command.prompt, enabled: true, nextRunAt: nextRun(command.expression, Date.now()) };
-    await this.store.saveSchedule(schedule);
+    if (!chat.bot) await this.store.saveSchedule(schedule);
     // in a bot's chat it is one of the bot's schedules: a host schedule, through its work gate, window open or not
-    if (chat.bot) {
-      await this.store.modifyConversation(chat.id, (c) => { c.botTriggers = [...(c.botTriggers ?? []), scheduleTriggerOf(schedule)]; });
+    else {
+      await this.changeBotSchedules(chat.id, async () => {
+        await this.store.saveSchedule(schedule);
+        await this.store.modifyConversation(chat.id, (c) => { c.botTriggers = [...(c.botTriggers ?? []), scheduleTriggerOf(schedule)]; });
+      });
       const registered = await registerBotSchedules(this.mini);
       if (!registered.ok && registered.error) this.note(`The schedule is saved but Mini's host did not take it: ${registered.error}`);
     }

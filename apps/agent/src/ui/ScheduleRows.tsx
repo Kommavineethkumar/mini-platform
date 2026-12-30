@@ -2,7 +2,7 @@
 // to pause it or take it away. The id the command takes and the exact timing are in the row's tooltip.
 import { Button, Icon, SETTLE_SM, useMakesRoom } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
-import { scheduleSays } from "../core/scheduler";
+import { nextRun, scheduleSays } from "../core/scheduler";
 import type { ChatSchedule } from "../core/types";
 import { stampText } from "./bot";
 import type { Controller } from "./controller";
@@ -16,7 +16,9 @@ const QUOTE = 80;
 export function scheduleLine(x: ChatSchedule): string {
   const often = scheduleSays(x.expression) + (x.timeZone && x.timeZone !== Intl.DateTimeFormat().resolvedOptions().timeZone ? ` (${x.timeZone})` : "");
   if (!x.enabled) return `${often} · paused`;
-  return `${often} · next ${stampText(x.nextRunAt)}${x.lastStatus === "skipped" ? " · skipped last time, the chat was busy" : ""}`;
+  // a bot's is fired by the host, which keeps its times: the row only says when it was first due
+  const next = !x.bot ? x.nextRunAt : /^every\b/i.test(x.expression) ? undefined : nextRun(x.expression, Date.now(), x.timeZone);
+  return `${often}${next !== undefined ? ` · next ${stampText(next)}` : ""}${x.lastStatus === "skipped" ? " · skipped last time, the chat was busy" : ""}`;
 }
 
 function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
