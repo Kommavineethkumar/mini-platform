@@ -2,7 +2,7 @@
 // is left out, never guessed. Pure.
 import { isDay } from "./days";
 import type { Exercise } from "./exercises";
-import { counted, isBlank, isWhole, keepSet, type Kind, type KeptSet, readKept, type SetVals, setsText, type Units, weightOf } from "./sets";
+import { counted, counting, isBlank, isWhole, keepSet, type Kind, type KeptSet, readKept, type SetVals, setsText, type Units, weightOf } from "./sets";
 
 export const TITLE_MAX = 80, NOTE_MAX = 1000;
 /** The most a month, a workout, an exercise in it and the list of plans hold: far above any real use, so one key stays small. */
@@ -102,8 +102,21 @@ export function targetText(kind: Kind, t: Target | undefined, units: Units): str
 /** The last time an exercise was done. */
 export interface Last { date: string; sets: SetVals[] }
 const FIRST_ROWS: Record<Kind, number> = { weight: 3, reps: 3, time: 1, distance: 1 };
-/** The empty sets an exercise begins with: as many as planned, or as last time, or a few. */
-export const firstSets = (kind: Kind, target?: Target, last?: Last): OpenSet[] => Array.from({ length: target?.sets ?? last?.sets.length ?? FIRST_ROWS[kind] }, () => ({ v: {} }));
+/** The empty sets an exercise begins with: the warm-ups of last time, then as many as planned, or as last time, or a few. */
+export function firstSets(kind: Kind, target?: Target, last?: Last): OpenSet[] {
+  const warm = counting(last?.sets ?? [], true).length, count = target?.sets ?? (counting(last?.sets ?? []).length || (warm ? 0 : FIRST_ROWS[kind]));
+  return [...Array.from({ length: warm }, (): OpenSet => ({ v: { warmUp: true } })), ...Array.from({ length: Math.min(count, SETS_MAX - warm) }, (): OpenSet => ({ v: {} }))];
+}
+
+/** The set as a warm-up, or as one that counts. */
+export const asWarmUp = ({ warmUp: _was, ...s }: SetVals, warm: boolean): SetVals => (warm ? { ...s, warmUp: true } : s);
+/** Which set of last time stands beside set `i`: a warm-up beside a warm-up, the first that counts beside the first that counts. */
+export function besides(sets: readonly OpenSet[], i: number, last?: Last): SetVals | undefined {
+  const warm = !!sets[i]?.v.warmUp;
+  return counting(last?.sets ?? [], warm)[counting(sets.slice(0, i).map((s) => s.v), warm).length];
+}
+/** What the row of set `i` is called: the ones that count are numbered, a warm-up is not. */
+export const numberOf = (sets: readonly OpenSet[], i: number): number => counting(sets.slice(0, i + 1).map((s) => s.v)).length;
 
 /** Last time's set `i` at today's weight: the sets that had one weight last time have one weight today too, so a new weight is typed once. */
 function atTodaysWeight(sets: readonly OpenSet[], i: number, last: Last | undefined): SetVals | undefined {
@@ -117,9 +130,12 @@ function atTodaysWeight(sets: readonly OpenSet[], i: number, last: Last | undefi
   return undefined;
 }
 /** What one press writes down for set `i`: what stood there before, else the same set last time, else the set before it, else the plan. */
-export function offered(kind: Kind, item: Pick<OpenItem, "sets" | "target">, i: number, last?: Last): SetVals | null {
-  const before = item.sets[i - 1]?.v;
-  return [item.sets[i]?.was, kind === "weight" ? atTodaysWeight(item.sets, i, last) : undefined, last?.sets[i], before, last?.sets[last.sets.length - 1], item.target?.each].find((s) => s && isWhole(kind, s)) ?? null;
+export function offered(kind: Kind, item: Pick<OpenItem, "sets" | "target">, at: number, before?: Last): SetVals | null {
+  // Only sets of its own sort: what was lifted to get warm says nothing of the sets that count, nor the other way round.
+  const warm = !!item.sets[at]?.v.warmUp, sets = item.sets.filter((s) => !!s.v.warmUp === warm), i = item.sets.slice(0, at).filter((s) => !!s.v.warmUp === warm).length;
+  const last = before && { ...before, sets: counting(before.sets, warm) };
+  const found = [item.sets[at]?.was, kind === "weight" ? atTodaysWeight(sets, i, last) : undefined, last?.sets[i], sets[i - 1]?.v, last?.sets[last.sets.length - 1], warm ? undefined : item.target?.each].find((s) => s && isWhole(kind, s));
+  return found ? asWarmUp(found, warm) : null;
 }
 /** The set with what is missing in it taken from what is offered. A number that was typed stays. */
 export function filled(kind: Kind, v: SetVals, from: SetVals | null): SetVals {

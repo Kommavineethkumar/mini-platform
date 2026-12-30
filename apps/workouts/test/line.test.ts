@@ -36,6 +36,28 @@ describe("the line", () => {
     "row 2 km in 8 min": "Rowing machine: 2 km in 8 min",
     "3 december ran 5 km": "Run: 5 km | 2026-12-03",
   }));
+  it("reads warm-ups, before or after their numbers", () => {
+    all({
+      "squat w 40x5, 60x5, 100x5": "Squat: warm-up 40 kg × 5 · 60 kg × 5 · 100 kg × 5",
+      "squat, w 40x5, 100 kg 3x5": "Squat: warm-up 40 kg × 5 · 100 kg × 5, 5, 5",
+      "squat w40x5, 100 kg 3x5": "Squat: warm-up 40 kg × 5 · 100 kg × 5, 5, 5",
+      "bench press warm-up 40 kg 2x10, 60 kg 3x8": "Bench press: warm-up 40 kg × 10, 10 · 60 kg × 8, 8, 8",
+      "Bench warm up 40 kg x 10 then 60 kg 3x8": "Bench press: warm-up 40 kg × 10 · 60 kg × 8, 8, 8",
+      "bench 60 kg 3x8 warm-up 40 kg x 10": "Bench press: 60 kg × 8, 8, 8 · warm-up 40 kg × 10",
+      "squat 40x5 warm-up, 100 kg 3x5": "Squat: warm-up 40 kg × 5 · 100 kg × 5, 5, 5",
+      "squat 2 warm-up sets of 5 at 40 kg, 100 kg 3x5": "Squat: warm-up 40 kg × 5, 5 · 100 kg × 5, 5, 5",
+      "warm-up 10 min run, 5 km in 28 min": "Run: warm-up 10 min · 5 km in 28 min",
+      "run 2 km warm-up, 28 min": "Run: warm-up 2 km · 28 min",
+    });
+    // An exercise by that name stays one, as before.
+    all({
+      "warm-up 10 min": "Warm-up*: 10 min",
+      "warm-up 10 min, squat 100 kg 3x5": "Warm-up*: 10 min | Squat: 100 kg × 5, 5, 5",
+      "squat 100 kg 3x5, warm-up 10 min": "Squat: 100 kg × 5, 5, 5 | Warm-up*: 10 min",
+      "w 40x5": "? Say what the warm-up was for, like squat w 40x5.",
+    });
+    expect(say("squat 100 kg 3x5, warm-up 3x10", [{ id: "x", name: "Warm up", kind: "reps" }])).toBe("Squat: 100 kg × 5, 5, 5 | Warm up: 10, 10, 10 reps");
+  });
   it("reads weights, sets and reps in the ways people write them", () => all({
     "bench press 60 kg 3x8": "Bench press: 60 kg × 8, 8, 8",
     "bench 60 3x8": "Bench press: 60 kg × 8, 8, 8",

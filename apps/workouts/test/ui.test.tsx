@@ -273,6 +273,30 @@ describe("the workout under way", () => {
     await press("Close rest timer");
     expect(document.querySelector(".rest")).toBeNull();
   });
+  it("makes a set a warm-up at one press: it has no number, and is offered as one the next time", async () => {
+    await begin();
+    const numbers = (): string[] => all(".ex:first-of-type .set-n").map((n) => n.textContent ?? "");
+    await press("Bench press, set 1: warm-up");
+    expect(numbers()).toEqual(["W", "1", "2"]);
+    // What counts keeps last time's sets that count: the first of them is beside its first.
+    expect(all(".set .set-last").map((s) => s.textContent)).toEqual(["", "60 kg × 8", "60 kg × 8", ""]);
+    await type("Bench press, warm-up, weight in kg", "40"); await type("Bench press, warm-up, reps", "10");
+    await press("Bench press, set 1: write down 60 kg × 8");
+    await press("More for Bench press"); await press("Add a warm-up set", "[role=menuitem]");
+    expect(numbers()).toEqual(["W", "W", "1", "2"]);
+    expect(at()).toBe("Bench press, warm-up 2, weight in kg");
+    await press("Bench press, warm-up 2: write down 40 kg × 10");
+    await press("Finish");
+    expect(document.querySelector(".rows li .mini-lr-sub")?.textContent).toContain("Bench press");
+    await begin();
+    expect(numbers()).toEqual(["W", "W", "1", "2", "3"]);
+    expect(page()).toContain("60 kg × 8"); expect(all(".last-line").map((l) => l.textContent).join("")).not.toContain("40 kg");
+    await press("Bench press, warm-up: write down 40 kg × 10");
+    // Pressed again it counts, with the numbers it has.
+    await press("Bench press, warm-up: warm-up");
+    expect(numbers()).toEqual(["1", "W", "2", "3", "4"]);
+    expect(control(/^Bench press, set 1 done, 40 kg × 10/)).toBeTruthy();
+  });
   it("rests longer after one exercise than after the others, set at the timer or in the exercise's menu", async () => {
     await run("workouts.setup.set.v1", { restSeconds: 60 });
     await begin();

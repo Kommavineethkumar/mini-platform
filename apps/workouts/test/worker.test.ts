@@ -521,3 +521,38 @@ describe("a rest of its own for an exercise", () => {
     expect((await run("workouts.exercise.save.v1", { name: "Cossack squat", restSeconds: 90 })).exercise).toMatchObject({ name: "Cossack squat", restSeconds: 90 });
   });
 });
+
+describe("warm-ups", () => {
+  const lift = (weight: number, reps: number, warmUp = false) => ({ ...kg(weight, reps), ...(warmUp ? { warmUp } : {}) });
+  it("count for no best, are told apart, and are taken by the Agent's action", async () => {
+    await log("squat 100 kg 3x5 last monday");
+    await run("workouts.log.v1", { exercises: [{ name: "squat", sets: [lift(140, 1, true), lift(110, 5)] }] });
+    const h = await run("workouts.exercise.history.v1", { name: "squat" });
+    expect(h.best).toMatchObject([{ label: "Heaviest", text: "110 kg × 5" }]);
+    expect(h.entries[0]?.sets).toEqual([lift(140, 1, true), lift(110, 5)]);
+    expect(h.entries[0]?.text).toBe("warm-up 140 kg × 1 · 110 kg × 5");
+    expect(await refusal("workouts.log.v1", { exercises: [{ name: "squat", sets: [{ ...kg(60, 5), warmUp: "yes" }] }] })).toBe("warmUp must be true or false.");
+  });
+  it("come back the next time as warm-ups, beside as many sets as planned", async () => {
+    await log("squat w 40x5, w 60x5, 100 kg 3x5");
+    const { plan } = await run("workouts.plan.save.v1", { name: "Legs", exercises: [{ id: "squat", sets: 2 }] });
+    const c = await run("workouts.start.v1", { plan: plan.id });
+    expect(c.current?.items[0]?.sets).toEqual([{ v: { warmUp: true } }, { v: { warmUp: true } }, { v: {} }, { v: {} }]);
+    // Kept as such while nothing is typed in them, and left out of the workout like any empty set.
+    const { current: open } = c;
+    if (!open) throw new Error("none under way");
+    await run("workouts.current.save.v1", { current: { ...open, items: open.items.map((i) => ({ ...i, sets: [{ v: { warmUp: true } }, { v: lift(60, 5, true) }, { v: lift(100, 5) }, { v: {} }] })) } });
+    expect((await now()).items[0]?.sets).toEqual([{ v: { warmUp: true } }, { v: lift(60, 5, true) }, { v: lift(100, 5) }, { v: {} }]);
+    const r = await run("workouts.finish.v1", {});
+    expect(r.workout.exercises[0]?.sets).toEqual([lift(60, 5, true), lift(100, 5)]);
+    expect((await run("workouts.last.v1", { exercises: ["squat"] })).last[0]?.sets).toEqual([lift(60, 5, true), lift(100, 5)]);
+  });
+  it("were not there before: a workout of then reads the same, and is written back the same", async () => {
+    const old = { v: 1, items: [{ id: "w_1", date: "2026-12-20", at: 5, items: [{ ex: "squat", s: [{ w: 600_000_000_000, wu: "kg", r: 5 }] }] }] };
+    restore(); start(new Date(2026, 11, 23, 10), { "month:2026-12": old, exercises: { v: 1, items: [{ id: "squat", name: "Squat", kind: "weight" }] } });
+    expect((await run("workouts.get.v1", { id: "w_1" })).workout.exercises[0]?.sets).toEqual([kg(60, 5)]);
+    await log("ran 5 km in 28 min");
+    expect((host.kv.get("month:2026-12") as typeof old).items.find((w) => w.id === "w_1")?.items).toEqual(old.items[0]?.items);
+    expect((await run("workouts.export.v1", {})).csv).not.toContain("Set type");
+  });
+});

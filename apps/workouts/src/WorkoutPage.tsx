@@ -8,7 +8,7 @@ import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
 import { LeaveDialog, More, NotRead, Top, useEscape, useLinkable, Words } from "./parts";
 import { moveRows } from "@mini/kit/src/rowStops";
-import { counted } from "./sets";
+import { counted, counting } from "./sets";
 import { doneItems, type Last, type OpenItem } from "./workout";
 
 /** The workout of the list, or read by its id when it is further back. */
@@ -25,7 +25,7 @@ export function WorkoutPage({ desk, id, known, stamp, onBack }: { desk: Desk; id
   const back = { label: "Back", go: onBack };
   if (!w) return <><Top title="Workout" back={back} />{error ? <NotRead error={error} retry={gone ? undefined : () => void desk.refresh()} /> : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={20} /><Skeleton width="70%" /></Waiting>}</>;
   const plan = (): void => {
-    call("workouts.plan.save.v1", { name: w.title, exercises: w.exercises.map((e) => ({ id: e.id, ...(e.sets.length > 1 ? { sets: e.sets.length } : {}) })) }).then((r) => { desk.tell(`${r.plan.name} is a plan now.`, r.undo); return desk.refresh(); }).catch(desk.fail);
+    call("workouts.plan.save.v1", { name: w.title, exercises: w.exercises.map((e) => ({ id: e.id, ...(counting(e.sets).length > 1 ? { sets: counting(e.sets).length } : {}) })) }).then((r) => { desk.tell(`${r.plan.name} is a plan now.`, r.undo); return desk.refresh(); }).catch(desk.fail);
   };
   return (
     <>

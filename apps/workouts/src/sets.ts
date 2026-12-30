@@ -19,7 +19,11 @@ export interface SetVals {
   reps?: number;
   distance?: number; distanceUnit?: AnyDistance;
   seconds?: number;
+  /** Done to get warm: no best ever, no chart, and never compared with a set that counts. */
+  warmUp?: true;
 }
+/** The sets that count, or those done to get warm. */
+export const counting = <T extends Pick<SetVals, "warmUp">>(sets: readonly T[], warm = false): T[] => sets.filter((s) => !!s.warmUp === warm);
 
 /** A kilogram and a pound in ten-millionths of a gram, a metre and a mile in millionths of a metre. */
 const WEIGHT: Record<WeightUnit, number> = { kg: 10_000_000_000, lb: 4_535_923_700 };
@@ -51,12 +55,13 @@ export function shownIn(s: SetVals, u: Units): SetVals {
 // ------------------------------------------------------------------ keeping
 
 /** A set in storage. The names are short, since a person has thousands. */
-export interface KeptSet { w?: number; wu?: WeightUnit; r?: number; d?: number; du?: AnyDistance; t?: number }
+export interface KeptSet { w?: number; wu?: WeightUnit; r?: number; d?: number; du?: AnyDistance; t?: number; /** A warm-up. */ u?: 1 }
 
 export function keepSet(s: SetVals): KeptSet {
   return {
     ...(s.weight === undefined ? {} : { w: weightOf(s), wu: s.weightUnit ?? "kg" }), ...(s.reps === undefined ? {} : { r: s.reps }),
     ...(s.distance === undefined ? {} : { d: distanceOf(s), du: s.distanceUnit ?? "km" }), ...(s.seconds === undefined ? {} : { t: s.seconds }),
+    ...(s.warmUp ? { u: 1 as const } : {}),
   };
 }
 
@@ -72,6 +77,7 @@ export function readKept(v: unknown): SetVals | null {
   if (whole(v.r, REPS_MAX)) s.reps = v.r;
   if (amount(v.d) && (v.du === "km" || v.du === "mi" || v.du === "m")) { s.distance = round(v.d / DISTANCE[v.du], DISTANCE_DECIMALS); s.distanceUnit = v.du; }
   if (whole(v.t, SECONDS_MAX)) s.seconds = v.t;
+  if (v.u === 1) s.warmUp = true;
   return Object.keys(s).length ? s : null;
 }
 
@@ -119,6 +125,8 @@ export function checkSet(v: unknown, units: Units): SetVals | string {
     if (!whole(t, SECONDS_MAX)) return "seconds must be above 0 and under 100 hours.";
     s.seconds = t;
   }
+  if (v.warmUp !== undefined && typeof v.warmUp !== "boolean") return "warmUp must be true or false.";
+  if (v.warmUp) s.warmUp = true;
   return s;
 }
 
@@ -168,8 +176,13 @@ export function setText(kind: Kind, s: SetVals): string {
   return [s.distance === undefined ? "" : `${s.distance} ${s.distanceUnit}`, s.seconds === undefined ? "" : timeWords(s.seconds)].filter(Boolean).join(" in ");
 }
 
-/** All sets of an exercise on one line: "60 kg × 8, 8, 7 · 50 kg × 10", "10, 8, 8 reps", "45 s, 40 s". Without `units`: as typed. */
+/** All sets of an exercise on one line: "60 kg × 8, 8, 7 · 50 kg × 10", "10, 8, 8 reps", "45 s, 40 s", "warm-up 40 kg × 5 · 60 kg × 8". Without `units`: as typed. */
 export function setsText(kind: Kind, sets: readonly SetVals[], units?: Units): string {
+  const runs: SetVals[][] = [];
+  for (const s of sets) { const run = runs[runs.length - 1]; if (run && !!run[0]?.warmUp === !!s.warmUp) run.push(s); else runs.push([s]); }
+  return runs.map((run) => (run[0]?.warmUp ? `warm-up ${alikeText(kind, run, units)}` : alikeText(kind, run, units))).join(" · ");
+}
+function alikeText(kind: Kind, sets: readonly SetVals[], units?: Units): string {
   const shown = units ? sets.map((s) => shownIn(s, units)) : sets;
   if (kind === "reps" && shown.length) return `${shown.map((s) => s.reps).join(", ")} ${shown.length === 1 && shown[0]?.reps === 1 ? "rep" : "reps"}`;
   if (kind !== "weight") return shown.map((s) => setText(kind, s)).join(", ");

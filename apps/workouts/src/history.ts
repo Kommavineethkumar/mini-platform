@@ -1,5 +1,5 @@
-// One exercise over time: the best ever, and the numbers its chart is drawn from. It says what was, never what should be. Pure.
-import { distanceOf, inDistance, inWeight, type Kind, metresOf, round, type SetVals, setText, shownIn, timeWords, clock, type Units, weightOf } from "./sets";
+// One exercise over time: the best ever, and the numbers its chart is drawn from. It says what was, never what should be. Warm-ups are left out. Pure.
+import { counting, distanceOf, inDistance, inWeight, type Kind, metresOf, round, type SetVals, setText, shownIn, timeWords, clock, type Units, weightOf } from "./sets";
 
 export interface Entry { workout: string; date: string; sets: SetVals[] }
 /** `detail`: the set it was, where `text` alone does not say. */
@@ -11,7 +11,7 @@ export interface Point { date: string; workout: string; value: number; text: str
 export interface Chart { id: Measure; label: string; /** Less is faster: drawn higher. */ lowOnTop?: boolean; points: Point[]; /** Writes a value on the axis. */ say: (value: number) => string }
 
 /** Sets in the order they were done, so of two that are equal the first one is the best. */
-const each = (entries: readonly Entry[]): { e: Entry; s: SetVals }[] => [...entries].reverse().flatMap((e) => e.sets.map((s) => ({ e, s })));
+const each = (entries: readonly Entry[]): { e: Entry; s: SetVals }[] => [...entries].reverse().flatMap((e) => counting(e.sets).map((s) => ({ e, s })));
 function top<T>(list: readonly T[], worth: (x: T) => number | null, tie: (x: T) => number = () => 0): T | null {
   let best: T | null = null, at = 0;
   for (const x of list) {
@@ -72,9 +72,9 @@ const POINTS_MAX = 90;
 
 /** What can be drawn: the best set of every workout. Only charts with a line in them. */
 export function charts(exercise: string, kind: Kind, entries: readonly Entry[], units: Units): Chart[] {
-  const old = [...entries].reverse(), form = paceForm(exercise, entries.flatMap((e) => e.sets));
+  const old = [...entries].reverse(), form = paceForm(exercise, entries.flatMap((e) => counting(e.sets)));
   const chart = (id: Measure, label: string, worth: (s: SetVals) => number | null, value: (s: SetVals) => number, text: (s: SetVals) => string, say: (v: number) => string, lowOnTop?: boolean): Chart => {
-    const points = old.flatMap((e): Point[] => { const s = top(e.sets, worth); return s ? [{ date: e.date, workout: e.workout, value: value(s), text: text(s) }] : []; });
+    const points = old.flatMap((e): Point[] => { const s = top(counting(e.sets), worth); return s ? [{ date: e.date, workout: e.workout, value: value(s), text: text(s) }] : []; });
     return { id, label, points: thin(points, !!lowOnTop), say, ...(lowOnTop ? { lowOnTop } : {}) };
   };
   const whole = (s: SetVals): string => setText(kind, shownIn(s, units));

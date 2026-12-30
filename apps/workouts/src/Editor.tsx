@@ -8,9 +8,9 @@ import type { Exercise } from "./exercises";
 import { usePop } from "./motion";
 import { More, restWords, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
-import { type AnyDistance, bareTime, clock, distanceOf, inDistance, isBlank, isWhole, type Kind, readNumber, readTime, readWeight, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
+import { type AnyDistance, bareTime, clock, counting, distanceOf, inDistance, isBlank, isWhole, type Kind, readNumber, readTime, readWeight, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
 import { StepField } from "./StepField";
-import { filled, firstSets, type Last, metresFor, NOTE_MAX, offered, type OpenItem, type OpenSet, targetText, TITLE_MAX } from "./workout";
+import { asWarmUp, besides, filled, firstSets, type Last, metresFor, NOTE_MAX, numberOf, offered, SETS_MAX, type OpenItem, type OpenSet, targetText, TITLE_MAX } from "./workout";
 
 type Change = (items: OpenItem[]) => OpenItem[];
 
@@ -65,8 +65,8 @@ export function Editor(p: EditorProps) {
     const old = exercises.get(item.ex);
     if (!old || e.id === item.ex) return;
     await p.onKnow(e);
-    const done = item.sets.filter((s) => isWhole(old.kind, s.v)), left = Math.max(1, item.sets.length - done.length), key = `i${Date.now().toString(36)}`;
-    const fresh: OpenItem = { key, ex: e.id, sets: Array.from({ length: left }, () => ({ v: {} })) };
+    const done = item.sets.filter((s) => isWhole(old.kind, s.v)), left = item.sets.filter((s) => !done.includes(s)).map((s): OpenSet => ({ v: asWarmUp({}, !!s.v.warmUp) })), key = `i${Date.now().toString(36)}`;
+    const fresh: OpenItem = { key, ex: e.id, sets: left.length ? left : [{ v: {} }] };
     change((list) => list.flatMap((x) => (x.key !== item.key ? [x] : done.length ? [{ ...x, sets: done }, fresh] : [fresh])));
     desk.tell(`${e.name} in place of ${old.name}.`, () => change((list) => { const at = list.findIndex((x) => x.key === key), rest = list.filter((x) => x.key !== key); return at < 0 ? list : done.length ? rest.map((x) => (x.key === item.key ? item : x)) : [...rest.slice(0, at), item, ...rest.slice(at)]; }));
     setTimeout(() => { const card = box.current?.querySelector<HTMLElement>(`[data-key="${key}"]`); card?.scrollIntoView?.({ block: "nearest" }); card?.querySelector<HTMLElement>("input")?.focus(); }, 60);
@@ -125,6 +125,12 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onRest, on
     change((sets) => [...sets, { v: {} }]);
     setTimeout(() => { const rows = box.current?.querySelectorAll<HTMLElement>(".set"); rows?.[rows.length - 1]?.querySelector("input")?.focus(); }, 0);
   };
+  /** One more to get warm with, after those there are. */
+  const addWarmUp = (): void => {
+    const at = item.sets.filter((s, i) => s.v.warmUp && item.sets.slice(0, i).every((x) => x.v.warmUp)).length;
+    change((sets) => [...sets.slice(0, at), { v: { warmUp: true } }, ...sets.slice(at)]);
+    setTimeout(() => box.current?.querySelectorAll<HTMLElement>(".set")[at]?.querySelector("input")?.focus(), 0);
+  };
   /** An empty set just goes; one with numbers in it can be put back. */
   const takeLast = (): void => {
     const at = item.sets.length - 1, gone = item.sets[at];
@@ -136,18 +142,21 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onRest, on
     const all = [...(box.current?.parentElement?.querySelectorAll<HTMLElement>(".set input") ?? [])], next = all[all.indexOf(from) + 1];
     if (next) { next.focus(); next.scrollIntoView?.({ block: "nearest" }); }
   };
+  // What counted last time; a day with warm-ups alone is told as it was.
+  const lastSets = last && (counting(last.sets).length ? counting(last.sets) : last.sets);
   return (
     <section ref={box} class="ex" data-key={item.key} data-flip-key={item.key} aria-label={e.name}>
       <header class="ex-head">
         <div>
           <h2><Words>{e.name}</Words></h2>
-          <p class="muted">{plan && `Plan: ${plan}`}{plan && last && <span class="last-line"> · </span>}{last && <span class="last-line">{`${since}: ${setsText(kind, last.sets, units)}`}</span>}{!plan && !last && "First time"}</p>
+          <p class="muted">{plan && `Plan: ${plan}`}{plan && last && <span class="last-line"> · </span>}{last && <span class="last-line">{`${since}: ${setsText(kind, lastSets ?? [], units)}`}</span>}{!plan && !last && "First time"}</p>
         </div>
         <More label={`More for ${e.name}`} items={[
           { label: "See every time", icon: "history", onSelect: () => desk.openExercise(e.id) },
           ...(onUp ? [{ label: "Move up", icon: "up" as const, onSelect: onUp }] : []),
           ...(onDown ? [{ label: "Move down", icon: "down" as const, onSelect: onDown }] : []),
           ...(onLater ? [{ label: "Do it last", icon: "down" as const, onSelect: onLater }] : []),
+          ...(item.sets.length < SETS_MAX ? [{ label: "Add a warm-up set", icon: "plus" as const, onSelect: addWarmUp }] : []),
           ...(onRest ? [{ label: "Rest time…", icon: "clock" as const, ...(e.restSeconds === undefined ? {} : { sub: restWords(e.restSeconds) }), onSelect: onRest }] : []),
           { label: "Swap for another…", icon: "refresh", onSelect: onSwap },
           ...(item.sets.length > 1 ? [{ label: "Take out the last set", icon: "minus" as const, onSelect: takeLast }] : []),
@@ -157,7 +166,7 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onRest, on
       <div class="set-heads" data-kind={kind} data-last={last ? "" : undefined} aria-hidden="true"><span /><span class="set-last">{since}</span>{heads.map((h) => <span key={h}>{h}</span>)}<span /></div>
       <ol ref={list}>
         {item.sets.map((s, i) => (
-          <SetRow key={i} n={i + 1} name={e.name} kind={kind} set={s} before={last?.sets[i]} hasLast={!!last} offer={offered(kind, item, i, last)} units={units} distance={distance} onChange={(v, was) => set(i, v, was)} onDone={onSet} onward={onward} />
+          <SetRow key={i} n={numberOf(item.sets, i)} place={i + 1} name={e.name} kind={kind} set={s} before={besides(item.sets, i, last)} hasLast={!!last} offer={offered(kind, item, i, last)} units={units} distance={distance} onChange={(v, was) => set(i, v, was)} onDone={onSet} onward={onward} />
         ))}
       </ol>
       <Button size="sm" kind="ghost" icon="plus" class="set-add" label={`Add a set of ${e.name}`} onClick={addSet}>Add set</Button>
@@ -165,8 +174,8 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onRest, on
   );
 }
 
-function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, onChange, onDone, onward }: {
-  n: number; name: string; kind: Kind; set: OpenSet; before?: SetVals; hasLast: boolean; offer: SetVals | null; units: Desk["units"]; distance: AnyDistance;
+function SetRow({ n, place, name, kind, set, before, hasLast, offer, units, distance, onChange, onDone, onward }: {
+  /** Its number among the sets that count, and its place among all. */ n: number; place: number; name: string; kind: Kind; set: OpenSet; before?: SetVals; hasLast: boolean; offer: SetVals | null; units: Desk["units"]; distance: AnyDistance;
   onChange: (v: SetVals, was?: SetVals) => void; onDone?: () => void; onward: (from: HTMLElement) => void;
 }) {
   // One heading stands over all sets: 5 km among 400 m is 5000 there.
@@ -193,7 +202,7 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
   };
   const tick = (): void => {
     const { v: held } = now.current;
-    if (isWhole(kind, held)) send({}, held);
+    if (isWhole(kind, held)) send(asWarmUp({}, !!held.warmUp), held);
     else {
       const whole = filled(kind, held, offer);
       if (!isWhole(kind, whole)) { const empty = [...(row.current?.querySelectorAll("input") ?? [])]; (empty.find((f) => !f.value) ?? empty[0])?.focus(); return; }
@@ -201,13 +210,14 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
     }
     settle();
   };
+  const turn = (): void => { const { v: held, was } = now.current; send(asWarmUp(held, !held.warmUp), was); };
   const enter = (last: boolean) => (): void => {
     const at = document.activeElement as HTMLElement;
     if (last && !done && offer) tick();
     onward(at);
   };
   const upTo = (most: number) => (n: number | null): number | null => (n !== null && n > most ? null : n);
-  const label = `${name}, set ${n}`, last = before && setText(kind, shownIn(before, units));
+  const warm = !!set.v.warmUp, label = warm ? `${name}, warm-up${place > 1 ? ` ${place}` : ""}` : `${name}, set ${n}`, last = before && setText(kind, shownIn(before, units));
   const fields = {
     weight: () => <StepField key="w" label={`${label}, weight in ${units.weight}`} value={v.weight} offer={from?.weight} step={WEIGHT_STEP[units.weight]} min={0} read={(t) => upTo(WEIGHT_MAX)(readWeight(t))} write={String} onValue={(x) => put({ weight: x, weightUnit: x === undefined ? undefined : units.weight })} onEnter={enter(false)} onLeave={leave} />,
     reps: () => <StepField key="r" label={`${label}, reps`} value={v.reps} offer={from?.reps} step={1} min={1} read={(t) => { const x = upTo(REPS_MAX)(readNumber(t)); return x !== null && Number.isInteger(x) ? x : null; }} write={String} onValue={(x) => put({ reps: x })} onEnter={enter(true)} onLeave={leave} />,
@@ -216,8 +226,8 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
   };
   const says = offer && !isBlank(offer) ? setText(kind, from ?? {}) : "";
   return (
-    <li ref={row} class="set" data-kind={kind} data-last={hasLast ? "" : undefined}>
-      <span class="set-n num" aria-hidden="true">{n}</span>
+    <li ref={row} class="set" data-kind={kind} data-warm={warm || undefined} data-last={hasLast ? "" : undefined}>
+      <button type="button" class="set-n num" aria-pressed={warm} aria-label={`${label}: warm-up`} title={warm ? "A warm-up: it counts for no best. Press to make it count" : "Press for a warm-up"} onClick={turn}>{warm ? "W" : n}</button>
       <span class="set-last num muted">{kind === "time" && before ? timeWords(before.seconds ?? 0) : last ?? ""}</span>
       {kind === "weight" ? [fields.weight(), fields.reps()] : kind === "reps" ? fields.reps() : kind === "time" ? fields.time() : [fields.distance(), fields.time()]}
       <button type="button" class="tick" data-done={done || undefined} aria-pressed={done} aria-label={done ? `${label} done, ${setText(kind, v)}` : says ? `${label}: write down ${says}` : `${label}: write it down`} title={done ? "Clear this set" : says || "Fill in this set"} onClick={tick}><span ref={mark} class="tick-mark"><Icon name="check" size={16} stroke={2} /></span></button>

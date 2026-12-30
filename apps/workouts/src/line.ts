@@ -1,9 +1,9 @@
 // The line for something already done: "ran 5 km in 28 min yesterday", "bench press 60 kg 3x8", "squat 100x5, 100x5, 90x8",
-// "pull-ups 10, 8, 8", several exercises after another. What it understood is shown before it is saved, so a likely reading
+// "pull-ups 10, 8, 8", "squat w 40x5, 100x5" with a warm-up, several exercises after another. What it understood is shown before it is saved, so a likely reading
 // is made; where two are as likely, the person is told what to type. Pure.
 import { sayDate } from "@mini/sdk/days";
 import { noSuchDay, takeDay } from "./days";
-import { type Exercise, meantBy, NAME_MAX, oneLine } from "./exercises";
+import { type Exercise, meantBy, NAME_MAX, nameKey, oneLine } from "./exercises";
 import { type AnyDistance, checkSet, isWhole, type Kind, metresOf, misfit, type SetVals, type Units } from "./sets";
 
 export const LINE_MAX = 600;
@@ -111,7 +111,7 @@ const isWeight = (t: Num): boolean => t.unit === "kg" || t.unit === "lb";
 const isDistance = (t: Num): boolean => t.unit === "km" || t.unit === "mi" || t.unit === "m";
 const plain = (t: Num): boolean => t.unit === undefined;
 
-function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind | null): void {
+function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind | null, warm: boolean): void {
   const asWeight = (t: Num): Going["weight"] => ({ weight: t.n, weightUnit: isWeight(t) ? (t.unit as WeightWord) : units.weight });
   /** `sets`: which of its numbers says how many sets there were ("5 x 3 sets"), or -1. */
   const chains: { of: Num[]; reps: boolean; sets: number; after: boolean }[] = [];
@@ -180,21 +180,21 @@ function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind |
     else reps.push({ n: t.n, of: 1 });
   }
 
-  const put = (s: SetVals, of = 1): void => {
+  const put = (s: SetVals, of = 1, asWarmUp = warm): void => {
     if (!Number.isInteger(of) || of < 1 || of > SETS_MAX) throw new Unclear(`Up to ${SETS_MAX} sets of an exercise fit in one line.`);
-    const ok = checkSet(s, units);
+    const ok = checkSet({ ...s, ...(asWarmUp ? { warmUp: true } : {}) }, units);
     if (typeof ok === "string") throw new Unclear(s.reps !== undefined && !Number.isInteger(s.reps) ? "Reps are whole numbers, like 60 kg 3x8." : "One of the numbers is too small or too large to keep.");
     for (let i = 0; i < of; i++) going.sets.push({ ...ok });
   };
   if (own) { going.weight = weight; going.waiting = reps.length === 0; }
   // "3x8, 60 kg": the weight of the sets before the comma.
-  if (going.waiting && going.sets.length && going.sets.every((s) => s.reps !== undefined && s.weight === undefined)) { const bare = going.sets.splice(0); going.waiting = false; for (const s of bare) put({ ...weight, ...s }); }
+  if (going.waiting && going.sets.length && going.sets.every((s) => s.reps !== undefined && s.weight === undefined)) { const bare = going.sets.splice(0); going.waiting = false; for (const s of bare) put({ ...weight, ...s }, 1, !!s.warmUp); }
   if (reps.length) { for (const r of reps) put({ ...(r.at ?? weight), reps: r.n }, r.of); going.waiting = false; }
   const last = going.sets[going.sets.length - 1];
   if (distance || time) {
     const s: SetVals = { ...(distance ? { distance: distance.n, distanceUnit: distance.unit as AnyDistance } : {}), ...(time ? { seconds: time.n } : {}) };
     // "ran 5 km, 28 min": the time belongs to the distance before the comma.
-    if (!distance && last?.distance !== undefined && last.seconds === undefined) { going.sets.pop(); put({ ...last, ...s }); } else put(s);
+    if (!distance && last?.distance !== undefined && last.seconds === undefined && !!last.warmUp === warm) { going.sets.pop(); put({ ...last, ...s }); } else put(s);
   }
   for (const { t, of } of timed) put(isDistance(t) ? { distance: t.n, distanceUnit: t.unit as AnyDistance } : { seconds: t.n }, of);
 }
@@ -214,7 +214,11 @@ function readClock(s: SetVals, text: string): SetVals {
 
 // ------------------------------------------------------------------ the parts of the line, and their names
 
-interface Part { text: string; list: Token[]; names: string[] }
+/** `warm`: the word that makes its sets warm-ups, which is in neither the list nor the names. */
+interface Part { text: string; list: Token[]; names: string[]; warm?: string }
+
+/** "w 40x5", "warm-up 40x5", "40x5 warm-up". A w alone stands right before its numbers. */
+const WARM = /(?<![\p{L}\p{N}\-/])(?:w(?=\s*\d)|(?:wu|warm(?:ing|ed)?[\s-]?ups?)(?![\p{L}\p{N}\-/]))/iu;
 
 function namesIn(list: readonly Token[]): string[] {
   const runs: string[][] = [[]];
@@ -227,13 +231,24 @@ function namesIn(list: readonly Token[]): string[] {
   }).filter((n) => /\p{L}/u.test(n));
 }
 
-const partOf = (text: string): Part => { const list = tokens(text); return { text, list, names: namesIn(list) }; };
+const asIs = (text: string): Part => { const list = tokens(text); return { text, list, names: namesIn(list) }; };
+function partOf(text: string): Part {
+  const warm = WARM.exec(text);
+  return warm ? { ...asIs(text.replace(WARM, " ")), text, warm: warm[0] } : asIs(text);
+}
+/** Minutes or a distance, and no reps: what goes with a run is not what goes with a squat. */
+const isTimed = (p: Part | undefined): boolean => !!p?.list.some((t) => t.is === "number" && t.unit !== undefined && t.unit !== "kg" && t.unit !== "lb");
+/** Sets that count and then a warm-up without a comma between them are two parts. "2 warm-up sets" is one. */
+function chunksOf(chunk: string): string[] {
+  const warm = WARM.exec(chunk), at = warm?.index ?? 0;
+  return warm && /\d/.test(chunk.slice(0, at)) && /^\s*(?!sets?\b)\D{0,6}\d/i.test(chunk.slice(at + warm[0].length)) ? [chunk.slice(0, at), chunk.slice(at)] : [chunk];
+}
 const hasNumber = (p: Part | undefined): boolean => !!p?.list.some((t) => t.is === "number");
 
 /** Cuts the line at commas, and at "and" where another exercise begins ("clean and jerk" stays whole). */
 function partsOf(text: string): Part[] {
   const out: Part[] = [];
-  for (const chunk of text.split(/\s*[,;\n]\s*|\s+then\s+/i)) {
+  for (const chunk of text.split(/\s*[,;\n]\s*|\s+then\s+/i).flatMap(chunksOf)) {
     const bits = chunk.split(/(\s+(?:and|plus|&|\+)\s+)/i);
     let held = bits[0] ?? "";
     for (let i = 1; i < bits.length; i += 2) {
@@ -253,7 +268,7 @@ function readItem(names: readonly string[], parts: readonly Part[], own: readonl
   // The kind the name usually has helps with the numbers; the numbers then decide between two of the same name ("row").
   const whole = names.join(" "), guess = meantBy(own, whole, () => true) ?? (names[0] ? meantBy(own, names[0], () => true) : null);
   const going: Going = { sets: [], waiting: false, weightFirst: false };
-  for (const p of parts) setsIn(p.list, going, units, guess?.kind ?? null);
+  for (const p of parts) setsIn(p.list, going, units, guess?.kind ?? null, p.warm !== undefined);
   if (going.waiting) throw new Unclear(`Say how many reps, like ${going.weight?.weight} ${going.weight?.weightUnit} 3x8.`);
   if (!going.sets.length) throw new Unclear(howMuch(units));
   const text = parts.map((p) => p.text).join(", "), sets = going.sets.map((s) => readClock(s, text));
@@ -291,9 +306,16 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
   if (/\d\s*(?:\/|per )\s*(?:km|mi|k\b)/i.test(line)) return { ok: false, help: `Write the whole time and not the pace, like ${exampleIn(units)}.` };
   const groups: { names: string[]; parts: Part[] }[] = [];
   let before: string[] = [];
-  for (const p of partsOf(line)) {
-    if (!hasNumber(p)) { before.push(...p.names); continue; }
-    const names = [...before, ...p.names], last = groups[groups.length - 1];
+  for (const part of partsOf(line)) {
+    if (!hasNumber(part)) { before.push(...(part.warm === undefined ? part : asIs(part.text)).names); continue; }
+    const last = groups[groups.length - 1];
+    let p = part;
+    // "Warm-up 10 min" with nothing it could be the warm-up of, or after something else entirely, is an exercise by that name.
+    if (p.warm !== undefined && !p.names.length && !before.length && (!last || own.some((e) => nameKey(e.name) === nameKey(p.warm ?? "")) || isTimed(p) !== isTimed(last.parts[0]))) {
+      if (/^wu?$/i.test(p.warm) && !own.some((e) => nameKey(e.name) === nameKey(p.warm ?? ""))) return { ok: false, help: `Say what the warm-up was for, like squat w ${units.weight === "lb" ? "95" : "40"}x5.` };
+      p = asIs(p.text);
+    }
+    const names = [...before, ...p.names];
     before = [];
     if (names.length || !last) groups.push({ names, parts: [p] }); else last.parts.push(p);
   }

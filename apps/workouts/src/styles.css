@@ -93,7 +93,14 @@ body { color: var(--ink); }
 .set, .set-heads { display: grid; align-items: center; gap: var(--sp-2); grid-template-columns: calc(16px * var(--text-scale)) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) max(34px, var(--hit)); }
 .set { padding-block: var(--sp-1); }
 .set-heads { font-size: var(--fs-meta); color: var(--muted); text-align: center; }
-.set-n { color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+/* Its number, and one press that makes it a warm-up. The room to press goes over the gap beside it, so nothing moves. */
+.set-n { position: relative; min-width: 0; min-height: max(34px, var(--hit)); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: center; }
+.set-n::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-15)); border-radius: var(--r-md); }
+.set-n:hover { color: var(--ink); }
+.set-n:hover::before { background: var(--hover); }
+.set-n:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Quieter than the sets that count, also once it is done. */
+.set[data-warm] .step:not(:focus-within) input { color: var(--ink2); }
 .set-last { text-align: start; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-sm); }
 :is([data-kind="reps"], [data-kind="time"]) > .set-last { grid-column: 2 / 4; }
 .last-line { display: none; }

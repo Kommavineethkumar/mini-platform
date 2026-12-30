@@ -26,6 +26,7 @@ export interface FileRead {
   asksDistance: boolean;
   weightUnit: WeightUnit;
   distanceUnit: Units["distance"];
+  /** How many of its sets are warm-ups. */
   warmUps: number;
   /** What the file has and this app has no place for. */
   behind: ("effort" | "rest")[];
@@ -105,6 +106,8 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
       Object.assign(given, { distance, distanceUnit: unit ?? distanceUnit });
     }
     if (inTable >= 1) given.seconds = inTable;
+    const warmUp = mark === "w" || /^warm/i.test(cell(row, "type"));
+    if (warmUp) given.warmUp = true;
     const set = checkSet(given, units);
     if (typeof set === "string") { drop("numbers"); continue; }
     if (isBlank(set)) { drop("empty"); continue; }
@@ -128,7 +131,7 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
     if (item.sets.length >= SETS_MAX) { drop("many"); continue; }
     item.sets.push(set);
     item.lines.push(line);
-    if (mark === "w" || /^warm/i.test(cell(row, "type"))) out.warmUps++;
+    if (warmUp) out.warmUps++;
     if (cell(row, "effort")) effort = true;
     const said = notes.get(w) ?? [], about = cell(row, "note"), here = cell(row, "setNote");
     if (about && !said.includes(about)) said.unshift(about);

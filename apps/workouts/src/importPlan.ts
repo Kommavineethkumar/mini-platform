@@ -14,7 +14,7 @@ const hash = (text: string): string => {
   const one = (seed: number): string => { let h = seed; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return (h >>> 0).toString(36); };
   return `${one(0x811c9dc5)}.${one(0x2f0b4a17)}`;
 };
-/** The day, the exercises and every number: the same workout again has the same mark. Its name and note may differ. */
+/** The day, the exercises and every number: the same workout again has the same mark. Its name and note may differ, and which sets are warm-ups. */
 export const markOf = (date: string, items: readonly { name: string; sets: readonly SetVals[] }[]): string =>
   hash(JSON.stringify([date, items.map((i) => [nameKey(i.name), i.sets.map((s) => { const { w = 0, r = 0, d = 0, t = 0 } = keepSet(s); return [w, r, d, t]; })])]));
 
@@ -30,6 +30,7 @@ const only = (kind: Kind, s: SetVals): SetVals => {
   if (parts.includes("reps") && s.reps !== undefined) out.reps = s.reps;
   if (parts.includes("distance") && s.distance !== undefined) { out.distance = s.distance; if (s.distanceUnit) out.distanceUnit = s.distanceUnit; }
   if (parts.includes("seconds") && s.seconds !== undefined) out.seconds = s.seconds;
+  if (s.warmUp) out.warmUp = true;
   return out;
 };
 

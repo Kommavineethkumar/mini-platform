@@ -56,7 +56,7 @@ export async function preview(ctx: WorkerCtx, input: FileInput, now: string): Pr
     notes: [
       ...(plan.known ? [plan.known === 1 ? "1 workout is already here, so it is not added again." : `${plan.known} workouts are already here, so they are not added again.`] : []),
       ...(names.length ? [`${names.length === 1 ? "New exercise" : `${names.length} new exercises`}: ${namesWord(names)}.`] : []),
-      ...(file.warmUps ? [`${file.warmUps === 1 ? "1 warm-up set comes" : `${file.warmUps} warm-up sets come`} along like any other set.`] : []),
+      ...(file.warmUps ? [`${file.warmUps === 1 ? "1 warm-up set comes" : `${file.warmUps} warm-up sets come`} along as ${file.warmUps === 1 ? "one, and does" : "such, and do"} not count for a best.`] : []),
       ...(plan.cut ? [`${plan.cut === 1 ? "1 set loses" : `${plan.cut} sets lose`} a number that ${plan.cut === 1 ? "its exercise has" : "their exercises have"} no place for here.`] : []),
       ...(behind.length ? [`What does not come along: ${behind.join(" and ")}.`] : []),
     ],

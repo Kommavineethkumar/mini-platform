@@ -42,10 +42,10 @@ describe("files of other apps", () => {
     const p = await run("workouts.import.preview.v1", { text: STRONG });
     expect(p).toMatchObject({ adds: 2, from: "Strong", asksWeight: true, asksDistance: true, leftOut: 2, message: "2 workouts to add, from 1 December to 3 December, 5 sets in all." });
     expect(p.leftReasons).toEqual(["1 row is of a day still to come.", "1 row has no reps, time or distance."]);
-    expect(p.notes).toEqual(["4 new exercises: Bench press, Pull-ups, Run, Plank.", "1 warm-up set comes along like any other set.", "What does not come along: how hard a set was (RPE) and the rest between sets."]);
+    expect(p.notes).toEqual(["4 new exercises: Bench press, Pull-ups, Run, Plank.", "1 warm-up set comes along as one, and does not count for a best.", "What does not come along: how hard a set was (RPE) and the rest between sets."]);
     const r = await run("workouts.import.v1", { text: STRONG, name: "strong.csv" });
     expect(r.message).toBe("Added 2 workouts from strong.csv.");
-    expect(await here()).toEqual(["2026-12-03 | Morning | Plank 1 min 30 s", "2026-12-01 | Push day | Bench press 40 kg × 10 · 60.5 kg × 8; Pull-ups 9 reps; Run 5.2 km in 28 min | Felt good\nBench Press (Barbell): slow"]);
+    expect(await here()).toEqual(["2026-12-03 | Morning | Plank 1 min 30 s", "2026-12-01 | Push day | Bench press warm-up 40 kg × 10 · 60.5 kg × 8; Pull-ups 9 reps; Run 5.2 km in 28 min | Felt good\nBench Press (Barbell): slow"]);
     expect(await run("workouts.import.preview.v1", { text: STRONG })).toMatchObject({ adds: 0, message: "Nothing to add." });
     expect((await run("workouts.import.v1", { text: STRONG })).message).toBe("Nothing was added. 2 workouts were here already.");
   });
@@ -55,7 +55,7 @@ describe("files of other apps", () => {
     expect(p.notes).toContain("1 set loses a number that its exercise has no place for here.");
     await run("workouts.import.v1", { text: HEVY });
     await run("workouts.setup.set.v1", { weightUnit: "lb", distanceUnit: "mi" });
-    expect(await here()).toEqual(["2026-12-05 | Run | Run 3.1 mi in 30 min", "2026-12-04 | Legs | Squat 135 lb × 5 · 225 lb × 5; Farmers Walk 0.1 mi"]);
+    expect(await here()).toEqual(["2026-12-05 | Run | Run 3.1 mi in 30 min", "2026-12-04 | Legs | Squat warm-up 135 lb × 5 · 225 lb × 5; Farmers Walk 0.1 mi"]);
   });
   it("FitNotes: a day is a workout, also when two exercises take turns", async () => {
     const text = "Date,Exercise,Category,Weight (kgs),Reps,Distance,Distance Unit,Time,Comment\n2026-12-02,Flat Barbell Bench Press,Chest,60.0,5,,,,\n2026-12-02,Lat Pulldown,Back,45.0,10,,,,easy\n2026-12-02,Flat Barbell Bench Press,Chest,60.0,4,,,,\n2026-12-02,Cycling,Cardio,,,20,km,0:45:00,\n";
@@ -73,6 +73,20 @@ describe("files of other apps", () => {
 });
 
 describe("what is here already", () => {
+  it("brings back warm-ups as warm-ups, and knows a workout that came before they were told apart", async () => {
+    await run("workouts.log.v1", { text: "squat w 40x5, 100 kg 3x5" });
+    await run("workouts.log.v1", { text: "ran 5 km in 28 min" });
+    const all = await here(), { csv } = await run("workouts.export.v1", {});
+    expect(csv.split("\r\n")[0]).toMatch(/,Workout number,Set type$/);
+    restore(); start();
+    await run("workouts.import.v1", { text: csv });
+    expect(await here()).toEqual(all);
+    expect(all[1]).toContain("Squat warm-up 40 kg × 5 · 100 kg × 5, 5, 5");
+    // The same workout, written down when a warm-up was a set like any other.
+    restore(); start();
+    await run("workouts.log.v1", { text: "squat 40x5, 100 kg 3x5" });
+    expect((await run("workouts.import.preview.v1", { text: csv })).adds).toBe(1);
+  });
   it("brings back everything this app saved, as it was", async () => {
     for (const text of ["squat 100x5x5", "ran 5 km in 28 min", "planked 90s", "bench 135 lb x 8, bench 145 lb x 6"]) await run("workouts.log.v1", { text });
     await run("workouts.log.v1", { date: "2026-12-01", name: "=Legs, heavy", note: "two\nlines", exercises: [{ name: "@Odd", sets: [{ reps: 5 }] }, { name: "Squat", sets: [{ weight: 62.5, reps: 5 }] }, { name: "@Odd", sets: [{ reps: 6 }] }] });

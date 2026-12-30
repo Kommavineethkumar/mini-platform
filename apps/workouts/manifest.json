@@ -26,7 +26,7 @@
       "input": {
         "type": "object",
         "properties": {
-          "text": {"type": "string", "maxLength": 600, "description": "One line, like: bench press 60 kg 3x8, plank 1 min yesterday"},
+          "text": {"type": "string", "maxLength": 600, "description": "One line, like: bench press 60 kg 3x8, plank 1 min yesterday. A w or warm-up before sets makes them warm-ups: squat w 40x5, 100 kg 3x5"},
           "date": {"type": "string", "description": "The day as YYYY-MM-DD, today when left out"},
           "name": {"type": "string", "description": "What to call it, like Upper body"},
           "note": {"type": "string"},
@@ -48,7 +48,8 @@
                       "reps": {"type": "integer"},
                       "distance": {"type": "number", "description": "In distanceUnit"},
                       "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                      "seconds": {"type": "integer"}
+                      "seconds": {"type": "integer"},
+                      "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                     }
                   },
                   "minItems": 1
@@ -89,7 +90,8 @@
                           "reps": {"type": "integer"},
                           "distance": {"type": "number", "description": "In distanceUnit"},
                           "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                          "seconds": {"type": "integer"}
+                          "seconds": {"type": "integer"},
+                          "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                         }
                       }
                     },
@@ -162,7 +164,8 @@
                             "reps": {"type": "integer"},
                             "distance": {"type": "number", "description": "In distanceUnit"},
                             "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                            "seconds": {"type": "integer"}
+                            "seconds": {"type": "integer"},
+                            "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                           }
                         }
                       },
@@ -219,7 +222,8 @@
                           "reps": {"type": "integer"},
                           "distance": {"type": "number", "description": "In distanceUnit"},
                           "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                          "seconds": {"type": "integer"}
+                          "seconds": {"type": "integer"},
+                          "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                         }
                       }
                     },
@@ -267,7 +271,8 @@
                       "reps": {"type": "integer"},
                       "distance": {"type": "number", "description": "In distanceUnit"},
                       "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                      "seconds": {"type": "integer"}
+                      "seconds": {"type": "integer"},
+                      "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                     }
                   },
                   "minItems": 1
@@ -309,7 +314,8 @@
                           "reps": {"type": "integer"},
                           "distance": {"type": "number", "description": "In distanceUnit"},
                           "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                          "seconds": {"type": "integer"}
+                          "seconds": {"type": "integer"},
+                          "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                         }
                       }
                     },
@@ -370,7 +376,8 @@
                           "reps": {"type": "integer"},
                           "distance": {"type": "number", "description": "In distanceUnit"},
                           "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                          "seconds": {"type": "integer"}
+                          "seconds": {"type": "integer"},
+                          "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                         }
                       }
                     },
@@ -504,7 +511,8 @@
                       "reps": {"type": "integer"},
                       "distance": {"type": "number", "description": "In distanceUnit"},
                       "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                      "seconds": {"type": "integer"}
+                      "seconds": {"type": "integer"},
+                      "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                     }
                   }
                 },
@@ -864,7 +872,8 @@
                               "reps": {"type": "integer"},
                               "distance": {"type": "number", "description": "In distanceUnit"},
                               "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                              "seconds": {"type": "integer"}
+                              "seconds": {"type": "integer"},
+                              "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                             }
                           },
                           "was": {
@@ -875,7 +884,8 @@
                               "reps": {"type": "integer"},
                               "distance": {"type": "number", "description": "In distanceUnit"},
                               "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                              "seconds": {"type": "integer"}
+                              "seconds": {"type": "integer"},
+                              "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                             }
                           }
                         },
@@ -919,7 +929,8 @@
                       "reps": {"type": "integer"},
                       "distance": {"type": "number", "description": "In distanceUnit"},
                       "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                      "seconds": {"type": "integer"}
+                      "seconds": {"type": "integer"},
+                      "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                     }
                   }
                 }
@@ -989,7 +1000,8 @@
                               "reps": {"type": "integer"},
                               "distance": {"type": "number", "description": "In distanceUnit"},
                               "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                              "seconds": {"type": "integer"}
+                              "seconds": {"type": "integer"},
+                              "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                             }
                           },
                           "was": {
@@ -1000,7 +1012,8 @@
                               "reps": {"type": "integer"},
                               "distance": {"type": "number", "description": "In distanceUnit"},
                               "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                              "seconds": {"type": "integer"}
+                              "seconds": {"type": "integer"},
+                              "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                             }
                           }
                         },
@@ -1044,7 +1057,8 @@
                       "reps": {"type": "integer"},
                       "distance": {"type": "number", "description": "In distanceUnit"},
                       "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                      "seconds": {"type": "integer"}
+                      "seconds": {"type": "integer"},
+                      "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                     }
                   }
                 }
@@ -1112,7 +1126,8 @@
                               "reps": {"type": "integer"},
                               "distance": {"type": "number", "description": "In distanceUnit"},
                               "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                              "seconds": {"type": "integer"}
+                              "seconds": {"type": "integer"},
+                              "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                             }
                           },
                           "was": {
@@ -1123,7 +1138,8 @@
                               "reps": {"type": "integer"},
                               "distance": {"type": "number", "description": "In distanceUnit"},
                               "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                              "seconds": {"type": "integer"}
+                              "seconds": {"type": "integer"},
+                              "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                             }
                           }
                         },
@@ -1179,7 +1195,8 @@
                           "reps": {"type": "integer"},
                           "distance": {"type": "number", "description": "In distanceUnit"},
                           "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                          "seconds": {"type": "integer"}
+                          "seconds": {"type": "integer"},
+                          "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                         }
                       }
                     },
@@ -1262,7 +1279,8 @@
                       "reps": {"type": "integer"},
                       "distance": {"type": "number", "description": "In distanceUnit"},
                       "distanceUnit": {"type": "string", "enum": ["km", "mi", "m"]},
-                      "seconds": {"type": "integer"}
+                      "seconds": {"type": "integer"},
+                      "warmUp": {"type": "boolean", "description": "Done to get warm: it counts for no best"}
                     }
                   }
                 }
