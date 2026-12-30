@@ -208,13 +208,20 @@ fn remove_member(
     user_id: &str,
 ) -> MiniResult<()> {
     if r.scope_kind == "workspace" {
-        if tx
-            .scope_member_role(MemberScope::Workspace, &r.scope_id, user_id)?
-            .is_none()
-        {
+        let Some(from) = tx.scope_member_role(MemberScope::Workspace, &r.scope_id, user_id)? else {
             return Ok(());
-        }
+        };
         tx.remove_scope_member(MemberScope::Workspace, &r.scope_id, user_id)?;
+        // The row that tells every open Mini to read the member list and the person's own tree again.
+        audit(
+            tx,
+            Some(&r.org_id),
+            Some(user),
+            "workspace.members",
+            "workspace",
+            &r.scope_id,
+            json!({"userId": user_id, "role": null, "from": from, "workspaceId": r.scope_id}),
+        )?;
         super::people::drop_stale_leads(tx, Some(user), &r.scope_id, None)?;
         super::project_access::note_removal(tx, Some(user), MemberScope::Workspace, &r.scope_id, user_id, "access_review")?;
         super::project_shares::person_left(tx, Some(user), &r.scope_id, user_id)?;

@@ -407,6 +407,12 @@ fn workspace_access_review_snapshots_members_and_applies_removal() {
             == "remove"
     );
     assert_eq!(p.get(&format!("/workspaces/{}", c.w.eng), &c.rahul).0, 404);
+    let told = |t: &str, kind: &str| {
+        let feed = p.ok(p.get(&format!("/orgs/{}/events?since=0&limit=200", c.w.org), t));
+        feed["events"].as_array().unwrap().iter().rev().take(2).any(|e| e["type"] == kind)
+    };
+    assert!(told(&c.priya, "workspace.members"), "whoever has the member list open reads it again");
+    assert!(told(&c.rahul, "org.tree_changed"), "and the person's own Mini drops the workspace");
     assert_eq!(
         p.ok(p.post(&format!("/access-reviews/{id}/close"), &c.priya, json!({})))["review"]["status"],
         "closed"
