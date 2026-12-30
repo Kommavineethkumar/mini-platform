@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { type RunRecord, KEY } from "../src/core";
 import { healthOfRuns } from "../src/runHealth";
-import { RUNS_KEPT, keptWords, runsOf, withInLog } from "../src/runLog";
+import { noteRecipeId } from "../src/noteRuns";
+import { RUNS_KEPT, hasLog, keptWords, runsOf, withInLog } from "../src/runLog";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -51,6 +52,15 @@ describe("trying again from the step that failed", () => {
     // once: nothing is kept to do it twice
     await expect(t.again(bad.id)).rejects.toMatchObject({ code: "not_found" });
     expect([...t.store.keys()].filter((k) => k.startsWith(KEY.retryRun))).toEqual([]);
+  });
+
+  it("is there for a recipe whose name begins with Note, with its history; a recipe note keeps its own runs", async () => {
+    const f = fakeCtx({ actions, invoke: () => { throw err("invalid_input", "There is no such page."); } });
+    await worker["recipes.save.v1"]({ recipe: recipe({ id: undefined, title: "Note to self" }) as never }, f.ctx);
+    const bad = await worker["recipes.run.v1"]({ id: "note-to-self", inputs: { topic: "Trees" } }, f.ctx);
+    expect(bad.retry).toMatchObject({ step: 0 });
+    expect(await worker["recipes.run.history.v1"]({ id: "note-to-self" }, f.ctx)).toMatchObject({ runs: [{ id: bad.id }] });
+    expect([noteRecipeId("n_mya1b2c3d4e5"), "note-to-flashcards", "note-download"].map(hasLog)).toEqual([false, true, true]);
   });
 
   it("asks before doing a change again that may have happened, and can fail again", async () => {

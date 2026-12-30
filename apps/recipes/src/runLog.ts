@@ -27,8 +27,10 @@ const ANSWER_KEPT = 1000;
 const HEALTH_RECIPES = 300;
 
 export const logKey = (recipeId: string): string => KEY.runLog + recipeId;
+/** What `noteRecipeId` (noteRuns.ts) makes of a note's id, `n_…`. A recipe called "Note to self" has an id that begins with "note-" as well. */
+const OF_NOTE = /^note-n-[a-z0-9]+$/;
 /** A recipe note is not one of the recipes here: its runs are kept under the note. */
-export const hasLog = (recipeId: string): boolean => !!recipeId && !recipeId.startsWith("note-");
+export const hasLog = (recipeId: string): boolean => !!recipeId && !OF_NOTE.test(recipeId);
 
 /** A run as it is kept: without its hand-off, a document's words, a way back beside an answer or a secret, and with long answers cut. */
 export function keptRecord(rec: RunRecord, outputMax?: number): RunRecord {
