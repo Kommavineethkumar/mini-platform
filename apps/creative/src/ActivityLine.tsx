@@ -395,9 +395,18 @@ export function useWritingPresence(on: boolean, room: Room<unknown> | Room<Item>
       set(at);
       idle = setTimeout(() => set(null), WRITING_IDLE_MS);
     };
+    // A card added with Enter empties its field without an input event: nobody is writing it any more.
+    let sent: ReturnType<typeof setTimeout> | undefined;
+    const onEnter = (e: KeyboardEvent) => {
+      const field = e.target as HTMLTextAreaElement;
+      if (e.key !== "Enter" || !where(field)) return;
+      clearTimeout(sent);
+      sent = setTimeout(() => { if (!field.value.trim()) { clearTimeout(idle); set(null); } }, 80);
+    };
     const onOut = (e: FocusEvent) => { if (where(e.target)) { clearTimeout(idle); set(null); } };
     root.addEventListener("input", onInput);
     root.addEventListener("focusout", onOut);
-    return () => { root.removeEventListener("input", onInput); root.removeEventListener("focusout", onOut); clearTimeout(idle); set(null); };
+    root.addEventListener("keydown", onEnter);
+    return () => { root.removeEventListener("keydown", onEnter); clearTimeout(sent); root.removeEventListener("input", onInput); root.removeEventListener("focusout", onOut); clearTimeout(idle); set(null); };
   }, [on, room, container]);
 }

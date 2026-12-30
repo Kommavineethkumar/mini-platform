@@ -113,4 +113,10 @@ it("shows who is writing under their lane, and shares where I write while I type
   await act(async () => { field.value = ""; field.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(room.setPresence).toHaveBeenLastCalledWith({ editing: null });
   expect(onDoing).toHaveBeenLastCalledWith(null);
+  // Enter adds the card and empties the field without an input event: that is the end of the writing too.
+  await act(async () => { field.value = "Live music"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(room.setPresence).toHaveBeenLastCalledWith({ editing: "lane:ideas" });
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+  expect(room.setPresence).toHaveBeenLastCalledWith({ editing: null });
 });
