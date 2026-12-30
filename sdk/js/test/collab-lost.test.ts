@@ -123,3 +123,34 @@ it("ownWords keeps what was written and leaves out ids, states and what stood th
   expect(ownWords({ title: "Groceries", note: "mine here" }, [undefined, { title: "Groceries", note: "" }])).toBe("mine here");
   expect(ownWords(7)).toBe("");
 });
+
+describe("a change made at the moment the connection is back", () => {
+  it.each(["a new one", "one more to a record that waits already", "one more, joined with what others did"])("is sent once, and what teammates do to it afterwards is shown: %s", async (what) => {
+    const portal = fakePortal(), kv = fakeKv("ws_1");
+    portal.set("a", { title: "one" }); portal.set("b", { title: "two" });
+    const on = (title: string) => (what.includes("joined") ? { base: { title } } : undefined);
+    portal.merges = true;
+    // The store has a waiting change at once, and says so a moment later: the queue that is being sent can be quicker.
+    const { set, compareExchange } = kv, slow = async <R>(r: R): Promise<R> => { await new Promise((ok) => setTimeout(ok, 60)); return r; };
+    const isDraft = (key: string, value: unknown) => key.includes("/q2/") && JSON.stringify(value ?? "").includes("on the way back");
+    kv.set = async (key: string, value: unknown, ws?: string) => { const r = await set.call(kv, key, value, ws); return isDraft(key, value) ? slow(r) : r; };
+    kv.compareExchange = async (key: string, was: unknown, value: unknown, ws?: string) => { const r = !!(await compareExchange.call(kv, key, was, value, ws)); return isDraft(key, value) ? slow(r) : r; };
+    const h = fakeCollabHost(teamScope("member"), { kv, async request(method, path, body) { if (method === "POST" && path.includes("/ops")) await tick(10); return portal.request(method, path, body); } });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    portal.up = false;
+    await room.update("b", { title: "two, offline" });
+    if (what !== "a new one") await room.update("a", { title: "one, offline" }, on("one"));
+    portal.up = true;
+    h.hostEmit("hello", {});
+    await tick(3);
+    await room.update("a", { title: "one, on the way back" }, on("one, offline"));
+    await vi.waitFor(() => expect(portal.entries.a.value).toEqual({ title: "one, on the way back" }));
+    await tick(150);
+    expect([room.get("a")?.pending, room.waiting()]).toEqual([undefined, []]);
+    portal.set("a", { title: "Ben has it" });
+    h.hostEmit("hello", {});
+    await vi.waitFor(() => expect(room.get("a")?.value).toEqual({ title: "Ben has it" }));
+    expect(portal.entries.b.value).toEqual({ title: "two, offline" });
+    room.close();
+  });
+});

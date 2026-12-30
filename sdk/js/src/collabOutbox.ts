@@ -63,6 +63,8 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
   const { legacy, records, lockKey, orderKey } = outboxKeys(prefix);
   const writer = globalThis.crypto?.randomUUID?.().replaceAll("-", "") ?? `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   const known = new Map<string, Draft>();
+  /** The changes being stored now, by the id of their draft. A run that reads one before its writer hears that it is stored sends that very change. */
+  const storing = new Map<string, WireOp>();
 
   function parse(value: unknown): RecordValue | undefined {
     if (!isRecord(value) || typeof value.id !== "string" || !validOp(value.op)) return;
@@ -73,8 +75,10 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
   }
 
   function bind(key: string, stored: RecordValue): Draft {
-    const old = known.get(key);
-    const draft = { key, stored, op: old?.stored.id === stored.id ? old.op : { ...stored.op } };
+    const old = known.get(key), writing = old?.stored.id === stored.id ? undefined : storing.get(stored.id);
+    const draft = { key, stored, op: old?.stored.id === stored.id ? old.op : writing ?? { ...stored.op } };
+    // What it was made on can have been sent since, and is then its base.
+    if (writing?.op === "set" && stored.op.op === "set" && stored.op.base !== undefined) writing.base = stored.op.base;
     if (old?.stored.id === stored.id && draft.op.op === "set" && stored.op.op === "set" && old.stored.op.op === "set"
       && JSON.stringify(old.stored.op.base) !== JSON.stringify(stored.op.base)) {
       draft.op.base = stored.op.base;
@@ -138,13 +142,16 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
     const key = `${records}${stored.id}`;
     const draft = { key, stored, op };
     stage(draft);
-    // Replace only a draft this view already observed, and only if it is still the same revision.
-    if (prior && (await swap(prior.key, prior.stored, stored)
-      || prior.stored.id.startsWith("0-") && await swap(prior.key, undefined, stored))) {
-      draft.key = prior.key;
-    } else {
-      await kv.set(key, stored, workspace);
-    }
+    storing.set(stored.id, op);
+    try {
+      // Replace only a draft this view already observed, and only if it is still the same revision.
+      if (prior && (await swap(prior.key, prior.stored, stored)
+        || prior.stored.id.startsWith("0-") && await swap(prior.key, undefined, stored))) {
+        draft.key = prior.key;
+      } else {
+        await kv.set(key, stored, workspace);
+      }
+    } finally { storing.delete(stored.id); }
     known.set(draft.key, draft);
     return draft;
   }
