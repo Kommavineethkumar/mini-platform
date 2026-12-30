@@ -6008,9 +6008,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
             lobby={lobbyOn ? room : null} onScreen={stageView ? oneLine(stageView.text) : null} waits={above !== null && above !== "start"} onLine={setStartLine} />
           <LivePhone live={live} title={opening.title} card={stageView} order={phoneOrder} voted={rs.readOnly || !onStage || (spent !== undefined && !onStage.mine) ? undefined : onStage.mine}
             onVote={() => { if (onStage) act.vote(onStage); }} onShow={(id) => act.show(id)} />
-          {planLabOn && room && !loading && !rs.readOnly && <HostPlan live={live} plan={plan} kind={kind} me={me} write={setPlan} />}
-          {leadLabOn && room && !loading && <LeadControls live={live} lead={lead} me={me} write={setLead} board={lanesRef} showCard={leadShowCard} cardText={cardText} />}
-          {floorLabOn && room && !loading && <FloorControls live={live} floor={floor} me={me} write={setFloor} />}
+          {/* What the host reaches for while the session runs stands on one line, not one line each. */}
+          {(planLabOn || leadLabOn || floorLabOn) && (
+            <div class="host-line">
+              {planLabOn && room && !loading && !rs.readOnly && <HostPlan live={live} plan={plan} kind={kind} me={me} write={setPlan} />}
+              {leadLabOn && room && !loading && <LeadControls live={live} lead={lead} me={me} write={setLead} board={lanesRef} showCard={leadShowCard} cardText={cardText} />}
+              {floorLabOn && room && !loading && <FloorControls live={live} floor={floor} me={me} write={setFloor} />}
+            </div>
+          )}
           {/* One stage for as long as a card is on screen: another card cross-fades into it (see Stage). */}
           {/* The slot opens to the stage's height as it arrives, and closes under the picture of it as it leaves, so the
               board below glides rather than jumps. */}

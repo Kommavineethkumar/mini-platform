@@ -363,11 +363,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media not all and (max-width: 760px) {
   .creative-app .work { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; overflow-x: clip; transition: grid-template-columns var(--dur-slow) var(--ease), padding-top var(--dur-enter) var(--ease) var(--dur-base); }
   .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(288px + var(--sp-3)); }
+  /* The Add pill (Labs) stays over the middle of the lanes: with People beside them it was over the last lane's name. */
+  .creative-app .work.with-people > .pour-dock { right: calc(288px + var(--sp-6)); }
   .creative-app .work > .people { box-sizing: border-box; width: 288px; justify-self: start; margin-inline-start: var(--sp-3); }
 }
 /* In a middling window the people column gives the lanes some of its width, so a card's words are not cut to a word a line. */
 @media (min-width: 761px) and (max-width: 1000px) {
   .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(224px + var(--sp-3)); }
+  .creative-app .work.with-people > .pour-dock { right: calc(224px + var(--sp-6)); }
   .creative-app .work > .people { width: 224px; }
 }
 @media (prefers-reduced-motion: reduce) { .creative-app .work { transition: none; } }

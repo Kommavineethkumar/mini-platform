@@ -1,6 +1,10 @@
 /* Occasions (Labs, OccasionLights.tsx): a string of lights across the top of the lanes on a few days of the year. */
 
 .creative-app .lanes:has(> .occasion-lights) { padding-top: var(--sp-6); }
+/* On the board that zooms (Zoom and board map) nothing may stand above the lanes, or it is cut off: the lights hang a little lower there. */
+.creative-app .board-world > .lanes:has(> .occasion-lights) { padding-top: calc(var(--sp-6) + var(--sp-3)); }
+.creative-app .board-world > .lanes:has(> .occasion-lights) > .lane { min-height: calc(var(--board-vh, 0px) - var(--sp-6) - var(--sp-3)); }
+.creative-app .board-world .occasion-lights { top: var(--sp-3); }
 .creative-app .occasion-lights { --glow: var(--warn); position: absolute; inset: 0 0 auto; height: var(--sp-6); pointer-events: none; }
 .creative-app .occasion-lights[data-tone="gold"] { --glow: color-mix(in oklab, var(--warn) 80%, var(--raised)); }
 .creative-app .occasion-lights[data-tone="fresh"] { --glow: var(--ok); }
@@ -24,6 +28,8 @@
 .creative-app .occasion-tag { position: absolute; left: var(--sp-2); top: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); white-space: nowrap; transform-origin: var(--sp-2) 0; animation: occasion-hang var(--dur-loop) var(--ease-pop) both; }
 .creative-app .occasion-tag-mark { color: var(--glow); }
 .creative-app .occasion-tag[data-up] { left: auto; right: 0; top: calc(var(--sp-3) * -1); padding: 0; border-color: transparent; background: transparent; color: var(--muted); animation: occasion-fold var(--dur-slow) var(--ease) both; }
+/* Beside the Add pill (Labs), which rests in the middle at the top: the words fold up at the start of the wire instead. */
+.creative-app .work:has(> .pour-dock) .occasion-tag[data-up] { left: var(--sp-2); right: auto; }
 
 @keyframes occasion-swing { 0% { transform: rotate(0); } 25% { transform: rotate(.4deg); } 60% { transform: rotate(-.25deg); } 100% { transform: rotate(0); } }
 @keyframes occasion-breathe { from { opacity: .72; } to { opacity: 1; } }

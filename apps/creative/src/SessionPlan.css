@@ -71,3 +71,10 @@
   .creative-app .plan-fill, .creative-app .plan-stone[data-state="now"] .plan-mark { background: Highlight; color: HighlightText; }
   .creative-app .lane.called { outline: 2px solid Highlight; }
 }
+
+/* The host's own tools (this plan, Follow me, Give the floor) on one line. A plan that is laid out takes a line of its own. */
+.creative-app .host-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; }
+.creative-app .host-line > .plan-path:not(.plan-none) { box-sizing: border-box; flex: 1 0 calc(100% - 2 * var(--sp-3)); min-width: 0; }
+.creative-app .host-line > .plan-none { container-type: normal; margin-block-start: var(--sp-1); margin-inline-end: 0; padding-inline: 0; }
+.creative-app .host-line > .lead-row.host, .creative-app .host-line > .floor-row:has(> .floor-anchor) { margin-inline: var(--sp-2) 0; }
+.creative-app .host-line:has(> .lead-row.host, > .floor-row > .floor-anchor) > .plan-none > .muted { display: none; }

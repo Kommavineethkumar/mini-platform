@@ -131,12 +131,12 @@ describe("from a session", () => {
     // A name for one row alone would say nothing: "Save as a template" stands by itself.
     expect(rest.slice(1)).toEqual(["Do something together", "See the cards another way", "Save as a template", "Find and shortcuts"]);
     const names = ["Do something together", "See the cards another way", "Find and shortcuts"];
-    const under = new Map<string, (string | undefined)[]>();
-    for (const n of names) { await go(n); const now = said(); under.set(n, now.slice(now.indexOf(n) + 1, now.indexOf(n) + 1 + now.length - rest.length)); }
+    const under = new Map<string, string[]>();
+    for (const n of names) { await go(n); const now = said() as string[]; under.set(n, now.slice(now.indexOf(n) + 1, now.indexOf(n) + 1 + now.length - rest.length)); }
     expect(under.get("Find and shortcuts")).toContain("Keyboard shortcuts?");
     const waited = [...under.values()].flat();
     expect(waited.length).toBeGreaterThan(7);
-    expect(waited.filter((r) => front.includes(r))).toEqual([]);
+    expect(waited.filter((r) => (front as string[]).includes(r))).toEqual([]);
     await go("Do something together");
     const opened = said();
     await go("Warm up");
