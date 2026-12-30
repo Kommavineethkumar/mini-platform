@@ -8,11 +8,11 @@ import { type Desk, saveFile, signedOf, spending } from "./shared";
 
 const MENU = 220;
 
-export function SelectBar({ desk, picked, shown, onAll, onNone, onDone, remove }: {
-  desk: Desk; picked: readonly EntryOut[]; /** How many are on screen. */ shown: number;
+export function SelectBar({ desk, picked, shown, deleting, onAll, onNone, onDone, remove }: {
+  desk: Desk; picked: readonly EntryOut[]; /** How many are on screen. */ shown: number; deleting: boolean;
   onAll: () => void; onNone: () => void; onDone: () => void; remove: () => void;
 }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), [moving, setBusy] = useState(false), busy = moving || deleting;
   const none = !picked.length, sum = desk.money.say(picked.reduce((n, e) => n + signedOf(e, desk.money), 0));
   const [first] = picked, same = first && picked.every((e) => e.category === first.category) ? first.category : null;
 
@@ -35,7 +35,7 @@ export function SelectBar({ desk, picked, shown, onAll, onNone, onDone, remove }
 
   return (
     <div class="pick-bar" role="toolbar" aria-label="Selected entries">
-      <p class="pick-sum num" role="status">{none ? "Choose entries" : `${entriesWord(picked.length)}, ${sum}`}</p>
+      <p class="pick-sum num" role="status">{deleting ? "Deleting…" : moving ? "Moving…" : none ? "Choose entries" : `${entriesWord(picked.length)}, ${sum}`}</p>
       <div class="pick-acts">
         <Button size="sm" kind="ghost" onClick={picked.length === shown ? onNone : onAll}>{picked.length === shown ? "Select none" : `Select all ${shown}`}</Button>
         <Button size="sm" haspopup="menu" expanded={!!menu} disabled={none || busy} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.top - 4 }); }}>Category</Button>

@@ -2159,6 +2159,10 @@
           "message": {
             "type": "string"
           },
+          "stopped": {
+            "type": "string",
+            "description": "Why only some of them moved. Left out when all did."
+          },
           "undo": {
             "type": "object",
             "properties": {
@@ -2187,6 +2191,7 @@
       },
       "sideEffect": "local",
       "handler": "worker",
+      "timeoutMs": 300000,
       "preview": {
         "kind": "text",
         "template": "Moves those entries to another category; Undo puts them back"
@@ -2570,7 +2575,7 @@
           "ids": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 2500,
+            "maxItems": 10000,
             "items": {
               "type": "string"
             },
@@ -2598,6 +2603,10 @@
           },
           "message": {
             "type": "string"
+          },
+          "stopped": {
+            "type": "string",
+            "description": "Why only some of them were deleted. Left out when all were."
           },
           "undo": {
             "type": "object",
@@ -2630,6 +2639,7 @@
       },
       "sideEffect": "destructive",
       "handler": "worker",
+      "timeoutMs": 300000,
       "preview": {
         "kind": "text",
         "template": "Deletes those entries; Undo brings them back for 7 days"
@@ -2744,6 +2754,7 @@
       },
       "sideEffect": "local",
       "handler": "worker",
+      "timeoutMs": 300000,
       "preview": {
         "kind": "text",
         "template": "Brings back what was deleted"
@@ -3689,6 +3700,7 @@
       },
       "sideEffect": "local",
       "handler": "worker",
+      "timeoutMs": 300000,
       "preview": {
         "kind": "text",
         "template": "Adds the entries of {name}; Undo takes them back"
@@ -3727,6 +3739,7 @@
       },
       "sideEffect": "local",
       "handler": "worker",
+      "timeoutMs": 300000,
       "preview": {
         "kind": "text",
         "template": "Removes the entries that import added, except the ones changed since"

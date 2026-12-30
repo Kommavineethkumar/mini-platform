@@ -63,16 +63,17 @@ export function EntryList({ desk, entries, newest, plainCategory, further = 0, o
     return () => document.removeEventListener("keydown", onKey);
   }, [picking.on]);
 
-  const removing = useRef(false);
+  const removing = useRef(false), [deleting, setDeleting] = useState(false);
   async function removePicked(): Promise<void> {
     if (!picked.length || removing.current) return;
     removing.current = true;
+    setDeleting(true);
     try {
       const r = await spending.call("spending.delete.many.v1", { ids: picked.map((e) => e.id) });
       picking.stop();
-      desk.tell(`Deleted ${entriesWord(r.deleted)}, ${money.say(minorOf(r.total, money))} in all.`, r.undo);
+      desk.tell(`Deleted ${entriesWord(r.deleted)}, ${money.say(minorOf(r.total, money))} in all${r.stopped ? `, then it stopped. ${r.stopped}` : "."}`, r.undo);
       await desk.refresh();
-    } catch (e) { desk.fail(e); } finally { removing.current = false; }
+    } catch (e) { desk.fail(e); } finally { removing.current = false; setDeleting(false); }
   }
   async function together(e: EntryOut): Promise<void> {
     try {
@@ -147,7 +148,7 @@ export function EntryList({ desk, entries, newest, plainCategory, further = 0, o
       })}
       {shown.length < entries.length + further && <Button kind="ghost" onClick={() => { setAll(true); onFurther?.(); }}>{`Show ${entries.length + further - shown.length} more`}</Button>}
       </div>
-      {picking.on && <SelectBar desk={desk} picked={picked} shown={shown.length} onAll={picking.all} onNone={picking.none} onDone={done} remove={() => void removePicked()} />}
+      {picking.on && <SelectBar desk={desk} picked={picked} shown={shown.length} deleting={deleting} onAll={picking.all} onNone={picking.none} onDone={done} remove={() => void removePicked()} />}
       {splitting && <SplitDialog key={splitting.id} desk={desk} entry={splitting} onClose={() => setSplitting(null)} />}
       {menu && (
         <Popover label={`More for ${nameOf(menu.entry)}`} x={menu.x} y={menu.y} width={MENU} onClose={() => setMenu(null)}>

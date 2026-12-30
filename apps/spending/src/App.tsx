@@ -31,6 +31,8 @@ import { moneyIn, spokenMoney } from "@mini/sdk/view-money";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;
+/** A way back that takes longer than this says that it is at work. */
+const SLOW_MS = 1000;
 /** How long the entry just added stays marked. */
 const MARK_MS = 4000;
 /** With more months than this, one is chosen from a list and not only stepped to. */
@@ -235,11 +237,16 @@ export function App() {
 
   async function takeBack(undo: Undo | Undo[]): Promise<void> {
     setTold(null);
+    const left = [undo].flat(), slow = setTimeout(() => tell("Undoing…"), SLOW_MS);
     try {
-      for (const u of [undo].flat().reverse()) await mini.call(u.action, u.input);
+      for (let u = left[left.length - 1]; u; u = left[left.length - 1]) { await mini.call(u.action, u.input); left.pop(); }
       tell("Undone.");
-      await refresh();
-    } catch (e) { fail(e); }
+    } catch (e) {
+      // What was deleted is kept until all of it is back, so the same Undo goes on where it stopped.
+      const more = left[left.length - 1]?.action === "spending.restore.v1" && (e as { code?: string } | null)?.code !== "not_found";
+      setTold({ id: ++messages.current, text: messageOf(e), bad: true, ...(more ? { undo: left } : {}) });
+    } finally { clearTimeout(slow); }
+    await refresh();
   }
   async function download(only?: string): Promise<void> {
     try {

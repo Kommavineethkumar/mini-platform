@@ -107,6 +107,29 @@ describe("choosing several", () => {
     await press("Undo");
     expect(rows()).toHaveLength(3);
   });
+  it("says when only some of them went and why, and keeps Undo in sight until all are back", async () => {
+    await write(...SOME);
+    await open();
+    const real = shell.call;
+    let stop = true;
+    shell.call = async (action, input) => {
+      if (action === "spending.delete.many.v1") return { ...await real?.(action, { ids: (input as { ids: string[] }).ids.slice(0, 2) }) as object, stopped: "The disk is full." };
+      if (action === "spending.restore.v1" && stop) { stop = false; throw Object.assign(new Error("Brought back 1 of 2 entries, then it stopped. The disk is full. Undo again brings back the rest."), { code: "conflict" }); }
+      return real?.(action, input);
+    };
+    await press("More"); await press("Select entries"); await settle(20); await press("Select all 3"); await press("Delete selected");
+    expect(told()).toContain("Deleted 2 entries, ₹2,500 in all, then it stopped. The disk is full.");
+    await press("Undo");
+    expect(told()).toContain("Undo again brings back the rest.");
+    await press("Undo");
+    expect(told()).toContain("Undone.");
+    expect(rows()).toHaveLength(3);
+    // What cannot come back any more offers no Undo.
+    shell.call = async (action, input) => { if (action === "spending.restore.v1") throw Object.assign(new Error("Those entries can no longer be brought back."), { code: "not_found" }); return real?.(action, input); };
+    await press("More"); await press("Select entries"); await settle(20); await press("Select all 3"); await press("Delete selected"); await press("Undo");
+    expect(told()).toContain("Those entries can no longer be brought back.");
+    expect(all("button").some((b) => nameOf(b) === "Undo")).toBe(false);
+  });
   it("moves what a search found in several months to another category, and Escape leaves the search open", async () => {
     await write(...SOME);
     await open();

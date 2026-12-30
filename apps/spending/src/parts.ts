@@ -2,11 +2,11 @@
 // was, and `more` in it says how many there are; the others beside it under `month:2026-12:2` and so on. Each entry stays in the
 // one it was in, so a change writes only those it touches. Pure.
 import { type Entry, newestFirst, readMonth } from "./book";
+import { PART_BYTES } from "./limits";
 import type { Cash } from "./money";
 
+export { PART_BYTES };
 export const MONTH = "month:";
-/** What one stored value of a month is filled to. Storage takes 1 MB, and 4 MB for all of one write: as it was and as it is now, of both months when an entry moves, with the trash. */
-export const PART_BYTES = 640_000;
 const PARTS_MAX = 40;
 
 /** How much room a value takes in storage. */
@@ -28,8 +28,9 @@ export function readParts(values: Record<string, unknown>, month: string, cash: 
   return { parts, entries: parts.length === 1 ? [...only] : [...new Map(parts.flat().map((e) => [e.id, e])).values()].sort(newestFirst) };
 }
 
-/** Puts the entries into as few values as it needs: all into one when they fit, else each where it was, and the others where there is room. */
-export function spread(entries: readonly Entry[], was: ReadonlyMap<string, number>): Entry[][] {
+/** Puts the entries into as few values as it needs: all into one when they fit, else each where it was, and the others where there is room.
+ *  `before`: for one that comes back, the value it was in then, which is the first to be asked. */
+export function spread(entries: readonly Entry[], was: ReadonlyMap<string, number>, before: ReadonlyMap<string, number> = new Map()): Entry[][] {
   const sized = entries.map((e) => ({ e, size: bytesOf(e) + 1 }));
   if (sized.reduce((n, x) => n + x.size, 0) <= PART_BYTES) return [[...entries]];
   const parts: Entry[][] = [[]], room = [PART_BYTES];
@@ -44,7 +45,10 @@ export function spread(entries: readonly Entry[], was: ReadonlyMap<string, numbe
     put(e, size, at);
     return false;
   });
-  for (const { e, size } of others) { const at = room.findIndex((r) => r >= size); put(e, size, at < 0 ? parts.length : at); }
+  for (const { e, size } of others) {
+    const then = before.get(e.id), at = then !== undefined && (room[then] ?? PART_BYTES) >= size ? then : room.findIndex((r) => r >= size);
+    put(e, size, at < 0 ? parts.length : at);
+  }
   while (parts.length > 1 && !parts[parts.length - 1]?.length) parts.pop();
   return parts.map((p) => p.sort(newestFirst));
 }

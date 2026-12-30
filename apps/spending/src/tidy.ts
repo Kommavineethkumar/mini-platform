@@ -8,15 +8,18 @@ import { dayInWords, monthOf } from "./days";
 import { WHAT_MAX } from "./entryText";
 import { amountOf, categoryOf, needId, newId, textOf } from "./fields";
 import { entriesWord } from "./importPlan";
-import { plainMoney, toDecimal } from "./money";
+import { BIN_BYTES, STEP_BYTES } from "./limits";
+import { type Cash, plainMoney, toDecimal } from "./money";
 import { fits, intact, leftIn, PARTS_MAX, partsOf, partsWith, wholeOf } from "./split";
 import { bytesOf } from "./parts";
-import { change, type Draft, eachMonth, look, lookFor, read, refuse, STEP_BYTES } from "./store";
+import { binKey, change, type Draft, eachMonth, fullWords, isTooMuch, look, lookFor, read, refuse, tooMuch } from "./store";
 import type { Saved, Undo } from "./worker";
 
 /** The most entries one change takes: a full month of them. */
 export const SOME_MAX = 2500;
-/** The most months in one write: storage takes 500 keys, and each is named twice. */
+/** The most that are deleted at once. */
+const DELETE_MAX = 10_000;
+/** The most months in one write: storage takes 500 keys, and each is named twice, with what goes beside them. */
 export const MONTHS_MAX = 100;
 /** An undo longer than this is left out of the Agent's answer anyway (sdk/js/src/undo.ts). */
 const REDO_MAX = 300;
@@ -24,74 +27,130 @@ const REDO_MAX = 300;
 export interface PartIn { amount: number; category: string; what?: string; note?: string }
 
 /** The ids an action was given, each once. */
-export function idsOf(v: unknown): string[] {
+export function idsOf(v: unknown, most = SOME_MAX): string[] {
   if (!Array.isArray(v) || !v.length) throw refuse("ids must be a list of entries' ids. spending.search.v1 and spending.month.v1 give each entry's id.");
-  if (v.length > SOME_MAX) throw refuse(`Up to ${SOME_MAX} entries can be given at once.`);
+  if (v.length > most) throw refuse(`Up to ${most} entries can be given at once.`);
   return [...new Set(v.map(needId))];
 }
 
-/**
- * Changes the entries that `has` says: in one write, or in as few as storage takes. `work` gets those of its write, and leaves none
- * of them as `has` wants them. `whole`: only if one write is enough.
- */
-export async function changeAll<T>(ctx: WorkerCtx, has: (e: Entry) => boolean, work: (d: Draft, some: Entry[]) => T, whole = false): Promise<T[]> {
-  const steps: string[][] = [], many = (): Error => refuse("These are spread over too many full months to change at once. Choose fewer.");
-  let room = 0;
+/** The months that hold them, in as few steps as storage takes. A month that is more than one step has one of its own. */
+async function stepsFor(ctx: WorkerCtx, has: (e: Entry) => boolean): Promise<{ steps: string[][]; count: number }> {
+  const steps: string[][] = [];
+  let room = 0, count = 0;
   await eachMonth(ctx, (month, entries) => {
-    if (!entries.some(has)) return;
+    const hits = entries.filter(has).length;
+    if (!hits) return;
+    count += hits;
     const size = bytesOf(entries), last = steps[steps.length - 1];
     if (last && size <= room && last.length < MONTHS_MAX) { last.push(month); room -= size; } else { steps.push([month]); room = STEP_BYTES - size; }
   });
-  if (whole && steps.length > 1) throw many();
-  const out: T[] = [];
-  for (const months of steps) {
-    for (let more = true; more;) {
-      const done = await change(ctx, months, (d) => {
-        const { some, rest } = d.pick(has);
-        if (whole && rest) throw many();
-        return { out: work(d, some), rest };
-      });
+  return { steps, count };
+}
+
+/** Why a later step stopped, for the person. The ones before it are done, so it was not nothing. */
+export const whyOf = (e: unknown): string => (isTooMuch(e) ? "The rest is too much to change in one go." : (e as { message?: string } | null)?.message || "That did not work. Try again.");
+
+/**
+ * Changes the entries that `has` says: in one write, or in as few as storage takes. `work` gets those of its write, and leaves none
+ * of them as `has` wants them. `most`: how many bytes of them one write may have. What stops the first write is thrown; what stops a
+ * later one is `stopped`, as those before it are done.
+ */
+export async function changeAll<T>(ctx: WorkerCtx, has: (e: Entry) => boolean, work: (d: Draft, some: Entry[]) => T, most = Number.POSITIVE_INFINITY, given?: string[][]): Promise<{ out: T[]; stopped?: string }> {
+  const out: T[] = [], todo = [...(given ?? (await stepsFor(ctx, has)).steps)];
+  let part = 1;
+  for (let months = todo.shift(); months; months = todo.shift()) {
+    try {
+      const done = await change(ctx, months, (d) => { const { some, rest } = d.pick(has, STEP_BYTES * part, most * part); return { out: work(d, some), rest }; });
       out.push(done.out);
-      more = done.rest;
+      if (done.rest) todo.unshift(months);
+    } catch (e) {
+      // More than storage takes after all: the same in smaller steps.
+      if (isTooMuch(e) && months.length > 1) { const half = Math.ceil(months.length / 2); todo.unshift(months.slice(0, half), months.slice(half)); continue; }
+      if (isTooMuch(e) && part > 0.1) { part /= 2; todo.unshift(months); continue; }
+      if (!out.length) throw e;
+      return { out, stopped: whyOf(e) };
     }
   }
-  return out;
+  return { out };
 }
 
 // ------------------------------------------------------------------ several
 
-export async function deleteMany(ctx: WorkerCtx, given: unknown): Promise<{ deleted: number; total: number; currency: string; message: string; undo: Undo }> {
-  const wanted = new Set(idsOf(given)), set = newId("d");
-  const [done] = await changeAll(ctx, (e) => wanted.has(e.id), (d, gone) => {
-    for (const e of gone) d.take(e);
-    if (gone.length) d.binAll(gone, set);
-    return { gone, cash: d.book.cash };
-  }, true);
-  if (!done?.gone.length) throw refuse("Those entries are not here any more.", "not_found");
-  const { gone: { length }, cash } = done, total = sum(done.gone);
+/** What fits the trash goes there in one write, as one delete does. More goes in steps that each keep their own part beside it, under one id. */
+export async function deleteMany(ctx: WorkerCtx, given: unknown): Promise<{ deleted: number; total: number; currency: string; message: string; stopped?: string; undo: Undo }> {
+  const wanted = new Set(idsOf(given, DELETE_MAX)), set = newId("d"), has = (e: Entry): boolean => wanted.has(e.id);
+  type Gone = { n: number; total: number; cash: Cash };
+  const take = (keep: (d: Draft, gone: Entry[]) => void) => (d: Draft, gone: Entry[]): Gone => { if (gone.length) { keep(d, gone); d.takeAll(gone); } return { n: gone.length, total: sum(gone), cash: d.book.cash }; };
+  const { steps, count } = await stepsFor(ctx, has), [only] = steps;
+  let done: { out: Gone[]; stopped?: string } | undefined;
+  if (only && steps.length === 1) try {
+    done = { out: [await change(ctx, only, (d) => { const { some, rest } = d.pick(has); if (rest) throw tooMuch(); return take((x, gone) => x.binAll(gone, set))(d, some); })] };
+  } catch (e) { if (!isTooMuch(e)) throw e; }
+  done ??= await changeAll(ctx, has, take((d, gone) => d.binStep(gone, set)), BIN_BYTES, steps);
+  const length = done.out.reduce((n, x) => n + x.n, 0), total = done.out.reduce((n, x) => n + x.total, 0), cash = done.out[done.out.length - 1]?.cash, { stopped } = done;
+  if (!length || !cash) throw refuse("Those entries are not here any more.", "not_found");
   return {
-    deleted: length, total: toDecimal(total, cash), currency: cash.code, message: `Deleted ${entriesWord(length)}, ${plainMoney(total, cash)} in all.`,
+    deleted: length, total: toDecimal(total, cash), currency: cash.code,
+    message: `Deleted ${stopped ? `${length} of ${entriesWord(count)}` : entriesWord(length)}, ${plainMoney(total, cash)} in all${stopped ? `, then it stopped. ${stopped}` : "."}`, ...(stopped ? { stopped } : {}),
     undo: { action: "spending.restore.v1", input: { together: set }, title: `Bring back ${entriesWord(length)}` },
   };
 }
 
-/** Brings back what was deleted together, but for what is here again by now: an app may have written its entry once more. */
-export async function restoreMany(ctx: WorkerCtx, set: string): Promise<{ entry: EntryOut; message: string; restored: number; undo?: Undo }> {
-  const gone = refuse("Those entries can no longer be brought back.", "not_found");
-  const months = await look(ctx, (d) => d.trash.flatMap((t) => (t.set === set ? [monthOf(t.entry.date)] : [])));
-  if (!months.length) throw gone;
-  const here = await allEntries(ctx, (await read(ctx)).book.cash);
-  return change(ctx, months, (d) => {
-    const all = d.inTrash(set).flatMap((id) => d.fromTrash(id) ?? []), [first] = all;
-    if (!first) throw gone;
-    const back = all.filter((e) => !isHere(e, here));
-    for (const e of back) d.put(e);
-    const entry = entryOut(back[0] ?? first, d.book), left = all.length - back.length;
-    return {
-      entry, restored: back.length, message: `${back.length ? `Brought back ${entriesWord(back.length)}.` : ""}${left ? `${back.length ? " " : ""}${left === 1 ? "1 was" : `${left} were`} in Spending already.` : ""}`,
-      ...(back.length && back.length <= REDO_MAX ? { undo: { action: "spending.delete.many.v1", input: { ids: back.map((e) => e.id) }, title: `Delete ${entriesWord(back.length)} again` } } : {}),
-    };
-  });
+/** The large delete that still has this entry. */
+export async function largeWith(ctx: WorkerCtx, id: string): Promise<string | undefined> {
+  for (const { set, steps } of await look(ctx, (d) => d.bins)) for (const { n } of steps) if (await look(ctx, (d) => d.keptIn(set, n).some((x) => x.e.id === id), [binKey(set, n)])) return set;
+  return undefined;
+}
+
+/**
+ * Brings back what was deleted together, or `only` one of them, but for what is here again by now: an app may have written its entry
+ * once more. It goes in steps where it has to, and each takes what came back out of what is kept. So whatever stops it, the rest is
+ * still kept, and the same again goes on where it was.
+ */
+export async function restoreMany(ctx: WorkerCtx, set: string, only?: string): Promise<{ entry: EntryOut; message: string; restored: number; undo?: Undo }> {
+  const gone = refuse("Those entries can no longer be brought back.", "not_found"), kept = await look(ctx, (d) => d.whereIs(set));
+  if (!kept.length) throw gone;
+  const here = await allEntries(ctx, (await read(ctx)).book.cash), all = kept.reduce((n, k) => n + k.count, 0), back: string[] = [];
+  let known = 0, first: EntryOut | undefined, full: string | undefined, noRoom = 0;
+  for (const { n, months: inAll, count } of kept) {
+    const todo: { months: string[]; most: number }[] = [{ months: inAll, most: count }];
+    for (let step = todo.shift(); step; step = todo.shift()) {
+      const { months, most } = step;
+      try {
+        const done = await change(ctx, months, (d) => {
+          const there = new Set([...d.months.values()].flatMap((list) => list.map((e) => e.id))), left: { e: Entry; part: number }[] = [], put: Entry[] = [], again: Entry[] = [], out: string[] = [];
+          let more = false;
+          for (const x of d.keptIn(set, n)) {
+            const month = monthOf(x.e.date);
+            if (!d.months.has(month) || (only !== undefined && x.e.id !== only)) left.push(x);
+            else if (there.has(x.e.id) || isHere(x.e, here)) again.push(x.e);
+            else if (!d.roomIn(month)) { left.push(x); out.push(month); }
+            else if (put.length >= most) { left.push(x); more = true; }
+            else { d.put(x.e, x.part); put.push(x.e); }
+          }
+          if (put.length || again.length) d.leave(set, n, left);
+          const [e] = [...put, ...again];
+          return { ids: put.map((x) => x.id), known: again.length, out, more, entry: e && entryOut(e, d.book) };
+        }, n === undefined ? [] : [binKey(set, n)]);
+        back.push(...done.ids);
+        known += done.known;
+        first = back.length === done.ids.length && done.ids.length ? done.entry : first ?? done.entry;
+        if (done.more) todo.unshift(step); else { noRoom += done.out.length; full ??= done.out[0]; }
+      } catch (e) {
+        // More than storage takes in one write: the same in smaller steps.
+        if (isTooMuch(e) && months.length > 1) { const half = Math.ceil(months.length / 2); todo.unshift({ months: months.slice(0, half), most }, { months: months.slice(half), most }); continue; }
+        if (isTooMuch(e) && most > 1) { todo.unshift({ months, most: Math.floor(most / 2) }); continue; }
+        if (!back.length) throw e;
+        throw refuse(`Brought back ${back.length} of ${entriesWord(all)}, then it stopped. ${whyOf(e)} Undo again brings back the rest.`, "conflict");
+      }
+    }
+  }
+  if (full) throw refuse(`${back.length ? `Brought back ${entriesWord(back.length)}. ` : ""}${fullWords(full)} ${noRoom} more ${noRoom === 1 ? "has" : "have"} no room yet. Delete some there, then undo again.`, "conflict");
+  if (!first) throw gone;
+  return {
+    entry: first, restored: back.length, message: `${back.length ? `Brought back ${entriesWord(back.length)}.` : ""}${known ? `${back.length ? " " : ""}${known === 1 ? "1 was" : `${known} were`} in Spending already.` : ""}`,
+    ...(back.length && back.length <= REDO_MAX ? { undo: { action: "spending.delete.many.v1", input: { ids: back }, title: `Delete ${entriesWord(back.length)} again` } } : {}),
+  };
 }
 
 // ------------------------------------------------------------------ one in parts

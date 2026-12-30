@@ -26,9 +26,10 @@ import { daysOfYear, type DaysOut, type Find, insights, type InsightsIn, type In
 import { shopKey } from "./insights";
 import { planIn, setPlan } from "./plans";
 import { asWholes, intact } from "./split";
-import { bytesOf, PART_BYTES } from "./parts";
+import { IMPORT_STEP, PART_BYTES } from "./limits";
+import { bytesOf } from "./parts";
 import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
-import { changeAll, deleteMany, idsOf, joinParts, MONTHS_MAX, type PartIn, restoreMany, SOME_MAX, splitEntry } from "./tidy";
+import { changeAll, deleteMany, idsOf, joinParts, largeWith, MONTHS_MAX, type PartIn, restoreMany, SOME_MAX, splitEntry, whyOf } from "./tidy";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -100,9 +101,9 @@ export type Actions = {
   "spending.update.v1": { input: { id: string; expected?: Record<string, unknown> } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.split.v1": { input: { id: string; parts: PartIn[] }; output: { entries: EntryOut[]; message: string; undo: Undo } };
   "spending.split.undo.v1": { input: { id: string; expected?: Record<string, unknown> }; output: Saved };
-  "spending.categories.set.v1": { input: { entries: { id: string; category: string }[]; onlyFrom?: string }; output: { changed: number; message: string; undo?: Undo } };
+  "spending.categories.set.v1": { input: { entries: { id: string; category: string }[]; onlyFrom?: string }; output: { changed: number; message: string; /** Why only some of them moved. */ stopped?: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
-  "spending.delete.many.v1": { input: { ids: string[] }; output: { deleted: number; total: number; currency: string; message: string; undo: Undo } };
+  "spending.delete.many.v1": { input: { ids: string[] }; output: { deleted: number; total: number; currency: string; message: string; /** Why only some of them went. */ stopped?: string; undo: Undo } };
   "spending.restore.v1": { input: { id?: string; together?: string }; output: { entry: EntryOut; message: string; /** How many came back, where several were deleted together. */ restored?: number; /** Left out where the entry was in Spending already. */ undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
@@ -131,8 +132,8 @@ const SEARCH_LIMIT = 50;
 const MONTH_LIMIT = 50;
 const LIST_MAX = MONTH_MAX;
 const LEFT_ROWS = 100;
-/** Room one step of an import takes at most, with the trash well under storage's 4 MB, and what an entry says beside the words of its row, about. */
-const IMPORT_STEP = 2_400_000, ROW_MORE = 200;
+/** What an entry says beside the words of its row, about. */
+const ROW_MORE = 200;
 
 const today = (): string => dayOf(new Date());
 const howMany = (v: unknown, usual: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(LIST_MAX, Math.max(1, Math.floor(v))) : usual);
@@ -342,24 +343,25 @@ export default defineWorker<Actions>({
     if (list.length > SOME_MAX) throw refuse(`Up to ${SOME_MAX} entries can change at once.`);
     const { book } = await read(ctx), onlyFrom = input.onlyFrom === undefined ? null : categoryOf(input.onlyFrom, book, true);
     const wanted = new Map((list as ({ id?: unknown; category?: unknown } | null)[]).map((e) => [needId(e?.id), categoryOf(e?.category, book, true)]));
-    const steps = await changeAll(ctx, (e) => (wanted.get(e.id) ?? e.cat) !== e.cat && (onlyFrom === null || e.cat === onlyFrom), (d, some) => {
-      const step: { id: string; category: string }[] = [], names: string[] = [];
+    const { out: steps, stopped } = await changeAll(ctx, (e) => (wanted.get(e.id) ?? e.cat) !== e.cat && (onlyFrom === null || e.cat === onlyFrom), (d, some) => {
+      const step: { id: string; category: string }[] = [], names: string[] = [], fresh: Entry[] = [];
       for (const e of some) {
         const cat = wanted.get(e.id) ?? e.cat;
         step.push({ id: e.id, category: entryOut(e, d.book).category });
         const next: Entry = { ...e, cat };
         // As with one entry: what the person changed is theirs, and stays when its import is taken back.
         if (e.from) { delete next.from; next.src = e.src ?? markOf(e, d.book.cash); }
-        d.take(e);
-        d.put(next);
+        fresh.push(next);
         names.push(entryOut(next, d.book).category);
       }
+      d.takeAll(some);
+      for (const e of fresh) d.put(e);
       return { step, names };
     });
     const was = steps.flatMap((x) => x.step), into = new Set(steps.flatMap((x) => x.names));
     const [only] = into;
     return {
-      changed: was.length, message: was.length ? `Moved ${entriesWord(was.length)}${into.size === 1 ? ` to ${only}` : ""}.` : "Nothing had to change.",
+      changed: was.length, message: was.length ? `Moved ${entriesWord(was.length)}${into.size === 1 ? ` to ${only}` : ""}${stopped ? `, then it stopped. ${stopped}` : "."}` : "Nothing had to change.", ...(stopped ? { stopped } : {}),
       ...(was.length ? { undo: { action: "spending.categories.set.v1", input: { entries: was, ...(into.size === 1 && only ? { onlyFrom: only } : {}) }, title: `Put ${entriesWord(was.length)} back in ${was.length === 1 ? "its category" : "their categories"}` } } : {}),
     };
   },
@@ -383,7 +385,12 @@ export default defineWorker<Actions>({
     const id = needId(input?.id);
     const months = await look(ctx, (d) => d.trash.filter((t) => t.entry.id === id).map((t) => monthOf(t.entry.date)));
     const gone = refuse("That entry can no longer be brought back.", "not_found");
-    if (!months.length) throw gone;
+    if (!months.length) {
+      const set = await largeWith(ctx, id);
+      if (!set) throw gone;
+      const { entry, restored } = await restoreMany(ctx, set, id);
+      return restored ? { entry, message: `Brought back ${nameOf(entry)}.`, undo: { action: "spending.delete.v1", input: { id }, title: `Delete ${nameOf(entry)} again` } } : { entry, message: `${nameOf(entry)} is in Spending already.` };
+    }
     // The app that wrote it may have written it again since: then it is here, and a second one would count twice.
     const by = await look(ctx, (d) => d.trash.find((t) => t.entry.id === id)?.entry.by), again = by && await lookFor(ctx, isLink(by));
     return change(ctx, again ? [...months, monthOf(again.date)] : months, (d) => {
@@ -544,7 +551,8 @@ export default defineWorker<Actions>({
     const made: { id: string; name: string }[] = [];
     let added = 0, alreadyHere = 0;
     const touched: string[] = [];
-    for (const days of importSteps(all, kept)) {
+    let stopped = "";
+    for (const days of importSteps(all, kept)) try {
       const part = [...new Set(days.map(monthOf))], some = onDays(files, new Set(days));
       const before = { added, months: touched, made: [...made] };
       // Planned again on what is there at the moment of writing, so an entry added meanwhile is not doubled.
@@ -561,8 +569,12 @@ export default defineWorker<Actions>({
       alreadyHere += done.known;
       touched.push(...done.months.filter((m) => !touched.includes(m)));
       made.splice(0, made.length, ...done.made);
+    } catch (e) {
+      if (!added) throw e;
+      stopped = whyOf(e);
+      break;
     }
-    const message = [added ? `Added ${entriesWord(added)} from ${name}.` : "Nothing was added.", knownWords(alreadyHere)].filter(Boolean).join(" ");
+    const message = [stopped ? `Added ${added} of ${entriesWord(whole.entries.length)} from ${name}, then it stopped. ${stopped} Import it again for the rest.` : added ? `Added ${entriesWord(added)} from ${name}.` : "Nothing was added.", knownWords(alreadyHere)].filter(Boolean).join(" ");
     return { id, added, alreadyHere, leftOut: files.reduce((n, f) => n + f.read.left.length, 0), months: touched, message, ...(added ? { undo: { action: "spending.import.undo.v1", input: { id }, title: `Take back the ${entriesWord(added)} from ${name}`.slice(0, 80) } } : {}) };
   },
 
@@ -570,7 +582,9 @@ export default defineWorker<Actions>({
     const id = needId(input?.id);
     const file = await look(ctx, (d) => d.imports.find((f) => f.id === id));
     if (!file) throw refuse("That import can no longer be taken back.", "not_found");
-    const removed = (await changeAll(ctx, (e) => e.from === id, (d, gone) => { for (const e of gone) d.take(e); return gone.length; })).reduce((n, x) => n + x, 0);
+    // What is taken back is counted off in the same write, so that a second try knows what is left.
+    const { out, stopped } = await changeAll(ctx, (e) => e.from === id, (d, gone) => { d.takeAll(gone); d.imports = d.imports.map((f) => (f.id === id ? { ...f, count: Math.max(0, f.count - gone.length) } : f)); return gone.length; }), removed = out.reduce((n, x) => n + x, 0);
+    if (stopped) throw refuse(`Took back ${removed} of ${entriesWord(file.count)} from ${file.name}, then it stopped. ${stopped} Take it back again for the rest.`, "conflict");
     let categories = 0;
     // Its categories go too, but only those nothing uses any more and the person did not rename, hide or give a budget.
     if (!file.made?.length) await change(ctx, [], (d) => { d.imports = d.imports.filter((f) => f.id !== id); });
@@ -578,7 +592,7 @@ export default defineWorker<Actions>({
       const used = new Set<string>();
       await eachMonth(ctx, (_month, entries) => { for (const e of entries) { used.add(e.cat); if (e.part?.whole) used.add(e.part.whole.cat); } });
       categories = await change(ctx, [], (d) => {
-        const binned = new Set(d.trash.map((t) => t.entry.cat));
+        const binned = d.binnedCats();
         const gone = d.book.categories.filter((c) => file.made?.some((m) => m.id === c.id && m.name === c.name) && !used.has(c.id) && !binned.has(c.id) && !c.hidden && c.limit === undefined).map((c) => c.id);
         d.book = { ...d.book, categories: d.book.categories.filter((c) => !gone.includes(c.id)) };
         d.imports = d.imports.filter((f) => f.id !== id);
