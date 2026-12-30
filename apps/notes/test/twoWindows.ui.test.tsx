@@ -32,6 +32,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 import { mini } from "@mini/sdk";
 import { App } from "../src/App";
+import { applyEdit } from "../src/insert/textEdit";
 
 let root: HTMLElement;
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -162,6 +163,21 @@ it("keeps a line the Agent added a moment before a to-do was ticked in the previ
   expect((await stored()).text).toBe("Trip\n- [x] tickets\n- hotel\n\nFlight is at 9:40");
   await press("z");
   expect(editor().value).toBe("Trip\n- [ ] tickets\n- hotel\n\nFlight is at 9:40");
+});
+
+it("puts a long text in at once, not line by line through the browser, and Undo takes it out", async () => {
+  const seen: number[] = [], own = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(document, "execCommand", { configurable: true, value: (_: string, __: boolean, text: string) => { seen.push(text.length); return false; } });
+  try {
+    const put = (insert: string) => act(async () => { applyEdit(editor(), { from: 5, to: 5, insert, selFrom: 5, selTo: 5 }); });
+    await put("short\n");
+    expect(seen).toEqual([6]);
+    await put("a line\n".repeat(3_000));
+    expect(seen).toEqual([6]);
+    expect(editor().value).toHaveLength("Trip\n- tickets\n- hotel\n".length + 6 + 21_000);
+    await press("z");
+    expect(editor().value).toBe("Trip\nshort\n- tickets\n- hotel\n");
+  } finally { if (own) Object.defineProperty(document, "execCommand", own); else Reflect.deleteProperty(document, "execCommand"); }
 });
 
 it("leaves the text box its own undo while nothing but typing went into it", async () => {

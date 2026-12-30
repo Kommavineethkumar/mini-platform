@@ -12,9 +12,11 @@ export function findAll(text: string, query: string, matchCase: boolean): Match[
   if (!query) return [];
   // An accented letter can be stored in one piece or in two; both read the same, so both are found.
   const ways = [...new Set([query, query.normalize("NFC"), query.normalize("NFD")])].map((q) => q.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
+  // An "e" with an accent of its own behind it is an "é", which is no match in one piece either; half of it is never replaced.
+  const whole = /[\u0300-\u036f]$/.test(query) ? "" : "(?![\u0300-\u036f])";
   // The pattern folds case one character for one, so an offset is the text's own ("İ" lower-cased is two characters long).
   let words: RegExp;
-  try { words = new RegExp(ways.join("|"), matchCase ? "gu" : "giu"); } catch { return []; }
+  try { words = new RegExp(`(?:${ways.join("|")})${whole}`, matchCase ? "gu" : "giu"); } catch { return []; }
   const found: Match[] = [];
   for (let m = words.exec(text); m; m = words.exec(text)) found.push({ from: m.index, to: m.index + m[0].length });
   return found;

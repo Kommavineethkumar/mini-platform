@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { EditLog, changedAt } from "../editLog";
 import { boxText } from "../find/matches";
+import { stepsKept } from "../insert/textEdit";
 import { keepInView } from "../placeView";
 import type { Announce, NotesRefs, Ref, Sel } from "./types";
 
@@ -23,7 +24,7 @@ export function useSharedUndo(
   useLayoutEffect(() => {
     const ta = taRef.current, note = noteKey(selRef.current), text = boxText(draft), b = box.current;
     // A box made anew (back from the preview, say) has no history, and mine may have some.
-    if (ta !== b.ta) { l.at(note, draftRef.current); box.current = { ta, note, text, lost: l.any }; return; }
+    if (ta !== b.ta) { l.at(note, draftRef.current); box.current = { ta, note, text, lost: l.any }; if (ta) stepsKept(ta, () => { box.current.lost = true; }); return; }
     if (draft !== draftRef.current) return;
     // A new note gets its id with the box and its history as they are.
     if (text !== b.text || (note !== b.note && b.note !== "new")) b.lost = true;

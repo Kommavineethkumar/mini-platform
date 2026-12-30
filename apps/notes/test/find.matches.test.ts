@@ -19,6 +19,12 @@ describe("finding", () => {
     expect(words("cafe\u0301 and caf\u00e9", "caf\u00e9")).toEqual(["cafe\u0301", "caf\u00e9"]);
     expect(words("🌱 seed 🌱", "🌱")).toEqual(["🌱", "🌱"]);
   });
+  it("never takes half of an accented letter, however it is stored", () => {
+    expect(words("cafe cafe\u0301 caf\u00e9", "cafe")).toEqual(["cafe"]);
+    const text = "Rene\u0301 went";
+    expect(put(text, replaceEvery(text, findAll(text, "e", false), "o"))).toBe("Rone\u0301 wont");
+    expect(words("\u2764\ufe0f", "\u2764")).toEqual(["\u2764"]);
+  });
   it("is quick in a long note", () => {
     const long = "the plan for the week and the rest of it. ".repeat(1300), t0 = performance.now();
     expect(findAll(long, "e", false).length).toBeGreaterThan(5000);
