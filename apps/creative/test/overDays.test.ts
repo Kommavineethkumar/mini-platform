@@ -164,6 +164,8 @@ describe("who is next", () => {
   it("leaves out me and anyone here now", () => {
     expect(nextOf([visit(me, T, 0), visit(ana, T, 0)], new Set(["ana"]), "me", T)).toBeNull();
     expect(nextText(null, false)).toBe("Nobody else has been here yet.");
+    // Everyone who came is still here: nobody is waited for, but the room is not empty either.
+    expect(nextText(null, false, true)).toBe("Everyone who has been here is here now.");
   });
 });
 

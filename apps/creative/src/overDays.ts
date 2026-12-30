@@ -283,9 +283,9 @@ export function aboutText(ms: number): string {
 
 const possessive = (name: string): string => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 
-/** The line beside the arc: who is likely next, and what your note will do. */
-export function nextText(n: Next | null, noted: boolean): string {
-  if (!n) return noted ? "Your note waits for whoever comes next." : "Nobody else has been here yet.";
+/** The line beside the arc: who is likely next, and what your note will do. `company`: someone else has been here, or is. */
+export function nextText(n: Next | null, noted: boolean, company = false): string {
+  if (!n) return noted ? "Your note waits for whoever comes next." : company ? "Everyone who has been here is here now." : "Nobody else has been here yet.";
   const who = n.now ? `It's ${possessive(n.name)} ${n.part} now.` : `${possessive(n.name)} morning starts in ${aboutText(n.in)}.`;
   return noted ? `${who} Your note will be waiting.` : who;
 }

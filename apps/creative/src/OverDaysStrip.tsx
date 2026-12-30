@@ -278,7 +278,7 @@ function DaysOn({ session, me: sessionMe, peers, canRun, readonly = false, onGat
         <div class="days-world">
           <DayArc faces={faces} offs={offs} hues={hues} now={now} plane={plane} />
           <div class="days-side">
-            <p class="days-next">{nextText(next, myNote !== "")}</p>
+            <p class="days-next">{nextText(next, myNote !== "", faces.some((f) => !f.me))}</p>
             {notes.map((n) => (
               <p key={n.id} class="days-note" data-peer-hue={hues.get(n.id) ?? peerHue(hashOf(n.name))}>
                 <span class="days-note-face" aria-hidden="true">{peerInitials(n.name)}</span>
