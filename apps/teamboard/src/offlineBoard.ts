@@ -34,7 +34,7 @@ const TRIES = 5;
 /** Clocks of two machines differ a little: a comment this much older than the first try can still be that one. */
 const SKEW_MS = 60_000;
 
-export interface AddOp { kind: "add"; id: string; at: number; input: NewTask; /** It went out and no answer came: one like it, made after the newest task the board had then, is this one. */ after?: number; tries?: number }
+export interface AddOp { kind: "add"; id: string; at: number; input: NewTask; /** It went out and no answer came: one like it, made after the newest task the board had then, is this one. */ after?: number; tries?: number; /** The board has no place for some part of it (a column that is gone): its words go first, and the rest as a change of it. */ words?: true }
 export interface ChangeOp { kind: "change"; id: string; at: number; title: string; patch: TaskPatch; base: Partial<Task>; /** With a place in a column (`patch.index`): the task it was put under, null at the top. Its number says nothing once others moved. */ above?: string | null; tries?: number }
 export type Op = AddOp | ChangeOp;
 /** A comment that waits. `words` is what stood in the box, to go back there. `tried`: when it first went out, so it may be there already. */
@@ -112,6 +112,9 @@ function withFields(was: Task["fields"] | undefined, change: Record<string, unkn
   for (const [k, v] of Object.entries(change)) { if (v === null || v === undefined) delete out[k]; else out[k] = v; }
   return out as Task["fields"];
 }
+
+/** A new task as its words alone, which every board has a place for. */
+const wordsOnly = ({ title, notes, via, viaApp }: NewTask): NewTask => ({ title, ...(notes ? { notes } : {}), ...(via ? { via } : {}), ...(viaApp ? { viaApp } : {}) });
 
 /** The task as the change leaves it. Its `updatedAt` stays: that is the Portal's to say. */
 export function patched(t: Task, p: TaskPatch, people: readonly Person[]): Task {
@@ -432,10 +435,19 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
         const title = trimmed(op.input.title), mine = me;
         const since = op.after;
         const made = !mine || since === undefined ? undefined : fresh.tasks.find((t) => t.createdBy.id === mine.id && t.createdAt > since && t.title === title && !claimed.has(t.id));
-        const t = made ?? await inner.createTask(op.input);
+        const t = made ?? await inner.createTask(op.words ? wordsOnly(op.input) : op.input);
         claimed.add(t.id);
-        await done(t);
-        return true;
+        if (!op.words) { await done(t); return true; }
+        sent.set(op.id, t.id); put(t); seen(t);
+        let rest: ChangeOp | null = null;
+        await change((k) => {
+          const now = k.ops.find((x) => x.id === op.id);
+          if (now?.kind !== "add") return k;
+          const { via: _v, viaApp: _a, ...input } = now.input;
+          rest = folded(undefined, t.id, now.at, t.title, input as TaskPatch, t);
+          return { ...k, ops: k.ops.flatMap((x) => (x === now ? (rest ? [rest] : []) : [x])), ...(k.says ? { says: k.says.map((s) => (s.task === op.id ? { ...s, task: t.id } : s)) } : {}) };
+        });
+        return rest ? send(rest, there, claimed) : true;
       }
       if (!fresh.tasks.some((t) => t.id === op.id)) { await refuse({ why: "The task is no longer on this board.", patch: op.patch }); return true; }
       const out = asSent(op, fresh);
@@ -446,6 +458,12 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
         if (notReached(e) && (op.tries ?? 0) + 1 >= TRIES) { await refuse({ why: "The portal failed on this change several times.", ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch, base: op.base }) }); return true; }
         await change((k) => ({ ...k, ops: k.ops.map((x) => (x.id === op.id && JSON.stringify(x) === stamp ? { ...x, tries: (x.tries ?? 0) + 1, ...(x.kind === "add" ? { after: x.after ?? newest(fresh) } : {}) } : x)) }));
         throw e;
+      }
+      if (op.kind === "add" && !op.words && fresh.can.write && Object.keys(op.input).some((k) => !(k in wordsOnly(op.input)))) {
+        const words: AddOp = { ...op, words: true, after: newest(fresh) };
+        let same = false;
+        await change((k) => { same = k.ops.some((x) => JSON.stringify(x) === stamp); return { ...k, ops: k.ops.map((x) => (JSON.stringify(x) === stamp ? words : x)) }; });
+        return same ? send(words, there, claimed) : false;
       }
       const clash = op.kind === "change" ? clashIn(e, op) : undefined;
       if (op.kind === "change" && clash?.field) {

@@ -205,6 +205,20 @@ describe("without a connection", () => {
     expect(p.tasks[0]!.column).toBe("doing");
   });
 
+  it("saves a new task whose column and field are gone, and says which part has no place", async () => {
+    const { p, b } = await cutOff();
+    const t = await b.api.createTask({ title: "Leaflet", notes: "Both sides", column: "doing", due: "2027-03-01", fields: { gone: 1 } });
+    await b.say(t, { text: "Ask Eva", marks: [] }, "Ask Eva");
+    const create = p.api.createTask;
+    p.api.createTask = async (i) => { if (i.fields) throw Object.assign(new Error("This board has no field 'gone'."), { code: "invalid_input" }); return create(i); };
+    p.up = true; p.lose = 1; // the task arrives, and the answer does not come back
+    await b.read().catch(() => {}); await b.read();
+    const made = p.tasks.filter((x) => x.title === "Leaflet");
+    expect(made).toMatchObject([{ notes: "Both sides", column: "doing", due: "2027-03-01" }]);
+    expect(b.now()).toMatchObject({ count: 0, refused: [{ task: made[0]?.id, why: "This board has no field 'gone'." }] });
+    expect(p.said.map((c) => [c.taskId, c.body])).toEqual([[made[0]?.id, "Ask Eva"]]);
+  });
+
   it("does not put a change that is tried again over what a teammate wrote since", async () => {
     const { p, b } = await cutOff();
     await b.api.updateTask("a", { notes: "Mine" });
