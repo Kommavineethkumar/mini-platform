@@ -247,6 +247,36 @@ it("shows what the open file says now once something else changed it, and never 
     const now = api.read.mock.calls.length;
     await change(3);
     expect(api.read.mock.calls.length).toBe(now);
+    api.read.mockResolvedValueOnce({ preview: { kind: "text", content: "written again" }, revision: "r3" });
+    await act(() => button("Cancel")?.click());
+    await vi.waitFor(() => expect(root.querySelector(".text-preview")?.textContent).toContain("written again"));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("says that the open file is gone, keeps what it said, and reads it again when it is back", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const row = (path: string, mtime: number) => ({ path, name: path, kind: "file", size: 1, mtime });
+  const change = async (...entries: ReturnType<typeof row>[]) => {
+    const before = api.list.mock.calls.length;
+    api.list.mockResolvedValueOnce({ path: "", entries });
+    await act(() => { fs.cb?.([{ name: "a.txt", kind: "removed" }]); });
+    await vi.waitFor(() => expect(api.list.mock.calls.length).toBe(before + 1), { timeout: 2000 });
+  };
+  try {
+    api.list.mockResolvedValueOnce({ path: "", entries: [row("a.txt", 1), row("b.txt", 1)] });
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector(".text-preview")?.textContent).toContain("a"));
+    await change(row("b.txt", 1));
+    await vi.waitFor(() => expect(root.textContent).toContain("This file is no longer in its folder."));
+    expect(root.querySelector(".text-preview")?.textContent).toContain("a");
+    // A program that saves by deleting and writing anew: it is back a moment later.
+    api.read.mockResolvedValueOnce({ preview: { kind: "text", content: "saved anew" }, revision: "r2" });
+    await change(row("a.txt", 2), row("b.txt", 1));
+    await vi.waitFor(() => expect(root.querySelector(".text-preview")?.textContent).toContain("saved anew"));
+    expect(root.textContent).not.toContain("no longer in its folder");
   } finally {
     await act(() => render(null, root));
     root.remove();

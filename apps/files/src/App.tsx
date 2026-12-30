@@ -549,11 +549,13 @@ export function App() {
         ? prior.cursorScope : Symbol();
       settledListing.current = { entries: result.entries, workspace, folder: result.path, cursorScope };
       setPath(result.path); setEntries(result.entries);
-      const open = selectionRef.current, seen = (rows?: readonly FileEntry[]) => rows?.find((row) => row.path === open);
+      const open = selectionRef.current, row = (rows?: readonly FileEntry[]) => rows?.find((entry) => entry.path === open);
       if (open && prior && prior.workspace === workspace && prior.folder === result.path) {
-        const was = seen(prior.entries), now = seen(result.entries);
-        // After whoever asked for this listing: a file they open next is read instead of this one.
-        if (was && now && (was.mtime !== now.mtime || was.size !== now.size)) setTimeout(() => void readOpenAgain.current(open));
+        const now = row(result.entries), was = openListed.current?.path === open ? openListed.current : row(prior.entries);
+        openListed.current = now ?? was;
+        // After whoever asked for this listing: a file they open next is read instead of this one, and one they moved is followed.
+        if (now) { setOpenGone(undefined); if (was && (was.mtime !== now.mtime || was.size !== now.size)) setTimeout(() => void readOpenAgain.current(open)); }
+        else if (was) setTimeout(() => { if (selectionRef.current === open && !itemFlight.current && !renamingFile.current) setOpenGone(open); });
       }
       return result.entries;
     } catch (e) {
@@ -564,6 +566,10 @@ export function App() {
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
   /** The open file changed on disk (an agent, another app): show what it says now. */
+  const openListed = useRef<FileEntry>();
+  const openStale = useRef<string>();
+  /** The open file that is not in its folder any more. What it said stays on screen. */
+  const [openGone, setOpenGone] = useState<string>();
   const readOpenAgain = useRef<(file: string) => Promise<void>>(async () => {});
   /** Go into a folder with no file chosen. Callers have settled unsaved edits first (`guard`). */
   const enterFolder = (folder: string) => {
@@ -664,7 +670,8 @@ export function App() {
     !writingFile.current && !renamingFile.current && !itemFlight.current && !checkpointOpen && openedWorkspace.current === mini.context?.workspace;
   readOpenAgain.current = async (file) => {
     // A sound or a film that grows while it plays goes on playing.
-    if (file !== selectionRef.current || !settledFile.current() || kindOf(file)?.types) return;
+    if (file !== selectionRef.current || kindOf(file)?.types) return;
+    if (!settledFile.current()) { openStale.current = file; return; }
     const request = previewRequest.current, workspace = mini.context?.workspace, revision = openedRevision;
     const value = await quietly(() => api.read(file, { trackRecent: false }));
     if (!value?.preview || (value.path !== undefined && value.path !== file) || !settledFile.current() ||
@@ -674,6 +681,13 @@ export function App() {
     if (value.revision === undefined || rawText(value.preview) === undefined) previewRequest.current++;
     setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
   };
+  // It changed while it was being edited, and the edit ended without a save.
+  useEffect(() => {
+    const file = openStale.current;
+    if (edit || !file) return;
+    openStale.current = undefined;
+    void readOpenAgain.current(file);
+  }, [edit]);
   /** After the workspace root loads: preview its first file, unless the pane is narrow. */
   const startNow = useRef<{ open: boolean; wanted: boolean; leave: () => boolean }>({ open: false, wanted: false, leave: () => false }); // The start page (Labs: start/)
   const leaveTwo = useRef(() => {}); // Two folders side by side (twofolders/) make way for a file or folder that was asked for
@@ -2772,6 +2786,7 @@ export function App() {
               : undefined} />
         </div>
           : <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}{!editsLeft && <Button size="sm" onClick={() => void compareWithDisk()}>Compare with disk</Button>}{selection && <Button size="sm" onClick={() => openNameDialog("copy", selection)}>Save a copy</Button>}</Banner>)}
+        {preview && openGone === selection && !changed.gone && !editsLeft && <div class="preview-meta" role="status">This file is no longer in its folder. You see what it last said.</div>}
         {preview?.size !== undefined && !rich && !changed.pane && !["pdf", "binary", "oversize"].includes(preview.kind) && <div class="preview-meta">{previewFacts(preview)}{dirty && <span class="unsaved"> · Edits not saved yet{drafts.unkept && <span role="status">, and this device can’t keep them now. Save before you close the file.</span>}</span>}</div>}
         {make.line}
         {changed.pane}
