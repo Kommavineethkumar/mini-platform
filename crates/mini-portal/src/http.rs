@@ -1421,7 +1421,8 @@ struct VerifyPasswordIn {
     password: String,
 }
 
-async fn verify_account_password(s: &PortalState, email: &str, password: String) -> Result<bool, Response> {
+/// The stored hash that `password` matches, or `None` when it is wrong.
+async fn verify_account_password(s: &PortalState, email: &str, password: String) -> Result<Option<String>, Response> {
     let account = email.trim().to_ascii_lowercase();
     if let Err(limited) = s.inner.limiter.login_allowed(&account) {
         return Err(limited.into_response());
@@ -1435,7 +1436,7 @@ async fn verify_account_password(s: &PortalState, email: &str, password: String)
     let Some((_, hash)) = found else {
         return Err(ApiError(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")).into_response());
     };
-    let valid = verify_password(password, hash)
+    let valid = verify_password(password, hash.clone())
         .await
         .map_err(|e| ApiError(e).into_response())?;
     if valid {
@@ -1443,7 +1444,7 @@ async fn verify_account_password(s: &PortalState, email: &str, password: String)
     } else {
         s.inner.limiter.login_failed(&account);
     }
-    Ok(valid)
+    Ok(valid.then_some(hash))
 }
 
 /// Whether `password` is the signed-in account's password. Creates no device or token and writes no
@@ -1455,7 +1456,7 @@ async fn verify_password_route(
     JsonIn(b): JsonIn<VerifyPasswordIn>,
 ) -> Response {
     match verify_account_password(&s, &c.user.email, b.password).await {
-        Ok(valid) => Json(json!({"valid": valid})).into_response(),
+        Ok(matched) => Json(json!({"valid": matched.is_some()})).into_response(),
         Err(resp) => resp,
     }
 }
@@ -1472,24 +1473,32 @@ struct ChangePasswordIn {
 async fn change_password(
     State(s): State<PortalState>,
     Auth(c): Auth,
+    headers: HeaderMap,
     JsonIn(b): JsonIn<ChangePasswordIn>,
 ) -> Response {
-    match verify_account_password(&s, &c.user.email, b.current_password).await {
-        Ok(true) => {}
-        Ok(false) => {
-            return ApiError(MiniError::new(
-                ErrorCode::Unauthenticated,
-                "Your current password is incorrect.",
-            ))
-            .into_response();
-        }
+    let wrong = || MiniError::new(ErrorCode::Unauthenticated, "Your current password is incorrect.");
+    let verified = match verify_account_password(&s, &c.user.email, b.current_password).await {
+        Ok(Some(hash)) => hash,
+        Ok(None) => return ApiError(wrong()).into_response(),
         Err(resp) => return resp,
-    }
+    };
     let hash = match hash_password(b.new_password).await {
         Ok(h) => h,
         Err(e) => return ApiError(e).into_response(),
     };
-    match s.store.write(move |tx| service::change_password(tx, &c, &hash)).await {
+    let raw = bearer_token(&headers).unwrap_or_default();
+    let changed = s
+        .store
+        .write(move |tx| {
+            // Another session may have changed or reset the password, or signed this one out, while Argon2 was running.
+            let caller = caller_in_tx(tx, &raw, &c)?;
+            if !tx.user_by_email(&caller.user.email)?.is_some_and(|(u, current)| u.id == caller.user.id && current == verified) {
+                return Err(wrong());
+            }
+            service::change_password(tx, &caller, &hash)
+        })
+        .await;
+    match changed {
         Ok(v) => Json(v).into_response(),
         Err(e) => ApiError(e).into_response(),
     }

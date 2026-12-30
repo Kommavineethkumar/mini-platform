@@ -289,3 +289,31 @@ fn a_device_waiting_for_approval_cannot_do_either() {
     assert_eq!(p.get("/me", &first).0, 200);
     assert_eq!(login(&p, OLD).0, 200);
 }
+
+#[test]
+fn of_several_changes_at_once_one_counts_and_its_password_works() {
+    let p = start();
+    let (first, _) = p.register("ann@acme.test", "Ann", None);
+    let mut sessions = vec![first];
+    sessions.extend((0..3).map(|_| p.login("ann@acme.test")));
+    let barrier = std::sync::Barrier::new(sessions.len());
+    let answers: Vec<(usize, u16)> = std::thread::scope(|s| {
+        let asked: Vec<_> = sessions
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let (p, barrier) = (&p, &barrier);
+                s.spawn(move || {
+                    barrier.wait();
+                    (i, p.call("POST", PATH, Some(t), Some(json!({"currentPassword": "correct horse", "newPassword": format!("new password {i}")}))).0)
+                })
+            })
+            .collect();
+        asked.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let changed: Vec<usize> = answers.iter().filter(|(_, st)| *st == 200).map(|(i, _)| *i).collect();
+    assert_eq!(changed.len(), 1, "{answers:?}");
+    assert!(answers.iter().all(|(_, st)| [200, 401].contains(st)), "{answers:?}");
+    assert_eq!(p.get("/me", &sessions[changed[0]]).0, 200, "whoever was told it changed is still signed in");
+    assert_eq!(login(&p, &format!("new password {}", changed[0])).0, 200);
+}
