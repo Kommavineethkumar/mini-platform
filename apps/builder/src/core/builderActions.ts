@@ -31,6 +31,7 @@ import {
   type HarnessFillDraft,
   type HarnessStageDraft,
 } from "./agentHarnessApp";
+import { afterTurn } from "./afterTurn";
 import { findApp, MAX_CHANGE } from "./appChange";
 import { agentSetupOf } from "./app/agentSetup";
 import { reachedActions } from "./app/crossApp";
@@ -48,12 +49,12 @@ import { appCapabilities } from "./generate";
 import { checkName } from "./kinds";
 import { COLOR_SETS } from "./kitMake";
 import { named } from "./naming";
-import { addDraft, changeKey, type KvLike, withRow } from "./persist";
+import { addDraft, changeKey, keptToChange, type KvLike, withRow } from "./persist";
 import { autoFix, makeTheme, readTheme, themeProblems, type MadeTheme } from "./themeMake";
 import { saveTheme } from "./themeStore";
 import { peopleUse } from "./published";
 import type { Draft, Said, SentVersion } from "./types";
-import { projectKey, PROJECTS_KEY } from "../widgets";
+import { projectKey, projectRows, PROJECTS_KEY } from "../widgets";
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
 const unavailable = (message: string) => Object.assign(new Error(message), { code: "unavailable" });
@@ -308,7 +309,7 @@ export async function renameBuilderApp(
   const checked = checkName(typeof input?.name === "string" ? input.name : "");
   if (checked.error) throw invalid(checked.error);
   const { row, draft: raw } = await findApp(kv, wanted);
-  const current = { ...revive(raw, DEFAULT_BLUEPRINT), projectId: row.id };
+  const current = { ...keptToChange(raw), projectId: row.id };
   const from = current.name.trim() || row.name;
   const updated = { ...(await named(current, { name: checked.name, ...(current.icon ? { icon: current.icon } : {}) })), projectId: row.id };
   await kv.set(projectKey(row.id), packDraft(updated));
@@ -673,7 +674,7 @@ export async function buildBuilderApp(
   const wanted = oneLine(input.app, 100);
   if (!wanted) throw invalid("Say which app or draft to build.");
   const { row, draft: stored } = await findApp(kv, wanted);
-  const draft = { ...revive(stored, DEFAULT_BLUEPRINT), projectId: row.id };
+  const draft: Draft & { projectId: string } = { ...keptToChange(stored), projectId: row.id };
   if (draft.addon) throw invalid(`"${draft.name}" is an add-on, already built and ready to publish in Builder.`);
   if (draft.visual) throw invalid(`"${draft.name}" was made in the visual studio and cannot be built as an HTML app.`);
 
@@ -757,7 +758,21 @@ export async function buildBuilderApp(
     };
   }
 
-  const nextDraft: Draft & { projectId: string } = { ...result.draft, app: builtApp, projectId: row.id };
+  // The model took minutes. What the person did with the app in Builder meanwhile stays, and one they deleted does not come back.
+  const kept = await kv.get(projectKey(row.id));
+  if (!isObj(kept) || !projectRows(await kv.get(PROJECTS_KEY)).some((r) => r.id === row.id)) throw Object.assign(new Error(`"${draft.name}" was deleted or moved in Builder meanwhile, so nothing was kept.`), { code: "conflict" });
+  const there = { ...keptToChange(kept), projectId: row.id }, versionOf = (d: Draft) => d.app?.turns[d.app.head]?.id;
+  if (versionOf(there) !== versionOf(draft)) {
+    if (explicit && there.app) await kv.set(changeKey(row.id), { text: explicit, at: now });
+    return {
+      draftId: row.id,
+      name: there.name,
+      built: false,
+      version: there.app ? there.app.head + 1 : 0,
+      next: `"${there.name}" was changed in Builder while this was made, so this was not put over it.${explicit || waiting ? ` The request is kept: open "${there.name}" in Builder to send it, or ask for it again.` : ""}`,
+    };
+  }
+  const nextDraft: Draft & { projectId: string } = { ...(afterTurn(draft, result.draft, there) ?? result.draft), app: builtApp, projectId: row.id };
   delete nextDraft.asked;
   await kv.set(projectKey(row.id), packDraft(nextDraft));
   await kv.set(PROJECTS_KEY, withRow(await kv.get(PROJECTS_KEY), nextDraft, now));

@@ -4,6 +4,7 @@
 // nothing new: a change that would is not kept. Runs headless in the worker, so nothing here tries the new version out, and the answer
 // says so. Pure apart from the storage and the model it is given.
 import { inOrder, type VibeResult, type VibeVerdict } from "@mini/types/vibe";
+import { afterTurn } from "../afterTurn";
 import { findApp } from "../appChange";
 import { commit, withApp } from "../app/history";
 import { packDraft } from "../app/pack";
@@ -94,6 +95,8 @@ export async function fixMade(kv: KvAll, host: PlaceHost, model: HostModel, chan
   // Somebody went on with the app meanwhile: theirs stays.
   const kept = revive(await kv.get(projectKey(m.draft.projectId)), DEFAULT_BLUEPRINT), was = m.draft.app.turns[m.draft.app.head]?.id;
   if (kept.app?.turns[kept.app.head]?.id !== was) throw failed("conflict", `${m.draft.name} was changed in Builder just now, so this fix was not kept. Try again.`);
-  await kv.setAll({ [projectKey(draft.projectId)]: packDraft(draft), [PROJECTS_KEY]: withRow(await kv.get(PROJECTS_KEY), draft, now()) });
+  // A name or a note given meanwhile stays too.
+  const keep = { ...(afterTurn(m.draft, draft, { ...kept, projectId: draft.projectId }) ?? draft), projectId: draft.projectId };
+  await kv.setAll({ [projectKey(draft.projectId)]: packDraft(keep), [PROJECTS_KEY]: withRow(await kv.get(PROJECTS_KEY), keep, now()) });
   return as(after, true, `This is a new version in Builder, which nobody has tried out yet. The person opens "${draft.name}" there, looks it over, and shares or publishes it themselves. Undo there brings the version before it back.${after.verdict === "look" ? " Some of it is still found: run this again, or say what to change." : ""}`, { ...m, draft });
 }

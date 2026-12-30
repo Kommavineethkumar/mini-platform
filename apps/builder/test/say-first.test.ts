@@ -234,6 +234,32 @@ describe("through Mini's Agent", () => {
     expect(r).toMatchObject({ built: false, needsApproval: true, version: 1 });
     expect(r.next).toContain("Nothing was changed.");
   });
+  describe("while the person goes on with the app in Builder", () => {
+    const build = async (meanwhile: (all: Map<string, unknown>, d: Draft) => void | Promise<void>) => {
+      const d = await made(), { all, kv } = kvOf(d), h = host([RELABEL]);
+      const slow = { ...h, complete: async function* (...a: Parameters<typeof h.complete>) { await meanwhile(all, d); yield* h.complete(...a); } };
+      return { all, kept: () => all.get(projectKey("p1")) as Draft | null, run: () => buildBuilderApp(kv as never, slow as never, { app: "p1", change: "Call the button New lead" }) };
+    };
+    it("a version they made stays on screen, and what was asked waits for them", async () => {
+      const b = await build(async (all, d) => { all.set(projectKey("p1"), packDraft({ ...d, projectId: "p1", app: await commit(d.app, { html: page().replace("<h1>Leads", "<h1>By hand"), ask: "By hand", status: "done" }) })); });
+      const r = await b.run();
+      expect(r).toMatchObject({ built: false, version: 2 });
+      expect(b.kept()?.app?.html).toContain("By hand");
+      expect(b.all.get("builder:change:p1")).toMatchObject({ text: "Call the button New lead" });
+    });
+    it("a name and a note they gave it stay with the new version", async () => {
+      const b = await build((all, d) => { all.set(projectKey("p1"), packDraft({ ...d, projectId: "p1", name: "Prospects", notes: ["Keep it short"] })); });
+      expect(await b.run()).toMatchObject({ built: true, name: "Prospects", version: 2 });
+      expect(b.kept()).toMatchObject({ name: "Prospects", notes: ["Keep it short"] });
+      expect((b.all.get(PROJECTS_KEY) as { name: string }[])[0].name).toBe("Prospects");
+    });
+    it("one they deleted does not come back", async () => {
+      const b = await build((all) => { all.set(projectKey("p1"), null); all.set(PROJECTS_KEY, []); });
+      await expect(b.run()).rejects.toMatchObject({ code: "conflict" });
+      expect(b.kept()).toBeNull();
+      expect(b.all.get(PROJECTS_KEY)).toEqual([]);
+    });
+  });
   it("changes an app nobody else has as before", async () => {
     const { kv } = kvOf(await made());
     const r = await buildBuilderApp(kv as never, host([RELABEL]) as never, { app: "p1", change: "Call the button New lead" });
