@@ -642,6 +642,29 @@ describe("while somebody has no connection", () => {
   }, 20_000);
 });
 
+describe("while somebody has no connection, and what they changed was joined into another", () => {
+  it("is changed in the one that stays, and only what both changed is asked", async () => {
+    const o = office(draft, { merges: true }), sam = o.person("Sam"), kim = o.person("Kim"), s = hand(sam), k = hand(kim);
+    const says = (p: Person, words: string) => wait(() => expect(p.bar()).toContain(words));
+    await says(sam, "Only you"); sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await says(kim, "Shared with");
+    const ann = s.api().people.add({ name: "Ann Lee" }), other = s.api().people.add({ name: "Ann Lee" });
+    await wait(() => expect(k.api().people.all()).toHaveLength(2));
+    kim.portal = "down";
+    k.api().people.update(other.id, { email: "ann@x.com" });
+    await says(kim, "You are offline");
+    await s.open();
+    await s.press("Find the same person twice");
+    (s.dialog().querySelectorAll("input[name=keep]")[0] as HTMLInputElement).click();
+    await s.press("Join into one");
+    await s.says('"Ann Lee" is one person now, joined from 2.');
+    kim.portal = "up";
+    kim.win.dispatchEvent(new kim.win.Event("online"));
+    for (const p of [s, k]) await vi.waitFor(() => expect(p.api().people.all().map((x) => [x.id, x.email])).toEqual([[ann.id, "ann@x.com"]]), { timeout: 12_000, interval: 50 });
+    expect(kim.bar()).not.toContain("both changed");
+  }, 20_000);
+});
+
 describe("from the app's own list", () => {
   const start = async (kv: [string, unknown][]) => {
     const p = office(draft).person("Me", "member", { team: false, kv });

@@ -46,7 +46,7 @@ One line in the app, drawn by Mini and not by the app, says who can see the reco
   and what the teammate did stays until then: "You and Asha both changed Acme." **Choose** shows both beside each other. The fields of one record are
   one question, so "Approved" never ends up under the name of the one who sent it back; a long text is asked about by itself. For a field that is
   **Use mine** or **Keep Asha's**, and for a long text also **Keep both**, one under the other. For a record that one of them removed and the other changed it is
-  **Keep it** or **Remove it anyway**, or **Bring it back** or **Leave it removed**. **Leave it** answers everything with what is there now. Closing the app does
+  **Keep it** or **Remove it anyway**, or **Bring it back** or **Leave it removed**. What was changed in a record that somebody joined into another goes to that one, without a question where nobody else changed the same there. **Leave it** answers everything with what is there now. Closing the app does
   not lose the question, and it goes by itself once somebody made the record what this person wanted.
 
 - **Comment** in the line (**4 comments** once there are some) opens the records, the ones people talked about first, with a box to find one by

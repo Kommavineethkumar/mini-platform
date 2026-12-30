@@ -17,6 +17,8 @@ export interface Clash {
   mine: RecordValue;
   /** The fields that are still to be asked about. None of a record that was removed. */
   fields: string[];
+  /** Those fields as they were before, for a record that somebody removed: it may have been joined into another. */
+  base?: RecordValue;
   /** Who changed it too, and what they were called then. */
   by: string; name: string;
   at: number;
@@ -137,7 +139,7 @@ export function readClashes(x: unknown, round: number): Map<string, Clash> {
   if (!isRecord(x) || x.round !== round || !Array.isArray(x.rows)) return out;
   for (const c of x.rows) {
     if (!isRecord(c) || typeof c.table !== "string" || typeof c.id !== "string" || !isRecord(c.mine) || typeof c.at !== "number" || !Array.isArray(c.fields)) continue;
-    const clash: Clash = { table: c.table, id: c.id, op: c.op === "del" ? "del" : "set", mine: c.mine, fields: c.fields.filter((f): f is string => typeof f === "string"), by: String(c.by ?? ""), name: String(c.name ?? "").slice(0, 80), at: c.at };
+    const clash: Clash = { table: c.table, id: c.id, op: c.op === "del" ? "del" : "set", mine: c.mine, fields: c.fields.filter((f): f is string => typeof f === "string"), by: String(c.by ?? ""), name: String(c.name ?? "").slice(0, 80), at: c.at, ...(isRecord(c.base) ? { base: c.base } : {}) };
     out.set(keyOf(clash), clash);
   }
   return out;
@@ -149,7 +151,7 @@ export function addClash(all: ReadonlyMap<string, Clash>, c: Clash): Map<string,
   out.delete(k);
   const older = had?.op === "set" && c.op === "set" ? had.fields.filter((f) => !c.fields.includes(f)) : [];
   // A field that was asked about before keeps what was wanted then: the later change started from the other's value.
-  out.set(k, older.length ? { ...c, fields: [...older, ...c.fields], mine: { ...c.mine, ...Object.fromEntries(older.map((f) => [f, had?.mine[f]])) } } : c);
+  out.set(k, older.length ? { ...c, fields: [...older, ...c.fields], ...(had?.base && c.base ? { base: { ...had.base, ...c.base } } : {}), mine: { ...c.mine, ...Object.fromEntries(older.map((f) => [f, had?.mine[f]])) } } : c);
   for (const first of out.keys()) { if (out.size <= MOST) break; out.delete(first); }
   return out;
 }

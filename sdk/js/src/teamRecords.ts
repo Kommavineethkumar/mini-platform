@@ -17,7 +17,7 @@ import { readKvPrefix } from "./collabOutbox";
 import { talkOf } from "./commentTalk";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
-import { joinedFrom, joinedHomes } from "./joinedRecords";
+import { homeIn, joinedFrom, joinedHomes } from "./joinedRecords";
 import { isRecord, sameData } from "./protocol";
 import { askNumber, type NumberWords, teamNumbers } from "./teamNumbers";
 import { teamKept, type TeamKept } from "./teamKept";
@@ -698,7 +698,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       const had = [...shown.keys()].filter((k) => k.startsWith(`${t}/`)).map((k) => k.slice(t.length + 1));
       track(t, room, new Set([...had, ...room.entries().map((e) => e.id)]));
       // One that went, or took in another, can be the one whose comments are open: that is told also when it is no news.
-      room.subscribe("change", (e) => { track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") { call(tableSubs.get(t) ?? []); if (e.removed.length || e.entries.some((x) => joinedFrom(x.value).length)) call(stateSubs); } look(); });
+      room.subscribe("change", (e) => { if (clashing.size) rehome(t); track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") { call(tableSubs.get(t) ?? []); if (e.removed.length || e.entries.some((x) => joinedFrom(x.value).length)) call(stateSubs); } look(); });
       room.subscribe("presence", () => { look(); meets.came(); });
       room.subscribe("waiting", look);
       room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
@@ -813,7 +813,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     if (!there) {
       // Archiving or pinning something that somebody removed meanwhile has nothing left to do.
       const wanted = weighty(wantedIn(base, value));
-      if (wanted.length) void keepClashes(addClash(clashing, { table: t, id, op: "set", mine: value, fields: wanted, ...who }));
+      if (wanted.length) { void keepClashes(addClash(clashing, { table: t, id, op: "set", mine: value, fields: wanted, base: Object.fromEntries(wanted.map((f) => [f, base[f] ?? null])), ...who })); rehome(t); }
       return true;
     }
     const { send, fields } = takeApart(base, value, there.value), tried = joins.get(k), times = tried && Date.now() - tried.at < 60_000 ? tried.times + 1 : 1;
@@ -829,6 +829,18 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       });
     }
     return true;
+  }
+  /** What was changed in a record that somebody joined into another meanwhile is a change to that one: said when it is known here which. */
+  function rehome(t: string) {
+    const room = rooms?.get(t);
+    for (const [k, c] of room ? clashing : []) {
+      const { base, mine } = c, into = c.table === t && c.op === "set" && base && !room?.get(c.id) ? homeIn(room?.entries() ?? [], c.id) : undefined;
+      if (!into || !base) continue;
+      const next = new Map(clashing), of = (v: RecordValue) => ({ ...into.value, ...Object.fromEntries(c.fields.map((f) => [f, v[f]])) });
+      next.delete(k);
+      void keepClashes(next);
+      clashed(t, into.id, of(mine), of(base));
+    }
   }
   const clashes = (): TeamClash[] => (using !== "team" || !rooms ? [] : [...clashing.values()].sort((a, b) => a.at - b.at).flatMap((c) => {
     const room = rooms?.get(c.table), now = room?.get(c.id), by = now?.by ?? room?.removedBy?.(c.id)?.by ?? c.by;
