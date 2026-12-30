@@ -14,6 +14,7 @@ import { capabilitiesFor, collabScopeKey, type CollabDocArrangement, type Collab
 import { MiniApiError, createCollabRoom, isCollabPermissionError, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
 import { WorkshopPanel, type WorkshopRoom } from "../src/WorkshopPanel";
+import { besideBoard } from "../src/teamBoards";
 import { WORKSHOP_ROOM, ballotId, readSession, sessionId, validEntry, type Person, type Session, type WorkshopEntry } from "../src/workshop";
 import { draftKey, type PortalRequest } from "../src/workshopIo";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -1304,6 +1305,28 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
 });
 
 describe("a facilitated workshop", () => {
+  it("closes the vote of a workshop on another of the team's boards, in that board's own room", async () => {
+    const net = relay(), name = besideBoard(WORKSHOP_ROOM, "canvas.team.launch-plan");
+    const c = fakeCollab(teamScope("admin", asha), net), room = await c.collab.room<WorkshopEntry, never>(name, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true });
+    rooms.push(room);
+    const asked: string[] = [];
+    // The portal's snapshot of the room that is asked for. It closes the vote itself on the first board only, and says so there.
+    const roomRequest: PortalRequest = async <T,>(method: string, path: string): Promise<T> => {
+      const asks = must(/^\/api\/v1\/collab\/workspace\/ws_1\/([^/?]+)\?/.exec(path)?.[1], "a room"), held = net.room(asks);
+      asked.push(`${method} ${asks}`);
+      return { v: 1, room: asks, head: held.log.length, entries: Object.fromEntries(held.entries) } as T;
+    };
+    const a = await mountWorkshop(room, c.kv, asha, undefined, undefined, undefined, roomRequest);
+    await a.type(".wk-form input", "What do we launch first?");
+    await a.click("Start workshop");
+    await a.addIdea("The mobile app");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(numberedIdea(room, "The mobile app")).toBe(true));
+    await a.click("Close voting");
+    await vi.waitFor(() => expect(readSession(room.entries())?.stage).toBe("decide"));
+    expect(asked).toEqual([`GET ${name}`]);
+  });
+
   it("a second teammate on the same device cannot see or share the first teammate's unfinished ideas", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);

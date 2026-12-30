@@ -414,7 +414,7 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
     let tried = false;
     try {
       if (room.status !== "live") throw new Error("Reconnect to the workshop before closing voting.");
-      const read = () => workshopCloseSnapshot(request, room.scope, me, workshop);
+      const read = () => workshopCloseSnapshot(request, room, me, workshop);
       const reviewed = room.get(sessionId(me));
       const snapshot = await read();
       if (!current()) return;
@@ -434,7 +434,7 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
         throw new Error("This workshop changed. Review its current stage before closing voting.");
       }
       if (snapshot.epoch === undefined) { p.onAdvance(); return; }
-      const path = workshopRoomPath(room.scope, me, "/workshop-close");
+      const path = workshopRoomPath(room, me, "/workshop-close");
       if (!path) throw new Error("Reconnect to this workshop before closing voting.");
       tried = true; setVerifyFirst(true);
       try {
@@ -916,7 +916,7 @@ function BallotReceipt(p: { isOpen(): boolean; room: WorkshopRoom; me: string; w
     if (!current() || loading.current) return;
     loading.current = true; setChecking(true); setNote(undefined);
     try {
-      const counted = await readCountedBallot(p.request, p.room.scope, p.me, p.workshop, p.seal);
+      const counted = await readCountedBallot(p.request, p.room, p.me, p.workshop, p.seal);
       if (!current()) return;
       setNote(counted === null ? "No ballot from you was counted in these frozen results."
         : counted === p.latest ? "This saved ballot was counted in the frozen results."
