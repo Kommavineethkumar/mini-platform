@@ -472,8 +472,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 :root[data-motion="reduced"] .sidebar.sheet, :root[data-motion="reduced"] .sb-onscreen { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sidebar.sheet, :root:not([data-motion="full"]) .sb-onscreen { animation-name: mini-fade; } }
 
-/* Agent presence on app buttons and favicons: the live dot breathes (kit keyframes; stops under reduced motion). */
-.app-btn .dot::after, .sb-fb::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--agent); opacity: .45; animation: mini-breathe 2.2s var(--ease) infinite; will-change: transform, opacity; pointer-events: none; }
+/* Agent presence on app buttons and favicons: the dot breathes for a while (kit keyframes; stops under reduced motion) and then
+   rests as a plain dot. An agent's tab can stay open for days, and a movement that never ends keeps the whole window being drawn. */
+.app-btn .dot::after, .sb-fb::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--agent); opacity: .45; animation: mini-breathe 2.2s var(--ease) 6 forwards; pointer-events: none; }
 :root[data-motion="reduced"] .app-btn .dot::after, :root[data-motion="reduced"] .sb-fb::after { animation: none; opacity: 0; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .app-btn .dot::after, :root:not([data-motion="full"]) .sb-fb::after { animation: none; opacity: 0; } }
 
