@@ -689,6 +689,8 @@ function easeInFrame(
         await look(el, `${screen ? `${screen}, ` : ""}after ${name}`);
       }
       // Its place: on the same part, or on what came instead of it. A part that went for good may leave it where the page says.
+      // The page's own help gives it back a moment after the page drew again, which takes longer on a busy computer.
+      for (let n = 0; n < 5 && !active(); n++) await wait(cfg.stepMs);
       if (!active()) {
         const had = found.get(`lost|${sel || name}`);
         if (!had) { const one = add("lost", next, screen, { what: name, tag, ...(sel ? { sel } : {}) }, sel || name); if (one) one.what = name; }

@@ -178,6 +178,21 @@ describe("the look in the frame", () => {
     expect(got.ease?.screens).toBeGreaterThan(0);
   });
 
+  it("waits for a busy page to give the keyboard its place back, and says when it never does", async () => {
+    // The help in the page hands the place on; here it gets round to that late, or not at all.
+    const page = (focus: string) => `<!doctype html><html><head></head><body><h1>Milk</h1><p id="box"><button id="go">Take it</button></p>
+      <script>
+      document.getElementById("go").addEventListener("click", () => {
+        const own = window.HTMLElement.prototype.focus;
+        window.HTMLElement.prototype.focus = function (o) { ${focus} };
+        document.getElementById("box").innerHTML = '<button id="go">Take it</button>';
+      });
+      </script></body></html>`;
+    const lost = async (html: string) => (await runApp(html, {}, undefined, { kind: "ease" })).ease?.findings.filter((f) => f.kind === "lost").map((f) => f.what);
+    expect(await lost(page("setTimeout(() => own.call(this, o), 200);"))).toEqual([]);
+    expect(await lost(page(""))).toEqual(["Take it"]);
+  });
+
   it("reads the words of a view that opens with a fade as they end up, where the browser draws no frames", async () => {
     // A copy nobody sees: the fade stands at its faint start until it is taken to its end.
     const page = `<!doctype html><html><head><style>*{background-image:none}body{background-color:rgb(255,255,255);color:rgb(20,20,20)}#more{opacity:.2}</style></head><body>
