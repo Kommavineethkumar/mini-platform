@@ -219,6 +219,29 @@ describe("the way back", () => {
     expect(openView).toHaveBeenCalledTimes(3);
     Object.defineProperty(browser.mini, "request", { configurable: true, writable: true, value: had });
   });
+  it.each(["left group", "new source", "Off-On"] as const)("does not open a retired way back while the app list was pending (%s)", async (why) => {
+    await press({});
+    const id = front()?.id, g = group(), oldRequest = browser.mini.request;
+    const from = g?.from;
+    if (!id || !g || !from) throw new Error("fixture group missing");
+    let finish!: (value: unknown) => void;
+    const request = vi.fn(() => new Promise<unknown>(resolve => { finish = resolve; }));
+    Object.defineProperty(browser.mini, "request", { configurable: true, writable: true, value: request });
+    try {
+      const old = goBackFrom(id);
+      expect(request).toHaveBeenCalledOnce();
+      if (why === "left group") await dispatch({ type: "setGroup", id, group: null });
+      else if (why === "new source") await dispatch({ type: "setGroupFrom", id: g.id, from: { ...from, params: { noteId: "replacement" } } });
+      else { openLinksLab.set(false); openLinksLab.set(true); }
+      finish([{ id: NOTES, enabled: true }]);
+      await old;
+      expect(openView).not.toHaveBeenCalled();
+    } finally {
+      finish?.([{ id: NOTES, enabled: true }]);
+      Object.defineProperty(browser.mini, "request", { configurable: true, writable: true, value: oldRequest });
+    }
+  });
+
   it("is still known after a restart, and after the group was closed and brought back", async () => {
     await press({});
     const from = group()?.from, id = group()?.id ?? "";

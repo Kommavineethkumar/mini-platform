@@ -97,7 +97,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
   // The indicator takes its first place without moving; only later choices slide it.
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return;
     const key = e.key === "ArrowDown" ? "ArrowRight" : e.key === "ArrowUp" ? "ArrowLeft" : e.key;
     const next = rovingNext(KIND_ITEMS, value, key);
     if (!next) return;

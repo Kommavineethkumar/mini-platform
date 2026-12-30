@@ -12,6 +12,7 @@ import { Session } from "../src/Session";
 const fx = vi.hoisted(() => ({
   room: undefined as unknown, settings: {} as Record<string, unknown>, narrow: true,
   snap: undefined as unknown as Record<string, unknown>, listeners: new Set<() => void>(),
+  settingsListeners: new Set<(s: Record<string, unknown>) => void>(),
 }));
 
 vi.mock("@mini/sdk", async original => {
@@ -21,7 +22,10 @@ vi.mock("@mini/sdk", async original => {
     mini: {
       collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
       get settings() { return fx.settings; },
-      on: () => () => {},
+      on: (type: string, cb: (s: Record<string, unknown>) => void) => {
+        if (type === "settings") fx.settingsListeners.add(cb);
+        return () => { fx.settingsListeners.delete(cb); };
+      },
       ui: { setTitle: () => {} },
     },
     liveSession: () => ({
@@ -63,6 +67,7 @@ beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
   fx.snap = snapOf("idle", [person("me", "Rico", null, true)]);
   fx.listeners.clear();
+  fx.settingsListeners.clear();
   window.matchMedia = ((q: string) => ({
     matches: q === NARROW ? fx.narrow : false, media: q, onchange: null,
     addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
@@ -92,6 +97,10 @@ const tab = (name: string) => {
 };
 const said = () => root.querySelector(".lane-life-said")?.textContent ?? "";
 const goLive = (people: unknown[]) => act(() => { fx.snap = snapOf("live", people); for (const f of fx.listeners) f(); });
+const setSettings = (settings: Record<string, unknown>) => act(() => {
+  fx.settings = settings;
+  for (const f of fx.settingsListeners) f(settings);
+});
 
 describe("life on the lane tabs", () => {
   it("shows nothing while the switch is off", async () => {
@@ -120,6 +129,30 @@ describe("life on the lane tabs", () => {
     expect(tab("Shortlist").querySelector(".tab-fresh")).toBeNull();
     await act(() => { tab("Ideas").click(); });
     expect(tab("Shortlist").querySelector(".tab-fresh")).toBeNull();
+  });
+
+  it("retires the old announcement when the lane display is turned off and on again", async () => {
+    const rows = [cardRow("a1", "First", "ideas")];
+    const room = await open({ labsLaneLife: true }, rows);
+    rows.push(cardRow("b1", "Theirs", "shortlist", amy, 5));
+    await act(() => room.change());
+    expect(said()).toBe("A new card in Shortlist.");
+    expect(tab("Shortlist").querySelector(".tab-fresh")?.textContent).toBe("+1");
+
+    await setSettings({});
+    expect(root.querySelector(".lane-life-said, .tab-fresh")).toBeNull();
+    await setSettings({ labsLaneLife: true });
+    expect(root.querySelector(".lane-life-said")).not.toBeNull();
+    expect(said()).toBe("");
+    expect(root.querySelector(".tab-fresh")).toBeNull();
+
+    rows.push(cardRow("b2", "New after returning", "shortlist", amy, 6));
+    await act(() => room.change());
+    expect(tab("Shortlist").querySelector(".tab-fresh")?.textContent).toBe("+1");
+    expect(said()).toBe("A new card in Shortlist.");
+    expect(room.update).not.toHaveBeenCalled();
+    expect(room.batch).not.toHaveBeenCalled();
+    expect(room.patch).not.toHaveBeenCalled();
   });
 
   it("shows who in the live session is on a card in a hidden lane", async () => {

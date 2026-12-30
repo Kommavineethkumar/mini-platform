@@ -19,14 +19,18 @@ export function useOlder(on: boolean, listed: readonly NoteView[] | null, worksp
   const ws = workspace.current;
   const more = on && (listed?.length ?? 0) >= LISTED;
   const run = useRef(0);
+  // A new visit retires reads immediately, before the old effect's cleanup runs.
+  const owner = useRef({ on, ws });
+  if (owner.current.on !== on || owner.current.ws !== ws) owner.current = { on, ws };
   const known = useRef(listed);
   known.current = listed;
   useEffect(() => () => { run.current++; }, []);
   useEffect(() => { run.current++; setOlder(IDLE); setNotes(NONE); }, [on, ws]);
 
   const read = useCallback(async () => {
-    const mine = ++run.current, at = workspace.current, kv = mini.kv as unknown as NotesKv;
-    const over = () => mine !== run.current || at !== workspace.current || at !== mini.context?.workspace;
+    const here = owner.current, mine = ++run.current, at = here.ws, kv = mini.kv as unknown as NotesKv;
+    const over = () => !here.on || here !== owner.current || mine !== run.current || at !== workspace.current || at !== mini.context?.workspace;
+    if (over()) return;
     setOlder({ state: "reading", done: 0, total: 0 });
     try {
       const have = new Set(known.current?.map((n) => n.id));
@@ -49,27 +53,43 @@ export function useOlder(on: boolean, listed: readonly NoteView[] | null, worksp
 
   // One that is changed, deleted or put back anywhere while the cards are in use is read again by itself.
   const ready = more && older.state === "ready";
+  const readyNow = useRef(ready);
+  readyNow.current = ready;
   useEffect(() => {
     if (!ready) return;
-    const at = workspace.current, ids = new Set<string>(), kv = mini.kv as unknown as NotesKv;
-    let timer = 0;
+    const here = owner.current, mine = run.current, at = here.ws, ids = new Set<string>(), kv = mini.kv as unknown as NotesKv;
+    let live = true, timer = 0, change = 0;
+    const latest = new Map<string, number>();
+    const over = () => !live || !readyNow.current || here !== owner.current || mine !== run.current || at !== workspace.current || at !== mini.context?.workspace;
     const follow = async () => {
+      if (over()) return;
       const asked = [...ids];
+      const versions = new Map(asked.map((id) => [id, latest.get(id)]));
       ids.clear();
-      const got = await readNotes(kv, asked, at).catch(() => null);
-      if (!got || at !== workspace.current) return;
+      const got = await readNotes(kv, asked, at, undefined, over).catch(() => null);
+      if (!got || over()) return;
       const found = new Map(got.map((n) => [n.id, view(n)]));
-      setNotes((cur) => { const next = new Map(cur); for (const id of asked) { const n = found.get(id); if (n) next.set(id, n); else next.delete(id); } return next; });
+      setNotes((cur) => {
+        if (over()) return cur;
+        const next = new Map(cur);
+        // A newer change of this note supersedes its old read, but not the reads of its siblings.
+        for (const id of asked) if (versions.get(id) === latest.get(id)) {
+          const n = found.get(id); if (n) next.set(id, n); else next.delete(id);
+        }
+        return next;
+      });
     };
     const off = mini.on("storage.changed", (e) => {
       const { workspace: of, key } = (e ?? {}) as { workspace?: string; key?: string };
-      if (typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (of && of !== at)) return;
-      ids.add(key.slice(KEY_PREFIX.length));
+      if (over() || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (of && of !== at)) return;
+      const id = key.slice(KEY_PREFIX.length);
+      latest.set(id, ++change);
+      ids.add(id);
       window.clearTimeout(timer);
       timer = window.setTimeout(() => void follow(), 300);
     });
-    return () => { off(); window.clearTimeout(timer); };
-  }, [ready]);
+    return () => { live = false; off(); window.clearTimeout(timer); };
+  }, [ready, ws]);
 
   return { older: more ? older : IDLE, notes: ready ? notes : NONE, /** Notes stand past the listed ones that were not read yet. */ more: more && older.state !== "ready", want, again };
 }

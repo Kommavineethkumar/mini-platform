@@ -111,6 +111,31 @@ describe("what is noted", () => {
     expect(at("pj_1")).not.toBeNull();
     expect(at()).toEqual(["own.example"]);
   });
+  it("does not paint the held note from the previous visit when the same project is entered again", async () => {
+    const key = "browser.projectTrail.pj_a";
+    const original = kv.get.bind(kv);
+    const now = Date.now();
+    let old!: (v: unknown) => void, fresh!: (v: unknown) => void, reads = 0;
+    const read = vi.spyOn(kv, "get").mockImplementation(async (k) => {
+      if (k === key && ++reads === 1) return new Promise((resolve) => { old = resolve; });
+      if (k === key && reads === 2) return new Promise((resolve) => { fresh = resolve; });
+      return original(k);
+    });
+    try {
+      enter("pj_a");
+      await vi.waitFor(() => expect(old).toBeTypeOf("function"));
+      setProjectHere(null);
+      enter("pj_a");
+      expect(T.trailHere.value).toBeNull();
+      old({ v: 1, used: now, rows: [["old.example", now]] });
+      await vi.waitFor(() => expect(fresh).toBeTypeOf("function"));
+      expect(T.trailHere.value).toBeNull();
+      fresh({ v: 1, used: now, rows: [["fresh.example", now]] });
+      await vi.waitFor(() => expect([...T.trailHere.value?.trail.rows.keys() ?? []]).toEqual(["fresh.example"]));
+      expect(writes).toEqual([]);
+    } finally { old?.(undefined); fresh?.(undefined); read.mockRestore(); }
+  });
+
   it("starts over in another workspace", async () => {
     enter("pj_a"); await soon();
     visit(tab("own"));
@@ -197,4 +222,34 @@ it("remembers the choice, and a choice made while it was read wins", async () =>
   store.set(KV.projectOnly, false);
   T.setProjectOnly(true); await soon();
   expect(T.projectOnly.value).toBe(true);
+});
+
+// Only the fictional preference receipt is delayed; the existing in-memory store stands in for all other calls.
+it.each(["workspace returns", "view restarts"] as const)("does not restore an old project-only choice after the %s", async (why) => {
+  store.set(KV.projectOnly, false);
+  const get = kv.get.bind(kv);
+  let finish!: (value: unknown) => void;
+  let first = true;
+  const read = vi.spyOn(kv, "get").mockImplementation(async (key) => {
+    if (key === KV.projectOnly && first) {
+      first = false;
+      return new Promise<unknown>(resolve => { finish = resolve; });
+    }
+    return get(key);
+  });
+  try {
+    enter("pj_a");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    if (why === "workspace returns") {
+      context.workspace = "w2"; for (const fn of heard.context ?? []) fn({});
+      context.workspace = "w1"; for (const fn of heard.context ?? []) fn({});
+    } else {
+      stop(); stop = T.startProjectTrail();
+      enter("pj_a");
+    }
+    await soon();
+    expect(T.projectOnly.peek()).toBe(false);
+    finish(true); await soon();
+    expect(T.projectOnly.peek()).toBe(false);
+  } finally { finish?.(true); read.mockRestore(); }
 });

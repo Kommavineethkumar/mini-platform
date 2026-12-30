@@ -1,11 +1,12 @@
 // Settings › Shortcuts and the Hyper key, the live half (the pure half is shortcutsModel.ts): the person's keys (core
 // setting `shortcuts`), the key dispatch the frame's handler asks first, Caps Lock as Hyper inside this window, and
 // whether the Hyper map is lit. Only keys change here: a chord runs the same command the bar runs, under the same rules.
-import { computed, signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import { platformKind } from "@mini/kit";
 import { api } from "../api/client";
 import { runCommandSoon } from "../frame/commandsLoader";
-import { labHyper, labSayIt, labWidgetGlance } from "./labs";
+import { labHyper } from "./labSignals";
+import { labSayIt, labWidgetGlance } from "./labs";
 import {
   bindings, chordFromEvent, chordHints, dispatchFor, formatChord, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
   bindingOf, canonical, platformKeys, isSpaceKey, REOPEN_PANE, SAY_COMMAND_KEY, WIDGET_GLANCE, type Binding, type Os, type ShortcutPrefs,
@@ -141,6 +142,9 @@ function holding(on: boolean): void {
   // A short wait, so typing a Hyper chord quickly does not flash the map.
   lightTimer = setTimeout(() => { lightTimer = undefined; hyperHeldLit.value = true; }, LIGHT_AFTER_MS);
 }
+
+// Switching this Lab off retires a physical hold, even if no keyup reaches this window while it is off.
+effect(() => { if (!labHyper.value) holding(false); });
 
 /** Follow Caps Lock and the four modifiers on this window's keyboard. Exported for tests. */
 export function onHyperKey(e: KeyboardEvent): void {

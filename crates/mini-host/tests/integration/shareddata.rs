@@ -44,7 +44,7 @@ fn why(r: &Value) -> &str {
 impl T {
     async fn start() -> T {
         let dir = tempfile::tempdir().unwrap();
-        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(mini_runtime::QuickJsExecutor::default())).build().unwrap().serve().await.unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).capability(Arc::new(mini_caps::kv::KvCap)).worker(Arc::new(mini_runtime::QuickJsExecutor::default())).build().unwrap().serve().await.unwrap();
         let shell = host.shell_token.clone();
         let t = T { dir, host, shell };
         t.gives("1.0.0", &["name"]).await;
@@ -159,6 +159,44 @@ async fn a_set_is_read_after_a_yes_with_its_declared_fields_only_and_a_new_field
     t.gives("1.1.0", &["name", "place"]).await;
     let (_, (st, r)) = t.answered("allow_always").await;
     assert_eq!((st, &r["rows"]), (200, &json!([{ "name": "one", "place": null }])), "{r}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_provider_room_read_refusal_is_neutral_and_does_not_revoke_the_readers_grant() {
+    let t = T::start().await;
+    let m = json!({ "id": GIVES, "version": "2.0.0", "actions": [], "capabilities": [{ "id": "storage.kv", "reason": "test" }],
+        "sharedData": [{ "id": "things", "title": "Things", "description": "What there is.", "fields": [{ "id": "name", "name": "name", "kind": "text" }] }] });
+    let worker = r#"export default { async "shared.data.host.v1"(input, ctx) {
+        const mode = (await ctx.cap("storage.kv", "get", {key:"mode"})).value;
+        if (mode === "denied") throw Object.assign(new Error("fictional provider detail"), {code:"forbidden",detail:{code:"collab_forbidden"}});
+        if (mode === "failed") throw new Error("fictional transient failure");
+        return {rows:mode === "empty" ? [] : [{name:"one"}]};
+    } };"#;
+    t.install(m, worker.into()).await;
+    let (_, (st, r)) = t.answered("allow_always").await;
+    assert_eq!((st, &r["rows"]), (200, &json!([{"name":"one"}])), "{r}");
+    let watched = t.cap("watch", set()).await;
+    assert_eq!(watched.0, 200, "{watched:?}");
+    assert_eq!(watched.1["data"]["rows"], json!([{"name":"one"}]));
+    let provider = t.token(GIVES).await;
+    let write = |mode: &str| {
+        let (t, provider, mode) = (&t, provider.clone(), mode.to_owned());
+        async move { t.go("POST", "/api/v1/cap/storage.kv/set", &provider, json!({"key":"mode","value":mode})).await }
+    };
+    assert_eq!(write("denied").await.0, 200);
+    let (st, refused) = t.cap("read", set()).await;
+    assert_ne!(st, 200, "{refused}");
+    assert_eq!(why(&refused), "source_unavailable", "{refused}");
+    assert!(!refused.to_string().contains("fictional provider detail"));
+    assert_eq!(t.cap("list", json!({})).await.1["sets"][0]["allowed"], true);
+    assert_eq!(t.asked().await, 0);
+    assert_eq!(write("failed").await.0, 200);
+    let (_, failed) = t.cap("read", set()).await;
+    assert_eq!(why(&failed), "failed", "{failed}");
+    assert_eq!(write("empty").await.0, 200);
+    let (st, recovered) = t.cap("read", set()).await;
+    assert_eq!((st, &recovered["rows"]), (200, &json!([])), "{recovered}");
+    assert_eq!(t.asked().await, 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

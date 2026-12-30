@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, formatShortcut } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { api, explain } from "../api";
-import { useLabSwitch } from "../labSwitch";
+import { labSwitchOn, useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { parentPath, pathSafety } from "../policy";
 import type { Change } from "../undoLast";
@@ -65,6 +65,14 @@ export function useStory(needs: StoryNeeds): Story {
 
   // ---- the panel
   const [state, setState] = useState<PanelState & { workspace: string | undefined }>();
+  // A Lab Off retires the panel, including when On follows before the next paint.
+  // Re-enabling the Lab does not make a fresh cross-app look until the person opens About again.
+  useEffect(() => mini.on("settings", (settings) => {
+    if (!labSwitchOn(STORY_KEY, settings as Record<string, unknown>)) {
+      setOpen(false);
+      setState(undefined);
+    }
+  }), []);
   const [turn, setTurn] = useState(0), lastLook = useRef(0);
   const looking = open && !!file;
   useEffect(() => {

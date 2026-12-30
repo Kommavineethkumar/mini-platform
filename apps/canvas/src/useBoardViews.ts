@@ -17,7 +17,7 @@ export interface BoardViewsHost {
   fit(): void;
 }
 
-export function useBoardViews({ room, ready, vpRef, setViewport, fit }: BoardViewsHost): void {
+export function useBoardViews({ room, ready, vpRef, setViewport, fit: fitBoard }: BoardViewsHost): void {
   const left = useRef(new Map<string, Viewport>());
   const board = useRef<string | null>(null);
   /** A board of the person's own, or another team board, seen for the first time is shown whole once its shapes are read. */
@@ -34,5 +34,5 @@ export function useBoardViews({ room, ready, vpRef, setViewport, fit }: BoardVie
     board.current = key;
     return () => { left.current.set(key, vpRef.current); };
   }, [room]);
-  useEffect(() => { if (ready && whole.current) { whole.current = false; fit(); } }, [room, ready]);
+  useEffect(() => { if (ready && whole.current) { whole.current = false; fitBoard(); } }, [room, ready]);
 }

@@ -126,6 +126,28 @@ describe("the Hyper map", () => {
     expect(hyperMapLit.value).toBe(false);
   });
 
+  it.each([100, 400])("retires a physical Hyper hold across lab Off and On after %s ms", (ms) => {
+    vi.useFakeTimers();
+    labHyper.value = true;
+    onHyperKey(key("MetaLeft", "Meta", hyper));
+    vi.advanceTimersByTime(ms);
+    expect(hyperMapLit.value).toBe(ms >= 350);
+    labHyper.value = false;
+    expect(hyperMapLit.value).toBe(false);
+    labHyper.value = true;
+    // Neither a pending old timer nor an already lit map belongs to the new enabled visit.
+    vi.advanceTimersByTime(400);
+    expect(hyperHeldLit.value).toBe(false);
+    expect(hyperMapLit.value).toBe(false);
+    onHyperKey(key("MetaLeft", "Meta", hyper));
+    vi.advanceTimersByTime(400);
+    expect(hyperMapLit.value).toBe(true);
+    onHyperKey(key("ShiftLeft", "Shift", { ctrlKey: true, altKey: true, metaKey: true }, "keyup"));
+    expect(hyperMapLit.value).toBe(false);
+    expect(ran).toEqual([]);
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+  });
+
   it("never lights for ⌥ alone, nor with the lab off", () => {
     vi.useFakeTimers();
     labHyper.value = true;

@@ -231,10 +231,17 @@ const readStored = async (requireComplete = false) => {
 const tryReadStored = () => readStored().catch(() => null);
 const keepClosed = (list: ClosedTab[]) => { closedList.value = list; closedCount.value = list.length; };
 
+let closedReadScope: string | undefined, closedReadVisit = 0;
+const closedScope = () => JSON.stringify([mini.context?.account, mini.context?.workspace]);
 export async function loadClosed() {
+  const scope = closedScope();
+  if (scope !== closedReadScope) { closedReadScope = scope; ++closedReadVisit; }
+  const visit = closedReadVisit;
+  const current = () => visit === closedReadVisit && scope === closedScope();
   await closedSerial(async () => {
+    if (!current()) return;
     const list = await tryReadStored();
-    if (list) keepClosed(list);
+    if (list && current()) keepClosed(list);
   });
 }
 
@@ -690,11 +697,12 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
   await pagesClosing.get(tabId)?.catch(() => {});
   const eg = entry.group;
   const group = eg && !entry.pinned
-    ? (tabs.value.groups.find((x) => x.id === eg.id) ?? tabs.value.groups.find((x) => x.name === eg.name))?.id ?? null
+    ? tabs.value.groups.find((x) => x.id === eg.id)?.id ?? null
     : null;
   const now = Date.now();
   await dispatch({
     type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, home: entry.home, activate: false, now,
+    ...(entry.name ? { name: entry.name } : {}), ...(entry.engine ? { engine: entry.engine } : {}),
     ...(entry.muted ? { muted: true } : {}),
     ...(entry.parentId ? { parentId: entry.parentId } : {}), ...(entry.openedBy ? { openedBy: entry.openedBy } : {}),
     ...(entry.profile ? { profile: entry.profile } : {}),

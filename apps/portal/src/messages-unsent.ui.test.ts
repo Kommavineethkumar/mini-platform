@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "./session";
 import { forgetUnsent, unsentBook, unsentWords } from "./unsent";
 
-const world = vi.hoisted(() => ({ kv: new Map<string, unknown>(), sent: [] as Record<string, unknown>[], refuse: false, hold: null as null | Promise<void>, broken: false, bea: 0 }));
+const world = vi.hoisted(() => ({ kv: new Map<string, unknown>(), sent: [] as Record<string, unknown>[], refuse: false, hold: null as null | Promise<void>, broken: false, refuseAside: false, draftWrites: [] as string[], bea: 0 }));
 const msg = (c: string, n: number, body: string) => ({ id: `${c}-m${n}`, conversation: c, seq: n, from: "user:bea", body, mentions: [], hops: 0, at: n });
 
 vi.mock("./portal", async (orig) => ({
@@ -26,13 +26,17 @@ vi.mock("./host", async (orig) => {
       send: async (m: { body: string; replyTo?: string }) => { await world.hold; if (world.refuse) throw new Error("offline"); world.sent.push({ to: id, ...m }); return { ...msg(id, 3, m.body), from: "user:amy", ...m }; },
       history: async () => [msg(id, 1, "Hello"), msg(id, 2, "Friday or Monday?")],
     }),
-    mail: { inbox: async () => [] }, at: () => messages,
+    pending: async () => [], mail: { inbox: async () => [] }, at: () => messages,
   };
   const kv = {
     get: async (k: string) => world.kv.get(k),
     getPrefix: async (p: string) => { if (world.broken) throw new Error("no store"); return [...world.kv].filter(([k]) => k.startsWith(p)).map(([key, value]) => ({ key, value })); },
-    set: async (k: string, v: unknown) => { if (world.broken) throw new Error("no store"); world.kv.set(k, structuredClone(v)); },
-    delete: async (k: string) => { world.kv.delete(k); },
+    set: async (k: string, v: unknown) => {
+      if (k.startsWith("unsent/") || k.startsWith("unsent-aside/")) world.draftWrites.push(k);
+      if (world.broken || (world.refuseAside && k.startsWith("unsent-aside/"))) throw new Error("no store");
+      world.kv.set(k, structuredClone(v));
+    },
+    delete: async (k: string) => { if (k.startsWith("unsent/") || k.startsWith("unsent-aside/")) world.draftWrites.push(k); world.kv.delete(k); },
   };
   return { ...(await orig<typeof import("./host")>()), appsAt: async () => [],
     mini: { messages, kv, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: () => () => {}, shared: { openItem: () => true }, ui: { openView() {} } } };
@@ -40,7 +44,7 @@ vi.mock("./host", async (orig) => {
 
 const root = document.createElement("div");
 beforeAll(async () => { await Promise.all([import("./session"), import("./sections/Messages")]); }, 60_000);
-beforeEach(() => { forgetUnsent(); Object.assign(world, { kv: new Map(), sent: [], refuse: false, hold: null, broken: false, bea: 0 }); document.body.append(root); });
+beforeEach(() => { forgetUnsent(); Object.assign(world, { kv: new Map(), sent: [], refuse: false, hold: null, broken: false, refuseAside: false, draftWrites: [], bea: 0 }); document.body.append(root); });
 const close = () => act(() => render(null, root));
 afterEach(() => { close(); root.remove(); document.body.innerHTML = ""; });
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 2)); }); };
@@ -186,4 +190,77 @@ it("copies what it cannot read before new words are written there, and writes no
   window.dispatchEvent(new Event("pagehide"));
   await settle();
   expect(aside()).toEqual([later, partly]);
+});
+
+const draftRows = () => [...world.kv].filter(([k]) => k.startsWith("unsent/") || k.startsWith("unsent-aside/"));
+const flushDrafts = async () => { window.dispatchEvent(new Event("pagehide")); await settle(); };
+
+it.each([
+  { name: "a newer draft field", fields: { future: { blocks: ["Fictional richer words"] } } },
+  { name: "newer reply metadata", fields: { to: { id: "c1-m1", seq: 1, future: { label: "Fictional reply metadata" } } } },
+  { name: "newer picked-person metadata", fields: { picked: [{ address: "user:bea", name: "Bea Lund", future: { label: "Fictional picker metadata" } }] } },
+])("keeps $name before writing new words, even when only the aside is refused", async ({ fields }) => {
+  const key = `unsent/${encodeURIComponent(who)}/c1`, aside = () => [...world.kv].filter(([k]) => k.startsWith(`unsent-aside/${encodeURIComponent(who)}/c1/`));
+  const saved = { draft: "Friday", subject: "", picked: [], items: [], at: Date.now(), ...fields };
+  world.kv.set(key, saved);
+  await mount();
+  expect(box().value).toBe("Friday");
+  await flushDrafts();
+  expect(draftRows()).toEqual([[key, saved]]);
+  expect(world.draftWrites).toEqual([]);
+  world.refuseAside = true;
+  await write("Friday then");
+  window.dispatchEvent(new Event("pagehide"));
+  await settle();
+  expect(world.kv.get(key)).toEqual(saved);
+  expect(aside()).toEqual([]);
+  expect(world.draftWrites.length).toBeGreaterThan(0);
+  expect(world.draftWrites.every(k => k.startsWith(`unsent-aside/${encodeURIComponent(who)}/c1/`))).toBe(true);
+  expect(box().value).toBe("Friday then");
+  world.refuseAside = false;
+  await write("Friday then at nine");
+  window.dispatchEvent(new Event("pagehide"));
+  await settle();
+  expect(aside().map(([, v]) => v)).toEqual([saved]);
+  expect(world.kv.get(key)).toMatchObject({ draft: "Friday then at nine" });
+  expect(world.sent).toEqual([]);
+});
+
+it("does not delete an apparently empty draft with newer fields on open", async () => {
+  const key = `unsent/${encodeURIComponent(who)}/c1`, old = `unsent/${encodeURIComponent(who)}/empty-legacy`;
+  const saved = { draft: "", subject: "", picked: [], items: [], at: Date.now(), future: { blocks: ["Fictional newer words"] } };
+  world.kv.set(key, saved).set(old, { draft: "", picked: [], items: [], at: Date.now() });
+  await mount();
+  expect(box().value).toBe("");
+  await flushDrafts();
+  expect(draftRows()).toEqual([[key, saved]]);
+  expect(world.draftWrites).toEqual([old]);
+  expect(world.sent).toEqual([]);
+});
+
+it("keeps treating a whole known reply reference as readable", async () => {
+  const key = `unsent/${encodeURIComponent(who)}/c1`;
+  const saved = { draft: "Friday", subject: "", picked: [], items: [], at: Date.now(), to: msg("c1", 1, "Hello") };
+  world.kv.set(key, saved);
+  await mount();
+  expect(box().value).toBe("Friday");
+  expect(over()?.textContent).toContain("Hello");
+  await flushDrafts();
+  expect(draftRows()).toEqual([[key, saved]]);
+  expect(world.draftWrites).toEqual([]);
+  world.refuseAside = true;
+  await write("Friday then");
+  window.dispatchEvent(new Event("pagehide"));
+  await settle();
+  expect(draftRows().map(([k]) => k)).toEqual([key]);
+  expect(world.kv.get(key)).toMatchObject({ draft: "Friday then" });
+  await press(root.querySelector<HTMLElement>('.msg-item[data-id="c1-m2"] [data-add="reply"]'));
+  await flushDrafts();
+  expect(world.kv.get(key)).toMatchObject({ draft: "Friday then", to: { id: "c1-m2", seq: 2 } });
+  await press(over()?.querySelector<HTMLElement>('[aria-label="Write a new message instead"]'));
+  await flushDrafts();
+  expect(world.kv.get(key)).toMatchObject({ draft: "Friday then" });
+  expect(world.kv.get(key)).not.toHaveProperty("to");
+  expect(draftRows().map(([k]) => k)).toEqual([key]);
+  expect(world.sent).toEqual([]);
 });

@@ -4,7 +4,7 @@
 import { mini } from "@mini/sdk";
 import { Button, MenuItem } from "@mini/kit";
 import type { JSX } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { asSteps, type CmdEntry } from "./cmdLog";
 import { copyToClipboard, type LiveSession } from "./live";
 import type { Site } from "./localSite";
@@ -110,12 +110,53 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
   const bus = useRef(new Bus()).current;
   const now = useRef(d);
   now.current = d;
-  const refresh = useCallback(() => { const s = now.current.settings(); setList(s.labsCommandList); setErrors(s.labsOpenErrors); setSites(s.labsLocalSite); setCanFilter(s.labsOutputFilter); setCover(s.labsCoverSecrets); }, []);
+  const filterRequest = useRef(0);
+  const currentSession = d.session();
+  const filterOwner = useRef({ id: d.activeId, session: currentSession });
+  if (filterOwner.current.id !== d.activeId || filterOwner.current.session !== currentSession) {
+    filterOwner.current = { id: d.activeId, session: currentSession };
+    filterRequest.current++;
+  }
+  // A delayed Errors list owns the pane and Lab visit that asked for it.
+  const openingProblems = useRef<{ id: string; session: LiveSession } | null>(null);
+  if (openingProblems.current && (openingProblems.current.id !== d.activeId || openingProblems.current.session !== currentSession)) openingProblems.current = null;
+  useLayoutEffect(() => () => { filterRequest.current++; openingProblems.current = null; }, []);
+  const refresh = useCallback(() => {
+    const s = now.current.settings();
+    setList(s.labsCommandList); setErrors(s.labsOpenErrors); setSites(s.labsLocalSite); setCanFilter(s.labsOutputFilter); setCover(s.labsCoverSecrets);
+    // Retire a pending import immediately, even when Off and On are batched into a single drawing.
+    if (!s.labsOutputFilter) filterRequest.current++;
+    if (!s.labsOpenErrors) openingProblems.current = null;
+  }, []);
   const changed = useCallback(() => bus.fire(), [bus]);
   /** A list takes the keyboard when the person opens it, not when another tab comes to the front. */
   const takeFocus = useRef(false);
-  const openPanel = (w: "commands" | "problems") => { takeFocus.current = true; now.current.opening(); void loadPanels().then(() => setWhich(w), () => mini.ui.toastError("Could not open the list. Try again.")); };
-  const close = useCallback(() => { setWhich(null); now.current.session()?.focus(); }, []);
+  const openPanel = (w: "commands" | "problems") => {
+    openingProblems.current = null;
+    if (w === "commands") {
+      takeFocus.current = true; now.current.opening(); void loadPanels().then(() => setWhich(w), () => mini.ui.toastError("Could not open the list. Try again."));
+      return;
+    }
+    const h = now.current, session = h.session();
+    if (!h.settings().labsOpenErrors || !h.activeId || !session) return;
+    const request = { id: h.activeId, session };
+    openingProblems.current = request;
+    h.opening();
+    const current = () => openingProblems.current === request && now.current.settings().labsOpenErrors &&
+      now.current.activeId === request.id && now.current.session() === session;
+    void loadPanels().then(() => {
+      if (!current()) return;
+      openingProblems.current = null;
+      if (!session.log?.found) return;
+      takeFocus.current = true;
+      setWhich(w);
+    }, () => {
+      if (!current()) return;
+      openingProblems.current = null;
+      mini.ui.toastError("Could not open the list. Try again.");
+    });
+  };
+  const close = useCallback(() => { openingProblems.current = null; setWhich(null); now.current.session()?.focus(); }, []);
   /** A list or the filter went away by itself: the terminal gets the keyboard only if that had it, never from another field or window. */
   const toTerminal = () => {
     if (document.hasFocus() && (!document.activeElement || document.activeElement === document.body)) now.current.session()?.focus();
@@ -133,15 +174,25 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
   }, [filtering, canFilter, d.activeId]);
   const openFilter = (e: CmdEntry | null | undefined) => {
     const id = now.current.activeId;
-    if (!id) return;
+    if (!id || !now.current.settings().labsOutputFilter) return;
     if (!e) {
       mini.ui.toast(now.current.settings().shellIntegration ? "There is no output to filter yet. Run a command first" : "Terminal can't see your commands. Turn on Shell integration in its settings, then open a new session");
       return;
     }
+    const session = now.current.session(), log = session?.log;
+    if (!log?.log.entries.includes(e)) return;
+    if (filterOwner.current.id !== id || filterOwner.current.session !== session) filterOwner.current = { id, session };
+    const owner = filterOwner.current, request = ++filterRequest.current;
+    const current = () => filterRequest.current === request && filterOwner.current === owner &&
+      now.current.activeId === id && now.current.session() === session && session?.log === log &&
+      now.current.settings().labsOutputFilter;
     now.current.showTerminal(id);
-    void import("./OutputFilterPanel").then((m) => { FilterView = m.OutputFilter; if (now.current.activeId === id) setFiltering({ id, n: e.n }); }, () => mini.ui.toastError("Could not open the filter. Try again."));
+    void import("./OutputFilterPanel").then((m) => {
+      FilterView = m.OutputFilter;
+      if (current() && log.log.entries.some((entry) => entry.n === e.n)) setFiltering({ id, n: e.n });
+    }, () => { if (current()) mini.ui.toastError("Could not open the filter. Try again."); });
   };
-  const closeFilter = useCallback(() => { setFiltering(null); now.current.session()?.focus(); }, []);
+  const closeFilter = useCallback(() => { filterRequest.current++; setFiltering(null); now.current.session()?.focus(); }, []);
 
   const toggleErrors = () => { if (which === "problems") close(); else openPanel("problems"); };
   const read = () => d.session()?.log ?? null;
@@ -155,7 +206,7 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
       return <FilterView key={`${filtering.id}/${filtering.n}`} session={session} log={log} n={filtering.n} rect={rect} onLogs={(fn) => bus.on(fn)} onClose={closeFilter} />;
     },
     toggleCommands: () => { if (which === "commands") close(); else openPanel("commands"); },
-    hide: () => setWhich(null),
+    hide: () => { openingProblems.current = null; setWhich(null); },
     toggleErrors,
     button: d.activeId && (errors || sites) ? <>
       {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} offered={d.offered} onOpen={(url) => now.current.openLink(url)} />}

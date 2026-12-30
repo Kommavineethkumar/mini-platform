@@ -7,6 +7,9 @@ import { sbDrag } from "./dnd";
 
 interface Hold { drag(on: boolean): void; stop(): void }
 
+// A rail and its sheet can both be mounted. An outgoing list must not release another list's hold.
+const engagedLists = new Set<symbol>();
+
 /** Follow the pointer and the focus on `el` with native listeners (focusin and focusout bubble; Preact's names for them differ by DOM). */
 function holdList(el: HTMLElement): Hold {
   let pointer = false;
@@ -15,12 +18,17 @@ function holdList(el: HTMLElement): Hold {
   /** Mini's window gave the keyboard to another window. A pointer left parked over the list is then nobody aiming at a row. */
   let left = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const owner = Symbol();
+  const engage = (on: boolean) => {
+    if (on) engagedLists.add(owner); else engagedLists.delete(owner);
+    setListEngaged(engagedLists.size > 0);
+  };
   const settle = () => {
     clearTimeout(timer);
     // A hidden window settles the order at once, as the Drift list does (DriftOrder.tsx); coming back holds it again.
-    if (document.visibilityState === "hidden") setListEngaged(false);
-    else if (!left && (pointer || focus || drag)) setListEngaged(true);
-    else timer = setTimeout(() => setListEngaged(false), ATTENTION_RELEASE_MS);
+    if (document.visibilityState === "hidden") engage(false);
+    else if (!left && (pointer || focus || drag)) engage(true);
+    else timer = setTimeout(() => engage(false), ATTENTION_RELEASE_MS);
   };
   const enter = () => { pointer = true; left = false; settle(); };
   const exit = () => { pointer = false; settle(); };
@@ -51,7 +59,7 @@ function holdList(el: HTMLElement): Hold {
   window.addEventListener("blur", blur);
   window.addEventListener("focus", back);
   document.addEventListener("visibilitychange", settle);
-  if (focus) setListEngaged(true);
+  if (focus) settle();
   return {
     // The browser sends no pointer events during a drag, so the drag itself says the person is aiming at a row.
     drag(on) { if (drag !== on) { drag = on; settle(); } },
@@ -66,7 +74,7 @@ function holdList(el: HTMLElement): Hold {
       window.removeEventListener("blur", blur);
       window.removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", settle);
-      setListEngaged(false);
+      engage(false);
     },
   };
 }

@@ -129,6 +129,27 @@ it("adds nothing while the switch is off, and all of it goes when it is switched
   expect(sheet()).toBeNull();
 });
 
+it("retires an open source panel when Off and On arrive before the next paint", async () => {
+  await mount(BILLS);
+  await open();
+  await vi.waitFor(() => expect(says("b.txt", "total")).toBe("240.00"));
+  await tap(cell("b.txt", "total"));
+  await vi.waitFor(() => expect(sheet()?.querySelector(".ft-source mark")?.textContent).toBe("£240.00"));
+  await act(async () => {
+    sdk.settings = {};
+    for (const fn of sdk.listeners.get("settings") ?? []) fn(sdk.settings);
+    sdk.settings = ON;
+    for (const fn of sdk.listeners.get("settings") ?? []) fn(sdk.settings);
+  });
+  expect(sheet()).toBeNull();
+  await open();
+  await vi.waitFor(() => expect(says("b.txt", "total")).toBe("240.00"));
+  expect(sheet()?.querySelector(".ft-panel")).toBeNull();
+  expect(sdk.ask).not.toHaveBeenCalled();
+  expect(sdk.intents).not.toHaveBeenCalled();
+  expect(files()).toEqual(Object.keys(BILLS).sort());
+});
+
 it("is not offered by a folder with no papers to speak of", async () => {
   await mount({ "a.txt": "x", "pic.png": "x", "code.ts": "x" });
   await openMore(root);

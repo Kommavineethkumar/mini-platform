@@ -124,10 +124,11 @@ export function LabsExplore(p: LabsExploreProps) {
     </section>
   );
   const isAway = (g: LabGroup) => !!g.app && g.labs.every((l) => p.needs(l));
+  // A group tile opens its page; only that page is the setting row a link names.
   const tile = (g: LabGroup) => {
     const on = g.labs.filter(p.isOn).length, news = g.labs.filter((l) => p.fresh.has(l.id)).length;
     return (
-      <button key={g.place} type="button" class="lab-tile" data-setting={labGroupId(g.place)} style={{ "--lab-turn": turnOf(g.place) }} onClick={() => { labsAt.value = { place: g.place }; }}>
+      <button key={g.place} type="button" class="lab-tile" data-group={labGroupId(g.place)} style={{ "--lab-turn": turnOf(g.place) }} onClick={() => { labsAt.value = { place: g.place }; }}>
         {lead(g, 28)}<span class="tx"><span class="t">{g.name}</span><span class="s num">{[many(g.labs.length), on ? `${on} on` : "", news ? `${news} new` : ""].filter(Boolean).join(" · ")}</span></span>
       </button>
     );

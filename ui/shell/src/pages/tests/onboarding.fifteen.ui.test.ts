@@ -165,6 +165,45 @@ describe("the plan during setup", () => {
     expect(c.current).toMatchObject({ mode: "read", interaction: "act", startPage: "restore", startLocked: true });
   });
 
+  it("moves from Set me up to the first Undo only while focus still belongs to the sentence", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const onKeep = vi.fn();
+    const outside = document.createElement("button");
+    outside.textContent = "Another control";
+    root.before(outside);
+    try {
+      const mount = async () => {
+        await act(() => render(h(FifteenSentence, { entries: catalog(), installed: [], onKeep, now: () => 1000 }), root));
+        const show = root.querySelector<HTMLButtonElement>("[data-fif-show]");
+        if (!show) throw new Error("Expected Set me up");
+        act(() => { show.focus(); show.click(); });
+      };
+      await mount();
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(document.activeElement).toBe(outside);
+      expect(root.querySelector(".fif-choices")).not.toBeNull();
+      expect(onKeep).not.toHaveBeenCalled();
+
+      act(() => render(null, root));
+      await mount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      const first = root.querySelector<HTMLButtonElement>(".fif-choices button");
+      expect(first).not.toBeNull();
+      expect(document.activeElement).toBe(first);
+      expect(onKeep).not.toHaveBeenCalled();
+      expect(saved).toEqual([]);
+      expect(api.install).not.toHaveBeenCalled();
+      expect(localStorage.getItem(FIFTEEN_KEY)).toBeNull();
+    } finally {
+      act(() => render(null, root));
+      outside.remove();
+      vi.useRealTimers();
+    }
+  });
+
   it("renders on its own with every button named", async () => {
     const onKeep = vi.fn();
     await act(() => { render(h(FifteenSentence, { entries: catalog(), installed: [], onKeep, now: () => 1000 }), root); });

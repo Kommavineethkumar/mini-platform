@@ -123,18 +123,25 @@ export function useRunTime(d: RunTimeDeps): RunTime {
     return () => { for (const off of offs) off(); };
   }, [on]);
 
+  // Only a command tracked continuously while this Lab is on can teach its duration.
+  const runs = useRef(new Map<string, { theirs: boolean; off(): void }>());
+  const paces = useRef(new Map<string, { since: number; words: string }>());
+  const retireRuns = () => {
+    for (const run of runs.current.values()) run.off();
+    runs.current.clear();
+    paces.current.clear();
+  };
   const refresh = useCallback(() => {
     const next = now.current.settings().labsRunTime;
     setOn(next);
-    if (!next) { setOpen(null); setBook(null); setPlans([]); setCan(false); }
+    if (!next) { retireRuns(); setOpen(null); setBook(null); setPlans([]); setCan(false); }
   }, []);
 
   // ---- how long it takes
   /** The running command of each session, and whether its time was the person's too: they typed into it, or it took the whole screen. */
-  const runs = useRef(new Map<string, { theirs: boolean; off(): void }>());
-  const paces = useRef(new Map<string, { since: number; words: string }>());
   const started = (id: string) => {
     runs.current.get(id)?.off();
+    runs.current.delete(id);
     const s = now.current.live(id);
     if (!going() || !s) return;
     const run = { theirs: false, off: () => {} };
@@ -277,7 +284,7 @@ export function useRunTime(d: RunTimeDeps): RunTime {
   useEffect(() => {
     dead.current = false;
     take(mini.view.params);
-    return () => { dead.current = true; for (const r of runs.current.values()) r.off(); };
+    return () => { dead.current = true; retireRuns(); };
   }, []);
 
   const D = dialogs.current;

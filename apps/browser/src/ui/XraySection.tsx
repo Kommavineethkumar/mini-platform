@@ -110,6 +110,9 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   const [saved, setSaved] = useState<CutSaved | null>(null);
   const loadingNow = useRef(loading);
   loadingNow.current = loading;
+  // Each observed load edge retires outstanding count answers, even when the same webview stays open.
+  const countVisit = useRef({ wvId, loading });
+  if (countVisit.current.wvId !== wvId || countVisit.current.loading !== loading) countVisit.current = { wvId, loading };
   // Round seventy-three: which read of the page this is (0 when the panel opened), and whether a later one came back.
   const [readNo, setReadNo] = useState(0);
   const [refreshed, setRefreshed] = useState(false);
@@ -129,19 +132,19 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
   };
   useEffect(() => {
     let live = true;
-    const again = readNo > 0;
+    const again = readNo > 0, owner = countVisit.current;
     wv.origins(wvId).then(
-      (r) => { if (!live) return; setFailed(null); setX(xrayOf(r)); setRaw(r); noteStopped(wvId, r); if (again) setRefreshed(true); },
+      (r) => { if (!live || owner !== countVisit.current || owner.wvId !== wvId) return; setFailed(null); setX(xrayOf(r)); setRaw(r); noteStopped(wvId, r); if (again) setRefreshed(true); },
       (e: { code?: string; message?: string }) => {
-        if (!live) return;
+        if (!live || owner !== countVisit.current || owner.wvId !== wvId) return;
         // A failed read again takes the earlier load's figures away, so they are never shown as this load's.
         if (again) { setX(null); setRaw(null); setRefreshed(false); }
         setFailed(isUnsupported(e) ? "This page's engine can't show this." : "Couldn't read this page's requests just now.");
       },
     );
     wv.stored(wvId).then(
-      (r) => { if (live) setStored(r); },
-      (e: { code?: string }) => { if (live) setStored(isUnsupported(e) ? "unsupported" : "failed"); },
+      (r) => { if (live && owner === countVisit.current) setStored(r); },
+      (e: { code?: string }) => { if (live && owner === countVisit.current) setStored(isUnsupported(e) ? "unsupported" : "failed"); },
     );
     return () => { live = false; };
   }, [wvId, readNo]);
@@ -153,13 +156,15 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
     const timer = setInterval(() => {
       if (Date.now() - watch.started >= WATCH_FOR_MS) { live = false; keepSeen(); setWatch(null); setWatchNote(WATCH_TIMED_OUT); return; }
       if (reading) return;
+      const owner = countVisit.current;
+      if (owner.wvId !== wvId) return;
       reading = true;
       // A new site is timed by when this read was asked for, not when its answer came back.
       const asked = Date.now();
       wv.origins(wvId).then(
         (r) => {
           reading = false;
-          if (!live) return;
+          if (!live || owner !== countVisit.current) return;
           const next = xrayOf(r);
           setX(next); setRaw(r); noteStopped(wvId, r);
           if (r.since !== watch.base.since) { seenSoFar.current = null; setWatch({ base: watchBase(next, r.since), started: watch.started, from: Date.now() }); setSeen({}); setWatchNote(WATCH_RELOADED); return; }
@@ -170,7 +175,7 @@ export function XraySection({ wvId, tabId, agentTab = false, address, loading = 
           seenSoFar.current = { key: keepKey, wvId, base: watch.base, from: watch.from, started: watch.started, delta: d, seen: seenNow };
           setSeen(seenNow);
         },
-        () => { reading = false; if (live) { keepSeen(); setWatch(null); setWatchNote(WATCH_FAILED); } },
+        () => { reading = false; if (live && owner === countVisit.current) { keepSeen(); setWatch(null); setWatchNote(WATCH_FAILED); } },
       );
     }, WATCH_MS);
     return () => { live = false; clearInterval(timer); };

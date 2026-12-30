@@ -274,9 +274,14 @@ export async function join(invite: WalkthroughInvite): Promise<void> {
   if (mini.collab.scope().self?.id === invite.presenter) { mini.ui.toast("This walkthrough was yours, and it is over."); return; }
   if (joining) return;
   joining = true;
-  try { await connect(invite, context, () => !session.value && context === walkthroughContext()); }
-  catch { mini.ui.toastError("Couldn’t join the walkthrough. Check your connection, then try again."); }
-  finally { joining = false; }
+  let retired = false;
+  const off = mini.on("context", () => {
+    if (context !== walkthroughContext()) retired = true;
+  });
+  const current = () => !retired && !session.value && context === walkthroughContext();
+  try { await connect(invite, context, current); }
+  catch { if (current()) mini.ui.toastError("Couldn’t join the walkthrough. Check your connection, then try again."); }
+  finally { off(); joining = false; }
 }
 
 // ---------------------------------------------------------------- start / join dialog
@@ -1112,7 +1117,16 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     if (come.length) void presenter.invite(come).catch(() => { /* they stand in the list, with Invite beside them */ });
   });
   const [menu, setMenu] = useState<{ x: number; y: number; opener: HTMLElement } | null>(null);
-  const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  const closeMenu = () => {
+    const opener = menu?.opener;
+    setMenu(null);
+    if (!opener?.isConnected || !isCurrent() || opener.matches(":disabled")) return;
+    const doc = opener.ownerDocument, active = doc.activeElement;
+    // The popup manager closes on outside focus too. Only take focus back from this menu.
+    if (doc.hasFocus() && (!active || active === doc.body || active === opener || active.closest('[role="menu"][aria-label="Invite"]'))) {
+      opener.focus({ preventScroll: true });
+    }
+  };
   async function openToTeam() {
     if (!isCurrent()) return;
     if (toTeam) { hangUp(); setNote("Closed to the team. Whoever is here stays, and new people wait for you to invite them."); return; }

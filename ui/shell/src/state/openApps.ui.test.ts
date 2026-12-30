@@ -4,6 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goToLastApp, closeOpenApp, canSwitch, openList, openRows, resetOpenAppsForTest, showApp, stepOpenApp, wireOpenApps } from "./openApps";
 import { apps, badges, boot, closeView, contexts, focusedId, layout, openView, titles, toasts } from "./store";
+import { presenting, shieldFromGlance } from "./audience";
+import { protection } from "./lock";
 import { entries, putAway, sidebarEntries, sidebarLayoutEntries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import type { ViewItem } from "./layout";
@@ -107,6 +109,33 @@ describe("the open apps", () => {
     expect(openRows.value[0]?.title).toBe("Trip plan");
     titles.value = { [id]: { title: "Notes" } };
     expect(openRows.value[0]?.title).toBe("");
+  });
+
+  it("keeps open app rows but hides their unclassified view titles for a quiet audience", () => {
+    openView({ appId: NOTES });
+    const id = layout.value.items[0]?.id;
+    titles.value = { [id]: { title: "Demo draft", subtitle: "Demo subtitle" } };
+    expect(openRows.value[0]?.title).toBe("Demo draft");
+    try {
+      presenting.value = true;
+      expect(openRows.value.map((r) => [r.appId, r.title])).toEqual([[NOTES, ""]]);
+      presenting.value = false;
+      expect(openRows.value[0]?.title).toBe("Demo draft");
+
+      shieldFromGlance.value = true;
+      expect(openRows.value[0]?.title).toBe("");
+      shieldFromGlance.value = false;
+      expect(openRows.value[0]?.title).toBe("Demo draft");
+
+      protection.value = { state: "locked" } as never;
+      expect(openRows.value[0]?.title).toBe("");
+      protection.value = null;
+      expect(openRows.value[0]?.title).toBe("Demo draft");
+    } finally {
+      presenting.value = false;
+      shieldFromGlance.value = false;
+      protection.value = null;
+    }
   });
 });
 

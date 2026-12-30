@@ -81,9 +81,23 @@ describe("words", () => {
       total: 0.4, parts: { reading: 0.28, cached: 0.04, writing: 0.08, helpers: 0 }, saved: 0.09, estimated: false, growth: { from: 4000, to: 38_000 },
     };
     t.costliest = t.calls[2];
-    expect(costWords(t, false)).toBe("$0.40 over 4 calls: 70% reading, 20% writing and 10% reading from the cache. Each call read the conversation again as it grew, from 4k to 38k tokens. The cache saved $0.09. Call 3 cost most: $0.10.");
+    expect(costWords(t, false)).toBe("$0.40 over 4 calls: 70% reading, 20% writing and 10% reading from the cache. The last model call read 38k input tokens, up from 4k on the first. The cache saved $0.09. Call 3 cost most: $0.10.");
     expect(costWords({ ...t, estimated: true, growth: undefined, costliest: undefined, saved: 0 }, true)).toBe("About $0.40 so far over 4 calls: 70% reading, 20% writing and 10% reading from the cache.");
     expect(costShares(t).map((p) => p.kind)).toEqual(["reading", "writing", "cached"]);
+  });
+
+  it("describes first and last model input counts without claiming every call reread the same conversation", () => {
+    const t = split(run([
+      call({ inputTokens: 4000, outputTokens: 100 }),
+      call({ inputTokens: 1000, outputTokens: 100 }),
+      call({ inputTokens: 38_000, outputTokens: 100 }),
+      call({ inputTokens: 80_000, outputTokens: 100 }, { kind: "tool", virtual: "delegate" }),
+    ]));
+    expect(t.growth).toEqual({ from: 4000, to: 38_000 });
+    const words = costWords(t, false);
+    expect(words).toContain("The last model call read 38k input tokens, up from 4k on the first.");
+    expect(words).not.toContain("Each call read the conversation");
+    expect(words).not.toContain("80k input tokens");
   });
 
   it("groups calls into at most the given number of columns, each starting where the last ended", () => {

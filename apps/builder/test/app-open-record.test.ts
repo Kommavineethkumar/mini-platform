@@ -138,10 +138,10 @@ describe("an app without it", () => {
     const p = await open(SILENT, SEED), html = p.win.document.documentElement, modals = vi.fn();
     const proto = p.win.HTMLDialogElement.prototype as any, modal = proto.showModal;
     proto.showModal = function () { modals(); modal.call(this); };
-    const escape = () => { p.dialog().dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); };
+    const pressEscape = () => { p.dialog().dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); };
     const editing = () => p.win.document.querySelector("mini-record")?.hasAttribute("data-editing");
     await p.at("customers", "c1");
-    escape();
+    pressEscape();
     // Without a meeting it is a modal window, and Escape is the browser's.
     expect(p.shown()).toContain("Bo Lind");
     p.press("Close");
@@ -152,9 +152,9 @@ describe("an app without it", () => {
     expect(editing()).toBe(false);
     p.press("Edit");
     expect(editing()).toBe(true);
-    escape();
+    pressEscape();
     expect([editing(), p.shown()?.includes("Bo Lind")]).toEqual([false, true]);
-    escape();
+    pressEscape();
     expect(p.shown()).toBeNull();
   });
 

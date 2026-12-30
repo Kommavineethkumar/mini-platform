@@ -7,6 +7,7 @@ import { backLine } from "./core/snoozeChange";
 import { pageTitle } from "./core/url";
 import { dispatch, tabs } from "./state";
 import { activate } from "./tabActions";
+import { mini } from "./mini";
 
 export interface StartUpdate {
   /** Its own name within the list it comes in. */
@@ -39,10 +40,16 @@ const backRows = computed<StartUpdate[]>(() => tabs.value.tabs.flatMap((t) => {
   // A page that waited for a change says what is new on it.
   const waited = t.snoozeBack, at = waited?.at ?? t.backAt;
   if (at === undefined || t.snoozedUntil || t.lastActive > at || t.private || t.agent) return [];
+  const { account, org, workspace, project } = mini.context ?? {};
+  const expected = { url: t.url, profile: t.profile, openedAt: t.openedAt, at, ...(waited ? { back: waited } : {}) };
   return [{
     id: t.id, kind: "back" as const, url: t.url, title: pageTitle(t), at,
     ...(waited ? { what: backLine(waited) } : {}),
-    open: () => activate(t.id), dismiss: () => dispatch({ type: "snoozeSeen", id: t.id, what: waited ? "snoozeBack" : "backAt" }),
+    open: () => activate(t.id), dismiss: () => {
+      const c = mini.context;
+      if (c?.account !== account || c?.org !== org || c?.workspace !== workspace || c?.project !== project) return;
+      return dispatch({ type: "snoozeSeen", id: t.id, what: waited ? "snoozeBack" : "backAt", expected });
+    },
   }];
 }));
 

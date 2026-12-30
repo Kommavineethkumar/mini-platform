@@ -62,12 +62,12 @@ describe("reading model on synthetic pages", () => {
   });
 
   it("reads a sentence that starts with a word code uses as text, and code in an ordinary font as code", () => {
-    const after = (...lines: string[]) => buildModel([page([run("Water", 72, 720, 20), ...lines.map((l, i) => run(l, 72, 680 - i * 14))])]).blocks.slice(1);
+    const bodyBlocksAfterHeading = (...lines: string[]) => buildModel([page([run("Water", 72, 720, 20), ...lines.map((l, i) => run(l, 72, 680 - i * 14))])]).blocks.slice(1);
     for (const first of ["For water that falls in spring the soil needs time and", "If rain is late [4], the roots (see below) go deeper and", "With a few leaves on top the ground stays wet for", "Return to the garden after rain and look at how it"]) {
-      expect(after(first, "short again")).toMatchObject([{ type: "paragraph" }]);
+      expect(bodyBlocksAfterHeading(first, "short again")).toMatchObject([{ type: "paragraph" }]);
     }
     for (const code of [["for each in range(10):", "total = total + each"], ["SELECT name FROM plants WHERE age", "ORDER BY name"], ["import numpy as np", "x = np.zeros(3)"], ["if (a > b) return the_first(a, b);", "return b;"]]) {
-      expect(after(...code)).toMatchObject([{ type: "code" }]);
+      expect(bodyBlocksAfterHeading(...code)).toMatchObject([{ type: "code" }]);
     }
   });
 

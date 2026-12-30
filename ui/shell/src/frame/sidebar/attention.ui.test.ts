@@ -208,6 +208,43 @@ describe("the Tabs lens", () => {
     expect(titles()).toEqual(["Deploy", "Done", "News", "Plan", "Reading"]);
   });
 
+  it("keeps a newer list's hold when another list's release timer ends", () => {
+    act(() => { labAttention.value = true; });
+    act(() => render(h("div", null, h(List, { key: "rail", stacks: false }), h(List, { key: "sheet", stacks: false })), root));
+    const lists = root.querySelectorAll<HTMLElement>("nav");
+    const rail = lists[0], sheet = lists[1];
+    if (!rail || !sheet) throw new Error("Expected both sidebar lists");
+    const railTitles = () => [...rail.querySelectorAll<HTMLElement>(".th-list > .sb-item[data-entry] .sb-r .t")].map((el) => el.textContent);
+    const before = railTitles();
+    expect(before).toEqual(["Deploy", "Done", "Plan", "Reading", "News"]);
+    act(() => { sheet.dispatchEvent(new Event("pointerenter")); sheet.dispatchEvent(new Event("pointerleave")); });
+    act(() => { rail.dispatchEvent(new Event("pointerenter")); });
+    act(() => { sidebarEntries.value = rows().map((e) => (e.id === "News" ? { ...e, state: { agent: true, loading: true } } : e)); });
+    expect(railTitles()).toEqual(before);
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS); });
+    expect(railTitles()).toEqual(before);
+    act(() => { rail.dispatchEvent(new Event("pointerleave")); });
+    act(() => { vi.advanceTimersByTime(ATTENTION_RELEASE_MS); });
+    expect(railTitles()).toEqual(["Deploy", "Done", "News", "Plan", "Reading"]);
+  });
+
+  it("keeps the current list's hold when the other mounted list closes", () => {
+    act(() => { labAttention.value = true; });
+    const mount = (both: boolean) => act(() => render(h("div", null, h(List, { key: "rail", stacks: false }), both ? h(List, { key: "sheet", stacks: false }) : null), root));
+    mount(true);
+    const rail = nav();
+    const railTitles = () => [...rail.querySelectorAll<HTMLElement>(".th-list > .sb-item[data-entry] .sb-r .t")].map((el) => el.textContent);
+    const before = railTitles();
+    expect(before).toEqual(["Deploy", "Done", "Plan", "Reading", "News"]);
+    act(() => { rail.dispatchEvent(new Event("pointerenter")); });
+    mount(false);
+    expect(nav()).toBe(rail);
+    act(() => { sidebarEntries.value = rows().map((e) => (e.id === "News" ? { ...e, state: { agent: true, loading: true } } : e)); });
+    expect(railTitles()).toEqual(before);
+    act(() => { labAttention.value = false; });
+    expect(railTitles()).toEqual(TODAY);
+  });
+
   it("stops holding when the lab is turned off with the pointer still on the list", () => {
     act(() => { labAttention.value = true; });
     act(() => render(h(List, { stacks: false }), root));

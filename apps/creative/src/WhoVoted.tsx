@@ -30,24 +30,33 @@ export function WhoVoted({ x, y, voters, votes, hues, onClose }: { x: number; y:
  * Holding a button for a moment, with a finger or a mouse: `onHold` runs once with the button, and letting go is not a press of it
  * as well. A move first is a scroll. `on` false leaves the button as it is.
  */
-export function useHoldPress(on: boolean, onHold: (el: HTMLElement) => void) {
-  const now = useRef(onHold);
-  now.current = onHold;
+export function useHoldPress(on: boolean, onHold: (el: HTMLElement) => void, visit: object) {
+  const now = useRef({ on, onHold, visit });
+  now.current = { on, onHold, visit };
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null), held = useRef(false);
   const end = () => { clearTimeout(press.current?.timer); press.current = null; };
   useEffect(() => end, []);
   return useMemo(() => (on ? {
     onPointerDown: (e: PointerEvent) => {
+      if (!now.current.on || now.current.visit !== visit) return;
       end();
       held.current = false;
       if (e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) return;
       const el = e.currentTarget;
-      press.current = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { end(); if (!el.isConnected) return; held.current = true; now.current(el); }, HOLD_PICK_MS) };
+      const pending: NonNullable<typeof press.current> = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+        if (press.current !== pending) return;
+        end();
+        if (!el.isConnected) return;
+        held.current = true;
+        // A retired hold still consumes its release as before, but cannot ask a new projection to show names.
+        if (now.current.on && now.current.visit === visit) now.current.onHold(el);
+      }, HOLD_PICK_MS) };
+      press.current = pending;
     },
     onPointerMove: (e: PointerEvent) => { const p = press.current; if (p && !stillResting(e.clientX - p.x, e.clientY - p.y)) end(); },
     onPointerUp: end, onPointerCancel: end, onPointerLeave: end,
     // The system's own long-press menu stays away while the button is held.
     onContextMenu: (e: Event) => { if (press.current || held.current) e.preventDefault(); },
     onClickCapture: (e: Event) => { if (!held.current) return; held.current = false; e.preventDefault(); e.stopImmediatePropagation(); },
-  } : {}), [on]);
+  } : {}), [on, visit]);
 }

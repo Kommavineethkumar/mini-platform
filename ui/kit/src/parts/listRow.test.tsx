@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { dropGated } from "../testing/lookHooks";
+import { syncCutTip } from "../cutTip";
 import { ListRow, listRowKind, type ListRowProps } from "./listRow";
 
 let root: HTMLElement;
@@ -177,6 +178,37 @@ describe("ListRow: slots and truncation", () => {
     expect(name(wrapped).hasAttribute("data-cut-tip")).toBe(false);
     expect(wrapped.hasAttribute("data-wrap")).toBe(true);
     expect(mount({ title: <b>Rich</b> }).title).toBe("");
+  });
+
+  it("retires a measured name tooltip on a renamed or wrapped row without replacing its focused button", () => {
+    const onClick = vi.fn();
+    const first = mount({ title: "Original long name", onClick });
+    const name = first.querySelector<HTMLElement>(".mini-lr-title");
+    if (!name) throw new Error("Expected the mounted ListRow title");
+    Object.defineProperties(name, { scrollWidth: { value: 200, configurable: true }, clientWidth: { value: 80, configurable: true } });
+    act(() => { first.focus(); syncCutTip(name); });
+    expect(name.title).toBe("Original long name");
+
+    const next = mount({ title: "Current name", onClick });
+    expect(next).toBe(first);
+    expect(next.querySelector(".mini-lr-title")).toBe(name);
+    expect(name.hasAttribute("title")).toBe(false);
+    expect(document.activeElement).toBe(first);
+
+    act(() => { syncCutTip(name); });
+    expect(name.title).toBe("Current name");
+    expect(mount({ title: "Current name", onClick, wrap: true })).toBe(first);
+    expect(name.hasAttribute("data-cut-tip")).toBe(false);
+    expect(name.hasAttribute("title")).toBe(false);
+
+    mount({ title: "Current name", onClick });
+    act(() => { syncCutTip(name); });
+    expect(name.title).toBe("Current name");
+    expect(mount({ title: "Current name", onClick, tip: "Explicit description" })).toBe(first);
+    expect(first.title).toBe("Explicit description");
+    expect(name.hasAttribute("title")).toBe(false);
+    expect(document.activeElement).toBe(first);
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it("marks the sizes; md is the default and carries no attribute", () => {

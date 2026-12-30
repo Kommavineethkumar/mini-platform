@@ -19,8 +19,11 @@ export function useFolds({ on, noteId, workspace, text, mode, looking, previewRe
   previewRef: Ref<HTMLDivElement | null>;
 }): Folds {
   const place = on && noteId ? `${workspace}\u0001${noteId}` : null;
-  const [kept, setKept] = useState<{ place: string; closed: ReadonlySet<string> } | null>(null);
-  const closed = kept && kept.place === place ? kept.closed : NONE;
+  const owner = useRef({ place });
+  if (owner.current.place !== place) owner.current = { place };
+  const visit = owner.current;
+  const [kept, setKept] = useState<{ visit: typeof visit; closed: ReadonlySet<string> } | null>(null);
+  const closed = kept && kept.visit === visit ? kept.closed : NONE;
   const shown = on && mode === "preview";
   const folds = useMemo(() => (shown ? foldsOf(text) : []), [shown, text]);
   // A search shows everything, until the person folds a part again while it is on.
@@ -28,22 +31,32 @@ export function useFolds({ on, noteId, workspace, text, mode, looking, previewRe
   const open = asked !== null && asked !== over;
   const hidden = open || !shown ? NONE : closed;
 
+  /** Kept in the order they are made, each on top of what storage holds then: another pane may have written it. */
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef(new Map<string, Promise<unknown>>());
+
   useEffect(() => {
     if (!place || !noteId) return;
     let live = true;
-    void Promise.resolve().then(() => mini.kv?.get(FOLDS_KEY, workspace)).then((v) => foldBook(v)[noteId]?.keys, () => undefined)
-      .then((keys) => { if (live && keys) setKept((k) => (k?.place === place ? k : { place, closed: new Set(keys) })); });
+    const current = () => live && owner.current === visit;
+    // If we just changed these folds, read after that write, but do not wait for another note's writes.
+    void (pending.current.get(place) ?? Promise.resolve()).then(async () => {
+      if (!current()) return;
+      const keys = foldBook(await mini.kv?.get(FOLDS_KEY, workspace))[noteId]?.keys ?? [];
+      if (current()) setKept((k) => (!current() || k?.visit === visit ? k : { visit, closed: new Set(keys) }));
+    }).catch(() => { /* there are no confirmed folds for this visit yet */ });
     return () => { live = false; };
-  }, [place]);
+  }, [visit]);
 
-  /** Kept in the order they are made, each on top of what storage holds then: another pane may have written it. */
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
   const keep = (next: ReadonlySet<string>) => {
-    if (!place || !noteId) return;
-    setKept({ place, closed: next });
+    if (!place || !noteId || owner.current !== visit) return;
+    setKept({ visit, closed: next });
     // A heading that is gone takes its fold with it.
     const there = new Set(folds.map((f) => f.key)), keys = [...next].filter((k) => there.has(k));
-    chain.current = chain.current.then(async () => mini.kv?.set(FOLDS_KEY, withFolds(foldBook(await mini.kv.get(FOLDS_KEY, workspace)), noteId, keys, Date.now()), workspace)).catch(() => { /* folded here for now */ });
+    const write = chain.current.then(async () => mini.kv?.set(FOLDS_KEY, withFolds(foldBook(await mini.kv.get(FOLDS_KEY, workspace)), noteId, keys, Date.now()), workspace)).catch(() => { /* folded here for now */ });
+    chain.current = write;
+    pending.current.set(place, write);
+    void write.then(() => { if (pending.current.get(place) === write) pending.current.delete(place); });
   };
   const without = (gone: readonly { key: string }[]) => { const next = new Set(closed); for (const f of gone) next.delete(f.key); return next; };
   const live = useRef({ folds, closed, hidden, open, asked, keep, without, found: () => closed });
@@ -98,7 +111,7 @@ export function useFolds({ on, noteId, workspace, text, mode, looking, previewRe
       at: (line) => { const f = by.get(line); return f && { title: f.title, end: f.end, folded: hidden.has(f.key), holds: hidden.has(f.key) ? holdsWords(text, f) : "" }; },
       toggle: (line) => {
         const f = by.get(line), { closed: now, keep: put, open: searching, found: left, asked: words } = live.current;
-        if (!f) return;
+        if (!f || owner.current !== visit) return;
         const next = new Set(searching ? left() : now);
         if (searching) { next.delete(f.key); setOver(words); }
         if (!next.delete(f.key)) next.add(f.key);
@@ -106,6 +119,6 @@ export function useFolds({ on, noteId, workspace, text, mode, looking, previewRe
         put(next);
       },
     };
-  }, [folds, hidden, text]);
+  }, [folds, hidden, text, visit]);
   return { view, count: folds.filter((f) => hidden.has(f.key)).length, openAll: () => keep(NONE) };
 }

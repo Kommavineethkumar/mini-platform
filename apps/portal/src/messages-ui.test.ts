@@ -1016,6 +1016,25 @@ describe("the composer", () => {
     } finally { foreground.mockRestore(); }
   });
 
+  it("only describes a live mention listbox and its current option", async () => {
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    expect(box.hasAttribute("aria-controls")).toBe(false);
+    await type(box, "ping @c");
+    const list = must(document.getElementById(must(box.getAttribute("aria-controls"))));
+    expect(list.getAttribute("role")).toBe("listbox");
+    const item = must(document.getElementById(must(box.getAttribute("aria-activedescendant"))));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+    expect(list.contains(item)).toBe(true);
+    await key(box, "Escape");
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect(box.hasAttribute("aria-controls")).toBe(false);
+    expect(box.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(list.isConnected).toBe(false);
+    expect(world.calls.filter(([op]) => op === "send" || op === "mail.send" || op === "create")).toEqual([]);
+  });
+
   it("preserves native Shift editing and backwards focus while a mention is still open", async () => {
     await mount();
     await open(/^Direct message: Bea Lund/);
@@ -1224,6 +1243,26 @@ describe("new conversations", () => {
     expect(document.body.textContent).toContain("Leave without saving?");
     await act(async () => button(/^Keep editing$/).click());
     expect(title.value).toBe("launch");
+  });
+
+  it("only describes a live recipient listbox and its current option", async () => {
+    await mount();
+    await newOne();
+    const to = must(dialog().querySelector<HTMLInputElement>("#msg-new-dm"));
+    expect(to.hasAttribute("aria-controls")).toBe(false);
+    await act(() => { to.focus(); });
+    await type(to, "ca");
+    const list = must(document.getElementById(must(to.getAttribute("aria-controls"))));
+    expect(list.getAttribute("role")).toBe("listbox");
+    const item = must(document.getElementById(must(to.getAttribute("aria-activedescendant"))));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+    expect(list.contains(item)).toBe(true);
+    await key(to, "Escape");
+    expect(to.getAttribute("aria-expanded")).toBe("false");
+    expect(to.hasAttribute("aria-controls")).toBe(false);
+    expect(to.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(list.isConnected).toBe(false);
+    expect(world.calls.filter(([op]) => op === "send" || op === "mail.send" || op === "create")).toEqual([]);
   });
 
   it("does not open a DM for a superseded recipient before repaint", async () => {

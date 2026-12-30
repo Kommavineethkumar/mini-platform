@@ -31,13 +31,17 @@ export function OverSheet({ workspace, count, open, onClose }: OverHost) {
 
   useEffect(() => count.on(() => setState(count.state)), [count]);
   useEffect(() => {
-    let live = true;
-    const read = () => loadDays(workspace).then((d) => { if (live) { setDays(d); setFailed(""); } }, (e) => { if (live) { setDays((had) => had ?? []); setFailed(explain(e)); } });
+    let live = true, latestRead = 0;
+    const read = () => {
+      const request = ++latestRead;
+      return loadDays(workspace).then((d) => { if (live && request === latestRead) { setDays(d); setFailed(""); } }, (e) => { if (live && request === latestRead) { setDays((had) => had ?? []); setFailed(explain(e)); } });
+    };
     const offs = [onDays(() => void read()), mini.on("storage.changed", (e) => { const { key } = (e ?? {}) as { key?: string }; if (key === DAYS_KEY) void read(); })];
     void (async () => {
+      const request = ++latestRead;
       const kept = await loadDays(workspace).catch(() => [] as Day[]);
       if (!live) return;
-      setDays(kept);
+      if (request === latestRead) setDays(kept);
       // A count from before this was switched on may still hold: it is as good as a new one.
       const { counted, files, whole, counting } = count.state;
       if (whole && !counting && counted && files && kept.at(-1)?.day !== dayName(counted.at) && (kept.at(-1)?.at ?? 0) < counted.at) await noteDay(workspace, files, counted.at, counted.partly);

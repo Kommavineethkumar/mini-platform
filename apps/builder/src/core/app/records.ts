@@ -1560,7 +1560,8 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
      * which only reads), and the copy on this device answers while it cannot. Mini's own script keeps the mark (sdk/js/src/teamRecords.ts).
      */
     shared: async (always) => {
-      const mark = ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
+      const inUse = async () => ((await call("get", { key: "team/v1/in-use" })) as { value?: { at?: unknown } | null } | null)?.value?.at;
+      const mark = await inUse();
       const at = typeof mark === "string" ? mark : "";
       if (!at && !(always && team)) return null;
       // The entry the app's page goes by, too (sdk/js/src/teamRecords.ts). Stopped records stay in their rooms, out of sight, also for who has not
@@ -1591,8 +1592,17 @@ export function kvRecordStore(host: CapHost, prefix: string, queue?: SaveQueue, 
         }
         copies += 1;
         if (!at || (await can()) === "none") return [];
-        const start = `${at}${table}/e/`;
-        return (await rows(start)).flatMap(([k, e]) => {
+        const cache = `${at}${table}`, start = `${cache}/e/`;
+        // The cache is only a substitute for an unavailable workspace, never for a refusal or a retired local view.
+        const current = async () => {
+          if (await inUse() !== at) throw new Error("The shared records changed while being read. Open the app to check them.");
+          const denied = (await call("get", { key: `${cache}/access-removed` })) as { value?: unknown } | null;
+          if (!denied || denied.value === true) throw new Error("These shared records are not available here. Open the app to check access.");
+        };
+        await current();
+        const keptRows = await rows(start);
+        await current();
+        return keptRows.flatMap(([k, e]) => {
           const kept = e as { value?: unknown; tomb?: true; at?: number } | null;
           return kept && !kept.tomb && kept.value && typeof kept.value === "object" ? [{ ...here(kept.value as Record<string, unknown>), id: k.slice(start.length), updatedAt: kept.at ?? 0 }] : [];
         });

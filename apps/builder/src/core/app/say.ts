@@ -51,7 +51,8 @@ export function sayer(own: Said | null | undefined): Say {
     if (own && Object.hasOwn(own.words, message)) return say(message);
     for (const [pattern, words] of own?.errors ?? []) {
       const m = new RegExp(pattern).exec(message);
-      if (m) return words.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? "").replace(/^./u, (c) => c.toUpperCase());
+      // Capitalise the template, not the person's captured words.
+      if (m) return words.replace(/^./u, (c) => c.toUpperCase()).replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? "");
     }
     return message;
   };

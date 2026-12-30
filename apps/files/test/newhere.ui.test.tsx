@@ -192,6 +192,37 @@ it("the switch turned on and off while Files is open", async () => {
   expect(page()).toBeNull(); expect(marks()).toEqual({});
 });
 
+it("does not reuse an older inside-folder count after the switch is turned on again", async () => {
+  usual();
+  await mount();
+  await marked({ Clients: "Holds 1 file that is new to you", "Invoice 2041.pdf": "New since you last looked", "Plan.md": "Changed since you last looked", "Photo of the wall.jpg": "Likely renamed since you last looked" });
+  const flip = async (value: boolean) => { sdk.settings = { labsNewHere: value }; await act(() => { for (const fn of sdk.listeners.get("settings") ?? []) fn(sdk.settings); }); await settle(100); };
+  await flip(false);
+  expect(marks()).toEqual({});
+
+  // Everything below is the fixture's in-memory disk. A new visit waits for its own reading.
+  disk.fake.files.delete("Clients/North bakery.md");
+  disk.fake.files.set("Clients/A new label.md", { kind: "file", content: "Two fresh lines", mtime: Date.now() });
+  disk.fake.files.set("Clients/Another label.md", { kind: "file", content: "Another fictional file", mtime: Date.now() });
+  const cap = disk.fake.ctx.cap.bind(disk.fake.ctx);
+  let reads = 0, release!: () => void;
+  const pending = new Promise<void>((done) => { release = done; });
+  disk.fake.ctx.cap = async <T,>(capability: string, op: string, args?: unknown): Promise<T> => {
+    if (capability === "host.fs" && op === "list" && (args as { path?: string } | undefined)?.path === `\${workspace}/Clients`) { reads++; await pending; }
+    return cap<T>(capability, op, args);
+  };
+  try {
+    await flip(true);
+    // The new Keep and the root listing are ready. The new inside-folder list is deliberately still unavailable.
+    await vi.waitFor(() => expect(marks()["Invoice 2041.pdf"]).toBe("New since you last looked"), { timeout: 5000 });
+    await vi.waitFor(() => expect(reads).toBeGreaterThan(0), { timeout: 5000 });
+    expect(marks().Clients).toBeUndefined();
+  } finally {
+    release();
+  }
+  await vi.waitFor(async () => { await settle(); expect(marks().Clients).toBe("Holds 2 files that are new to you"); }, { timeout: 6000 });
+}, 15_000);
+
 it("mark all as seen, pressed over the list before the folders inside were looked into", async () => {
   usual();
   await mount();

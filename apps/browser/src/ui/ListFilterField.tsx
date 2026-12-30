@@ -16,9 +16,12 @@ export function ListFilterField({ value, onInput, label, placeholder, count }: {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
+      if (e.key !== "/" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || typingIn(e.target)) return;
       const input = box.current;
       if (!input?.isConnected) return;
+      // A modal owns the keys even if it was rendered inline rather than in a portal.
+      const modal = (e.target instanceof Element ? e.target.closest('[aria-modal="true"]') : null) ?? document.querySelector('[aria-modal="true"]');
+      if (modal && !modal.contains(input)) return;
       // A portal such as Downloads owns keys from inside it, even when the list remains visible behind it.
       const portal = e.target instanceof Element ? e.target.closest(".mini-portal") : null;
       if (portal && portal !== input.closest(".mini-portal")) return;

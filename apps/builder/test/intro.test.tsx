@@ -174,6 +174,36 @@ describe("the editor and its preview", () => {
     expect(draftToManifest(draft).intro).toEqual({ badge: "New", notes: [{ title: "Focus is here", body: "Start a timer from the pane." }, { title: "Widgets", body: "Pin the timer to your sidebar." }] });
   });
 
+  it("allows the host's Unicode character limits for First look fields without hiding an over-limit edit", () => {
+    set(withIntro({ badge: "New", notes: [NOTE] }));
+    const fields = [
+      ["#flk-badge", INTRO_LIMITS.badge],
+      ["#flk-title-0", INTRO_LIMITS.title],
+      ["#flk-body-0", INTRO_LIMITS.body],
+    ] as const;
+    for (const [selector, limit] of fields) {
+      const field = q<HTMLInputElement | HTMLTextAreaElement>(selector);
+      expect(field).not.toBeNull();
+      expect(field?.maxLength).toBeGreaterThanOrEqual("😀".repeat(limit).length);
+      type(selector, "😀".repeat(limit));
+      expect(field?.value).toBe("😀".repeat(limit));
+    }
+    expect(draft.intro).toEqual({
+      badge: "😀".repeat(INTRO_LIMITS.badge),
+      notes: [{ title: "😀".repeat(INTRO_LIMITS.title), body: "😀".repeat(INTRO_LIMITS.body) }],
+    });
+    expect(q('[aria-label="First look problems"]')).toBeNull();
+    expect(q(".flk-title")?.textContent).toBe("😀".repeat(INTRO_LIMITS.title));
+    for (const [selector, limit] of fields) type(selector, "x".repeat(limit + 1));
+    expect(q('[aria-label="First look problems"]')?.querySelectorAll("li")).toHaveLength(3);
+    expect(draft.intro?.notes[0].title).toBe("x".repeat(INTRO_LIMITS.title + 1));
+    type("#flk-badge", "New");
+    type("#flk-title-0", "Title");
+    type("#flk-body-0", "Body");
+    expect(q('[aria-label="First look problems"]')).toBeNull();
+    expect(q(".flk-title")?.textContent).toBe("Title");
+  });
+
   it("lists problems, stops at three notes, and draws markup as text", () => {
     set(withIntro({ badge: "New", notes: [{ title: "<b>Hi</b>", body: "" }, NOTE, NOTE] }));
     expect(q('[aria-label="First look problems"]')?.textContent).toContain("Note 1 needs a line of text");

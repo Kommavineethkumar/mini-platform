@@ -189,6 +189,40 @@ describe("the page", () => {
     expect(host.querySelector('input[aria-label="Filter to-dos"]')).not.toBeNull();
   });
 
+  it("does not say there is nothing to do while the earlier notes are being read", async () => {
+    mocks.db = Array.from({ length: 200 }, (_, i) => note(`n_${i}`, `Fictional note ${i}`, 1000 - i));
+    const old = note("n_old", "Old\n- [ ] Fictional earlier task", 1);
+    let give: (v: Row[]) => void = () => {};
+    const pending = new Promise<Row[]>((resolve) => { give = resolve; });
+    mocks.api.list.mockImplementation(async (_kind?: string, limit?: number) => limit ? pending : mocks.db);
+    await start(); await press(way());
+    expect(host.querySelector(".todo-page")?.textContent).toContain("Looking through older notes");
+    expect(host.querySelector(".todo-page")?.textContent).not.toContain("Nothing left to do");
+    await act(async () => { give([...mocks.db, old]); }); await tick();
+    await vi.waitFor(() => expect(row("Fictional earlier task")).toBeTruthy());
+    expect(host.querySelector(".todo-page")?.textContent).not.toContain("Looking through older notes");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("says when the older notes could not be read rather than claiming the list is empty", async () => {
+    mocks.db = Array.from({ length: 200 }, (_, i) => note(`n_${i}`, `Fictional note ${i}`, 1000 - i));
+    mocks.api.list.mockImplementation(async (_kind?: string, limit?: number) => { if (limit) throw new Error("not available"); return mocks.db; });
+    await start(); await press(way());
+    await vi.waitFor(() => expect(host.querySelector(".todo-page")?.textContent).toContain("Older notes could not be read"));
+    expect(host.querySelector(".todo-page")?.textContent).not.toContain("Nothing left to do");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("does not imply nothing is left when the older-note read reaches its limit", async () => {
+    const all = Array.from({ length: 500 }, (_, i) => note(`n_${i}`, `Fictional note ${i}`, 1000 - i));
+    mocks.db = all.slice(0, 200);
+    mocks.api.list.mockImplementation(async (_kind?: string, limit?: number) => limit ? all : mocks.db);
+    await start(); await press(way());
+    await vi.waitFor(() => expect(host.querySelector(".todo-page")?.textContent).toContain("These are from your 500 most recent notes."));
+    expect(host.querySelector(".todo-page")?.textContent).not.toContain("Nothing left to do");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
   it("reads the older notes of a large library once, so their to-dos are here too", async () => {
     mocks.db = Array.from({ length: 200 }, (_, i) => note(`n_${i}`, `Note ${i}`, 1000 - i));
     const old = note("n_old", "Old\n- [ ] From long ago", 1);

@@ -21,6 +21,12 @@ vi.mock("@mini/sdk", () => ({ mini: {
   kv: { get: async () => undefined, set: async () => {}, delete: async () => {}, list: async () => [] },
 } }));
 
+// Keep the actual engine except for a single controlled definition response in the ownership regression.
+vi.mock("../src/names/load", async (original) => {
+  const real = await original<typeof import("../src/names/load")>();
+  return { ...real, makeEngine: vi.fn(real.makeEngine) };
+});
+
 // happy-dom says "selectionchange" inside CodeMirror's own update; a browser says it later, when nothing is under way.
 document.addEventListener("selectionchange", (e) => e.stopImmediatePropagation(), true);
 
@@ -217,6 +223,40 @@ it("a file changed on disk since it was read: the name is found where it is now"
   await press("F12");
   await until(() => { expect(front()).toBe("cart.ts"); expect(caretLine()).toBe("export function total() {}"); });
   expect(editor().state.doc.lineAt(editor().state.selection.main.head).number).toBe(4);
+});
+
+it("a definition answer cannot jump after the words in the asking buffer change", async () => {
+  await open("cart.ts"); await open("app.ts"); await caret("total(");
+  const { makeEngine } = await import("../src/names/load");
+  const making = vi.mocked(makeEngine), original = making.getMockImplementation();
+  if (!original) throw new Error("Expected the real name engine");
+  const answered = vi.fn();
+  making.mockImplementationOnce((host) => {
+    const engine = original(host);
+    let first = true;
+    return { ...engine, define: async (spot) => {
+      if (!first) return engine.define(spot);
+      first = false;
+      // Change only the asking text before its answer arrives, before any busy card could retire it.
+      const v = editor(), at = v.state.doc.toString().indexOf("total(");
+      expect(at).toBeGreaterThanOrEqual(0);
+      v.dispatch({ changes: { from: at, to: at + 5, insert: "other" } });
+      answered();
+      return { kind: "at", name: "total", place: { path: "cart.ts", line: 1, col: 17, text: "export function total(xs: number[]): number {" } };
+    } };
+  });
+  expect(await press("F12")).toBe(true);
+  await until(() => expect(answered).toHaveBeenCalledTimes(1));
+  await act(async () => {});
+  expect(front()).toBe("app.ts");
+  expect(text()).toContain("const a = other([1]);");
+  expect(root.querySelector(".ed-names-back")).toBeNull();
+  expect(mocks.write).not.toHaveBeenCalled();
+  // A fresh question in the same edited buffer still navigates to the ordinary imported definition.
+  await caret("total }");
+  expect(await press("F12")).toBe(true);
+  await until(() => { expect(front()).toBe("cart.ts"); expect(caretLine()).toContain("function total"); });
+  expect(mocks.write).not.toHaveBeenCalled();
 });
 
 it("the workspace is left while an answer is on its way: it opens nothing in the next one", async () => {

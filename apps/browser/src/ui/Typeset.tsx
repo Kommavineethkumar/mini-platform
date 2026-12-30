@@ -147,7 +147,8 @@ function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onL
     if (!active?.isConnected || active === document.body) saved.current?.focus({ preventScroll: true });
   }, [m.editing]);
   return (
-    <div ref={row} class={`ts-mine hl-${m.color}`} onMouseEnter={() => onLight(m.id)} onMouseLeave={() => onLight(null)}
+    <div ref={row} class={`ts-mine hl-${m.color}`} onMouseEnter={() => onLight(m.id)}
+      onMouseLeave={() => { if (!row.current?.contains(document.activeElement)) onLight(null); }}
       onFocusIn={() => onLight(m.id)} onFocusOut={() => onLight(null)}>
       {m.editing
         ? <Thought note={m.note} editing onSave={(t) => onSave(m.id, t)} onCancel={cancel} label={`Your margin note on “${short(m.quote)}”`} save="Save note" />

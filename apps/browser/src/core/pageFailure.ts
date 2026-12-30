@@ -184,10 +184,13 @@ export function pageFailure(input: PageFailureInput): PageFailure {
     };
   }
 
-  const code = codeOf(raw);
+  // Chromium wraps the reason in "Could not open <url>: <reason>". The address can contain any error-like word;
+  // only the engine reason classifies the failure, while Details retains its original message.
+  const reason = raw.replace(/^Could not open \S+(?::\s+|$)/i, "");
+  const code = codeOf(reason);
   const withCode = (d?: string) => (code && d && !d.includes(code) ? `${d} (${code})` : d);
 
-  if (NETWORK_INTERRUPTED.test(raw)) {
+  if (NETWORK_INTERRUPTED.test(reason)) {
     return {
       kind: "interrupted", tone: "warn", title: "The page load was interrupted",
       happened: "A change or pause in the network kept the page from loading.",
@@ -195,7 +198,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, details: withCode(details),
     };
   }
-  if (OFFLINE.test(raw) || (input.online === false && (DNS.test(raw) || REFUSED.test(raw) || TIMEOUT.test(raw)))) {
+  if (OFFLINE.test(reason) || (input.online === false && (DNS.test(reason) || REFUSED.test(reason) || TIMEOUT.test(reason)))) {
     return {
       kind: "offline", tone: "warn", title: "This computer is offline",
       happened: `This computer has no network, so Mini could not reach ${site}.`,
@@ -204,7 +207,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, details: withCode(details),
     };
   }
-  if (DNS.test(raw)) {
+  if (DNS.test(reason)) {
     return {
       kind: "dns", tone: "error", title: `${Site} can’t be found`,
       happened: `Mini could not find a site at the address ${site}, so the page did not open.`,
@@ -213,16 +216,16 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, details: withCode(details),
     };
   }
-  if (CERT.test(raw)) {
+  if (CERT.test(reason)) {
     return {
       kind: "cert", tone: "blocked", title: `Mini didn’t open ${site}`,
-      happened: `${host ? `The security certificate of ${host}` : "This site’s security certificate"} ${certWhy(raw)}, so Mini could not confirm it is really ${site} and stopped before the page loaded.`,
+      happened: `${host ? `The security certificate of ${host}` : "This site’s security certificate"} ${certWhy(reason)}, so Mini could not confirm it is really ${site} and stopped before the page loaded.`,
       safe: `Mini stopped before asking for the page, so no cookies or sign-ins for ${site} were shared.`,
       todo: "Check the address, and that this computer’s date and time are right. If they are, only the site can fix its certificate.",
       action: retry, details: withCode(details),
     };
   }
-  if (TLS.test(raw)) {
+  if (TLS.test(reason)) {
     return {
       kind: "tls", tone: "error", title: `No secure connection to ${site}`,
       happened: `Mini and ${site} could not agree on a secure connection, so the page did not open.`,
@@ -231,7 +234,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, ...alsoBuiltIn, details: withCode(details),
     };
   }
-  if (PROXY.test(raw)) {
+  if (PROXY.test(reason)) {
     return {
       kind: "proxy", tone: "error", title: `Mini couldn’t get through the proxy`,
       happened: `This computer sends web pages through a proxy, and Mini could not get through it to ${site}.`,
@@ -240,7 +243,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, details: withCode(details),
     };
   }
-  if (REFUSED.test(raw)) {
+  if (REFUSED.test(reason)) {
     return {
       kind: "refused", tone: "error", title: `${Site} didn’t answer`,
       happened: `${Site} refused the connection, so the page did not open. The site may be down.`,
@@ -249,7 +252,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, details: withCode(details),
     };
   }
-  if (TIMEOUT.test(raw)) {
+  if (TIMEOUT.test(reason)) {
     return {
       kind: "timeout", tone: "error", title: `${Site} took too long`,
       happened: `${Site} took too long to answer, so Mini stopped waiting.`,
@@ -258,7 +261,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, ...alsoBuiltIn, details: withCode(details),
     };
   }
-  if (RESET.test(raw)) {
+  if (RESET.test(reason)) {
     return {
       kind: "reset", tone: "error", title: `${Site} closed the connection`,
       happened: `${Site} closed the connection before the page arrived.`,
@@ -267,7 +270,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, ...alsoBuiltIn, details: withCode(details),
     };
   }
-  if (REDIRECTS.test(raw)) {
+  if (REDIRECTS.test(reason)) {
     return {
       kind: "redirects", tone: "error", title: `${Site} sent Mini round in a loop`,
       happened: `${Site} kept sending Mini from one address to another and never showed a page.`,
@@ -276,8 +279,8 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       action: retry, details: withCode(details),
     };
   }
-  if (BLOCKED.test(raw)) {
-    const byResponse = /BLOCKED_BY_RESPONSE/.test(raw);
+  if (BLOCKED.test(reason)) {
+    const byResponse = /BLOCKED_BY_RESPONSE/.test(reason);
     return {
       kind: "blocked", tone: "blocked", title: byResponse ? `${Site} can’t be shown here` : `${Site} was blocked`,
       happened: byResponse ? `${Site} does not let its page be shown this way.` : `Something on this computer blocked ${site}, so Mini did not open it.`,
@@ -286,8 +289,8 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       details: withCode(details),
     };
   }
-  if (INVALID.test(raw)) {
-    const file = /FILE_NOT_FOUND/.test(raw);
+  if (INVALID.test(reason)) {
+    const file = /FILE_NOT_FOUND/.test(reason);
     return {
       kind: "invalid", tone: "error", title: file ? "There’s no file at this address" : "Mini can’t open this address",
       happened: file ? "Nothing is saved at this address, so there was nothing to open." : "This is not an address a web page can be opened from.",
@@ -296,7 +299,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       details: withCode(details),
     };
   }
-  if (NEEDS_APP.test(raw)) {
+  if (NEEDS_APP.test(reason)) {
     return {
       kind: "app", tone: "blocked", title: "This tab needs the Mini desktop app",
       happened: raw,
@@ -304,7 +307,7 @@ export function pageFailure(input: PageFailureInput): PageFailure {
       todo: input.url ? "Open this page in the Mini desktop app, or in an ordinary tab here." : "Open the Mini desktop app.",
     };
   }
-  if (GRANT.test(raw)) {
+  if (GRANT.test(reason)) {
     return {
       kind: "grant", tone: "blocked", title: "The Browser can’t show web pages yet",
       happened: "Mini hasn’t allowed the Browser to show web pages.",

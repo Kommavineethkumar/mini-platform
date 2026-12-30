@@ -73,17 +73,17 @@ describe("whatNeedsMe", () => {
 
   it("makes one row of “Is this what you needed?” and the note on the same task, whichever came last", () => {
     const LINK = "mini://open?app=dev.mini.teamboard&item=task%3At1&ws=w1&prj=p1";
-    const fit = (id: string, createdAt: number, o: object = {}) => note(id, { kind: "message", title: "the task “A logo”", conversationId: "c", messageId: id, createdAt, body: `@{user:${ME}}: Finished: moved from Doing to Done. Is this what you needed?\n${LINK}`, ...o });
+    const fitNotice = (id: string, createdAt: number, o: object = {}) => note(id, { kind: "message", title: "the task “A logo”", conversationId: "c", messageId: id, createdAt, body: `@{user:${ME}}: Finished: moved from Doing to Done. Is this what you needed?\n${LINK}`, ...o });
     const told = (id: string, createdAt: number, o: object = {}) => note(id, { kind: "task", taskId: "t1", commentId: `c-${id}`, body: finishedBody([ME], "Two images"), createdAt, ...o });
     const list = (...n: OrgNotification[]) => whatNeedsMe({ meId: ME, today, tasks: [], notifications: n }).items.map((x) => x.type === "notice" && [x.key, x.notice.id, x.also, x.fit]);
-    const alone = list(fit("m", 10)), key = alone[0] && alone[0][0];
+    const alone = list(fitNotice("m", 10)), key = alone[0] && alone[0][0];
     expect(alone).toEqual([[key, "m", [], { task: "t1", ask: "m" }]]);
-    expect(list(fit("m", 10), told("n", 11))).toEqual([[key, "n", ["m"], { task: "t1", ask: "m" }]]);
-    expect(list(fit("m", 11), told("n", 10))).toEqual([[key, "m", ["n"], { task: "t1", ask: "m" }]]);
+    expect(list(fitNotice("m", 10), told("n", 11))).toEqual([[key, "n", ["m"], { task: "t1", ask: "m" }]]);
+    expect(list(fitNotice("m", 11), told("n", 10))).toEqual([[key, "m", ["n"], { task: "t1", ask: "m" }]]);
     // What one of the two still waits for is not hidden by the other being read; a note of an earlier round stays as it was.
-    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [fit("m", 10), told("n", 11, { readAt: 12 })] }).waiting).toBe(1);
-    expect(list(fit("m", 10), told("old", 5, { readAt: 6 }))).toHaveLength(2);
-    expect(list(fit("m", 10), told("n", 11, { taskId: "t2" }))).toHaveLength(2);
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [fitNotice("m", 10), told("n", 11, { readAt: 12 })] }).waiting).toBe(1);
+    expect(list(fitNotice("m", 10), told("old", 5, { readAt: 6 }))).toHaveLength(2);
+    expect(list(fitNotice("m", 10), told("n", 11, { taskId: "t2" }))).toHaveLength(2);
   });
   it("names who wrote in direct messages, and counts the rest of what is unread once", () => {
     const unread = (id: string, n: number) => ({ id, mine: [{ address: `user:${ME}` as const, readSeq: 0, unread: n }] });

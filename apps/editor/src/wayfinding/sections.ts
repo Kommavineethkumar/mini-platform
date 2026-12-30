@@ -74,10 +74,13 @@ export function sectionsOf(text: string, name: string, tree: Tree | null, shape:
     let end = p.to ?? until[i] ?? text.length;
     if (p.to === undefined) {
       const first = lineIndex(lines, p.start);
-      let last = Math.max(first, lineIndex(lines, Math.max(p.start, end - 1)));
+      // A terminal heading also owns the final empty line; a following heading owns its own start.
+      const boundary = rule.kind === "heading" && end === text.length ? end : end - 1;
+      let last = Math.max(first, lineIndex(lines, Math.max(p.start, boundary)));
       if (ext === "py" || ext === "pyi") last = pythonEnd(lines, lineIndex(lines, p.from), last);
       else if (ext === "go") last = goEnd(lines, first, last);
-      while (last > first && !lines[last]?.text.trim()) last--;
+      // A heading keeps the empty lines before the next one: who writes there is still under it.
+      if (rule.kind !== "heading") while (last > first && !lines[last]?.text.trim()) last--;
       end = lines[last]?.to ?? end;
     }
     const at = lines[p.line - 1];

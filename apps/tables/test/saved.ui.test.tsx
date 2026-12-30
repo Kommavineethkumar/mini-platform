@@ -84,6 +84,60 @@ describe("saved views in the menu", () => {
     expect(host.text("plan.csv")).toBe(PLAN);
   });
 
+  it("retires a naming draft when a different already-open file comes to the front, even before the old Save callback", async () => {
+    await open();
+    const d = desk(), first = d.front;
+    if (!first) throw new Error("No first table");
+    host.put("other.csv", PLAN);
+    await act(async () => { await d.open("other.csv"); });
+    const other = d.front;
+    if (!other || other === first) throw new Error("No other table");
+    await act(async () => { d.show(first); });
+    await menu(); await press(named("Save this view…"));
+    await type("First table's draft");
+    const oldSave = named("Save view");
+    if (!oldSave) throw new Error("No Save view");
+    await act(async () => { d.show(other); oldSave.click(); });
+    await wait();
+    expect(one(".mini-dialog")).toBeNull();
+    expect([d.saved.of(first).views, d.saved.of(other).views]).toEqual([[], []]);
+    await menu(); await press(named("Save this view…"));
+    await type("Other table's view"); await press(named("Save view"));
+    expect(d.saved.of(other).views.map((v) => v.name)).toEqual(["Other table's view"]);
+    expect(d.saved.of(first).views).toEqual([]);
+  });
+
+  it("retires the More page when another file comes to the front instead of reviving it on return", async () => {
+    await open();
+    const d = desk(), first = d.front;
+    if (!first) throw new Error("No first table");
+    host.put("other.csv", PLAN);
+    await act(async () => { await d.open("other.csv"); });
+    const other = d.front;
+    if (!other || other === first) throw new Error("No other table");
+    await act(async () => { d.show(first); d.saved.save("First"); });
+    await menu(); await press(named("More for First"));
+    expect(words(one(".sv-card-t"))).toContain("First");
+    await act(async () => { d.show(other); }); await wait();
+    expect(one(".view-menu")).toBeNull();
+    await act(async () => { d.show(first); }); await wait();
+    expect(one(".view-menu")).toBeNull();
+    await menu();
+    expect(rows()).toEqual(["First"]);
+    expect(one(".sv-card-t")).toBeNull();
+  });
+
+  it("does not save a naming draft after its Cancel was pressed in the same turn", async () => {
+    await open(); await menu(); await press(named("Save this view…"));
+    await type("Cancelled draft");
+    const cancel = named("Cancel"), save = named("Save view");
+    if (!cancel || !save) throw new Error("No naming buttons");
+    await act(async () => { cancel.click(); save.click(); }); await wait();
+    const d = desk(), f = d.front;
+    if (!f) throw new Error("No table");
+    expect([one(".mini-dialog"), d.saved.of(f).views]).toEqual([null, []]);
+  });
+
   it("is worked from the keyboard: tiles, the list, More beside a row, its page and back", async () => {
     await open();
     await act(async () => { desk().saved.save("First"); desk().saved.save("Second"); });

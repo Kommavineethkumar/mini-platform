@@ -235,11 +235,13 @@ function Grid({ tl, landing, alsoOn, group, milestones, tasks, doneColumn, today
     liveDrag.current = null;
     releasedDrag.current = release;
     setDrag(release);
-    let saving: void | Promise<unknown>;
+    let saving: Promise<unknown> | undefined;
     // Do not apply a gesture that was based on the day a teammate just moved.
     if (release.days !== 0 && onReschedule) {
-      if (t.due === release.due) saving = onReschedule(t, addDays(release.due, release.days));
-      else onRescheduleSuperseded?.();
+      if (t.due === release.due) {
+        const receipt = onReschedule(t, addDays(release.due, release.days));
+        if (receipt) saving = receipt;
+      } else onRescheduleSuperseded?.();
     }
     // Keep the visual drag through the click that ends it, without clearing a newer drag.
     window.setTimeout(() => {

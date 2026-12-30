@@ -3,7 +3,15 @@
 
 /** "dueDate" as a person reads it: "Due date". */
 export const fieldName = (name: string): string => { const w = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
-export const short = (text: string, most: number): string => { const t = text.replace(/[\p{Cc}\s]+/gu, " ").trim(); return t.length > most ? `${t.slice(0, most - 1)}…` : t; };
+export const short = (text: string, most: number): string => {
+  const t = text.replace(/[\p{Cc}\s]+/gu, " ").trim();
+  if (t.length <= most) return t;
+  let cut = t.slice(0, most - 1);
+  // Keep the existing code-unit limit, without cutting a whole supplementary character in half.
+  const last = cut.charCodeAt(cut.length - 1), next = t.charCodeAt(cut.length);
+  if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) cut = cut.slice(0, -1);
+  return `${cut}…`;
+};
 /** A field's value in a few words, or "" where only its name says something: a file, long text, a record of another table. */
 export function fieldValue(v: unknown, type: string): string {
   if (v === "" || v === null || v === undefined) return "empty";

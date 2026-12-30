@@ -298,6 +298,30 @@ describe("the live preview in the chat", () => {
     expect(root.querySelector(".rp-card")).toBeNull();
   });
 
+  it("does not show an expired run on the first archived paint of a long-open chat", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const at = 1_800_000_000_000;
+    vi.setSystemTime(at);
+    const { c, state, invoked, opened } = setup({ labsPorthole: true });
+    await show(c, state({ actions: [] }));
+    expect(root.querySelector(".rp-card")).toBeNull();
+    // Nothing was being previewed, so no archive interval had been ticking.
+    vi.setSystemTime(at + ENDED_KEEP_MS + 60_000);
+    const archived = (id: string, endedAt: number) => {
+      const r = run([step({ id: "t", action: "terminal.run.v1", title: "Fixture command" })], { id, conversationId: id, status: "done", endedAt });
+      return state({ conv: { id, lastRunId: id }, runs: { [id]: r }, actions: [] });
+    };
+    await show(c, archived("old", at));
+    expect(root.querySelector(".rp-card")).toBeNull();
+
+    await show(c, archived("fresh", Date.now() - ENDED_KEEP_MS + 1000));
+    expect(root.querySelector(".rp-card")).not.toBeNull();
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(root.querySelector(".rp-card")).toBeNull();
+    expect(invoked).toEqual([]);
+    expect(opened).toEqual([]);
+  });
+
   it("leaves a sub-agent's run to its parent", async () => {
     const { c, state } = setup({ labsPorthole: true });
     await show(c, state(running(browsing({ parentRunId: "p" }))));

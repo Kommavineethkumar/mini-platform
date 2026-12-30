@@ -19,12 +19,19 @@ import { lineFor, markOf, mineIn, namedIn, told, type Line, type Mate, type Name
 const PART = "w.";
 
 const MARK_MS = 1600;
+const markOwner = new WeakMap<Element, object>();
 function mark(preview: HTMLElement | null, line: number) {
   for (const old of preview?.querySelectorAll("[data-who-shown]") ?? []) old.removeAttribute("data-who-shown");
   const todo = preview?.querySelector(`.md-task[data-line="${line}"]`);
   if (!todo) return;
+  const owner = {};
+  markOwner.set(todo, owner);
   todo.setAttribute("data-who-shown", "");
-  setTimeout(() => todo.removeAttribute("data-who-shown"), MARK_MS);
+  setTimeout(() => {
+    if (markOwner.get(todo) !== owner) return;
+    markOwner.delete(todo);
+    todo.removeAttribute("data-who-shown");
+  }, MARK_MS);
 }
 
 export interface TodoWho {

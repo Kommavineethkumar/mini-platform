@@ -23,7 +23,7 @@
 //   card one small control, "The app" / "The sketch", shows the sketch as drawn on the board again (view state, never kept).
 // - What the app changed from the sketch (peekCompare.ts): with both, one line under that control says how the two differ, and
 //   each part that differs carries a quiet mark in words. A mark of since you last looked comes first on a part that has both.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, LinkButton, Segmented, TRAIL_APP_ICON } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { appOutlineId, isAppOutline, type AppOutline, type CardAbout, type Kind, type ScreenWords } from "./model";
@@ -96,16 +96,32 @@ export function partKeys(screen: ScreenWords): string[] {
   return screen.map((p) => { const k = `${p.k}:${p.t}`; const n = seen.get(k) ?? 0; seen.set(k, n + 1); return `${k}:${n}`; });
 }
 
+const labEnabled = (): boolean => { try { return trailLab(mini.settings); } catch { return false; } };
+
 export function ScreenPeek({ session, kind, entries, onPart }: {
   session: string; kind: Kind; entries: readonly { id: string; value: unknown }[];
   /** A card about a part: start a card about this part. Left out when the person cannot write in the session. */
   onPart?: (about: CardAbout) => void;
 }) {
-  const [lab, setLab] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  useEffect(() => { try { return mini.on("settings", (s) => setLab(trailLab(s))); } catch { return undefined; } }, []);
+  const [lab, setLab] = useState(() => ({ on: labEnabled() }));
+  const labNow = useRef(lab);
+  useLayoutEffect(() => {
+    const apply = (on: boolean) => {
+      if (labNow.current.on === on) return;
+      const visit = { on };
+      labNow.current = visit; // An observed Off→On pair still starts a new visit, even before a render.
+      setLab(visit);
+    };
+    try {
+      const off = mini.on("settings", (s) => apply(trailLab(s)));
+      apply(labEnabled());
+      return off;
+    } catch { return undefined; }
+  }, []);
+  const isCurrentLab = useCallback(() => lab.on && labNow.current === lab && labEnabled(), [lab]);
   const [chosen, setChosen] = useState(() => peekChosen(session));
   useEffect(() => { setChosen(peekChosen(session)); }, [session]);
-  const kept = useMemo(() => (lab ? peekView(entries, kind) : null), [lab, kind, entries]);
+  const kept = useMemo(() => (lab.on ? peekView(entries, kind) : null), [lab, kind, entries]);
   // A sketch from a board is what the session is about: open until the person closes it, also once the app made from it is here.
   // The app's screen alone waits to be opened.
   const open = chosen ?? (kept?.from === "canvas" || !!kept?.sketch);
@@ -116,7 +132,7 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
   const showSketch = both && side === "sketch";
   const shown = showSketch && kept?.sketch ? kept.sketch : kept;
   // Since you last looked follows the app's screen; looking at the sketch is not looking at the app.
-  const since = usePeekSince(session, kept?.screen ?? null, open && !showSketch);
+  const since = usePeekSince(session, kept?.screen ?? null, open && !showSketch, isCurrentLab);
   const keys = useMemo(() => (shown ? partKeys(shown.screen) : []), [shown]);
   // How many cards are about each part; shown once, on the first part with those words.
   const counts = useMemo(() => (kept ? aboutCounts(entries) : null), [kept, entries]);

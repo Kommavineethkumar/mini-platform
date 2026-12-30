@@ -468,6 +468,9 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
           return isObj(got) && got.live === true && Array.isArray(got.entries) ? got.entries.filter(isObj).filter((e) => e.tomb !== true) : "no";
         } catch (e) {
           const code = isObj(e) || e instanceof Error ? String((e as { code?: unknown }).code ?? "") : "";
+          const detail = (e as { detail?: { code?: unknown } } | null)?.detail;
+          // An explicit role-scoped read refusal is not a choice to use private records, nor an empty table.
+          if (code === "request_denied" || (code === "forbidden" && detail?.code === "collab_forbidden")) throw e;
           return code === "forbidden" || code === "not_found" ? "no" : "away";
         }
       };
@@ -495,16 +498,28 @@ function sharedDataHost(cfg: SharedWorkerCfg, moved?: { tables: TableSpec[]; too
         where ??= sharedAt();
         const at = await where;
         if (at) {
+          const current = async (offline = false) => {
+            const mark = await kept("team/v1/in-use");
+            if (!isObj(mark) || mark.at !== at) throw new Error("The shared records changed while being read. Open the app to check them.");
+            if (offline && await kept(`${at}${table}/access-removed`) === true) {
+              throw Object.assign(new Error("These shared records are not available here."), { code: "forbidden", detail: { code: "collab_forbidden" } });
+            }
+          };
+          await current();
           const out = new Map<string, Record<string, unknown>>();
           const put = (id: unknown, value: unknown, time: unknown) => {
             if (typeof id === "string" && isObj(value) && value.demo !== true) out.set(id, { ...here(value), id, updatedAt: time });
           };
-          const [live, waiting] = await Promise.all([room(`${cfg.teamKey}.t-${table}`), under(`${at}${table}/q2/`, 5000)]);
+          const live = await room(`${cfg.teamKey}.t-${table}`);
           if (live === "no") return [];
+          await current(live === "away");
           if (live !== "away") for (const e of live) put(e.id, e.value, e.at);
-          // No connection: the copy on this device, as the app itself shows it.
+          // No connection: the copy on this device, as the app itself shows it, only before a known read refusal.
           else for (const [id, e] of await under(`${at}${table}/e/`, 20000)) if (isObj(e) && e.tomb !== true) put(id, e.value, e.at);
           // What this person changed and is still on its way.
+          await current(live === "away");
+          const waiting = await under(`${at}${table}/q2/`, 5000);
+          await current(live === "away");
           for (const [, draft] of waiting.sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
             const op = isObj(draft) && isObj(draft.op) ? draft.op : null;
             if (op?.op === "del") out.delete(String(op.id));
@@ -760,7 +775,7 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
       const msg = e instanceof Error && e.message ? e.message : typeof e === "string" ? e : "The shared data could not be read.";
       const code = (e as { code?: unknown } | null)?.code;
       const reason = String((e as { detail?: { reason?: unknown } } | null)?.detail?.reason);
-      const why = code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : ["not_offered", "app_missing", "app_off", "kind_gone", "changed"].includes(reason) ? "gone" : fallbackWhy;
+      const why = reason === "source_unavailable" ? "source_unavailable" : code === "request_denied" || ["said_no", "not_let", "not_allowed_yet"].includes(reason) ? "said_no" : ["not_offered", "app_missing", "app_off", "kind_gone", "changed"].includes(reason) ? "gone" : fallbackWhy;
       onProblem?.(msg, why);
     };
     const refresh = async () => {
@@ -801,7 +816,7 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
           watchId?: string;
           leaseMs?: number;
           data?: unknown;
-          problem?: { says?: string };
+          problem?: { says?: string; code?: string };
         } | null;
         if (over) {
           if (w?.watchId) void host.cap("shared.data", "unwatch", { watchId: w.watchId }).catch(() => undefined);
@@ -811,7 +826,7 @@ export function sharedDataCalls(doc: Document, host: SharedBootHost, cfg: { maxW
         if (watchId) renew(w?.leaseMs ?? 60_000);
         if (mine !== turn) return;
         if (w?.data) onRows(w.data);
-        else if (w?.problem?.says) onProblem?.(w.problem.says, "failed");
+        else if (w?.problem?.says) onProblem?.(w.problem.says, w.problem.code === "source_unavailable" ? "source_unavailable" : "failed");
       } catch (e) {
         problem(e);
       } finally {

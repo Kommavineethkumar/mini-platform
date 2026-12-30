@@ -67,7 +67,7 @@ const P = await import("./pages");
 const S = await import("./state");
 const O = await import("./orgPolicy");
 const { capturePageActionSource } = await import("./integrations");
-import type { PageFile } from "./core/pageFiles";
+import type { PageFile, PageFiles } from "./core/pageFiles";
 
 const file = (id: number, url: string, more: Partial<PageFile> = {}): PageFile => ({ id, url, name: new URL(url).pathname.split("/").pop() ?? "", words: "", kind: "documents", type: "PDF", own: url.startsWith("https://uni.example/"), ...more });
 const tab = (id: string, more: object = {}) => ({ id, url: "https://uni.example/course", title: "Course", pinned: false, private: false, agent: false, lastActive: 1, ...more });
@@ -86,6 +86,47 @@ beforeEach(() => {
   P.pages.value = { a: { wvId: "wv1", loading: false, loadCompletion: 1, engine: "system" } };
 });
 afterEach(async () => { F.stopSaving(); for (const f of held.splice(0)) f(); await vi.waitFor(() => { if (F.saving.value && F.saving.value.phase !== "done") throw new Error("x"); }).catch(() => {}); F.closeSaving(); vi.useRealTimers(); });
+
+const factsList = (): PageFiles => ({ url: "https://uni.example/course", files: [file(0, "https://uni.example/fictional.pdf")], programs: [], unknown: [], more: 0, later: 0 });
+
+it("does not ask a replacement document for the old list's file metadata", async () => {
+  const earlier = source();
+  P.pages.value = { a: { wvId: "wv1", loading: false, loadCompletion: 2, engine: "system" } };
+  const show = vi.fn(), off = F.askFacts(earlier, factsList(), show);
+  try {
+    await Promise.resolve();
+    expect(wv.eval).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+  } finally { off(); }
+});
+
+it.each(["reload", "agent"] as const)("does not publish delayed metadata after its original page is retired (%s)", async (why) => {
+  vi.useFakeTimers();
+  let finish!: (value: unknown) => void;
+  wv.eval.mockResolvedValueOnce(true).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const show = vi.fn(), off = F.askFacts(source(), factsList(), show);
+  try {
+    await vi.advanceTimersByTimeAsync(350);
+    expect(wv.eval).toHaveBeenCalledTimes(2);
+    if (why === "reload") P.pages.value = { a: { wvId: "wv1", loading: false, loadCompletion: 2, engine: "system" } };
+    else S.tabs.value = { ...S.tabs.value, tabs: [tab("a", { agent: true }), tab("b")] as never };
+    finish({ done: true, rows: [[0, 200, "application/pdf", "123", ""]] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(show).not.toHaveBeenCalled();
+  } finally { off(); }
+});
+
+it("publishes current fictional metadata without a download", async () => {
+  vi.useFakeTimers();
+  wv.eval.mockResolvedValueOnce(true).mockResolvedValueOnce({ done: true, rows: [[0, 200, "application/pdf", "123", ""]] });
+  const show = vi.fn(), off = F.askFacts(source(), factsList(), show);
+  try {
+    await vi.advanceTimersByTimeAsync(350);
+    expect(show).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: 0, bytes: 123 })]);
+    expect(wv.navigate).not.toHaveBeenCalled();
+    expect(wv.create).not.toHaveBeenCalled();
+  } finally { off(); }
+});
 
 it("saves files the site sends and files it would show, from a page of their own", async () => {
   site["https://uni.example/one.pdf"] = "shows";

@@ -166,6 +166,39 @@ it("hands a day to Schedule, as it is in the form, and says when Schedule is not
   await press("All countdowns"); await edit("Stopped smoking"); expect(buttons().map(nameOf)).not.toContain("Add to Schedule");
 });
 
+it.each(["current", "prefilled replacement", "same row reopened"] as const)("a delayed Schedule reply only closes its own untouched edit: %s", async (visit) => {
+  const { countdown } = await add("Exam 12 March 2027 9 am");
+  await mount();
+  await edit("Exam");
+  let release: (value: unknown) => void = (_value) => { throw new Error("Missing fake reply resolver"); };
+  shell.reply = new Promise<unknown>((resolve) => { release = resolve; });
+  await press("Add to Schedule");
+  expect(shell.sent).toEqual([{ intent: "create.event", data: { title: "Exam", start: "2027-03-12T09:00", back: { view: "main", params: { countdown: countdown.id } } } }]);
+  expect(dialog()).not.toBeNull();
+  if (visit === "prefilled replacement") {
+    // A new incoming text can replace the still-open untouched edit while its fake reply is held.
+    await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn(given("Trip 3 May")); });
+    await settle();
+    expect(dialog()?.querySelector("input")?.value).toBe("Trip 3 May 2027");
+  } else if (visit === "same row reopened") {
+    await press("Cancel");
+    expect(dialog()).toBeNull();
+    await press("Edit");
+    expect(dialog()?.querySelector("input")?.value).toBe("Exam");
+  }
+  const current = dialog();
+  await act(async () => { release({ ok: true, status: "opened" }); await Promise.resolve(); });
+  await settle();
+  if (visit === "current") expect(dialog()).toBeNull();
+  else {
+    expect(dialog()).toBe(current);
+    expect(dialog()?.querySelector("input")?.value).toBe(visit === "prefilled replacement" ? "Trip 3 May 2027" : "Exam");
+  }
+  expect(shell.sent).toHaveLength(1);
+  expect((await host.run<{ countdowns: unknown[] }>(worker, "countdowns.list.v1", {})).countdowns).toHaveLength(1);
+});
+
+
 it("a birthday comes every year by itself, and once when that is wanted", async () => {
   await mount(); await press("Add countdown"); await type(LINE, "Mum's birthday 3 Feb 1960");
   expect(dialog()?.textContent).toContain("41 days · Wednesday 3 February 2027 · 67 years old");

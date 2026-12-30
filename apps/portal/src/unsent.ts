@@ -26,6 +26,12 @@ export const unsentWords = (w: Written): string => w.draft.trim().replace(/\s+/g
 function wholly(v: unknown, w: Unsent | null): boolean {
   const r = v as Partial<Unsent> | null | undefined;
   if (r === null || r === undefined) return true;
+  // This version only writes these fields. Keep newer fields aside even if the known words are empty.
+  if (typeof r !== "object" || Object.keys(r).some(k => !["draft", "subject", "picked", "items", "at", "to"].includes(k))) return false;
+  // The composer has also written whole Message objects as reply references; these known fields are not extra draft words.
+  if (r.to && typeof r.to === "object" && Object.keys(r.to).some(k => !["id", "seq", "conversation", "via", "body", "subject", "mentions", "replyTo", "hops", "at", "clientId", "origin", "edited", "removed", "pending", "from", "notice"].includes(k))) return false;
+  // keep() writes only the address and name of each picked person.
+  if (Array.isArray(r.picked) && r.picked.some(p => p && typeof p === "object" && Object.keys(p).some(k => k !== "address" && k !== "name"))) return false;
   // Read as nothing: that is right only for words that are there and empty.
   if (!w) return typeof r === "object" && typeof r.draft === "string" && !r.draft.trim() && Array.isArray(r.items) && !r.items.length && !r.subject;
   return (r.subject === undefined || typeof r.subject === "string") && (r.to === undefined || !!w.to);
@@ -102,7 +108,7 @@ export class UnsentBook {
   /** Keeps what stands in the box now; an empty one is forgotten. The list hears of it with `tell`. */
   keep(id: string, w: Written, to?: Unsent["to"]) {
     if (isEmpty(w)) { if (!this.held.delete(id)) return; }
-    else this.held.set(id, { ...w, picked: w.picked.map(({ address, name }) => ({ address, name })), at: Date.now(), ...(to ? { to } : {}) });
+    else this.held.set(id, { draft: w.draft, subject: w.subject, picked: w.picked.map(({ address, name }) => ({ address, name })), items: w.items, at: Date.now(), ...(to ? { to } : {}) });
     clearTimeout(this.due.get(id));
     this.due.set(id, setTimeout(() => this.write(id), REST_MS));
   }

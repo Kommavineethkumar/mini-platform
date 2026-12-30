@@ -1667,7 +1667,11 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
   useEffect(() => {
     if (answered.current === replying) return;
     answered.current = replying;
-    if (replying && replying !== takenUp) input.current?.focus();
+    if (replying && replying === takenUp) {
+      // Restoring a reply is a read, not an edit of the draft. Do not rewrite its stored form merely by opening it.
+      const remembered = book.of(conversation)?.to;
+      if (remembered && remembered.id === replying.id && remembered.seq === replying.seq) return;
+    } else if (replying) input.current?.focus();
     book.keep(conversation, currentDraft.current, replying ?? undefined);
   }, [replying]);
   // A reply keeps the thread's subject, so in a brief the field waits behind a button.
@@ -1806,7 +1810,7 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}
-            role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
+            role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={options.length ? listId : undefined} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
             onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
           {options.length > 0 && (
@@ -1960,7 +1964,7 @@ function RecipientPicker({ r, label, id, hint, onEdit, onDone }: { r: Recipients
               onClick={e => remove(e, c.address)}><Icon name="x" size={12} /></button>
           </span>;
         })}
-        <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+        <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={options.length ? listId : undefined}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
           onInput={e => {

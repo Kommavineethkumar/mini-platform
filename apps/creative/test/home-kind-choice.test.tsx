@@ -60,6 +60,25 @@ it("moves the choice with the arrow keys, Home and End, wrapping at the ends", a
   expect(radios().filter((r) => r.tabIndex === 0)).toEqual([checked()]);
 });
 
+it.each(["composition", "legacy IME"])("does not change the kind with %s navigation", async (mode) => {
+  await show();
+  const initial = checked();
+  initial.focus();
+  const original = localStorage.getItem(KIND_KEY);
+  const event = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+  Object.defineProperty(event, mode === "composition" ? "isComposing" : "keyCode", { value: mode === "composition" ? true : 229 });
+  await act(() => { initial.dispatchEvent(event); });
+  expect(event.defaultPrevented).toBe(false);
+  expect(checked()).toBe(initial);
+  expect(document.activeElement).toBe(initial);
+  expect(hint()).toBe(KIND_HINT.brainstorm);
+  expect(localStorage.getItem(KIND_KEY)).toBe(original);
+  expect(update).not.toHaveBeenCalled();
+  await key(initial, "ArrowRight");
+  expect(checked().dataset.kind).toBe("build");
+  expect(document.activeElement).toBe(checked());
+});
+
 it("keeps the title in focus after a kind is chosen with the pointer, and Enter still starts the session", async () => {
   await show();
   title().focus();

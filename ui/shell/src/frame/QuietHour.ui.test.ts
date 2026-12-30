@@ -19,7 +19,7 @@ import { api } from "../api/client";
 import { labQuiet, labTide, labTideLine } from "../state/labSignals";
 import { pendingRequests, reviewRequestId, tide, toasts } from "../state/store";
 import { applyProactiveSettings } from "../state/proactive";
-import { endQuiet, quietAccount, quietAccountOpen, quietRun, resetQuietForTest, startQuiet, wireQuiet } from "../state/quietHour";
+import { endQuiet, quietAccount, quietAccountOpen, quietNow, quietRun, resetQuietForTest, startQuiet, wireQuiet } from "../state/quietHour";
 import type { QuietAccount } from "../state/quietHourModel";
 import { Toasts } from "./Overlays";
 import { QuietAccountMount, QuietChip, QuietMenuItems } from "./QuietHour";
@@ -78,6 +78,28 @@ describe("Quiet hour, drawn", () => {
     expect(undoMock).toHaveBeenCalledTimes(calls);
     expect([...document.querySelectorAll<HTMLButtonElement>('[data-testid="quiet-account"] button')].some((b) => b.textContent === "Undo")).toBe(false);
     if (!calls) expect(document.querySelector('[data-testid="quiet-account"]')?.textContent).toContain("Undo ran out.");
+  });
+
+  it("refreshes the expired action label on the visible quiet clock without a press", () => {
+    const undoMock = vi.fn();
+    const account: QuietAccount = {
+      startedAt: T0 - 60_000, endedAt: T0, plannedEnd: T0 + 30 * 60_000, endedBy: "you",
+      dropped: 0, dndHeld: [], requestState: {},
+      entries: [{ id: "toy", kind: "notice", outcome: "held", from: "Mini", text: "A local fixture", at: T0 - 1, action: "Undo", onAction: undoMock, actionUntil: T0 + 15_000 }],
+    };
+    act(() => { quietAccount.value = account; quietAccountOpen.value = true; });
+    draw(h(QuietAccountMount, {}));
+    const undo = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="quiet-account"] button')].find((b) => b.textContent === "Undo");
+    expect(undo()).toBeDefined();
+    act(() => { vi.advanceTimersByTime(14_999); });
+    expect(undo()).toBeDefined();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(quietNow.value).toBe(T0 + 15_000);
+    expect(undo()).toBeUndefined();
+    expect(document.querySelector('[data-testid="quiet-account"]')?.textContent).toContain("Undo ran out.");
+    expect(undoMock).not.toHaveBeenCalled();
+    expect(quietAccount.value).toBe(account);
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
   });
 
   it("starts from the Controls menu with a length, and the chip ends it", async () => {

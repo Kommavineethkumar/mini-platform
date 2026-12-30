@@ -296,13 +296,19 @@ const keeper = ViewPlugin.fromClass(Keeper);
 const placer = (cb: WayCallbacks) => ViewPlugin.fromClass(class implements PluginValue {
   told = "";
   list: readonly Section[] | null = null;
+  private alive = true;
+  private measured = 0;
   scrolled = () => { this.view.requestMeasure(this.measure); };
   measure = { read: () => this.look(), key: {} };
   constructor(readonly view: EditorView) { view.scrollDOM.addEventListener("scroll", this.scrolled, { passive: true }); this.scrolled(); }
   update(u: ViewUpdate) { if (u.docChanged || u.selectionSet || u.geometryChanged || u.startState.field(wayField) !== u.state.field(wayField)) this.scrolled(); }
-  destroy() { this.view.scrollDOM.removeEventListener("scroll", this.scrolled); }
+  destroy() { this.alive = false; this.view.scrollDOM.removeEventListener("scroll", this.scrolled); }
   look() {
-    const { view } = this, { state } = view, { list, doc } = state.field(wayField), box = view.scrollDOM, head = state.selection.main.head;
+    if (!this.alive) return;
+    const measured = ++this.measured;
+    const { view } = this, { state } = view, here = state.field(wayField, false), box = view.scrollDOM, head = state.selection.main.head;
+    if (!here) return; // asked for in the file before this one
+    const { list, doc } = here;
     let pos = head;
     if (box.clientHeight) {
       const top = box.scrollTop - view.documentPadding.top, line = view.lineBlockAt(head), kept = view.plugin(keeper)?.height ?? 0;
@@ -310,9 +316,14 @@ const placer = (cb: WayCallbacks) => ViewPlugin.fromClass(class implements Plugi
     }
     const chain = chainAt(list, pos), line = state.doc.lineAt(pos).number, key = `${chain.join()} ${doc === null}`;
     if (list === this.list && key === this.told) return;
-    this.told = key; this.list = list;
-    // Out of CodeMirror's own turn: what is told draws a part of the Editor.
-    queueMicrotask(() => cb.onPlace({ list, chain, line, reading: doc === null }));
+    // Out of CodeMirror's own turn: what is told draws a part of the Editor. The old buffer (or an older look) may be gone now.
+    queueMicrotask(() => {
+      if (!this.alive || measured !== this.measured) return;
+      // A state change can happen without another measure yet. Ask again rather than remembering an untold place.
+      if (view.state !== state) { this.scrolled(); return; }
+      this.told = key; this.list = list;
+      cb.onPlace({ list, chain, line, reading: doc === null });
+    });
   }
 });
 /** Go to a section: its name under the caret, near the top, clear of the lines that stay there. */

@@ -83,6 +83,18 @@ struct Seen {
     /// The worker is giving the rows now: what it writes meanwhile is its own bookkeeping, not a change.
     reading: bool,
 }
+impl Seen {
+    /// A confirmed source refusal retires the cached rows, not the reader's separate grant.
+    fn source_unavailable(&mut self, now: i64) -> bool {
+        let changed = !self.rows.is_null();
+        if changed {
+            self.rows = Arc::new(Value::Null);
+            self.changed_at = now;
+        }
+        self.read_at = now;
+        changed
+    }
+}
 struct Watch {
     reader: String,
     ctx: Context,
@@ -257,6 +269,12 @@ fn is_day(s: &str) -> bool {
     b.len() == 10 && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }) && (1..=12).contains(&num(5..7)) && (1..=31).contains(&num(8..10))
 }
 
+/// The worker bridge keeps a recognized Mini error code and nests its original detail.
+/// Only the explicit room-read refusal is a source retirement, never a generic failure or grant denial.
+fn refused_source(e: &MiniError) -> bool {
+    e.code == ErrorCode::Forbidden && e.detail.as_ref().and_then(|d| d["detail"]["code"].as_str()) == Some("collab_forbidden")
+}
+
 async fn ask_worker(state: &S, ctx: &Context, o: &Offered) -> MiniResult<Value> {
     let gone = || MiniError::new(ErrorCode::UnsupportedRole, format!("{} cannot give its data here.", o.app.manifest.name)).with_detail(json!({ "reason": "no_worker" }));
     let worker = state.worker.clone().ok_or_else(gone)?;
@@ -271,7 +289,7 @@ async fn ask_worker(state: &S, ctx: &Context, o: &Offered) -> MiniResult<Value> 
         // What the offering app says went wrong is its own: the reader is another app.
         Ok(Err(e)) => {
             tracing::warn!(app = %o.app.id, set = %o.set.id, code = ?e.code, "shared data was not given");
-            Err(failed(ErrorCode::UpstreamError, "failed"))
+            Err(failed(ErrorCode::UpstreamError, if refused_source(&e) { "source_unavailable" } else { "failed" }))
         }
         Ok(Ok(said)) => checked(&o.set, &said),
     }
@@ -298,7 +316,17 @@ async fn read(state: &S, ctx: &Context, o: &Offered) -> MiniResult<(Arc<Value>, 
     mark(true);
     let rows = ask_worker(state, ctx, o).await;
     mark(false);
-    let (rows, now) = (Arc::new(rows?), now_ms());
+    let rows = match rows {
+        Err(e) if e.detail.as_ref().and_then(|d| d["reason"].as_str()) == Some("source_unavailable") => {
+            let changed = lock(&state.shareddata).seen.get_mut(&key).is_some_and(|s| s.source_unavailable(now_ms()));
+            // Tell the existing authorized watches to read again. No row or source detail is sent.
+            // The null sentinel also lets a later confirmed empty table recover as a change.
+            if changed { spread(state, &key); }
+            return Err(e);
+        }
+        other => other?,
+    };
+    let (rows, now) = (Arc::new(rows), now_ms());
     let mut all = lock(&state.shareddata);
     let Some(s) = all.seen.get_mut(&key) else {
         return Ok((rows, now, false));
@@ -730,6 +758,24 @@ pub fn router(state: S) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_confirmed_room_refusal_retires_the_sources_cached_rows() {
+        let refusal = MiniError::forbidden("fictional source detail").with_detail(json!({"detail":{"code":"collab_forbidden"}}));
+        assert!(refused_source(&refusal));
+        assert!(!refused_source(&MiniError::forbidden("ordinary refusal")));
+        assert!(!refused_source(&MiniError::new(ErrorCode::UpstreamError, "offline").with_detail(json!({"detail":{"code":"collab_forbidden"}}))));
+        let mut s = Seen {
+            ctx: Context { account: None, org: None, workspace: "local:fixture".into(), project: None },
+            rows: Arc::new(json!([{"name":"fictional"}])), changed_at: 1, read_at: 1, waiting: false, reading: false,
+        };
+        assert!(s.source_unavailable(2));
+        assert!(s.rows.is_null());
+        assert_eq!((s.changed_at, s.read_at), (2, 2));
+        assert!(!s.source_unavailable(3), "no repeated changed notification");
+        assert_eq!((s.changed_at, s.read_at), (2, 3));
+        assert_ne!(*s.rows, json!([]), "a fresh authorized empty set can recover");
+    }
 
     #[test]
     fn a_reader_gets_the_declared_fields_of_the_right_kind_and_nothing_else() {

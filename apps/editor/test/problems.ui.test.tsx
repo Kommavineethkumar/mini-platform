@@ -129,3 +129,23 @@ it("flipped while open: the text and the selection stay, both ways", async () =>
   expect(editor()).toBe(v);
   expect([v.state.selection.main.anchor, v.state.selection.main.head, v.state.doc.toString()]).toEqual([3, 7, ` ${FILES["stalls.json"]}`]);
 });
+
+it("puts away the no-repair note when its Lab goes off and does not bring it back", async () => {
+  mocks.settings = { labsProblems: true };
+  await mount(); await open("good.json");
+  const note = () => root.querySelector(".ed-problem-nothing");
+  const repair = async () => {
+    await key(".", { ctrlKey: true });
+    expect(note()?.textContent).toBe("Nothing to fix here");
+  };
+  // The local rules load on demand; wait for the ordinary repair key to be installed.
+  await vi.waitFor(repair, slow);
+  const before = editor().state.doc.toString();
+  await flip(false);
+  expect(note()).toBeNull();
+  await flip(true);
+  expect(note()).toBeNull();
+  await vi.waitFor(repair, slow);
+  expect(editor().state.doc.toString()).toBe(before);
+  expect(mocks.write).not.toHaveBeenCalled();
+});

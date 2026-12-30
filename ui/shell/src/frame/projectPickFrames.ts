@@ -64,7 +64,7 @@ export function wireProjectPickFrames(): void {
     const now = on();
     void liveFrames.value; void labProjectEvents.value;
     for (const ctx of allFrames()) tell(ctx, now);
-    if (!now) projectCarry.value = [];
+    if (!now) { projectCarry.value = []; projectPick.value = null; }
   });
   onFrameReady((ctx) => { told.delete(ctx); tell(ctx, on()); });
   tapFrameMessages((ctx, msg) => {

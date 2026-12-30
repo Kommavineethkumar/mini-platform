@@ -9,6 +9,8 @@ import type { Draft } from "../core/types";
 export const FIRST_LOOK_HINT = "Shown once to each person the first time they open this version.";
 
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ");
+// DOM maxLength counts UTF-16 units; validation counts Unicode scalars. Leave room for valid supplementary characters.
+// Keep the actual text editable if it exceeds the scalar limit; the existing problems list explains the limit.
 
 /** The note editor. `set` gets the whole draft back with its `intro` changed. */
 export function FirstLookEditor({ draft, set }: { draft: Draft; set: (d: Draft) => void }) {
@@ -31,7 +33,7 @@ export function FirstLookEditor({ draft, set }: { draft: Draft; set: (d: Draft) 
           <div class="stack">
             <div>
               <label class="lbl" for="flk-badge">Badge</label>
-              <input id="flk-badge" class="inp" value={intro.badge ?? ""} maxLength={INTRO_LIMITS.badge} placeholder="New" aria-describedby="flk-badge-h"
+              <input id="flk-badge" class="inp" value={intro.badge ?? ""} maxLength={2 * INTRO_LIMITS.badge} placeholder="New" aria-describedby="flk-badge-h"
                 onInput={(e) => set(setBadge(draft, oneLine((e.target as HTMLInputElement).value)))} />
               <div id="flk-badge-h" class="hint muted small">A word or two in the corner, like New. Leave it empty for none.</div>
             </div>
@@ -40,13 +42,13 @@ export function FirstLookEditor({ draft, set }: { draft: Draft; set: (d: Draft) 
                 <legend class="lbl">{notes.length > 1 ? `Note ${i + 1} of ${notes.length}` : "Note"}</legend>
                 <div>
                   <label class="lbl" for={`flk-title-${i}`}>Title</label>
-                  <input id={`flk-title-${i}`} class="inp" value={n.title} maxLength={INTRO_LIMITS.title}
+                  <input id={`flk-title-${i}`} class="inp" value={n.title} maxLength={2 * INTRO_LIMITS.title}
                     onInput={(e) => set(patchNote(draft, i, { title: oneLine((e.target as HTMLInputElement).value) }))} />
                   <div class="hint muted small num">{chars(n.title)} of {INTRO_LIMITS.title}</div>
                 </div>
                 <div>
                   <label class="lbl" for={`flk-body-${i}`}>Text</label>
-                  <textarea id={`flk-body-${i}`} class="inp flk-area" rows={3} value={n.body} maxLength={INTRO_LIMITS.body}
+                  <textarea id={`flk-body-${i}`} class="inp flk-area" rows={3} value={n.body} maxLength={2 * INTRO_LIMITS.body}
                     onInput={(e) => set(patchNote(draft, i, { body: oneLine((e.target as HTMLTextAreaElement).value) }))} />
                   <div class="hint muted small num">{chars(n.body)} of {INTRO_LIMITS.body}</div>
                 </div>

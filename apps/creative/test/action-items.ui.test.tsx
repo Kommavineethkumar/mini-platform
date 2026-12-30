@@ -29,10 +29,10 @@ let host: HTMLDivElement, shared: ReturnType<typeof sharedRoom>;
 beforeEach(() => { host = document.createElement("div"); document.body.append(host); fx.openView.mockReset(); });
 afterEach(async () => { await act(() => render(null, host)); host.remove(); document.body.innerHTML = ""; });
 
-function Harness({ readonly = false, ended = false, recap = false, onCard }: { readonly?: boolean; ended?: boolean; recap?: boolean; onCard?: (id: string) => void }) {
-  const room = useMemo(() => { const r = shared.as(ME, readonly); return { ...r, scope: { ...r.scope, account: "acc", workspaceId: "ws_1" } } as unknown as Room<Item>; }, []);
+function Harness({ roomVisit = 0, readonly = false, ended = false, recap = false, onCard }: { roomVisit?: number; readonly?: boolean; ended?: boolean; recap?: boolean; onCard?: (id: string) => void }) {
+  const room = useMemo(() => { const r = shared.as(ME, readonly); return { ...r, scope: { ...r.scope, account: "acc", workspaceId: "ws_1" } } as unknown as Room<Item>; }, [roomVisit]);
   const [entries, setEntries] = useState(room.entries());
-  useEffect(() => room.subscribe("change", () => setEntries(room.entries())), []);
+  useEffect(() => room.subscribe("change", () => setEntries(room.entries())), [room]);
   const cards = useMemo(() => {
     const m = new Map<string, CardView>();
     for (const e of entries) if ((e.value as Card).t === "card") m.set(e.id, { id: e.id, card: e.value as Card, votes: 0, mine: false, voters: [] } as unknown as CardView);
@@ -152,6 +152,33 @@ describe("action items", () => {
     expect(button(/Send to Tasks/)).toBeUndefined();
     expect(document.querySelector(".ai-stamp")).toBeTruthy();
   });
+  it("closes the action item's local editor when the session becomes view only and does not reopen it", async () => {
+    const mock = fakeBoard();
+    await show([{ id: "c1", value: card("Book the room") }, { id: actionId("c1"), value: item("c1", { owner: ME }) }]);
+    const stamp = () => document.querySelector<HTMLButtonElement>(".ai-stamp");
+    const edit = () => document.querySelector(".ai-edit");
+    const stored = () => shared.as(ME).get(actionId("c1"));
+    const before = stored();
+    expect(stamp()?.disabled).toBe(false);
+    await act(async () => { stamp()?.click(); }); await flush();
+    expect(edit()).not.toBeNull();
+    expect(stored()).toEqual(before);
+
+    await act(async () => { render(<Harness readonly />, host); }); await flush();
+    expect(stamp()?.disabled).toBe(true);
+    expect(edit()).toBeNull();
+    expect(button(/Send to Tasks/)).toBeUndefined();
+
+    await act(async () => { render(<Harness />, host); }); await flush();
+    expect(stamp()?.disabled).toBe(false);
+    expect(edit()).toBeNull();
+    await act(async () => { stamp()?.click(); }); await flush();
+    expect(edit()).not.toBeNull();
+    expect(stored()).toEqual(before);
+    expect(mock.made()).toEqual([]);
+    expect(fx.openView).not.toHaveBeenCalled();
+  });
+
   it("shows the action items in the recap on their own, and sends the rest from there", async () => {
     const { made } = fakeBoard();
     await show([
@@ -185,6 +212,56 @@ describe("action items", () => {
     expect(onCard.mock.lastCall?.slice(0, 2)).toEqual(["c1", row]);
     await act(async () => { button(/^Show on the board: Book the room$/)?.click(); });
     expect(onCard).toHaveBeenCalledTimes(2);
+  });
+
+
+  it("retires the editor when its room visit is replaced on the same visible card", async () => {
+    const mock = fakeBoard();
+    await show([{ id: "c1", value: card("Book the room") }, { id: actionId("c1"), value: item("c1", { owner: ME }) }]);
+    const stamp = () => document.querySelector<HTMLButtonElement>(".ai-stamp");
+    const edit = () => document.querySelector(".ai-edit");
+    const stored = () => shared.as(ME).get(actionId("c1"));
+    const before = stored();
+    expect(stamp()?.disabled).toBe(false);
+    await act(async () => { stamp()?.click(); }); await flush();
+    expect(edit()).not.toBeNull();
+    expect(stored()).toEqual(before);
+
+    // Only the local room object is replaced; the same actor and authorized synthetic rows remain.
+    await act(async () => { render(<Harness roomVisit={1} />, host); }); await flush();
+    expect(stamp()?.disabled).toBe(false);
+    expect(edit()).toBeNull();
+    await act(async () => { render(<Harness />, host); }); await flush();
+    expect(stamp()?.disabled).toBe(false);
+    expect(edit()).toBeNull();
+
+    await act(async () => { stamp()?.click(); }); await flush();
+    expect(edit()).not.toBeNull();
+    expect(stored()).toEqual(before);
+    expect(mock.made()).toEqual([]);
+    expect(fx.openView).not.toHaveBeenCalled();
+  });
+
+  it("keeps the action editor open through an ordinary same-room rerender", async () => {
+    const mock = fakeBoard();
+    await show([{ id: "c1", value: card("Book the room") }, { id: actionId("c1"), value: item("c1", { owner: ME }) }]);
+    const edit = () => document.querySelector(".ai-edit");
+    const stored = () => shared.as(ME).get(actionId("c1"));
+    const before = stored();
+    await act(async () => { document.querySelector<HTMLButtonElement>(".ai-stamp")?.click(); }); await flush();
+    expect(edit()).not.toBeNull();
+    expect(document.querySelector("#recap")).toBeNull();
+
+    // Repaint the same mounted room and actor while changing unrelated presentation.
+    await act(async () => { render(<Harness recap />, host); }); await flush();
+    expect(document.querySelector("#recap")).not.toBeNull();
+    expect(edit()).not.toBeNull();
+    await act(async () => { render(<Harness />, host); }); await flush();
+    expect(document.querySelector("#recap")).toBeNull();
+    expect(edit()).not.toBeNull();
+    expect(stored()).toEqual(before);
+    expect(mock.made()).toEqual([]);
+    expect(fx.openView).not.toHaveBeenCalled();
   });
 
   it("shows nothing in the recap while there are no action items", async () => {

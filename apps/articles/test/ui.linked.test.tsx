@@ -39,6 +39,37 @@ it("finds a page that was saved since, and says so when one is gone", async () =
   expect(document.body.textContent).toContain("This article is not here any more.");
   expect(title()).toBe("Saved since");
 });
+it.each(["success", "refusal"] as const)("keeps the newer linked article when the older list read settles (%s)", async result => {
+  await begin();
+  const older = must(host.now.data.saved.find(p => p.id === "bread"));
+  const newer = must(host.now.data.saved.find(p => p.id !== older.id && !p.auto), "another saved page");
+  const call = host.now.mini.call;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let requested = false;
+  host.now.mini.call = async (action, input) => {
+    if (action === "articles.saved.list.v1" && !requested) {
+      requested = true;
+      const receipt = await call(action, input);
+      await held;
+      if (result === "refusal") throw new Error("fixture refusal");
+      return receipt;
+    }
+    return call(action, input);
+  };
+  try {
+    await link(`mine:${older.id}`);
+    expect(requested).toBe(true);
+    await link(`mine:${newer.id}`);
+    expect(title()).toBe(newer.title);
+    await act(async () => { release(); await held; });
+    await settle(20);
+    expect(title()).toBe(newer.title);
+    expect(linkable.at(-1)?.key).toBe(`mine:${newer.id}`);
+    expect(host.now.opened).toEqual([]);
+    expect(host.now.shared).toEqual([]);
+  } finally { release(); host.now.mini.call = call; }
+});
 it("names a post only once it is saved, and does not take a team's key for a page of the person's own", async () => {
   await begin();
   await press(row("post:tidepoolnotes:limpet"));

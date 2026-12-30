@@ -13,6 +13,7 @@ import { tabs } from "./state";
 import { mini } from "./mini";
 
 let seq = 0;
+const pendingReload = new Map<string, symbol>();
 const tabOf = (tabId: string) => tabs.peek().tabs.find((t) => t.id === tabId);
 
 /** Still the same Look again, on the same page, with the switch on. */
@@ -28,15 +29,22 @@ const stillOurs = (s: number, tabId: string, url: string) => {
  * fails rejects, as Reload would, and leaves nothing behind.
  */
 export async function lookAgain(tabId: string, reload: (tabId: string) => Promise<unknown>): Promise<boolean> {
+  pendingReload.delete(tabId);
   const tab = tabOf(tabId);
   const url = tab ? normalisePageUrl(tab.url) : null;
   if (!tab || !url || !hasKeptReading(tab)) return false;
+  const attempt = Symbol();
+  pendingReload.set(tabId, attempt);
   const { account, workspace, project } = mini.context ?? {};
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
+  if (pendingReload.get(tabId) !== attempt) return true;
+  pendingReload.delete(tabId);
   const current = tabOf(tabId);
   // This press was for the original page and workspace. Do not fall back to reloading a replacement.
   if (!current || current.private || current.agent || current.profile !== tab.profile || normalisePageUrl(current.url) !== url
     || mini.context?.account !== account || mini.context?.workspace !== workspace || mini.context?.project !== project) return true;
+  // A switch-off or forgotten baseline while waiting means ordinary Reload, not a retired comparison.
+  if (!hasKeptReading(current)) return false;
   const since = before ? (before.pending && before.prev ? before.prev.seen : before.latest.seen) : Date.now();
   const s = ++seq;
   lookingAgain.value = { tabId, url, since, state: "reading", seq: s };
@@ -128,7 +136,8 @@ export async function openNewTabAtChange(target: string, profile: string | undef
 
 /** What the Reload control and ⌘R do: Look again where the tab's page has a kept reading (unless `plain`), else Reload. */
 export async function reloadOrLookAgain(tabId: string, reload: (tabId: string) => Promise<unknown>, plain = false): Promise<void> {
-  if (!plain && (await lookAgain(tabId, reload))) return;
+  if (plain) pendingReload.delete(tabId);
+  else if (await lookAgain(tabId, reload)) return;
   await reload(tabId);
 }
 

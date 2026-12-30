@@ -220,7 +220,8 @@ function ariaMod(part: string, apple: boolean): AriaMod | null {
 
 // One key, or null when the words are not a key (a time, a count, "Alt-click"). With no modifier a lone digit is a count, not a key.
 function ariaKey(word: string, withMods: boolean): string | null {
-  const named = ARIA_KEYS[word.toLowerCase()];
+  const name = word.toLowerCase();
+  const named = Object.hasOwn(ARIA_KEYS, name) ? ARIA_KEYS[name] : undefined;
   if (named) return named;
   if (/^F([1-9]|1[0-9]|2[0-4])$/i.test(word)) return word.toUpperCase();
   if (/^[A-Za-z]$/.test(word)) return word.toUpperCase();

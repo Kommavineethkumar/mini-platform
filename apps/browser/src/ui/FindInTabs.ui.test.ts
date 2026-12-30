@@ -85,6 +85,39 @@ it("from the find bar: carries the word, lists each tab that has it, and goes to
   expect(root.querySelector(".find-count")?.textContent).toBe("2 of 5");
 });
 
+it("retires painted passages at an observed same-address reload and keeps another tab's result", async () => {
+  await openByKey();
+  await type(field(), "deposit");
+  expect(rows()).toHaveLength(3);
+  const old = must(rows()[0]);
+  await act(() => { pages.value = { ...pages.peek(), rent: { ...pages.peek().rent, loadCompletion: 2 } }; });
+  await settle();
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]?.getAttribute("aria-label")).toContain("Deposit rules");
+  expect(dialog()?.textContent).not.toContain("Renting guide");
+  await act(() => { old.click(); });
+  expect(dialog()).not.toBeNull();
+  expect(tabs.peek().activeId).toBe("bank");
+  await key(field(), "Enter");
+  await settle();
+  expect(dialog()).toBeNull();
+  expect(tabs.peek().activeId).toBe("law");
+});
+
+it("a sleeping title that became private cannot stay listed or be opened from its old row", async () => {
+  await openByKey();
+  await type(field(), "asleep");
+  expect(rows()).toHaveLength(1);
+  const old = must(rows()[0]);
+  await act(() => { tabs.value = { ...tabs.peek(), tabs: tabs.peek().tabs.map((t) => t.id === "nap" ? { ...t, private: true } : t) }; });
+  await settle();
+  expect(rows()).toHaveLength(0);
+  await act(() => { old.click(); });
+  expect(dialog()).not.toBeNull();
+  expect(tabs.peek().activeId).toBe("bank");
+  expect(evalIn.mock.calls.some(([id]) => id === "nap")).toBe(false);
+});
+
 it("works from the keyboard: the shortcut opens it, arrows choose, Enter goes, and the choice wraps", async () => {
   await openByKey();
   expect(field().value).toBe("");

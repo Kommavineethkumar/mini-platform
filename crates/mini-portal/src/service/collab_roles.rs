@@ -69,6 +69,11 @@ fn parts(p: &RoomPath) -> Option<(&str, &str)> {
     (plain && (2..=16).contains(&key.len()) && !what.is_empty()).then_some((key, what))
 }
 
+/// Rooms whose audience can later be narrowed by the app's sharing levels.
+pub(super) fn may_have_levels(p: &RoomPath) -> bool {
+    parts(p).is_some()
+}
+
 /// A table of shared records, `<key>.t-<table>`: the Portal keeps what they were before (collab_past.rs).
 pub fn is_table(p: &RoomPath) -> bool {
     parts(p).is_some_and(|(_, what)| what.starts_with("t-"))
@@ -289,11 +294,6 @@ impl Made {
                 && id_of(Some(value), "owner").is_some();
         }
         !key.starts_with(ROLE) || (self.roles.is_some() && Can::parse(value.get("can")).is_some())
-    }
-
-    /// The people who may read the workspace's notices are more than the ones who see these records once roles are set.
-    pub fn quiet(&self) -> bool {
-        self.roles.is_some()
     }
 
     pub fn is_control(&self) -> bool {

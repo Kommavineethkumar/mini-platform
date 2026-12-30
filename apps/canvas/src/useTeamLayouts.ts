@@ -32,7 +32,17 @@ const placeOf = (s: CollabScope | null): string | null => s && JSON.stringify([s
 export function useTeamLayouts(o: { collab: MiniCollab | undefined; /** Somebody wants them: until then no room is opened. */ wanted: boolean; tell(text: string): void }): LayoutsStore {
   const { collab } = o;
   const [scope, setScope] = useState(() => scopeNow(collab));
-  useEffect(() => { setScope(scopeNow(collab)); return collab?.onScope(() => setScope(scopeNow(collab))); }, [collab]);
+  const visit = useRef({ collab, place: placeOf(scope), epoch: 0 });
+  useEffect(() => {
+    const change = () => {
+      const next = scopeNow(collab), place = placeOf(next);
+      if (visit.current.collab !== collab || visit.current.place !== place)
+        visit.current = { collab, place, epoch: visit.current.epoch + 1 };
+      setScope(next);
+    };
+    change();
+    return collab?.onScope(change);
+  }, [collab]);
   const place = placeOf(scope);
   const [started, setStarted] = useState(false);
   useEffect(() => { if (o.wanted) setStarted(true); }, [o.wanted]);
@@ -51,8 +61,8 @@ export function useTeamLayouts(o: { collab: MiniCollab | undefined; /** Somebody
   const rs = useCollabRoom<LayoutEntry, never>(room);
   const known = !!room && (rs.status === "live" || rs.status === "offline");
   const list = useMemo(() => (known ? readLayouts(rs.entries) : []), [known, rs.entries]);
-  const now = useRef({ room, tell: o.tell });
-  now.current = { room, tell: o.tell };
+  const now = useRef({ room, collab, tell: o.tell });
+  now.current = { room, collab, tell: o.tell };
 
   const acts = useRef<Pick<LayoutsStore, "save" | "rename" | "remove">>();
   acts.current ??= (() => {
@@ -78,10 +88,14 @@ export function useTeamLayouts(o: { collab: MiniCollab | undefined; /** Somebody
       },
       async rename(id, title) {
         const t = cleanTitle(title);
-        // Someone else naming it at the same moment is read, then this name is tried on what is there.
-        for (let tries = 0; t; tries++) {
-          const r = open(), was = r?.get(id)?.value;
-          if (!r) return;
+        // A conflict can be retried only in the very same room and visit that was originally reviewed.
+        const r = open(), owner = visit.current;
+        if (!r || !t) return;
+        const current = () => visit.current === owner && now.current.room === r && now.current.collab === owner.collab &&
+          placeOf(scopeNow(now.current.collab)) === owner.place && placeOf(r.scope) === owner.place &&
+          r.status === "live" && !r.readOnly;
+        for (let tries = 0; current(); tries++) {
+          const was = r.get(id)?.value;
           if (!was) { now.current.tell(LAYOUT_GONE); return; }
           if (was.title === t) return;
           try { await r.patch(id, { title: t }, was); return; } catch (e) { if (!(e instanceof CollabConflictError) || tries > 2) throw e; }

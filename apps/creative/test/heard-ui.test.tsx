@@ -92,6 +92,48 @@ describe("the panel", () => {
     expect(panel()).toBeNull();
   });
 
+  it.each(["host", "names", "alone", "session", "live", "run", "actor"] as const)("requires a new press after the private panel's %s changes", (change) => {
+    const live = fakeLive(), replacement = fakeLive();
+    const show = (next = live, session = "s1", entries: readonly unknown[] = [], here = peers, actor = me) => {
+      act(() => render(<HeardChip live={next} session={session} entries={entries} peers={here} me={actor} />, root));
+    };
+    show();
+    act(() => { chip()?.click(); });
+    expect(panel()).not.toBeNull();
+    expect(chip()?.getAttribute("aria-expanded")).toBe("true");
+    if (change === "host") {
+      live.snapshot().canControl = false;
+      show();
+      expect(chip()).toBeNull();
+      live.snapshot().canControl = true;
+      show();
+    } else if (change === "names") {
+      show(live, "s1", [card("ben", { anon: true })]);
+      expect(chip()).toBeNull();
+      show();
+    } else if (change === "alone") {
+      show(live, "s1", [], []);
+      expect(chip()).toBeNull();
+      show();
+    } else if (change === "session") show(live, "s2");
+    else if (change === "live") show(replacement);
+    else if (change === "run") { live.snapshot().state.startedAt += 60_000; show(); }
+    else {
+      const actor = { id: "another", name: "Another host" };
+      Object.assign(live.snapshot().me, actor);
+      live.snapshot().state.host = actor;
+      show(live, "s1", [], peers, actor);
+    }
+    expect(chip()?.getAttribute("aria-expanded")).toBe("false");
+    expect(panel()).toBeNull();
+    act(() => { chip()?.click(); });
+    expect(panel()).not.toBeNull();
+    expect(chip()?.getAttribute("aria-expanded")).toBe("true");
+    expect(live.setTimer).not.toHaveBeenCalled();
+    expect(replacement.setTimer).not.toHaveBeenCalled();
+    expect(fx.waves).toEqual([]);
+  });
+
   it("does not offer a second timer while one runs", () => {
     act(() => render(<HeardChip live={fakeLive({ timer: true })} session="s1" entries={[]} peers={peers} me={me} />, root));
     act(() => { chip()?.click(); });

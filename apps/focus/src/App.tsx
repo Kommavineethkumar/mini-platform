@@ -64,7 +64,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 /** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
-type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; /** The length it was set to: less was focused when it was finished early. */ plannedMin?: number; summary: string; /** Where the block came from (sentIn.ts). */ from?: unknown };
+type Digest = { id: string; title: string; category?: string; startedAt?: string; completedAt: string; focusedMin: number; /** The length it was set to: less was focused when it was finished early. */ plannedMin?: number; summary: string; /** Where the block came from (sentIn.ts). */ from?: unknown };
 type Status = { /** The break that is on; null for none. */ break?: { until: number; minutes: number } | null; status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; linkedTaskId?: string; linkedPlace?: unknown; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest; /** Where the block on the timer came from (sentIn.ts). */ from?: unknown };
 
 /** What the shell's title band shows for the current timer state. While a block runs, pass the seconds left and the
@@ -1148,7 +1148,7 @@ export function App() {
       </ul>}
       {recent.length > 0 && <TimeByTask {...(awayLab ? { pauses: away.list } : {})} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
     </section>}
-    {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={recent.map(d => d.id).join()} ready={!checkingDigest} say={minutesShort} />}
+    {hoursLab && !active && state && draftWorkspace && <BestHours key={draftWorkspace} workspace={draftWorkspace} changed={JSON.stringify(recent.map(d => [d.id, d.startedAt, d.completedAt, d.focusedMin]))} ready={!checkingDigest} say={minutesShort} />}
     {dryRun && <BarDryRunView run={dryRun} timeOf={timeOfDay} />}
   </main>;
 }

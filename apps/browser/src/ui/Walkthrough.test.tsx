@@ -982,6 +982,36 @@ describe("presenter", () => {
     }
   });
 
+  it("returns Invite menu focus on Escape but leaves a newer control focused", async () => {
+    await start();
+    const opener = need(button("Invite"), "Invite"), end = need(button("End"), "End");
+    const menuRow = async () => {
+      opener.focus();
+      await act(() => opener.click());
+      await vi.waitFor(() => expect(item("Copy invite code")).toBeDefined());
+      const row = need(item("Copy invite code"), "Invite menu row");
+      await act(() => row.focus());
+      expect(document.activeElement).toBe(row);
+      return row;
+    };
+    const row = await menuRow();
+    await act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(item("Copy invite code")).toBeUndefined();
+    expect(document.activeElement).toBe(opener);
+
+    await menuRow();
+    await act(() => end.focus());
+    expect(item("Copy invite code")).toBeUndefined();
+    expect(document.activeElement).toBe(end);
+    expect(inviteTeammate).not.toHaveBeenCalled();
+    expect(callTeam).not.toHaveBeenCalled();
+    expect(copyText).not.toHaveBeenCalled();
+    expect(presenter.invite).not.toHaveBeenCalled();
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+  });
+
   it("invites a teammate by name only when asked, and never where the team cannot be told", async () => {
     await start();
     expect(inviteTeammate).not.toHaveBeenCalled();
@@ -1309,6 +1339,36 @@ describe("joining with one press", () => {
     expect(toast.mock.lastCall?.[0]).toContain("another walkthrough");
     expect(openRoom).toHaveBeenCalledTimes(1);
     await rerender();
+  });
+  it.each(["success", "refusal"] as const)("retires a one-press join after leaving and returning to its workspace (%s)", async result => {
+    let resolveRoom!: (value: typeof room) => void;
+    let rejectRoom!: (reason: Error) => void;
+    const held = new Promise<typeof room>((resolve, reject) => { resolveRoom = resolve; rejectRoom = reject; });
+    openRoom.mockReturnValueOnce(held);
+    const listeners = contextListeners.size;
+    const pending = join(invite);
+    expect(openRoom).toHaveBeenCalledExactlyOnceWith(mini.collab, invite.room);
+
+    await changeContext({ ...originalContext, workspace: "ws-other" });
+    await changeContext(originalContext);
+    await act(async () => {
+      if (result === "success") resolveRoom(room);
+      else rejectRoom(new Error("fixture refusal"));
+      await pending;
+    });
+    await rerender(); // Stock can have started a follower; afterEach must still be able to leave it.
+    expect(walkthroughOn()).toBe(false);
+    expect(follow).not.toHaveBeenCalled();
+    expect(room.close).toHaveBeenCalledTimes(result === "success" ? 1 : 0);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(contextListeners.size).toBe(listeners);
+    expect(openTab).not.toHaveBeenCalled();
+
+    await act(async () => { await join(invite); });
+    await rerender();
+    expect(openRoom).toHaveBeenCalledTimes(2);
+    expect(follow).toHaveBeenCalledExactlyOnceWith(room, invite.presenter);
+    expect(walkthroughOn()).toBe(true);
   });
   it("does not join one's own, and says when the room could not be opened", async () => {
     await join({ ...invite, presenter: "u-me" });

@@ -15,10 +15,14 @@ import { labPicture } from "./labScenes";
 import { labGroupId, labGroups } from "./labsGroups";
 import { focusSettingSoon } from "./SettingsUi";
 
+// Decorative glyphs may otherwise fetch an app package icon from the host. The card and route stay real.
+vi.mock("../common/ui", async (load) => ({ ...(await load<typeof import("../common/ui")>()), AppIcon: () => null }));
+
 let root: HTMLElement;
 let core: Record<string, unknown>;
 let perApp: Record<string, Record<string, unknown>>;
 const HERE = [CANVAS_APP, NOTES_APP, FILES_APP];
+const initialBoot = boot.peek();
 const props = { navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() };
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 const mount = async () => { act(() => render(h(Labs, props as never), root)); await settle(); };
@@ -30,15 +34,16 @@ const card = (id: LabId) => root.querySelector(`[data-lab="${id}"]`);
 beforeEach(() => {
   root = document.body.appendChild(document.createElement("div"));
   core = {}; perApp = Object.fromEntries(HERE.map((id) => [id, {}]));
-  apps.value = HERE.map((id) => ({ id, version: "1", manifest: { name: id }, enabled: true })) as never;
-  boot.value = { state: "ready" } as never;
-  localStorage.clear(); labsAt.value = {}; resetLabsForTest();
   vi.spyOn(api, "coreSettings").mockImplementation(async () => structuredClone(core));
   vi.spyOn(api, "saveCoreSettings").mockImplementation((async (patch: Record<string, unknown>) => { for (const [k, v] of Object.entries(patch)) if (v === null) delete core[k]; else core[k] = v; return core; }) as never);
   vi.spyOn(api, "settings").mockImplementation((async (id: string) => ({ ...perApp[id] })) as never);
   vi.spyOn(api, "saveSettings").mockImplementation((async (id: string, patch: Record<string, unknown>) => Object.assign(must(perApp[id]), patch)) as never);
+  // The imported Home arrangement store reads core settings as soon as boot becomes ready. Keep that read on the fake too.
+  localStorage.clear(); labsAt.value = {}; resetLabsForTest();
+  apps.value = HERE.map((id) => ({ id, version: "1", manifest: { name: id }, enabled: true })) as never;
+  boot.value = { state: "ready" } as never;
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); boot.value = initialBoot; vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 it("opens on a few good ones and on every app and part, with how many each has", async () => {
   await mount();
@@ -46,12 +51,12 @@ it("opens on a few good ones and on every app and part, with how many each has",
   const { parts, apps: groups } = labGroups();
   expect(root.querySelectorAll(".lab-tile")).toHaveLength(parts.length + groups.length);
   const canvas = must(groups.find((g) => g.place === CANVAS_APP));
-  expect(root.querySelector(`[data-setting="${labGroupId(CANVAS_APP)}"]`)?.textContent).toContain(`${canvas.labs.length} experiments`);
+  expect(root.querySelector(`[data-group="${labGroupId(CANVAS_APP)}"]`)?.textContent).toContain(`${canvas.labs.length} experiments`);
 });
 
 it("has a page for an app with all of its labs, and one for a lab, and goes back the same way", async () => {
   await mount();
-  await press(root.querySelector(`[data-setting="${labGroupId(CANVAS_APP)}"]`));
+  await press(root.querySelector(`[data-group="${labGroupId(CANVAS_APP)}"]`));
   const canvas = must(labGroups().apps.find((g) => g.place === CANVAS_APP));
   expect(names().sort()).toEqual(canvas.labs.map((l) => l.name).sort());
   const lab = must(canvas.labs[2]);
@@ -70,7 +75,7 @@ it("has a page for an app with all of its labs, and one for a lab, and goes back
 
 it("turns a lab on from its card, says it on its page, and turns all of them off with one Undo", async () => {
   await mount();
-  await press(root.querySelector(`[data-setting="${labGroupId(CANVAS_APP)}"]`));
+  await press(root.querySelector(`[data-group="${labGroupId(CANVAS_APP)}"]`));
   const [a, b] = must(labGroups().apps.find((g) => g.place === CANVAS_APP)).labs.filter((l) => l.switch.kind === "app" && !l.defaultOn && !l.alsoNeeds);
   for (const l of [a, b]) await press(card(must(l).id)?.querySelector('[role="switch"]'));
   expect(card(must(a).id)?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
@@ -101,6 +106,27 @@ it("finds by words, keeps to one app when one is picked, and says so when nothin
   expect(root.querySelector(".lab-tile")).not.toBeNull();
 });
 
+// The ordinary pending-row helper must look past the tiles, not just receive a synthetic reveal event.
+it("takes a current link to an app's Labs page rather than stopping at its tile", async () => {
+  await mount();
+  const id = labGroupId(NOTES_APP);
+  expect(root.querySelectorAll(".lab-tile").length).toBeGreaterThan(0);
+  const stop = focusSettingSoon(id, root, { every: 5 });
+  try {
+    await vi.waitFor(async () => {
+      await settle();
+      expect(root.querySelector(`[data-setting="${id}"] h2`)?.textContent).toBe("Notes");
+    });
+    expect(names().sort()).toEqual(must(labGroups().apps.find((g) => g.place === NOTES_APP)).labs.map((l) => l.name).sort());
+    expect(api.saveSettings).not.toHaveBeenCalled();
+    expect(api.saveCoreSettings).not.toHaveBeenCalled();
+    expect(props.openApp).not.toHaveBeenCalled();
+    await press(button("All experiments"));
+    expect(root.querySelector(`[data-group="${id}"]`)).not.toBeNull();
+    expect(root.querySelector(`[data-setting="${id}"]`)).toBeNull();
+  } finally { stop(); }
+});
+
 it("takes a link to a lab to that lab's page and lights its switch", async () => {
   await mount();
   const id = must(labGroups().apps.find((g) => g.place === NOTES_APP)?.labs[0]).id;
@@ -109,6 +135,7 @@ it("takes a link to a lab to that lab's page and lights its switch", async () =>
   expect(root.querySelector(".lab-hero h2")?.textContent).toBe(labById(id)?.name);
 });
 
+// This persistence flow mounts the full Labs list twice in Happy DOM.
 it("keeps the list one press away, and remembers which of the two was picked", async () => {
   await mount();
   await press(button("List"));
@@ -118,7 +145,7 @@ it("keeps the list one press away, and remembers which of the two was picked", a
   expect(root.querySelector("details.lab-group")).not.toBeNull();
   await press(button("Cards"));
   expect(root.querySelector(".lab-explore")).not.toBeNull();
-});
+}, 20_000);
 
 it("knows for every lab what to draw, and for some what to say first", () => {
   for (const l of LABS) expect(labPicture(l).scene, l.id).toBeTruthy();

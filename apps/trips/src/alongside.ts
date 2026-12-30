@@ -107,7 +107,9 @@ export async function takeOff(invoke: Invoke | undefined, trip: string): Promise
 }
 /** Puts a trip's days on the person's Schedule, or gives the ones that are there its days and its name. */
 export async function putOn(invoke: Invoke | undefined, trip: Dated, today: string): Promise<boolean> {
-  const there = (await onSchedule(invoke, trip.id)) ?? [];
+  const there = await onSchedule(invoke, trip.id);
+  // A refused read is not an empty Schedule: its old days must be found before a retry creates or moves anything.
+  if (!there) return false;
   return run(invoke, stepsTo(there, trip, there.some((e) => e.title !== trip.name), today));
 }
 /** The days that stand there for the trip `was` are for `trip` from now on: a shared trip ended, and what the person put in it is a trip of their own.

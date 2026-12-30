@@ -78,13 +78,15 @@ describe("what an app with tables shares when it says nothing", () => {
 type Handle = { watch(fn: (rows: SharedRecordRow[], info: RecordsInfo) => void): () => void; choose(): Promise<RecordsInfo>; list(): Promise<{ rows: SharedRecordRow[]; info: RecordsInfo }> };
 
 /** The page over a host that keeps `sets`; `answer` decides what a watch says. */
-async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unknown), o: { kv?: Record<string, unknown>; answer?: (app: string) => unknown; away?: (known: unknown) => unknown[]; preview?: boolean } = {}) {
+async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unknown), o: { kv?: Record<string, unknown>; answer?: (app: string) => unknown; readProblem?: () => unknown; beforeChoice?: () => Promise<void>; away?: (known: unknown) => unknown[]; preview?: boolean } = {}) {
   const { Window: HappyWindow } = await import("happy-dom");
   const iso = new HappyWindow();
   const win = iso as unknown as Window & { __mb: { kv(h: unknown, o?: unknown): unknown; start(fn: (l: unknown, s: unknown, m: unknown) => unknown): Promise<void> } };
   new Function("window", "document", "addEventListener", appBootSource(surfacesOf(PAGE), PAGE))(win, iso.document, iso.addEventListener.bind(iso));
   const kv = o.kv ?? {};
   const watched: string[] = [];
+  const changes = new Set<(keys: string[] | null) => void>();
+  let finds = 0;
   let push: (ev: { watchId?: string; changed?: boolean; ended?: boolean }) => void = () => {};
   const rows: Record<string, unknown[]> = {
     "local.crm": [{ _id: "c2", name: "Zed & Co", city: "Oslo" }, { _id: "c1", name: "Acme", city: "Rome" }, { _id: null, name: "Too long an id" }],
@@ -94,11 +96,15 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
     ...(o.preview ? { dump: () => ({}) } : {}),
     cap: async (c: string, op: string, args: Record<string, unknown>) => {
       if (c === "storage.kv") {
-        if (op === "get") return { value: kv[args.key as string] ?? null };
+        if (op === "get") {
+          if (args.key === "records/v1/customer") await o.beforeChoice?.();
+          return { value: kv[args.key as string] ?? null };
+        }
         if (op === "set") kv[args.key as string] = args.value;
         return op === "getPrefix" ? { entries: [] } : { ok: true };
       }
       if (op === "find") {
+        finds += 1;
         if (typeof sets === "function") return sets();
         return { sets: sets.map((s) => ({ allowed: false, ...s })), away: o.away?.(args.known) ?? [] };
       }
@@ -108,9 +114,14 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
         if (other) throw other;
         return { watchId: `w-${args.app}`, leaseMs: 60_000, data: { rows: rows[args.app as string] } };
       }
-      if (op === "read") return { rows: rows[args.app as string] };
+      if (op === "read") {
+        const problem = o.readProblem?.();
+        if (problem) throw problem;
+        return { rows: rows[args.app as string] };
+      }
       return { ok: true };
     },
+    watch: (fn: (keys: string[] | null) => void) => { changes.add(fn); return () => changes.delete(fn); },
     onSharedEvent: (fn: typeof push) => {
       push = fn;
       return () => {};
@@ -122,7 +133,7 @@ async function page(sets: Array<typeof CRM & { allowed?: boolean }> | (() => unk
   });
   const seen: Array<[SharedRecordRow[], RecordsInfo]> = [];
   const last = () => seen.at(-1)!;
-  return { iso, handle, kv, watched, rows, seen, last, push: (ev: Parameters<typeof push>[0]) => push(ev), watch: () => handle.watch((r, i) => seen.push([r, i])) };
+  return { iso, handle, kv, watched, rows, seen, last, finds: () => finds, changed: () => { for (const fn of [...changes]) fn(["records/v1/customer"]); }, push: (ev: Parameters<typeof push>[0]) => push(ev), watch: () => handle.watch((r, i) => seen.push([r, i])) };
 }
 
 describe("mini.records in the page", () => {
@@ -155,6 +166,81 @@ describe("mini.records in the page", () => {
     const got = await two.handle.list();
     expect(got.rows.map((r) => r.name)).toEqual(["Acme", "Bella", "Zed & Co"]);
     await Promise.all([one.iso.happyDOM.close(), two.iso.happyDOM.close()]);
+  });
+
+  it("clears only a confirmed unavailable source and recovers from a fresh watch read without asking", async () => {
+    let problem: unknown;
+    const both = { apps: [{ app: "local.crm", set: "customers", appName: "Clients" }] };
+    const p = await page([{ ...CRM, allowed: true }], { kv: { "records/v1/customer": both }, readProblem: () => problem });
+    const stop = p.watch();
+    try {
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("ready"));
+      expect(p.last()[0].map((r) => r.name)).toEqual(["Acme", "Zed & Co"]);
+      problem = Object.assign(new Error("The source is temporarily unreachable."), { detail: { reason: "failed" } });
+      p.push({ watchId: "w-local.crm", changed: true });
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("problem"));
+      expect(p.last()[0].map((r) => r.name)).toEqual(["Acme", "Zed & Co"]);
+      problem = Object.assign(new Error("Clients could not give its data now."), { detail: { reason: "source_unavailable" } });
+      p.push({ watchId: "w-local.crm", changed: true });
+      await vi.waitFor(() => expect(p.last()[0]).toEqual([]));
+      expect(p.last()[1]).toMatchObject({ state: "problem", more: false });
+      expect(p.last()[1].sources[0]).toMatchObject({ state: "problem", count: 0 });
+      problem = undefined;
+      p.rows["local.crm"] = [{ _id: "c1", name: "Current" }];
+      p.push({ watchId: "w-local.crm", changed: true });
+      await vi.waitFor(() => expect(p.last()[0].map((r) => r.name)).toEqual(["Current"]));
+      expect(p.last()[1].state).toBe("ready");
+      expect(p.watched).toEqual(["local.crm"]);
+    } finally { stop(); await p.iso.happyDOM.close(); }
+  });
+
+  it("retires previous rows after a fresh explicit grant refusal without asking again", async () => {
+    let allowed = true;
+    const had = { apps: [{ app: "local.crm", set: "customers", appName: "Clients" }] };
+    const p = await page(() => ({ sets: [{ ...CRM, allowed }] }), { kv: { "records/v1/customer": had } });
+    const stop = p.watch();
+    try {
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("ready"));
+      expect(p.last()[0].map((r) => r.name)).toEqual(["Acme", "Zed & Co"]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const then = p.finds();
+      allowed = false;
+      p.changed();
+      await vi.waitFor(() => expect(p.finds()).toBeGreaterThan(then));
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("asks"));
+      expect(p.last()[0]).toEqual([]);
+      expect(p.last()[1].sources[0]).toMatchObject({ count: 0, state: "asks" });
+      p.push({ watchId: "w-local.crm", changed: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(p.last()[0]).toEqual([]);
+      expect(p.watched).toEqual(["local.crm"]);
+    } finally { stop(); await p.iso.happyDOM.close(); }
+  });
+
+  it("does not let an older discovery restore access after a newer refusal", async () => {
+    let allowed = true, reads = 0;
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const chosen = { apps: [{ app: "local.crm", set: "customers", appName: "Clients" }] };
+    const p = await page(() => ({ sets: [{ ...CRM, allowed }] }), {
+      kv: { "records/v1/customer": chosen }, beforeChoice: async () => { if (++reads === 2) await paused; },
+    });
+    const stop = p.watch();
+    try {
+      // Current findAll reads the chosen sources before the discovery; only its separate
+      // companion choice read is held, so the first discovery can finish.
+      await vi.waitFor(() => expect([p.finds(), reads]).toEqual([1, 2]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      allowed = false;
+      p.changed();
+      await vi.waitFor(() => expect(p.finds()).toBe(2));
+      await vi.waitFor(() => expect(p.last()[1].state).toBe("asks"));
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(p.last()[1].state).toBe("asks");
+      expect(p.last()[0]).toEqual([]);
+      expect(p.watched).toEqual([]);
+    } finally { release(); stop(); await p.iso.happyDOM.close(); }
   });
 
   it("says plainly that an app is gone, said no to, or that there is none", async () => {

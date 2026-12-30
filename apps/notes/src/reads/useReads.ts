@@ -17,6 +17,7 @@ import type { Announce, NoteJump } from "../ui/types";
 import * as m from "./model";
 
 type Room = CollabRoom<m.Value, unknown>;
+type ReadOwner = { notes: NotesRoom; key: string; actor: string };
 const LIMITS = { entries: 2_000, bytes: 4 * 1024 * 1024 }, HIDDEN_KEPT = 200;
 export const LAB = "labsNoteReads";
 export const READS_OFF = "Turn on “Ask people to read this” in Settings › Advanced › Labs to answer here.";
@@ -90,25 +91,32 @@ export function useReads({ notes, noteId, text, announce, jump, onJumped }: {
 }): Reads | null {
   const lab = useLabSwitch(LAB);
   const scopeKey = lab && notes && notes.scope.kind !== "personal" ? notes.scope.key : null;
-  const [room, setRoom] = useState<Room | null>(null);
-  const [failed, setFailed] = useState(false);
+  const actor = notes?.scope.self?.id ?? "";
+  const owner = useMemo<ReadOwner | null>(() => scopeKey && notes ? { notes, key: scopeKey, actor } : null, [notes, scopeKey, actor]);
+  const currentOwner = useRef(owner); currentOwner.current = owner;
+  const [joined, setJoined] = useState<{ owner: ReadOwner; room: Room | null; failed: boolean } | null>(null);
+  // A replacement view must never paint or read the previous room while the new one is opening.
+  const room = owner && joined?.owner === owner && joined.room && joined.room.scope.key === owner.key && (joined.room.scope.self?.id ?? "") === owner.actor ? joined.room : null;
+  const failed = !!owner && joined?.owner === owner && joined.failed;
   const [version, bump] = useState(0);
   const [busy, setBusy] = useState(false);
   const changed = () => bump((n) => n + 1);
 
   useEffect(() => {
-    setRoom(null); setFailed(false);
+    setJoined(null);
     const c = collabApi();
-    if (!scopeKey || !c) return;
+    if (!owner || !c) return;
     let gone = false, mine: Room | null = null, offs: (() => void)[] = [];
+    const retired = () => gone || currentOwner.current !== owner;
+    const fail = () => { if (!retired()) setJoined({ owner, room: null, failed: true }); };
     c.room<m.Value, unknown>(m.READS_ROOM, { validate: m.problemWith, notifySetConfirmation: true, presenceMs: 0 }).then((r) => {
-      if (gone || r.scope.key !== scopeKey) { r.close(); if (!gone) setFailed(true); return; }
+      if (retired() || r.scope.key !== owner.key || (r.scope.self?.id ?? "") !== owner.actor) { r.close(); fail(); return; }
       mine = r;
       offs = (["change", "access", "status", "unsent"] as const).map((k) => r.subscribe(k, changed));
-      setRoom(r);
-    }, () => { if (!gone) setFailed(true); });
+      setJoined({ owner, room: r, failed: false });
+    }, fail);
     return () => { gone = true; for (const off of offs) off(); mine?.close(); };
-  }, [scopeKey]);
+  }, [owner]);
 
   const me = room?.scope.self?.id ?? "";
   const readable = !!room && room.status !== "closed" && room.status !== "access-removed";

@@ -16,6 +16,7 @@ vi.mock("@mini/sdk", async (original) => {
     ...sdk,
     mini: {
       get settings() { return fx.settings; },
+      get visible() { return document.visibilityState !== "hidden"; },
       on: (ev: string, cb: (s: unknown) => void) => {
         const set = fx.listeners.get(ev) ?? new Set(); set.add(cb); fx.listeners.set(ev, set);
         return () => { set.delete(cb); };
@@ -227,4 +228,76 @@ describe("the sketch, since you last looked", () => {
     await act(() => { vi.advanceTimersByTime(SEEN_AFTER_MS * 2); });
     expect(lastLooked("s1")).toEqual(BEFORE);
   });
+  it("an observed hidden then shown round trip restarts the entire look, even in one render", async () => {
+    vi.useFakeTimers();
+    markLooked("s1", BEFORE);
+    await show(AFTER);
+    await act(() => { toggle()?.click(); });
+    await act(() => { vi.advanceTimersByTime(SEEN_AFTER_MS - 100); });
+    await act(() => {
+      for (const cb of fx.listeners.get("visibility") ?? []) cb(false);
+      for (const cb of fx.listeners.get("visibility") ?? []) cb(true);
+      vi.advanceTimersByTime(200);
+    });
+    expect(lastLooked("s1")).toEqual(BEFORE);
+    await act(() => { vi.advanceTimersByTime(SEEN_AFTER_MS + 10); });
+    expect(lastLooked("s1")).toEqual(AFTER);
+  });
+
+  it("an observed Lab Off then On round trip restarts the entire look, even in one render", async () => {
+    vi.useFakeTimers();
+    markLooked("s1", BEFORE);
+    await show(AFTER);
+    await act(() => { toggle()?.click(); });
+    await act(() => { vi.advanceTimersByTime(SEEN_AFTER_MS - 100); });
+    await act(() => {
+      fx.settings = {};
+      for (const cb of fx.listeners.get("settings") ?? []) cb(fx.settings);
+      fx.settings = { labsTrail: true };
+      for (const cb of fx.listeners.get("settings") ?? []) cb(fx.settings);
+      vi.advanceTimersByTime(200);
+    });
+    expect(lastLooked("s1")).toEqual(BEFORE);
+    await act(() => { vi.advanceTimersByTime(SEEN_AFTER_MS + 10); });
+    expect(lastLooked("s1")).toEqual(AFTER);
+  });
+
+  it("does not mark a retired Seen press between Lab Off and the next paint", async () => {
+    markLooked("s1", BEFORE);
+    await show(AFTER);
+    const old = seenButton();
+    expect(old).not.toBeNull();
+    await act(() => {
+      fx.settings = {};
+      for (const cb of fx.listeners.get("settings") ?? []) cb(fx.settings);
+      old?.click();
+    });
+    expect(lastLooked("s1")).toEqual(BEFORE);
+    expect(root.innerHTML).toBe("");
+    await act(() => {
+      fx.settings = { labsTrail: true };
+      for (const cb of fx.listeners.get("settings") ?? []) cb(fx.settings);
+    });
+    await act(() => seenButton()?.click());
+    expect(lastLooked("s1")).toEqual(AFTER);
+  });
+
+  it("starts a new full look after a preview opened in a hidden document becomes visible", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      markLooked("s1", BEFORE);
+      await show(AFTER);
+      await act(() => { toggle()?.click(); });
+      await act(() => { vi.advanceTimersByTime(SEEN_AFTER_MS * 2); });
+      expect(lastLooked("s1")).toEqual(BEFORE);
+      visibility.mockReturnValue("visible");
+      await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await act(() => { vi.advanceTimersByTime(SEEN_AFTER_MS - 100); });
+      expect(lastLooked("s1")).toEqual(BEFORE);
+      await act(() => { vi.advanceTimersByTime(200); });
+      expect(lastLooked("s1")).toEqual(AFTER);
+    } finally { visibility.mockRestore(); }
+  });
+
 });

@@ -43,10 +43,15 @@ export function TablePiece({ head, rows, aligns, title, live, inert }: TableGive
           <thead><tr>{head.map((h, c) => {
             const on = sort?.column === c ? (sort.down ? "descending" : "ascending") : undefined, called = plain.head[c] || `column ${c + 1}`;
             const next = on === "descending" ? "Back to the order of the answer" : `Sort by ${called}${on ? ", the other way round" : ""}`;
-            // keys-ok: the button in the heading does the same. The words stay words, to be selected and highlighted.
+            // The words stay selectable. The native sort button is the Tab stop; when the heading itself has focus, its keys also sort.
             return (
               <th key={c} scope="col" aria-sort={on} class={`${h.raw.length <= 24 ? "short" : ""}${several ? " sorts" : ""}`} style={side(c)}
-                onClick={several ? (e) => { if (!(e.target as Element).closest("a,button") && !String(getSelection?.() ?? "")) by(c); } : undefined}>
+                tabIndex={several ? -1 : undefined}
+                onClick={several ? (e) => { if (!(e.target as Element).closest("a,button") && !String(getSelection?.() ?? "")) by(c); } : undefined}
+                onKeyDown={several ? (e) => {
+                  if (e.target !== e.currentTarget || e.defaultPrevented || e.repeat || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); by(c); }
+                } : undefined}>
                 {h.shown}{several && <button type="button" class="pc-sort pc-off" aria-label={next} title={next} onClick={() => by(c)}><Icon name={on === "descending" ? "down" : "up"} size={11} /></button>}
               </th>
             );

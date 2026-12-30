@@ -156,8 +156,17 @@ export function App() {
   /** What a teammate's link names, as soon as the list is known. */
   const [askedTeam, setAskedTeam] = useState<string | null>(null), toArticle = useRef(false);
   /** One of the person's own saved pages, from what it is linked to in another app. */
-  const [linked, setLinked] = useState<string | null>(null);
-  useEffect(() => mini.shared?.onOpen?.((key) => { const id = mineId(key); if (id) setLinked(id); else setAskedTeam(key); }), []);
+  const [linked, setLinked] = useState<{ id: string } | null>(null);
+  const linkedOwner = useRef<typeof linked>(null);
+  useEffect(() => {
+    const off = mini.shared?.onOpen?.((key) => {
+      const id = mineId(key), next = id ? { id } : null;
+      linkedOwner.current = next;
+      setLinked(next);
+      if (!id) setAskedTeam(key);
+    });
+    return () => { linkedOwner.current = null; off?.(); };
+  }, []);
   /** A link does not take away what is half written, in a window or as a word to watch for: it says so, and everything stays. */
   const inTheWay = () => {
     const on = !!document.querySelector('[role="dialog"]') || [...document.querySelectorAll<HTMLInputElement>(".words-add input")].some((i) => i.value.trim());
@@ -167,7 +176,13 @@ export function App() {
   useEffect(() => {
     if (!linked || !state.ready) return;
     setLinked(null);
-    void store.renewSaved().then(() => { if (store.state.saved.some((p) => p.id === linked && !p.auto)) { if (!inTheWay()) go({ saved: linked }); } else if (!store.state.error) store.toast({ text: "This article is not here any more." }); });
+    const current = () => linkedOwner.current === linked;
+    if (!current()) return;
+    void store.renewSaved(current).then(() => {
+      if (!current()) return;
+      if (store.state.saved.some((p) => p.id === linked.id && !p.auto)) { if (!inTheWay()) go({ saved: linked.id }); }
+      else if (!store.state.error) store.toast({ text: "This article is not here any more." });
+    });
   }, [linked, state.ready]);
   useEffect(() => {
     if (!askedTeam || !state.ready || !team?.articles) return;

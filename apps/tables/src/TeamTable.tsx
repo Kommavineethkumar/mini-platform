@@ -4,7 +4,7 @@ import { AskForAccess, Banner, BusyButton, Button, Dialog, Field, formatShortcut
 import { mini } from "@mini/sdk";
 import { DeletedShared } from "@mini/past";
 import type { CollabScope } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Grid, type GridRowsMore, RowMenu } from "./parts";
 import { copyOf, type Listed, nameFor, removedWords } from "./teamTables";
 import { told, useOnShow } from "./told";
@@ -25,7 +25,13 @@ export interface TeamTableProps {
 export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, onWaiting, say }: TeamTableProps) {
   useOnShow(table.id, table.name);
   const t = useTeamRows(scope, table, { ...say, did: (words) => told(words) });
-  const [finding, setFinding] = useState(false), [asking, setAsking] = useState(false), [removed, setRemoved] = useState(false), [naming, setNaming] = useState(false);
+  const canTakeOff = !!scope.self && scope.capabilities.canRead && scope.capabilities.canWrite && !!t.sheet && !t.unseen && t.status !== "access-removed" && t.status !== "closed" && team.mayTakeOff(table) && team.mayWrite;
+  const takeKey = canTakeOff ? JSON.stringify([scope.key, scope.self?.id, scope.role, table]) : null;
+  const takeReview = useRef<{ key: string | null; ticket: object | null }>({ key: null, ticket: null });
+  if (takeReview.current.key !== takeKey) takeReview.current = { key: takeKey, ticket: null };
+  const takeOwner = takeReview.current;
+  useLayoutEffect(() => () => { takeReview.current.ticket = null; }, []);
+  const [finding, setFinding] = useState(false), [asking, setAsking] = useState<object | null>(null), [removed, setRemoved] = useState(false), [naming, setNaming] = useState(false);
   const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; more: GridRowsMore; key: number } | null>(null);
   const [scrolled, setScrolled] = useState<{ top: number; left: number }>();
   const grid = useRef<Reveal | null>(null), find = useRef<HTMLInputElement>(null);
@@ -47,6 +53,19 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, onWai
   const go = (row: number | null) => { if (row !== null) requestAnimationFrame(() => { grid.current?.reveal(row, 0); grid.current?.focus(); }); };
   const { sheet, rows, all } = t, words = t.words.trim(), write = t.mayWrite;
   const leaveFind = () => { if (!t.words) setFinding(false); grid.current?.focus(); };
+  const takeAsked = asking !== null && takeOwner.ticket === asking && takeKey !== null;
+  const openTake = () => {
+    if (!takeKey || takeReview.current !== takeOwner) return;
+    const ticket = {};
+    takeOwner.ticket = ticket;
+    setAsking(ticket);
+  };
+  const closeTake = () => {
+    if (!takeAsked || takeReview.current !== takeOwner || takeOwner.ticket !== asking) return false;
+    takeOwner.ticket = null;
+    setAsking(null);
+    return true;
+  };
 
   return <>
     <div class="tbar" role="toolbar" aria-label={`Table ${table.name}`}>
@@ -66,7 +85,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, onWai
           {t.words && <button type="button" class="find-x" aria-label="Clear the words" title="Clear the words" onClick={() => { t.setWords(""); find.current?.focus(); }}><Icon name="x" size={12} /></button>}
         </div>
         <span class="find-open"><IconButton icon="search" label="Find" shortcut="Mod+F" pressed={finding || !!t.words} onClick={() => { if (finding || t.words) { setFinding(false); t.setWords(""); } else startFind(); }} /></span>
-        <More canUndo={t.canUndo && write} onUndo={() => void t.undo()} onRename={team.mayWrite && write ? () => setNaming(true) : undefined} onRemoved={t.removed && write ? () => setRemoved(true) : undefined} onCopy={() => onCopy(copyOf(table, t.placed))} onTakeOff={team.mayTakeOff(table) && team.mayWrite ? () => setAsking(true) : undefined} />
+        <More canUndo={t.canUndo && write} onUndo={() => void t.undo()} onRename={team.mayWrite && write ? () => setNaming(true) : undefined} onRemoved={t.removed && write ? () => setRemoved(true) : undefined} onCopy={() => onCopy(copyOf(table, t.placed))} onTakeOff={canTakeOff ? openTake : undefined} />
       </>}
     </div>
     <div class="line"><Line t={t} id={table.id} place={team.place} columns={table.columns.length} by={table.by.id === team.me.id ? "" : table.by.name} /></div>
@@ -86,8 +105,8 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, onWai
     {naming && <Rename team={team} table={table} onClose={() => setNaming(false)} />}
     {removed && t.removed && <DeletedShared past={t.removed} what="rows" place={team.place} there={() => false} describe={(some) => removedWords(some, table.columns)}
       sure="Delete it for good? Nobody can bring it back then." onBack={(g) => t.bringBack(g.value)} onClose={() => setRemoved(false)} />}
-    {asking && <Dialog alert title={`Take “${table.name}” off?`} sub={`It goes away for everyone in ${team.place}. For 30 days it can be brought back from “Recently deleted tables” on the first page.`} width={400} onClose={() => setAsking(false)}
-      footer={<><Button onClick={() => setAsking(false)}>Keep it</Button><Button kind="danger" onClick={() => { setAsking(false); onTakeOff(table); }}>Take it off</Button></>} />}
+    {takeAsked && <Dialog alert title={`Take “${table.name}” off?`} sub={`It goes away for everyone in ${team.place}. For 30 days it can be brought back from “Recently deleted tables” on the first page.`} width={400} onClose={() => { closeTake(); }}
+      footer={<><Button onClick={() => { closeTake(); }}>Keep it</Button><Button kind="danger" onClick={() => { if (closeTake()) onTakeOff(table); }}>Take it off</Button></>} />}
   </>;
 }
 

@@ -766,7 +766,12 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
     if (!host.request) throw new MiniApiError("network_error", "No host connection for team rooms.");
     try { return await host.request<R>(method, path, body); }
-    catch (e) { if (isAccessRemoved(e)) removeAccess(); throw e; }
+    catch (e) {
+      // A made app can revoke this room's read level without changing workspace access.
+      // A write refusal alone does not mean the person may no longer read it.
+      if (isAccessRemoved(e) || (method === "GET" && e instanceof MiniApiError && e.status === 403 && isRecord(e.detail) && e.detail.code === "collab_forbidden")) removeAccess();
+      throw e;
+    }
   }
 
   const listeners = new Set<(m: CollabDriverEvent) => void>();

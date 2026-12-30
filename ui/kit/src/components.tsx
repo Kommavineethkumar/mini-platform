@@ -385,13 +385,13 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
     const el = end.current;
     const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
     if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
-    const fit = () => {
+    const fitTrailing = () => {
       input.style.paddingInlineEnd = "";
       const room = el.offsetWidth + 12;
       if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingInlineEnd) || 0)) input.style.paddingInlineEnd = `${room}px`;
     };
-    fit();
-    const ro = new ResizeObserver(fit);
+    fitTrailing();
+    const ro = new ResizeObserver(fitTrailing);
     ro.observe(el);
     return () => { ro.disconnect(); input.style.paddingInlineEnd = ""; };
   }, [on]);
@@ -662,9 +662,9 @@ function ClickableCard({ children, style, onClick, selected }: { children?: Comp
   });
   const button = !inner;
   const press = (e: KeyboardEvent) => {
-    if (e.target !== e.currentTarget || e.defaultPrevented || (e.key !== "Enter" && e.key !== " ")) return;
+    if (e.target !== e.currentTarget || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
-    onClick();
+    if (!e.repeat) onClick();
   };
   return (
     <div ref={ref} class="card" role={button ? "button" : undefined} tabIndex={button ? 0 : undefined} aria-current={button && selected ? "true" : undefined}

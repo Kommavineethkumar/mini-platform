@@ -883,6 +883,77 @@ describe("X-ray, following a reload while site information stays open", () => {
   beforeEach(() => { loadsBefore.value = {}; xrayKept.value = new Set(); cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.paused = false; cutState.reloads = []; });
   afterEach(() => { cutState.page = ""; cutState.sites = []; });
 
+  it("drops the initial count receipt if the same view has begun another load", async () => {
+    firstLoad();
+    cutState.noted.length = 0;
+    let finish!: (r: unknown) => void;
+    origins.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await at();
+    expect(origins).toHaveBeenCalledTimes(1);
+    expect(finish).toBeTypeOf("function");
+    await at({ loading: true });
+    await act(async () => { finish({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://old.test", 13)] }); }); await settle();
+    expect(cutState.noted).toEqual([]);
+    expect(root.textContent).not.toContain("old.test");
+    nextLoad(200);
+    await at({ loading: false });
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(cutState.noted).toEqual([["wv_1", expect.objectContaining({ since: 200 })]]);
+    expect(refresh()).toBe("Updated for the page's latest load.");
+  });
+
+  it("drops a held Watch count receipt from before a same-view reload", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      firstLoad();
+      cutState.noted.length = 0;
+      await at();
+      await act(async () => { button("Watch").click(); }); await settle();
+      let finish!: (r: unknown) => void;
+      origins.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const tick = async () => { await act(async () => { vi.advanceTimersByTime(2000); }); await settle(); };
+      await tick();
+      expect(origins).toHaveBeenCalledTimes(2);
+      expect(finish).toBeTypeOf("function");
+      await at({ loading: true }); await at({ loading: false });
+      expect(origins).toHaveBeenCalledTimes(2);
+      await act(async () => { finish({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://old.test", 13)] }); }); await settle();
+      expect(cutState.noted).toHaveLength(1);
+      expect(root.textContent).not.toContain("old.test");
+      nextLoad(200);
+      await tick();
+      expect(origins).toHaveBeenCalledTimes(3);
+      expect(cutState.noted).toHaveLength(2);
+      expect(cutState.noted.at(-1)).toEqual(["wv_1", expect.objectContaining({ since: 200 })]);
+      expect(button("Watch").getAttribute("aria-pressed")).toBe("true");
+    } finally { await act(async () => { render(null, root); }); vi.useRealTimers(); }
+  });
+
+  it.each([false, true])("drops a held stored-site receipt from before a same-view load (rejected: %s)", async (rejected) => {
+    firstLoad();
+    let finish!: (r: unknown) => void, fail!: (e: unknown) => void;
+    stored.mockImplementationOnce(() => new Promise((resolve, reject) => { finish = resolve; fail = reject; }));
+    await at();
+    expect(stored).toHaveBeenCalledTimes(1);
+    expect(finish).toBeTypeOf("function");
+    expect(fail).toBeTypeOf("function");
+    expect(root.querySelector(".xray-stored")).toBeNull();
+    await at({ loading: true });
+    expect(stored).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      if (rejected) fail({ code: "unsupported" });
+      else finish({ top: "https://old.test", cookies: null, local: { keys: 91, bytes: 1024 }, session: null });
+    }); await settle();
+    expect(root.querySelector(".xray-stored")).toBeNull();
+    nextLoad(200);
+    stored.mockResolvedValue({ top: "https://news.test", cookies: null, local: { keys: 3, bytes: 1024 }, session: null });
+    await at({ loading: false });
+    expect(stored).toHaveBeenCalledTimes(2);
+    expect(root.querySelector(".xray-stored")?.textContent).toContain("(3 entries)");
+    expect(root.querySelector(".xray-stored")?.textContent).not.toContain("91 entries");
+    expect(overlay).not.toHaveBeenCalled();
+  });
+
   it("reads the page again once the Reload after a cut finishes, and shows what the cut changed without closing", async () => {
     firstLoad();
     await at();

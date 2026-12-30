@@ -31,9 +31,10 @@ export function partAt(state: EditorState, list: readonly Section[], pos: number
   while (from < within.to && empty(from)) from++;
   let to = from;
   if (empty(from)) return { from: line, to: line };
+  if (from !== line) { const next = partAt(state, list, doc.line(from).from); return { from: Math.min(next.from, line), to: next.to }; }
   while (from > within.from && !empty(from - 1)) from--;
   while (to < within.to && !empty(to + 1)) to++;
-  return to - from < LONG ? { from: Math.min(from, line), to } : blockAt(state, line);
+  return to - from < LONG ? { from, to } : blockAt(state, line);
 }
 /** In code without an empty line: the block around the line by its indents, or when that is long too, the line with what belongs under it. */
 function blockAt({ doc, tabSize }: EditorState, line: number): { from: number; to: number } {

@@ -819,8 +819,16 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   const [reactAt, setReactAt] = useState<MenuAt | null>(null);
   const reactPick = (k: ReactionKind) => () => { setReactAt(null); act.react(view, k); };
   // Who voted (WhoVoted.tsx): from the menu's row, or by holding the vote button.
-  const [votersAt, setVotersAt] = useState<MenuAt | null>(null);
-  const holdVote = useHoldPress(view.voters.length > 0, (b) => { const r = b.getBoundingClientRect(); setVotersAt({ x: r.left, y: r.bottom + 4 }); });
+  const votersShown = !veiled && view.voters.length > 0;
+  const votersVisit = useMemo(() => ({ id: view.id, meId, votersShown }), [view.id, meId, votersShown]);
+  const currentVotersVisit = useRef(votersVisit);
+  currentVotersVisit.current = votersVisit;
+  const [votersAt, setVotersAt] = useState<{ at: MenuAt; visit: object } | null>(null);
+  const voterMenu = votersShown && votersAt?.visit === votersVisit ? votersAt.at : null;
+  const openVotersAt = (at: MenuAt | null) => {
+    if (at && votersShown && currentVotersVisit.current === votersVisit && !frameHidden()) setVotersAt({ at, visit: votersVisit });
+  };
+  const holdVote = useHoldPress(votersShown, (b) => { const r = b.getBoundingClientRect(); openVotersAt({ x: r.left, y: r.bottom + 4 }); }, votersVisit);
   // Stickers and stamps (Labs): the set to pick from, opened from the card's menu.
   const [stickAt, setStickAt] = useState<MenuAt | null>(null);
   // Replace rows in place; Back returns to the opener in this card's menu.
@@ -1028,7 +1036,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
     return rowsOf([
       !one && { key: "picked", rank: 1, row: <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="check" size={14} /></span>{pickedSaid(several)}</div> },
       // Who voted, for people who cannot hover the vote button; it opens their names with their pictures.
-      one && view.voters.length > 0 && { key: "voters", rank: 1, row: <MenuItem icon="up" onClick={pick(() => setVotersAt(menu))}>{votedBy(view.voters)}</MenuItem> },
+      one && votersShown && { key: "voters", rank: 1, row: <MenuItem icon="up" onClick={pick(() => openVotersAt(menu))}>{votedBy(view.voters)}</MenuItem> },
       one && canShow && { key: "screen", rank: 1, sep: true, row: <MenuItem icon={onScreen ? "eyeoff" : "eye"} onClick={pick(() => act.show(onScreen ? null : view.id))}>{onScreen ? "Take off screen" : "Put on screen"}</MenuItem> },
       one && !fixed && { key: "edit", rank: 1, sep: !canShow, row: <MenuItem icon="edit" onClick={pick(startEdit)}>Edit</MenuItem> },
       one && { key: "details", rank: 1, sep: fixed && !canShow, row: <MenuItem icon="list" shortcut={KEYS.details.toUpperCase()} onClick={pick(() => act.details(view))}>{CARD_DETAILS_ROW}</MenuItem> },
@@ -1246,7 +1254,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
           </div>
         </Popover>
       )}
-      {votersAt && view.voters.length > 0 && <WhoVoted x={votersAt.x} y={votersAt.y} voters={view.voters} votes={view.votes} hues={hues} onClose={() => setVotersAt(null)} />}
+      {voterMenu && <WhoVoted x={voterMenu.x} y={voterMenu.y} voters={view.voters} votes={view.votes} hues={hues} onClose={() => { if (currentVotersVisit.current === votersVisit) setVotersAt(null); }} />}
       {stickAt && stuck && (
         <StickerPick x={stickAt.x} y={stickAt.y} label={`Stickers for ${short}`} list={stuck} onClose={() => setStickAt(null)}
           onPick={(k) => { setStickAt(null); act.sticker(view, k, "toggle"); }} />
@@ -2824,7 +2832,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const roundLabOn = useRoundLab();
   // Cards you can pick up (Labs, tactile.ts): on only with the lab and full motion; a card still in the hand when the
   // session closes is put back at once.
-  const tactile = useTactile();
+  const screen = useRef<HTMLElement | null>(null);
+  const tactile = useTactile(screen);
   useEffect(() => dropHeld, []);
   // Weigh up a choice (Labs, DecideSpace.tsx): pros and cons, an impact and effort square, and a decided moment with a record.
   const decideOn = useDecideLab();
@@ -5601,7 +5610,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useHelpKey(openKeys);
   // The keyboard is never left on nothing: when what had it goes (the stage or Full view as the card leaves the screen,
   // a notice put away, a card deleted), it goes to the card that was on screen, else the lane's card, else its add field.
-  const screen = useRef<HTMLElement | null>(null);
   // Hop in (hop.ts): opened from a row, a ticket or the starting-now bar, the screen grows out of what was pressed; when
   // it can't, the session slides in as before.
   const [hop] = useState(() => takeHop());

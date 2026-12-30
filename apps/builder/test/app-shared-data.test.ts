@@ -263,7 +263,7 @@ describe("Builder HTML apps live shared.data", () => {
     const row = (name: string) => ({ name, dueDate: "2026-12-30", amount: 420, paid: false });
     const names = (r: unknown) => (r as { rows: { name: string }[] }).rows.map((x) => x.name);
     /** An app whose person joined round 5 of the sharing, unless `kv` says otherwise. */
-    const rows = async (o: { rooms: (name: string) => unknown; kv?: Record<string, unknown> }) => {
+    const rows = async (o: { rooms: (name: string) => unknown; kv?: Record<string, unknown>; reads?: string[] }) => {
       const src = sharedDataWorkerSource(surfacesOf(OFFER_TABLE_HTML).tables ?? [], OFFER_TABLE_HTML, "ls:", "teamkey1");
       const worker = new Function(`return ${src};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
       const kv: Record<string, unknown> = {
@@ -280,7 +280,10 @@ describe("Builder HTML apps live shared.data", () => {
           cap: async (c: string, op: string, a: { room?: string; scope?: string; key?: string; prefix?: string; keys?: string[] }) => {
             if (c === "collab.room") return o.rooms(String(a.room));
             if (op === "get") return { value: kv[String(a.key)] ?? null };
-            if (op === "list") return { keys: Object.keys(kv).filter((k) => k.startsWith(String(a.prefix))) };
+            if (op === "list") {
+              o.reads?.push(String(a.prefix));
+              return { keys: Object.keys(kv).filter((k) => k.startsWith(String(a.prefix))) };
+            }
             return { values: Object.fromEntries((a.keys ?? []).map((k) => [k, kv[k]])) };
           },
         },
@@ -326,6 +329,38 @@ describe("Builder HTML apps live shared.data", () => {
       expect(names(await rows({ rooms: (r) => (r === "teamkey1.sharing" ? sharing(true) : refuse("forbidden")()) }))).toEqual([]);
     });
 
+    it.each(["control", "table"])("a typed role read refusal from %s does not read private or pending rows", async (where) => {
+      const reads: string[] = [];
+      const deny = () => { throw Object.assign(new Error("Not shared with you."), { code: "forbidden", detail: { code: "collab_forbidden" } }); };
+      await expect(rows({
+        rooms: (r) => where === "control" || r !== "teamkey1.sharing" ? deny() : sharing(true), reads,
+      })).rejects.toMatchObject({ code: "forbidden", detail: { code: "collab_forbidden" } });
+      expect(reads).toEqual([]);
+    });
+
+    it("does not read cached or pending rows offline after a confirmed read refusal", async () => {
+      const reads: string[] = [], kv = { [`${AT}bills/access-removed`]: true };
+      await expect(rows({ rooms: refuse("upstream_error"), kv, reads })).rejects.toMatchObject({ code: "forbidden", detail: { code: "collab_forbidden" } });
+      expect(reads).toEqual([]);
+      // A fresh successful live read is a current receipt, not the retired offline copy.
+      expect(names(await rows({ rooms: (r) => r === "teamkey1.sharing" ? sharing(true) : live, kv }))).toEqual(["Newest", "Cloud hosting"]);
+    });
+
+    it.each(["empty", "only retired"])("team shared data never substitutes private records for %s", async (kind) => {
+      const reads: string[] = [];
+      const entries = kind === "empty" ? [] : [{ id: "tomb", tomb: true, value: { name: "old" } }, { id: "demo", value: { name: "demo", demo: true } }];
+      expect(await rows({ rooms: (r) => r === "teamkey1.sharing" ? sharing(true) : { live: true, entries }, reads })).toEqual({ rows: [] });
+      // The current worker may read this table's pending queue, but neither the private table nor the cached table.
+      expect(reads).toEqual([`${AT}bills/q2/`]);
+    });
+
+    it("keeps a request_denied read refusal distinct from a temporarily unavailable source", async () => {
+      const reads: string[] = [];
+      const deny = () => { throw Object.assign(new Error("Not shared with you."), { code: "request_denied", detail: { code: "collab_forbidden" } }); };
+      await expect(rows({ rooms: (r) => r === "teamkey1.sharing" ? sharing(true) : deny(), reads })).rejects.toMatchObject({ code: "request_denied" });
+      expect(reads).toEqual([]);
+    });
+
     it("come from this device without a connection, with what this person changed meanwhile", async () => {
       expect(names(await rows({ rooms: refuse("upstream_error") }))).toEqual(["On this device"]);
       const kv = {
@@ -335,6 +370,23 @@ describe("Builder HTML apps live shared.data", () => {
       };
       expect(names(await rows({ rooms: refuse("upstream_error"), kv }))).toEqual(["Added offline", "On this device"]);
     });
+  });
+
+  it("keeps the ordinary personal-only offered table read", async () => {
+    const tables = surfacesOf(OFFER_TABLE_HTML).tables ?? [];
+    const src = sharedDataWorkerSource(tables, OFFER_TABLE_HTML, "ls:", "teamkey1");
+    const worker = new Function(`return ${src};`)() as Record<string, (input: unknown, ctx: unknown) => Promise<unknown>>;
+    const calls: string[] = [];
+    const ctx = { cap: async (c: string, op: string) => {
+      calls.push(`${c}/${op}`);
+      if (c === "storage.kv" && op === "list") return { keys: ["tb:bills:r1"] };
+      if (c === "storage.kv" && op === "getMany") return { values: { "tb:bills:r1": { name: "Own", amount: 5 } } };
+      throw new Error("Unexpected call.");
+    } };
+    if (!worker["shared.data.host.v1"]) throw new Error("Missing offered-table read action in fixture.");
+    const result = (await worker["shared.data.host.v1"]({ set: "upcoming" }, ctx)) as { rows: unknown[] };
+    expect(result.rows).toMatchObject([{ _id: "r1", name: "Own", amount: 5 }]);
+    expect(calls).toEqual(["storage.kv/list", "storage.kv/getMany"]);
   });
 
   it("goes on with a watch that ran out in a tab that was not on screen, once the app is shown again", async () => {

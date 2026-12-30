@@ -166,6 +166,24 @@ describe("Card", () => {
     expect(click).toHaveBeenCalledTimes(2);
   });
 
+  it("activates once for an ordinary card key, never for composition or modified keys", () => {
+    const click = vi.fn();
+    act(() => { render(<Card onClick={click}>Workspace</Card>, root); });
+    const card = root.querySelector<HTMLElement>(".card");
+    if (!card) throw new Error("Expected a card");
+    card.focus();
+    expect(key("Enter").defaultPrevented).toBe(true);
+    expect(key("Enter", { repeat: true }).defaultPrevented).toBe(true);
+    expect(key(" ", { repeat: true }).defaultPrevented).toBe(true);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(key("Enter", { isComposing: true }).defaultPrevented).toBe(false);
+    expect(key("Enter", { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(key(" ", { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(key(" ").defaultPrevented).toBe(true);
+    expect(click).toHaveBeenCalledTimes(2);
+  });
+
   it("stays a plain surface when it holds a control of its own, or has no action", () => {
     act(() => { render(<><Card onClick={() => {}}><button type="button">Open</button></Card><Card>Note</Card></>, root); });
     for (const card of root.querySelectorAll<HTMLElement>(".card")) {

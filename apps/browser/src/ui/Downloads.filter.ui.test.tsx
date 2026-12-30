@@ -79,6 +79,42 @@ describe("searching and filtering downloads", () => {
     expect(names()).toHaveLength(4);
   });
 
+  it.each(["kind", "search"])("retires a download's More menu when the %s filter hides its row", async (how) => {
+    live.downloads.value = [row("a.pdf", 1), row("b.png", 2), row("c.png", 3), row("d.zip", 4)];
+    await mount();
+    const more = () => document.body.querySelector<HTMLButtonElement>('button[aria-label="More for a.pdf"]');
+    const shown = () => document.body.querySelector(".dl-more");
+    const search = document.body.querySelector<HTMLInputElement>(".dl-search");
+    if (!search) throw new Error("missing search");
+    await act(() => more()?.click());
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    expect(shown()?.textContent).toContain("Copy address it came from");
+    if (how === "kind") {
+      const images = chip("Images");
+      if (!images) throw new Error("missing Images filter");
+      await act(() => { images.focus(); images.click(); });
+    } else {
+      await act(() => { search.focus(); search.value = "b.png"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    expect(more()).toBeNull();
+    expect(shown()).toBeNull();
+    if (how === "kind") {
+      const all = chip("All");
+      if (!all) throw new Error("missing All filter");
+      await act(() => { all.focus(); all.click(); });
+      expect(document.activeElement).toBe(all);
+    } else {
+      await act(() => { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(document.activeElement).toBe(search);
+    }
+    expect(more()).not.toBeNull();
+    expect(shown()).toBeNull();
+    expect(more()?.getAttribute("aria-expanded")).not.toBe("true");
+    await act(() => more()?.click());
+    expect(shown()?.textContent).toContain("Copy address it came from");
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("can return to all matching files without clearing the search", async () => {
     live.downloads.value = [row("trip.pdf", 1), row("trip.eml", 2), row("photo.png", 3), row("bundle.zip", 4)];
     await mount();
@@ -139,6 +175,39 @@ describe("searching and filtering downloads", () => {
     await act(() => layer(false));
     await act(() => { document.body.focus(); slash(document.body); });
     expect(document.activeElement).toBe(pageSearch);
+  });
+
+  it("leaves slash with an inline modal, including when its search owns the shortcut", async () => {
+    const layer = (search: boolean) => render(<>
+      <ListFilterField value="" onInput={() => {}} label="Behind" placeholder="Search" />
+      <div aria-modal="true" role="dialog">
+        <button type="button">Modal action</button>
+        {search && <ListFilterField value="" onInput={() => {}} label="Inside" placeholder="Search" />}
+      </div>
+    </>, root);
+    // First no foreground search: the hidden shortcut must not steal focus regardless of effect registration order.
+    await act(() => layer(false));
+    const button = root.querySelector("button");
+    if (!button) throw new Error("missing modal action");
+    button.focus();
+    const blocked = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    await act(() => { button.dispatchEvent(blocked); });
+    expect(blocked.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await act(() => layer(true));
+    const inside = root.querySelector('input[aria-label="Inside"]');
+    button.focus();
+    await act(() => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(inside);
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])("does not consume slash during composition (%o)", async (ime) => {
+    await act(() => render(<ListFilterField value="" onInput={() => {}} label="Search" placeholder="Search" />, root));
+    const e = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true, ...ime });
+    if ("keyCode" in ime) Object.defineProperty(e, "keyCode", { value: ime.keyCode });
+    await act(() => { document.body.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+    expect(document.activeElement).not.toBe(root.querySelector("input"));
   });
 
   it("focuses the search on the / key", async () => {

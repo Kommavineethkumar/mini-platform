@@ -6,7 +6,7 @@ import { pickElement } from "../elementPop";
 import { validSelector } from "../elementView";
 import { quietToast } from "../live";
 import { mini } from "../mini";
-import { evalIn } from "../pages";
+import { evalIn, pages } from "../pages";
 import { tabs } from "../state";
 import { type PagePart, readPart } from "./core";
 import { mayOpenPartCode, partCodeOn } from "./door";
@@ -45,12 +45,14 @@ const defaults: PartDeps = {
 };
 
 let asks = 0;
-async function askPart(tabId: string, where: At, d: Pick<PartDeps, "evalIn" | "sleep">): Promise<unknown> {
+async function askPart(tabId: string, where: At, d: Pick<PartDeps, "evalIn" | "sleep">, still = () => true): Promise<unknown> {
   const n = ++asks;
   let answer: unknown = null;
   try {
+    if (!still()) return null;
     await d.evalIn(tabId, partScript(where, n));
     for (let waited = 0; waited < WAIT_MS; waited += POLL_MS) {
+      if (!still()) return null;
       const r = (await d.evalIn(tabId, takeScript(n))) as { done?: unknown; part?: unknown } | null;
       if (!r || r.done === true) { answer = r?.part ?? null; break; }
       await d.sleep(POLL_MS);
@@ -70,7 +72,13 @@ export async function openPartCode(tabId: string, at?: { x: number; y: number },
   const d = { ...defaults, ...deps };
   const tab = tabOf(tabId);
   if (!on() || !tab || !mayOpenPartCode(tab)) return "refused";
-  const url = tab.url, still = () => { const t = tabOf(tabId); return on() && mayOpenPartCode(t) && t?.url === url; };
+  const url = tab.url, page = pages.peek()[tabId];
+  // A reload of the same address is another document, including adapters reporting only completion.
+  const still = () => {
+    const t = tabOf(tabId), live = pages.peek()[tabId];
+    return on() && mayOpenPartCode(t) && t?.url === url && live?.wvId === page?.wvId && live?.loadStart === page?.loadStart
+      && live?.loadCompletion === page?.loadCompletion && live?.loading === page?.loading;
+  };
   let where: At;
   if (at) where = { x: at.x, y: at.y };
   else {
@@ -79,7 +87,7 @@ export async function openPartCode(tabId: string, at?: { x: number; y: number },
     if (pick.state !== "picked" || !validSelector(pick.selector)) { d.toast("This page can't be read here."); return "unreadable"; }
     where = { selector: pick.selector };
   }
-  const answer = await askPart(tabId, where, d);
+  const answer = await askPart(tabId, where, d, still);
   if (!still()) return "cancelled";
   const part = readPart(answer, url);
   if (!part) { d.toast("Mini couldn't tell which part that is. Try the words or the button itself."); return "unreadable"; }

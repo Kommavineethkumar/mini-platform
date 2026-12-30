@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { addFiles } from "../add/addFiles";
 import { addSteps } from "../add/useAddFiles";
-import { useLabSwitch } from "../labSwitch";
+import { labSwitchOn, useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
 import { tablesRow } from "../openInTables";
@@ -47,6 +47,10 @@ export function useFilesTable(needs: FilesTableNeeds): FilesTable {
   const [open, setOpen] = useState<{ workspace: string | undefined; folder: string; sorted: Sorted; picked: boolean }>();
   const mine = on && open && open.workspace === workspace ? open : undefined;
   useEffect(() => { if (open && !mine) setOpen(undefined); }, [open, mine]);
+  // Off retires the open sheet even if an On event arrives before the next render.
+  useEffect(() => mini.on("settings", (settings) => {
+    if (!labSwitchOn(FILESTABLE_KEY, settings as Record<string, unknown>)) setOpen(undefined);
+  }), []);
   const papers = useMemo(() => (on ? entries.filter(isPaper).length : 0), [on, entries]);
   if (!on) return { rows: [], layer: null };
 

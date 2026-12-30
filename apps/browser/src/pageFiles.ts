@@ -72,17 +72,21 @@ const FACTS_MS = 20_000;
  */
 export function askFacts(source: PageActionSource, list: PageFiles, onFacts: (f: FileFact[]) => void): () => void {
   const asks = list.files.filter((f) => f.own && !(f.size && f.bytes)).slice(0, FILE_LIMITS.save).map((f) => ({ id: f.id, url: f.url }));
-  if (!asks.length) return () => {};
+  const still = () => isCurrentPageActionSource(source) && !tabs.peek().tabs.some(t => t.id === source.tabId && t.agent);
+  if (!asks.length || !still()) return () => {};
   const key = newKey();
   let on = true;
-  const end = () => { if (!on) return; on = false; if (isCurrentPageActionSource(source)) void evalIn(source.tabId, stopFactsScript(key)).catch(() => {}); };
+  const end = () => { if (!on) return; on = false; if (still()) void evalIn(source.tabId, stopFactsScript(key)).catch(() => {}); };
   void (async () => {
+    if (!on || !still()) return;
     await evalIn(source.tabId, askFactsScript(key, asks));
     for (const until = Date.now() + FACTS_MS; on && Date.now() < until;) {
       await wait(350);
-      if (!on || !isCurrentPageActionSource(source)) return;
-      const got = readFacts(await evalIn<unknown>(source.tabId, takeFactsScript(key)));
-      if (!on || !got) return;
+      if (!on || !still()) return;
+      const raw = await evalIn<unknown>(source.tabId, takeFactsScript(key));
+      if (!on || !still()) return;
+      const got = readFacts(raw);
+      if (!got) return;
       if (got.facts.length) onFacts(got.facts);
       if (got.done) { on = false; return; }
     }

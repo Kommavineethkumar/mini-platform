@@ -70,6 +70,41 @@ describe("session sound", () => {
     expect(cues).toEqual([{ moment: "join", opts: { voice: 3 } }]);
   });
 
+  it("does not cue a landing before the current board is ready or on its first ready snapshot", async () => {
+    fx.settings = { labsSound: true };
+    const peers = [peer("me", 0), peer("ben", 3)];
+    const visible = board({ ideas: ["m1"], keep: ["b1", "b2"] });
+    const old = new Set(["b1"]);
+    await act(() => render(<Probe {...base({ ready: false, board: visible, peers })} />, root));
+    await act(() => render(<Probe {...base({ ready: false, board: visible, peers, arrived: old })} />, root));
+    expect(cues).toEqual([]);
+    await act(() => render(<Probe {...base({ ready: true, board: visible, peers, arrived: old })} />, root));
+    expect(cues).toEqual([]);
+
+    await act(() => render(<Probe {...base({ board: visible, peers, arrived: new Set(["b1", "b2"]) })} />, root));
+    expect(cues).toEqual([{ moment: "land", opts: { lane: 1, voice: 3, mine: false } }]);
+  });
+
+  it("uses already present arrival marks as a baseline when a ready board first opens", async () => {
+    fx.settings = { labsSound: true };
+    const peers = [peer("me", 0), peer("ben", 3)];
+    const visible = board({ ideas: ["m1"], keep: ["b1"] });
+    await act(() => render(<Probe {...base({ board: visible, peers, arrived: new Set(["b1"]) })} />, root));
+    expect(cues).toEqual([]);
+  });
+
+  it("does not cue an arrival outside the visible board, but hears a later visible card", async () => {
+    fx.settings = { labsSound: true };
+    const peers = [peer("me", 0), peer("ben", 3)];
+    await act(() => render(<Probe {...base({ peers })} />, root));
+    await act(() => render(<Probe {...base({ peers, arrived: new Set(["retired"]) })} />, root));
+    expect(cues).toEqual([]);
+
+    const visible = board({ ideas: ["m1"], keep: ["b1"] });
+    await act(() => render(<Probe {...base({ board: visible, peers, arrived: new Set(["retired", "b1"]) })} />, root));
+    expect(cues).toEqual([{ moment: "land", opts: { lane: 1, voice: 3, mine: false } }]);
+  });
+
   it("hears another person's card from its lane, the reveal, the start, reactions and the end", async () => {
     fx.settings = { labsSound: true };
     const { live, set } = fakeLive({});

@@ -14,9 +14,9 @@ afterEach(() => { sessionStorage.clear(); localStorage.clear(); vi.restoreAllMoc
 /** The sidebar's state as a new window loads it. */
 async function load() {
   const { api } = await import("../api/client");
-  vi.spyOn(api, "coreSettings").mockImplementation(async () => core as never);
+  const read = vi.spyOn(api, "coreSettings").mockImplementation(async () => core as never);
   const save = vi.spyOn(api, "saveCoreSettings").mockImplementation(async () => ({}) as never);
-  return { ...(await import("./sidebar")), save };
+  return { ...(await import("./sidebar")), save, read };
 }
 
 it("offers the six layouts, without Sites", () => {
@@ -43,5 +43,41 @@ it("stays on Classic when the settings file still says Sites, and keeps what is 
   expect(sidebarLayout.value).toBe("thread");
   setSidebarLayout("day");
   expect(save).toHaveBeenCalledWith({ "sidebar.layout": "day" });
+  expect(JSON.parse(localStorage.getItem(DEVICE) ?? "null")).toBe("day");
+});
+
+
+it("keeps the latest local default choice when a prior settings read arrives", async () => {
+  const { sidebarLayout, setSidebarLayout, wireSidebar, read } = await load();
+  let finish!: (settings: never) => void;
+  read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  wireSidebar();
+  expect(read).toHaveBeenCalledTimes(1);
+
+  setSidebarLayout("day", "default");
+  finish({ "sidebar.layout": "rooms" } as never);
+  await Promise.resolve();
+
+  expect(sidebarLayout.value).toBe("day");
+  expect(JSON.parse(localStorage.getItem(DEVICE) ?? "null")).toBe("day");
+});
+
+it("accepts a newer default read without undoing it when the older read arrives", async () => {
+  const { sidebarLayout, wireSidebar, read } = await load();
+  const { eventTaps } = await import("./store");
+  let finish!: (settings: never) => void;
+  read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  wireSidebar();
+  expect(read).toHaveBeenCalledTimes(1);
+
+  core = { "sidebar.layout": "day" };
+  for (const tap of [...eventTaps]) tap({ type: "settings.changed", keys: ["sidebar.layout"] } as never);
+  expect(read).toHaveBeenCalledTimes(2);
+  await Promise.resolve();
+  expect(sidebarLayout.value).toBe("day");
+
+  finish({ "sidebar.layout": "rooms" } as never);
+  await Promise.resolve();
+  expect(sidebarLayout.value).toBe("day");
   expect(JSON.parse(localStorage.getItem(DEVICE) ?? "null")).toBe("day");
 });

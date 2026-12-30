@@ -145,10 +145,11 @@ export function useNames(parts: NamesParts) {
     };
 
     const define = async (at?: number): Promise<void> => {
-      const mine = ++asked, q = await spotAt(at);
-      if (mine !== asked) return;
+      const mine = ++asked, askedView = p().view.current, askedDoc = askedView?.state.doc, askedPath = p().active.current;
+      const q = await spotAt(at);
+      if (mine !== asked || p().view.current !== askedView || askedView?.state.doc !== askedDoc || p().active.current !== askedPath) return;
       if (!q) { const v = p().view.current; if (v && at === undefined && p().editing()) { const pos = v.state.selection.main.head; none(v, { from: pos, to: pos }, "Put the cursor on a name first."); } return; }
-      const { view, spot, path } = q, fits = () => mine === asked && p().view.current === view && p().active.current === path;
+      const { view, spot, path } = q, fits = () => mine === asked && p().view.current === view && p().active.current === path && view.state.doc === askedDoc && p().editing();
       let slow: ReturnType<typeof setTimeout> | undefined;
       try {
         const e = await engine(), { busyCard, noneWords, wordsCard, outsideCard, byWords, definitionBy, within } = await load();
@@ -168,8 +169,8 @@ export function useNames(parts: NamesParts) {
         }
         slow = setTimeout(() => { if (fits()) card(view, q, () => busyCard(q.name, () => e.index.now(), (fn) => e.index.subscribe(fn))); }, SAY_MS);
         const a: Answer = await e.define(spot);
-        if (!fits()) return;
         clearTimeout(slow);
+        if (!fits()) return;
         card(view, q, null);
         const same = { named: spot.path, path };
         if (a.kind === "at" && !a.here) await jump(a.place, same);

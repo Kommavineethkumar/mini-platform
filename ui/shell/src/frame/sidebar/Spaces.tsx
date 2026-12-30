@@ -277,9 +277,13 @@ function FolderPanel({ f, col, tab, app }: { f: Folder; col: number; tab: (i: nu
     <div class="sp-panel" role="group" aria-label={f.name} style={{ ...ink(f.color), "--sp-col": String(col) }} data-tile-panel={f.id} data-over={over?.on === "panel" && over.id === f.id ? "into" : undefined}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setFolderOpen(f.id, false); keepOn(tileButton(f.id)); } }}>
       <div class="sp-panel-head" data-rest-scope>
-        {/* keys-ok: the button beside it opens the name and the apps */}
+        {/* keys-ok: the adjacent Edit button and the folder tile both offer F2 for this same inline rename; double-click is a pointer shortcut. */}
         {naming.value === f.id ? <NameField key={f.id} f={f} /> : <span class="t" title="Double-click to rename" onDblClick={() => { naming.value = f.id; }}>{f.name}</span>}
-        <button type="button" class="sb-ib" data-rest="hover" data-grid-cell="" data-grid-focus="" tabIndex={tab(0)} aria-label={`Edit ${f.name}`} title="Name and apps…" onClick={() => { spaceAsk.value = { kind: "folder", id: f.id }; }}><Icon name="edit" size={13} /></button>
+        <button type="button" class="sb-ib" data-rest="hover" data-grid-cell="" data-grid-focus="" tabIndex={tab(0)} aria-label={`Edit ${f.name}`} aria-keyshortcuts="F2" title="Name and apps… (F2 to rename)" onClick={() => { spaceAsk.value = { kind: "folder", id: f.id }; }}
+          onKeyDown={(e) => {
+            if (e.key !== "F2" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            e.preventDefault(); e.stopPropagation(); naming.value = f.id;
+          }}><Icon name="edit" size={13} /></button>
       </div>
       <div class="sp-panel-apps">{f.apps.map((id, i) => { const a = by.get(id); return a && app(a, tab(i + 1), f.id); })}</div>
     </div>

@@ -355,6 +355,8 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   const openBehind = (e: MouseEvent, r: Suggestion) => {
     if (e.button !== 1 || !onBackground) return;
     e.preventDefault();
+    // Like a primary choice, a background choice must still belong to this address surface and its painted draft.
+    if (canCommit?.() === false || suggestionsDismissed.current || composing.current || input.current?.value !== shownFor) return;
     if (r.kind === "ask" || r.kind === "job" || r.kind === "tab" || r.site || TAB_SEARCH_PREFIX.test(text.trim())) return;
     const c = resolveCommit(text, r, {}, searchChoice.value, tab?.id);
     if (c?.kind === "open") onBackground(c.url);

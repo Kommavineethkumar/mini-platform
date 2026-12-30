@@ -371,6 +371,35 @@ describe("one table, several people", () => {
   const mine = () => { lunch(); team.put("tables", "me1", "t:lunch", { ...LUNCH, by: { id: "me1", name: "Ben" } }); };
   const takeOff = async () => { await open(); await press("More"); await press("Take it off…"); await press("Take it off"); await wait(40); };
 
+  it("retires a take-off confirmation when the viewer role takes away permission", async () => {
+    mine(); await mount(); await open(); await press("More"); await press("Take it off…");
+    expect(dialog()).toContain("Take “Lunch” off?");
+    await act(async () => team.say({ ...team.scope({ role: "viewer" }), workspaceId: host.workspace })); await wait(300);
+    expect(dialog()).not.toContain("Take “Lunch” off?");
+    await act(async () => team.say({ ...team.scope(), workspaceId: host.workspace })); await wait(300);
+    expect(dialog()).not.toContain("Take “Lunch” off?");
+    expect(team.all("tables")).toHaveLength(1);
+    expect(team.all("tables-past")).toHaveLength(0);
+    await press("More"); await press("Take it off…");
+    expect(dialog()).toContain("Take “Lunch” off?");
+    await press("Keep it");
+    expect(team.all("tables")).toHaveLength(1);
+  });
+
+  it("requires a new confirmation after the table was renamed while its take-off sheet was open", async () => {
+    mine(); await mount(); await open(); await press("More"); await press("Take it off…");
+    expect(dialog()).toContain("Take “Lunch” off?");
+    await act(async () => team.put("tables", "me1", "t:lunch", { ...LUNCH, name: "New Lunch", by: { id: "me1", name: "Ben" } })); await wait(300);
+    expect(dialog()).not.toContain("Take “New Lunch” off?");
+    expect(dialog()).not.toContain("Take “Lunch” off?");
+    expect(team.all("tables")).toHaveLength(1);
+    expect(team.all("tables-past")).toHaveLength(0);
+    await press("More"); await press("Take it off…");
+    expect(dialog()).toContain("Take “New Lunch” off?");
+    await press("Keep it");
+    expect(team.all("tables")).toHaveLength(1);
+  });
+
   it("comes back with its rows long after Undo is gone, from the list of deleted tables", async () => {
     mine(); await mount(); await takeOff();
     expect(team.all("tables")).toEqual([]);

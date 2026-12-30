@@ -189,6 +189,29 @@ describe("the Catalog panel", () => {
     expect(s.doc.value!.items).toHaveLength(2);
   });
 
+  it("does not add a widget from repeated or composing Enter on a focused catalog card", async () => {
+    const s = await mount();
+    const card = root.querySelector<HTMLElement>('[data-entry="a:dev.mini.agent:runs"]');
+    if (!card) throw new Error("No runs card");
+    card.focus();
+    const press = (options: KeyboardEventInit) => act(async () => {
+      card.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options }));
+    });
+    await press({ repeat: true });
+    await press({ isComposing: true });
+    expect(s.doc.value?.items).toHaveLength(0);
+    await press({});
+    expect(s.doc.value?.items.map((i) => i.ref)).toEqual([{ t: "app", app: "dev.mini.agent", widget: "runs" }]);
+  });
+
+  it("describes add, install choices and unavailable catalog cards honestly", async () => {
+    await mount();
+    const label = (key: string) => root.querySelector(`[data-entry="${key}"]`)?.getAttribute("aria-label");
+    expect(label("a:dev.mini.agent:runs")).toContain("Press Enter to add it.");
+    expect(label("l:dev.example.weather:now")).toContain("Press Enter for install options.");
+    expect(label("a:dev.mini.dashboard:activity")).not.toContain("Press Enter to add it.");
+  });
+
   it("shows 'not available' for a widget without a Dashboard placement and offers the sidebar instead", async () => {
     const s = await mount();
     const sent: unknown[] = [];
