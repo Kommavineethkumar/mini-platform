@@ -7,6 +7,7 @@ import { AGENT_APP_ID, fmtCountdown } from "../model";
 import { OFFER_LABEL, needsPresence, phoneForm, presenceReason, type PhoneForm } from "../approval";
 import { FeedbackIcon, riskKind, sentence, useNow } from "./bits";
 import { useCame } from "./motion";
+import { useKept } from "./kept";
 import type { RemoteCtl } from "./state";
 
 const RISK_RANK = { low: 0, medium: 1, high: 2 } as const;
@@ -14,7 +15,17 @@ const RISK_RANK = { low: 0, medium: 1, high: 2 } as const;
 /** Remote on a paired phone, as opposed to Remote inside Mini on the Mac. */
 const onPhone = (ctl: RemoteCtl) => ctl.via !== "mini";
 
+/** Requests whose answer is on its way: a second press, or the other button, does not answer one twice. */
+const answering = new WeakMap<RemoteCtl["source"], Set<string>>();
+
 export async function decide(ctl: RemoteCtl, req: RemotePendingRequest, decision: RemoteRequestDecision, answer?: { choiceId?: string; text?: string }): Promise<RemoteCommandResult> {
+  const now = answering.get(ctl.source) ?? new Set<string>();
+  answering.set(ctl.source, now);
+  if (now.has(req.id)) return { ok: false, error: { code: "conflict", message: "Your answer is on its way." } };
+  now.add(req.id);
+  try { return await decideNow(ctl, req, decision, answer); } finally { now.delete(req.id); }
+}
+async function decideNow(ctl: RemoteCtl, req: RemotePendingRequest, decision: RemoteRequestDecision, answer?: { choiceId?: string; text?: string }): Promise<RemoteCommandResult> {
   ctl.haptic();
   if (needsPresence(decision) && onPhone(ctl) && !(await ctl.confirmPerson(presenceReason(req)))) {
     ctl.say("Nothing was allowed. It still needs you.", "info");
@@ -91,7 +102,7 @@ export function QuickOffers({ ctl, req }: { ctl: RemoteCtl; req: RemotePendingRe
 /** A pending request. Actions get the stacked card with Don't allow and Allow once. `compact`: one row for the strip. `place`: where it stands in its list. */
 export function RequestCard({ ctl, req, compact, place }: { ctl: RemoteCtl; req: RemotePendingRequest; compact?: boolean; place?: number }) {
   const now = useNow(ctl.visible, 1000);
-  const [text, setText] = useState("");
+  const [text, setText] = useKept(`answer:${req.id}`, "");
   const { form, review } = useRequestForm(ctl, req);
   const fb = (d: string) => ctl.feedback[`req:${req.id}:${d}`];
   const left = req.expiresAt - now;

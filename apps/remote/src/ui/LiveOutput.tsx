@@ -79,7 +79,9 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     if (keeper.said) keeper.hush();
     if (!v.trim()) { setPasted(false); keeper.setSlot(null); } else if (whole) setPasted(isLong(v));
   };
-  const clear = () => { setText(""); setPasted(false); setStatus(""); };
+  /** What was sent goes from the box. What was typed since stays. */
+  const gone = (sent: string) => setText((now) => (now === sent ? "" : now));
+  const clear = () => { gone(text); setPasted(false); setStatus(""); };
   // The chat this view keeps talking to: the one picked, or the one the last prompt started (not listed yet).
   const conversationId = terminal ? undefined : chosen?.id ?? (target || undefined);
   // The "Send to" picker only shows when there is a choice; with none, prompts start a new agent chat.
@@ -111,7 +113,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
           : here ? "Done" : "Completed on your desktop"
         : (result.error?.message ?? "Command failed"),
     );
-    if (result.ok) setText("");
+    if (result.ok) gone(text);
   };
   const pressKey = async (key: TermKey) => {
     if (!chosen || busy) return;

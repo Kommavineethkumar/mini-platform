@@ -220,12 +220,16 @@ function AskBar({ ctl, context, onClose }: { ctl: RemoteCtl; context?: RemoteApp
     const t = setTimeout(() => box.current?.focus(), 0);
     return () => clearTimeout(t);
   }, []);
+  const sending = useRef(false);
   const submit = async (e: Event) => {
     e.preventDefault();
     const p = text.trim();
-    if (!p) return;
+    if (!p || sending.current) return;
+    sending.current = true;
     const r = await askAgent(ctl, context ? `${p}\n\n(About ${context.name})` : p);
-    if (r.ok) { setText(""); ctl.say("Sent to the Agent", "ok"); }
+    sending.current = false;
+    // What was typed since is the next question.
+    if (r.ok) { setText((now) => (now === text ? "" : now)); ctl.say("Sent to the Agent", "ok"); }
   };
   return (
     <form class="ask" onSubmit={(e) => void submit(e)} aria-label="Ask the agent">
