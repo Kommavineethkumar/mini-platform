@@ -530,6 +530,16 @@ it("keeps both bookmarks when two worker reads see the same saved state", async 
   expect(stored.bookmarks.map(x => x.id).sort()).toEqual(results.map(x => x.id).sort());
 });
 
+it("browser.tabs.group.v1 keeps a group whose tabs are all in another part of a very long list", async () => {
+  const part = `${KV.tabs}.shard.1`, far = { id: "g9", name: "Far away", color: "#111", collapsed: false };
+  const c = ctx({
+    [KV.tabs]: { ...tabsState, groups: [...tabsState.groups, far], shards: 1, parts: [part] },
+    [part]: { tabs: [{ ...tabsState.tabs[0], id: "z", url: "https://z.example/", group: far.id }], groups: [], activeId: null, rev: 3 },
+  });
+  await worker["browser.tabs.group.v1"]({ groups: [{ name: "Reading", tabIds: ["ag"] }] }, c);
+  expect((c.kv.get(KV.tabs) as TabsState).groups.map((g) => g.name)).toEqual(["Research", "Far away", "Reading"]);
+});
+
 describe("browser.tabs.group.v1 edit and dissolve", () => {
   const tab = (id: string, over: Partial<TabsState["tabs"][number]> = {}): TabsState["tabs"][number] =>
     ({ id, url: `https://${id}.example/secret?token=1`, title: id.toUpperCase(), group: null, pinned: false, private: false, agent: false, lastActive: 1, ...over });

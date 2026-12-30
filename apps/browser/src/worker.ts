@@ -409,8 +409,8 @@ export default {
           ungrouped++;
         }
       }
-      if (grouped || ungrouped) {
-        // A group nobody is in any more is not worth keeping.
+      if ((grouped || ungrouped) && !tabPartKeys(current, KV.tabs).length) {
+        // A group nobody is in any more is not worth keeping. With more parts to the list than this one, its tabs may be in those.
         const usedGroups = new Set<string>();
         for (const t of state.tabs) if (t.group) usedGroups.add(t.group);
         for (const grp of state.groups) if (!usedGroups.has(grp.id)) state = tabsReducer(state, { type: "removeGroup", id: grp.id });
