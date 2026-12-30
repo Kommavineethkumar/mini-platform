@@ -20,6 +20,7 @@ import {
 import type { SessionBack } from "./handoff";
 import { CARD_ID } from "./landing";
 import { oneLine, type Item, type Person } from "./model";
+import { roomNow } from "./roomClock";
 import type { Room } from "./rooms";
 import { saidBy } from "./cardDays";
 import { whenId } from "./timelineItems";
@@ -269,17 +270,17 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
   // Only the tasks of cards that are still here, and the same map as before while none of them changed: a vote redraws no chip.
   const last = useRef<{ key: string; links: Map<string, CardTaskHere>; sent: ReturnType<typeof sentOf> }>({ key: "[[],[]]", links: new Map(), sent: new Map() });
   const { links, sent } = useMemo(() => {
-    const now = tasksOf(entries, Date.now()), old = sentOf(entries), key = JSON.stringify([[...now], [...old]]);
+    const now = tasksOf(entries, roomNow()), old = sentOf(entries), key = JSON.stringify([[...now], [...old]]);
     if (key !== last.current.key) last.current = { key, links: now, sent: old };
     return last.current;
   }, [entries, tick]);
   const wanted = useMemo(() => [...links.values(), ...sent.values()].flatMap((l) => (l.state === "made" ? [l.task] : [])), [links, sent]);
   const reads = useBoardReads(place, wanted);
   // A card someone took and never finished is offered again when its time is up.
-  const free = nextFree(entries, Date.now());
+  const free = nextFree(entries, roomNow());
   useEffect(() => {
     if (free === null) return;
-    const timer = setTimeout(() => redraw(undefined as never), Math.max(free - Date.now(), 0) + 1000);
+    const timer = setTimeout(() => redraw(undefined as never), Math.max(free - roomNow(), 0) + 1000);
     return () => clearTimeout(timer);
   }, [free]);
 

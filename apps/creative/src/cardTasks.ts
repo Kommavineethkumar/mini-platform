@@ -15,7 +15,9 @@ import type { CollabScope } from "@mini/types";
 import { actionId } from "./actionItems";
 import { sourceTask } from "./cardSource";
 import { cardTaskId, TASK_TITLE_MAX, type CardTask, type CardTaskHere, type MadeCardTask } from "./cardTaskItems";
+import { cut } from "./cut";
 import type { Item, Person } from "./model";
+import { roomNow } from "./roomClock";
 import { dayOf, dueLong, dueWords, isDay } from "./whoWhen";
 
 export const BOARD_APP = "dev.mini.teamboard";
@@ -75,8 +77,6 @@ export function nextFree(entries: readonly TaskEntry[], now: number): number | n
 // ------------------------------------------------------------------ the words of a card
 
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
-/** Never ends in half a character. */
-const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
 /** The first line is the task. Its notes are what follows, or did not fit, what the card's own notes and checklist say (`more`, cardDetails.ts), and which session it came from; `more`: there are words of the card in them. */
 export function cardTaskWords(text: string, session: string, more = ""): { title: string; notes: string; more: boolean } {
@@ -177,7 +177,7 @@ const sameWords = (a: string, b: string): boolean => oneLine(a).toLowerCase() ==
 const sentAs = (e: TaskEntry | undefined): string | undefined => (e?.value.t === "todo" ? e.value.task?.id : undefined);
 
 export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
-  const { room, card, input } = o, now = o.now ?? Date.now, key = cardTaskId(card), title = cut(oneLine(input.title), TASK_TITLE_MAX);
+  const { room, card, input } = o, now = o.now ?? roomNow, key = cardTaskId(card), title = cut(oneLine(input.title), TASK_TITLE_MAX);
   if (room.status !== "live") return refused(OFFLINE);
   const there = room.get(key), before = isKept(there) ? there : undefined;
   if (before?.value.state === "making" && !abandoned(before, now())) return { is: "taken" };
@@ -191,6 +191,11 @@ export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
   let place: TaskEntry;
   try { place = await room.update(key, { ...base, state: "making" }, { ifSeq: before?.seq ?? 0 }); }
   catch (e) { return codeOf(e) === "collab_conflict" ? { is: "taken" } : refused(`No task was made. ${sentence(e)}`); }
+  // The Portal says when it took both. A computer whose clock is ahead takes a place too early that somebody still works on: it is theirs again.
+  if (before?.value.state === "making" && !place.pending && abandoned(before, now()) && !abandoned(before, room.get(key)?.at ?? place.at)) {
+    await room.update(key, before.value, { ifSeq: place.seq }).catch(() => { /* they finished it meanwhile */ });
+    return { is: "taken" };
+  }
   const giveUp = () => room.remove(key, { ifSeq: place.seq }).catch(() => { /* free again after MAKING_MS */ });
   // Kept on this device only: nobody else knows yet, so two people could both go on.
   if (place.pending) { await room.remove(key).catch(() => {}); return refused(OFFLINE); }
@@ -219,7 +224,15 @@ export async function makeCardTask(o: MakeCardTask): Promise<Outcome> {
     await giveUp();
     return refused(unsure ? "Mini could not confirm the task. Look on the Board before you try again." : `No task was made. ${sentence(failed)}`);
   }
-  try { await room.update(key, { ...base, state: "made", task }, { ifSeq: place.seq }); }
+  const made = { ...base, state: "made" as const, task };
+  try {
+    await room.update(key, made, { ifSeq: place.seq }).catch((e: unknown) => {
+      // Someone's fast clock took the place for a moment and gave it back.
+      const is = room.get(key), v = is?.value;
+      if (!is || v?.t !== "task" || v.state !== "making" || v.by.id !== base.by.id || v.at !== base.at) throw e;
+      return room.update(key, made, { ifSeq: is.seq });
+    });
+  }
   catch (e) {
     const theirs = room.get(key)?.value;
     if (theirs?.t === "task" && theirs.state === "made") return { is: "made", task: theirs.task, found };

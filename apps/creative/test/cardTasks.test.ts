@@ -70,6 +70,22 @@ describe("making a task once", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("makes one task where the second person's clock is ahead by more than the time a card stays taken", async () => {
+    const start = now;
+    // Asha's Board takes ten seconds. Ben presses after one, on a computer that is three minutes ahead.
+    let answer: (v: unknown) => void = () => {};
+    create.mockReturnValueOnce(new Promise((done) => { answer = done; }));
+    const first = make({ now: () => start });
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    now = start + 1000;
+    expect(await make({ by: ben, now: () => now + 3 * 60_000 })).toEqual({ is: "taken" });
+    expect(kept()).toMatchObject({ state: "making", by: asha });
+    now = start + 10_000;
+    answer({ task: { id: "tsk_1" } });
+    expect(await first).toEqual({ is: "made", task: "tsk_1", found: false });
+    expect([create.mock.calls.length, kept()]).toMatchObject([1, { state: "made", task: "tsk_1", by: asha }]);
+  });
+
   it("finds the task whose answer was lost, never one that was there before or that another card has", async () => {
     create.mockRejectedValue(err("timeout"));
     held.set(cardTaskId("c2"), { id: cardTaskId("c2"), value: taken({ card: "c2", state: "made", task: "tsk_7" }), seq: 9, at: 1 });
