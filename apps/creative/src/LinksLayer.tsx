@@ -214,11 +214,12 @@ export function LinksLayer(props: LinksLayerProps): JSX.Element | null {
     let key = `${Math.round(g.w)},${Math.round(g.h)},${g.lanes}`;
     for (const [id, b] of g.boxes) key += `|${id}:${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)},${Math.round(b.top)},${Math.round(b.bottom)},${b.lane}`;
     if (key !== geoKey.current) { geoKey.current = key; setGeo(g); }
-    // Cards still sliding (a vote reordering the lane, a card arriving, a lane coming in): measure again next frame.
+    // Cards still sliding (a vote reordering the lane, a card arriving, a lane coming in): measure again next frame. What
+    // goes round for good (a light that breathes, a dot that pulses) moves no card, and would keep this measuring all day.
     const host = lanesRef.current, mine = layer.current;
     const moving = host?.getAnimations?.({ subtree: true }).some((a) => {
       const t = (a.effect as KeyframeEffect | null)?.target;
-      return a.playState === "running" && !(t && mine?.contains(t as Node));
+      return a.playState === "running" && a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY && !(t && mine?.contains(t as Node));
     });
     if (moving) frame.current = requestAnimationFrame(tick);
   }, [measure, lanesRef]);

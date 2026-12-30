@@ -171,6 +171,24 @@ describe("Idea maps", () => {
     expect(root.querySelector(".link-peer-name")?.textContent).toBe("Ben is connecting");
   });
 
+  it("stops measuring while something on the board only breathes, and follows cards that slide", async () => {
+    layOut();
+    const loop = { playState: "running", effect: { target: null, getTiming: () => ({ iterations: Number.POSITIVE_INFINITY }) } };
+    const slide = { playState: "running", effect: { target: null, getTiming: () => ({ iterations: 1 }) } };
+    let now: unknown[] = [loop];
+    Object.defineProperty(HTMLElement.prototype, "getAnimations", { configurable: true, value: () => now });
+    try {
+      await open({ labsLinks: true }, [cardRow("a", "Faster sign-up"), cardRow("b", "More people stay", "shortlist")]);
+      const frames = vi.spyOn(globalThis, "requestAnimationFrame");
+      await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+      expect(frames.mock.calls.length).toBeLessThan(3);
+      now = [slide];
+      await act(async () => { window.dispatchEvent(new Event("resize")); await new Promise((r) => setTimeout(r, 150)); });
+      expect(frames.mock.calls.length).toBeGreaterThan(3);
+      now = [];
+    } finally { delete (HTMLElement.prototype as { getAnimations?: unknown }).getAnimations; }
+  });
+
   it("puts the connections in the copied summary", async () => {
     const link = { id: linkId("a", "b"), value: { t: "link", from: "a", to: "b", by, at: 5, label: "leads to" } };
     const writeText = vi.fn(async () => {});
