@@ -183,6 +183,22 @@ it("renames a team board for everyone", async () => {
   expect(listed()).toMatchObject([{ id: LAUNCH, title: "Launch week", by: ASHA }]);
 });
 
+it("keeps a teammate's new name when the name field is left without typing in it", async () => {
+  await ashaMakes(LAUNCH, "Launch", 1);
+  await mount();
+  await command("action", { id: LAUNCH, action: "rename" });
+  const f = host.querySelector<HTMLInputElement>('input[aria-label="Board name"]');
+  if (!f) throw new Error("no name field");
+  const list = await ashaList();
+  await act(async () => { await list.update(LAUNCH, { ...at(list, LAUNCH), title: "Launch week" }); });
+  list.close();
+  await settle();
+  await act(async () => { f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await settle();
+  expect(listed()).toMatchObject([{ id: LAUNCH, title: "Launch week" }]);
+  expect(host.querySelector(".board-name")?.textContent).toContain("Launch week");
+});
+
 it("removes a team board from the list only, and Undo puts it back", async () => {
   await ashaMakes(LAUNCH, "Launch", 3);
   await mount();

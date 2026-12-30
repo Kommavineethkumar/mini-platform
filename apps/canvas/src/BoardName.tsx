@@ -6,10 +6,10 @@ import { TITLE_MAX, isGivenName } from "./boards";
 
 export function BoardName({ title, naming, fixed = false, onRename, onDone }: { title: string; /** It cannot be changed here. */ fixed?: boolean; naming: boolean; onRename: (t: string) => void; onDone: () => void }) {
   const [text, setText] = useState<string | null>(null);
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement>(null), began = useRef(title);
   // "Board 2" says nothing yet, so it is only shown behind an empty field to type in. The words are never selected for the
   // person: Mini offers what it can do with selected text (Summarize, Translate…), and would do so over the new board.
-  const start = () => setText(isGivenName(title) ? "" : title);
+  const start = () => { began.current = title; setText(isGivenName(title) ? "" : title); };
   useEffect(() => { if (naming) start(); }, [naming]);
   useEffect(() => {
     const f = field.current;
@@ -19,7 +19,8 @@ export function BoardName({ title, naming, fixed = false, onRename, onDone }: { 
   }, [text]);
   const end = (save: boolean) => {
     if (text === null) return;
-    if (save && text.trim() && text.trim() !== title) onRename(text);
+    // A field left as it was opened changes nothing, also when a teammate has named the board since.
+    if (save && text.trim() && text.trim() !== title && text.trim() !== began.current) onRename(text);
     setText(null);
     onDone();
   };
