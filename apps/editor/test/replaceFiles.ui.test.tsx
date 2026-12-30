@@ -6,11 +6,16 @@ import { act } from "preact/test-utils";
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import type { PatternAsk } from "../src/pattern/model";
 
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), watch: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(),
 }));
+vi.mock("../src/pattern/run", async (load) => {
+  const { compile, patternIn } = await import("../src/pattern/model");
+  return { ...(await load<typeof import("../src/pattern/run")>()), lookFor: async (ask: PatternAsk) => ({ found: new Map(ask.files.map((f) => [f.path, patternIn(f.path, f.text, compile(ask.source, ask.caseSensitive), ask, ask.perFile)])), cut: false }) }; // the thread itself is in pattern.test.ts
+});
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   fs: mocks, context: { workspace: "ws-replace" }, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: () => {} },
@@ -150,4 +155,17 @@ it("a result lights its line in the file, and a file of prose says how many word
   await vi.waitFor(() => expect(said()).toEqual(["3 lines", "5 words"]));
   await open("c.ts");
   expect(said()).toEqual(["2 lines"]);
+});
+
+it("replaces what a pattern finds with what its groups caught, and Undo puts it all back", async () => {
+  await mount(); await find("stall"); await replace("$2 $1s");
+  await press(root.querySelector('button[aria-label="Regex"]'));
+  await type('.fif [aria-label="Find in files"]', "(stall) (\\w)");
+  await vi.waitFor(() => expect(main().textContent).toBe("Replace 2 in 2 files"));
+  expect(q('[aria-label="Replace with"]').getAttribute("placeholder")).toBe("Replace with ($1 is what the first ( ) caught)");
+  expect([...root.querySelectorAll(".rep-hit ins")].map((i) => i.textContent)).toEqual(["b stalls", "c stalls"]);
+  expect(await go()).toBe("Replaced 2 in 2 files.");
+  expect([disk.get("a.txt"), disk.get("b.txt"), disk.get("c.txt")]).toEqual(["one stall\r\ntwo Stall\r\n", "b stalls\n", "c stalls\n"]);
+  await press(button("Undo"));
+  await vi.waitFor(() => expect([disk.get("b.txt"), disk.get("c.txt")]).toEqual(["stall b\n", "stall c\n"]));
 });

@@ -3,10 +3,15 @@
 // walked through host.fs instead, within the same kind of bounds. Open tabs are searched as they are in the editor,
 // unsaved edits included.
 
+import type { lookFor } from "./pattern/run";
+import type { PatternFile } from "./pattern/model";
+import { snippet, standsAlone } from "./lineText";
+export { snippet } from "./lineText";
+
 export interface LineHit { /** 1-based. */ line: number; /** 1-based column of the first match. */ col: number; /** The line, trimmed and shortened around the match. */ text: string; /** Matches inside `text`, as [start, end). */ ranges: [number, number][] }
 export interface FileGroup { path: string; hits: LineHit[]; /** The file's name matches but no line does. */ nameOnly: boolean; /** The file has more matches than are listed. */ more: boolean }
-export interface SearchOptions { caseSensitive?: boolean; /** Only where it stands as a word of its own: "cat" and not "category". */ wholeWord?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean; /** Look in this folder only (a project's, ./desk/finding.ts): the walk itself keeps to it, so a large folder elsewhere takes none of the limits. */ within?: string }
-export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan"; /** With `keepTexts`: each listed file as it was searched. */ texts?: Map<string, string> }
+export interface SearchOptions { caseSensitive?: boolean; /** Only where it stands as a word of its own: "cat" and not "category". */ wholeWord?: boolean; /** `query` is a regular expression, looked for line by line (./pattern). */ regex?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean; /** Look in this folder only (a project's, ./desk/finding.ts): the walk itself keeps to it, so a large folder elsewhere takes none of the limits. */ within?: string }
+export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan"; /** With `keepTexts`: each listed file as it was searched. */ texts?: Map<string, string>; /** With `regex` too: the places in each file, which only the thread that looked knows. */ places?: Map<string, PatternFile> }
 
 export const MIN_QUERY = 2;
 export const MAX_HITS_PER_FILE = 50;
@@ -14,22 +19,8 @@ export const MAX_HITS = 500;
 export const MAX_SCAN_FILE_BYTES = 512 * 1024;
 export const MAX_SCAN_FILES = 1500;
 export const MAX_SCAN_BYTES = 6 * 1024 * 1024;
-const SNIPPET = 180, LEAD = 40;
 const SIGMA = /[Σσς]/;
 const foldCase = (text: string): string => text.toLowerCase().replace(/ς/g, "σ");
-
-/** The line shortened to fit a result row, with the match positions moved to fit. */
-export function snippet(lineText: string, matches: [number, number][]): { text: string; ranges: [number, number][] } {
-  const indent = lineText.length - lineText.trimStart().length;
-  let from = indent, lead = "";
-  const first = matches[0]?.[0] ?? indent;
-  if (first - indent > LEAD && lineText.length - indent > SNIPPET) { from = first - LEAD; lead = "…"; }
-  const to = Math.min(lineText.length, from + SNIPPET);
-  const text = lead + lineText.slice(from, to).trimEnd() + (to < lineText.length ? "…" : "");
-  const ranges: [number, number][] = [];
-  for (const [s, e] of matches) if (s >= from && e <= to) ranges.push([s - from + lead.length, e - from + lead.length]);
-  return { text, ranges };
-}
 
 /** A row's text cut again at its start when its first match would sit past the `room` characters that fit: the match is what the row is for. */
 export function matchInSight(text: string, ranges: [number, number][], room: number): { text: string; ranges: [number, number][] } {
@@ -42,11 +33,8 @@ export function matchInSight(text: string, ranges: [number, number][], room: num
 /** Where `needle` (from `needleOf`) stands in one line, as [start, end) in the line's own characters. */
 export function matchesInLine(line: string, needle: string, opts: SearchOptions = {}): [number, number][] {
   const found = placesInLine(line, needle, opts);
-  return opts.wholeWord ? found.filter(([from, to]) => !(joined(line, from) || joined(line, to))) : found;
+  return opts.wholeWord ? found.filter(([from, to]) => standsAlone(line, from, to)) : found;
 }
-const LETTER_BEFORE = /[\p{L}\p{N}\p{M}_]$/u, LETTER_AFTER = /^[\p{L}\p{N}\p{M}_]/u;
-/** Whether a word goes on across this place. What was typed may begin or end with a sign ("$cost", "f("): that end is always a whole one. */
-const joined = (line: string, at: number): boolean => LETTER_BEFORE.test(line.slice(Math.max(0, at - 2), at)) && LETTER_AFTER.test(line.slice(at, at + 2));
 function placesInLine(line: string, needle: string, opts: SearchOptions): [number, number][] {
   const hay = opts.caseSensitive ? line : foldCase(line);
   const starts: number[] = [];
@@ -85,7 +73,7 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
 const nameMatches = (path: string, query: string, opts: SearchOptions): boolean => matchesInLine(path.slice(path.lastIndexOf("/") + 1), needleOf(query, opts), opts).length > 0;
 
 /** Matches grouped by file, files in path order, lines in file order. A file whose name matches is listed even without a matching line. */
-export function groupResults(files: { path: string; text: string | null }[], query: string, opts: SearchOptions = {}): { groups: FileGroup[]; total: number; truncated: boolean } {
+export function groupResults(files: { path: string; text: string | null }[], query: string, opts: SearchOptions = {}, by?: { hits(f: { path: string; text: string | null }, most: number): { hits: LineHit[]; more: boolean }; name(path: string): boolean }): { groups: FileGroup[]; total: number; truncated: boolean } {
   const groups: FileGroup[] = [];
   let total = 0, truncated = false;
   const seen = new Set<string>();
@@ -93,10 +81,11 @@ export function groupResults(files: { path: string; text: string | null }[], que
     if (seen.has(f.path)) continue;
     seen.add(f.path);
     const room = MAX_HITS - total;
-    const r = f.text === null || f.text.includes("\0") ? { hits: [], more: false } : findInText(f.text, query, opts, Math.min(MAX_HITS_PER_FILE, Math.max(0, room)));
+    const most = Math.min(MAX_HITS_PER_FILE, Math.max(0, room));
+    const r = f.text === null || f.text.includes("\0") ? { hits: [], more: false } : by ? by.hits(f, most) : findInText(f.text, query, opts, most);
     if (r.more && room <= MAX_HITS_PER_FILE) truncated = true;
     if (r.hits.length) { groups.push({ path: f.path, hits: r.hits, nameOnly: false, more: r.more }); total += r.hits.length; }
-    else if (!r.more && nameMatches(f.path, query, opts)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
+    else if (!r.more && (by ? by.name(f.path) : nameMatches(f.path, query, opts))) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
   }
   return { groups, total, truncated };
 }
@@ -125,6 +114,8 @@ export interface SearchDeps {
   buffers: Map<string, string>;
   /** With `within`: files outside that folder that are searched with it all the same. One that is not there is passed over. */
   also?: readonly string[];
+  /** Looks for a pattern (./pattern/run.ts); given by tests. */
+  lookFor?: typeof lookFor;
 }
 
 export async function searchWorkspace(query: string, opts: SearchOptions, deps: SearchDeps, cancelled: () => boolean = () => false): Promise<SearchResult | null> {
@@ -136,8 +127,11 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
   const covered = (path: string): boolean => within === undefined || path.startsWith(`${within}/`) || also.has(path);
   let truncated = false, source: SearchResult["source"] = "files";
   let paths: string[];
+  const pattern = opts.regex ? await import("./pattern/model") : null;
+  // Files knows words, not patterns: it is asked for the letters that every place must have.
+  const words = pattern ? pattern.lettersOf(q) : q;
   // Older Files workers lowercase sigma contextually and can drop a valid candidate before we read it.
-  const remote = SIGMA.test(q) ? null : await (within === undefined ? deps.remote(q) : deps.remote(q, within)).catch(() => null);
+  const remote = words === null || SIGMA.test(words) ? null : await (within === undefined ? deps.remote(words) : deps.remote(words, within)).catch(() => null);
   if (cancelled()) return null;
   if (remote) { paths = remote.paths; truncated = remote.truncated; }
   else {
@@ -159,9 +153,19 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
     if (batch.some(f => f.text === null && !also.has(f.path))) truncated = true;
     files.push(...batch);
   }
-  const g = groupResults(files, q, opts);
+  let by: Parameters<typeof groupResults>[3], places: Map<string, PatternFile> | undefined;
+  if (pattern) {
+    files.sort((x, y) => x.path.localeCompare(y.path));
+    const look = deps.lookFor ?? (await import("./pattern/run")).lookFor;
+    const r = await look({ source: q, caseSensitive: !!opts.caseSensitive, wholeWord: !!opts.wholeWord, groups: !!opts.keepTexts, files, perFile: MAX_HITS_PER_FILE, most: MAX_HITS }, cancelled);
+    if (!r || cancelled()) return null;
+    if (r.cut) truncated = true;
+    places = r.found;
+    by = { hits: (f, most) => { const p = r.found.get(f.path); return p && f.text !== null ? pattern.hitsOf(f.text, p, most) : { hits: [], more: false }; }, name: (path) => !!r.found.get(path)?.name };
+  }
+  const g = groupResults(files, q, opts, by);
   const result: SearchResult = { groups: g.groups, total: g.total, truncated: truncated || g.truncated, source };
   if (!opts.keepTexts) return result;
   const listed = new Set(g.groups.filter((x) => !x.nameOnly).map((x) => x.path));
-  return { ...result, texts: new Map(files.flatMap((f) => (f.text !== null && listed.has(f.path) ? [[f.path, f.text] as [string, string]] : []))) };
+  return { ...result, ...(places ? { places } : {}), texts: new Map(files.flatMap((f) => (f.text !== null && listed.has(f.path) ? [[f.path, f.text] as [string, string]] : []))) };
 }

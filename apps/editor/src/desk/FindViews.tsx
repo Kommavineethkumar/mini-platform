@@ -32,4 +32,4 @@ export function WhereToLook({ scope, disabled, onLook }: { scope: FindScope; dis
 export const LookEverywhere = ({ scope, found, onLook }: { scope: FindScope; found: string | null; onLook(): void }) => (
   <div class="find-else"><Button size="sm" onClick={() => { scope.look(true); onLook(); }}>Look everywhere</Button><span role="status">{found}</span></div>
 );
-export const nothingWords = (typed: string, scope: FindScope | null | undefined, matchCase = false, wholeWord = false, folder?: string): string => `“${typed}”${folder ? ` in ${folder}` : scope && !scope.everywhere ? ` ${inScope(scope.project)}` : ""}${matchCase || wholeWord ? ` with ${[matchCase && "Match case", wholeWord && "Whole word"].filter(Boolean).join(" and ")} on` : ""}.`;
+export const nothingWords = (typed: string, scope: FindScope | null | undefined, matchCase = false, wholeWord = false, folder?: string, regex = false): string => `“${typed}”${folder ? ` in ${folder}` : scope && !scope.everywhere ? ` ${inScope(scope.project)}` : ""}${matchCase || wholeWord || regex ? ` with ${[matchCase && "Match case", wholeWord && "Whole word", regex && "Regex"].filter(Boolean).join(" and ")} on` : ""}.`;

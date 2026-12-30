@@ -8,6 +8,8 @@ import { DiffView, OPEN_LINES } from "../src/DiffView";
 import { FindInFiles } from "../src/FindInFiles";
 import type { FindMemory } from "../src/findMemory";
 import { QuickOpen } from "../src/QuickOpen";
+import { compile, type PatternAsk, patternIn } from "../src/pattern/model";
+import { PatternStop, TOO_SLOW } from "../src/pattern/run";
 import { planFiles } from "../src/replace/model";
 import { fileStep, findInText, flatten, groupResults, type SearchDeps, type SearchOptions, searchWorkspace } from "../src/search";
 
@@ -17,7 +19,9 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 const files: Record<string, string> = {
   "docs/a.md": "cat\ncategory\nthe cat sat\n", "docs/b.md": "cat\n", "src/c.ts": "const cat = 1;\nbobcat();\n", "docsold/d.md": "cat\n",
 };
-const deps = (): SearchDeps => ({ remote: async () => null, walk: async (within) => ({ files: Object.keys(files).filter((p) => !within || p.startsWith(`${within}/`)).map((path) => ({ path, size: 10 })), truncated: false }), read: async (p) => files[p] ?? "", buffers: new Map() });
+const deps = (): SearchDeps => ({ remote: async () => null, walk: async (within) => ({ files: Object.keys(files).filter((p) => !within || p.startsWith(`${within}/`)).map((path) => ({ path, size: 10 })), truncated: false }), read: async (p) => files[p] ?? "", buffers: new Map(),
+  // The thread itself is in pattern.test.ts.
+  lookFor: async (ask: PatternAsk) => { if (ask.source.includes("(a+)+")) throw new PatternStop(TOO_SLOW); return { found: new Map(ask.files.map((f) => [f.path, patternIn(f.path, f.text, compile(ask.source, ask.caseSensitive), ask, ask.perFile)])), cut: false }; } });
 const run = vi.fn((q: string, o: SearchOptions, off: () => boolean) => searchWorkspace(q, o, deps(), off));
 const show = async (props: Partial<Parameters<typeof FindInFiles>[0]> = {}) => {
   const all = { initial: "cat", run, onPick: vi.fn(), onClose: vi.fn(), ...props };
@@ -53,6 +57,34 @@ it("turns Whole word on, says so when nothing is left, and offers the way back",
   await vi.waitFor(() => expect(status()).toBe("No results for “catego” with Whole word on."));
   await press("Search without Whole word");
   await vi.waitFor(() => expect(status()).toBe("1 matching line in 1 file"));
+});
+
+it("Regex finds by a pattern, says under the field what is missing in one, and is there again with the same search", async () => {
+  const memory: { current: FindMemory | null } = { current: null }, props = await show({ initial: "c[ao]t", memory }), input = () => root.querySelector("input");
+  const type = (words: string) => act(async () => { const i = input(); if (i) { i.value = words; i.dispatchEvent(new Event("input", { bubbles: true })); } });
+  expect(status()).toBe("No results for “c[ao]t”.");
+  await press("Regex");
+  await vi.waitFor(() => expect(status()).toBe("7 matching lines in 4 files"));
+  expect(memory.current?.regex).toBe(true);
+  run.mockClear();
+  await type("^(cat");
+  expect(status()).toBe("This is not a whole pattern yet: a ( has no ).");
+  expect([input()?.getAttribute("aria-invalid"), document.getElementById(input()?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", status()]);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(run).not.toHaveBeenCalled(); // nothing is looked for with it
+  await type("^(cat)$");
+  await vi.waitFor(() => expect(status()).toBe("3 matching lines in 3 files"));
+  expect(input()?.hasAttribute("aria-invalid")).toBe(false);
+  await type("(a+)+$");
+  await vi.waitFor(() => expect(status()).toBe(TOO_SLOW));
+  expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Retry search")).toBe(false);
+  await type("dog+");
+  await vi.waitFor(() => expect(status()).toBe("No results for “dog+” with Regex on."));
+  expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Search without Regex")).toBe(true);
+  // Opened again with what it found last.
+  await act(async () => { render(null, root); }); await act(async () => { render(<FindInFiles {...props} initial="^(cat)$" />, root); });
+  await vi.waitFor(() => expect(status()).toBe("3 matching lines in 3 files"));
+  expect(root.querySelector('button[aria-label="Regex"]')?.getAttribute("aria-pressed")).toBe("true");
 });
 
 it("looks in one folder only, says which, and looks everywhere on a press", async () => {

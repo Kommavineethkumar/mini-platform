@@ -12,12 +12,13 @@ import type { ReplaceHost } from "./useReplaceFiles";
  * `res`: what the search found with the files' texts, or null while it looks. `onAgain`: search once more, after a job.
  * `focusList`: a count that goes up when the arrow keys in the search field ask for the list.
  */
-export function ReplacePane({ host, res, query, caseSensitive, wholeWord, otherOf, focusList, onPick, onAgain, onClose, children }: {
+export function ReplacePane({ host, res, query, caseSensitive, wholeWord, regex, otherOf, focusList, onPick, onAgain, onClose, children }: {
   host: ReplaceHost;
   res: SearchResult | null;
   query: string;
   caseSensitive: boolean;
   wholeWord?: boolean;
+  regex?: boolean;
   /** The other project a file is in (./desk/finding.ts). */
   otherOf?(path: string): DeskProject | null;
   focusList: number;
@@ -28,7 +29,7 @@ export function ReplacePane({ host, res, query, caseSensitive, wholeWord, otherO
   children?: ComponentChild;
 }) {
   const [text, setText] = useState(host.memory.text), field = useRef<HTMLInputElement>(null);
-  const plan = useMemo(() => (res ? planFiles(res.groups, res.texts ?? new Map(), query, { caseSensitive, wholeWord }) : null), [res, query, caseSensitive, wholeWord]);
+  const plan = useMemo(() => (res ? planFiles(res.groups, res.texts ?? new Map(), query, { caseSensitive, wholeWord }, regex ? res.places ?? new Map() : undefined) : null), [res, query, caseSensitive, wholeWord, regex]);
   const groups = useMemo((): SheetGroup[] => [{ id: "found", files: plan ? changing(plan.files, text) : [] }], [plan, text]);
   const sheet = useSheet(host, groups, res), { busy, end, ending, n, total, files, showEnd, setShowEnd, list } = sheet;
   const cut = !!res?.truncated || !!plan?.cut;
@@ -55,7 +56,7 @@ export function ReplacePane({ host, res, query, caseSensitive, wholeWord, otherO
     <>
       <div class="qo-in rep-in">
         <Icon name="edit" size={14} />
-        <input ref={field} aria-label="Replace with" placeholder="Replace with (empty removes it)" value={text} spellcheck={false} autocomplete="off" disabled={!!busy} onKeyDown={fieldKeys} onInput={(e) => { type(e.currentTarget.value); if (showEnd) { setShowEnd(false); onAgain(); } }} />
+        <input ref={field} aria-label="Replace with" placeholder={regex ? "Replace with ($1 is what the first ( ) caught)" : "Replace with (empty removes it)"} value={text} spellcheck={false} autocomplete="off" disabled={!!busy} onKeyDown={fieldKeys} onInput={(e) => { type(e.currentTarget.value); if (showEnd) { setShowEnd(false); onAgain(); } }} />
       </div>
       {!busy && !ending && children}
       <SheetSummary sheet={sheet} all doing="Replacing">{summary}</SheetSummary>

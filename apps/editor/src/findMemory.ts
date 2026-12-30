@@ -1,11 +1,12 @@
 // Find in files: where the person was in the list, for as long as the Editor is open. Opening a result puts the panel away, so
-// coming back for the next one starts from the same place, with the same Match case, Whole word and folder. The search itself runs again: files change.
+// coming back for the next one starts from the same place, with the same Match case, Whole word, Regex and folder. The search itself runs again: files change.
 import type { ResultTarget } from "./search";
 
 export interface FindMemory {
   query: string;
   caseSensitive: boolean;
   wholeWord?: boolean;
+  regex?: boolean;
   /** The folder it looked in, when it was asked of one. */
   folder?: string;
   /** The result the list was on. */

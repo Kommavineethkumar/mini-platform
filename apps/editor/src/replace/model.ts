@@ -1,10 +1,11 @@
 // Replace in every file (Labs, `labsReplaceFiles`), the pure half: which matches a search result holds, a file's text with
 // the ticked ones replaced, and the words that say what will happen and what did. Matches are found by the search's own rule.
+import { goesIn, type PatternFile, type Place } from "../pattern/model";
 import { type FileGroup, matchesInLine, needleOf, type SearchOptions } from "../search";
 
 /** One place to replace: a 1-based line and [from, to) in it, so it fits the text whatever its line endings are. */
 export interface Edit { line: number; from: number; to: number; /** What goes in here, when it is not the same everywhere (a rename across files, names/). */ next?: string }
-export interface Match extends Edit { id: string; old: string; /** The line around it, shortened. */ pre: string; post: string }
+export interface Match extends Edit { id: string; old: string; /** The line around it, shortened. */ pre: string; post: string; /** Found by a pattern: what its groups caught. */ caught?: Pick<Place, "groups" | "names"> }
 export interface PlanFile { path: string; /** The text that was searched. */ text: string; matches: Match[] }
 
 export const MAX_MATCHES = 1000;
@@ -17,22 +18,23 @@ export function matchAt(path: string, line: string, at: Edit): Match {
   return { ...at, id: `${path}\n${at.line}:${from}`, old: line.slice(from, to), pre: (start > indent ? "…" : "") + line.slice(start, from), post: line.slice(to, to + TAIL).trimEnd() + (line.length > to + TAIL ? "…" : "") };
 }
 
-export function planFiles(groups: FileGroup[], texts: ReadonlyMap<string, string>, query: string, opts: SearchOptions = {}): { files: PlanFile[]; total: number; cut: boolean } {
+export function planFiles(groups: FileGroup[], texts: ReadonlyMap<string, string>, query: string, opts: SearchOptions = {}, places?: ReadonlyMap<string, PatternFile>): { files: PlanFile[]; total: number; cut: boolean } {
   const files: PlanFile[] = [], q = query.trim(), needle = needleOf(q, opts);
   let total = 0, cut = false;
   for (const g of groups) {
     const text = texts.get(g.path);
     if (g.nameOnly || text === undefined || !q) continue;
     if (g.more) cut = true;
-    const lines = text.split(/\r\n?|\n/), matches: Match[] = [];
+    const lines = text.split(/\r\n?|\n/), matches: Match[] = [], known = new Map(places?.get(g.path)?.lines.map((l) => [l.line, l.places]));
     for (const hit of g.hits) {
       const line = lines[hit.line - 1] ?? "";
       let end = 0;
-      for (const [from, to] of matchesInLine(line, needle, opts)) {
+      const found: Place[] = places ? known.get(hit.line) ?? [] : matchesInLine(line, needle, opts).map(([from, to]) => ({ from, to }));
+      for (const { from, to, groups, names } of found) {
         if (from < end) continue; // two matches inside one expanding character: the first one counts
         if (total >= MAX_MATCHES) { cut = true; break; }
         end = to; total++;
-        matches.push(matchAt(g.path, line, { line: hit.line, from, to }));
+        matches.push({ ...matchAt(g.path, line, { line: hit.line, from, to }), ...(groups ? { caught: { groups, names } } : {}) });
       }
     }
     if (matches.length) files.push({ path: g.path, text, matches });
@@ -40,9 +42,9 @@ export function planFiles(groups: FileGroup[], texts: ReadonlyMap<string, string
   return { files, total, cut };
 }
 
-/** The matches `replacement` would change: one that already reads so is no work. */
+/** The matches `replacement` would change: one that already reads so is no work. Found by a pattern, each has its own words, with what its groups caught. */
 export const changing = (files: PlanFile[], replacement: string): PlanFile[] =>
-  files.map((f) => ({ ...f, matches: f.matches.filter((m) => m.old !== replacement) })).filter((f) => f.matches.length);
+  files.map((f) => ({ ...f, matches: f.matches.map((m) => (m.caught ? { ...m, next: goesIn(replacement, m.caught) } : m)).filter((m) => m.old !== (m.next ?? replacement)) })).filter((f) => f.matches.length);
 
 /** `text` with each edit's characters replaced, by its own words or by `replacement`. Every line keeps its own ending. `edits` are in order and do not overlap. */
 export function applyEdits(text: string, edits: readonly Edit[], replacement: string): string {

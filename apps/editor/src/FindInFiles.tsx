@@ -8,6 +8,8 @@ import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
 import { memoryFor, rowOf, type FindMemory } from "./findMemory";
 import { fileStep, MIN_QUERY, flatten, matchInSight, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
+import { patternProblem } from "./pattern/model";
+import { PatternStop } from "./pattern/run";
 import { ReplacePane } from "./replace/ReplacePane";
 import { useReplaceState } from "./replace/Sheet";
 import type { ReplaceHost } from "./replace/useReplaceFiles";
@@ -55,9 +57,11 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
   onClose(): void;
 }) {
   const back = useRef(memoryFor(memory?.current, initial));
-  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: back.current?.caseSensitive ?? false, wholeWord: back.current?.wholeWord ?? false });
+  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: back.current?.caseSensitive ?? false, wholeWord: back.current?.wholeWord ?? false, regex: back.current?.regex ?? false });
   const currentCriteria = useRef(criteria);
-  const { q, caseSensitive, wholeWord } = criteria;
+  const { q, caseSensitive, wholeWord, regex } = criteria;
+  /** What is wrong with the pattern as it stands: said under the field, and nothing is looked for. */
+  const wrong = regex && q.trim().length >= MIN_QUERY ? patternProblem(q.trim()) : null;
   const [composition, setComposition] = useState<string | null>(null);
   const composing = useRef(false);
   const deferredSearch = useRef(false);
@@ -66,7 +70,7 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
   /** Files whose lines are put away, by a press on their name, until another search. */
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null), [again, setAgain] = useState(true);
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
   const setI = (next: number) => { selection.current = next; renderSelection(next); };
@@ -130,14 +134,14 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
     const mine = ++seq.current;
     const query = q.trim();
     onQuery?.(q);
-    if (heldNow || query.length < MIN_QUERY) { setAnswer(null); setBusy(false); setErr(null); return; }
+    if (heldNow || query.length < MIN_QUERY || wrong) { setAnswer(null); setBusy(false); setErr(null); return; }
     setBusy(true);
     const id = setTimeout(() => {
       if (retired.current || seq.current !== mine) return;
       if (composing.current) { deferredSearch.current = true; return; }
-      run(query, { caseSensitive, ...(wholeWord ? { wholeWord } : {}), ...(withTexts ? { keepTexts: true } : {}), ...(within === undefined ? {} : { within }) }, () => seq.current !== mine)
+      run(query, { caseSensitive, ...(wholeWord ? { wholeWord } : {}), ...(regex ? { regex } : {}), ...(withTexts ? { keepTexts: true } : {}), ...(within === undefined ? {} : { within }) }, () => seq.current !== mine)
         .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, within, result: r }); setClosed(new Set()); setI(rowOf(flatten(r.groups), back.current?.at)); back.current = null; setErr(null); setBusy(false); })
-        .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
+        .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setAgain(!(e instanceof PatternStop)); setBusy(false); });
     }, 250);
     return () => clearTimeout(id);
   }, [criteria, heldNow, withTexts, within, scope?.project.id]);
@@ -148,7 +152,7 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
   useEffect(() => {
     if (within === undefined || !res || res.groups.length || res.source !== "files" || q.trim().length < MIN_QUERY) return;
     let here = true;
-    const id = setTimeout(() => { run(q.trim(), { caseSensitive, ...(wholeWord ? { wholeWord } : {}) }, () => !here).then((r) => {
+    const id = setTimeout(() => { run(q.trim(), { caseSensitive, ...(wholeWord ? { wholeWord } : {}), ...(regex ? { regex } : {}) }, () => !here).then((r) => {
       if (here && r) setElsewhere({ of: res, words: r.groups.length ? linesIn(r) : r.truncated ? "" : "Nothing elsewhere either" });
     }).catch(() => {}); }, ELSE_MS);
     return () => { here = false; clearTimeout(id); };
@@ -158,7 +162,7 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
   const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
   const selected = indexOf(i);
   const activeId = selected < 0 ? undefined : `${listId}-${selected}`;
-  useEffect(() => { const at = targets[selected]; if (memory && at) memory.current = { query: q, caseSensitive, ...(wholeWord ? { wholeWord } : {}), ...(folder ? { folder } : {}), at }; }, [targets, selected]);
+  useEffect(() => { const at = targets[selected]; if (memory && at) memory.current = { query: q, caseSensitive, ...(wholeWord ? { wholeWord } : {}), ...(regex ? { regex } : {}), ...(folder ? { folder } : {}), at }; }, [targets, selected]);
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, res]);
 
   // How many letters of a line fit beside its number, so the text found is in sight in a narrow window too.
@@ -183,16 +187,16 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
 
   const short = q.trim().length < MIN_QUERY;
   const status = composition !== null || held ? "" : short ? `Type at least ${MIN_QUERY} characters.`
-    : err ? err
+    : wrong ?? err ? wrong ?? err
     : busy && !res ? "Searching…"
     : !res ? ""
-    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for ${nothingWords(q.trim(), scope, caseSensitive, wholeWord, folder)}`)
+    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for ${nothingWords(q.trim(), scope, caseSensitive, wholeWord, folder, regex)}`)
     : `${linesIn(res)}${res.truncated ? ". There may be more. Type more to narrow it down." : ""}`;
 
   const toField = () => input.current?.focus({ preventScroll: true });
   const offerAll = scope && !scope.everywhere && res && !res.groups.length && !short && !held && !err
     ? <LookEverywhere scope={scope} found={elsewhere?.of === res ? elsewhere.words : null} onLook={toField} /> : null;
-  const statusLine = <div class={`fif-status${err && !short && !held ? " err" : ""}`} role="status" aria-live="polite" title={res && !short ? sourceNote(res.source, within) : undefined}>{status}</div>;
+  const statusLine = <div id={`${listId}-says`} class={`fif-status${(err || wrong) && !short && !held ? " err" : ""}`} role="status" aria-live="polite" title={res && !short ? sourceNote(res.source, within) : undefined}>{status}</div>;
 
   let row = 0;
   return (
@@ -201,7 +205,7 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
       <div ref={root} class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
           {busy ? <Spinner size={14} color="var(--muted)" /> : <Icon name="search" size={14} />}
-          <input ref={input} role="combobox" aria-expanded={!replacing} aria-controls={listId} aria-activedescendant={replacing ? undefined : activeId} aria-label="Find in files" placeholder={folder ? `Find text in ${folder}` : scope && within !== undefined ? `Find text ${inScope(scope.project)}` : "Find text in the workspace folder"} disabled={replaceBusy} value={composition ?? q} spellcheck={false} autocomplete="off"
+          <input ref={input} role="combobox" aria-expanded={!replacing} aria-controls={listId} aria-activedescendant={replacing ? undefined : activeId} aria-label="Find in files" placeholder={folder ? `Find text in ${folder}` : scope && within !== undefined ? `Find text ${inScope(scope.project)}` : "Find text in the workspace folder"} disabled={replaceBusy} value={composition ?? q} aria-invalid={wrong ? true : undefined} aria-describedby={wrong ? `${listId}-says` : undefined} spellcheck={false} autocomplete="off"
             onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
             onCompositionEnd={(e) => {
               const next = e.currentTarget.value;
@@ -213,15 +217,16 @@ export function FindInFiles({ initial = "", memory, run, folder, onFolder, repla
             onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
           <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null || replaceBusy} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
           <Button size="sm" kind="ghost" class="fif-word" pressed={wholeWord} title="Whole word" label="Whole word" disabled={composition !== null || replaceBusy} onClick={() => { if (!composing.current) changeCriteria({ wholeWord: !currentCriteria.current.wholeWord }); }}><span>ab</span></Button>
+          <Button size="sm" kind="ghost" pressed={regex} title="Regex: find by a pattern" label="Regex" disabled={composition !== null || replaceBusy} onClick={() => { if (!composing.current) changeCriteria({ regex: !currentCriteria.current.regex }); }}>.*</Button>
           {replace && !held && <Button size="sm" kind="ghost" disabled={replaceBusy} expanded={replacing} icon={replacing ? "down" : "right"} title={replacing ? "Hide Replace" : "Replace what is found, in every file"} onClick={() => { replace.memory.open = !replaceOpen; setReplaceOpen(!replaceOpen); }}>Replace</Button>}
         </div>
         {scope && !held && <WhereToLook scope={scope} disabled={composition !== null || replaceBusy} onLook={toField} />}
         {folder && !held && <div class="fif-in"><Icon name="folder" size={13} /><span>In <bdi>{folder}</bdi></span>{onFolder && <Button size="sm" kind="ghost" disabled={composition !== null || replaceBusy} onClick={() => { onFolder(); toField(); }}>Look everywhere</Button>}</div>}
         {!replacing && <>{statusLine}{offerAll}</>}
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "find-in-files" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
-        {!held && err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
-        {!held && !err && !short && !replacing && (caseSensitive || wholeWord) && res && !res.groups.length && <div class="fif-status"><Button size="sm" onClick={() => { input.current?.focus({ preventScroll: true }); changeCriteria({ caseSensitive: false, wholeWord: false }); }}>{`Search without ${caseSensitive && wholeWord ? "them" : wholeWord ? "Whole word" : "Match case"}`}</Button></div>}
-        {replacing ? <ReplacePane host={replace} res={short || !res?.texts ? null : res} query={q} caseSensitive={caseSensitive} wholeWord={wholeWord} otherOf={desk?.otherOf} focusList={listAsked} onPick={pick} onAgain={() => changeCriteria({})} onClose={dismiss}>{!res?.groups.length && <>{statusLine}{offerAll}</>}</ReplacePane> : <>
+        {!held && err && again && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
+        {!held && !err && !short && !replacing && (caseSensitive || wholeWord || regex) && res && !res.groups.length && <div class="fif-status"><Button size="sm" onClick={() => { input.current?.focus({ preventScroll: true }); changeCriteria({ caseSensitive: false, wholeWord: false, regex: false }); }}>{`Search without ${+caseSensitive + +wholeWord + +regex > 1 ? "them" : regex ? "Regex" : wholeWord ? "Whole word" : "Match case"}`}</Button></div>}
+        {replacing ? <ReplacePane host={replace} res={short || !res?.texts ? null : res} query={q} caseSensitive={caseSensitive} wholeWord={wholeWord} regex={regex} otherOf={desk?.otherOf} focusList={listAsked} onPick={pick} onAgain={() => changeCriteria({})} onClose={dismiss}>{!res?.groups.length && <>{statusLine}{offerAll}</>}</ReplacePane> : <>
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
           {!short && res?.groups.map((g) => {
             const name = basename(g.path), dir = dirname(g.path), of = desk?.otherOf(g.path);
