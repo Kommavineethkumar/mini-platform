@@ -14,6 +14,7 @@ import {
 import { cleanWhere, splitWhere } from "./where";
 import { cleanTimes, ownFor, type Own } from "./ownRemind";
 import { isWholeDays } from "./wholeDays";
+import { zonesOf } from "./fileZones";
 import { ianaZone } from "./zoneNames";
 import { knowsZone, wallIn, zonedInstant } from "./zoneTime";
 
@@ -49,6 +50,9 @@ function localZone(): string | undefined {
 
 /** The zone a file is being read in. Asked once as a file starts: asking for every time of a long calendar takes seconds. */
 let fileZone: string | undefined;
+/** The zones that only this file knows (fileZones.ts). */
+let ownZones: ReadonlyMap<string, string> = new Map();
+const zoneNamed = (tzid: string): string => ownZones.get(tzid) ?? ianaZone(tzid);
 
 // ------------------------------------------------------------------ writing
 
@@ -239,7 +243,7 @@ function momentOf(value: string, params: Record<string, string>): Moment | null 
   const [h, mi, s] = [Number(m[4]), Number(m[5]), Number(m[6])];
   if (h > 23 || mi > 59 || s > 60) return null;
   if (m[7]) return { ts: Date.UTC(y, mo - 1, d, h, mi, s), date: false };
-  const zone = params.TZID && ianaZone(params.TZID);
+  const zone = params.TZID && zoneNamed(params.TZID);
   // No zone is a "floating" time: that clock time wherever it is read. This device's own zone is read the same way.
   if (!zone || zone === fileZone) return { ts: new Date(y, mo - 1, d, h, mi, s).getTime(), date: false };
   try { return { ts: zonedInstant(y, mo, d, h, mi, s, zone), date: false }; }
@@ -345,7 +349,7 @@ const wholeDay = (value: string, at: Moment): string => {
 /** The clock a series keeps: that of the zone its DTSTART is written in, when it is another one than here. */
 function clockIn(written: Line): { zone?: string } {
   if (!/^\d{8}T/.test(written.value.trim())) return {};
-  const zone = /Z$/i.test(written.value.trim()) ? undefined : written.params.TZID && ianaZone(written.params.TZID);
+  const zone = /Z$/i.test(written.value.trim()) ? undefined : written.params.TZID && zoneNamed(written.params.TZID);
   return zone && zone !== fileZone && knowsZone(zone) ? { zone } : {};
 }
 /** How many days on from the day a DTSTART names the event starts, on the clock it keeps: 0, or one more or less for one in UTC. */
@@ -512,6 +516,8 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
   if (raw.length === 0) return { problem: "This file is empty." };
   if (raw[0]?.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
   fileZone = localZone();
+  // The first event says which year the clocks are compared in.
+  ownZones = raw.some((l) => /^BEGIN:VTIMEZONE/i.test(l)) ? zonesOf(raw, Number(/^DTSTART[^:]*:(\d{4})/im.exec(text.slice(Math.max(0, text.search(/^BEGIN:VEVENT/im))))?.[1] ?? 2026)) : new Map();
   const out: IcsRead = { events: [], skipped: [], shortened: 0 };
   const seen = new Set<string>();
   /** The series each UID became, and the VEVENTs that change one of its dates, which may come before it. */

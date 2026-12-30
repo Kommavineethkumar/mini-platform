@@ -27,3 +27,6 @@ export function ianaZone(zone: string): string {
   const name = zone.trim();
   return WINDOWS[name.toLowerCase()] ?? /^\/.*\/([A-Za-z_]+\/[A-Za-z_+\-/0-9]+)$/.exec(name)?.[1] ?? name;
 }
+
+/** The zones above, one for each clock people live by. */
+export const zonesPeopleUse = (): string[] => [...new Set(Object.values(WINDOWS))];
