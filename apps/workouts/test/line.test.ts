@@ -57,6 +57,44 @@ describe("the line", () => {
     "cable crunch 30 kg 12, 10, 10": "Cable crunch*: 30 kg × 12, 10, 10",
     "clean and jerk 60 3x3": "Clean and jerk*: 60 kg × 3, 3, 3",
   }));
+  it("gives each set its own weight and reps, however they are strung together", () => all({
+    "bench 60kg x10 80kg x5": "Bench press: 60 kg × 10 · 80 kg × 5",
+    "bench 60x10 80x5 90x3": "Bench press: 60 kg × 10 · 80 kg × 5 · 90 kg × 3",
+    "squat 60 kg 8 reps 80 kg 5 reps": "Squat: 60 kg × 8 · 80 kg × 5",
+    "squat 8 reps 60 kg 5 reps 80 kg": "Squat: 60 kg × 8 · 80 kg × 5",
+    "bench 60kg 3x8 80kg 2x5": "Bench press: 60 kg × 8, 8, 8 · 80 kg × 5, 5",
+    "bench 20x5x5": "Bench press: 20 kg × 5, 5, 5, 5, 5",
+    "bench 60kgx8": "Bench press: 60 kg × 8",
+    "bench 60kgx8x3": "Bench press: 60 kg × 8, 8, 8",
+    "bench 100kg 3 x 8,8,6": "Bench press: 100 kg × 8, 8, 6",
+    "bench 100kg 3x8/8/6": "Bench press: 100 kg × 8, 8, 6",
+    "bench 100 kg 5-5-5": "Bench press: 100 kg × 5, 5, 5",
+    "bench 3x8, 60 kg": "Bench press: 60 kg × 8, 8, 8",
+    "bench 100x5 3x8": "Bench press: 100 kg × 5, 8, 8, 8",
+    "bench 3x8, 10-12 reps": "Bench press: 8, 8, 8, 10 reps",
+    "bench 100 kg 2x8, 6": "Bench press: 100 kg × 8, 8, 6",
+  }));
+  it("knows which number is the sets, wherever the word stands", () => all({
+    "squat 100kg 5 x 3 sets": "Squat: 100 kg × 5, 5, 5",
+    "squat 60 kg 8 reps 3 sets": "Squat: 60 kg × 8, 8, 8",
+    "squat 3 sets 60 kg 8 reps": "Squat: 60 kg × 8, 8, 8",
+    "squat 3 sets at 60 kg for 8": "Squat: 60 kg × 8, 8, 8",
+    "squat 60 kg x 3 sets x 8": "Squat: 60 kg × 8, 8, 8",
+    "squat 60 kg x 8 reps x 3 sets": "Squat: 60 kg × 8, 8, 8",
+    "squat 3 sets 60 kg": "? Say how many reps each set had, like 3 sets of 8.",
+  }));
+  it("keeps how hard it was as a note, not as one more set", () => all({
+    "deadlift 140kg 3x3 RPE 8": "Deadlift: 140 kg × 3, 3, 3 | note RPE 8",
+    "deadlift 140x3 @ rpe 8.5, felt good": "Deadlift: 140 kg × 3 | note Felt good, RPE 8.5",
+    "squat 100 kg 5x5 @8 rpe and bench 60 3x8 rir 2": "Squat: 100 kg × 5, 5, 5, 5, 5 | Bench press: 60 kg × 8, 8, 8 | note RPE 8, RIR 2",
+  }));
+  it("reads metres in the thousands, and minutes and seconds in one word", () => all({
+    "swam 1,500 m in 32 min": "Swim: 1500 m in 32 min",
+    "ran 5.000 metres in 25:10": "Run: 5000 m in 25 min 10 s",
+    "leg press 1.000 kg x 2": "Leg press: 1000 kg × 2",
+    "plank 1m30s": "Plank: 1 min 30 s",
+    "run 50m 10s": "Run: 50 m in 10 s",
+  }));
   it("reads reps and times", () => all({
     "pull-ups 10, 8, 8": "Pull-ups: 10, 8, 8 reps",
     "pullups 3x8": "Pull-ups: 8, 8, 8 reps",

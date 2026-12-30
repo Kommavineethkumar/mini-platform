@@ -78,6 +78,9 @@ function joinTimes(list: Token[]): Token[] {
   for (let i = 0; i < list.length; i++) {
     const t = list[i];
     if (!t) continue;
+    // "1m30s": minutes, while "50m 10s" is a sprint.
+    const after = list[i + 1];
+    if (t.is === "number" && t.unit === "m?" && t.n < 100 && t.n % 25 !== 0 && after?.is === "number" && after.unit === "s" && after.n < 60) t.unit = "min";
     if (t.is !== "number" || !(t.unit === "h" || t.unit === "min")) { out.push(t); continue; }
     let seconds = t.n * (TIME[t.unit] ?? 1), under: "h" | "min" = t.unit;
     for (;;) {
@@ -103,13 +106,15 @@ interface Going { sets: SetVals[]; weight?: Pick<SetVals, "weight" | "weightUnit
 
 /** A weight without a unit that is above this is a weight: nobody does 13 sets. */
 const MANY_SETS = 12;
+const SETS_OF = "Say how many reps each set had, like 3 sets of 8.";
 const isWeight = (t: Num): boolean => t.unit === "kg" || t.unit === "lb";
 const isDistance = (t: Num): boolean => t.unit === "km" || t.unit === "mi" || t.unit === "m";
 const plain = (t: Num): boolean => t.unit === undefined;
 
 function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind | null): void {
   const asWeight = (t: Num): Going["weight"] => ({ weight: t.n, weightUnit: isWeight(t) ? (t.unit as WeightWord) : units.weight });
-  const chains: { of: Num[]; reps: boolean; sets: boolean; after: boolean }[] = [];
+  /** `sets`: which of its numbers says how many sets there were ("5 x 3 sets"), or -1. */
+  const chains: { of: Num[]; reps: boolean; sets: number; after: boolean }[] = [];
   const hasDistance = list.some((t) => t.is === "number" && isDistance(t));
   let after = false;
   list.forEach((t, i) => {
@@ -119,40 +124,51 @@ function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind |
     if (num.unit === "m?") num = isMinutes(num.n, after || hasDistance, kind) ? { ...num, n: num.n * 60, unit: "clock" } : { ...num, unit: "m" };
     const before = list[i - 1], joined = before?.is === "x" || (before?.is === "sets" && chains.length > 0) || (before?.is === "word" && before.text.toLowerCase() === "of" && list[i - 2]?.is === "sets");
     const last = chains[chains.length - 1], next = list[i + 1];
-    if (joined && last) { last.of.push(num); last.reps ||= next?.is === "reps"; }
-    else chains.push({ of: [num], reps: next?.is === "reps", sets: next?.is === "sets", after });
+    if (joined && last) { last.of.push(num); last.reps ||= next?.is === "reps"; if (next?.is === "sets") last.sets = last.of.length - 1; }
+    else chains.push({ of: [num], reps: next?.is === "reps", sets: next?.is === "sets" ? 0 : -1, after });
     after = false;
   });
 
   let distance: Num | undefined, time: Num | undefined;
-  const reps: { n: number; of: number }[] = [], loose: Num[] = [], timed: { t: Num; of: number }[] = [];
-  let weight = going.weight, own = false;
-  const setWeight = (t: Num): void => { weight = asWeight(t); own = true; };
+  const reps: { n: number; of: number; at?: Going["weight"] }[] = [], loose: Num[] = [], timed: { t: Num; of: number }[] = [];
+  let weight = going.weight, own = false, repsFirst = false, count = 0;
+  /** With several weights each set keeps its own: "60 kg x10 80 kg x5", "10 reps 60 kg 5 reps 80 kg". */
+  const setWeight = (t: Num): void => {
+    if (!own) repsFirst = reps.length > 0;
+    const before = weight;
+    weight = asWeight(t);
+    if (own || repsFirst) for (const r of reps) r.at ??= repsFirst ? weight : before;
+    own = true;
+  };
   for (const c of chains) {
     const [a, b, d] = c.of;
     if (!a) continue;
     if (a && b && d) {
-      if (isWeight(a) || (plain(a) && !isWeight(b) && !isWeight(d) && a.n > 20 && a.n > b.n)) { setWeight(a); reps.push({ n: b.n, of: d.n }); }
+      if (isWeight(a) || (plain(a) && !isWeight(b) && !isWeight(d) && (a.n > 20 || (a.n > MANY_SETS && d.n <= MANY_SETS)) && a.n > b.n)) { setWeight(a); reps.push(c.sets === 1 ? { n: d.n, of: b.n } : { n: b.n, of: d.n }); }
       else if (isWeight(b)) { setWeight(b); reps.push({ n: d.n, of: a.n }); }
       else { setWeight(d); reps.push({ n: b.n, of: a.n }); }
     } else if (a && b) {
       if (isWeight(a)) { setWeight(a); reps.push({ n: b.n, of: 1 }); }
-      else if (isWeight(b)) { setWeight(b); reps.push({ n: a.n, of: 1 }); }
+      // "3 sets 60 kg 8 reps": the reps are still to come.
+      else if (isWeight(b)) { setWeight(b); if (c.sets === 0) count = a.n; else reps.push({ n: a.n, of: 1 }); }
       else if (!plain(b)) timed.push({ t: b, of: a.n });
       // "Plank 60 s x 3", "run 400 m x 4": what each one was, and how many.
       else if (!plain(a)) timed.push({ t: a, of: b.n });
-      else if (!own && !loose.length && !chains.some((x) => x.of.some(isWeight)) && !going.waiting && kind !== "reps" && !c.sets && (going.weightFirst || a.n > MANY_SETS || !Number.isInteger(a.n))) { setWeight(a); going.weightFirst = true; reps.push({ n: b.n, of: 1 }); }
+      else if (c.sets === 1) reps.push({ n: a.n, of: b.n });
+      else if ((!own || (going.weightFirst && a.n > MANY_SETS)) && !loose.length && !chains.some((x) => x.of.some(isWeight)) && !going.waiting && kind !== "reps" && c.sets < 0 && (going.weightFirst || a.n > MANY_SETS || !Number.isInteger(a.n))) { setWeight(a); going.weightFirst = true; reps.push({ n: b.n, of: 1 }); }
       else if (kind === "reps" && a.n > MANY_SETS) reps.push({ n: a.n, of: b.n });
       else reps.push({ n: b.n, of: a.n });
     } else if (isWeight(a)) setWeight(a);
     else if (isDistance(a)) { if (distance) timed.push({ t: a, of: 1 }); else distance = a; }
     else if (!plain(a)) { if (time) timed.push({ t: a, of: 1 }); else time = a; }
-    else if (c.reps) reps.push({ n: a.n, of: 1 });
-    else if (c.sets) throw new Unclear("Say how many reps each set had, like 3 sets of 8.");
+    else if (c.reps) { reps.push({ n: a.n, of: count || 1 }); count = 0; }
+    // "8 reps 3 sets", "3 sets at 60 kg for 8"
+    else if (c.sets === 0) { const [one, ...more] = reps; if (!one && !loose.length) count = a.n; else if (!one || more.length || one.of > 1) throw new Unclear(SETS_OF); else one.of = a.n; }
     else if (c.after && distance) time = { ...a, n: a.n * 60, unit: "clock" };
     else loose.push(a);
   }
 
+  if (count) { const [t] = loose; if (loose.length !== 1 || !t || reps.length) throw new Unclear(SETS_OF); loose.pop(); reps.push({ n: t.n, of: count }); }
   // Numbers that stand alone: the weight of "60 3x8", or the reps of "10, 8, 8".
   for (const [i, t] of loose.entries()) {
     const alone = loose.length === 1;
@@ -169,7 +185,9 @@ function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind |
     for (let i = 0; i < of; i++) going.sets.push({ ...ok });
   };
   if (own) { going.weight = weight; going.waiting = reps.length === 0; }
-  if (reps.length) { for (const r of reps) put({ ...weight, reps: r.n }, r.of); going.waiting = false; }
+  // "3x8, 60 kg": the weight of the sets before the comma.
+  if (going.waiting && going.sets.length && going.sets.every((s) => s.reps !== undefined && s.weight === undefined)) { const bare = going.sets.splice(0); going.waiting = false; for (const s of bare) put({ ...weight, ...s }); }
+  if (reps.length) { for (const r of reps) put({ ...(r.at ?? weight), reps: r.n }, r.of); going.waiting = false; }
   const last = going.sets[going.sets.length - 1];
   if (distance || time) {
     const s: SetVals = { ...(distance ? { distance: distance.n, distanceUnit: distance.unit as AnyDistance } : {}), ...(time ? { seconds: time.n } : {}) };
@@ -249,14 +267,22 @@ function readItem(names: readonly string[], parts: readonly Part[], own: readonl
   return { item: { exercise, isNew: !own.some((e) => e.id === exercise.id), sets }, rest };
 }
 
+/** How hard it was is no set of its own: it goes into the note. */
+const EFFORT = /@?\s*\b(rpe|rir)\s*[@:=]?\s*(\d{1,2}(?:[.,]5)?)(?![\d.,]*\d)|@\s*(\d{1,2}(?:[.,]5)?)\s*(rpe|rir)\b/gi;
+/** "3 x 8,8,6" is three sets with their own reps, "5-5-5" too, and in "60kgx8" the x is not a part of the kg. */
+const spread = (text: string): string => text.replace(/(\d\s*(?:kgs?|kilos?|lbs?|kms?|k|mi|m|s|secs?|mins?|reps?))[x×*](?=\s*\d)/gi, "$1 x ")
+  .replace(/(?<![\d.,/-])(\d{1,2})\s*[x×*]\s*(\d{1,4}\s*([,/-])\s*\d{1,4}(?:\s*\3\s*\d{1,4})+)(?![\d.:]|\s*(?:[,/-]?\s*\d|[x×*:]|kg|kilo|lb|pound|km|mi|m\b|s\b|sec|h\b))/gi, (all, n, list) => { const each = String(list).split(/[,/-]/); return each.length === Number(n) ? each.map((x) => x.trim()).join(", ") : all; })
+  .replace(/(?<![\d.,/-])\d{1,3}(?:-\d{1,3}){2,}(?![\d-])/g, (all) => all.replaceAll("-", ", "));
+
 /** The whole line. `today` is the day it counts from, and the day the workout gets when the text names none. */
 export function readLine(raw: string, own: readonly Exercise[], units: Units, today: string): Line {
   const text = raw.slice(0, LINE_MAX).replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}]+/gu, "\n").trim();
   const day = takeDay(text, today);
   if ((day && day.date > today) || /\btomorrow\b/i.test(text)) return { ok: false, help: "That day is still to come. This line is for what you have done." };
   if (!day && noSuchDay(text)) return { ok: false, help: `There is no such day. Write one like ${sayDate(3, "December")}.` };
-  // A weight is kept to two decimals, so three digits after a comma are thousands: "1,000 lb".
-  const line = SPOKEN.reduce((t, [re, min]) => t.replace(re, min), day?.rest ?? text).replace(/(?<![\d.,])([12]),(\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)/gi, "$1$2")
+  const effort: string[] = [], done = (day?.rest ?? text).replace(EFFORT, (_all, word, n, n2, word2) => { effort.push(`${String(word ?? word2).toUpperCase()} ${n ?? n2}`); return " "; }).trim();
+  // A weight is kept to two decimals, and nobody measures metres in thousandths, so three digits after a comma are thousands: "1,000 lb", "1,500 m".
+  const line = spread(SPOKEN.reduce((t, [re, min]) => t.replace(re, min), done)).replace(/(?<![\d.,])([12])[.,](\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)|(?<![\d.,])(\d{1,3})[.,](\d{3})(?=\s*m(?:et(?:er|re)s?)?\b)/gi, (_all, a, b, c, d) => `${a ?? c}${b ?? d}`)
     .replace(/(\d),(\d{1,3})(?=\s*(?:kgs?|kilos?|lbs?|kms?|k|mi|miles?|h|hours?|min)\b)/gi, "$1.$2").replace(/(\d),(5|25|75)(?=\s*[x×*]\s*\d)/g, "$1.$2").replace(/((?:@|\bat )\s*\d+),(5|25|75)\b/gi, "$1.$2")
     .replace(/(\d)\/(?=\d)/g, "$1, ");
   if (!/\d/.test(line)) return { ok: false, help: text ? howMuch(units) : `Type what you did, like ${exampleIn(units)}.` };
@@ -275,7 +301,7 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
   try {
     const items: LineItem[] = [], notes = [...before];
     for (const g of groups) { const { item, rest } = readItem(g.names, g.parts, own, units); items.push(item); if (rest) notes.push(rest); }
-    return { ok: true, date: day?.date ?? today, items, note: capital(notes.join(", ")) };
+    return { ok: true, date: day?.date ?? today, items, note: capital([...notes, ...effort].join(", ")) };
   } catch (e) {
     if (e instanceof Unclear) return { ok: false, help: e.message };
     throw e;
