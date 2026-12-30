@@ -3904,19 +3904,7 @@ fn reposition(
 
 /// Renumbers a column 0..n after a task left it.
 fn compact(tx: &mut Tx<'_>, board: &Board, column: &str) -> MiniResult<()> {
-    let mut rows: Vec<(String, i64, i64)> = tx
-        .task_positions_for_board(&board.id)?
-        .into_iter()
-        .filter(|(_, col, _, _)| col == column)
-        .map(|(tid, _, pos, created)| (tid, pos, created))
-        .collect();
-    rows.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)));
-    for (i, (tid, pos, _)) in rows.into_iter().enumerate() {
-        if pos != i as i64 {
-            tx.set_task_position(&tid, column, i as i64)?;
-        }
-    }
-    Ok(())
+    tx.compact_task_column(&board.id, column)
 }
 
 // ---------------------------------------------------------------- validation

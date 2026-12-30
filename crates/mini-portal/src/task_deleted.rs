@@ -115,11 +115,7 @@ pub fn restore(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
         row.insert("work_error".into(), json!(WorkError::RunStopped.as_str()));
     }
     // room for it where it was
-    for (other, col, at, _) in tx.task_positions_for_board(&board.id)? {
-        if col == column && at >= position {
-            tx.set_task_position(&other, &column, at + 1)?;
-        }
-    }
+    tx.make_room_in_column(&board.id, &column, position)?;
     tx.insert_kept(Kept::Task, &row)?;
     compact(tx, &board, &column)?;
     let rows = |k: &str| body[k].as_array().into_iter().flatten().filter_map(Value::as_object).cloned().collect::<Vec<_>>();

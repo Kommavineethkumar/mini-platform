@@ -163,3 +163,41 @@ fn a_deleted_task_is_kept_for_thirty_days() {
     assert_eq!((gone(&p, &t, &t.rahul).len(), sweep(29), kept()), (1, None, true));
     assert_eq!((sweep(31), kept()), (Some(1), false));
 }
+
+#[test]
+fn deleting_a_task_costs_the_same_on_a_long_column_and_closes_its_gap() {
+    use mini_portal::store::sqlite::statements_run;
+    let p = start();
+    let c = crew(&p);
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let user = p.rt.block_on(state.store.read({
+        let id = c.rahul_id.clone();
+        move |tx| tx.user_by_id(&id)
+    })).unwrap().unwrap();
+    let ws = c.w.eng.clone();
+    let spent = |len: usize| {
+        let (user, ws) = (user.clone(), ws.clone());
+        p.rt.block_on(state.store.write(move |tx| {
+            use mini_portal::tasks;
+            let scope = tasks::ScopeRef::Workspace(ws);
+            let mut first = String::new();
+            for i in 0..len {
+                let made = tasks::create_task(tx, &user, &scope, tasks::TaskIn { title: format!("{len}-{i}"), ..Default::default() })?;
+                if i == 0 {
+                    first = made["task"]["id"].as_str().unwrap().to_string();
+                }
+            }
+            let before = statements_run();
+            tasks::delete_task(tx, &user, &first)?;
+            Ok(statements_run() - before)
+        })).unwrap()
+    };
+    let (short, long) = (spent(3), spent(60));
+    assert_eq!(short, long, "statements, on a column of 3 and one of 62");
+    let board = p.ok(p.get(&format!("/workspaces/{}/board", c.w.eng), &c.rahul));
+    let mut left: Vec<(i64, String)> =
+        board["tasks"].as_array().unwrap().iter().map(|t| (t["order"].as_i64().unwrap(), t["title"].as_str().unwrap().to_string())).collect();
+    left.sort();
+    let expected: Vec<String> = (1..3).map(|i| format!("3-{i}")).chain((1..60).map(|i| format!("60-{i}"))).collect();
+    assert_eq!(left, expected.into_iter().enumerate().map(|(i, t)| (i as i64, t)).collect::<Vec<_>>());
+}

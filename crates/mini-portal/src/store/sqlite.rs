@@ -5753,6 +5753,23 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
+    /// Numbers a column's tasks 0..n in the order they have, in one statement however many there are.
+    pub fn compact_task_column(&mut self, board: &str, column: &str) -> MiniResult<()> {
+        self.exec(
+            "UPDATE tasks SET position = r.n FROM (SELECT id, row_number() OVER (ORDER BY position, created_at, id) - 1 AS n \
+             FROM tasks WHERE board_id = ?1 AND column_id = ?2) r WHERE tasks.id = r.id AND tasks.position <> r.n",
+            params![board, column],
+        )?;
+        Ok(())
+    }
+    /// The tasks of a column from `position` on move down by one.
+    pub fn make_room_in_column(&mut self, board: &str, column: &str, position: i64) -> MiniResult<()> {
+        self.exec(
+            "UPDATE tasks SET position = position + 1 WHERE board_id = ?1 AND column_id = ?2 AND position >= ?3",
+            params![board, column, position],
+        )?;
+        Ok(())
+    }
     pub fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()> {
         self.exec(
             "UPDATE tasks SET column_id = ?2, position = ?3 WHERE id = ?1",
