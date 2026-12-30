@@ -9,12 +9,13 @@
 //
 //   node tools/e2e/first-run.e2e.mjs --binary target/debug/mini
 //
-// Needs packages/.local/dev.mini.notes.minipkg (pnpm build) and `sqlite3` (to age one invite). Nothing is published outside the scratch Portal.
-import { spawn, spawnSync } from "node:child_process";
+// Needs packages/.local/dev.mini.notes.minipkg (pnpm build). Nothing is published outside the scratch Portal.
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { chromium } from "playwright-core";
 import { check, done, snap, openLibrary } from "./lib.mjs";
 
@@ -69,8 +70,10 @@ const stale = await invite("late@acme.test");
 const fresh = await invite("newhire@acme.test");
 // "late" is invited, and a day passes: age that one invite in the Portal's own database.
 // This is set-up, not a product step: it bypasses the Portal's own checks on purpose, and the expiry comparison that
-// refuses the invite still runs in the real Portal. The values go in as sqlite3 parameters, not into the SQL text.
-const aged = spawnSync("sqlite3", [join(dir, "portal", "portal.db")], { input: `.parameter set @id '${String(stale.invite.id).replace(/[^\w-]/g, "")}'\n.parameter set @at ${Date.now() - 1000}\nUPDATE invites SET expires_at = @at WHERE id = @id;\nSELECT changes();\n`, encoding: "utf8" });
+// refuses the invite still runs in the real Portal. The values go in as parameters, not into the SQL text.
+const db = new DatabaseSync(join(dir, "portal", "portal.db"), { timeout: 5000 });
+const aged = db.prepare("UPDATE invites SET expires_at = ? WHERE id = ?").run(Date.now() - 1000, stale.invite.id).changes;
+db.close();
 
 // ---- a fresh Mini profile with no account
 const home = join(dir, "profile");
@@ -98,13 +101,15 @@ let expectRefusal = true;
 page.on("console", (m) => { if (m.type() !== "error") return; if (expectRefusal && /status of 400/.test(m.text())) { expectRefusal = false; return; } errors.push(`console.error: ${m.text()}`); });
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 const button = (name) => page.getByRole("button", { name, exact: true }).first();
+/** The sidebar's All apps button; its name also says how many apps are behind it. */
+const allApps = () => page.getByRole("button", { name: /^All apps/ }).first();
 const text = () => page.locator("body").textContent();
 
 console.log("Task 14: joining a team, from an invite to a first run");
 await check("the Portal's owner set the team up (Notes, a required-app template, a workspace, a published policy, two invites)", async () => {
   if (published.status !== 200 || policyPublished.status !== 200) throw new Error(`publish ${published.status}, policy ${policyPublished.status}`);
   if (!stale.token || !fresh.token) throw new Error("no invite tokens");
-  if (aged.status !== 0 || aged.stdout.trim() !== "1") throw new Error(`ageing the invite: exit ${aged.status}, changed ${aged.stdout.trim()}: ${aged.stderr}`);
+  if (aged !== 1) throw new Error(`ageing the invite changed ${aged} rows, not one`);
 });
 
 await check("a fresh Mini has no account and onboarding is waiting", async () => {
@@ -114,10 +119,10 @@ await check("a fresh Mini has no account and onboarding is waiting", async () =>
   await button("Choose each step").waitFor();
 });
 
-await check("Choose each step, Continue, then Join my organisation leads to the join form", async () => {
-  await button("Choose each step").click();
-  await button("Continue").click(); // the workspace name step
+await check("Join my organisation, Choose each step, then Continue leads to the join form", async () => {
   await page.getByRole("radio", { name: /Join my organisation/ }).first().click();
+  await button("Choose each step").click();
+  await page.getByRole("heading", { name: "Name your workspace" }).waitFor();
   await button("Continue").click();
   await page.getByLabel("Invite link or code").first().waitFor();
   // The progress is a named stepper: the join path's steps by name, the join step being the current one.
@@ -126,7 +131,8 @@ await check("Choose each step, Continue, then Join my organisation leads to the 
   const current = await stepper.locator('li[aria-current="step"] .step-label').allTextContents();
   if (current.join("|") !== "Join portal") throw new Error(`the stepper's current step is ${JSON.stringify(current)}, not "Join portal"`);
   const names = await stepper.locator(".step-label").allTextContents();
-  if (!["Workspace", "Join portal", "Your organisation", "Browser", "Apps", "Model"].every((n) => names.includes(n))) throw new Error(`the stepper's steps are ${JSON.stringify(names)}`);
+  // "How should Mini browse?" is asked only where there is more than one way: a Mini without a window has just the one.
+  if (names.join("|") !== "Workspace|Join portal|Your organisation|Apps|Model") throw new Error(`the stepper's steps are ${JSON.stringify(names)}`);
 });
 
 const fill = async (token, email) => {
@@ -155,9 +161,11 @@ await check("the real invite joins the team and the join page moves on", async (
 });
 
 await check("onboarding continues through every step to the last one", async () => {
-  await button("Continue").click();                 // browser engine
-  await button("Continue").click();                 // starter apps
+  const at = (title) => page.getByRole("heading", { name: title }).waitFor();
+  await button("Continue").click();
+  await at("Pick your starter apps");
   await page.getByRole("button", { name: /^Continue with \d+/ }).first().click();
+  await at("Connect a model");
   await button("Continue").click();                 // model (nothing found: skipped by Continue)
   await page.getByRole("heading", { name: "What do you want to do first?" }).waitFor();
   await page.getByText("You’re all set").waitFor(); // the goals can be picked before this; the checks below need every app in
@@ -182,7 +190,7 @@ await check("Just look around finishes onboarding", async () => {
   await button("Just look around").click();
   // Onboarding is over when the button is gone and the Dashboard's own control is there; no wait is allowed to fail quietly.
   await button("Just look around").waitFor({ state: "detached" });
-  await button("All apps").waitFor();
+  await allApps().waitFor();
   await snap(page, "first-run-done");
 });
 
@@ -239,8 +247,8 @@ await check("the used invite cannot be used again, by anyone", async () => {
 await check("the Dashboard shows the team's workspace, and Notes opens from All apps with its own editor", async () => {
   const t = await text();
   if (!t.includes("Engineering")) throw new Error("the workspace menu does not show Engineering");
-  await button("All apps").click();
-  await page.getByText("Notes", { exact: true }).first().click();
+  await allApps().click();
+  await page.getByRole("dialog", { name: "All apps" }).getByRole("button", { name: "Notes", exact: true }).first().click();
   // Only the Notes app itself shows "Write your first note" (or, with notes, "Capture a thought") and "New note", so a team panel or a menu entry cannot satisfy this.
   const notesFrame = () => page.frames().find((f) => f.url().includes("/apps/dev.mini.notes/"));
   await waitFor(async () => { const f = notesFrame(); return f && /Write your first note|Capture a thought/.test(await f.locator("body").textContent()) && await f.getByRole("button", { name: /New note/ }).first().isVisible(); }, "the Notes editor in its own frame");
