@@ -33,7 +33,7 @@ describe("the action", () => {
   it("leaves out what can't be a step and says why; with none left it is refused", () => {
     const r = offer([{ kind: "event", text: "Follow up", date: "2024-02-30", time: "10:00" }, { kind: "event", text: "Follow up", date: "2024-02-12", time: "10:00" }, { kind: "mail", text: "Tell all" }]);
     expect(r).toMatchObject({ count: 1, problems: [expect.stringContaining("YYYY-MM-DD"), expect.stringContaining("needs a kind")] });
-    expect(() => offer([])).toThrow("at least one");
+    expect(() => offer([])).toThrow(expect.objectContaining({ code: "invalid_input", message: expect.stringContaining("at least one") }));
     expect(() => offer([{ kind: "task", text: " " }])).toThrow("needs its words");
     expect(() => offer(Array.from({ length: 13 }, () => ({ kind: "task", text: "x" })))).toThrow("at most 12");
   });

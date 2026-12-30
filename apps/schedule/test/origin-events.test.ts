@@ -65,7 +65,7 @@ describe("which events", () => {
   it("refuses what is not an ask", () => {
     const five = { a: "1", b: "1", c: "1", d: "1", e: "1" };
     for (const bad of [{ app: 3 }, { params: undefined }, { params: {} }, { params: five }, { params: { session: 3 } }, { params: { session: "" } }, { params: { session: "x".repeat(257) } }, { params: ["s1"] }, { ids: "a" }, { ids: [4] }, { ids: Array.from({ length: MAX_IDS + 1 }, (_, i) => `e${i}`) }]) {
-      expect(() => ask([], bad), JSON.stringify(bad)).toThrow(/must/);
+      expect(() => ask([], bad), JSON.stringify(bad)).toThrow(expect.objectContaining({ code: "invalid_input", message: expect.stringMatching(/must/) }));
     }
   });
 });

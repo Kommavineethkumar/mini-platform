@@ -8,6 +8,8 @@ import { eventWhen } from "./eventWhen";
 import type { Stored } from "./model";
 import { isRecord, readOrigin, type Origin, type Origins } from "./origin";
 
+const refuse = (message: string): Error => Object.assign(new Error(message), { code: "invalid_input" });
+
 /** How many events one answer holds, how many ids one ask names, and how long a name or a value of `params` can be. */
 export const MAX_EVENTS = 20;
 export const MAX_IDS = 50;
@@ -31,11 +33,11 @@ const isText = (x: unknown, max: number): x is string => typeof x === "string" &
 
 function readAsk(input: unknown): { app: string; params: [string, string][]; ids: ReadonlySet<string> } {
   const i = isRecord(input) ? input : {}, params = isRecord(i.params) ? Object.entries(i.params) : [];
-  if (!isText(i.app, 100)) throw new Error('"app" must be the id of the app that asks.');
+  if (!isText(i.app, 100)) throw refuse('"app" must be the id of the app that asks.');
   if (!params.length || params.length > MAX_PARAMS || !params.every((p): p is [string, string] => isText(p[0], MAX_KEY) && isText(p[1], MAX_VALUE))) {
     throw Object.assign(new Error(`"params" must hold 1 to ${MAX_PARAMS} short texts, as in the way back the events were made with.`), { code: "invalid_input" });
   }
-  if (i.ids !== undefined && !(Array.isArray(i.ids) && i.ids.length <= MAX_IDS && i.ids.every((x) => isText(x, MAX_VALUE)))) throw new Error(`"ids" must be at most ${MAX_IDS} ids of events.`);
+  if (i.ids !== undefined && !(Array.isArray(i.ids) && i.ids.length <= MAX_IDS && i.ids.every((x) => isText(x, MAX_VALUE)))) throw refuse(`"ids" must be at most ${MAX_IDS} ids of events.`);
   return { app: i.app, params, ids: new Set(i.ids as string[] | undefined) };
 }
 

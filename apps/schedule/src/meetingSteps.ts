@@ -11,6 +11,8 @@ import { dayFromKey, dayKey, type Person } from "./model";
 import { foldName, type BoardPerson, whoIs } from "./meetingBrief";
 import { minuteOfInput } from "./form";
 
+const refuse = (message: string): Error => Object.assign(new Error(message), { code: "invalid_input" });
+
 export const STEPS_MAX = 12, STEP_WORDS = 200;
 const FROM_MAX = 200, NAME_MAX = 64, TITLE_MAX = 120, DEFAULT_MINUTES = 30;
 
@@ -82,8 +84,8 @@ export const NOTHING_ADDED = "Nothing is added yet. The person sees these as a l
 /** Checks the suggested steps of one meeting. `notes`: the text of its notes, null when there are none to look in. */
 export function offerSteps(input: unknown, o: { event: string; title: string; when: string; onlyMe: boolean; /** Only the person sees it, which every event of a personal workspace is. */ isPrivate: boolean; people: readonly Person[]; notes: string | null; workspace: string; project?: string | undefined }): StepsAnswer {
   const list = rec(input)?.steps;
-  if (!Array.isArray(list) || !list.length) throw new Error("Give the next steps in steps: at least one.");
-  if (list.length > STEPS_MAX) throw new Error(`Give at most ${STEPS_MAX} steps at a time, the ones that matter most.`);
+  if (!Array.isArray(list) || !list.length) throw refuse("Give the next steps in steps: at least one.");
+  if (list.length > STEPS_MAX) throw refuse(`Give at most ${STEPS_MAX} steps at a time, the ones that matter most.`);
   const problems: string[] = [], steps: MeetingStep[] = [], text = o.notes === null ? null : bare(o.notes);
   for (const raw of list) {
     const step = stepOf({ ...rec(raw), unsure: undefined, name: undefined });
@@ -102,7 +104,7 @@ export function offerSteps(input: unknown, o: { event: string; title: string; wh
     if (step.from && text !== null && !(bare(step.from) && text.includes(bare(step.from)))) { step.unsure = true; problems.push(`The words “${step.from.slice(0, 80)}” are not in the notes, so “${step.text}” is marked as not found there.`); }
     steps.push(step);
   }
-  if (!steps.length) throw new Error(problems.join(" "));
+  if (!steps.length) throw refuse(problems.join(" "));
   return {
     title: o.title, when: o.when, count: steps.length,
     steps: steps.map((s) => ({ text: s.text, for: s.kind !== "task" ? FOR[s.kind] : s.who === "me" ? "Board, for you" : s.name ? `Board, for ${s.name}` : "Board" })),
