@@ -20,10 +20,10 @@ export const NOTES_MAX = 2000;
 export const LIST_MAX = 40;
 /** Lists one title can be on. */
 export const LISTS_MAX = 12;
-const EPISODE_MAX = 9999;
-const PAGE_MAX = 99_999;
+export const EPISODE_MAX = 9999;
+export const PAGE_MAX = 99_999;
 /** Something announced for later still has a year. */
-const YEARS_AHEAD = 20;
+export const YEARS_AHEAD = 20;
 
 export interface Title {
   v: 1; id: string; name: string; kind: Kind; state: State;

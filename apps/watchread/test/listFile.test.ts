@@ -86,4 +86,19 @@ describe("its own file", () => {
     expect(r).toMatchObject({ source: "own", left: [], notes: [], asks: { kind: false, state: false } });
     expect(r.items.map((g, i) => newTitle(`t${i}`, g, TODAY))).toEqual(titles);
   });
+  it("keeps lists as they are named, marks in the notes, a thick book and a day far ahead", () => {
+    const all: TitleFields[] = [
+      { name: "One", kind: "film", lists: ["book club", "Wishlist", "to-read", "Read; again", "A\\B"], notes: "a <3 b, c > d\n<b>not</b> a page<br>" },
+      { name: "Two", kind: "book", state: "underway", began: "2026-12-01", page: 12_345, pages: 40_000 },
+      { name: "Three", kind: "film", year: 2044, out: "2044-03-01", until: "2045-01-01" },
+    ];
+    const titles = all.map((f, i) => newTitle(`t${i}`, { ...f, added: "2026-01-01" }, TODAY)), r = read(listCsv(titles.map((t) => rowOf(t, TODAY))), "Watch and read.csv");
+    expect(r.notes).toEqual([]); expect(r.items.map((g, i) => newTitle(`t${i}`, g, TODAY))).toEqual(titles);
+    // A file from before, with nothing to mark in a name.
+    expect(read("\ufeffTitle,Kind,List,By,Told by,Where,Year,Lists\r\nHeat,film,Finished,,,,,Book club; Halloween\r\n").items[0]?.lists).toEqual(["Book club", "Halloween"]);
+  });
+  it("brings back what was up next, in its order", () => {
+    const titles = [["A", 1_766_000_000_500], ["B", 0], ["C", 1_766_000_000_100], ["D", 3]].map(([name, next], i) => newTitle(`t${i}`, { name, next }, TODAY)), r = read(listCsv(titles.map((t) => rowOf(t, TODAY))));
+    expect(r.items.map((g) => [g.name, g.next])).toEqual([["A", 3], ["B", undefined], ["C", 2], ["D", 1]]);
+  });
 });

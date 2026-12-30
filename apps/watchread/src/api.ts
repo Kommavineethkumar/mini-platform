@@ -10,9 +10,11 @@ const PART = 400;
 /** Adds many titles as one import, so that one press takes all of them back. `onPart` hears how many are in so far. */
 export async function bringIn(name: string, titles: readonly Given[], onPart?: (added: number) => void): Promise<{ added: number; undo: Undo | null }> {
   let id: string | undefined, undo: Undo | null = null, added = 0;
+  // A place in “Up next” from a file is 1, 2, 3; here it is a moment, so that they stand in that order behind what is up next already.
+  const now = Date.now(), given = titles.map((t) => (t.next ? { ...t, next: now + t.next } : t));
   // The last part first: what is added later stands higher in the list, and the file's own order should be kept.
   for (let end = titles.length; end > 0; end -= PART) {
-    const r = await watchread.call("watchread.import.v1", { ...(id ? { import: id } : {}), name, titles: titles.slice(Math.max(0, end - PART), end) });
+    const r = await watchread.call("watchread.import.v1", { ...(id ? { import: id } : {}), name, titles: given.slice(Math.max(0, end - PART), end) });
     id = r.import; undo ??= r.undo; added += r.added.length;
     onPart?.(added);
   }

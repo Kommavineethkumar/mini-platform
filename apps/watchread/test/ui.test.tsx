@@ -21,6 +21,7 @@ vi.mock("@mini/sdk", () => {
   } };
 });
 import { App } from "../src/App";
+import { bringIn } from "../src/api";
 
 let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement, wide = false;
 const settle = async (ms = 0) => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
@@ -229,6 +230,11 @@ describe("files", () => {
     expect(top()?.textContent).toContain("1 title is already here, so it is not added again."); expect(top()?.textContent).toContain("1 row could not be read"); expect(top()?.textContent).toContain("Row 4");
     await press("Add 2 titles"); expect(rows("To watch or read")).toEqual(["Emma", "Dune"]); expect(text()).toContain("Added 2 titles from goodreads.csv.");
     await press("More"); await press("Import a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
+  });
+  it("puts what a file has up next behind what is up next here, in the file's order", async () => {
+    await run("watchread.add.v1", { name: "Mine", kind: "film" }); await run("watchread.upnext.v1", { name: "Mine", to: "last" }); host.clock.advance(1000);
+    await bringIn("old.csv", [{ name: "Second", kind: "film", next: 2 }, { name: "None", kind: "film" }, { name: "First", kind: "film", next: 1 }]);
+    await mount(); expect(rows("Up next")).toEqual(["Mine", "First", "Second"]);
   });
   it("copies the list as text", async () => {
     await seed("Dune book from Ravi"); await mount(); await press("More"); await press("Export your list");

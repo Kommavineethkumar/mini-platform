@@ -4,7 +4,7 @@
 // The column names of Goodreads and Letterboxd are written from what is known of their exports, not checked against a fresh one.
 import { readDay } from "./days";
 import { LENGTH_WORD, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
-import { fold, type Kind, KINDS, LENGTHS, LINE_MAX, listNames, NAME_MAX, NOTES_MAX, Shelf, type State, STATES, type Title, TITLES_MAX, VERDICTS } from "./title";
+import { EPISODE_MAX, fold, type Kind, KINDS, LENGTHS, LINE_MAX, listNames, NAME_MAX, NOTES_MAX, PAGE_MAX, Shelf, type State, STATES, type Title, TITLES_MAX, VERDICTS, YEARS_AHEAD } from "./title";
 
 /** A title from a file, ready for the worker. */
 export type Given = Partial<Omit<Title, "v" | "id" | "in" | "kind" | "name">> & { name: string; kind: Kind };
@@ -49,22 +49,28 @@ const toCsv = (rows: readonly (readonly (string | number | undefined)[])[]): str
 
 const COLUMNS: [string, (r: Row) => string | number | undefined][] = [
   ["Title", (r) => r.name], ["Kind", (r) => r.kind], ["List", (r) => STATE_WORD[r.state]], ["By", (r) => r.by], ["Told by", (r) => r.from], ["Where", (r) => r.where], ["Year", (r) => r.year],
-  ["Comes out", (r) => r.out], ["Until", (r) => r.until], ["Lists", (r) => r.lists?.join("; ")],  ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Episodes", (r) => r.episodes], ["Chapter", (r) => r.chapter], ["Chapters", (r) => r.chapters], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
+  ["Comes out", (r) => r.out], ["Until", (r) => r.until], ["Lists", (r) => r.lists?.map((l) => l.replace(/[\\;]/g, "\\$&")).join("; ")], ["Up next", (r) => r.next], ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Episodes", (r) => r.episodes], ["Chapter", (r) => r.chapter], ["Chapters", (r) => r.chapters], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
   ["Added", (r) => r.added], ["Started", (r) => r.began], ["Finished on", (r) => r.ended], ["Stopped halfway", (r) => r.stopped && "yes"], ["How it was", (r) => r.verdict && VERDICT_WORD[r.verdict]],
   ["Finished before", (r) => r.before?.join(" ")], ["Notes", (r) => r.notes],
 ];
-export const listCsv = (rows: readonly Row[]): string => toCsv([COLUMNS.map(([name]) => name), ...rows.map((r) => COLUMNS.map(([, of]) => of(r)))]);
+/** "Up next" goes out as a place, 1 for the first, and not as the moment it was put there. */
+export function listCsv(rows: readonly Row[]): string {
+  const places = new Map([...rows].filter((r) => r.state === "waiting" && r.next).sort((a, b) => (a.next ?? 0) - (b.next ?? 0)).map((r, i) => [r.id, i + 1]));
+  return toCsv([COLUMNS.map(([name]) => name), ...rows.map((r) => COLUMNS.map(([, of]) => of({ ...r, next: places.get(r.id) } as Row)))]);
+}
+/** The names in a cell of this app's own file: a semicolon with a backslash in front belongs to a name. */
+const ownLists = (cell: string): string[] => [...cell.matchAll(/((?:\\[\\;]|[^;])*)(?:;|$)/g)].map((m) => (m[1] ?? "").replace(/\\([\\;])/g, "$1"));
 
 // ---------------------------------------------------------------- in
 
-type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes" | "out" | "until" | "lists";
+type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes" | "out" | "until" | "lists" | "next";
 /** The names a column can have, the best first, as `keyOf` makes them. */
 const NAMES: Record<Column, string[]> = {
   name: ["title", "name", "film", "movie", "book", "booktitle", "originaltitle"], kind: ["kind", "type", "titletype", "mediatype", "category"], state: ["list", "exclusiveshelf", "status", "state", "shelf"],
   by: ["by", "author", "authors", "director", "directors", "creator"], from: ["toldby", "recommendedby", "from"], where: ["where", "service", "platform"], year: ["originalpublicationyear", "year", "releaseyear", "yearpublished"],
   length: ["length"], season: ["season"], episode: ["episode"], episodes: ["episodes", "numberofepisodes", "episodecount"], chapter: ["chapter"], chapters: ["chapters", "numberofchapters"], page: ["page"], pages: ["pages", "numberofpages", "pagecount"], added: ["added", "dateadded", "date"], began: ["started", "datestarted", "startdate"],
   ended: ["finishedon", "watcheddate", "dateread", "datewatched", "datefinished", "finished", "enddate"], stopped: ["stoppedhalfway"], rating: ["myrating", "yourrating", "rating", "stars"], verdict: ["howitwas"],
-  lists: ["lists", "bookshelves", "tags"], out: ["comesout", "releasedate"], until: ["until", "duedate", "dueback", "due"], before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
+  next: ["upnext"], lists: ["lists", "bookshelves", "tags"], out: ["comesout", "releasedate"], until: ["until", "duedate", "dueback", "due"], before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
 };
 const keyOf = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -124,19 +130,20 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     for (const c of ["by", "from", "where"] as const) { const v = oneLine(cell(c), LINE_MAX); if (v) g[c] = v; }
     const day = (c: Column): string | undefined => { const v = cell(c); if (!v) return undefined; const d = readDay(v); if (d && d !== "unclear" && d <= today) return d; noDay++; return undefined; };
     const whole = (c: Column, max: number): number | undefined => { const n = Number(cell(c) || Number.NaN); return Number.isInteger(n) && n >= 1 && n <= max ? n : undefined; };
-    const year = whole("year", Number(today.slice(0, 4)) + 10);
+    const lastYear = Number(today.slice(0, 4)) + YEARS_AHEAD, year = whole("year", lastYear), place = whole("next", TITLES_MAX);
+    if (place) g.next = place;
     if (year) g.year = year;
-    for (const c of ["season", "episode", "episodes", "chapter", "chapters", "page", "pages"] as const) { const n = whole(c, 9999); if (n) g[c] = n; }
+    for (const c of ["season", "episode", "episodes", "chapter", "chapters", "page", "pages"] as const) { const n = whole(c, c === "page" || c === "pages" ? PAGE_MAX : EPISODE_MAX); if (n) g[c] = n; }
     if (g.page && g.pages && g.page > g.pages) delete g.pages;
     if (g.episode && g.episodes && g.episode > g.episodes) delete g.episodes;
     if (g.chapter && g.chapters && g.chapter > g.chapters) delete g.chapters;
     // Goodreads names its own three shelves among the person's, and writes theirs with hyphens.
-    const lists = listNames(cell("lists").split(own ? ";" : /[;,]/).map((l) => (own ? l : l.trim().replace(/[-_]+/g, " "))).filter((l) => !STATE_CELL[keyOf(l)]).map((l) => l.trim()).map((l) => `${l.charAt(0).toUpperCase()}${l.slice(1)}`));
+    const lists = listNames(own ? ownLists(cell("lists")) : cell("lists").split(/[;,]/).map((l) => l.trim().replace(/[-_]+/g, " ")).filter((l) => !STATE_CELL[keyOf(l)]).map((l) => l.trim()).map((l) => `${l.charAt(0).toUpperCase()}${l.slice(1)}`));
     if (lists.length) g.lists = lists;
     const last = readDay(cell("until"));
-    if (last && last !== "unclear" && Number(last.slice(0, 4)) <= Number(today.slice(0, 4)) + 10) g.until = last;
+    if (last && last !== "unclear" && Number(last.slice(0, 4)) <= lastYear) g.until = last;
     const comes = readDay(cell("out"));
-    if (comes && comes !== "unclear" && Number(comes.slice(0, 4)) <= Number(today.slice(0, 4)) + 10) g.out = comes;
+    if (comes && comes !== "unclear" && Number(comes.slice(0, 4)) <= lastYear) g.out = comes;
     const length = LENGTHS.find((l) => keyOf(LENGTH_WORD[l]) === keyOf(cell("length")));
     if (length) g.length = length;
 
@@ -154,7 +161,8 @@ export function readList(text: string, fileName: string, said: Said, today: stri
     }
     const before = cell("before").split(/\s+/).filter((d) => readDay(d) === d && d <= today);
     if (before.length) g.before = before;
-    const notes = cell("notes").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]{1,200}>/g, "").replace(/\r\n?/g, "\n").trim();
+    // Goodreads writes a review as a page. In this app's own file a “<” is one that the person typed.
+    const noted = cell("notes"), notes = (own ? noted : noted.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]{1,200}>/g, "")).replace(/\r\n?/g, "\n").trim();
     if (notes.length > NOTES_MAX) shortened++;
     if (notes) g.notes = notes.slice(0, NOTES_MAX).replace(/[\ud800-\udbff]$/, "").trim();
 
