@@ -54,5 +54,5 @@ export function TabCardFacts({ card }: { card: TabCard }) {
 /** The card for an open row. */
 export function TabCardBody({ hc, card }: { hc: HoverCardHandle; card: TabCard }) {
   if (!hc.open || !hc.anchor || !hc.describedBy) return null;
-  return <HoverCard anchor={hc.anchor} id={hc.describedBy}><TabCardFacts card={card} /></HoverCard>;
+  return <HoverCard anchor={hc.anchor} id={hc.describedBy} beside><TabCardFacts card={card} /></HoverCard>;
 }

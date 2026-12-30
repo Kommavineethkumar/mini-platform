@@ -71,7 +71,7 @@ export function SiteCardBody({ hc, card, e, more = [] }: { hc: HoverCardHandle; 
   const out = live?.data && mayFloat(e) ? live : null;
   const fits = !live ? "" : !live.data ? "say" : copies ? copies.map((c) => `${c.w}x${c.h}`).join() : `${live.data.kind}${live.data.kind === "list" ? live.data.items.length : ""}`;
   return (
-    <HoverCard anchor={hc.anchor} id={hc.describedBy} fits={fits} wide={wide} live={!!copies || !!out}>
+    <HoverCard anchor={hc.anchor} id={hc.describedBy} fits={fits} wide={wide} beside={!wide} live={!!copies || !!out}>
       {wide && <OverPages />}
       {copies
         // A press on the site opens its tab, as a press on the row does.

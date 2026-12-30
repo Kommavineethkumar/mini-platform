@@ -1,5 +1,5 @@
 // Runs from any directory: node ui/shell/src/frame/sidebar/tab-card.browser.mjs (CHROME_PATH overrides the local Chrome).
-// The tab card in real Chrome (lab page lab/tabcard): it opens after the pointer rests, sits below its row on the overlay layer,
+// The tab card in real Chrome (lab page lab/tabcard): it opens after the pointer rests, sits beside its row on the overlay layer,
 // shows the title cut to three lines and the picture, is not opened by a pointer sweeping past, stays while the pointer is on it, closes on Escape, is not drawn
 // where a native page covers every place, and a row that hides itself (private) has no card and keeps its title.
 import assert from "node:assert/strict";
@@ -41,7 +41,7 @@ try {
   await page.waitForTimeout(900);
   assert.equal(await card(), null, "a pointer sweeping past opens no card");
 
-  // 2. Rest on the first row: the card opens below it.
+  // 2. Rest on the first row: the card opens at its end, clear of the next rows.
   await page.mouse.move(a.x + 20, a.y + 10);
   await page.waitForTimeout(300);
   assert.equal(await card(), null, "not before it rests");
@@ -52,31 +52,30 @@ try {
   assert.equal(c1.vis, "visible");
   assert.ok(c1.inOverlay, "drawn in the overlay root");
   assert.equal(c1.z, "100", "on the tooltip layer");
-  assert.ok(Math.abs(c1.y - (a.y + a.h + 8)) < 1, `below its row (card at ${c1.y}, row bottom ${a.y + a.h})`);
+  assert.ok(Math.abs(c1.x - (a.x + a.w + 8)) < 1, `beside its row (card at ${c1.x}, row end ${a.x + a.w})`);
   assert.ok(c1.img, "shows the picture");
   assert.ok(c1.titleH <= c1.lineH * 3 + 1, `title cut at three lines (${c1.titleH} / ${c1.lineH})`);
   assert.match(c1.text, /example\.com/, "shows the site");
   assert.equal(await page.evaluate(() => document.getElementById("row-one").getAttribute("aria-describedby")), await page.evaluate(() => document.querySelector(".mini-hovercard").id));
   assert.equal(await page.evaluate(() => document.getElementById("row-one").getAttribute("title")), null, "the card replaces the native title");
 
-  // 3. The card takes the pointer (it covers the next rows, so the pointer must be able to stay on it) but never focus; Escape closes it.
+  // 3. The card takes the pointer (so the pointer can stay on it) but never focus; Escape closes it.
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".mini-hovercard")).pointerEvents), "auto");
   assert.notEqual(await page.evaluate(() => document.activeElement?.closest?.(".mini-hovercard") ? 1 : 0), 1);
   await page.keyboard.press("Escape");
   assert.equal(await card(), null, "Escape closes");
 
-  // 4. The card lies over the next row: a pointer that moves from the row onto the card keeps it (the next row does not swap it), and
-  //    it closes after the pointer leaves the card.
+  // 4. The card covers no row; a pointer that moves from the row onto the card keeps it, and it closes after the pointer leaves it.
   await page.mouse.move(600, 600);
   await page.mouse.move(a.x + 20, a.y + 10);
   await page.waitForFunction(() => !!document.querySelector('.mini-hovercard[data-ready="1"]'), null, { timeout: 3000 });
   const c4 = await card();
-  assert.ok(b.y < c4.y + c4.h && b.y + b.h > c4.y, "the card lies over the next row");
+  assert.ok(c4.x >= b.x + b.w, "the card covers no row");
   await page.mouse.move(c4.x + c4.w / 2, c4.y + 10, { steps: 8 });
   await page.waitForTimeout(1200);
   const kept = await card();
   assert.ok(kept?.text.includes("A long page title"), `the card stays while the pointer is on it (${kept?.text})`);
-  await page.mouse.move(600, 600, { steps: 6 });
+  await page.mouse.move(c4.x + c4.w + 60, 600, { steps: 6 });
   await page.waitForFunction(() => !document.querySelector(".mini-hovercard"), null, { timeout: 1500 });
 
   // 5. A native page over every place: no card.
