@@ -112,7 +112,7 @@ try {
     await frame.locator(".tv .steps-badge").first().waitFor();
     await snap(page, "table-light");
     // the view is kept, so the next windows open on the board again
-    await page.keyboard.press("v"); await page.keyboard.press("v");
+    await frame.getByRole("tab", { name: "Board" }).click();
     await card("Clean up").waitFor();
     await page.waitForTimeout(500);
   });

@@ -112,7 +112,9 @@ try {
   await check("the viewer reads it, with nothing to press but the days", async () => {
     await vic.frame.waitForFunction(() => !document.querySelector(".day-said"));
     await vic.frame.click(".day-way button");
-    await reads(vic.frame, "copy is ready to read");
+    // Who may only read gets the note laid out, not in the text box.
+    await vic.frame.getByText("copy is ready to read").first().waitFor();
+    assert.equal(await vic.frame.locator("textarea.body").count(), 0);
     assert.equal(await vic.frame.locator(".day-strip").getByRole("button", { name: /my line/ }).count(), 0);
     await snap(vic.page, "viewer-narrow");
   });

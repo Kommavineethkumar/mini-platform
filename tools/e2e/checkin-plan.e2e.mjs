@@ -52,7 +52,7 @@ try {
   await check("the draft says only what is new, beside typed text", async () => {
     await area(frame, "Completed").fill("Lunch with the new team");
     await frame.getByRole("button", { name: "Draft from my tasks" }).click();
-    await frame.getByText(/^Added 7 lines from your tasks since your check-in on .+\.$/).waitFor();
+    await frame.getByText(/^Added 7 lines from your tasks since your check-in on .+\.$/).first().waitFor();
     assert.equal(await area(frame, "Completed").inputValue(), "Lunch with the new team\n- Reply to the caterer\n- Publish the hiring page");
     const next = (await area(frame, "Up next").inputValue()).split("\n");
     assert.equal(next.length, 4, next.join("|"));
