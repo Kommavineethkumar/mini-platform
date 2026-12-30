@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -138,9 +138,7 @@ try {
     await until(`the note ${title} to open`, async () => ((await notes.locator("textarea.body").inputValue().catch(() => "")).startsWith(title)));
   };
   const openLabs = async () => {
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await page.locator('[data-setting="lab-baton"] button[role="switch"]:not([disabled])').waitFor();
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] button[role="switch"]`);
@@ -197,7 +195,7 @@ try {
       await box.fill("BATONWRITE change the plan");
       await box.press("Enter");
       // Notes' update may wait for the person (the request card): allow it, as they would.
-      const approve = page.getByRole("button", { name: "Approve", exact: true }).first();
+      const approve = page.getByRole("button", { name: "Allow once", exact: true }).first();
       await until("the Agent to write the note", async () => {
         if (await approve.isVisible().catch(() => false)) await approve.click().catch(() => undefined);
         return model.wrote > before && (await agent.getByText("BATON-DONE").count()) > 0

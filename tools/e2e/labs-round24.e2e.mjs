@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, openLibrary, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, openLibrary, startRealHost, openLabsTab } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -78,9 +78,7 @@ try {
   const sw = (id) => row(id).locator('button[role="switch"]');
   const openLabs = async (id) => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await row(id).locator('button[role="switch"]:not([disabled])').waitFor();
   };
   const isOn = async (id) => (await sw(id).getAttribute("aria-checked")) === "true";
@@ -101,7 +99,7 @@ try {
   }
   const deny = (id) => api("POST", `requests/${id}/decide`, { decision: "deny" });
   /** Request notices: the ones that offer an answer (Review, Answer, Approve). */
-  const asks = page.locator(".mini-toast:not(.hidden)").filter({ has: page.getByRole("button", { name: /^(Review|Answer|Approve)$/ }) });
+  const asks = page.locator(".mini-toast:not(.hidden)").filter({ has: page.getByRole("button", { name: /^(Review|Answer|Allow once)$/ }) });
   const settle = (ms = 500) => delay(ms);
   const stored = (key) => page.evaluate((k) => localStorage.getItem(k), key);
   const statusOf = async (id) => (await api("GET", `requests/${id}`)).status;
@@ -132,7 +130,7 @@ try {
         assert.equal(cut, false, `${c} is drawn whole, not cut`);
       }
       await snap(page, "labs-round24-tide-on");
-      const approve = asks.first().getByRole("button", { name: "Approve", exact: true });
+      const approve = asks.first().getByRole("button", { name: "Allow once", exact: true });
       console.log(`       tide: "${l1.trim()}" / "${l2.trim()}"; Approve offered: ${(await approve.count()) > 0}`);
       if (await approve.count()) {
         await delay(900); // past the click-through guard
@@ -147,9 +145,9 @@ try {
     });
     await check("tide on: a press on Approve as the toast appears answers nothing; a later one does", async () => {
       const id = await raise();
-      const approve = asks.first().getByRole("button", { name: "Approve", exact: true });
+      const approve = asks.first().getByRole("button", { name: "Allow once", exact: true });
       await approve.waitFor();
-      await approve.click();
+      await approve.click({ force: true }); // it is drawn disabled while the guard lasts, which an ordinary click would wait out
       await delay(300);
       assert.equal(await statusOf(id), "pending", "inside the click-through guard nothing is answered");
       await delay(700);

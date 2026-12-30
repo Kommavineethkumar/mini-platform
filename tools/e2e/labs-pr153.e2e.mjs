@@ -18,7 +18,7 @@ process.env.MINI_DEV_UI ??= join(root, "ui/shell/dist");
 process.env.MINI_KEYSTORE ??= "keyfile";
 process.env.CHROME ??= join(homedir(), "Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell");
 const { chromium } = await import("playwright-core");
-const { startRealHost, openLabsMore } = await import("./lib.mjs");
+const { openFromAllApps, startRealHost, openLabsTab } = await import("./lib.mjs");
 const { portalNav } = await import("./portal-nav.mjs");
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
@@ -146,7 +146,7 @@ try {
     await home();
     const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Portal", exact: true });
     if (await pinned.count()) await pinned.first().click();
-    else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Portal", exact: true }).first().click(); }
+    else await openFromAllApps(page, "dev.mini.portal");
     return until("the Portal app view", async () => {
       const f = page.frames().find((x) => !x.isDetached() && x.url().includes("/apps/dev.mini.portal/") && new URL(x.url()).searchParams.get("view") === "main");
       if (!f) return null;
@@ -157,9 +157,7 @@ try {
   // The Portal lab "Policy in plain words" is a switch in Settings › Labs.
   const turnOnPlainWords = async () => {
     await home();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     const sw = page.locator('[data-setting="lab-policyread"]').getByRole("switch");
     await sw.waitFor();
     await page.waitForFunction(() => !document.querySelector('[data-setting="lab-policyread"] [role=switch]')?.disabled);
@@ -171,11 +169,11 @@ try {
   const ui = (f) => {
     const dec = f.locator('select[aria-label="Text from web pages"]');
     const route = f.locator('select[aria-label="Goes to"]');
-    const sla = f.locator('input[aria-label="SLA in minutes"]');
+    const sla = f.locator('input[aria-label="Answer within, in minutes"]');
     const line = f.locator('[data-sentence="agent.stain"]');
     const save = f.getByRole("button", { name: "Save draft", exact: true });
     const publish = f.getByRole("button", { name: "Publish…", exact: true });
-    const alert = f.locator('[role="alert"]').filter({ hasText: "The SLA must be a whole number" });
+    const alert = f.locator('[role="alert"]').filter({ hasText: "The time to answer must be a whole number" });
     const toggle = (name) => f.locator(`button[role="switch"][aria-label="${name}"]`);
     const state = async () => ({
       decision: await dec.inputValue(),
@@ -189,7 +187,10 @@ try {
     const f = await openApp();
     await f.getByRole("navigation").waitFor({ timeout: 20000 });
     await (await portalNav(f, /^Policies(\s*\d+)?$/)).click();
-    await f.getByRole("tab", { name: "Agent" }).click();
+    // The list of areas beside the editor; in a narrow window it is a select in the editor.
+    const area = f.locator('.portal-policy-area[data-area="agent"]'), pick = f.locator(".portal-policy-pick select");
+    await area.or(pick).filter({ visible: true }).first().waitFor();
+    if (await area.isVisible()) await area.click(); else await pick.selectOption("agent");
     await f.locator('select[aria-label="Text from web pages"]').waitFor({ timeout: 20000 });
     return { f, u: ui(f) };
   };
@@ -333,7 +334,7 @@ try {
       await u.save.click();
       await u.toast("Fix the highlighted fields first.").waitFor();
       await u.alert.first().waitFor();
-      assert.equal((await seen(u.alert.first())), "The SLA must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
+      assert.equal((await seen(u.alert.first())), "The time to answer must be a whole number of minutes, from 10 minutes to 24 hours (1440).");
       assert.equal(await u.sla.getAttribute("aria-invalid"), "true", `aria-invalid for "${bad}"`);
       assert.equal(await u.sla.inputValue(), bad, "the field changed what was typed");
       await page.waitForTimeout(500);
@@ -378,7 +379,7 @@ try {
     await page.keyboard.press("Tab");
     assert.equal(await focused(), "Goes to");
     await page.keyboard.press("Tab");
-    assert.equal(await focused(), "SLA in minutes");
+    assert.equal(await focused(), "Answer within, in minutes");
     for (const loc of [u.dec, u.route, u.sla]) {
       const name = await loc.evaluate((el) => el.getAttribute("aria-label") || el.labels?.[0]?.textContent || "");
       assert(name.trim().length > 0, "a control has no accessible name");
@@ -393,7 +394,7 @@ try {
   // ---------------------------------------------------------------------------------------------------------- 8
   const layout = async (label) => f.evaluate((lbl) => {
     const q = (s) => document.querySelector(s);
-    const els = { decision: q('select[aria-label="Text from web pages"]'), route: q('select[aria-label="Goes to"]'), sla: q('input[aria-label="SLA in minutes"]') };
+    const els = { decision: q('select[aria-label="Text from web pages"]'), route: q('select[aria-label="Goes to"]'), sla: q('input[aria-label="Answer within, in minutes"]') };
     const hint = [...document.querySelectorAll("span")].find((s) => /^min, 10 to 1440/.test(s.textContent ?? ""));
     const boxes = Object.fromEntries(Object.entries({ ...els, hint }).map(([k, e]) => { const r = e?.getBoundingClientRect(); return [k, r ? { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom) } : null]; }));
     const names = Object.keys(boxes);
