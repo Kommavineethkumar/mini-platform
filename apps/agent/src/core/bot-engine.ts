@@ -1494,10 +1494,26 @@ interface ScheduleSpec {
   /** Allowed days of the month and months (cron); null: any. */
   doms?: Set<number> | null;
   months?: Set<number> | null;
+  /** Of the days above, only these: what five cron fields cannot say (see {@link scheduleDayFits}). */
+  only?: RareDays;
+}
+
+/** Every `weeks` weeks (counted from one fixed Monday, so every device keeps the same ones), the nth such weekday of a month (-1: the last), or a month's last day. */
+type RareDays = { weeks: number } | { nth: Set<number> } | { lastDay: true };
+
+const monthDays = (y: number, mo: number) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
+
+function rareDayFits(only: RareDays, y: number, mo: number, d: number): boolean {
+  // 5 January 1970 was a Monday: a week runs from Monday to Sunday
+  if ("weeks" in only) return Math.floor((Date.UTC(y, mo - 1, d) / 86_400_000 - 4) / 7) % only.weeks === 0;
+  if ("lastDay" in only) return d === monthDays(y, mo);
+  return only.nth.has(Math.ceil(d / 7)) || (only.nth.has(-1) && d + 7 > monthDays(y, mo));
 }
 
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const DAY_WORD = String.raw`(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b`;
+const NTH: Record<string, number> = { first: 1, "1st": 1, second: 2, "2nd": 2, third: 3, "3rd": 3, fourth: 4, "4th": 4, last: -1 };
+const NTH_WORD = `(?:${Object.keys(NTH).join("|")})`;
 const PART_OF_DAY: Record<string, [number, number]> = { morning: [9, 0], noon: [12, 0], midday: [12, 0], afternoon: [14, 0], evening: [18, 0], night: [21, 0], midnight: [0, 0] };
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -1596,19 +1612,31 @@ function parseScheduleHint(hint: string): ScheduleSpec | { everyMs: number; alig
   if (/\bhourly\b/.test(text)) return { minutes: [0], hours: workHours ? range(9, 17) : range(0, 23), dows: workHours ? new Set([1, 2, 3, 4, 5]) : null };
   const [h, mi] = parseClock(text) ?? [9, 0];
   const days = DAY_NAMES.map((name, i) => (new RegExp(`\\b${name.slice(0, 3)}(${name.slice(3)})?s?\\b`).test(text) ? i : -1)).filter((i) => i >= 0);
-  // Rarer than every week or every few days: only what the host can keep is read, and nothing is taken for every day.
+  // Rarer than every week: only what can be kept is read, and nothing is taken for every day.
   const each = /\b(?:every|each)\s+(\d+|other|second|two|three|four|five|six)\s*(day|week|month|year)s?\b/.exec(text);
   const n = each ? ({ other: 2, second: 2, two: 2, three: 3, four: 4, five: 5, six: 6 }[each[1]] ?? Number(each[1])) : 1;
   const everyDay = n === 1 && /\b(daily|(every|each)\s*(day|morning|evening|night)|nightly)\b/.test(text);
-  const named = new RegExp(`\\b(?:every|each)\\s+${DAY_WORD}`).test(text) && !/\bof\s+(?:the|each|every)\s+month\b/.test(text);
+  const byMonth = /\b(month(ly|s)?|quarter(ly|s)?)\b/.test(text);
+  const named = new RegExp(`\\b(?:every|each)\\s+${DAY_WORD}`).test(text) && !/\bof\s+(?:the|each|every)\s+(?:month|quarter)\b/.test(text);
   if (!everyDay && !named) {
-    if (/\b(bi-?weekly|fortnight(ly)?|quarter(ly|s)?|year(ly|s)?|annual(ly)?)\b/.test(text) || (n > 1 && each?.[2] !== "day")) return undefined;
-    if (new RegExp(`\\b(?:every|each)\\s+(?:other|second|third)\\s+${DAY_WORD}`).test(text)) return undefined;
-    if (/\bmonth(ly|s)?\b/.test(text)) {
-      if (days.length || /\blast\b/.test(text)) return undefined;
+    if (/\b(year(ly|s)?|annual(ly)?)\b/.test(text)) return undefined;
+    if (byMonth) {
+      // "every 3 months" is January, April, July and October; a number of months a year does not divide into is not read
+      const step = /\bquarter/.test(text) ? 3 : each?.[2] === "month" ? n : 1;
+      if (step < 1 || 12 % step !== 0 || (each && each[2] !== "month")) return undefined;
+      const months = step > 1 ? { months: new Set(range(1, 12, step)) } : {};
+      const nth = new RegExp(`\\b(${NTH_WORD}(?:\\s*(?:,|and|&)\\s*(?:and\\s+)?${NTH_WORD})*)\\s+${DAY_WORD}`).exec(text);
+      if (nth && days.length === 1) return { minutes: [mi], hours: [h], dows: new Set(days), ...months, only: { nth: new Set(nth[1].match(new RegExp(NTH_WORD, "g"))!.map((w) => NTH[w])) } };
+      if (days.length) return undefined;
+      if (/\blast\s+day\b/.test(text) && step === 1) return { minutes: [mi], hours: [h], dows: null, doms: new Set([28, 29, 30, 31]), only: { lastDay: true } };
+      if (/\blast\b|week\s*day|working\s+day/.test(text)) return undefined;
       const on = [...text.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)\b/g)].map((m) => Number(m[1]));
-      return on.some((d) => d < 1 || d > 31) ? undefined : { minutes: [mi], hours: [h], dows: null, doms: new Set(on.length ? on : [1]) };
+      return on.some((d) => d < 1 || d > 31) ? undefined : { minutes: [mi], hours: [h], dows: null, doms: new Set(on.length ? on : [1]), ...months };
     }
+    if (new RegExp(`\\b(?:every|each)\\s+third\\s+${DAY_WORD}`).test(text)) return undefined;
+    const weeks = /\b(bi-?weekly|fortnight(ly)?)\b/.test(text) || new RegExp(`\\b(?:every|each)\\s+(?:other|second)\\s+${DAY_WORD}`).test(text) ? 2 : each?.[2] === "week" ? n : 1;
+    if (weeks < 1 || weeks > 52) return undefined;
+    if (weeks > 1) return { minutes: [mi], hours: [h], dows: new Set(/week\s*days?\b|mon(day)?\s*(-|to|through)\s*fri(day)?/.test(text) ? [1, 2, 3, 4, 5] : /weekends?\b/.test(text) ? [0, 6] : days.length ? days : [1]), only: { weeks } };
     if (n > 1) return n > 15 ? undefined : { minutes: [mi], hours: [h], dows: null, doms: new Set(range(1, 31, n)) };
   }
   let dows: Set<number> | null = null;
@@ -1625,6 +1653,8 @@ function parseScheduleHint(hint: string): ScheduleSpec | { everyMs: number; alig
  * A schedule hint as Mini's host scheduler takes it (the `schedule` capability's `set`): `every` minutes for a plain interval,
  * else a cron-lite expression of the same minutes, hours, days and months {@link previewScheduleRuns} reads, so the host fires
  * at the times Bot Studio shows. Undefined for a hint it cannot read, or an interval the host does not take (1 minute to 7 days).
+ * "Every 2 weeks", "the first Monday of the month" and "the last day of the month" have no such expression: the host is given
+ * every day that could be one, and the firing asks {@link scheduleDayFits}.
  */
 export function hostScheduleOf(scheduleHint?: string): { every: number } | { cron: string } | undefined {
   if (typeof scheduleHint !== "string" || !scheduleHint.trim()) return undefined;
@@ -1642,9 +1672,20 @@ export function hostScheduleOf(scheduleHint?: string): { every: number } | { cro
 }
 
 /**
+ * Whether the day the host fired a schedule for (`at`, read `offsetMinutes` ahead of UTC, as the host was told) is one its words
+ * ask for. True for every hint the host keeps by itself, so only the days {@link hostScheduleOf} gave it too many of are turned down.
+ */
+export function scheduleDayFits(scheduleHint: string | undefined, at: number, offsetMinutes: number): boolean {
+  const spec = parseScheduleHint(scheduleHint ?? "");
+  if (!spec || "everyMs" in spec || !spec.only) return true;
+  const day = new Date(at + offsetMinutes * 60_000);
+  return rareDayFits(spec.only, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate());
+}
+
+/**
  * The next `count` times a schedule hint would fire after `now`, as epoch ms. Understands `every N minutes/hours`,
- * `hourly`, `daily at HH:MM`, `every weekday at 8am`, `every Friday afternoon`, `weekends at 10:00`, `every 2 days`, `monthly on
- * the 15th`, and 5-field cron
+ * `hourly`, `daily at HH:MM`, `every weekday at 8am`, `every Friday afternoon`, `weekends at 10:00`, `every 2 days`, `every 2
+ * weeks on Monday`, `monthly on the 15th`, `first Monday of the month`, `last day of the month`, `quarterly`, and 5-field cron
  * (`M H DOM MON DOW`). Wall-clock times are read in `timeZone` (an IANA name; absent or unknown: the runtime's own zone).
  * Returns `[]` for a hint it cannot read. Pure.
  */
@@ -1668,7 +1709,7 @@ export function previewScheduleRuns(scheduleHint?: string, timeZone?: string, no
   }
   const out: number[] = [];
   const today = zonedParts(now, tz);
-  const restricted = !!(spec.doms || spec.months);
+  const restricted = !!(spec.doms || spec.months || spec.only);
   const maxDays = restricted ? 800 : 8 + n * 7;
   for (let day = 0; day < maxDays && out.length < n; day++) {
     const date = new Date(Date.UTC(today.y, today.mo - 1, today.d + day));
@@ -1677,6 +1718,7 @@ export function previewScheduleRuns(scheduleHint?: string, timeZone?: string, no
     // as the host reads a cron: with both kept to some days, either one is enough
     if (spec.dows && spec.doms ? !w && !m : !w || !m) continue;
     if (spec.months && !spec.months.has(mo)) continue;
+    if (spec.only && !rareDayFits(spec.only, y, mo, d)) continue;
     for (const h of spec.hours) {
       for (const mi of spec.minutes) {
         const t = zonedToUtc(y, mo, d, h, mi, tz);

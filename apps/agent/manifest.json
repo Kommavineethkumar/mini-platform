@@ -822,7 +822,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found, precheck_nothing when the schedule's check said there was nothing to do, precheck_failed when the check itself failed or timed out) or error when its run failed."
+            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found, not_due on a day the schedule's words do not ask for, precheck_nothing when the schedule's check said there was nothing to do, precheck_failed when the check itself failed or timed out) or error when its run failed."
           },
           "skippedReason": {
             "type": "string"

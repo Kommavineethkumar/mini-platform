@@ -34,6 +34,7 @@ import {
   MAX_IDEMPOTENCY_KEY,
   parseTriggerPayload,
   previewScheduleRuns,
+  scheduleDayFits,
   queueTriggerIdempotency,
   readBotRuntime,
   recordTriggerIdempotency,
@@ -1257,6 +1258,14 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     if (delivery === "duplicate") return duplicate();
     if (delivery === "queued") {
       return withAliases({ ...tagged, reason: "queued", queued: true, queuedId: window.id });
+    }
+  }
+  // "Every 2 weeks" or "the first Monday of the month": the host fires on each day that could be one, and the others end here.
+  if (window && scheduleFire && trigger) {
+    const offset = await personOffsetMinutes(kv);
+    if (!scheduleDayFits(trigger.scheduleHint ?? trigger.label, window.scheduledAt, trigger.timeZone ? zoneOffsetMinutes(trigger.timeZone, window.scheduledAt, offset) : offset)) {
+      await markWindow(kv, window.mark, window.scheduledAt);
+      return withAliases({ ...tagged, reason: "not_due" });
     }
   }
   const eventTag = typeof input.event === "string" ? input.event.trim() : "";

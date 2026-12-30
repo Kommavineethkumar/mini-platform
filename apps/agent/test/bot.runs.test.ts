@@ -1981,6 +1981,22 @@ describe("Bot · precheck", () => {
       expect(await last(f, id)).toMatchObject({ outcome: "run", code: 0, scheduledAt: at, failures: 0, skipped: 0 });
     });
 
+    it("a schedule kept to every other week or a month's last day runs on those days alone, and the others leave no trace", async () => {
+      const f = fakeCtx();
+      // yesterday and the same day a week before: one of the two is in a kept week
+      const recent = hoursAgo(24), before = recent - 7 * 86_400_000;
+      const id = await makeBot(f.ctx, { triggers: [sched("t", `every 2 weeks on ${new Date(recent).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })} at 09:00`, { timeZone: "UTC" })] });
+      await patchBot(f, id, { botWorkRules: { rows: { schedule: { start: "auto", results: "post" } } } } as never);
+      const kept = Math.floor((recent / 86_400_000 - 4) / 7) % 2 === 0 ? recent : before, other = kept === recent ? before : recent;
+      const out = await fire(f.ctx, id, { triggerId: "t", scheduledFor: other });
+      expect(out).toMatchObject({ fired: false, reason: "not_due", triggerId: "t" });
+      expect(f.models()).toHaveLength(0);
+      expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: other + 60_000 })).toMatchObject({ fired: false, reason: "not_due" });
+      const right = await makeBot(f.ctx, { title: "Right", triggers: [sched("t", "every 2 weeks at 09:00", { timeZone: "UTC" })] });
+      expect(await fire(f.ctx, right, { triggerId: "t", scheduledFor: kept })).toMatchObject({ fired: true });
+      expect(f.models()).toHaveLength(1);
+    });
+
     it("a check that exits 1 runs nothing and spends nothing", async () => {
       const f = fakeCtx();
       const id = await withCheck(f, { maxRunsPerHour: 1 });

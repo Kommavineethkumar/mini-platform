@@ -1,6 +1,6 @@
 // Consolidated Agent Bot test suite (activity, chat-words, draft-call, draft, drafting, duplicate, engine-v3, fields, fleet, fresh, history).
 import { DESCRIPTION_MAX, draftBotWith, draftInstructionsWith, readDraftReply, readInstructionsReply, type DraftModel } from "../src/core/bot-drafting";
-import { botRuntimeOf, callerTextBlock, evaluateBotHandoffs, handoffResultJson, hostScheduleOf, isEscalation, previewBotHandoffs, previewScheduleRuns, renderHandoffTemplate, triggerEventBlock } from "../src/core/bot-engine";
+import { botRuntimeOf, callerTextBlock, evaluateBotHandoffs, handoffResultJson, hostScheduleOf, isEscalation, previewBotHandoffs, previewScheduleRuns, scheduleDayFits, renderHandoffTemplate, triggerEventBlock } from "../src/core/bot-engine";
 import { nextRun } from "../src/core/scheduler";
 import { BOT_CLEARABLE_FIELDS, BOT_FIELDS, BOT_LIST_FIELDS, BOT_PACK_FIELDS, BOT_STUDIO_FIELDS, BOT_TASK_FIELDS, BOT_THREAD_FIELDS } from "../src/core/bot-fields";
 import { BOT_HISTORY_MAX, BOT_HISTORY_MAX_BYTES, appendBotVersion, botVersionOf, numberedVersions, readBotHistory, recordBotVersion, restorePatch, versionChanges, versionChangesLine, versionDiff, versionFacts, versionNumberAt, type BotVersion } from "../src/core/bot-history";
@@ -1332,10 +1332,33 @@ describe("Bot · engine-v3", () => {
       expect(cron("every month")).toBe("0 9 1 * *");
       expect(cron("Weekly at 09:00")).toBe("0 9 * * 1");
       expect(cron("Every week on Friday at 16:00")).toBe("0 16 * * 5");
-      // what the host cannot keep is said to have no time, not run more often than asked
-      for (const hint of ["every 2 weeks on Monday at 09:00", "Biweekly on Friday at 10:00", "every other Friday at 10:00", "First Monday of the month at 09:00", "every 3 months at 09:00", "quarterly at 09:00", "Every year at 09:00", "last day of the month at 18:00"]) {
+      expect(cron("quarterly at 09:00")).toBe("0 9 1 1,4,7,10 *");
+      expect(cron("every 3 months at 09:00")).toBe("0 9 1 1,4,7,10 *");
+      expect(cron("Every other month on the 5th at 18:00")).toBe("0 18 5 1,3,5,7,9,11 *");
+      // what cannot be kept is said to have no time, not run more often than asked
+      for (const hint of ["every third Friday at 10:00", "every 5 months at 09:00", "Every year at 09:00", "last weekday of the month at 18:00", "monthly on Friday", "every 0 weeks", "first Monday and Friday of the month", "last day of the quarter"]) {
         expect(hostScheduleOf(hint), hint).toBeUndefined();
         expect(previewScheduleRuns(hint, "UTC", MON_0710), hint).toEqual([]);
+      }
+    });
+    it("keeps every other week, the first Monday and the last day of a month: the host fires on each day that could be one, the words pick", () => {
+      const day = (mo: number, d: number, h: number, y = 2026) => Date.UTC(y, mo - 1, d, h);
+      const next = (hint: string, n = 3) => previewScheduleRuns(hint, "UTC", MON_0710, n);
+      expect(next("every 2 weeks on Friday at 10:00")).toEqual([day(11, 27, 10), day(12, 11, 10), day(12, 25, 10)]);
+      for (const same of ["Biweekly on Friday at 10:00", "every other Friday at 10am", "every second Friday at 10:00", "fortnightly on Friday at 10:00"]) expect(next(same), same).toEqual(next("every 2 weeks on Friday at 10:00"));
+      expect(next("every two weeks at 09:00")).toEqual([day(11, 23, 9), day(12, 7, 9), day(12, 21, 9)]);
+      expect(next("First Monday of the month at 09:00")).toEqual([day(12, 7, 9), day(1, 4, 9, 2027), day(2, 1, 9, 2027)]);
+      expect(next("monthly on the second and fourth Tuesday at 6pm")).toEqual([day(11, 24, 18), day(12, 8, 18), day(12, 22, 18)]);
+      expect(next("last Friday of every month at 16:00")).toEqual([day(11, 27, 16), day(12, 25, 16), day(1, 29, 16, 2027)]);
+      expect(next("last day of the month at 18:00", 4)).toEqual([day(11, 30, 18), day(12, 31, 18), day(1, 31, 18, 2027), day(2, 28, 18, 2027)]);
+      expect(next("first Monday of the quarter at 09:00", 2)).toEqual([day(1, 4, 9, 2027), day(4, 5, 9, 2027)]);
+      // the host's own firings, asked about one by one, come to the days shown
+      for (const hint of ["every 2 weeks on Monday and Thursday at 09:00", "every 3 weeks at 07:30", "third Wednesday of the month at 23:30", "last day of the month at 00:15", "last Sunday of the month", "quarterly on the 15th", "every weekday at 09:00", "every 3 days"]) {
+        for (const [zone, ahead] of [["UTC", 0], ["Asia/Kolkata", 330], ["Asia/Tokyo", 540]] as const) {
+          const { cron: host } = hostScheduleOf(hint) as { cron: string }, kept: number[] = [];
+          for (let t = MON_0710; kept.length < 6;) if (scheduleDayFits(hint, (t = nextRun(host, t, zone)), ahead)) kept.push(t);
+          expect(previewScheduleRuns(hint, zone, MON_0710, 6), `${hint} ${zone}`).toEqual(kept);
+        }
       }
     });
     it("shows the times the host fires at, whatever the cron", () => {
