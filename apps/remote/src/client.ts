@@ -461,6 +461,14 @@ function httpError(r: Response, body: unknown): HttpError {
   return new HttpError(r.status, msg, typeof e.code === "string" ? e.code : r.status === 401 ? "unauthorized" : "error");
 }
 
+/** Why a press on the phone came to nothing, in words for the person: never the browser's own ("Failed to fetch"). */
+function notSent(e: unknown): RemoteCommandResult {
+  if ((e as { name?: string } | null)?.name === "AbortError") {
+    return { ok: false, error: { code: "timeout", message: "Your computer did not answer in time. It may still have done it, so look there before you try again." } };
+  }
+  return { ok: false, error: { code: errCode(e), message: friendlyError(e) } };
+}
+
 export interface LinkSource extends RemoteSource {
   sessionId: string;
   deviceId(): string | null;
@@ -687,7 +695,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     async cancel() {
       const id=[...activeCommands].at(-1);
       if(!id)return {ok:false,error:{code:"not_found",message:"No command is waiting."}};
-      try {return await authed("DELETE",`/command/${encodeURIComponent(id)}`) as RemoteCommandResult;}catch(e){return failure(e);}
+      try {return await authed("DELETE",`/command/${encodeURIComponent(id)}`) as RemoteCommandResult;}catch(e){return notSent(e);}
     },
     async send(cmd, actionContext) {
       const client = saved;
@@ -706,7 +714,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       } catch (e) {
         if (stale()) return priorLink();
         if (e instanceof HttpError && e.status === 401) unpaired(e.message);
-        return failure(e);
+        return notSent(e);
       } finally {activeCommands.delete(commandId);}
     },
   };
