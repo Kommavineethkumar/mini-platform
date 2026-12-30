@@ -156,6 +156,14 @@ describe("taking back what an action changed", () => {
     const made = await Promise.all(["a", "b", "c", "d"].map((name) => m.run("bills.add", { name })));
     expect(made.map((r) => r.item.no).sort()).toEqual(["B-01", "B-02", "B-03", "B-04"]);
   });
+  it("many at once by their id go by the table's checks, as one does", async () => {
+    const m = mini({ jobs: { one: "job", title: "name", fields: { name: "text!", hours: "number" }, checks: { hours: "0 to 24" } } });
+    await m.run("jobs.import", { records: [{ name: "Roof" }, { name: "Gate" }] });
+    const [roof, gate] = m.records("jobs");
+    const out = await m.run("jobs.import", { records: [{ id: roof?.id, hours: 30 }, { id: gate?.id, hours: 3 }] });
+    expect(out).toMatchObject({ updated: 1, problems: [{ row: 1, message: "The hours must be from 0 to 24." }] });
+    expect(m.records("jobs").map((r) => r.hours)).toEqual([null, 3]);
+  });
   it("a record that repeats: finishing it adds the next one, alone or among many, and the way back takes that out again", async () => {
     const m = mini({ visits: { one: "visit", title: "what", fields: { what: "text!", due: "date", status: "choice: Planned | Done", repeats: "repeat: due" } } });
     await m.run("visits.import", { records: [{ what: "Boiler", due: "2030-01-07", repeats: "Every week" }, { what: "Roof", due: "2030-01-08" }] });

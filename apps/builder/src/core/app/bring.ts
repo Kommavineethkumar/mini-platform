@@ -169,7 +169,9 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
           const before = changed.get(from.id);
           const start = before?.to ?? from;
           for (const f of o.again ? can : []) if (f.type === "long" && typeof values[f.name] === "string" && typeof start[f.name] === "string") values[f.name] = o.again?.(values[f.name] as string, start[f.name] as string, tools.plain);
-          const fields = tools.make([...tables], t, values, start, near, o.whole, held.find);
+          const made = tools.make([...tables], t, values, start, near, o.whole, held.find);
+          // Changed by its id, it is held to what a change of one is: the table's checks, and the steps before it is finished.
+          const fields = same ? tools.rules(t, made, start) : made;
           if (t.fields.every((f) => JSON.stringify(fields[f.name]) === JSON.stringify(start[f.name]))) {
             out.skipped++;
             return "skipped";
