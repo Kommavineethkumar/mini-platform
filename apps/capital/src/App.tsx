@@ -145,8 +145,10 @@ export function App() {
   useSettle(page, over || tab, SETTLE_SM);
   useShownRow(page, shownRow?.list === "Today" && tab === "Today" ? shownRow : null, hours, () => {});
   const patternHours = useMemo(() => hoursOf(hours, held.projects.some(p => p.id === patternsOf) ? patternsOf : ""), [hours, patternsOf, held.projects]);
-  const weekHours = useMemo(() => { const day = today(), from = addDays(day, -6); return hours.filter(h => h.status === "completed" && typeof h.date === "string" && h.date >= from && h.date <= day); }, [hours, tab]);
-  const weekly = useMemo(() => (tab === "7-day patterns" && loaded ? weeklyAnalytics(patternHours, today()) : undefined), [patternHours, loaded, tab]);
+  // What is worked out for the last seven days is worked out again when the day turns.
+  const minute = useMinute(), dayNow = today();
+  const weekHours = useMemo(() => { const day = today(), from = addDays(day, -6); return hours.filter(h => h.status === "completed" && typeof h.date === "string" && h.date >= from && h.date <= day); }, [hours, tab, dayNow]);
+  const weekly = useMemo(() => (tab === "7-day patterns" && loaded ? weeklyAnalytics(patternHours, today()) : undefined), [patternHours, loaded, tab, dayNow]);
   // Capital in plain sentences (Labs): Capital's own `labsCapitalWords` setting, followed live. Worked out here from the hours
   // already loaded; it only reads, and it lives on the Patterns page alone, never in the private widgets.
   const [words, setWords] = useState(() => { try { return capitalWordsOn(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -156,7 +158,7 @@ export function App() {
   const [fill, setFill] = useState(() => { try { return fillOn(mini.settings); } catch { return false; } });
   // Where you want your hours to go (Labs): Capital's own `labsHourTargets` setting, followed live. Nothing kept is read while it is off.
   const [wanting, setWanting] = useState(() => { try { return targetsOn(mini.settings); } catch { return false; } });
-  const kept = useStored(wanting ? TARGETS_KEY : null, place, readTargets, packTargets), minute = useMinute();
+  const kept = useStored(wanting ? TARGETS_KEY : null, place, readTargets, packTargets);
   // The first day can be planned whole. It stays open for the Undo of it, which brings the list back.
   const [wholeDay, setWholeDay] = useState(false);
   // While the hours wanted are being set, their Save is the page's main button.
@@ -166,7 +168,7 @@ export function App() {
     const now = new Date(minute);
     return suggestion(weekNow(kept.value, hours, today(), now, firstWeekday()), hours, backlog);
   }, [kept.value, loaded, hours, backlog, minute]);
-  const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(patternHours, today())) : null), [words, weekly, patternHours]);
+  const sentences = useMemo(() => (words && weekly ? plainSentences(twoWeeks(patternHours, today())) : null), [words, weekly, patternHours, dayNow]);
   const call = <T,>(action: string, input: object = {}) => mini.call<T>(`capital.${action}.v1`, input);
   /** Read the lists again: all three, or only the one a change was made in (`only`: actions such as "backlog.complete"). */
   async function refresh(only: string[] = []) {

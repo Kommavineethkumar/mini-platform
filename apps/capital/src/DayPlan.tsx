@@ -8,10 +8,10 @@ import "./day-plan.css";
 
 /** The other way to begin: a whole day as a short timeline to tick and reword, added with one press (and one Undo). */
 export function DayPlan({ rows, setRows, onAdd, onOne }: { rows: readonly DayRow[]; setRows: (rows: DayRow[]) => void; onAdd: (hours: DayHour[]) => Promise<boolean>; /** Back to the form for one hour. */ onOne: () => void }) {
-  const [{ date, start: first }] = useState(() => dayStart(new Date()));
-  const [picked, setPicked] = useState<string | null>(null);
+  // The time moves on by itself until one is picked, which is for the day that was on show; that day is not kept once it is over.
+  const [picked, setPicked] = useState<{ date: string; start: string } | null>(null), next = dayStart(new Date());
   const [busy, setBusy] = useState(false);
-  const start = picked ?? first, day = dayOf(new Date()), times = rowTimes(rows, start), hours = dayHours(rows, start, date);
+  const day = dayOf(new Date()), { date, start } = picked && picked.date >= day ? picked : next, times = rowTimes(rows, start), hours = dayHours(rows, start, date);
   const change = (id: string, part: Partial<DayRow>) => setRows(rows.map(r => (r.id === id ? { ...r, ...part } : r)));
   const add = async () => {
     if (busy || !hours.length) return;
@@ -30,7 +30,7 @@ export function DayPlan({ rows, setRows, onAdd, onOne }: { rows: readonly DayRow
         </li>)}
       </ol>
       <div class="day-plan-foot">
-        <TimeField label={`Start ${dayInWords(date, day)} at`} required value={start} onInput={setPicked}/>
+        <TimeField label={`Start ${dayInWords(date, day)} at`} required value={start} onInput={at => setPicked({ date, start: at })}/>
         <button type="submit" class="primary" disabled={busy || !hours.length}>{hours.length === 1 ? "Add 1 hour" : hours.length ? `Add ${hours.length} hours` : "Add hours"}</button>
       </div>
     </form>
