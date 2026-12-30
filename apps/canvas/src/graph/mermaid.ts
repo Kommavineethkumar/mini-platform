@@ -29,7 +29,41 @@ export function mermaidKind(src: string): "flowchart" | "mindmap" | null {
 
 // ---------------------------------------------------------------- shared text
 
-const lines = (src: string) => src.replace(/^﻿/, "").split(/\r\n?|\n/);
+const lines = (src: string): string[] => joined(unfenced(src.replace(/^﻿/, "").split(/\r\n?|\n/)));
+
+/** The lines without the ``` marks round them, when the text is one fenced block and nothing else: how a chat or a Markdown page hands a diagram over. */
+function unfenced(ls: string[]): string[] {
+  const at = ls.findIndex((l) => l.trim()), mark = at < 0 ? undefined : /^\s*(`{3,}|~{3,})\s*(?:mermaid\b[^`]*)?$/i.exec(ls[at])?.[1];
+  if (!mark) return ls;
+  const end = ls.findIndex((l, i) => i > at && l.trim().startsWith(mark));
+  if (end >= 0 && ls.slice(end + 1).some((l) => l.trim())) return ls;
+  return ls.map((l, i) => (i === at || (end >= 0 && i >= end) ? "" : l));
+}
+
+/** How many lines one quoted label may run over. */
+const LABEL_LINES = 60;
+/** A line that ends inside a quoted label: a quote opened as a label opens it, with no other after it. */
+const OPEN_LABEL = /(?:[[({>|/\\]|label\s*:)\s*"[^"]*$/;
+/** The line that ends it: its first quote, and what closes a label after that. */
+const LABEL_ENDS = /^[^"]*"\s*[\])}|/\\,]/;
+
+/** A quoted label may be written over several lines. Its lines are put on the one it starts on, and leave blank ones behind, so every line keeps its number. */
+function joined(ls: string[]): string[] {
+  let out = ls;
+  for (let i = 0; i < out.length; i++) {
+    let last = i;
+    for (let tries = 0; tries < LABEL_LINES && out[i].includes('"') && !out[i].trimStart().startsWith("%%") && (out[i].split('"').length & 1) === 0 && OPEN_LABEL.test(out[i]); tries++) {
+      let end = last + 1;
+      while (end < out.length && end - i < LABEL_LINES && !out[end].includes('"')) end++;
+      if (end >= out.length || !out[end].includes('"') || !LABEL_ENDS.test(out[end])) break;
+      if (out === ls) out = [...ls];
+      out[i] = [out[i], ...out.slice(last + 1, end + 1).map((l) => l.trim())].join("\n");
+      for (let k = last + 1; k <= end; k++) out[k] = "";
+      last = end;
+    }
+  }
+  return out;
+}
 
 /** The first line that is not blank, a comment or front matter. */
 function openingLine(ls: string[]): { index: number; text: string } | null {
@@ -54,8 +88,9 @@ function decodeLabel(raw: string): string {
   let t = raw.trim();
   if (t.length >= 2 && t[0] === '"' && t[t.length - 1] === '"') t = t.slice(1, -1);
   if (t.length >= 2 && t[0] === "`" && t[t.length - 1] === "`") t = t.slice(1, -1);
-  t = t.replace(/<br\s*\/?>|[#&](\w+);/gi, (m, name: string | undefined) => {
-    if (name === undefined) return "\n";
+  // A label may carry HTML that says how it looks. The words are kept and the look is not; a `<` that is to be read is written as a code.
+  t = t.replace(/<br\s*\/?>|<\/?(?:b|i|u|s|em|strong|small|sub|sup|code|center|span|div|p|font)(?:\s[^<>]*)?>|[#&](\w+);/gi, (m, name: string | undefined) => {
+    if (name === undefined) return /^<br/i.test(m) ? "\n" : "";
     if (/^\d+$/.test(name)) {
       const cp = Number(name);
       return m[0] === "#" && cp >= 32 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : m;
@@ -177,6 +212,17 @@ interface EdgeOp { head: Arrowhead; tail: Arrowhead; line: LineStyle; label?: st
 
 const HEADS: Record<string, Arrowhead> = { ">": "arrow", o: "circle", x: "cross" };
 
+/** Where to look for the end of a label written inside an edge from `i`: after its closing quote when it is a quoted one, which may hold dashes. */
+function pastQuoted(s: string, i: number): number {
+  let j = i;
+  while (j < s.length && SPACE.test(s[j])) j++;
+  const q = s[j] === '"' ? s.indexOf('"', j + 1) : -1;
+  return q < 0 ? i : q + 1;
+}
+
+/** The name an edge may be given before it (`e1@-->`). It says nothing about the picture. */
+const EDGE_NAME = /[\w-]+@(?=[-=~<]|[ox][-=])/y;
+
 /**
  * An edge operator at `p`: an optional start mark (`<`, `o`, `x`), a body (`--`,
  * `==`, `-.-`, `~~~`, any length), an optional end mark, with the label either
@@ -202,7 +248,7 @@ function readEdge(s: string, p: number): EdgeOp | null {
     i += 2;
     while (s[i] === ".") i++;
     if (s[i] !== "-") {
-      const close = s.indexOf(".-", i);
+      const close = s.indexOf(".-", pastQuoted(s, i));
       if (close < 0) return null;
       inline = s.slice(i, close);
       i = close;
@@ -218,7 +264,7 @@ function readEdge(s: string, p: number): EdgeOp | null {
     const after = s[i];
     // Two marks then text: the label sits inside the body, up to the next run of marks.
     if (n === 2 && after !== undefined && !">ox|".includes(after)) {
-      const close = s.indexOf(c + c, i);
+      const close = s.indexOf(c + c, pastQuoted(s, i));
       if (close >= 0) {
         inline = s.slice(i, close);
         i = close;
@@ -261,6 +307,7 @@ class FlowParser {
   private classed: [string, string][] = [];
   private styled: [string, GraphColor][] = [];
   private auto = 0;
+  private named = new Set<string>();
 
   warn(message: string) {
     if (this.warnings.length < MAX_WARNINGS) this.warnings.push({ line: this.line, message });
@@ -303,6 +350,8 @@ class FlowParser {
       return;
     }
     // Styling and interaction with no meaning on a canvas.
+    const edge = /^([\w-]+)@\{/.exec(s)?.[1];
+    if (edge !== undefined && this.named.has(edge)) return;
     if (own && ["linkStyle", "click", "accTitle", "accDescr", "title"].includes(word)) return;
     const error = this.chain(s);
     if (error) this.warn(error);
@@ -315,7 +364,7 @@ class FlowParser {
 
   private subgraph(rest: string) {
     let id: string, label: string;
-    const titled = /^([^\s[]+)\s*\[(.*)\]$/.exec(rest);
+    const titled = /^([^\s[]+)\s*\[(.*)\]$/s.exec(rest);
     if (titled) { id = titled[1]; label = decodeLabel(titled[2]); }
     else if (rest && !/[\s"]/.test(rest)) { id = rest; label = decodeLabel(rest); }
     else {
@@ -368,6 +417,9 @@ class FlowParser {
         }
       }
       if (i >= s.length) return null;
+      EDGE_NAME.lastIndex = i;
+      const name = EDGE_NAME.exec(s)?.[0];
+      if (name) { this.named.add(name.slice(0, -1)); i += name.length; }
       op = readEdge(s, i);
       if (!op) return `cannot read "${s.slice(i, i + 16)}"`;
       from = here;

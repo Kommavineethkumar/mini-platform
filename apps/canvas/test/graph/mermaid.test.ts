@@ -35,6 +35,14 @@ describe("flowchart header", () => {
     expect(parseFlowchart(42 as unknown as string).ok).toBe(false);
   });
 
+  it("reads a diagram copied with the code marks round it, and leaves a page of text that holds one alone", () => {
+    expect(flow("```mermaid\ngraph LR\nA --> B\n```\n").edges).toHaveLength(1);
+    expect(flow("\n~~~\ngraph LR\nA --> B\n~~~").edges).toHaveLength(1);
+    expect(mermaidKind("```mermaid\nflowchart LR\nA --> B")).toBe("flowchart");
+    expect(mermaidKind("```mermaid\nflowchart LR\nA --> B\n```\nThat is the plan.")).toBeNull();
+    expect(mermaidKind("```js\ngraph LR\n```")).toBeNull();
+  });
+
   it("tells the two kinds apart", () => {
     expect(mermaidKind("graph TD\nA")).toBe("flowchart");
     expect(mermaidKind("%% x\nflowchart LR")).toBe("flowchart");
@@ -92,6 +100,25 @@ describe("flowchart nodes", () => {
     expect(must(node(g, "E")).label).toBe("padded");
   });
 
+  it("reads a quoted label written over several lines, and names later lines by their own number", () => {
+    const g = flow('graph TD\nA["First line\n  second line"] --> B{"`Is it\n\nready?`"}\nB --> C\n?\nsubgraph s ["Two\nlines"]\nD\nend');
+    expect(g.nodes.map((n) => n.label)).toEqual(["First line\nsecond line", "Is it\n\nready?", "C", "D"]);
+    expect(g.edges.map((e) => `${e.from}>${e.to}`)).toEqual(["A>B", "B>C"]);
+    expect(must(g.groups?.[0]).label).toBe("Two\nlines");
+    expect(g.warnings.map((w) => w.split(":")[0])).toEqual(["7"]);
+  });
+
+  it("does not take a stray quote for a label that goes on", () => {
+    const g = flow('graph TD\nA[5" pipe] --> B\nB --> C["open\nC --> D["shut"]');
+    expect(must(node(g, "A")).label).toBe('5" pipe');
+    expect(must(node(g, "D")).label).toBe("shut");
+  });
+
+  it("keeps the words of a label and not the HTML that styles them", () => {
+    const g = flow('graph TD\nA[<b>Order</b> <i>now</i><br>today] --> B["a #lt;b#gt; tag, 1 < 2 > 0"]\nC["<span style=\'color:red\'>Late</span>"]');
+    expect(g.nodes.map((n) => n.label)).toEqual(["Order now\ntoday", "a <b> tag, 1 < 2 > 0", "Late"]);
+  });
+
   it("keeps the first shape a node was given until another is given", () => {
     const g = flow("graph TD\nA{First} --> B\nA --> C\nB[Later]");
     expect(node(g, "A")).toMatchObject({ shape: "diamond", label: "First" });
@@ -131,6 +158,18 @@ describe("flowchart edges", () => {
     expect(edge("A == surely ==> B")).toMatchObject({ label: "surely", line: "thick", head: "arrow" });
     expect(edge("A -- no --x B")).toMatchObject({ label: "no", head: "cross" });
     expect(edge("A --> B").label).toBeUndefined();
+  });
+
+  it("reads a quoted label inside the line that holds dashes itself", () => {
+    expect(edge('A -- "9 -- 5" --> B')).toMatchObject({ label: "9 -- 5", from: "A", to: "B", head: "arrow" });
+    expect(edge('A -. "v1.-v2" .-> B')).toMatchObject({ label: "v1.-v2", to: "B", line: "dashed" });
+  });
+
+  it("reads an edge that has a name, and draws nothing for what is said about it", () => {
+    const g = flow("graph TD\nA e1@--> B\nB e2@== yes ==> C\ne1@{ animate: true }\nD@{ shape: diam }");
+    expect(g.nodes.map((n) => n.id)).toEqual(["A", "B", "C", "D"]);
+    expect(g.edges).toMatchObject([{ from: "A", to: "B" }, { from: "B", to: "C", label: "yes", line: "thick" }]);
+    expect(g.warnings).toEqual([]);
   });
 
   it("chains, and fans out with &", () => {
@@ -367,6 +406,11 @@ describe("mind map text", () => {
     expect(walkTree(t).map((n) => n.shape)).toEqual(["ellipse", undefined, "rect", "pill", undefined, undefined, "hexagon", "sticky", "cloud", undefined]);
     expect(walkTree(t).map((n) => n.id)).toEqual(["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10"]);
     expect(validTree(t)).toBeNull();
+  });
+
+  it("reads a quoted node written over several lines, and a map between code marks", () => {
+    const t = map('```mermaid\nmindmap\n  root["`Our\n  plan`"]\n    First\n```\n');
+    expect(outline(t)).toEqual(["Our\nplan", ["First"]]);
   });
 
   it("hangs a second root from the first, with a warning", () => {
