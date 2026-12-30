@@ -20,6 +20,10 @@ export interface WebviewEvent {
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `newWindow`: the page of that window, made already and in touch with this one; a tab takes it with `create {popup}`. */
   popup?: string;
+  /** `newWindow`: the engine it was made in; the built-in one does not say. */
+  engine?: string;
+  /** `newWindow`: the person opened the link with Ctrl, Cmd or the middle button, so its tab stays behind this one. */
+  behind?: boolean;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too; `nameCleaned` says hidden characters were taken out of the name it saves). */
   downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number;
   /**

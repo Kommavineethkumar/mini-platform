@@ -35,6 +35,7 @@ mod interaction;
 mod downloads;
 pub mod frame_wire;
 mod media;
+mod popups;
 mod print;
 mod scroll;
 #[cfg(test)]
@@ -226,6 +227,10 @@ struct Tab {
     /// `create {holdDownloads: true}` (CONTRACT § 3.1.1): this page's downloads wait for `answerDownload` before their file
     /// lands. CDP cannot pause a transfer, so this gates the file, not the bytes (see `downloads.rs`).
     hold_downloads: bool,
+    /// `create {popups: true}`: a window that this page's script opens stays in touch with it (see `popups.rs`).
+    popups: bool,
+    /// A window that a page opened and that no tab has taken yet.
+    unclaimed: bool,
     /// The size and quality the running screencast was started with (`None` when not streaming).
     streaming: Option<StreamSpec>,
     /// Whether the person is scrolling the page (it streams cheaper frames meanwhile), see [`scroll`].
@@ -430,6 +435,10 @@ struct TabSeed {
     url: String,
     hold_downloads: bool,
     stay_out: Option<StayOut>,
+    /// Windows that its scripts open stay in touch with it (`create {popups}`).
+    popups: bool,
+    /// The engine opened it already (target, session): a window that a page opened.
+    made: Option<(String, String)>,
 }
 
 #[derive(Default)]
@@ -439,8 +448,10 @@ pub struct Chromium {
     tabs: Mutex<HashMap<String, Tab>>,
     /// O(1) sessionId -> tabId index so 60fps screencast frames never linearly scan `tabs`.
     sessions: Mutex<HashMap<String, String>>,
-    /// Popups a page opened whose URL is not known yet: target → opener page id.
-    popups: Mutex<HashMap<String, String>>,
+    /// Windows that pages opened and whose app has not been told yet, by target.
+    popups: Mutex<HashMap<String, popups::Opened>>,
+    /// Windows that pages asked for a moment ago with a pressed link.
+    windows_asked: Mutex<VecDeque<popups::Asked>>,
     downloads: Mutex<HashMap<String, downloads::Download>>,
     /// How long a download waits for `answerDownload` before it is denied; `None`: the contract's 60 s (tests shorten it).
     download_wait: Mutex<Option<Duration>>,
@@ -1250,7 +1261,7 @@ impl Chromium {
 
     pub fn list(&self, app: &str) -> Vec<Value> {
         let tabs = self.tabs.lock().unwrap();
-        let mut rows: Vec<(&String, &Tab)> = tabs.iter().filter(|(_, t)| t.app_id == app).collect();
+        let mut rows: Vec<(&String, &Tab)> = tabs.iter().filter(|(_, t)| t.app_id == app && !t.unclaimed).collect();
         rows.sort_by(|a, b| a.0.cmp(b.0));
         rows.into_iter()
             .map(|(id, t)| {
@@ -1278,7 +1289,7 @@ impl Chromium {
         quality: u8,
         hold_downloads: bool,
     ) -> MiniResult<(String, Option<String>)> {
-        self.create_staying_out(launch, app, ctx, store, view_instance, url, size, scale, visible, quality, hold_downloads, None).await
+        self.create_staying_out(launch, app, ctx, store, view_instance, url, size, scale, visible, quality, hold_downloads, None, false).await
     }
 
     /// The same, for a page that may not go to some addresses (`create {stayOut}`).
@@ -1297,6 +1308,7 @@ impl Chromium {
         quality: u8,
         hold_downloads: bool,
         stay_out: Option<StayOut>,
+        popups: bool,
     ) -> MiniResult<(String, Option<String>)> {
         {
             let tabs = self.tabs.lock().unwrap();
@@ -1309,7 +1321,7 @@ impl Chromium {
         }
         let b = self.browser(launch, store).await?;
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
-        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string(), hold_downloads, stay_out };
+        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string(), hold_downloads, stay_out, popups, made: None };
         match self.open_tab(&b, id.clone(), seed.clone()).await {
             Ok(result) => Ok(result),
             Err(e) => {
@@ -1324,14 +1336,15 @@ impl Chromium {
 
     /// Open a target in `b` and register it as page `id` (a new page, or an existing page after its browser restarted).
     async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
-        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads, stay_out } = seed;
+        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads, stay_out, popups, made } = seed;
+        let unclaimed = made.is_some();
         let app = app.as_str();
         let way = match &stay_out {
             // Only a private page: any other needs the sign-ins of the store it shares with the person's pages.
             Some(rule) if store == Store::Private && rule.guards_connections() && guarded_way::leads_out_directly().await => Some(self.own_way(b, &id, rule).await?),
             _ => None,
         };
-        let prewarmed = if way.is_some() { None } else { b.warm_target.lock().unwrap().take() };
+        let prewarmed = if made.is_some() { made } else if way.is_some() { None } else { b.warm_target.lock().unwrap().take() };
         let (target, session) = if let Some(pair) = prewarmed {
             pair
         } else {
@@ -1442,6 +1455,8 @@ impl Chromium {
                         held_ack: Vec::new(),
                         main_frame: None,
                         hold_downloads,
+                        popups,
+                        unclaimed,
                         streaming: None,
                         scroll: Scroll::default(),
                         scroll_watch: None,
@@ -2707,13 +2722,7 @@ impl Chromium {
             "Target.targetInfoChanged" => {
                 let info = &p["targetInfo"];
                 let target = info["targetId"].as_str().unwrap_or("");
-                let opener = { self.popups.lock().unwrap().get(target).cloned() };
-                if let Some(opener) = opener {
-                    let url = info["url"].as_str().unwrap_or("");
-                    if !url.is_empty() && url != "about:blank" {
-                        self.popups.lock().unwrap().remove(target);
-                        self.popup(pack, store, &opener, target, url);
-                    }
+                if self.window_moved(pack, store, target, info["url"].as_str().unwrap_or("")) {
                     return;
                 }
                 let Some((id, t)) = self.tab_by_target(pack, store, target) else { return };
@@ -2733,15 +2742,9 @@ impl Chromium {
                 if info["type"].as_str() != Some("page") {
                     return;
                 }
-                let (Some(target), Some(opener)) = (info["targetId"].as_str(), info["openerId"].as_str()) else { return };
-                let Some((opener_id, _)) = self.tab_by_target(pack, store, opener) else { return };
-                let url = info["url"].as_str().unwrap_or("");
-                if url.is_empty() || url == "about:blank" {
-                    self.popups.lock().unwrap().insert(target.to_string(), opener_id);
-                } else {
-                    self.popup(pack, store, &opener_id, target, url);
-                }
+                self.window_made(pack, store, info);
             }
+            "Page.frameRequestedNavigation" => self.window_asked(pack, store, ev.session_id.as_deref(), p),
             "Target.targetDestroyed" | "Target.detachedFromTarget" => {
                 let Some(target) = p["targetId"].as_str() else { return };
                 self.popups.lock().unwrap().remove(target);
@@ -2752,18 +2755,6 @@ impl Chromium {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// A page asked for a new window: tell its app (`newWindow {url}`, as § 3.1) and close the
-    /// engine's own popup; the app opens the URL in a page it owns.
-    fn popup(&self, pack: &str, store: Store, opener_id: &str, target: &str, url: &str) {
-        let app = self.tabs.lock().unwrap().get(opener_id).map(|t| t.app_id.clone());
-        if let Some(app) = app {
-            self.page_event(&app, opener_id, "newWindow", json!({ "url": url, "engine": pack, "store": store.as_str() }));
-        }
-        if let Some(b) = self.browsers.lock().unwrap().get(&(pack.to_string(), store)) {
-            b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
         }
     }
 

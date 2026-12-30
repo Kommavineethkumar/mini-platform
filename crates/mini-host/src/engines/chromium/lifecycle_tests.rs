@@ -2724,7 +2724,7 @@ async fn a_page_that_stays_out_never_asks_for_such_a_document_and_says_why() {
     f.lifecycle("close",&free,None).await.unwrap();
 
     let rule=StayOut::parse(&json!({"stayOut":{"ownNetwork":true,"sites":["blocked.example"]}})).unwrap();
-    let (id,_)=f.cr.create_staying_out(&f.browser.launch,"app",&Context::default(),Store::Personal,"pane-1","about:blank",(400,300),1.0,false,82,false,rule).await.unwrap();
+    let (id,_)=f.cr.create_staying_out(&f.browser.launch,"app",&Context::default(),Store::Personal,"pane-1","about:blank",(400,300),1.0,false,82,false,rule,false).await.unwrap();
     assert!(f.cr.has_blocked.load(Ordering::Relaxed));
     for (rid,frame,kind,url,want) in [
         ("r-1","target","Document","https://shop.example/a",&go),

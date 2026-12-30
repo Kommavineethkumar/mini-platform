@@ -316,6 +316,8 @@ onclick="window.clicks=(window.clicks||0)+1;document.title='clicked '+window.cli
 
 /// A page with a same-origin (same-process) iframe: its document shares the page's session and is reached only
 /// through its own execution context.
+/// Left half: opens a window by script and says what it hears from it. Right half: a plain link.
+const OPENS: &str = r#"<!doctype html><title>opens</title><body style="margin:0"><button id="b" style="position:fixed;left:0;top:0;width:200px;height:300px" onclick="window.w=window.open('/sign-in','signin','width=300,height=200')">open</button><a href="/linked" style="position:fixed;left:200px;top:0;width:200px;height:300px;background:#eee">link</a><script>onmessage=(e)=>{document.title='heard '+e.data}</script></body>"#;
 const MEDIA_HOST: &str = r#"<!doctype html><title>media</title><body><iframe id="f1" src="/media-child"></iframe></body>"#;
 
 const ANIM: &str = r#"<!doctype html><title>anim</title><body style="margin:0">
@@ -353,6 +355,10 @@ async fn web_server() -> u16 {
                     "/echo" => (String::new(), format!("<!doctype html><title>echo</title><pre id=c>{cookie}</pre>")),
                     "/media-host" => (String::new(), MEDIA_HOST.to_string()),
                     "/media-child" => (String::new(), "<!doctype html><title>child</title>same-process child".to_string()),
+                    "/opens" => (String::new(), OPENS.to_string()),
+                    "/sign-in" => (String::new(), "<!doctype html><title>sign in</title><script>addEventListener('click',()=>{opener.postMessage('signed in','*');close()})</script>sign in".to_string()),
+                    // The page of another site, as the button of a sign-in service is.
+                    p if p.starts_with("/holds?") => (String::new(), format!("<!doctype html><title>holds</title><body style=margin:0><iframe style='border:0;width:400px;height:300px' src='{}'></iframe>", &p[7..])),
                     _ => (String::new(), PAGE.to_string()),
                 };
                 let resp = format!(
@@ -1246,6 +1252,84 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     assert_eq!(popup["store"],"personal");
     assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"new"})).await.status,403,"the old view's token cannot close the adopted page");
     assert_eq!(t.wv(&fresh,"close",json!({"id":id})).await.status,200);
+    t.host.shutdown.shutdown();
+}
+
+async fn press(t: &T, tok: &str, id: &str, x: u32, y: u32, button: &str, modifiers: u32) {
+    let ev = |action: &str| json!({ "type": "mouse", "action": action, "x": x, "y": y, "button": button, "buttons": 0, "clickCount": 1, "modifiers": modifiers });
+    let r = t.wv(tok, "input", json!({ "id": id, "events": [ev("move"), ev("down"), ev("up")] })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+}
+
+/// "Sign in with …" opens a window, and when the person is done there it tells the page that opened it and closes itself.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_window_that_a_script_opens_stays_in_touch_with_its_page() {
+    if !have_chrome() { return; }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let tok = t.app_token(BROWSER).await;
+    let mut ev = t.events(&tok).await;
+    let bounds = json!({"x":0,"y":0,"w":400,"h":300});
+    // The button is on the page itself, and in a frame of another site inside it.
+    let framed = format!("/holds?http://127.0.0.1:{}/opens", t.web);
+    for (n, at) in ["/opens", framed.as_str()].into_iter().enumerate() {
+        let r = t.wv(&tok, "create", json!({ "url": t.page(at), "bounds": bounds, "viewInstance": "i1", "popups": true })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let id = r.body["id"].as_str().unwrap().to_string();
+        wait_loaded(&mut ev, &id, "/opens").await;
+        press(&t, &tok, &id, 100, 100, "left", 0).await;
+        let opened = wait_for(&mut ev, "newWindow", 10, |e| e["event"] == "newWindow" && e["id"] == id.as_str()).await;
+        assert!(opened["url"].as_str().unwrap().ends_with("/sign-in"), "{opened}");
+        let popup = opened["popup"].as_str().unwrap_or_else(|| panic!("round {n}: the window was not kept: {opened}")).to_string();
+        let listed = t.wv(&tok, "list", json!({})).await.body;
+        assert!(!listed["webviews"].as_array().unwrap().iter().any(|w| w["id"] == popup.as_str()), "no tab has it yet: {listed}");
+        let taken = t.wv(&tok, "create", json!({ "url": opened["url"], "bounds": bounds, "viewInstance": "i1", "popups": true, "popup": popup })).await;
+        assert_eq!(taken.status, 200, "{}", taken.body);
+        assert_eq!(taken.body["id"], popup.as_str());
+        assert_eq!(taken.body["url"], opened["url"]);
+        let again = t.wv(&tok, "create", json!({ "url": opened["url"], "bounds": bounds, "viewInstance": "i1", "popup": popup })).await;
+        assert_eq!(again.status, 404, "taken once: {}", again.body);
+        t.wv(&tok, "show", json!({ "id": popup })).await;
+        press(&t, &tok, &popup, 100, 100, "left", 0).await;
+        let closed = wait_for(&mut ev, "the window closes itself", 10, |e| e["event"] == "closed" && e["id"] == popup.as_str()).await;
+        assert_eq!(closed["reason"], "target_closed");
+        if at == "/opens" {
+            wait_for(&mut ev, "the opener hears", 10, |e| e["event"] == "title" && e["id"] == id.as_str() && e["title"] == "heard signed in").await;
+        } else {
+            let frames = t.wv(&tok, "frames", json!({ "id": id })).await.body.to_string();
+            assert!(frames.contains("/opens"), "{frames}");
+        }
+        t.wv(&tok, "close", json!({ "id": id })).await;
+    }
+    t.host.shutdown.shutdown();
+}
+
+/// Ctrl (or Cmd), Shift and the middle button open a link in a new tab, as in any browser. The engine names no opener for such a window.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_pressed_with_a_key_or_the_middle_button_opens_a_new_tab() {
+    if !have_chrome() { return; }
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let tok = t.app_token(BROWSER).await;
+    let mut ev = t.events(&tok).await;
+    let r = t.wv(&tok, "create", json!({ "url": t.page("/opens"), "bounds": {"x":0,"y":0,"w":400,"h":300}, "viewInstance": "i1", "popups": true })).await;
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/opens").await;
+    for (button, modifiers, behind) in [("left", 2, true), ("middle", 0, true), ("left", 8, false)] {
+        press(&t, &tok, &id, 300, 100, button, modifiers).await;
+        let e = wait_for(&mut ev, &format!("newWindow for {button} {modifiers}"), 10, |e| e["event"] == "newWindow" && e["id"] == id.as_str()).await;
+        assert_eq!(e["url"], t.page("/linked"));
+        assert_eq!(e.get("popup"), None);
+        assert_eq!(e["behind"].as_bool().unwrap_or(false), behind, "{e}");
+    }
+    let page = t.wv(&tok, "eval", json!({ "id": id, "script": "location.pathname" })).await;
+    assert_eq!(page.body["result"], "/opens", "the page itself stays");
     t.host.shutdown.shutdown();
 }
 

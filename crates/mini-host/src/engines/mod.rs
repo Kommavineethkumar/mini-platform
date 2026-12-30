@@ -2278,7 +2278,7 @@ impl WebviewRouter {
         }
     }
 
-    async fn handle(&self, call: CapCall) -> MiniResult<CapOutput> {
+    async fn handle(&self, mut call: CapCall) -> MiniResult<CapOutput> {
         let eng = self.0.clone();
         let op = call.op.clone();
         let args = if call.args.is_null() { json!({}) } else { call.args.clone() };
@@ -2438,6 +2438,11 @@ impl WebviewRouter {
                 // engine the call named.
                 let launch = if cef_available { None } else { self.pick(&state, &args)? };
                 let Some(launch) = launch else {
+                    // A window that Chromium kept is no page of the built-in engine: the tab gets a page of its own.
+                    if let Some(kept) = args.get("popup").and_then(Value::as_str).filter(|p| Chromium::is_ours(p)) {
+                        cr.popup_forgotten(kept);
+                        if let Some(args) = call.args.as_object_mut() { args.remove("popup"); }
+                    }
                     let opened = self.forward(call).await?;
                     return Ok(if cef_available { named_built_in(opened) } else { opened });
                 };
@@ -2459,7 +2464,13 @@ impl WebviewRouter {
                 }
                 let hold = mini_contract::webview_download::hold_requested(&args)?;
                 let stay_out = stay_out::StayOut::parse(&args)?;
-                let (id, navigation_error) = cr.create_staying_out(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold, stay_out).await?;
+                if let Some(kept) = args.get("popup").and_then(Value::as_str).filter(|p| stay_out.is_none() && Chromium::is_ours(p)) {
+                    if let Some(taken) = cr.take_popup(kept, &app, &launch.pack, store, vi, size, scale, visible, quality, hold).await? {
+                        return Ok(CapOutput::Json(taken));
+                    }
+                }
+                let popups = opt_bool(&args, "popups")?.unwrap_or(false);
+                let (id, navigation_error) = cr.create_staying_out(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold, stay_out, popups).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);

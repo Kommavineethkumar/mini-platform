@@ -1113,6 +1113,25 @@ describe("pop-ups, downloads, prompts", () => {
     expect(P.pages.value[close.mock.calls[0]?.[0] ?? ""]?.failed).toBeUndefined();
     end();
   });
+  it("a link pressed with Ctrl or the middle button opens its tab behind the page", async () => {
+    hush(await L());
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://linked.example/", behind: true });
+    await vi.waitFor(() => expect(S.tabs.value.tabs.find((t) => t.parentId === "a")).toMatchObject({ url: "https://linked.example/" }));
+    expect(S.tabs.value.activeId).toBe("a");
+  });
+  it("a Chromium page that closes itself takes its tab with it, with nothing about a failure", async () => {
+    hush(await L());
+    const { startSelfClose } = await import("./selfClose");
+    const close = vi.fn(async (_id: string) => true), end = startSelfClose({ close, closeWithUndo: close });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "closed", reason: "target_closed" });
+    expect(close).toHaveBeenCalledWith("a");
+    expect(P.pages.value.a?.failed).toBeUndefined();
+    end();
+  });
   it("a pop-up opens a tab next to its opener (parentId), with a quiet toast, and takes the front when the opener is on screen", async () => {
     const live = await L();
     hush(live);

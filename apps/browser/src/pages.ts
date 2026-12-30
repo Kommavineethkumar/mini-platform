@@ -154,7 +154,7 @@ let epochSeq = 0;
 const bumpEpoch = (tabId: string) => { pageEpoch.set(tabId, ++epochSeq); };
 const epochOf = (tabId: string) => { let e = pageEpoch.get(tabId); if (e === undefined) { e = ++epochSeq; pageEpoch.set(tabId, e); } return e; };
 /** The page waiting for a tab that another page opened: the tab takes it instead of making one (`newWindow` with `popup`). */
-const openedPages = new Map<string, string>();
+const openedPages = new Map<string, { popup: string; engine: string }>();
 const earlyEvents = new Map<string, WebviewEvent[]>();
 let pendingCreates = 0;
 export const inspectedTabs = new Set<string>();
@@ -1317,8 +1317,10 @@ export function ensurePage(tab: Tab): Promise<void> {
     // The tab may have been sent on, or home, while its place was asked for: its page opens where the tab is now.
     tab = tabs.value.tabs.find((t) => t.id === tab.id) ?? tab;
     if (!isWebUrl(tab.url) || stopTab(tab)) return;
-    const target = targetFor(tab);
-    const ask = askFor(tab, target);
+    // The page of a window that another page opened is there already, in the engine of that page.
+    const opened = openedPages.get(tab.id);
+    const target = targetFor(opened ? { ...tab, engine: opened.engine } : tab);
+    const ask = opened ? null : askFor(tab, target);
     if (ask) {
       // A site rule sends this tab to another engine: wait for the person before opening anything.
       const had = pages.value[tab.id]?.askEngine;
@@ -1361,8 +1363,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   wv.onEvent(onEvent);
   pendingCreates++;
-  // Only the built-in engine can carry on with a page of its own.
-  const popup = replacing || target.id === "cef" || off ? undefined : openedPages.get(tab.id);
+  const popup = replacing || target.id === "cef" ? undefined : openedPages.get(tab.id)?.popup;
   openedPages.delete(tab.id);
   try {
     wv.onEvent(onEvent);
@@ -3295,13 +3296,13 @@ function onEvent(e: WebviewEvent) {
         // A pop-up becomes a tab next to the page that opened it, with a quiet note and a way back. It takes the front only
         // when the person is looking at the opener (they most likely clicked it); agent and background pages stay quiet.
         const id = uid("t");
-        const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
-        if (e.popup) openedPages.set(id, e.popup);
+        const front = !e.behind && !tab.agent && visible.value && activeTab.value?.id === tabId;
+        if (e.popup) openedPages.set(id, { popup: e.popup, engine: e.engine ?? "system" });
         void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) })
           // Its page is at work already, also behind: it waits a minute at most for its tab to take it.
           .then(() => { const opened = e.popup && findTab(tabs.value.tabs, id); return opened ? ensurePage(opened) : undefined; }).catch(() => {});
         const host = hostOf(e.url) || "a page";
-        const plain = front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`;
+        const plain = front ? `${host} opened in a new tab` : e.behind ? `${host} opened behind this tab` : `${host} opened a pop-up in the background`;
         const action = front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } };
         // Labs, Ask from where it asked (askPopup.ts): the note also says what on the opener page was just used, or that Mini
         // couldn't tell. The pop-up itself opened above exactly as before.
@@ -3350,6 +3351,8 @@ function onEvent(e: WebviewEvent) {
       loads.drop(tabId);
       // Pre-mended (STA-03): a crash soon after an earlier one in this tab is told as "crashed twice" (core/pageFailure.ts).
       if (e.reason === "crashed") noteCrash(tabId);
+      // A Chromium page that closes itself is gone at once: there is nothing to try again.
+      if (e.reason === "target_closed" && closeItself) { pages.value = { ...pages.value, [tabId]: { ...rest, loading: false } }; closeItself(tabId); break; }
       pages.value = { ...pages.value, [tabId]: { ...rest, loading: false, failed: e.error || e.reason || "The page closed unexpectedly. Try again or open it in Built-in.", failedEngine: rest.engine } };
       break;
     }

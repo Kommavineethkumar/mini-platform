@@ -37,7 +37,7 @@ impl Chromium {
         self.picker.get().is_some()
     }
 
-    fn browser_for(&self, pack: &str, store: Store) -> Option<Arc<Browser>> {
+    pub(super) fn browser_for(&self, pack: &str, store: Store) -> Option<Arc<Browser>> {
         self.browsers.lock().unwrap().get(&(pack.to_string(), store)).cloned()
     }
 
@@ -66,7 +66,7 @@ impl Chromium {
     }
 
     /// Whether any page has something to be held back for: only then does a paused request wait for a look at it.
-    fn note_blocked(&self) {
+    pub(super) fn note_blocked(&self) {
         let any = !self.blocked.lock().unwrap().is_empty() || !self.stay_out.lock().unwrap().is_empty();
         self.has_blocked.store(any, Ordering::Relaxed);
     }

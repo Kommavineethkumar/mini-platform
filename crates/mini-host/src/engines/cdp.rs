@@ -423,7 +423,6 @@ pub(crate) fn is_ignored_cdp_event(raw: &str) -> bool {
             | "Page.lifecycleEvent"
             | "Page.frameAttached"
             | "Page.frameDetached"
-            | "Page.frameRequestedNavigation"
     )
 }
 
@@ -569,6 +568,7 @@ mod tests {
         assert!(is_ignored_cdp_event(r#"{"method":"Network.responseReceivedExtraInfo","params":{}}"#));
         assert!(is_ignored_cdp_event(r#"{"method":"Network.resourceChangedPriority","params":{}}"#));
         assert!(is_ignored_cdp_event(r#"{"method":"Page.lifecycleEvent","params":{}}"#));
+        assert!(!is_ignored_cdp_event(r#"{"method":"Page.frameRequestedNavigation","params":{}}"#), "says which page a link opens a new tab from");
     }
 
     #[test]
