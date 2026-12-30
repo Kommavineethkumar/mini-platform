@@ -43,7 +43,7 @@ export interface Happening {
   card?: string;
   /** That card's words, short, while the burst is about one card. */
   words?: string;
-  /** The app that wrote a card no person wrote. */
+  /** What wrote a card that carries no person: the app, or "Someone" with names off. */
   app?: string;
   /** Minutes, for a timer. */
   minutes?: number;
@@ -75,6 +75,8 @@ export interface LiveBits {
   host: Person | null;
 }
 
+/** Who a card put in with names off is from: a person who gave no name, never an app. */
+const UNSIGNED = "Someone";
 const NO_LIVE: LiveBits = { hands: [], spotlight: null, timer: null, host: null };
 
 /** Reads a sight from the board's entries (the ones shown: cards face down in a round are not in them), the people here
@@ -84,7 +86,7 @@ export function sightOf(entries: readonly Entry<Item>[], people: readonly Person
   const votes = new Map<string, { card: string; by: Person; at: number }>();
   for (const e of entries) {
     const v = e.value;
-    if (v.t === "card") cards.set(e.id, { lane: v.lane, ...(v.by ? { by: v.by } : {}), at: v.at, text: v.text, ...(v.fromApp ? { app: CARD_APP_NAME[v.fromApp.app] } : {}) });
+    if (v.t === "card") cards.set(e.id, { lane: v.lane, ...(v.by ? { by: v.by } : {}), at: v.at, text: v.text, ...(v.fromApp ? { app: CARD_APP_NAME[v.fromApp.app] } : v.anon ? { app: UNSIGNED } : {}) });
     else if (v.t === "vote") votes.set(e.id, { card: v.card, by: v.by, at: v.at });
   }
   const here = new Map<string, Person>();
@@ -103,6 +105,8 @@ export interface Telling {
   me: string;
   /** Votes are hidden: who voted and on what is not told. */
   veiled: boolean;
+  /** The cards I put in without my name (Names off): only this device knows they are mine. */
+  mine?: ReadonlySet<string>;
   laneTitle: (id: string) => string | undefined;
   now: number;
 }
@@ -118,7 +122,7 @@ export function happeningsBetween(a: Sight, b: Sight, t: Telling): Happening[] {
   for (const [id, c] of b.cards) {
     const was = a.cards.get(id);
     if (!was) {
-      if (c.by?.id === t.me) continue;
+      if (c.by?.id === t.me || t.mine?.has(id)) continue;
       one({
         key: `c:${id}`, kind: "card", who: c.by ? [c.by] : [], lane: t.laneTitle(c.lane), card: id, words: short(c.text), at: t.now,
         ...(c.app ? { app: c.app } : {}), ...(t.now - c.at > LATE_MS ? { late: true } : {}),
@@ -195,8 +199,8 @@ export function historyOf(entries: readonly Entry<Item>[], board: Board, t: Omit
   const raw: Happening[] = [];
   for (const e of entries) {
     const v = e.value;
-    if (v.t === "card" && onBoard.has(e.id) && v.by?.id !== t.me) {
-      raw.push({ key: `c:${e.id}`, kind: "card", who: v.by ? [v.by] : [], count: 1, lane: t.laneTitle(v.lane), card: e.id, words: short(v.text), at: v.at, first: v.at, past: true, ...(v.fromApp ? { app: CARD_APP_NAME[v.fromApp.app] } : {}) });
+    if (v.t === "card" && onBoard.has(e.id) && v.by?.id !== t.me && !t.mine?.has(e.id)) {
+      raw.push({ key: `c:${e.id}`, kind: "card", who: v.by ? [v.by] : [], count: 1, lane: t.laneTitle(v.lane), card: e.id, words: short(v.text), at: v.at, first: v.at, past: true, ...(v.fromApp ? { app: CARD_APP_NAME[v.fromApp.app] } : v.anon ? { app: UNSIGNED } : {}) });
     } else if (v.t === "vote" && !t.veiled && onBoard.has(v.card) && v.by.id !== t.me) {
       raw.push({ key: `v:${e.id}`, kind: "vote", who: [v.by], count: 1, card: v.card, words: short(onBoard.get(v.card) ?? ""), at: v.at, first: v.at, past: true });
     }

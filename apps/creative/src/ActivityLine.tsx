@@ -47,6 +47,8 @@ export interface ActivityInput {
   peers: readonly CollabPeerLike[];
   live: LiveSessionLike | null;
   me: string;
+  /** The cards this person put in without their name. */
+  mine?: ReadonlySet<string>;
   veiled: boolean;
 }
 
@@ -89,7 +91,7 @@ function useLiveBits(session: LiveSessionLike | null): LiveBits {
   return bits;
 }
 
-export function useActivity({ on, ready, entries, board, peers, live, me, veiled }: ActivityInput): Activity {
+export function useActivity({ on, ready, entries, board, peers, live, me, mine, veiled }: ActivityInput): Activity {
   const bits = useLiveBits(on ? live : null);
   const lanes = board.lanes;
   const laneTitle = useCallback((id: string) => lanes.find((l) => l.lane.id === id)?.lane.title, [lanes]);
@@ -110,7 +112,7 @@ export function useActivity({ on, ready, entries, board, peers, live, me, veiled
     const before = prev.current;
     prev.current = sight;
     const now = Date.now();
-    const telling = { me, veiled, laneTitle };
+    const telling = { me, veiled, laneTitle, ...(mine ? { mine } : {}) };
     if (!before) {
       opened.current = now;
       setLog(historyOf(entries, board, telling));

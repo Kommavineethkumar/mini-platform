@@ -62,6 +62,20 @@ describe("happenings between two sights", () => {
   });
 });
 
+describe("cards put in with names off", () => {
+  const unsigned: Entry<Item> = { id: "u", value: { t: "card", text: "Drop the standup", lane: "ideas", anon: true, at: 2000 } as Item };
+  it("are from someone, never from an app, live and in what came before", () => {
+    const hs = happeningsBetween(sightOf([], []), sightOf([unsigned], []), tell(2000));
+    expect(hs.map(happeningText)).toEqual(["Someone added “Drop the standup” to Ideas"]);
+    expect(historyOf([unsigned], boardOf([unsigned], "brainstorm", me.id), tell(3000)).map(happeningText)).toEqual(["Someone added “Drop the standup” to Ideas"]);
+  });
+  it("are not told to the person who wrote them", () => {
+    const mine = new Set(["u"]);
+    expect(happeningsBetween(sightOf([], []), sightOf([unsigned], []), { ...tell(2000), mine })).toEqual([]);
+    expect(historyOf([unsigned], boardOf([unsigned], "brainstorm", me.id), { ...tell(3000), mine })).toEqual([]);
+  });
+});
+
 describe("folding a burst", () => {
   const h = (key: string, at: number, who = kenji, lane = "Ideas"): Happening => ({ key, kind: "card", who: [who], count: 1, lane, card: key, words: key, at, first: at });
 

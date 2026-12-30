@@ -5036,7 +5036,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // nothing is shared beyond what the session already shares, and the header is as it was.
   const [activityOn, setActivityOn] = useState(() => { try { return activityLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setActivityOn(activityLab(s))); } catch { return undefined; } }, []);
-  const activity = useActivity({ on: activityOn, ready, entries, board, peers, live, me: me.id, veiled });
+  const activity = useActivity({ on: activityOn, ready, entries, board, peers, live, me: me.id, mine: mineAnon, veiled });
   const writers = useMemo(() => (activityOn ? writersOf(rs.peers, me.id) : NO_WRITERS), [activityOn, rs.peers, me.id]);
   const doingLaneTitle = useCallback((id: string) => lanes.find((l) => l.id === id)?.title, [lanes]);
   const tellDoing = useCallback((at: WritingAt | null) => onDoing?.(doingOf(at, doingLaneTitle) ?? null), [onDoing, doingLaneTitle]);
