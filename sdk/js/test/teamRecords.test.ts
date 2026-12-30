@@ -386,6 +386,41 @@ describe("two people who did the same", () => {
     expect(now()).toMatchObject({ "~:s.photos": { by: "Sam" } });
     expect([kim.state().notice, lost.mock.calls, kim.clashes()]).toEqual([undefined, [], []]);
   });
+  it("what somebody did right after such a step goes along, and is not kept as if it had been lost", async () => {
+    const { sam, kim, lost, now } = await both(), step = (id: string, by: string) => ({ [`~:s.${id}`]: { t: id, by, at: 5 } }), start = { ...next, status: "Planned" };
+    await sam.store("deals").set("a~2", start); await settle();
+    // Kim ticks both steps and finishes it before the first tick has its answer. Sam ticks the first one at the same moment.
+    const one = { ...start, ...step("photos", "Kim") }, two = { ...one, ...step("told", "Kim") }, three = { ...two, status: "Done" }, deals = kim.store("deals");
+    const done = await Promise.allSettled([sam.store("deals").set("a~2", { ...start, ...step("photos", "Sam") }, start), deals.set("a~2", one, start), deals.set("a~2", two, one), deals.set("a~2", three, two)]); await settle();
+    expect(done.map((d) => d.status)).toEqual(["fulfilled", "fulfilled", "fulfilled", "fulfilled"]);
+    expect(now()).toMatchObject({ "~:s.photos": { by: "Sam" }, "~:s.told": { by: "Kim" }, status: "Done" });
+    expect([kim.state().notice, kim.state().unsent, lost.mock.calls]).toEqual([undefined, 0, []]);
+  });
+  it("what was made on top of a change that was not taken is told once, and is not offered again over what others did", async () => {
+    const { sam, kim, now } = await both(), start = { ...next, status: "Planned" }, deals = kim.store("deals");
+    await sam.store("deals").set("a~2", start); await settle();
+    const one = { ...start, task: "Kim's words" }, two = { ...one, task: "Kim's last words" };
+    const done = await Promise.allSettled([sam.store("deals").set("a~2", { ...start, task: "Sam's words" }, start), deals.set("a~2", one, start), deals.set("a~2", two, one)]); await settle();
+    expect(done.map((d) => d.status)).toEqual(["fulfilled", "rejected", "rejected"]);
+    expect([now()?.task, kim.state().unsent, kim.state().notice]).toEqual(["Sam's words", 0, "Sam changed this first, so your change was not saved."]);
+  });
+  it("a number that Mini gives on top of a change that is not taken comes a moment later, and nobody is told of it", async () => {
+    const { o, sam } = await both(), hers = { ...next, addedBy: "Lee", addedById: "lee" }, leeP = o.person("lee"), ask = leeP.host.host.request as NonNullable<typeof leeP.host.host.request>;
+    const tick = (by: string) => ({ ...hers, "~:s.photos": { t: "Photos taken", by, at: 5 } });
+    let edit: Promise<unknown> | undefined;
+    leeP.host.host.request = (async (method: string, path: string, body?: unknown) => {
+      const ops = JSON.stringify(body ?? "");
+      // Lee ticks a step as the number of the record is claimed, and Sam is first with the same step.
+      if (method === "POST" && path.includes(".n-deals") && !edit) { edit = lee.store("deals").set("a~2", tick("Lee"), hers).catch((e: Error) => e.message); await sam.store("deals").set("a~2", tick("Sam"), hers); }
+      if (method === "POST" && path.includes(".t-deals") && ops.includes('"by":"Lee"')) await new Promise((r) => setTimeout(r, 150));
+      return ask(method as "POST", path, body);
+    }) as typeof ask;
+    const lee = await openTeamRecords(leeP.host.host, { key: KEY, tables: ["deals"], mine: leeP.mine.store, numbers: { deals: { lead: "D-", width: 1, first: 1 } } });
+    await lee.checked; await lee.join(); await settle();
+    await Promise.all(["a~2", "b"].map((id) => lee.store("deals").set(id, hers)));
+    await vi.waitFor(() => expect(o.room("t-deals")?.entries["a~2"]?.value).toMatchObject({ "~:s.photos": { by: "Sam" }, "~:no": "D-1" }), { timeout: 5000 });
+    expect([await edit, lee.state().unsent]).toEqual([undefined, 0]);
+  });
   it("one of them without a connection: the same once it is back, and what differs is still told", async () => {
     for (const task of [next.task, "Send another list"]) {
       const { o, sam, kim, kimP, lost, now } = await both(), ask = kimP.host.host.request;

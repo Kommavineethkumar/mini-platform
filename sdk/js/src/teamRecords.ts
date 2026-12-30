@@ -523,7 +523,11 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     rows: (t) => (using === "team" ? rooms?.get(t)?.entries().map((e) => ({ id: e.id, value: e.value, sent: !e.pending, own: isOwn(e.value, e.by, team?.self?.id ?? "") })) ?? null : null),
     open: canAdd,
     edits: () => atLeast(level(), "edit"),
-    async write(t, moves) { await rooms?.get(t)?.batch(moves.map((m) => ({ op: "set" as const, ...m }))); },
+    async write(t, moves) {
+      const room = rooms?.get(t);
+      // One that did not fit is tried again by itself.
+      try { await room?.batch(moves.map((m) => ({ op: "set" as const, ...m }))); } finally { if (room) await answered(room, moves.map((m) => m.id)); }
+    },
   });
 
   // ---- what the Portal says about sharing
@@ -682,6 +686,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   const live = (r: CollabRoom<RecordValue, unknown>) => r.status === "live";
   /** The revision of the record beside each change that was not kept, when this device heard so. */
   const stoodAt = new Map<string, number>();
+  /**
+   * A change made on top of one that was not taken is not sent, and the room keeps it for later. Whoever made it has its answer here: what
+   * fits went along, and the rest was told. So it is not kept: sent again whole, it would go over what others changed meanwhile.
+   */
+  const answered = async (room: TimedRoom, ids: readonly string[]) => {
+    const kept = room.unsent().filter((w) => w.after && w.code === "conflict" && ids.includes(w.id));
+    if (kept.length) await room.discardUnsent(kept).catch(() => {});
+  };
   /** The tables, and what is said about them. */
   const everyRoom = () => [...(rooms?.values() ?? []), ...(talk ? [talk] : [])];
   async function openRooms(): Promise<Map<string, TimedRoom>> {
@@ -1269,9 +1281,14 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
             // Nothing to send: both did the very same, such as the same step before the record is finished.
             if (both.send) await room.update(id, both.send, { base: there.value });
             if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
+            await answered(room, [id]);
           }
           files?.look();
-        } catch (e) { throw plain(e); }
+        } catch (e) {
+          const said = plain(e);
+          if (room.unsent().some((w) => w.id === id)) { await answered(room, [id]); if (said.message.endsWith(FIRST) && !notice) { notice = said.message; call(stateSubs); } }
+          throw said;
+        }
       },
       async remove(id) {
         const room = roomOf(t) ?? await arriving(t);
@@ -1292,9 +1309,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
             if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); }
             if (!there) break;
           }
+          await answered(room, [id]);
         }
         // Not taken: it was never gone, so nobody put it back.
-        catch (e) { was.delete(k); look(); throw plain(e); }
+        catch (e) { was.delete(k); look(); await answered(room, [id]); throw plain(e); }
       },
       subscribe(cb) { const subs = tableSubs.get(t); subs?.add(cb); return () => { subs?.delete(cb); }; },
       get readOnly() { return roomOf(t)?.readOnly ?? mine(t).readOnly; },
@@ -1619,7 +1637,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         files?.look();
       } catch (e) { throw plain(e); }
       // Whoever asked for all this says how many stayed.
-      finally { if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); } }
+      finally { await answered(room, ops.map((o) => o.id)); if (notice?.endsWith(FIRST)) { notice = undefined; call(stateSubs); } }
       return beaten;
     },
     sent(t, id) { const room = roomOf(t); return !!room && !offline && live(room) && !room.get(id)?.pending; },
