@@ -24,8 +24,9 @@ import { isPageRect, type PageRect } from "./placeLight";
 export const PLACES_PREFIX = "mini.reader.places.v1:";
 export const placesKey = (workspace: string): string => `${PLACES_PREFIX}${encodeURIComponent(workspace)}`;
 
-/** Pinned PDFs kept per workspace (the oldest pin goes first). */
+/** Pinned PDFs kept per workspace. One more is refused: a pin holds the person's places, so none goes by itself. */
 export const MAX_PINS = 50;
+export const PINS_FULL = `You have ${MAX_PINS} pinned PDFs, which is the most. Unpin one to pin another.`;
 /** Characters of the kept page's text kept with a spot, to find the page again in a changed document. */
 export const SPOT_WORDS = 80;
 /** Fewer marks than this are too few to tell one page from another. */
@@ -154,6 +155,8 @@ const isTime = (n: unknown): n is number => finite(n) && n >= 0;
 const isMorePlace = (v: unknown): v is MorePlace =>
   !!v && typeof v === "object" && !Array.isArray(v) && placeIdOk((v as MorePlace).id) && isSpot((v as MorePlace).spot);
 
+/** What a pin was read from, so that one nobody changed is stored again as it is: a newer Reader may have written more on it. */
+const storedAs = new WeakMap<PinnedPdf, unknown>();
 /** One stored pin read back defensively, or null when it is malformed. A malformed spot or more place is left out. */
 function readPin(v: unknown): PinnedPdf | null {
   const p = v as Partial<PinnedPdf> | null | undefined;
@@ -163,7 +166,14 @@ function readPin(v: unknown): PinnedPdf | null {
   const more = Array.isArray(p.more) ? p.more.filter((m): m is MorePlace => isMorePlace(m) && !ids.has(m.id) && !!ids.add(m.id)).slice(0, MAX_MORE_PLACES) : [];
   const g = p.gone as { place?: unknown; at?: unknown } | null | undefined;
   const gone = g && typeof g === "object" && isMorePlace(g.place) && isTime(g.at) && !ids.has(g.place.id) ? { place: g.place, at: g.at } : undefined;
-  return { path: p.path, title, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}), ...(more.length ? { more } : {}), ...(gone ? { gone } : {}) };
+  const pin: PinnedPdf = { path: p.path, title, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}), ...(more.length ? { more } : {}), ...(gone ? { gone } : {}) };
+  storedAs.set(pin, v);
+  return pin;
+}
+/** `next` as it is stored in place of `stored`: a pin that could not be read stays with the rest. */
+export function writePlacesOver(stored: unknown, next: Places): object {
+  const rows = (stored as { pins?: unknown } | null | undefined)?.pins, unread = Array.isArray(rows) ? rows.filter((r) => r !== null && !readPin(r)) : [];
+  return { ...next, pins: [...unread, ...next.pins.map((p) => storedAs.get(p) ?? p)] };
 }
 
 /** A stored value read back defensively: a malformed pin is dropped, a malformed spot leaves the pin without one. */
@@ -186,15 +196,16 @@ export function readPlaces(raw: unknown): Places {
 /** The PDF being pinned: its workspace path and its title. */
 export interface PdfRef { path: string; title: string }
 
-/** `places` with its pins replaced (at most MAX_PINS), keeping the pin given up last (for Undo) unless `given` says otherwise (null: none). */
+/** `places` with its pins replaced, keeping the pin given up last (for Undo) unless `given` says otherwise (null: none). */
 const withPins = (places: Places, pins: PinnedPdf[], given: Places["given"] | null = places.given): Places =>
   ({ v: 1, pins: pins.slice(-MAX_PINS), ...(given ? { given } : {}) });
 
-/** The places with `pdf` pinned (its spot replaced when one is given), newest pin last, at most MAX_PINS. Its more places stay. */
+/** The places with `pdf` pinned (its spot replaced when one is given), newest pin last. Its more places stay. Throws when MAX_PINS others are pinned. */
 export function withPin(places: Places, pdf: PdfRef, spot: PdfSpot | null, now = Date.now()): Places {
   if (!pinnable(pdf.path)) return places;
   const old = places.pins.find((p) => p.path === pdf.path);
   const rest = places.pins.filter((p) => p.path !== pdf.path);
+  if (!old && rest.length >= MAX_PINS) throw Object.assign(new Error(PINS_FULL), { code: "conflict" });
   const keep = spot ?? old?.spot;
   const title = (pdf.title.trim() || old?.title || "").slice(0, MAX_TITLE);
   const pin: PinnedPdf = {
@@ -480,11 +491,12 @@ export async function updatePlaces(kv: PlacesKv, workspace: string, current: () 
       throw new Error("Existing saved places could not be read. Nothing was changed.");
     }
     const next = change(readPlaces(raw));
+    const store = writePlacesOver(raw, next);
     if (!kv.compareExchange) {
-      await savePlaces(kv, workspace, next);
+      await kv.set(key, store, workspace);
       return next;
     }
-    const saved = await kv.compareExchange(key, raw, next, workspace);
+    const saved = await kv.compareExchange(key, raw, store, workspace);
     if (saved === true) return next;
     if (saved !== false) throw new Error("Mini could not confirm the change. Check the saved places before trying again.");
   }

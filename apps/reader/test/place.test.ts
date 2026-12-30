@@ -3,7 +3,7 @@
 // to the page that still holds the kept page's words, else the same page number.
 import { describe, expect, it } from "vitest";
 import {
-  addMorePlace, canUndoPin, docChanged, foldWords, forgetMorePlace, isSpot, loadPlaces, MAX_MORE_PLACES, MAX_PINS, morePlaceStates, pinnable,
+  addMorePlace, canUndoPin, docChanged, foldWords, forgetMorePlace, isSpot, loadPlaces, MAX_MORE_PLACES, MAX_PINS, morePlaceStates, PINS_FULL, updatePlaces, pinnable,
   placeActions, PLACE_UNDO_MS, placesKey, placeStateOf, readPlaces, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt,
   spotNote, SPOT_WORDS, undoPin, withoutPin, withoutSpot, withPin, type PdfSpot, type Places,
 } from "../src/place";
@@ -73,11 +73,13 @@ describe("pins", () => {
     expect(restored).toBeNull();
     expect(canUndoPin(refilled, removed.path, 74)).toBe(false);
   });
-  it("keeps at most MAX_PINS, the oldest going first, and refuses a path that can't be a sidebar row", () => {
+  it("keeps at most MAX_PINS, refuses one more and lets none go, and refuses a path that can't be a sidebar row", () => {
     let p = empty;
-    for (let i = 0; i <= MAX_PINS; i++) p = withPin(p, { path: `d/${i}.pdf`, title: "" }, null, i);
+    for (let i = 0; i < MAX_PINS; i++) p = withPin(p, { path: `d/${i}.pdf`, title: "" }, i ? null : spot(), i);
+    expect(() => withPin(p, { path: "one-more.pdf", title: "" }, null)).toThrow(PINS_FULL);
     expect(p.pins).toHaveLength(MAX_PINS);
-    expect(must(p.pins[0]).path).toBe("d/1.pdf");
+    expect(must(p.pins[0])).toMatchObject({ path: "d/0.pdf", spot: spot() });
+    expect(withPin(p, { path: "d/0.pdf", title: "" }, spot({ page: 7 })).pins).toHaveLength(MAX_PINS);
     expect(pinnable("x".repeat(201))).toBe(false);
     expect(pinnable("a\nb.pdf")).toBe(false);
     expect(withPin(empty, { path: "", title: "" }, null)).toBe(empty);
@@ -243,6 +245,17 @@ describe("storage", () => {
     expect(placesKey("w/a")).toBe("mini.reader.places.v1:w%2Fa");
     expect((await loadPlaces(kv, "w/a")).stored).toBe(true);
     expect((await loadPlaces(kv, "w/b")).places).toEqual(empty);
+  });
+});
+
+describe("what a newer Reader kept", () => {
+  it("stays when another pin is changed: a pin that cannot be read, and what is new on one that can", async () => {
+    const held = { v: 1, pins: [{ path: "a.pdf", title: "A", at: 1, spot: { ...spot(), v: 2, line: 3 }, label: "thesis" }, { kind: "folder", folder: "papers", at: 2 }, { path: "b.pdf", title: "B", at: 3 }] };
+    let now: unknown = held;
+    const kv = { get: async () => structuredClone(now), set: async (_k: string, v: unknown) => { now = structuredClone(v); } };
+    const next = await updatePlaces(kv, "w", () => true, (p) => withoutPin(p, "b.pdf", 9));
+    expect(next.pins.map((p) => p.path)).toEqual(["a.pdf"]);
+    expect((now as typeof held).pins).toEqual([held.pins[1], held.pins[0]]);
   });
 });
 

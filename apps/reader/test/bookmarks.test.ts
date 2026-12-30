@@ -68,13 +68,18 @@ describe("bookmarks", () => {
     expect(await bookmarksOf(there)).toEqual([999]);
   });
 
-  it("says so at the most one PDF can keep, and lets the oldest PDFs go", async () => {
+  it("says so at the most one PDF can keep, and at the most PDFs, and lets none go", async () => {
     const at = store(), s: Shelf = { kv: at.kv, workspace: "ws", account: "ana", id: id(1) };
     at.held.set(`ws|${bookmarksKey("ana")}`, [{ id: id(1), pages: Array.from({ length: MAX_PAGES }, (_, i) => i + 1), at: 1 }]);
     await expect(setBookmark(s, 999, true)).rejects.toThrow("the most it can keep");
     const many = Array.from({ length: MAX_PDFS + 5 }, (_, i) => ({ id: id(i + 1), pages: [1], at: i }));
     expect(readBookmarks(many)).toHaveLength(MAX_PDFS);
     expect(readBookmarks(many)[0]?.id).toBe(id(MAX_PDFS + 5));
+    at.held.set(`ws|${bookmarksKey("ana")}`, many.slice(0, MAX_PDFS));
+    const another = { ...s, id: id(MAX_PDFS + 9) };
+    await expect(setBookmark(another, 3, true)).rejects.toThrow("Bookmarks are kept in 2,000 PDFs, which is the most.");
+    expect(await bookmarksOf({ ...s, id: id(1) })).toEqual([1]);
+    expect(await setBookmark(s, 2, true)).toEqual([1, 2]);
   });
 
   it("reads a damaged list as what is left of it", () => {

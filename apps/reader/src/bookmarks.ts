@@ -9,8 +9,8 @@ import type { PlaceKv } from "./filePlace";
 
 interface Kept { id: string; pages: number[]; at: number }
 
-/** PDFs whose bookmarks are kept, and pages in one; the PDFs marked longest ago go first. */
-export const MAX_PDFS = 300;
+/** PDFs whose bookmarks are kept, and pages in one. One more is refused: nothing the person marked goes by itself. */
+export const MAX_PDFS = 2000;
 export const MAX_PAGES = 200;
 const TRIES = 5;
 
@@ -74,6 +74,7 @@ export async function setBookmark({ kv, workspace, account, id }: Shelf, page: n
     pages = all.find((k) => k.id === id)?.pages ?? [];
     if (pages.includes(page) === on) return null;
     if (on && pages.length >= MAX_PAGES) throw new Error(`This PDF has ${MAX_PAGES} bookmarks, which is the most it can keep.`);
+    if (on && !pages.length && all.length >= MAX_PDFS) throw new Error(`Bookmarks are kept in ${MAX_PDFS.toLocaleString("en")} PDFs, which is the most. Remove those of another PDF first.`);
     pages = on ? tidy([...pages, page]) : pages.filter((p) => p !== page);
     const rest = all.filter((k) => k.id !== id);
     return pages.length ? [{ id, pages, at: now }, ...rest] : rest;
