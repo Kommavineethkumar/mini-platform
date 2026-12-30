@@ -2,7 +2,7 @@
 
 use crate::{McpServer, SUPPORTED_VERSIONS};
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -20,6 +20,8 @@ const SESSION_HEADER: &str = "mcp-session-id";
 const VERSION_HEADER: &str = "mcp-protocol-version";
 const SESSION_IDLE: Duration = Duration::from_secs(24 * 3600);
 const MAX_SESSIONS: usize = 1000;
+/// The largest message: an action's input may take 8 MB (`ACTION_BODY_LIMIT` in mini-host), plus the words around it.
+const MAX_MESSAGE: usize = 9 * 1024 * 1024;
 
 struct Session {
     actor: Actor,
@@ -41,7 +43,7 @@ pub fn http_router(gateway: Arc<dyn ActionGateway>, auth: AuthFn) -> Router {
 /// Like [`http_router`] with a configured server (e.g. with a request waiter).
 pub fn http_router_with(server: Arc<McpServer>, auth: AuthFn) -> Router {
     let state = Arc::new(HttpState { server, auth, sessions: Mutex::new(HashMap::new()) });
-    Router::new().route("/mcp", post(post_mcp).get(get_mcp).delete(delete_mcp)).with_state(state)
+    Router::new().route("/mcp", post(post_mcp).get(get_mcp).delete(delete_mcp)).layer(DefaultBodyLimit::max(MAX_MESSAGE)).with_state(state)
 }
 
 fn json_response(status: StatusCode, body: Value) -> Response {

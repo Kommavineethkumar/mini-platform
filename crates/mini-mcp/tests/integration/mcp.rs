@@ -926,3 +926,14 @@ async fn stdio_cancel_right_behind_its_call_is_not_lost() {
     drop(w);
     task.await.unwrap().unwrap();
 }
+
+/// Mini takes up to 8 MB of input for an action (a whole address book, say). Over HTTP the call must not be cut off at a
+/// quarter of that.
+#[tokio::test]
+async fn http_takes_a_call_as_large_as_an_action_may_be() {
+    let app = http_app();
+    let text = "x".repeat(7 * 1024 * 1024);
+    let (st, _, v) = post(&app, Some("good"), None, None, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"notes__purge__v1","arguments":{"text":text}}})).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["result"]["structuredContent"]["status"], "pending", "it reached the action");
+}
