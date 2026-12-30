@@ -4,7 +4,7 @@ import type { Rotation } from "../core";
 import type { Dot } from "../fill/look";
 import type { Measure } from "../fill/text";
 import { straightened, strokeOf } from "./ink";
-import { WIDTHS, around, changed, familyOf, isShape, newId, noteAt, noteText, moved, reach, recoloured, redone, rewidthed, said, shapeOf, starting, stretched, undone, FIRST_PENS, type Colour, type Family, type Mark, type Marks, type NoteMark, type Past, type Pen, type Pens, type Shape, type Tool } from "./marks";
+import { WIDTHS, around, changed, familyOf, isShape, newId, MAX_NOTE, noteAt, noteText, moved, reach, recoloured, redone, rewidthed, said, shapeOf, starting, stretched, undone, FIRST_PENS, type Colour, type Family, type Mark, type Marks, type NoteMark, type Past, type Pen, type Pens, type Shape, type Tool } from "./marks";
 import { fits, type DrawStore } from "./store";
 import { toBox, toSheet, type At, type Sheet } from "./turn";
 
@@ -23,6 +23,7 @@ export interface DeskDeps {
 }
 const KEEP_MS = 500;
 export const FULL = "This PDF holds as many marks as can be kept. Save a copy with them, then erase some to go on.";
+export const NOTE_FULL = `A note holds ${MAX_NOTE.toLocaleString("en")} characters, and this one is full. Go on in another note.`;
 export const REFUSED = "Your marks could not be kept on this device. They are here while this PDF is open. Save a copy to be sure of them.";
 export const UNREADABLE = "Marks kept here earlier could not be read, so new ones are not kept. They are here while this PDF is open.";
 
@@ -166,7 +167,14 @@ export class DrawDesk {
     this.chosen = new Set();
     this.tell();
   }
-  type(text: string): void { if (this.typing) { this.typing = { ...this.typing, text: noteText(text) }; this.tell(); } }
+  type(text: string): void {
+    if (!this.typing) return;
+    const words = noteText(text);
+    if (words.length === MAX_NOTE && this.typing.text.length < MAX_NOTE) this.deps.say(NOTE_FULL);
+    this.typing = { ...this.typing, text: words };
+    this.keepSoon();
+    this.tell();
+  }
   /** The note is done: kept, or gone when it holds no words. */
   commit(): NoteMark | null {
     const n = this.typing;
@@ -174,6 +182,7 @@ export class DrawDesk {
     this.typing = null;
     const old = this.item(n.id), empty = !n.text.trim();
     if (old) { if (empty) this.erase([old]); else if (old !== n) this.replace(n); } else if (!empty && !this.add([n])) { this.typing = n; this.tell(); return null; }
+    if (this.marks !== this.base) this.keepSoon(); // words that were kept while they were written, and are gone again
     this.tell();
     return empty ? null : n;
   }
@@ -236,14 +245,24 @@ export class DrawDesk {
   }
   private later(): void {
     this.dirty = this.marks.length > 0;
+    this.keepSoon();
+  }
+  private keepSoon(): void {
     clearTimeout(this.timer);
     if (this.deps.path && this.deps.store && this.keeping !== "unread") this.timer = setTimeout(() => void this.keep(), KEEP_MS);
+  }
+  /** What there is to keep: also the note being written, as Mini may put the window away before it is done. */
+  private get whole(): Marks {
+    const { typing: n, marks } = this;
+    if (!n?.text.trim()) return marks;
+    const all = this.item(n.id) ? marks.map((m) => (m.id === n.id ? n : m)) : [...marks, n];
+    return fits(all) ? all : marks;
   }
   /** Keeps what is drawn now; one write at a time, the newest last. */
   async keep(): Promise<void> {
     clearTimeout(this.timer);
     while (this.writing) await this.writing;
-    const { store, path } = this.deps, now = this.marks;
+    const { store, path } = this.deps, now = this.whole;
     if (!store || !path || now === this.base || this.keeping === "unread" || this.keeping === "open") return;
     this.writing = (async () => {
       const kept = await store.keep(path, this.base, now), was = this.keeping;

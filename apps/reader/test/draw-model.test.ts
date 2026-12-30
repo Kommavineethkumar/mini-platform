@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Rotation } from "../src/core";
 import type { Dot } from "../src/fill/look";
 import { layoutPages } from "../src/view/layout";
-import { DrawDesk, FULL, REFUSED, UNREADABLE, type DeskDeps } from "../src/draw/desk";
+import { DrawDesk, FULL, NOTE_FULL, REFUSED, UNREADABLE, type DeskDeps } from "../src/draw/desk";
 import { MAX_POINTS, curved, inkPath, packed, straightened, strokeOf, unpacked, weights } from "../src/draw/ink";
 import { COLOURS, PEN_COLOURS, WASH_COLOURS, WIDTHS, boundsOf, changed, distance, markAt, markedPages, moved, noteAt, reach, redone, rubbed, said, shapeOf, squared, starting, undone, within, type Mark, type NoteMark, type ShapeMark, type StrokeMark } from "../src/draw/marks";
 import { drawKey } from "../src/draw/key";
@@ -252,6 +252,21 @@ describe("a PDF being drawn on", () => {
     // Undo while writing takes the words, and Redo brings them back.
     d.write(1, { x: 100, y: 300 }); d.type("Half a thou"); d.undo(); expect([d.marks.length, d.typing]).toEqual([1, null]);
     d.redo(); expect(d.marks).toMatchObject([{}, { text: "Half a thou" }]);
+  });
+  it("a note is kept while it is written, and leaves nothing behind when its words go again", async () => {
+    const { d, wrote } = desk();
+    d.write(1, { x: 100, y: 100 }); d.type("Ask about clause 4"); await d.keep();
+    expect(wrote.at(-1)).toMatchObject([{ kind: "note", text: "Ask about clause 4" }]);
+    expect([d.marks, d.typing?.text]).toEqual([[], "Ask about clause 4"]); // it is still being written
+    d.type(""); d.commit(); await d.keep();
+    expect(wrote.at(-1)).toEqual([]);
+    d.write(1, { x: 100, y: 100 }); d.type("One"); const n = d.commit(); d.edit(n?.id as string); d.type("One, two"); await d.keep();
+    expect(wrote.at(-1)).toMatchObject([{ id: n?.id, text: "One, two" }]);
+  });
+  it("says that a note is full when more is pasted than it holds", () => {
+    const { d, told } = desk();
+    d.write(1, { x: 100, y: 100 }); d.type("a".repeat(2001)); d.type("a".repeat(2002));
+    expect([d.typing?.text.length, told]).toEqual([2000, [NOTE_FULL]]);
   });
   it("without a pointer: puts a shape on the page, moves it and changes its size", () => {
     const { d, told } = desk();
