@@ -14,8 +14,11 @@ const evalIn = vi.fn(async (_id: string, src: string) => src.includes("createTre
 const call = vi.fn<(action: string, input: { prompt: string }, opts?: unknown) => Promise<unknown>>();
 const saveSiteCard = vi.fn(async (_: SiteCard) => true);
 let ids = 0;
+/** What another window saves between this one's read and its write. */
+let meanwhile: (() => void) | null = null;
 const context = { workspace: "w1" };
-vi.mock("./mini", () => ({ mini: { context, call, kv: { get: async (k: string) => structuredClone(store[k]) ?? null, set: async (k: string, v: unknown) => { store[k] = structuredClone(v); } } }, viewInstance: () => "me" }));
+vi.mock("./mini", () => ({ mini: { context, call, kv: { get: async (k: string) => { const was = structuredClone(store[k]) ?? null, then = meanwhile; meanwhile = null; then?.(); return was; }, set: async (k: string, v: unknown) => { store[k] = structuredClone(v); },
+  compareExchange: async (k: string, was: unknown, next: unknown) => { if (JSON.stringify(store[k] ?? null) !== JSON.stringify(was ?? null)) return false; store[k] = structuredClone(next); return true; } } }, viewInstance: () => "me" }));
 vi.mock("./state", () => ({ tabs, history, uid: (p: string) => `${p}-${++ids}` }));
 vi.mock("./pages", () => ({ evalIn, pages, owners }));
 vi.mock("./elementPop", () => ({ pickElement: vi.fn() }));
@@ -33,7 +36,7 @@ const NOW = new Date(2026, 11, 24, 15).getTime();
 let now = NOW;
 const look = async (n = 1, may = true, ms = 6_000) => { let out: Awaited<ReturnType<typeof offerWord>>["offer"] | undefined; for (let i = 0; i < n; i++) { now += 60_000; words++; out = (await offerWord(LEFT, "t", ms, may, now)).offer; } return out; };
 beforeEach(() => {
-  vi.clearAllMocks(); forgetNoticed(); store = {}; now = NOW; words = 1; never = []; read = {}; picks = null; history.value = []; owners.value = {}; siteCardsOn.value = true; context.workspace = "w1";
+  vi.clearAllMocks(); meanwhile = null; forgetNoticed(); store = {}; now = NOW; words = 1; never = []; read = {}; picks = null; history.value = []; owners.value = {}; siteCardsOn.value = true; context.workspace = "w1";
   siteCards.value = { v: 1, cards: [], off: [] }; cardEditAsked.value = null;
   tabs.value = { tabs: [{ id: "t", url: URL_ }], activeId: "x" }; pages.value = { t: { wvId: 1 } };
 });
@@ -121,6 +124,14 @@ describe("the answer", () => {
     expect(await offerWord(OFFER_KEEP, "t")).toEqual({ done: false });
     await expect(offerWord(OFFER_KEEP, "t")).rejects.toMatchObject({ code: "not_found" });
     expect(saveSiteCard).not.toHaveBeenCalled();
+  });
+  it("stays off when another window turned it off in the same moment", async () => {
+    await look(5);
+    const kept = store["browser.cardOffers"] as object;
+    meanwhile = () => { store["browser.cardOffers"] = { ...kept, off: true }; };
+    expect(await offerWord(OFFER_NO, "t", 0, true, now)).toEqual({ done: true });
+    expect(store["browser.cardOffers"]).toMatchObject({ off: true, noes: 1 });
+    expect(offers.value.off).toBe(true);
   });
   it("can be turned off from the sidebar and on again in the dialog", async () => {
     await offerWord(OFFER_OFF, "t"); expect((await loadOffers()).off).toBe(true);

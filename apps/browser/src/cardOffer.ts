@@ -39,16 +39,22 @@ export async function loadOffers(): Promise<OfferState> {
   return next;
 }
 let writes: Promise<unknown> = Promise.resolve();
+/** Change what is kept, over what another Browser view may have kept since. */
 function change(fn: (s: OfferState) => OfferState): Promise<boolean> {
   const workspace = workspaceNow();
   const run = writes.then(async () => {
     try {
-      const next = fn(parseOffers(await mini.kv.get<unknown>(KV.cardOffers)));
-      if (workspace !== workspaceNow()) return false;
-      await mini.kv.set(KV.cardOffers, next);
-      offers.value = next;
-      return true;
-    } catch { return false; }
+      for (let i = 0; i < 3; i++) {
+        const raw = await mini.kv.get<unknown>(KV.cardOffers), next = fn(parseOffers(raw));
+        if (workspace !== workspaceNow()) return false;
+        const swapped = await mini.kv.compareExchange?.(KV.cardOffers, raw, next);
+        if (swapped === false) continue;
+        if (swapped === undefined) await mini.kv.set(KV.cardOffers, next);
+        if (workspace === workspaceNow()) offers.value = next;
+        return true;
+      }
+    } catch { /* not kept */ }
+    return false;
   });
   writes = run;
   return run;
