@@ -85,6 +85,9 @@ describe("plain texts", () => {
     expect(plainWords(Uint8Array.from([0x47, 0x72, 0xfc, 0xdf, 0x65, 0x20, 0x80]), true, 99)?.text).toBe("Grüße €");
     expect(plainWords(Uint8Array.from([0, 1, 2, 3, 0, 255, 0, 9]), true, 99)).toBeNull();
   });
+  it("a mark for a lost letter that stands in a text does not spoil its other letters", () => {
+    expect(plainWords(Buffer.from("Gr\uFFFD\u00dfe f\u00fcr \u20ac 5"), true, 99)?.text).toBe("Gr\uFFFD\u00dfe f\u00fcr \u20ac 5");
+  });
   it("cut at the limit, never through a letter", () => { expect(plainWords(Buffer.from("ab😀"), true, 3)).toEqual({ kind: "text", text: "ab", cut: true }); });
   it("the start says what a file is", () => { expect([headKind(Buffer.from("%PDF-1.7")), headKind(Buffer.from("PK\u0003\u0004")), headKind(Buffer.from("hi"))]).toEqual(["pdf", "office", "text"]); });
 });

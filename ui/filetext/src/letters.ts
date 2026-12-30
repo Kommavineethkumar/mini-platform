@@ -36,6 +36,9 @@ export function lettersOf(bytes: Uint8Array): string | null {
     if (c >= 0xc0) { if (back < (c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2)) end -= back; break; }
   }
   const text = new TextDecoder().decode(bytes.subarray(0, end)).replace(/^\uFEFF/, "");
-  // Bytes that are no UTF-8 come out as this mark, which a real text hardly ever has.
-  return text.includes("\uFFFD") ? windowsText(bytes) : text;
+  // Bytes that are no UTF-8 come out as this mark. A text that already had it in it keeps it, and all its other letters.
+  let marks = 0, had = 0;
+  for (let i = text.indexOf("\uFFFD"); i >= 0; i = text.indexOf("\uFFFD", i + 1)) marks++;
+  if (marks) for (let i = 0; i + 2 < end; i++) if (bytes[i] === 0xef && bytes[i + 1] === 0xbf && bytes[i + 2] === 0xbd) had++;
+  return marks > had ? windowsText(bytes) : text;
 }
