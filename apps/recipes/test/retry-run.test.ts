@@ -63,6 +63,11 @@ describe("trying again from the step that failed", () => {
     expect([noteRecipeId("n_mya1b2c3d4e5"), "note-to-flashcards", "note-download"].map(hasLog)).toEqual([false, true, true]);
   });
 
+  it("is there for each of two runs that fail at the same moment", async () => {
+    const t = await set(), bad = await Promise.all([t.run({ topic: "Trees", column: "Later" }), t.run({ topic: "Birds", column: "Later" })]);
+    expect((t.store.get(KEY.retryRuns) as { runId: string }[]).map((l) => l.runId).sort()).toEqual(bad.map((r) => r.id).sort());
+  });
+
   it("asks before doing a change again that may have happened, and can fail again", async () => {
     const t = await set({ fail: (a) => (a === "teamboard.task.create.v1" ? err("timeout", "It took too long.") : null) });
     const bad = await t.run();

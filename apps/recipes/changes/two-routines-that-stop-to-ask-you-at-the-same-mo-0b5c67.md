@@ -1,0 +1,1 @@
+patch: Two routines that stop to ask you at the same moment both keep their question, two that fail together can both be tried again, and a run that just ended stays in the history when a line about another start is written beside it

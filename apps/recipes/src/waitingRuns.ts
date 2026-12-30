@@ -61,6 +61,8 @@ export interface WaitDeps {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<unknown>;
   del(key: string): Promise<unknown>;
+  /** Change a list that other runs change too, from what it is now (kvChange.ts): two that end at once would take each other's line away. */
+  change<T>(key: string, to: (now: T | null) => T | undefined): Promise<void>;
 }
 
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
@@ -98,13 +100,16 @@ export function endedRecord(r: RunRecord, why: string, of?: number): RunRecord {
 }
 
 async function endRecord(d: WaitDeps, key: string, runId: string, why: string): Promise<void> {
-  const list = await d.get<RunRecord[]>(key);
-  if (!Array.isArray(list) || !list.some((r) => r?.id === runId && r.status === "waiting")) return;
-  const end = (all: RunRecord[]) => all.map((r) => (r.id === runId && r.status === "waiting" ? endedRecord(r, why) : r));
-  await d.set(key, end(list));
+  let recipeId = "";
+  const end = (all: RunRecord[] | null) => {
+    const it = Array.isArray(all) ? all.find((r) => r?.id === runId && r.status === "waiting") : undefined;
+    if (!all || !it) return undefined;
+    recipeId = it.recipeId;
+    return all.map((r) => (r === it ? endedRecord(it, why) : r));
+  };
+  await d.change<RunRecord[]>(key, end);
   // The same in its recipe's whole history (runLog.ts).
-  const its = KEY.runLog + (list.find((r) => r.id === runId)?.recipeId ?? ""), log = await d.get<RunRecord[]>(its);
-  if (Array.isArray(log) && log.some((r) => r?.id === runId)) await d.set(its, end(log));
+  if (recipeId) await d.change<RunRecord[]>(KEY.runLog + recipeId, end);
 }
 
 /** End runs that waited too long, or whose line `also` picks. Returns the ones that still wait. Never fails what called it. */
@@ -117,7 +122,7 @@ export async function sweepWaiting(d: WaitDeps, now: number, also?: (l: WaitingL
     for (const l of rest.slice(0, Math.max(0, rest.length - MAX_WAITING))) over.set(l.runId, ENDED.many);
     if (!over.size) return rest;
     const keep = rest.filter((l) => !over.has(l.runId));
-    await d.set(KEY.waitingRuns, keep);
+    await d.change<unknown>(KEY.waitingRuns, (now) => linesOf(now).filter((l) => !over.has(l.runId)));
     for (const l of all) {
       const why = over.get(l.runId);
       if (!why) continue;
@@ -130,7 +135,7 @@ export async function sweepWaiting(d: WaitDeps, now: number, also?: (l: WaitingL
 
 async function letGo(d: WaitDeps, runId: string): Promise<void> {
   await d.del(KEY.waitingRun + runId);
-  await d.set(KEY.waitingRuns, (await waitingLines(d)).filter((l) => l.runId !== runId));
+  await d.change<unknown>(KEY.waitingRuns, (now) => linesOf(now).filter((l) => l.runId !== runId));
 }
 
 // ---------------------------------------------------------------- keeping one
@@ -153,7 +158,7 @@ export async function keepWaiting(d: WaitDeps, w: WaitingRun): Promise<string | 
   }
   await d.set(KEY.waitingRun + w.runId, kept);
   const line: WaitingLine = { runId: w.runId, recipeId: w.recipe.id, ...(w.opts.routineId ? { routineId: w.opts.routineId } : {}), question: w.asked.question.slice(0, 160), digest: w.digest, at: w.asked.at };
-  await d.set(KEY.waitingRuns, [...(await waitingLines(d)).filter((l) => l.runId !== w.runId), line]);
+  await d.change<unknown>(KEY.waitingRuns, (now) => [...linesOf(now).filter((l) => l.runId !== w.runId), line]);
   return undefined;
 }
 
@@ -217,8 +222,9 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
     from = { ...(record.event ? { event: record.event } : {}), ...(record.after ? { after: record.after } : {}), ...(record.why ? { why: record.why } : {}), ...(record.retryOf ? { retryOf: record.retryOf } : {}) };
     if (answer === null) {
       await letGo(d, runId);
-      await d.set(key, replaceRun(await d.get<RunRecord[]>(key), endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length)));
-      return { out: endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length), went: false, was: w };
+      const over = endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length);
+      await d.change<RunRecord[]>(key, (now) => replaceRun(now, over));
+      return { out: over, went: false, was: w };
     }
     const today = await d.recipe(w.recipe.id);
     if (!today || runDigest(today) !== w.digest) {

@@ -64,6 +64,22 @@ it("makes one run of a burst, and none while one is waiting or going", async () 
   expect([...going.store.keys()].some((k) => k.startsWith("event-waiting:"))).toBe(false); // nothing is left for a later run
 });
 
+it("keeps the run that ends while a line about another one is written", async () => {
+  const t = await set({ schedule: { onRun: () => ({ started: false, skipped: true, reason: "already_running" }) } }, { cooldownSec: 0, perDay: 1 });
+  await t.send();
+  // The run that was going ends just as the one too many for today gets its line.
+  const key = `history:${t.routine.id}`, over = { id: "run_1", recipeId: "keep", routineId: t.routine.id, at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Done", steps: [] };
+  const { cap } = t.ctx;
+  let once = true;
+  t.ctx.cap = async function (this: unknown, c: string, op: string, args: { key?: string }) {
+    const r = await cap.call(this as never, c as never, op as never, args as never);
+    if (once && op === "get" && args.key === key) { once = false; t.store.set(key, [over]); }
+    return r;
+  } as never;
+  await t.send();
+  expect((t.store.get(key) as { id: string; missed?: { why: string } }[]).map((r) => r.missed?.why ?? r.id)).toEqual(["many", "run_1"]);
+});
+
 it("is never started by a recipe's own step, by another app's word, or while paused", async () => {
   const t = await set({}, { cooldownSec: 0 });
   await t.send(undefined, undefined, { kind: "app", appId: "dev.mini.recipes" } as never);

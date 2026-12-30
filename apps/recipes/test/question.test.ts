@@ -245,6 +245,18 @@ describe("a routine", () => {
     later(60_000);
     await expect(fire(w)).resolves.toMatchObject({ status: "waiting" });
   });
+  it("two routines that stop to ask at the same moment both wait: neither starts again over its question, and both end after a day", async () => {
+    const w = world(recipe([ask({ question: "Which?" }), SAVE]));
+    const ids = ["rt1", "rt2"], fireBoth = () => Promise.all(ids.map((routineId) => worker["recipes.routine.fire.v1"]({ routineId }, w.ctx)));
+    for (const id of ids) w.store.set(KEY.routine + id, routine({ id }));
+    expect((await fireBoth()).map((r) => r.status)).toEqual(["waiting", "waiting"]);
+    later(60_000);
+    expect((await fireBoth()).map((r) => r.status)).toEqual(["skipped", "skipped"]);
+    later(WAIT_MS);
+    await worker["recipes.routines.list.v1"]({}, w.ctx);
+    expect(ids.map((id) => (w.store.get(KEY.history + id) as RunRecord[]).map((r) => r.status))).toEqual([["skipped", "skipped"], ["skipped", "skipped"]]);
+    expect(w.waiting()).toEqual([]);
+  });
   it("runs again when the recipe changed under the one that waits, or nobody answered in a day", async () => {
     const w = world(recipe([LIST, WHICH, SAVE]));
     w.store.set(`${KEY.routine}rt1`, routine());

@@ -228,7 +228,7 @@ const kv = {
   },
 };
 /** The same storage, for the parts that are handed it. */
-const store = (ctx: WorkerCtx) => ({ get: <T>(key: string) => kv.get<T>(ctx, key), set: (key: string, value: unknown) => kv.set(ctx, key, value), del: (key: string) => kv.del(ctx, key) });
+const store = (ctx: WorkerCtx) => ({ get: <T>(key: string) => kv.get<T>(ctx, key), set: (key: string, value: unknown) => kv.set(ctx, key, value), del: (key: string) => kv.del(ctx, key), change: <T>(key: string, to: (now: T | null) => T | undefined) => changeKv<T>(ctx, key, to) });
 /** A recipe that is there and cannot be read is never written over: it is left as it is, and the person is told. */
 async function notOverUnread(ctx: WorkerCtx, id: string): Promise<void> {
   const key = KEY.recipe + id, v = (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
@@ -366,9 +366,10 @@ const looking = lookHost({
 
 /** Something that fits happened and did not start the routine, on purpose: one line in its history says so (whenAgain.ts `addMissed`). */
 async function noteMissed(ctx: WorkerCtx, id: string, why: MissedWhy, facts?: EventFacts) {
-  const [routine, past] = await Promise.all([kv.get<Routine>(ctx, KEY.routine + id), kv.get<RunRecord[]>(ctx, KEY.history + id)]);
+  const routine = await kv.get<Routine>(ctx, KEY.routine + id);
   if (!routine || (why === "paused" && routine.enabled)) return;
-  await kv.set(ctx, KEY.history + id, addMissed(past ?? [], why, facts && thingOf(facts), routine, newId("run"), Date.now(), MAX_HISTORY));
+  const runId = newId("run"), now = Date.now();
+  await changeKv<RunRecord[]>(ctx, KEY.history + id, (past) => addMissed(past ?? [], why, facts && thingOf(facts), routine, runId, now, MAX_HISTORY));
 }
 
 /** Switch a routine off by itself, with the reason (the chat or the recipe is gone). */
@@ -972,7 +973,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
     const rec: RunRecord = { ...skip(skippedWaiting(waits)), via, ...(event ? { event: event.context.event, ...(event.chain ? { after: event.chain.first } : {}) } : {}) };
     // What came meanwhile is not lost: its line offers to run again on it.
     const again = event && !event.chain && (routine.when || labOn(ctx.settings, "labsWhen")) ? keepAgain({ status: "partial" }, event) : undefined;
-    await kv.set(ctx, KEY.history + id, withSkipped((await kv.get<RunRecord[]>(ctx, KEY.history + id)) ?? [], again ? { ...rec, again } : rec, waits.runId, MAX_HISTORY));
+    await changeKv<RunRecord[]>(ctx, KEY.history + id, (past) => withSkipped(past ?? [], again ? { ...rec, again } : rec, waits.runId, MAX_HISTORY));
     if (!manual) await afterScheduledFire(ctx, id, rec, { reregister: !deferredRetry, held: true, slot: window ?? slotFor(routine, started) });
     return rec;
   }
@@ -1236,8 +1237,9 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<{ routines: (Routine 
       cur = { ...r, enabled: false, pausedReason: h.pausedReason };
       // The host stopped it for starting too often: the history says so too, once.
       if (r.when && h.pausedReason === FLOOD_REASON && !r.history[0]?.missed) {
-        const history = addMissed((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [], "paused", undefined, cur, newId("run"), h.lastAt ?? Date.now(), MAX_HISTORY);
-        await kv.set(ctx, KEY.history + r.id, history);
+        const paused = cur, runId = newId("run"), at = h.lastAt ?? Date.now();
+        let history: RunRecord[] = [];
+        await changeKv<RunRecord[]>(ctx, KEY.history + r.id, (past) => (history = addMissed(past ?? [], "paused", undefined, paused, runId, at, MAX_HISTORY)));
         cur = { ...cur, history: history.slice(0, 10).map(againName) };
       }
       const { history: _h, ...plain } = cur;
@@ -2820,8 +2822,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     try {
       const event = eventAgain(r, await find());
       const { runs: _runs, ...record }: RunRecord & { runs?: RunRecord[] } = event.facts.type === "file" ? await fireForFiles(ctx, r, event.facts, true) : await fireRoutine(ctx, r.id, { event, again: true });
-      const past = (await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [];
-      await kv.set(ctx, KEY.history + r.id, past.map((h) => { if (h.id !== input.runId) return h; const { again: _again, ...rest } = h; return rest; }));
+      await changeKv<RunRecord[]>(ctx, KEY.history + r.id, (past) => past?.map((h) => { if (h.id !== input.runId) return h; const { again: _again, ...rest } = h; return rest; }));
       return { record };
     } finally {
       await kv.del(ctx, lock).catch(() => undefined);

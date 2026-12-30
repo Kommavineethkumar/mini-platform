@@ -138,10 +138,14 @@ const linesOf = (v: unknown): RetryLine[] => (Array.isArray(v) ? v : []).filter(
 export async function keepRetry(d: WaitDeps, kept: KeptRetry | null, runId: string, now: number): Promise<Retry | undefined> {
   if (!kept) { await d.del(KEY.retryRun + runId); return undefined; }
   await d.set(KEY.retryRun + runId, kept);
-  const all = [{ runId, until: kept.until, at: now }, ...linesOf(await d.get<unknown>(KEY.retryRuns)).filter((l) => l.runId !== runId)];
-  const stay = all.filter((l) => l.until > now).slice(0, MAX_RETRY);
-  await d.set(KEY.retryRuns, stay);
-  for (const l of all) if (!stay.includes(l)) await d.del(KEY.retryRun + l.runId);
+  let gone: RetryLine[] = [];
+  await d.change<unknown>(KEY.retryRuns, (was) => {
+    const all = [{ runId, until: kept.until, at: now }, ...linesOf(was).filter((l) => l.runId !== runId)];
+    const stay = all.filter((l) => l.until > now).slice(0, MAX_RETRY);
+    gone = all.filter((l) => !stay.includes(l));
+    return stay;
+  });
+  for (const l of gone) await d.del(KEY.retryRun + l.runId);
   return { step: kept.step, until: kept.until, ...(kept.maybe ? { maybe: true } : {}) };
 }
 

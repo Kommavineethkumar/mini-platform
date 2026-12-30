@@ -37,6 +37,7 @@ async function placeOf(ctx: WorkerCtx, m: RunningMark, recipe: (id: string) => P
   const d = {
     get: async <T>(key: string) => (await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? null,
     set: (key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value }), del: (key: string) => ctx.cap("storage.kv", "delete", { key }),
+    change: <T>(key: string, to: (now: T | null) => T | undefined) => changeKv<T>(ctx, key, to),
   };
   const now = Date.now(), kept = readRetry(await d.get(KEY.retryRun + m.runId));
   if (!kept) return {};
