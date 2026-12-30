@@ -75,3 +75,32 @@ fn a_new_device_of_a_member_of_two_orgs_waits_if_either_asks() {
     publish(&p, &w.op, &other, json!({"approval": "manual"}));
     assert_eq!(sign_in(&p, "mia@acme.test", "Mia's laptop", "1.0.0").1, "pending", "Globex wants every device approved");
 }
+
+#[test]
+fn an_org_somebody_left_neither_sees_nor_ends_what_they_sign_in_on_afterwards() {
+    let p = start();
+    let w = world(&p);
+    let (_, rahul) = p.join(&w.op, &w.org, "rahul@acme.test", "member", &[]);
+    let other = p.ok(p.post("/orgs", &w.op, json!({"name": "Next", "slug": "next"})))["org"]["id"].as_str().unwrap().to_string();
+    sign_in(&p, "rahul@acme.test", "Work laptop", "0.90.0");
+    p.ok(p.delete(&format!("/orgs/{}/members/{rahul}", w.org), &w.op));
+    let (token, _) = sign_in(&p, "rahul@acme.test", "Home computer", "0.90.0");
+    let mine = p.ok(p.get("/me/devices", &token));
+    let home = mine["devices"].as_array().unwrap().iter().find(|d| d["name"] == "Home computer").unwrap()["id"].as_str().unwrap().to_string();
+
+    let names = |org: &str| -> Vec<String> {
+        p.ok(p.get(&format!("/orgs/{org}/devices"), &w.op))["devices"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(names(&w.org), ["Work laptop"], "what was signed out with them stays on the list");
+    for act in ["revoke", "approve"] {
+        assert_eq!(p.post(&format!("/orgs/{}/devices/{home}/{act}", w.org), &w.op, json!({})).0, 404, "{act}");
+    }
+    assert_eq!(p.get("/me", &token).0, 200);
+
+    // Where they are now, it is a device like any other.
+    let invite = p.ok(p.post(&format!("/orgs/{other}/invites"), &w.op, json!({"email": "rahul@acme.test", "role": "member"})));
+    p.ok(p.post("/invites/accept", &token, json!({"token": invite["token"]})));
+    assert!(names(&other).contains(&"Home computer".to_string()));
+    p.ok(p.post(&format!("/orgs/{other}/devices/{home}/revoke"), &w.op, json!({})));
+    assert_eq!(p.get("/me", &token).0, 401);
+}

@@ -580,7 +580,7 @@ pub fn set_device_status(tx: &mut Tx<'_>, user: &User, org_key: &str, device_id:
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageDevices, &Target::Org(org.id.clone()))?;
     let mut d = tx.device_by_id(device_id)?.ok_or_else(|| MiniError::not_found("Device not found."))?;
-    if tx.org_member(&org.id, &d.user_id)?.is_none() {
+    if tx.org_member(&org.id, &d.user_id)?.is_none_or(|m| m.status == MemberStatus::Removed) {
         return Err(MiniError::not_found("Device not found."));
     }
     if approve && d.status == DeviceStatus::Revoked {

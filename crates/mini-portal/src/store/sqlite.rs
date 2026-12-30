@@ -3881,11 +3881,14 @@ impl SqliteTx<'_> {
             device_row,
         )
     }
+    /// The devices of the org's people. Of somebody removed, only the ones that were revoked with them: what they sign in on
+    /// afterwards is no business of an org they left.
     pub fn devices_for_org(&mut self, org_id: &str) -> MiniResult<Vec<Device>> {
         self.many(
             &format!(
                 "SELECT {DEVICE_COLS} FROM devices d JOIN org_members m ON m.user_id = d.user_id \
-                 WHERE m.org_id = ?1 ORDER BY d.created_at"
+                 WHERE m.org_id = ?1 AND (m.status <> 'removed' OR (d.status = 'revoked' AND d.created_at <= m.offboard_at)) \
+                 ORDER BY d.created_at"
             ),
             [org_id],
             device_row,
