@@ -337,6 +337,16 @@ export function CardFacts({ card }: { card: Pick<ApprovalCard, "facts" | "factNo
   );
 }
 
+/** What the card warns of, without the values a stained one lists. Shared with the Requests page, so that no warning is left out there. */
+export function CardWarnings({ card }: { card: ApprovalCard }) {
+  return (
+    <>
+      {card.blocked && <div class="ac-note danger" role="note">{card.blocked}</div>}
+      {card.flags.map((f) => [f, flagNote(card, f)] as const).filter(([, note]) => note).map(([f, note]) => <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
+    </>
+  );
+}
+
 /**
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left. `swap`: "Send to my

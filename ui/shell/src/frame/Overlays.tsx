@@ -52,7 +52,7 @@ import { StainHint } from "../pages/common/StainHint";
 import { validateWorkspace } from "../pages/settings/workspacesLogic";
 import { current as environment } from "../state/environments";
 import { saysTeamPlace } from "../state/teamWhere";
-import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, placeOf, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
@@ -624,12 +624,6 @@ export function RequestReview({ id }: { id: string }) {
   if (r.kind === "question" && questionOf(r)) return <QuestionReview key={r.id} r={r} close={close} />;
   return <ActionReview key={r.id} r={r} close={close} />;
 }
-
-/** Where the host can bind a lasting yes: the request's own place (`limits.where: "site"`). Without one, Always is not offered. */
-const placeOf = (r: ApprovalRequest): string | undefined => {
-  const w = r.detail?.where;
-  return typeof w === "string" && w && w !== "*" ? w : undefined;
-};
 
 /**
  * Whether the Stain lab (the Agent's `labsStain`) is on, read only while `wanted` (a card with "Marked:" lines) and the Agent

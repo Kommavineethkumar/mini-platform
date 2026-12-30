@@ -23,7 +23,7 @@ import { useAction, useLoad, useRowMotion } from "../common/hooks";
 import { pendingRequests, rulesTick } from "../../state";
 import { labLeash, labTouch } from "../../state/labs";
 import { decidedLedgerAction, madeLine, openLineMadeFrom } from "../../frame/decidedLedger";
-import { CardFacts, RadioChoices, useClickGuard } from "../../frame/ApprovalCard";
+import { CardFacts, CardWarnings, RadioChoices, useClickGuard } from "../../frame/ApprovalCard";
 import { PANE_TRUST_BUTTON } from "../settings/trustForApp";
 import { LeashStrip } from "../settings/LeashStrip";
 import { hostLedgerLines } from "../settings/trustLogic";
@@ -43,7 +43,7 @@ import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import "../common/techDetails.css";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, plainRowLabel, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, splitDetailRows, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice, decidedByText } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, limitsFor, chain, decidable, plainRowLabel, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, splitDetailRows, FACET_LABEL, filterRequests, installAsk, morePermissionsLabel, requestChips, rowLead, toggleFacet, type RequestFilter, type RowLead as RowLeadView, looksSecret, mergeRequests, questionOf, questionShown, rowTitle, siteOf, statusPill, taskSite, waiting, type InstallLine, type LimitChoice, decidedByText } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -345,7 +345,8 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
   const plain = r.kind === "question" ? split.plain.filter(([k]) => !QUESTION_ROWS.has(k)) : split.plain, technical = [...split.technical, ...(dv.tech ?? [])];
   const nodes = chain(r, names, undefined, exactTitle);
   // A call that is asked every time: what it does is on the host's card, and one yes covers one run.
-  const facts = useMemo(() => { const c = cardFor(r); return c.facts ? c : undefined; }, [r]);
+  const card = useMemo(() => cardFor(r), [r]);
+  const facts = card.facts ? card : undefined;
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
   const [settleOnMount] = useState(() => (settle ? "mini-settle-sm" : undefined));
@@ -365,7 +366,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
   // The click-through guard of Mini's own approval card (TRUST-SPEC 5.10): a button that allows waits half a second once the request
   // comes into view, and again when what it asks for changes in place. Where this request took the place of the one just answered,
   // every button waits as it appears, so the second press of a double click never answers a request nobody has read.
-  const armed = useClickGuard(useMemo(() => cardFor(r), [r]));
+  const armed = useClickGuard(card);
   const [taking] = useState(() => !!follows);
   const settled = useRef(false);
   if (armed) settled.current = true;
@@ -390,7 +391,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
   const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
     let no: DecideRefusal | undefined;
     const res = await act.run(async () => {
-      try { return await decideShown(r, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
+      try { return await decideShown(r, d.decision, limitsFor(r, d.decision, limits)); }
       catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
     });
     if (no) { const said = no; setRefused((x) => [...x, said]); return; }
@@ -398,7 +399,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
     const ledger = decidedLedgerAction(r.id, d.decision);
-    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Not allowed" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : "Allowed once",
+    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Not allowed" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" || d.decision === "allow_task_where" ? "Allowed for this task" : "Allowed once",
       ledger && { label: ledger.action, run: ledger.onAction });
   };
 
@@ -446,6 +447,8 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
           )}
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every decision is saved in Activity.</div>
         </div>}
+
+        {r.status === "pending" && !q && <CardWarnings card={card} />}
 
         {/* Labs Stain (round one hundred and nineteen): where the Agent had put this request's marked values, with an Open each. */}
         <RequestStainPlaces r={r} on={stainLabOn.value} />

@@ -3,7 +3,7 @@ import type { Actor, ApprovalRequest, Decision, QuestionAnswer, QuestionDetail, 
 import { actorIcon, actorLabel, actorSub, type AppNames } from "../common/actors";
 import { dayHeading } from "../common/format";
 import { numbersMasked } from "../../state/stainNumber";
-import { cardFor, hostCard, isNetAsk, offerLabel, saysCost } from "../../state/trustModel";
+import { cardFor, hostCard, isNetAsk, offerLabel, placeOf, saysCost } from "../../state/trustModel";
 import { capabilityInfo } from "../common/capabilities";
 
 export type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -68,6 +68,13 @@ export const DONT_ALLOW = "Don't allow";
 export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionButton[] {
   // One own-network address or one saved key, or a call that is asked every time: the buttons of the host's card, in its words.
   if (r && (isNetAsk(r) || hostCard(r)?.facts) && hostCard(r)) return cardFor(r).offers.map((o) => ({ decision: o.decision, label: offerLabel(cardFor(r).kind, o), ...(o.primary ? { primary: true } : {}) }));
+  // A request with the host's card has that card's choices, as in the review dialog: a yes for the task names the one place it
+  // covers, and one for a while is there only for a place it can be bound to. (Desktop requests narrow their own below.)
+  const card = r && r.capability !== "host.desktop" && !r.action?.startsWith("cap:host.desktop.") && hostCard(r) ? cardFor(r) : undefined;
+  if (card && r && (kind === "action" || kind === "capability" || kind === "credential")) {
+    return card.offers.filter((o) => o.id !== "always" || !!(placeOf(r) ?? card.guest?.pane))
+      .map((o) => ({ decision: o.decision, label: o.id === "always" ? "Allow for a while" : offerLabel(card.kind, o), ...(o.primary ? { primary: true } : {}) }));
+  }
   switch (kind) {
     case "question":
       return []; // answered with the question form, or cancelled with its own button
@@ -174,6 +181,17 @@ export function buildLimits(c: LimitChoice): Record<string, unknown> | undefined
   if (c.for !== "default") out.expiresInMs = c.for === "15m" ? 15 * 60_000 : c.for === "1h" ? 3_600_000 : 86_400_000;
   if (c.where !== "default") out.where = c.where;
   return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * The limits sent with a decision. A yes for a while covers the place the request names (`where: "site"`), as from the approval
+ * card, unless the person chose any site: without one the host would let it hold everywhere. One saved key, one address and an
+ * agent let into a pane name all they cover already.
+ */
+export function limitsFor(r: ApprovalRequest, decision: Decision, c: LimitChoice): Record<string, unknown> | undefined {
+  if (decision === "deny") return undefined;
+  const bind = decision === "allow_always" && c.where === "default" && !!placeOf(r) && !isNetAsk(r) && !cardFor(r).guest;
+  return buildLimits(bind ? { ...c, where: "site" } : c);
 }
 
 /** The limits a decision carried, in words for the person (never raw JSON): "15 minutes · only shop.example". */

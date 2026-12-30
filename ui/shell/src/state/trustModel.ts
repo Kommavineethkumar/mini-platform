@@ -1110,6 +1110,12 @@ export const CLICK_GUARD_MS = 500;
 /** What identifies a card's content: when it changes under the pointer, the guard starts again. */
 export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(","), ...(c.facts ? [JSON.stringify([c.facts, c.factNotes])] : [])].join("|");
 
+/** Where the host can bind a lasting yes: the request's own place (`limits.where: "site"`). Without one, Always is not offered. */
+export const placeOf = (r: Pick<ApprovalRequest, "detail">): string | undefined => {
+  const w = isRecord(r.detail) ? r.detail.where : undefined;
+  return typeof w === "string" && w && w !== "*" ? w : undefined;
+};
+
 /**
  * Whether a request's place (`detail.where`) is a site, the way the host reads it (TRUST-HOST.md "Decide"): `detail.whereKind`
  * when present, otherwise a bare name with no slash that does not start like a path.

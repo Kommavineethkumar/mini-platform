@@ -14,6 +14,7 @@ import { layout } from "../../state/store";
 import { CORE } from "../../state/layout";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { RequestsPage } from "../requests";
+import { limitsFor } from "../requests/logic";
 
 const NOW = Date.now();
 const DAY = 86_400_000;
@@ -197,5 +198,75 @@ describe("a decided request's card", () => {
     expect(root.textContent).toContain("Allowed for a while");
     expect(button("See what you've allowed")).toBeUndefined();
     expect(trust).not.toHaveBeenCalled();
+  });
+});
+
+describe("the same choices as the approval card, for the same place", () => {
+  const cell = (text: string) => ({ text, source: "mini" as const });
+  const DAYS_30 = 30 * DAY;
+  /** A click on a shop, as the host sends it: its card offers a yes for the task on that site alone, and one for a while. */
+  const click = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => req({
+    action: "notes.update.v1", summary: "Change a note", detail: {
+      where: "~/Work/Plans", whereKind: "path", bind: { kind: "path", value: "~/Work/Plans" },
+      card: { v: 1, kind: "edit", risk: "medium", title: "Change a note", who: { kind: "agent", name: "Agent" }, what: cell("Change a note"), where: cell("~/Work/Plans"), cost: cell("Free"),
+        undo: { ...cell("Undo in Files"), state: "undoable" }, flags: [], routedTo: "user", expiresAt: NOW + 60_000,
+        offers: [
+          { id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true },
+          { id: "task", decision: "allow_task_where", label: "Allow for this task, ~/Work/Plans only", bound: "~/Work/Plans" },
+          { id: "always", decision: "allow_always", label: "Always for this…", defaultExpiryMs: DAYS_30, maxExpiryMs: DAYS_30 },
+        ] },
+    }, ...o,
+  });
+
+  it("a yes for a while covers the place that was asked about, not every place", async () => {
+    list = [click()];
+    await mount();
+    await press("More ways to allow");
+    await press("Allow for a while");
+    expect(decide).toHaveBeenCalledWith("req_1", "allow_always", { where: "site" });
+  });
+
+  it("covers every place only when the person says any", () => {
+    const r = click();
+    expect(limitsFor(r, "allow_always", { for: "1h", where: "any" })).toEqual({ expiresInMs: 3_600_000, where: "any" });
+    expect(limitsFor(r, "allow_always", { for: "1h", where: "default" })).toEqual({ expiresInMs: 3_600_000, where: "site" });
+    expect(limitsFor(r, "allow_once", { for: "default", where: "default" })).toBeUndefined();
+    expect(limitsFor(r, "deny", { for: "1h", where: "any" })).toBeUndefined();
+    expect(limitsFor(req(), "allow_always", { for: "default", where: "default" })).toBeUndefined();
+  });
+
+  it("offers a yes for the task only where the card does", async () => {
+    list = [click()];
+    await mount();
+    await press("More ways to allow");
+    expect(button("Allow for this task")).toBeUndefined();
+    await press("Allow for this task, ~/Work/Plans only");
+    expect(decide).toHaveBeenCalledWith("req_1", "allow_task_where", undefined);
+  });
+
+  it("a yes for the task to one command is for that command, never for every command", async () => {
+    const line = "npm test in ~/Work/site", r = click();
+    const card = r.detail.card as { offers: Record<string, unknown>[] };
+    list = [{ ...r, action: "terminal.task.run.v1", summary: "Run npm test", detail: {
+      input: { command: "npm test", cwd: "~/Work/site" }, where: "~/Work/site", whereKind: "path", bind: { kind: "command", value: line },
+      card: { ...card, kind: "run", offers: [...card.offers.slice(0, 2), { id: "task", decision: "allow_task_where", label: `Allow for this task, ${line} only`, bound: line }] },
+    } }];
+    await mount();
+    await press("More ways to allow");
+    expect(button("Allow for this task")).toBeUndefined();
+    expect(button("Allow for a while")).toBeUndefined();
+    await press(`Allow for this task, ${line} only`);
+    expect(decide).toHaveBeenCalledWith("req_1", "allow_task_where", undefined);
+  });
+
+  it("offers only once and no where the card says so", async () => {
+    const r = click();
+    const card = r.detail.card as { offers: unknown[]; flags: string[] };
+    list = [{ ...r, detail: { ...r.detail, card: { ...card, flags: ["private"], private: "Has “Dentist” from your Schedule.", offers: card.offers.slice(0, 2) } } }];
+    await mount();
+    expect(button("More ways to allow")).toBeUndefined();
+    expect(button("Allow once")).toBeTruthy();
+    // What the card warns of is said here too.
+    expect([...root.querySelectorAll('[role="note"]')].map((n) => n.textContent)).toEqual(["Has “Dentist” from your Schedule."]);
   });
 });
