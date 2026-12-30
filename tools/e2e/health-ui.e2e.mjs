@@ -109,19 +109,20 @@ async function main() {
     return { page, f };
   };
 
-  await check("operator: Server screen shows the Backup row as stale, and events are not a failure", async () => {
+  await check("operator: Server screen shows the Backup row as out of date, and events are not a failure", async () => {
     const { page, f } = await openPortal("operator@health.test", {});
     const server = await portalNav(f, "Server", { timeout: 30000 });
     await framePointerReady(page, server, "the Portal's Server button");
     const clickedAt = Date.now();
     try { await server.click({ timeout: 20000 }); }
     catch { await page.screenshot({ path: join(process.env.MINI_SHOTS ?? tmpdir(), "health-ui-fail.png") }); throw new Error(`no Server nav: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 300).replace(/\s+/g, " ")}`); }
-    await f.getByText("Service health").waitFor({ timeout: 20000 });
+    await f.getByRole("region", { name: "Service health" }).waitFor({ timeout: 20000 });
     log(`Service health shown ${Date.now() - clickedAt} ms after the Server click started`);
     const row = f.getByRole("row").filter({ hasText: "Backup" });
     try { await row.waitFor({ timeout: 20000 }); } catch { throw new Error(`no Backup row; the screen says: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 700).replace(/\s+/g, " ")}`); }
     const text = (await row.innerText()).toLowerCase();
-    must(text.includes("stale"), `the Backup row does not read stale: ${text}`);
+    must(text.includes("out of date"), `the Backup row does not say it is out of date: ${text}`);
+    must(!(await f.getByRole("row").filter({ hasText: "Sign-in" }).innerText()).toLowerCase().includes("out of date"), "the whole report is out of date, not the Backup row alone");
     must(text.includes("recovering the portal after data loss"), `the Backup row does not name the affected workflow: ${text}`);
     must(await f.getByRole("row").filter({ hasText: "Sign-in" }).count() === 1, "no Sign-in row");
     const ev = f.getByRole("row").filter({ hasText: "Collaboration events" });
@@ -132,7 +133,7 @@ async function main() {
     const { page, f } = await openPortal("member@health.test", { name: "Member", inviteToken: inv.json.token });
     await f.getByRole("button", { name: "Messages", exact: true }).first().waitFor({ timeout: 30000 });
     must(await f.getByRole("button", { name: "Server", exact: true }).count() === 0, "a member sees a Server section");
-    must(await f.getByText("Service health").count() === 0, "a member sees the health table");
+    must(await f.getByRole("region", { name: "Service health" }).count() === 0, "a member sees the health table");
     await page.close();
   });
 }
