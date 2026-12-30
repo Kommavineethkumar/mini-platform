@@ -187,8 +187,9 @@ export async function runCheck(env: CheckEnv, input: RunInput): Promise<RunResul
 }
 
 async function runWindow(env: CheckEnv, input: RunInput): Promise<RunResult> {
-  const c = await loadCheck(env, input.checkId);
-  if (!c) { try { await env.schedule?.remove(`pc.${input.checkId}`.slice(0, 64)); } catch { /* gone already */ } return { run: null, unknown: true }; }
+  const saved = await loadCheck(env, input.checkId);
+  if (!saved) { try { await env.schedule?.remove(`pc.${input.checkId}`.slice(0, 64)); } catch { /* gone already */ } return { run: null, unknown: true }; }
+  let c = saved;
   const now = env.now(), trigger: Trigger = input.trigger ?? "schedule";
   // The host's own time, which is never older than what it keeps (18 hours). Any other would run, and publish, a week that is not this one.
   const due = input.scheduledFor, at = typeof due === "number" && due > now - 2 * HOST_WINDOW_MS && due <= now + 60_000 ? due : now;
@@ -239,6 +240,14 @@ async function runWindow(env: CheckEnv, input: RunInput): Promise<RunResult> {
     catch (e) { return { run: await fail("provider", e), missed }; }
   }
 
+  // The owner can pause, change or remove the check while it gathers. What they did then holds, and is not written over below.
+  const stands = await loadCheck(env, c.id);
+  if (!stands) { await env.client.set(runsKv(c.id), []); return { run: null, unknown: true }; }
+  if (stands.status === "paused" && c.status !== "paused") return { run: await finish({ status: "skipped_paused", note: "Paused by the owner while it ran. Nothing was published." }), missed };
+  const read = (x: ProjectCheck) => JSON.stringify([x.schedule.timeZone, normalizeFilters(x.scope.filters)]);
+  if (read(stands) !== read(c)) return { run: await fail("gather", new Error("The check was changed while it ran. Nothing was published.")), missed };
+  c = stands;
+
   // 3. The owner approves the first publication, and any that would reach someone the approval did not cover.
   if (!c.approval) return { run: await finish({ status: "awaiting_approval", note: "The first digest waits for the owner's approval before it is published to the project." }), missed };
   if (c.approval.scopeHash !== hash) {
@@ -255,7 +264,10 @@ async function runWindow(env: CheckEnv, input: RunInput): Promise<RunResult> {
 }
 
 async function pauseFor(env: CheckEnv, c: ProjectCheck, reason: "owner_access_lost" | "scope_widened") {
-  const paused: ProjectCheck = { ...c, status: "paused", pausedReason: reason, updatedAt: env.now() };
+  // As it is now: one the owner removed meanwhile does not come back.
+  const now = await loadCheck(env, c.id);
+  if (!now) return;
+  const paused: ProjectCheck = { ...now, status: "paused", pausedReason: reason, updatedAt: env.now() };
   await syncHost(env, paused, false);
   await saveCheck(env, paused);
 }

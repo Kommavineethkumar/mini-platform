@@ -7,7 +7,7 @@ import {
   hostEntry, isoWeek, nextWindow, periodOf, previousWindow, zonedInstant, zoneOffsetMinutes, describeSchedule, gatherInputs, DEFAULT_FILTERS,
   type ProjectCheck,
 } from "../src/projectcheck";
-import { approveRun, listChecks, loadCheck, loadRuns, previewCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "../src/projectcheck-service";
+import { approveRun, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "../src/projectcheck-service";
 import type { Client } from "../src/service";
 
 const DAY = 86_400_000;
@@ -473,6 +473,34 @@ describe("reconnect", () => {
     expect(fx.f.posts).toBe(0);
     expect((await approveRun(fx.env, { ...originalReview, reviewedScopeHash: latest.scopeHash }, { kind: "user" })).run.status).toBe("published");
     expect(fx.f.posts).toBe(1);
+  });
+
+  it.each([
+    ["paused", (env: CheckEnv, id: string) => setPaused(env, id, true)],
+    ["removed", (env: CheckEnv, id: string) => removeCheck(env, id)],
+    ["changed", async (env: CheckEnv, id: string, ctx: Context) => {
+      const input = { schedule: MONDAY_9_BERLIN, filters: { staleDays: 5 } };
+      await saveCheckFromPreview(env, ctx, { ...input, id, previewHash: (await previewCheck(env, ctx, input)).scopeHash });
+    }],
+  ] as const)("publishes nothing once the owner %s the check while it gathered, and leaves it so", async (what, act) => {
+    const now = { t: iso("2026-11-01T10:00:00Z") }, fx = await approvedFirst(now), posts = fx.f.posts;
+    // Somebody left, so the run also has the narrower audience to write down.
+    fx.f.members.pop();
+    const due = nextWindow(fx.check.schedule, now.t);
+    now.t = due + 1000;
+    const request = fx.env.client.request;
+    let once = false;
+    fx.env.client.request = (async (method: "GET" | "POST", path: string, body?: unknown) => {
+      const answer = await request(method, path, body);
+      if (path.endsWith("/board") && !once) { once = true; await act(fx.env, fx.check.id, fx.ctx); }
+      return answer;
+    }) as typeof request;
+    const { run } = await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: due });
+    expect(fx.f.posts).toBe(posts);
+    const after = await loadCheck(fx.env, fx.check.id), host = fx.f.hostEntries.get(`pc.${fx.check.id}`);
+    if (what === "paused") expect([run?.status, after?.status, host?.enabled]).toEqual(["skipped_paused", "paused", false]);
+    else if (what === "removed") expect([run, after, host, await loadRuns(fx.env, fx.check.id)]).toEqual([null, null, undefined, []]);
+    else expect([run?.status, run?.failure?.retryable, after?.approval, after?.scope.filters.staleDays]).toEqual(["failed", true, undefined, 5]);
   });
 
   it("does not publish or undo a pause made while approval checks the audience", async () => {
