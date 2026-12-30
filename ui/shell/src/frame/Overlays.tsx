@@ -9,12 +9,14 @@ import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
-  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, openCore, pendingRequests, phoneMode, refreshRequests, requestAnswered, reviewRequestId, shortcutsOpen, sidebarSheet, toastTimedOut, toasts, failToast, toast,
-  focused,
+  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, openCore, pendingRequests, phoneMode, refreshRequests, requestAnswered, reviewRequestId, shortcutsOpen, sidebarMode, sidebarSheet, sidebarWidth, toastTimedOut, toasts, failToast, toast,
+  focused, winH, winW,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
 import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
+import { nativePageRects } from "../state/tooltipSetup";
+import { visibleFrames } from "../state/frames";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
 import { labBar, labCommons, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze, labZoomOut } from "../state/labSignals";
@@ -118,6 +120,31 @@ export function QuickStyleMount() {
 }
 
 // ---------------------------------------------------------------- toasts
+/** Panes and the sidebar glide to their place for about this long. */
+const PAGE_SETTLE_MS = 400;
+/**
+ * Toasts occlude native pages only while they overlap one (pages sit over `iframe[data-native]`). A page also comes up, leaves or moves
+ * under a toast that is there already, a request waiting to be answered most of all, so it is looked at again then. `n`: how many show.
+ */
+function useOverPage(ref: { current: HTMLElement | null }, n: number): void {
+  const hold = useRef<(() => void) | null>(null);
+  const look = () => {
+    const el = n ? ref.current?.querySelector(".mini-toasts") : null;
+    const box = el && toWindowRect(el.getBoundingClientRect());
+    const over = !!box && nativePageRects().some((r) => intersects({ ...box, y: box.y - 160, h: box.h + 160 }, toWindowRect(r)));
+    if (over) hold.current ??= occlude("toast");
+    else { hold.current?.(); hold.current = null; }
+  };
+  useLayoutEffect(look, [n, visibleFrames.value]);
+  const moved = [layout.value, sidebarMode.value, sidebarWidth.value, winW.value, winH.value];
+  useEffect(() => {
+    if (!n || !document.querySelector("iframe[data-native]")) return;
+    const h = setTimeout(look, PAGE_SETTLE_MS);
+    return () => clearTimeout(h);
+  }, [n, ...moved]);
+  useEffect(() => () => { hold.current?.(); hold.current = null; }, []);
+}
+
 /** Requests that arrived in the last few minutes surface as actionable toasts (older ones wait in the island). */
 const FRESH_MS = 10 * 60 * 1000;
 const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
@@ -330,15 +357,7 @@ export function Toasts() {
   const n = items.length;
   // The store's timer (no Tide) asks the stack before it dismisses a toast.
   useEffect(() => holdToasts(() => toastsHeld(ref.current?.querySelector(".mini-toasts"))), []);
-  // Toasts occlude native pages only when they actually overlap one (pages sit over `iframe[data-native]`).
-  useLayoutEffect(() => {
-    const el = ref.current?.querySelector(".mini-toasts");
-    if (!n || !el) return;
-    const box = toWindowRect(el.getBoundingClientRect());
-    const tall = { ...box, y: box.y - 160, h: box.h + 160 };
-    const over = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-native]")].some((f) => intersects(tall, toWindowRect(f.getBoundingClientRect())));
-    return over ? occlude("toast") : undefined;
-  }, [n]);
+  useOverPage(ref, n);
   // They rest above an app's message box, never on it (state/keepClear.ts).
   useToastLift(ref, items.map((t) => t.id).join("\n"));
   return (
