@@ -34,18 +34,18 @@
 /* A match: two cards face to face. */
 .creative-app .game-faceoff { display: flex; flex-direction: column; gap: var(--sp-2); }
 .creative-app .face-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: var(--sp-3); }
-.creative-app .face-card {
+.creative-app .duel-card {
   position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-height: calc(var(--sp-12) * 2); padding: var(--sp-3);
   border: 0; border-radius: var(--r-lg); background: var(--raised2, var(--raised)); color: var(--ink); text-align: start; font: inherit; cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: a hairline ring, not an elevation */
   transition: transform var(--dur-slow) var(--ease-pop, var(--ease)), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease);
 }
-.creative-app .face-card.a { animation: creative-face-a var(--dur-slow) var(--ease-pop, var(--ease)) both; }
-.creative-app .face-card.b { animation: creative-face-b var(--dur-slow) var(--ease-pop, var(--ease)) both; }
-.creative-app .face-card:hover:not(:disabled) { transform: translateY(calc(var(--sp-05) * -1)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--hair)); /* style-ok: a hairline ring, not an elevation */ }
-.creative-app .face-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.creative-app .face-card:disabled { cursor: default; }
-.creative-app .face-card.mine {
+.creative-app .duel-card.a { animation: creative-face-a var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .duel-card.b { animation: creative-face-b var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .duel-card:hover:not(:disabled) { transform: translateY(calc(var(--sp-05) * -1)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--hair)); /* style-ok: a hairline ring, not an elevation */ }
+.creative-app .duel-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .duel-card:disabled { cursor: default; }
+.creative-app .duel-card.mine {
   background: color-mix(in srgb, var(--accent) 14%, var(--raised2, var(--raised)));
   box-shadow: inset 0 0 0 2px var(--accent); /* style-ok: the picked card's ring, a 2px outline drawn inside */
   transform: translateY(calc(var(--sp-05) * -1));
@@ -62,15 +62,15 @@
 .creative-app .vs-word { font-weight: var(--fw-bold); color: var(--muted); text-transform: uppercase; letter-spacing: .1em; font-size: var(--fs-meta); }
 
 /* The settle: the winner rises, the other card tips back. */
-.creative-app .game-faceoff.settled .face-card { animation: none; }
-.creative-app .face-card.won {
+.creative-app .game-faceoff.settled .duel-card { animation: none; }
+.creative-app .duel-card.won {
   transform: translateY(calc(var(--sp-1) * -1)) scale(1.03);
   background: color-mix(in srgb, var(--accent) 18%, var(--raised2, var(--raised)));
   box-shadow: inset 0 0 0 2px var(--accent); /* style-ok: the winner's ring, a 2px outline drawn inside */
 }
-.creative-app .face-card.lost { opacity: .5; filter: saturate(.4); transform: translateY(var(--sp-1)) rotate(-2deg) scale(.97); }
-.creative-app .face-card.b.lost { transform: translateY(var(--sp-1)) rotate(2deg) scale(.97); }
-.creative-app .face-card.draw { opacity: .85; }
+.creative-app .duel-card.lost { opacity: .5; filter: saturate(.4); transform: translateY(var(--sp-1)) rotate(-2deg) scale(.97); }
+.creative-app .duel-card.b.lost { transform: translateY(var(--sp-1)) rotate(2deg) scale(.97); }
+.creative-app .duel-card.draw { opacity: .85; }
 
 /* The tug line: as picks land it leans towards the side ahead. */
 .creative-app .game-tug { display: flex; height: var(--sp-1); border-radius: var(--r-pill); overflow: hidden; background: var(--hair); }
@@ -234,7 +234,7 @@
 :root[data-motion="reduced"] .creative-app .game-strip, :root[data-motion="reduced"] .game-sheet .mode-icon,
 :root[data-frame-hidden] .creative-app .game-stage, :root[data-frame-hidden] .creative-app .game-stage *,
 :root[data-frame-hidden] .creative-app .game-strip { animation: none; }
-:root[data-motion="reduced"] .creative-app .face-card, :root[data-motion="reduced"] .creative-app .game-tug > span,
+:root[data-motion="reduced"] .creative-app .duel-card, :root[data-motion="reduced"] .creative-app .game-tug > span,
 :root[data-motion="reduced"] .creative-app .ring-left, :root[data-motion="reduced"] .creative-app .bracket-slot { transition: none; }
 :root[data-motion="reduced"] .creative-app .champ-confetti { display: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -242,8 +242,8 @@
   .creative-app .champ-confetti { display: none; }
 }
 @media (forced-colors: active) {
-  .creative-app .game-stage, .creative-app .face-card, .creative-app .bracket-slot, .creative-app .seat-card, .game-sheet .game-mode, .creative-app .champ-card { border: 1px solid CanvasText; }
+  .creative-app .game-stage, .creative-app .duel-card, .creative-app .bracket-slot, .creative-app .seat-card, .game-sheet .game-mode, .creative-app .champ-card { border: 1px solid CanvasText; }
   .game-sheet .game-mode.on { outline: 2px solid Highlight; outline-offset: -2px; }
-  .creative-app .face-card.mine, .creative-app .face-card.won, .creative-app .bracket-slot.now { outline: 2px solid Highlight; }
+  .creative-app .duel-card.mine, .creative-app .duel-card.won, .creative-app .bracket-slot.now { outline: 2px solid Highlight; }
   .creative-app .tug-a, .creative-app .pick-dot, .creative-app .build-face { background: Highlight; color: HighlightText; }
 }

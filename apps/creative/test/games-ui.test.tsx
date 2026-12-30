@@ -76,7 +76,7 @@ async function open(settings: Record<string, unknown>, list: Row[]) {
 const four = (): Row[] => [
   cardRow("c1", "Bike to work week", 10, ben), cardRow("c2", "Lunch roulette", 20), cardRow("c3", "Plant swap", 30, ben), cardRow("c4", "Quiet Fridays", 40),
 ];
-const faces = () => [...root.querySelectorAll<HTMLButtonElement>(".game-stage .face-card")];
+const faces = () => [...root.querySelectorAll<HTMLButtonElement>(".game-stage .duel-card")];
 
 describe("game modes", () => {
   it("show nothing and offer no game while the switch is off", async () => {

@@ -299,7 +299,7 @@ function FaceOff({ game, pair, tally, textOf, hue, mine, onPick, result, share, 
     const state = result ? (result.winner === "" ? "draw" : result.winner === id ? "won" : "lost") : mine === id ? "mine" : "";
     const label = `${oneLine(textOf(id), 120)}. ${picksText(n)}.${mine === id ? " Your pick." : ""}`;
     return (
-      <button type="button" class={`face-card ${which}${state ? ` ${state}` : ""}`} aria-pressed={result ? undefined : mine === id} aria-label={onPick && !result ? `Pick: ${label}` : label}
+      <button type="button" class={`duel-card ${which}${state ? ` ${state}` : ""}`} aria-pressed={result ? undefined : mine === id} aria-label={onPick && !result ? `Pick: ${label}` : label}
         disabled={!onPick || !!result} onClick={() => onPick?.(id)} data-card-ref={id}>
         {game.mode === "bracket" && <span class="face-seed">Seed {seed(id)}</span>}
         <span class="face-text">{textOf(id)}</span>
