@@ -131,8 +131,8 @@ export function PersonPage(p: PersonPageProps) {
 
 // ---------------------------------------------------------------- details
 function Details({ contact: c, today, onAdd }: { contact: Contact; today: string; onAdd: () => void }) {
-  const soon = coming([c], today, 366);
-  const how = (kind: "birthday" | "date", label?: string) => { const x = soon.find((s) => s.kind === kind && (kind === "birthday" || s.label === label)); return x ? (kind === "birthday" && x.label !== "Birthday" ? `${x.label} ${howSoon(x.inDays)}` : howSoon(x.inDays)) : ""; };
+  /** Asked one day at a time: two days can have one name. */
+  const how = (one: Partial<Contact>) => { const [x] = coming([{ ...c, birthday: undefined, dates: [], ...one }], today, 366); return x ? (x.kind === "birthday" && x.label !== "Birthday" ? `${x.label} ${howSoon(x.inDays)}` : howSoon(x.inDays)) : ""; };
   const rows = c.phones.length + c.emails.length + c.addresses.length + c.links.length;
   const days = (c.birthday ? 1 : 0) + c.dates.length;
   if (!rows && !days) return <p class="pp-quiet pp-none">No phone, email or birthday yet. <LinkButton size="inline" onClick={onAdd}>Add one</LinkButton></p>;
@@ -151,8 +151,8 @@ function Details({ contact: c, today, onAdd }: { contact: Contact; today: string
       {days > 0 && (
         <section class="pp-card" aria-label="Days to remember">
           <dl class="pp-days">
-            {c.birthday && <div><dt class="pp-label">Birthday</dt><dd><span>{dayWords(c.birthday)}</span><span class="pp-soon">{how("birthday")}</span></dd></div>}
-            {c.dates.map((d, i) => <div key={i}><dt class="pp-label"><bdi>{d.label}</bdi></dt><dd><span>{dayWords(d)}</span><span class="pp-soon">{how("date", d.label)}</span></dd></div>)}
+            {c.birthday && <div><dt class="pp-label">Birthday</dt><dd><span>{dayWords(c.birthday)}</span><span class="pp-soon">{how({ birthday: c.birthday })}</span></dd></div>}
+            {c.dates.map((d, i) => <div key={i}><dt class="pp-label"><bdi>{d.label}</bdi></dt><dd><span>{dayWords(d)}</span><span class="pp-soon">{how({ dates: [d] })}</span></dd></div>)}
           </dl>
         </section>
       )}

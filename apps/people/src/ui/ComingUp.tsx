@@ -43,7 +43,7 @@ function Days({ list, label, personOf, onOpen }: Shown & { list: Coming[]; label
     <>
     <ol ref={box} class="pp-soon-list" aria-labelledby={label} onKeyDown={moveRows}>
       {shown.map((c) => { const who = personOf(c.id), to = wish(c, who); return (
-        <li key={`${c.id}-${c.kind}-${c.label}`}>
+        <li key={`${c.id}-${c.kind}-${c.label}-${c.day}`}>
           <button type="button" class="pp-soon-row" data-col="open" onClick={() => onOpen(c.id)}>
             <Face name={c.name} size={36} photo={who?.photo} />
             <span class="pp-soon-text"><span class="pp-row-name"><bdi>{c.name}</bdi></span><span class="pp-row-under"><bdi>{c.label}</bdi></span></span>

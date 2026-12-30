@@ -88,3 +88,8 @@ it("moves on to the new day at midnight while it stays open", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60_000); });
   expect(when()).toMatch(/^Today/);
 });
+it("says of each day to remember how soon it is, also when two have one name", async () => {
+  const c = person("Asha Rao", { dates: [{ label: "Date", month: 12, day: 25 }, { label: "Date", month: 12, day: 31 }] });
+  await mount(App, [c], { left: { person: c.id, top: 0 } });
+  expect([...root.querySelectorAll(".pp-days .pp-soon")].map((x) => x.textContent)).toEqual(["tomorrow", "in 7 days"]);
+});
