@@ -140,6 +140,10 @@ describe("the person's choices", () => {
     const live = ITEMS.map((i) => (i.id === "zoom" ? { ...i, live: true } : i));
     expect(placeItems(live, undefined).band.map((i) => i.id)).toEqual(["bookmark", "zoom"]);
   });
+  it("keeps what an app says of an item that has something to say for now, so the band can put it first", () => {
+    const say = (live: unknown) => parseToolbarState({ v: 1, url: "https://a.example/", text: "a.example", security: "secure", web: true, items: [{ id: "offer", title: "Fill in", icon: "user", default: "band", live }], menu: [] })?.items[0]?.live;
+    expect([say(true), say(false), say(undefined), say("yes")]).toEqual([true, false, undefined, undefined]);
+  });
   it("reorders, and a choice that equals the declaration is not stored (so Reset and 'no choice' are one thing)", () => {
     const moved = moveItem(ITEMS, undefined, "downloads", 0);
     expect(placeItems(ITEMS, moved).all.map((i) => i.id)).toEqual(["downloads", "bookmark", "reader", "zoom"]);

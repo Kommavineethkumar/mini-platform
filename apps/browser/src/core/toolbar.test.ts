@@ -5,7 +5,7 @@ import { parseToolbarState } from "@mini/types/toolbar";
 import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
-import { KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, MENU_GROUPS, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { DETAILS_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, MENU_GROUPS, PAGE_LINKS_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, TYPED_ITEM, VIDEO_NOTES_ITEM, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 // The keys a tooltip names, as this platform calls them.
@@ -133,6 +133,15 @@ describe("toolbarMenu, Lasso a region (BRW-22)", () => {
 
 describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
+  it("marks what waits for the person now, so the bar's one place at rest goes to it and not to a tool that is always there", () => {
+    const live = (o: object) => toolbarItems({ ...base, partCode: true, ...o }).filter((x) => x.live === true).map((x) => x.id);
+    expect(live({})).toEqual([]);
+    expect(live({ loginOffer: { host: "a.example" } })).toEqual([LOGIN_OFFER_ITEM]);
+    expect(live({ detailsOffer: { host: "a.example" } })).toEqual([DETAILS_ITEM]);
+    expect(live({ typedOffer: { host: "a.example" } })).toEqual([TYPED_ITEM]);
+    expect(live({ loginSave: { host: "a.example", update: false } })).toEqual([LOGIN_SAVE_ITEM]);
+    expect(live({ videoNotes: { chip: "Video notes" } })).toEqual([VIDEO_NOTES_ITEM]);
+  });
   it("BRW-31: offers a saved login in the band only while a sign-in field has focus, and survives the shell's check", () => {
     expect(byId(base)[LOGIN_OFFER_ITEM]).toBeUndefined();
     const withOffer = { ...base, loginOffer: { host: "northwind.example" } };

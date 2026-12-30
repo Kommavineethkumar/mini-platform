@@ -422,22 +422,23 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", rare: true, text: i.engineName.slice(0, 16) });
   if (i.saidNo && i.web) list.push({ id: NOTICE_ITEM, name: "Cookie notices", title: "Mini said no to cookies here", icon: "hand", default: "band" });
   if (i.hiddenParts && i.web) list.push({ id: HIDDEN_ITEM, name: "Hidden parts", title: i.hiddenParts.title, icon: "eyeoff", default: "band", text: i.hiddenParts.text });
+  // An offer waits for the person now, so it goes before what stands there always (`live`): the bar keeps one item at rest.
   if (i.loginOffer) {
-    list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
+    list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login", live: true });
   }
   if (i.detailsOffer && !i.loginOffer) {
-    list.push({ id: DETAILS_ITEM, name: "Your details", title: `Fill in your details on ${i.detailsOffer.host}`.slice(0, 120), icon: "user", default: "band", text: "Fill in details" });
+    list.push({ id: DETAILS_ITEM, name: "Your details", title: `Fill in your details on ${i.detailsOffer.host}`.slice(0, 120), icon: "user", default: "band", text: "Fill in details", live: true });
   }
   if (i.typedOffer && !i.loginOffer && !i.detailsOffer) {
-    list.push({ id: TYPED_ITEM, name: "What you typed", title: `Bring back what you typed on ${i.typedOffer.host}`.slice(0, 120), icon: "edit", default: "band", text: "Bring back text" });
+    list.push({ id: TYPED_ITEM, name: "What you typed", title: `Bring back what you typed on ${i.typedOffer.host}`.slice(0, 120), icon: "edit", default: "band", text: "Bring back text", live: true });
   }
   if (i.videoNotes && !i.videoNotes.framed) {
-    list.push({ id: VIDEO_NOTES_ITEM, name: VIDEO_NOTES_LABEL, title: VIDEO_NOTES_LABEL, icon: "note", default: "band", text: i.videoNotes.chip.slice(0, 16), ...(i.videoNotes.open ? { active: true } : {}) });
+    list.push({ id: VIDEO_NOTES_ITEM, name: VIDEO_NOTES_LABEL, title: VIDEO_NOTES_LABEL, icon: "note", default: "band", text: i.videoNotes.chip.slice(0, 16), live: true, ...(i.videoNotes.open ? { active: true } : {}) });
   }
   if (i.loginSave) {
     // The band's text holds 16 characters (sdk/types/toolbar.ts), so the update reads shorter here than on the pane's chip.
     const text = i.loginSave.update ? "Update login" : "Save login";
-    list.push({ id: LOGIN_SAVE_ITEM, name: i.loginSave.update ? "Update saved login" : "Save login", title: `${i.loginSave.update ? "Update the saved login for" : "Save this login for"} ${i.loginSave.host}`.slice(0, 120), icon: "key", default: "band", text });
+    list.push({ id: LOGIN_SAVE_ITEM, name: i.loginSave.update ? "Update saved login" : "Save login", title: `${i.loginSave.update ? "Update the saved login for" : "Save this login for"} ${i.loginSave.host}`.slice(0, 120), icon: "key", default: "band", text, live: true });
   }
   if (i.pageLinks) {
     list.push({ id: PAGE_LINKS_ITEM, name: "Links to this page", title: i.pageLinks.sentence.slice(0, 120), icon: "link", default: "band", text: i.pageLinks.label });

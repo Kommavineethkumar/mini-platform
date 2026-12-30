@@ -15,7 +15,8 @@ const TOOLBAR_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl
 export type ToolbarSecurity = "secure" | "insecure" | "local" | "internal" | "none";
 export type Placement = "band" | "menu" | "hidden";
 
-/** One page item (a button or a chip). `live: false` = it has nothing to say now, so it is shown nowhere (zoom at 100 %, reader off). */
+/** One page item (a button or a chip). `live: false` = it has nothing to say now, so it is shown nowhere (zoom at 100 %, reader off);
+ *  `true` = it says something only for now (an offer, a zoom of 125 %), so it goes before the items that are always there. */
 export interface ToolbarItem {
   id: string;
   title: string;
@@ -172,7 +173,7 @@ function parseItem(raw: unknown): ToolbarItem | null {
   if (r.active === true) it.active = true;
   if (r.disabled === true) it.disabled = true;
   if (r.dot === "busy" || r.dot === "new") it.dot = r.dot;
-  if (r.live === false) it.live = false;
+  if (typeof r.live === "boolean") it.live = r.live;
   if (r.hollow === true) it.hollow = true;
   if (r.rare === true) it.rare = true;
   const sc = str(r.shortcut, 24); if (sc) it.shortcut = sc;
