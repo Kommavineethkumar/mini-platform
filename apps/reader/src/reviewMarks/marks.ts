@@ -1,6 +1,6 @@
 // Review notes on the page (Labs: the Reader's `labsReviewMarks`): which marks the notes on the revision shown make, in
 // reading order. Pure. Where a mark stands on the drawn page or in the reading view is worked out where it is drawn.
-import { squashedText } from "../labs/passage";
+import { onceIn, squashedText } from "../labs/passage";
 import { shownName } from "../live/people";
 import type { PageItems } from "../pdf";
 import type { Note, ReviewView, RevisionPages } from "../review";
@@ -105,7 +105,8 @@ export function rangeIn(text: string, quote: string): [start: number, end: numbe
     from.push(i);
   }
   const q = collapse(quote), at = q ? s.indexOf(q) : -1;
-  if (at < 0 || s.indexOf(q, at + 1) >= 0) return null;
+  if (at < 0) return onceIn(text, quote);
+  if (s.indexOf(q, at + 1) >= 0) return null;
   return [from[at] as number, (from[at + q.length - 1] as number) + 1];
 }
 

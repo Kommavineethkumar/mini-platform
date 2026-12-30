@@ -61,6 +61,15 @@ describe("anchors and links", () => {
     expect(anchorFor(text, "Release checklist: confirm the date")).toMatchObject({ quote: "Release checklist: confirm the date" });
   });
 
+  it("knows the words of a line that ended inside one of them, and cites them as the page's own text has them", () => {
+    const text = "The international committee met twice. 本合同自五月一日起生效，有效期为一年。";
+    expect(anchorFor(text, "The inter-\nnational committee")).toMatchObject({ quote: "The international committee", prefix: "" });
+    expect(anchorFor(text, "五月一日起生\n效，有效期")).toMatchObject({ quote: "五月一日起生效，有效期" });
+    // A copy that was shared before has a space there.
+    expect(anchorFor("本合同自五月一日起生 效，有效期", "日起生效")).toMatchObject({ quote: "日起生 效" });
+    expect(anchorFor("co-operate and cooperate", "coo-\nperate")).toBeNull();
+  });
+
   it("opens a link at the block holding the passage, and says when it cannot mark it exactly", async () => {
     const v1 = await bytesModel(V1);
     const ref = { reviewId: "drv_1", revision: 1, page: 2, quote: "error rate fell to two percent" };
@@ -68,6 +77,8 @@ describe("anchors and links", () => {
     expect(at.exact).toBe(true);
     expect(at.page).toBe(2);
     expect(v1.model!.pages[1].blocks.find((b) => b.id === at.blockId)?.text).toContain("two percent");
+    // A comment made on the drawn page can hold the hyphen of a line's end.
+    expect(locate(v1.model, { ...ref, quote: "error rate fell to two per- cent" })).toEqual(at);
     // The same reference against the revised copy: page 2 no longer has it, so the view falls back to the page text.
     const v2 = await bytesModel(V2);
     expect(locate(v2.model, ref)).toMatchObject({ page: 2, exact: false, reason: "passage_not_found" });

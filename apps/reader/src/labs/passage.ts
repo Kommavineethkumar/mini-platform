@@ -29,6 +29,15 @@ export const squash = (text: string): Squashed => { const out: Squashed = { s: "
 /** How many letters and figures a text has: how the model's own page text counts places. */
 export const squashedText = (text: string): string => squash(text).s;
 
+/**
+ * Where `words` stand in `text` by letters and figures alone, when they are there exactly once: a word that a line's end cut, a hyphen
+ * there or a space that one of them does not have keeps nothing from being found.
+ */
+export function onceIn(text: string, words: string): [start: number, end: number] | null {
+  const q = squashedText(words), t = squash(text), at = q ? t.s.indexOf(q) : -1;
+  return at < 0 || t.s.indexOf(q, at + 1) >= 0 ? null : [t.start[at] as number, t.end[at + q.length - 1] as number];
+}
+
 /** The shortest run of letters taken as a piece of a broken-up passage. */
 const PIECE = 14;
 

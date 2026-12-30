@@ -3,6 +3,7 @@
 // This file only shapes the calls and the anchors, so it is tested with a fake client and no pdf.js. The calls go through
 // the host as the signed-in person (`portal.api`); without that grant, or with no Portal, the Reader still reads PDFs.
 import type { ReadingModel } from "./reading/model";
+import { onceIn } from "./labs/passage";
 import { basename } from "./policy";
 
 export interface PortalApi { request: <T = any>(account: string, method: string, path: string, body?: unknown) => Promise<T> }
@@ -113,9 +114,16 @@ export function anchorFor(pageText: string, selection: string): { quote: string;
   const text = collapse(pageText);
   const sel = collapse(selection).slice(0, MAX_QUOTE);
   if (!text || !sel) return null;
-  const at = text.indexOf(sel);
-  if (at < 0 || text.indexOf(sel, at + 1) >= 0) return null;
-  return { quote: sel, prefix: text.slice(Math.max(0, at - CONTEXT), at), suffix: text.slice(at + sel.length, at + sel.length + CONTEXT) };
+  let at = text.indexOf(sel), quote = sel;
+  if (at < 0) {
+    // On the page a line's end may cut a word in two, with a hyphen or without: its letters say which words were meant.
+    const found = onceIn(text, sel);
+    if (!found) return null;
+    [at] = found;
+    quote = text.slice(at, found[1]).slice(0, MAX_QUOTE);
+  }
+  if (text.indexOf(quote, at + 1) >= 0) return null;
+  return { quote, prefix: text.slice(Math.max(0, at - CONTEXT), at), suffix: text.slice(at + quote.length, at + quote.length + CONTEXT) };
 }
 
 /**
@@ -131,8 +139,8 @@ export function locate(model: ReadingModel | null, ref: ReviewRef): { page: numb
   const entry = model.pages[page - 1];
   const text = collapse(entry?.text ?? "").toLowerCase();
   const first = q ? text.indexOf(q) : -1;
-  if (first >= 0 && text.indexOf(q, first + 1) < 0) {
-    const block = entry?.blocks.find((b) => collapse(b.text).toLowerCase().includes(q));
+  if (first >= 0 ? text.indexOf(q, first + 1) < 0 : onceIn(text, q)) {
+    const block = entry?.blocks.find((b) => (first >= 0 ? collapse(b.text).toLowerCase().includes(q) : onceIn(b.text, q)));
     if (block) return { page, blockId: block.id, exact: true };
   }
   // Repeated text or a quote spanning blocks has no unique, markable block.
