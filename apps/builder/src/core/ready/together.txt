@@ -65,10 +65,10 @@ function add(table, values, given = values) {
   TABLES[table].examples([{ ...values, id }]);
   return TABLES[table].get(id);
 }
-/** Removes a record and what belongs to it (PARTS). Mini says first what goes. Undo puts all of it back. */
+/** Removes a record and what belongs to it (PARTS). Mini says first what goes. Undo puts all of it back. GONE: what else changes with it. */
 function remove(table, id) {
-  const name = titleOf(table, TABLES[table].get(id));
-  mini.removeRecord(table, id, (undo) => undoToast(`Removed ${short(name)}`, undo), Object.values(PARTS).flat());
+  const r = TABLES[table].get(id), then = (back) => { if (typeof GONE !== "undefined") GONE[table]?.(r, back); };
+  mini.removeRecord(table, id, (undo) => { then(false); undoToast(`Removed ${short(titleOf(table, r))}`, () => { undo(); then(true); }); }, Object.values(PARTS).flat());
 }
 /** Several changes, one Undo: [[id, values], ...]. */
 function changeAll(table, changes, said, opened) {

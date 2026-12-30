@@ -79,6 +79,11 @@ const TABLES = { jobs: mini.table("jobs"), logs: mini.table("logs"), parts: mini
 const PARTS = { jobs: [["logs", "job"], ["parts", "job"]] };
 const WHO = { jobs: ["who"], logs: ["who"], parts: ["who"] };
 const HOLDS = { jobs: "who" };
+/** A "Done" that was a mistake takes the tick of its job along, and comes back with it. */
+const GONE = { logs: (l, back) => {
+  const j = TABLES.jobs.get(l.job), done = j && !!stand(j).end;
+  if (j && j.done !== done && (done || l.what === (back ? "Stopped" : "Done")) && may("edit", "jobs", j.id)) TABLES.jobs.update(j.id, { done });
+} };
 // Kept as text, so that Schedule shows the day of a job and not each time something was said.
 const MOMENTS = { jobs: { at: "time" }, logs: { on: "datetime-local" }, parts: { on: "datetime-local" } };
 const QUIET = { jobs: ["done"], logs: ["line", "job", "what"], parts: ["line", "job", "on"] };
