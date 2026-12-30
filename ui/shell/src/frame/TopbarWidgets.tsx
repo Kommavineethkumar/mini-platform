@@ -12,7 +12,8 @@ import { openCore } from "../state/store";
 import { lockedNow } from "../state/audience";
 import { audienceFilter } from "../state/widgetAudience";
 import { coverAgain, isCovered, showForNow } from "../state/widgetsCovered";
-import { appById, openWidgetTarget, removeFromTopbar, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
+import { appById, openWidgetTarget, topbarWidgets, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
+import { removeFromTopbarWithUndo } from "../state/widgetsOff";
 import { instanceKey, oldWords, topbarChip, type SidebarWidget } from "../state/widgetsModel";
 import { homeWidgetMenu } from "../state/homeWidgetsStore";
 import { isKept, keepOffered, keepToggle } from "../state/keptWidgets";
@@ -114,7 +115,7 @@ export function TopbarWidgets({ visible }: { visible: boolean }) {
           {keepOffered.value && <MenuItem icon="pin" check={isKept(menu.w)} onClick={() => { const m = menu; setMenu(null); keepToggle(m.w); }}>Keep on screen</MenuItem>}
           <CopyWidgetText w={menu.w} title={titleWithChoice(menu.w, menu.title)} onDone={() => setMenu(null)} />
           <MenuItem icon="layers" onClick={() => { setMenu(null); openCore("widgets"); }}>Widget gallery</MenuItem>
-          <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbar(m.w.id); }}>Remove from top bar</MenuItem>
+          <MenuItem icon="trash" onClick={() => { const m = menu; setMenu(null); removeFromTopbarWithUndo(m.w.id); }}>Remove from top bar</MenuItem>
         </Popover>
       )}
     </div>

@@ -13,7 +13,7 @@ import { appColor } from "../state/projects";
 import { recordWidgetUse } from "../state/usage";
 import { audienceFilter } from "../state/widgetAudience";
 import { isCovered } from "../state/widgetsCovered";
-import { runWidgetButton } from "../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { titleWithChoice } from "../state/widgetOptions";
 import { appById, openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
@@ -91,7 +91,7 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
       <div class="hkw-body" aria-live="off">
         {covered ? <WidgetCovered k={key} title={title} /> : says ? <div class="wv wv-empty">{f?.level === "glance" && f.glance?.icon && <Icon name={f.glance.icon} size={13} />} {says}</div>
           : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={ROWS} />
-          : full && <WidgetView data={full} size={homeSize(full, def?.sizes)} rows={ROWS} interactive={f?.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => void readWidget(w, true))} />}
+          : full && <WidgetView data={full} size={homeSize(full, def?.sizes)} rows={ROWS} interactive={f?.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => void readWidget(w, true))} onMany={(list) => runWidgetMany(w.app, list, () => void readWidget(w, true))} />}
         {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={fix} />}
       </div>
       {menu && (

@@ -8,7 +8,8 @@ import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useRowMotion, useSettleSm } from "../common/hooks";
 import { filterGallery, MINIS_OWN, SIDEBAR_WIDGETS_MAX, TRAY, type GalleryWidget, type SidebarWidget } from "../../state/widgetsModel";
-import { removeFromSidebar, sidebarHere, sidebarWidgets } from "../../state/widgets";
+import { sidebarHere, sidebarWidgets } from "../../state/widgets";
+import { removeFromSidebarWithUndo } from "../../state/widgetsOff";
 import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { canChoose, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { SaidWhenSettled } from "../common/said";
@@ -119,7 +120,7 @@ function ShelfRow({ w, g }: { w: SidebarWidget; g?: GalleryWidget }) {
           {(canChoose(w) || keepOffered.value) && <MenuSep />}
           <WidgetLookRows w={w} onDone={close} />
           <MenuSep />
-          <MenuItem icon="trash" onClick={() => { close(); removeFromSidebar(w.id); }}>Remove from sidebar</MenuItem>
+          <MenuItem icon="trash" onClick={() => { close(); removeFromSidebarWithUndo(w.id); }}>Remove from sidebar</MenuItem>
         </Popover>
       )}
     </div>

@@ -262,6 +262,17 @@ export function setSidebarWidgetStyle(list: SidebarWidget[], id: string, patch: 
 }
 export const removeSidebarWidget = (list: SidebarWidget[], id: string) => list.filter((x) => x.id !== id);
 /**
+ * Undo of taking one off: back at its place with its choices, size and look. The same list when it was put there again meanwhile, null
+ * when there is no room for it now. One that is not `here` took no place, and takes none.
+ */
+export function putWidgetAt(list: SidebarWidget[], w: SidebarWidget, at: number, max: number, here: Here = everyOne): SidebarWidget[] | null {
+  const key = instanceKey(w.app, w.widget, w.input);
+  if (list.some((x) => instanceKey(x.app, x.widget, x.input) === key)) return list;
+  if (widgetsFull(list, here(w) ? max : Number.POSITIVE_INFINITY, here)) return null;
+  const ids = new Set(list.map((x) => x.id));
+  return [...list.slice(0, at), ids.has(w.id) ? { ...w, id: newId(ids) } : w, ...list.slice(at)];
+}
+/**
  * Set what one of the widgets shows (its `input`; nothing: as it comes). Null when another in the list shows exactly that already, or
  * when the widget is not there; the same list when nothing changes. Its place, size and look stay.
  */

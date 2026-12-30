@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 // A widget button's way back (state/widgetButton.ts): the button's own `undo`, or the one its action answered with.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { InstalledApp, WidgetAction } from "@mini/types";
+import type { ContextsTree, InstalledApp, WidgetAction } from "@mini/types";
 import { api, HostError } from "../api/client";
-import { apps, toasts } from "./store";
-import { pressWidgetButton, runWidgetButton, runWidgetMany } from "./widgetButton";
+import { apps, contexts, toasts } from "./store";
+import { offerUndo, pressWidgetButton, runWidgetButton, runWidgetMany } from "./widgetButton";
 
 const APP = "dev.test.notes";
 const ACTIONS = [{ id: "n.create.v1", sideEffect: "local" }, { id: "n.delete.v1", sideEffect: "destructive" }, { id: "n.tell.v1", sideEffect: "external" }];
@@ -18,7 +18,7 @@ beforeEach(() => {
   invoke = vi.fn(async () => ({ status: "ok", output }));
   vi.spyOn(api, "invoke").mockImplementation(invoke as never);
 });
-afterEach(() => { apps.value = []; toasts.value = []; vi.restoreAllMocks(); });
+afterEach(() => { apps.value = []; contexts.value = null; toasts.value = []; vi.restoreAllMocks(); });
 
 it("offers the undo an add's action answered with, beside what it says, and runs it", async () => {
   const refresh = vi.fn();
@@ -94,4 +94,42 @@ it("a press while the Portal can't be reached says so in plain words, without wh
   invoke.mockRejectedValue(new HostError(502, { code: "upstream_error", message: "Could not reach the portal: io: Connection refused (os error 111)" } as never));
   expect(await runWidgetButton(APP, ADD, () => undefined)).toBe(false);
   expect(toasts.value.at(-1)?.text).toBe("Could not reach the portal. Check your connection, then try again.");
+});
+
+const HOME = { workspace: "local:me" }, WORK = { account: "acc", org: "org", workspace: "acc/ws" };
+const goTo = (active: ContextsTree["active"]) => { contexts.value = { active, local: [{ id: "local:me", name: "Personal" }], accounts: [{ id: "acc", status: "online", user: { id: "me", name: "Ana" }, orgs: [{ id: "org", name: "Org", role: "member", workspaces: [{ id: "acc/ws", name: "Acme", role: "member", projects: [] }] }] }] } as unknown as ContextsTree; };
+/** The person goes to a workspace that does not have the app. */
+const leave = () => { apps.value = []; goTo(WORK); };
+
+it("takes a press back in the workspace it was made in, also from another one that does not have the app", async () => {
+  goTo(HOME);
+  await runWidgetButton(APP, ADD, () => undefined);
+  leave();
+  toasts.value.at(-1)?.onAction?.();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  expect(invoke).toHaveBeenLastCalledWith({ action: "n.delete.v1", input: { id: "n1", expectedUpdatedAt: 5 }, context: HOME });
+  goTo(HOME); apps.value = [{ id: APP, enabled: true, manifest: { id: APP, name: "Notes", actions: ACTIONS } }] as unknown as InstalledApp[];
+  offerUndo(APP, "Note added", output);
+  leave();
+  toasts.value.at(-1)?.onAction?.();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  expect(invoke.mock.calls[2]?.[0]).toMatchObject({ action: "n.delete.v1", context: HOME });
+});
+
+it("adds the rest of a list where the first of it went, and takes them all back there", async () => {
+  goTo(HOME);
+  invoke.mockImplementation(async (r: { action: string; input: { title?: string } }) => { leave(); return { status: "ok", output: r.action === "n.create.v1" ? { undo: { action: "n.delete.v1", input: { id: r.input.title } } } : {} }; });
+  expect(await runWidgetMany(APP, lines("Milk", "Eggs"), () => undefined)).toEqual([null, null]);
+  toasts.value.at(-1)?.onAction?.();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(4));
+  expect(invoke.mock.calls.map(([r]) => r.context)).toEqual([HOME, HOME, HOME, HOME]);
+});
+
+it("says that the app is gone when Undo is pressed after it was removed", async () => {
+  goTo(HOME);
+  await runWidgetButton(APP, ADD, () => undefined);
+  apps.value = [];
+  toasts.value.at(-1)?.onAction?.();
+  await vi.waitFor(() => expect(toasts.value.at(-1)?.text).toBe("That app is not in Mini any more."));
+  expect(invoke).toHaveBeenCalledTimes(1);
 });

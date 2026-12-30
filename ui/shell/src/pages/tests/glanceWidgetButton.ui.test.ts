@@ -3,14 +3,14 @@
 // and what a press does: the action is looked up again in the data the shell holds, run as the person, and the widget read again.
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import "../../frame/AppFrame";
-import type { InstalledApp, WidgetData } from "@mini/types";
+import type { ContextsTree, InstalledApp, WidgetData } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
 import { orgAudience, presenting } from "../../state/audience";
 import { glanceEnv, glanceNow, glanceUndo, WIDGET_UNDO_MS } from "../../state/glanceBoot";
 import { performGlanceAct } from "../../state/glanceWire";
 import { protection } from "../../state/lock";
 import { EMPTY_MENUBAR, menubarPrefs } from "../../state/menubarPrefs";
-import { apps, toasts } from "../../state/store";
+import { apps, contexts, toasts } from "../../state/store";
 import { widgetStates } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 
@@ -135,6 +135,23 @@ it("offers Undo in the button's place after one that can be taken back, even whe
   expect(row()).toMatchObject({ text: "Done", button: { label: "Undo" } });
   await vi.advanceTimersByTimeAsync(WIDGET_UNDO_MS);
   expect(row()).toMatchObject({ text: "3 open", button: { label: "Finish next" } });
+});
+
+it("lets go of Undo when another workspace comes to the front, also while the press is still on its way", async () => {
+  const goTo = (id: string) => { contexts.value = { active: { workspace: id }, local: [{ id: "local:a", name: "A" }, { id: "local:b", name: "B" }], accounts: [] } as unknown as ContextsTree; };
+  const was = contexts.value;
+  try {
+    goTo("local:a");
+    hold(data({ actions: [{ ...DONE, done: "Marked done", undo: REOPEN }] }));
+    expect((await press()).ok).toBe(true);
+    expect(glanceUndo.value).not.toBeNull();
+    goTo("local:b");
+    expect(glanceUndo.value).toBeNull();
+    invoke.mockImplementationOnce(async () => { goTo("local:a"); return { status: "ok", output: {} }; });
+    hold(data({ actions: [{ ...DONE, done: "Marked done", undo: REOPEN }] }));
+    expect((await press()).ok).toBe(true);
+    expect(glanceUndo.value).toBeNull();
+  } finally { contexts.value = was; }
 });
 
 it("reads and presses the widget as it is set, and its row names nothing of what was chosen", async () => {

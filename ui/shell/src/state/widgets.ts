@@ -13,7 +13,7 @@ import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 import { addMenubarWidget, hasMenubarWidget, menubarPrefs, menubarChoices, menubarWidgetsFull, saveMenubar } from "./menubarPrefs";
 import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, readSetting, failToast } from "./store";
 import {
-  addSidebarWidget, addTopbarWidget, instanceKey, moveShownWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
+  addSidebarWidget, addTopbarWidget, instanceKey, moveShownWidget, parseSidebarWidgets, parseTopbarWidgets, putWidgetAt, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
   MINIS_OWN, TRAY, widgetsFull,
 } from "./widgetsModel";
@@ -385,6 +385,17 @@ export function removeAllFromSidebar(ids: string[]): void {
   if (next.length !== sidebarWidgets.value.length) save(next);
 }
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
+/** The way back of taking one off (widgetsOff.ts). False when there is no room for it now. */
+export function putBackInSidebar(w: SidebarWidget, at: number): boolean {
+  const next = putWidgetAt(sidebarWidgets.value, w, at, SIDEBAR_WIDGETS_MAX, widgetHere);
+  if (next && next !== sidebarWidgets.value) save(next);
+  return !!next;
+}
+export function putBackInTopbar(w: SidebarWidget, at: number): boolean {
+  const next = putWidgetAt(topbarWidgets.value, w, at, TOPBAR_WIDGETS_MAX, chipHere);
+  if (next && next !== topbarWidgets.value) saveTopbar(next);
+  return !!next;
+}
 export function moveInSidebar(id: string, delta: number) {
   const next = moveShownWidget(sidebarWidgets.value, id, delta, widgetHere);
   if (next !== sidebarWidgets.value) save(next);

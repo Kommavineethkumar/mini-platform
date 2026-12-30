@@ -165,6 +165,20 @@ it("a card opens its app, and a button in it runs without opening anything", asy
   expect(columns(layout.value).map((c) => c.appId)).toEqual([HABITS.id]);
 });
 
+it("a list pasted into a card's box is asked about and added one by one, as in the sidebar", async () => {
+  put(HABITS, { kind: "list", items: [{ id: "1", title: "Stretch" }], add: { id: "x.tick", label: "Add a habit", field: "title" } });
+  keep(HABITS);
+  show();
+  const box = must(cards()[0]?.querySelector<HTMLInputElement>("input"), "the box");
+  const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "Milk\nBread\nEggs", types: ["text/plain"] } });
+  await act(async () => { box.dispatchEvent(paste); });
+  expect(paste.defaultPrevented).toBe(true);
+  await press([...must(cards()[0]).querySelectorAll("button")].find((b) => /^Add 3/.test(b.textContent ?? "")));
+  await settle();
+  expect(spies().invoke.mock.calls.map(([r]) => (r.input as { title?: string }).title)).toEqual(["Milk", "Bread", "Eggs"]);
+  expect(toasts.value.at(-1)?.text).toBe("3 added");
+});
+
 it("is watched only while it can be seen, by a holder of its own", async () => {
   keep(FOCUS);
   show();

@@ -8,7 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CatalogEntry, InstalledApp, WidgetInfo } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
-import { apps } from "../../state/store";
+import { apps, toasts } from "../../state/store";
 import { sidebarWidgets } from "../../state/widgets";
 import { must } from "../../testSupport";
 import { WidgetsPage } from "../widgets";
@@ -184,5 +184,7 @@ describe("finding a widget", () => {
     await act(async () => { must(card().querySelector<HTMLButtonElement>('button[aria-label="More for Up next"]')).click(); });
     await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove from sidebar")).click(); });
     expect(keys()).toEqual([]);
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); });
+    expect(keys()).toEqual(["dev.mini.schedule/next"]);
   });
 });

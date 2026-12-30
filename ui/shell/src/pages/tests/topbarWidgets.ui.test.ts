@@ -9,7 +9,7 @@ import { Icon } from "@mini/kit";
 import { act } from "preact/test-utils";
 import type { InstalledApp, WidgetInfo, WidgetState } from "@mini/types";
 import { api, bootstrap } from "../../api/client";
-import { apps, boot, eventTaps, winW } from "../../state/store";
+import { apps, boot, eventTaps, toasts, winW } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
 import { topbarWidgets, widgetStates, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, wireWidgets } from "../../state/widgets";
@@ -191,6 +191,8 @@ describe("the top bar widget chips", () => {
     await act(async () => { remove.click(); });
     expect(topbarWidgets.value.map((w) => w.id)).toEqual(["t1"]);
     expect(save).toHaveBeenCalledWith({ "topbar.widgets": { items: [expect.objectContaining({ id: "t1" })] } });
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); });
+    expect(topbarWidgets.value.map((w) => w.id)).toEqual(["t1", "t2"]);
   });
 
   it("keeps the focused widget as the tab stop when an earlier widget stops showing", async () => {

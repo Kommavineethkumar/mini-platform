@@ -15,8 +15,9 @@ import { openCore, failToast, toast } from "../../state/store";
 import { audienceFilter } from "../../state/widgetAudience";
 import { coverAgain, coverWidgets, isCovered, widgetsCovered } from "../../state/widgetsCovered";
 import {
-  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, removeFromSidebar, setSidebarStack, sidebarFull, sidebarStack, sidebarWidgets, unwatchWidgets, watchWidgets, widgetStates,
+  appById, moveInSidebar, openWidgetTarget, placeWidget, readWidget, setSidebarStack, sidebarFull, sidebarStack, sidebarWidgets, unwatchWidgets, watchWidgets, widgetStates,
 } from "../../state/widgets";
+import { removeFromSidebarWithUndo } from "../../state/widgetsOff";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
 import { runWidgetButton, runWidgetMany } from "../../state/widgetButton";
@@ -193,7 +194,7 @@ function Card({ w, index, count, one, together }: { w: SidebarWidget; index: num
           {index < count - 1 && <MenuItem icon="down" onClick={() => { setMenu(null); moveInSidebar(w.id, 1); }}>Move down</MenuItem>}
           <MenuSep />
           {home && <MenuItem icon="star" disabled={!!home.why} sub={home.why} onClick={() => { setMenu(null); home.run(); }}>{home.words}</MenuItem>}
-          <MenuItem icon="trash" onClick={() => { setMenu(null); removeFromSidebar(w.id); }}>Remove from sidebar</MenuItem>
+          <MenuItem icon="trash" onClick={() => { setMenu(null); removeFromSidebarWithUndo(w.id); }}>Remove from sidebar</MenuItem>
         </Popover>
       )}
       {detail && <Detail w={w} title={title} onClose={() => setDetail(false)} />}

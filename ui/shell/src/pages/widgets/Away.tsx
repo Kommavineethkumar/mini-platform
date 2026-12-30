@@ -2,7 +2,8 @@
 // off. They take no place there, and come back by themselves with their app.
 import { Button } from "@mini/kit";
 import { rememberedName } from "../../state/widgetNames";
-import { removeFromSidebar, removeFromTopbar, widgetsAway } from "../../state/widgets";
+import { widgetsAway } from "../../state/widgets";
+import { removeFromSidebarWithUndo, removeFromTopbarWithUndo } from "../../state/widgetsOff";
 import type { GalleryWidget } from "../../state/widgetsModel";
 import { AppIcon } from "../common/ui";
 import "./mySets.css";
@@ -25,7 +26,7 @@ export function AwayWidgets({ widgets }: { widgets: GalleryWidget[] }) {
             <div class="wg-side-i" key={`${place}/${w.id}`} data-widget-away={place}>
               <AppIcon packId={w.app} icon={g?.icon} name={app ?? title} size={24} />
               <div class="wg-side-tx"><b>{title}</b><span class="muted">{where}</span></div>
-              <Button size="sm" label={`Remove ${title} from ${PLACE[place]}`} onClick={() => (place === "sidebar" ? removeFromSidebar : removeFromTopbar)(w.id)}>Remove</Button>
+              <Button size="sm" label={`Remove ${title} from ${PLACE[place]}`} onClick={() => (place === "sidebar" ? removeFromSidebarWithUndo : removeFromTopbarWithUndo)(w.id)}>Remove</Button>
             </div>
           );
         })}

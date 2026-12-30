@@ -10,7 +10,8 @@ import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { ownWidgetIcon } from "../../frame/widgetIcon";
 import { apps as appsSignal, catalogVersion } from "../../state";
-import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarHere, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
+import { placeWidget, sidebarFull, sidebarHere, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
+import { removeFromSidebarWithUndo, removeFromTopbarWithUndo } from "../../state/widgetsOff";
 import { canChoose, choiceAsk } from "../../state/widgetOptions";
 import { homeTakesWidgets, homeWidgetsFull, keepWidget, takeWidgetOff, widgetOnHome } from "../../state/homeWidgetsStore";
 import { hasMenubarWidget, menubarChoices, menubarWidgetsFull, wireMenubarPrefs } from "../../state/menubarPrefs";
@@ -138,8 +139,8 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
               <>
                 {inSidebar && !sidebarFull.value && canChoose({ app: w.appId, widget: w.widget }) && (
                   <MenuItem icon="plus" onClick={() => { close(); choiceAsk.value = { kind: "another", app: w.appId, widget: w.widget, size: size === "s" ? "s" : "m" }; }}>Add another…</MenuItem>)}
-                {inSidebar && <MenuItem icon="trash" onClick={() => { close(); removeFromSidebar(inSidebar.id); }}>Remove from sidebar</MenuItem>}
-                {inTopbar && <MenuItem icon="trash" onClick={() => { close(); removeFromTopbar(inTopbar.id); }}>Remove from top bar</MenuItem>}
+                {inSidebar && <MenuItem icon="trash" onClick={() => { close(); removeFromSidebarWithUndo(inSidebar.id); }}>Remove from sidebar</MenuItem>}
+                {inTopbar && <MenuItem icon="trash" onClick={() => { close(); removeFromTopbarWithUndo(inTopbar.id); }}>Remove from top bar</MenuItem>}
                 {onHome && <MenuItem icon="trash" onClick={() => { close(); takeWidgetOff(onHome); }}>Take off Home</MenuItem>}
                 {(inSidebar || inTopbar || onHome) && <MenuSep />}
                 {sizes.length > 1 && sizes.map((s) => <MenuItem key={s} icon={SIZE_ICON[s]} check={size === s} onClick={() => { close(); setSize(s); }}>{WG_SIZE_LABEL[s]}</MenuItem>)}

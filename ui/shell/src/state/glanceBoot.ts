@@ -4,7 +4,7 @@
 import * as MINI from "@mini/types/appIds";
 import { countedDown, countsDownTo, saysLeft, widgetCount } from "@mini/kit";
 import { computed, effect, signal, untracked } from "@preact/signals";
-import type { WidgetAction, WidgetData } from "@mini/types";
+import type { Context, WidgetAction, WidgetData } from "@mini/types";
 import { api, explain } from "../api/client";
 import { sidebarCommand } from "../frame/sidebar/commands";
 import { routeEnv } from "../frame/voice/routeEnv";
@@ -38,13 +38,14 @@ import { VOICE_ID } from "./island";
 import { createMicElsewhere, type MicRequest } from "./micElsewhere";
 import { keyOf } from "./sidebarModel";
 import { appWords } from "./askWords";
-import { activeWorkspaceId, appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
+import { sameContext } from "./contextSwitch";
+import { activeContext, activeWorkspaceId, appById, islandEntries, islands, navigate, openCore, openView, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
 import { isCovered } from "./widgetsCovered";
 import { openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "./widgets";
-import { pressWidgetButton } from "./widgetButton";
+import { pressedAt, pressWidgetButton, stillAt } from "./widgetButton";
 import { buttonAllowed, instanceKey, oldWords, topbarChip } from "./widgetsModel";
 import { takenAreas, takenGlanceText, takenLibraryParams, widgetTakenBy } from "./widgetsTaken";
 
@@ -154,6 +155,13 @@ function offerUndo(next: typeof glanceUndo.value): void {
   glanceUndo.value = next;
   if (next) undoTimer = setTimeout(() => { glanceUndo.value = null; }, WIDGET_UNDO_MS);
 }
+// It would run in the workspace in front, which is not the one the button was pressed in.
+let undoAt: Context | undefined;
+effect(() => {
+  const now = activeContext.value;
+  if (undoAt && !sameContext(undoAt, now)) untracked(() => offerUndo(null));
+  undoAt = now;
+});
 const undoFor = (appId: string, widget: string) => { const u = glanceUndo.value; return u?.appId === appId && u.widget === widget ? u : undefined; };
 
 /**
@@ -309,11 +317,12 @@ function open(target: GlanceTarget) {
 
 /** Run a widget's button for the menu bar, offer its Undo on the row, and read the widget again. Rejects with words to read. */
 async function runHere(appId: string, widget: string, button: WidgetAction): Promise<void> {
+  const at = pressedAt(appId);
   const r = await pressWidgetButton(appId, button).catch((e: unknown) => { throw new Error(explain(e)); });
   if (r.status === "refused") throw new Error(r.why);
   // One that needs a yes is now listed under Needs you, above the row.
   if (r.status === "pending") return;
-  offerUndo(r.undo ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
+  offerUndo(r.undo && stillAt(at) ? { appId, widget, text: button.done?.slice(0, GLANCE_TEXT_MAX) || "Done", button: { ...r.undo, label: "Undo" } } : null);
   // The answer waits for what the press changed, but not for long: a slow widget is no reason to say the press failed.
   await Promise.race([readWidget(untracked(() => setAs(appId, widget)), true), new Promise((done) => setTimeout(done, WIDGET_REREAD_MS))]);
 }
