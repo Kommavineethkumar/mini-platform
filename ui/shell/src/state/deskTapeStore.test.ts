@@ -91,6 +91,17 @@ describe("with the lab on", () => {
     expect(JSON.stringify(stored())).not.toMatch(/bank\.example/);
   });
 
+  it("keeps the pane of an app whose rows are all private, by its name and without an address or a title", () => {
+    apps.value = [app("browser", "Browser"), { ...(app("notes", "Notes") as object), manifest: { name: "Notes", capabilities: [{ id: "shell.sidebar", privacy: "private" }], views: [{ id: "main", title: "Notes", slots: ["pane"] }] } } as never];
+    sidebarEntries.value = [...sidebarEntries.value, row("notes", "n1", { title: "Salary talk", url: "https://notes.example/n1" })];
+    stand(split("browser", "notes"));
+    expect(must(must(stored())[0]).panes[1]).toEqual({ col: 1, appId: "notes", viewId: "main", app: "Notes" });
+    expect(JSON.stringify(stored())).not.toMatch(/Salary|notes\.example/);
+    sidebarEntries.value = [row("notes", "n1", { private: true })];
+    stand(split("notes", "browser", ["p3", "p4"]));
+    expect(must(must(stored()).at(-1)).panes[0]).toMatchObject({ blank: true, appId: "" });
+  });
+
   it("forgets the last hour", () => {
     stand(split("browser", "notes"));
     stand(split("term", "notes"));

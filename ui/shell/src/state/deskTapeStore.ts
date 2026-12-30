@@ -112,6 +112,19 @@ export function paneFacts(item: ViewItem, l: ShellLayout = layout.peek(), rows: 
   return priv ? { private: true } : row?.url ? { address: row.url } : {};
 }
 
+/**
+ * What the tape keeps of a pane. An app that calls all its rows private (Notes, Files, Terminal, the Agent) means their titles: which app
+ * stood where is not one, so its pane stays on the tape, without an address. Only a row that is private itself (a private tab) or is
+ * hidden from other eyes leaves a blank.
+ */
+function tapeFacts(item: ViewItem, l: ShellLayout, rows: readonly SbEntry[]): PaneFacts {
+  const f = paneFacts(item, l, rows);
+  if (!f.private) return f;
+  const list = paneRows(l, item, rows);
+  const row = list.find((e) => e.state?.active) ?? list[0];
+  return row && (row.redacted || row.private === true) ? f : {};
+}
+
 function where(): RecallWhere {
   const ws = activeWorkspaceId.peek();
   const name = orderedWorkspaces(contexts.peek()).find((w) => w.context.workspace === ws)?.label;
@@ -123,7 +136,7 @@ const newId = (now: number) => `tp_${now.toString(36)}${(++seq).toString(36)}`;
 function capture(l: ShellLayout, now: number, rows: readonly SbEntry[], id = newId(now)): TapeMoment | null {
   return captureMoment(l, {
     maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id,
-    facts: (i) => paneFacts(i, l, rows), blankAll: lockedNow.peek() || presenting.peek(),
+    facts: (i) => tapeFacts(i, l, rows), blankAll: lockedNow.peek() || presenting.peek(),
   });
 }
 
