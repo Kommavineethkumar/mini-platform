@@ -28,6 +28,18 @@ describe("copied pages as a note writes them", () => {
     expect(md("<table><tr><td><h1>News</h1></td></tr><tr><td><table><tr><td><p>Hello</p></td></tr></table></td></tr></table>")).toBe("# News\n\nHello");
   });
 
+  it("keeps the lists of Word, which writes an item as a paragraph with its mark, and of Word on the web, which gives each a list of its own", () => {
+    const item = (level: number, mark: string, words: string) => `<p class=MsoListParagraph style='text-indent:-.25in;mso-list:l0 level${level} lfo1'><![if !supportLists]><span style='font-family:Symbol;mso-list:Ignore'>${mark}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span><![endif]>${words}<o:p></o:p></p>`;
+    expect(md(`<h1>Plan<o:p></o:p></h1>${item(1, "\u00b7", "Milk <b>today</b>")}${item(2, "o", "Oat")}${item(2, "o", "Soy")}${item(1, "\u00b7", "Tea")}<p class=MsoNormal>Then<o:p></o:p></p>${item(1, "3.", "Call Ben")}${item(2, "a.", "at home")}${item(2, "b.", "at work")}${item(1, "4.", "Go")}`))
+      .toBe("# Plan\n\n- Milk **today**\n  - Oat\n  - Soy\n- Tea\n\nThen\n\n3. Call Ben\n  1. at home\n  2. at work\n4. Go");
+    const web = (tag: string, level: number, words: string, start = 1) => `<div class="ListContainerWrapper"><${tag} start="${start}"><li data-aria-level="${level}"><p><span>${words}</span></p></li></${tag}></div>`;
+    expect(md(`<div><p>First</p></div>${web("ul", 1, "one")}${web("ul", 2, "two")}<div><p>Then</p></div>${web("ol", 1, "a")}${web("ol", 1, "b", 2)}`)).toBe("First\n\n- one\n  - two\n\nThen\n\n1. a\n2. b");
+  });
+  it("puts a table with merged cells where its cells are seen, with its caption, and never runs the cells of one into each other", () => {
+    expect(md("<h2>T</h2><table><caption>Costs</caption><tr><td colspan=2>Spring</td></tr><tr><td>a</td><td>1</td></tr><tr><td rowspan=2>b</td><td>2</td></tr><tr><td>3</td></tr></table>"))
+      .toBe("## T\n\nCosts\n\n| Spring |  |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n|  | 3 |");
+    expect(md("<h2>T</h2><table><tr><th>Item</th></tr><tr><td>Pen</td><td>2</td></tr><tr><td>Ink</td><td>30</td></tr></table>")).toBe("## T\n\nItem\nPen 2\nInk 30");
+  });
   it("takes no picture, script, hidden words or address that is not a web page or a mail", () => {
     expect(md('<h2>Hi</h2><img src="https://x.example/t.gif" alt="t"><script>1</script><p style="display:none">secret</p><p><a href="javascript:alert(1)">press</a> <a href="/in">in</a> <a href="mailto:a@b.co">write [me]</a></p>'))
       .toBe("## Hi\n\npress in [write (me)](mailto:a@b.co)");

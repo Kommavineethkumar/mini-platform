@@ -10,10 +10,10 @@ export const HTML_MAX = 2_000_000;
 const DEEPEST = 200;
 
 const SKIP = "script,style,head,title,meta,link,template,noscript,svg,img,picture,video,audio,canvas,iframe,object,select,textarea,button";
-const BLOCK = "p,div,section,article,header,footer,main,aside,nav,figure,figcaption,address,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,hr,dl,dt,dd,details,summary,form,fieldset";
+const BLOCK = "p,div,section,article,header,footer,main,aside,nav,figure,figcaption,address,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,pre,table,tr,caption,hr,dl,dt,dd,details,summary,form,fieldset";
 
-/** `line`: one line among others (a `div`), next to the ones around it; everything else stands clear of its neighbours. */
-interface Piece { text: string; line: boolean }
+/** `line`: one line among others (a `div`), next to the ones around it; everything else stands clear of its neighbours. `item`: an item Word wrote as a paragraph or a list of its own, next to the other items. */
+interface Piece { text: string; line: boolean; item?: true }
 interface Marks { bold?: boolean; em?: boolean; struck?: boolean; link?: boolean; /** Inside a table: what is marked there does not make a paste a formatted one. */ cell?: boolean }
 
 const styleOf = (el: Element): string => (el.getAttribute("style") ?? "").toLowerCase();
@@ -24,6 +24,11 @@ const weightOf = (el: Element): boolean | undefined => {
 const slantOf = (el: Element): boolean | undefined => {
   const s = /font-style:\s*(\w+)/.exec(styleOf(el))?.[1];
   return s === undefined ? undefined : s === "italic";
+};
+/** The level of a paragraph that Word means as an item of a list, from 0: it says so in its style alone. */
+const wordLevel = (el: Element): number | null => {
+  const level = el.tagName === "P" ? /mso-list:\s*l\d+\s+level(\d)/.exec(styleOf(el))?.[1] : undefined;
+  return level === undefined ? null : Number(level) - 1;
 };
 const hidden = (el: Element): boolean => el.matches(SKIP) || el.hasAttribute("hidden") || /display:\s*none/.test(styleOf(el));
 
@@ -45,6 +50,8 @@ function withoutEndLines(text: string): string {
 class Reader {
   /** Something a plain paste would lose was found, outside a table. */
   kept = false;
+  /** How far each level of a list that Word writes as paragraphs has counted. */
+  private counted: number[] = [];
 
   private mark(words: string, mark: string, c: Marks): string {
     const made = between(words, mark);
@@ -130,9 +137,18 @@ class Reader {
       return one(text && `${"#".repeat(Number(level))} ${text}`);
     }
     if (tag === "ul" || tag === "ol") {
-      const items = this.items(el, c, deep, 0);
+      // Word on the web writes every item as a list of its own, and its level beside it.
+      const level = Number(el.firstElementChild?.getAttribute("data-aria-level")), own = level > 0;
+      const items = this.items(el, c, deep, own ? Math.min(level, 9) - 1 : 0);
       if (items.length && !c.cell) this.kept = true;
-      return one(items.join("\n"));
+      return items.length ? [{ text: items.join("\n"), line: false, ...(own ? { item: true as const } : {}) }] : [];
+    }
+    const item = wordLevel(el);
+    if (item !== null) return this.wordItem(el, item, c, deep);
+    // A table that is none here still has its cells apart, and each of its rows on a line.
+    if (tag === "tr" && !el.querySelector(BLOCK)) {
+      const text = [...el.children].filter((td) => !hidden(td)).map((td) => this.tidy(this.inline(td, c, deep))).filter(Boolean).join(" ");
+      return text ? [{ text, line: true }] : [];
     }
     if (tag === "hr") return one("---");
     if (tag === "pre") {
@@ -149,9 +165,24 @@ class Reader {
     }
     if (tag === "table") {
       const table = this.table(el, deep);
-      if (table) return one(table);
+      const caption = [...el.children].find((n) => n.tagName === "CAPTION" && !hidden(n));
+      if (table) return [...(caption ? this.pieces(caption, c, deep + 1) : []), ...one(table)];
     }
     return this.pieces(el, c, deep);
+  }
+
+  /** A paragraph of Word's with its mark ("·", "o", "2.", "b)") in front, as an item of a list. */
+  private wordItem(el: Element, level: number, c: Marks, deep: number): Piece[] {
+    const own = el.cloneNode(true) as Element, sign = [...own.querySelectorAll("[style]")].find((s) => /mso-list:\s*ignore/.test(styleOf(s)));
+    const mark = sign?.textContent?.trim() ?? "";
+    sign?.remove();
+    const text = this.tidy(this.inline(own, c, deep)).replace(/\n+/g, `\n${"  ".repeat(level + 1)}`);
+    if (!text) return [];
+    if (!c.cell) this.kept = true;
+    this.counted.length = level + 1;
+    const counts = /^\(?[\da-z]{1,5}[.)]$/i.test(mark), n = counts ? Number(/\d+/.exec(mark)?.[0] ?? (this.counted[level] ?? 0) + 1) : 0;
+    this.counted[level] = n;
+    return [{ text: `${"  ".repeat(level)}${counts ? `${n}.` : "-"} ${text}`, line: false, item: true }];
   }
 
   /** The lines of a list, two spaces in for each level. */
@@ -186,18 +217,33 @@ class Reader {
   /** A table of words, or null for one a page or a mail uses to lay itself out. */
   private table(el: Element, deep: number): string | null {
     if (el.querySelector("table,ul,ol,blockquote,pre,h1,h2,h3,h4,h5,h6")) return null;
-    const rows = [...el.querySelectorAll("tr")].map((tr) => [...tr.children].filter((td) => td.matches("td,th") && !hidden(td)));
+    const rows = laidOut([...el.querySelectorAll("tr")].map((tr) => [...tr.children].filter((td) => td.matches("td,th") && !hidden(td))));
     const width = rows[0]?.length ?? 0;
     if (rows.length < 2 || width < 2 || rows.some((r) => r.length !== width)) return null;
-    const lines = rows.map((r) => `| ${r.map((td) => join(this.pieces(td, { cell: true }, deep + 1)).replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|")).join(" | ")} |`);
+    const lines = rows.map((r) => `| ${r.map((td) => (td ? join(this.pieces(td, { cell: true }, deep + 1)) : "").replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|")).join(" | ")} |`);
     return [lines[0], `|${" --- |".repeat(width)}`, ...lines.slice(1)].join("\n");
   }
+}
+
+/** Each row with its cells where they are seen: one that goes over several stands in the first, and the others are empty. */
+function laidOut(rows: Element[][]): (Element | null)[][] {
+  const out: (Element | null)[][] = rows.map(() => []), over = (td: Element, name: string, most: number): number => Math.min(most, Math.max(1, Number(td.getAttribute(name)) || 1));
+  for (const [y, cells] of rows.entries()) {
+    let x = 0;
+    for (const td of cells) {
+      while (out[y]?.[x] !== undefined) x++;
+      const wide = over(td, "colspan", 100), high = over(td, "rowspan", rows.length - y);
+      for (let dy = 0; dy < high; dy++) for (let dx = 0; dx < wide; dx++) { const row = out[y + dy]; if (row) row[x + dx] = dx || dy ? null : td; }
+      x += wide;
+    }
+  }
+  return out;
 }
 
 /** Lines stay next to each other; anything else has an empty line on both sides. */
 function join(pieces: Piece[]): string {
   let out = "", was: Piece | undefined;
-  for (const p of pieces) { out += (was ? (was.line && p.line ? "\n" : "\n\n") : "") + p.text; was = p; }
+  for (const p of pieces) { out += (was ? ((was.line && p.line) || (was.item && p.item) ? "\n" : "\n\n") : "") + p.text; was = p; }
   return out.replace(/\n{3,}/g, "\n\n").trim();
 }
 
