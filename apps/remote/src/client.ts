@@ -440,6 +440,11 @@ function saveClient(env: Pick<LinkEnv, "storage">, sessionId: string, c: SavedCl
   }
 }
 
+/** Takes one token out of the browser's storage. Another tab of this phone may have been given a newer one since: that stays. */
+function dropClient(env: Pick<LinkEnv, "storage">, sessionId: string, token: string) {
+  for (const s of env.storage ?? []) if (loadSavedClient({ storage: [s] }, sessionId)?.clientToken === token) saveClient({ storage: [s] }, sessionId, null);
+}
+
 class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly code = "error") { super(message); }
 }
@@ -501,12 +506,22 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
 
   };
 
-  const unpaired = (why?: string) => {
+  const signedOut = (why?: string) => {
     saved = null;
     activeCommands.clear();
-    saveClient(env, boot.sessionId, null);
     closeStream();
     listener?.state("unpaired", why);
+  };
+  /** This token's access ended. When another tab of this phone was connected again in the meantime, this one goes on with that. */
+  const unpaired = (why?: string) => {
+    if (saved) dropClient(env, boot.sessionId, saved.clientToken);
+    const other = loadSavedClient(env, boot.sessionId);
+    if (!other) { signedOut(why); return; }
+    activeCommands.clear();
+    closeStream();
+    saved = other;
+    listener?.state("reconnecting");
+    void resync().then((ok) => { if (ok) connect(); });
   };
 
   function closeStream() {
@@ -608,7 +623,11 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     if (!l) return;
     const code = pairCodeFrom(env.location);
     if (code) {
-      try { await exchange(code); } catch (e) { if (listener === l) l.state("unpaired", friendlyError(e)); }
+      try { await exchange(code); } catch (e) {
+        // An old link opened once more: its code is used up, and this phone may well be connected still.
+        if (saved && listener === l && (await resync())) { connect(); return; }
+        if (!saved && listener === l) l.state("unpaired", friendlyError(e));
+      }
       return;
     }
     if (!saved) { l.state("unpaired"); return; }
@@ -663,7 +682,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       if (!code.trim()) throw new Error("Enter the code shown in Mini.");
       await exchange(code);
     },
-    forget() { unpaired(); },
+    forget() { saveClient(env, boot.sessionId, null); signedOut(); },
     terminal: createTerminalLink({ base, token: () => saved?.clientToken ?? null, fetch: (u, i) => env.fetch(u, i) }),
     async cancel() {
       const id=[...activeCommands].at(-1);
