@@ -8,7 +8,7 @@ import type { Exercise } from "./exercises";
 import { usePop } from "./motion";
 import { More, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
-import { type AnyDistance, bareTime, clock, isBlank, isWhole, type Kind, readNumber, readTime, readWeight, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
+import { type AnyDistance, bareTime, clock, distanceOf, inDistance, isBlank, isWhole, type Kind, readNumber, readTime, readWeight, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
 import { StepField } from "./StepField";
 import { filled, firstSets, type Last, metresFor, NOTE_MAX, offered, type OpenItem, type OpenSet, targetText, TITLE_MAX } from "./workout";
 
@@ -166,7 +166,9 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
   n: number; name: string; kind: Kind; set: OpenSet; before?: SetVals; hasLast: boolean; offer: SetVals | null; units: Desk["units"]; distance: AnyDistance;
   onChange: (v: SetVals, was?: SetVals) => void; onDone?: () => void; onward: (from: HTMLElement) => void;
 }) {
-  const v = shownIn(set.v, units), from = offer && shownIn(offer, units), done = isWhole(kind, set.v), row = useRef<HTMLLIElement>(null), mark = useRef<HTMLSpanElement>(null);
+  // One heading stands over all sets: 5 km among 400 m is 5000 there.
+  const shown = (s: SetVals): SetVals => { const to = shownIn(s, units); return to.distance === undefined || to.distanceUnit === distance ? to : { ...to, distance: inDistance(distanceOf(s), distance), distanceUnit: distance }; };
+  const v = shown(set.v), from = offer && shown(offer), done = isWhole(kind, set.v), row = useRef<HTMLLIElement>(null), mark = useRef<HTMLSpanElement>(null);
   usePop(mark, done);
   /** What the set holds right now: a press and the field it leaves come before the next drawing. */
   const now = useRef(set);

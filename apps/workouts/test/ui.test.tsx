@@ -404,6 +404,19 @@ describe("looking back", () => {
     await press("Undo");
     expect(all(".done .mini-lr-sub")[0]?.textContent).toBe("60 kg × 8, 8, 8");
   });
+  it("shows kilometres among metres as metres, so that a step or a slip never makes 5 km into 5 m", async () => {
+    const { workout } = await run("workouts.log.v1", { text: "ran 400 m in 1:20, 5 km in 28 min" });
+    await open({ workout: workout.id });
+    await press("Edit");
+    expect([value("Run, set 1, distance in metres"), value("Run, set 2, distance in metres")]).toEqual(["400", "5000"]);
+    await type("Run, set 1, time in minutes", "1:30");
+    await press("Save");
+    expect((await run("workouts.get.v1", { id: workout.id })).workout.text).toBe("Run: 400 m in 1 min 30 s, 5 km in 28 min");
+    await press("Edit");
+    await press("More: Run, set 2, distance in metres");
+    await press("Save");
+    expect((await run("workouts.get.v1", { id: workout.id })).workout.text).toBe("Run: 400 m in 1 min 30 s, 5100 m in 28 min");
+  });
   it("keeps what was changed elsewhere while a workout is open for correcting, and never writes over the same thing", async () => {
     await open();
     await act(async () => { all(".rows li")[1]?.querySelector("button")?.click(); });
