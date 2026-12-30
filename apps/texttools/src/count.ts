@@ -37,10 +37,12 @@ const SHORT = /(?:^|[\s(])(?:Mr|Mrs|Ms|Dr|Prof|St|vs|No|e\.g|i\.e|\p{Lu})\.$/u;
 export function sentencesOf(text: string): number {
   let n = 0;
   for (const part of text.split(/\n\s*\n/)) {
-    let from = 0;
-    const said = (to: number) => { const s = part.slice(from, to); if (!/[\p{L}\p{N}]/u.test(s) || SHORT.test(s.slice(-8))) return; n += 1; from = to; };
-    for (const m of part.matchAll(/[.!?…؟]+["'”’)\]]*(?=\s|$)|[।॥。！？]+/gu)) said((m.index ?? 0) + m[0].length);
-    if (/[\p{L}\p{N}]/u.test(part.slice(from))) n += 1;
+    // `seen`: looked at already. Each part of the text is read once, also where rows of full stops have no word between them.
+    let from = 0, seen = 0, words = false;
+    const hasWords = (to: number): boolean => { if (!words) { words = /[\p{L}\p{N}]/u.test(part.slice(seen, to)); seen = to; } return words; };
+    const said = (to: number) => { if (!hasWords(to) || SHORT.test(part.slice(Math.max(from, to - 8), to))) return; n += 1; from = seen = to; words = false; };
+    for (const m of part.matchAll(/(?<![.!?…؟])[.!?…؟]+["'”’)\]]*(?=\s|$)|[।॥。！？]+/gu)) said((m.index ?? 0) + m[0].length);
+    if (hasWords(part.length)) n += 1;
   }
   return n;
 }

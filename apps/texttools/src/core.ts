@@ -117,7 +117,13 @@ function sort(t: string, lang?: string): string {
   return filled(t).map((l) => ({ l, k: l.trim() })).sort((a, b) => by(a.k, b.k)).map((x) => x.l).join("\n");
 }
 /** Spare empty lines around the text stay out, or the last of them would stand first. */
-const flip = (t: string): string => linesOf(t.replace(/^(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+$/g, "")).reverse().join("\n");
+function flip(t: string): string {
+  const all = linesOf(t);
+  let from = 0, to = all.length;
+  while (from < to - 1 && !all[from]?.trim()) from++;
+  while (to > from + 1 && !all[to - 1]?.trim()) to--;
+  return all.slice(from, to).reverse().join("\n");
+}
 /** "Milk" repeats "milk", as it does for finding and sorting. A link is the same only letter for letter. */
 function unique(t: string, lang?: string): string {
   const seen = new Set<string>();

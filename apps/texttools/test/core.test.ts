@@ -183,6 +183,13 @@ describe("compare", () => {
   });
 });
 
+it("is quick with thousands of empty lines or full stops in a row", () => {
+  const lines = `a${"\n".repeat(60_000)}b`, dots = `${".".repeat(60_000)}a. b${" .".repeat(30_000)}`, from = performance.now();
+  expect(run("flip", ` \n\n${lines}\n \n`)).toBe(`b${"\n".repeat(60_000)}a`);
+  expect(sentencesOf(dots)).toBe(2);
+  expect(performance.now() - from).toBeLessThan(2000); // a few milliseconds alone; squared time takes ten seconds and more
+}, 60_000);
+
 it("takes a text of a million characters through steps and the count in a moment", () => {
   const text = "Some  words of a longer text, with “quotes”.\n".repeat(23_000), from = performance.now();
   const out = change(text, [{ do: "spaces" }, { do: "sentence" }, { do: "sort" }, { do: "unique" }]);
