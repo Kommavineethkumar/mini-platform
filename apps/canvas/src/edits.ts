@@ -168,6 +168,10 @@ export function boardEdits(room: CanvasRoom, board: Board) {
   };
   // Keep only the shapes touched by this step. A later edit to an unrelated property may survive undo.
   const expected = new WeakMap<DocOp[], Map<ShapeId, Shape>>();
+  // Steps that were refused, with a message, because the frame their shapes go back into is gone.
+  const told = new WeakSet<DocOp[]>();
+  const homeless = (step: DocOp[], doc: Doc) => step.some((op) => op.op === "create" && op.shape.parent.id !== "root" && doc.get(op.shape.parent.id)?.kind !== "frame" &&
+    !step.some((o) => o.op === "create" && o.id === op.shape.parent.id));
   const changed = () => board.changed(history.undo.length, history.redo.length);
   const writable = () => board.current() && !room.readOnly;
   let generation = 0;
@@ -301,13 +305,30 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     return save();
   }
 
+  /**
+   * The step to take next. One that waits for a frame somebody else removed, and has said so, lets the steps made before it
+   * through, but for those that are only about its own shapes. It keeps its place, for when the frame is back.
+   */
+  function stepFor(dir: Direction, doc: Doc): DocOp[] | undefined {
+    const steps = history[dir], waits = new Set<ShapeId>();
+    for (let i = steps.length - 1; i >= 0; i--) {
+      const step = historyValue(steps[i]);
+      if (!(told.has(step) && homeless(step, doc)) && !(waits.size && step.every((op) => waits.has(op.id)))) {
+        if (i < steps.length - 1) steps.push(...steps.splice(i, 1));
+        return step;
+      }
+      for (const op of step) waits.add(op.id);
+    }
+    return steps.at(-1);
+  }
+
   function travel(dir: Direction) {
     if (!writable()) return;
     // A restore can safely use ifSeq: 0 only after the preceding delete has been acknowledged.
     if (pending) { requested.push(dir); return; }
-    const last = history[dir].at(-1);
+    const doc = board.doc(), last = stepFor(dir, doc);
     if (!last) { requested.length = 0; return; }
-    const doc = board.doc(), held = historyValue(expected.get(last)), beside = besideOthers(last, held, doc);
+    const held = historyValue(expected.get(last)), beside = besideOthers(last, held, doc);
     let { step, values } = beside ?? { step: last, values: held };
     const changedSince = step.filter((op) => {
       const current = doc.get(op.id), was = values.get(op.id);
@@ -326,7 +347,10 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       return;
     }
     if (beside || stay.size) { history[dir][history[dir].length - 1] = step; expected.set(step, values); }
-    if (!start(step, false, dir, undefined, undefined, stay.size)) requested.length = 0;
+    if (!start(step, false, dir, undefined, undefined, stay.size)) {
+      requested.length = 0;
+      if (homeless(step, doc)) told.add(step);
+    }
   }
 
   function begin(ops: DocOp[], extend: boolean, revision?: EditRevision, receipt?: { current?: EditReceipt }) {

@@ -112,6 +112,36 @@ describe("Undo beside other people's changes", () => {
     expect(b.doc().get(B)).toMatchObject({ x: 0 });
   });
 
+  it("goes on to the steps before one whose frame somebody removed, and takes that one once the frame is back", async () => {
+    const frame = rect({ kind: "frame", x: 1000, w: 500, h: 500, ...at("V") });
+    const b = await open([[F, frame], [A, rect(at("V", F))], [B, rect(at("W"))], [C, rect(at("X"))]]);
+    await b.did([{ op: "update", id: B, patch: { x: 90 } }]);
+    await b.did([{ op: "update", id: C, patch: { x: 70 } }]);
+    await b.did([{ op: "update", id: A, patch: { text: "Mine" } }]);
+    await b.did(removeOps(b.doc(), b.layout().tree, [A]));
+    await b.other(F, null);
+    await b.travel("undo");
+    expect(b.failed).toHaveBeenCalledTimes(1);
+    expect(String(b.failed.mock.calls[0]?.[0])).toContain("The original frame is missing");
+    expect(b.doc().get(C)).toMatchObject({ x: 70 });
+    // Said once: the next presses take back what was done before it.
+    await b.travel("undo");
+    expect(b.doc().get(C)).toMatchObject({ x: 0 });
+    await b.travel("undo");
+    expect(b.doc().get(B)).toMatchObject({ x: 0 });
+    expect(b.failed).toHaveBeenCalledTimes(1);
+    // Nothing else is left: the reason is said again, and nothing is lost.
+    await b.travel("undo");
+    expect(b.failed).toHaveBeenCalledTimes(2);
+    expect(b.steps).toEqual({ undo: 2, redo: 2 });
+    await b.other(F, frame as unknown as Record<string, unknown>);
+    await b.travel("undo");
+    expect(b.doc().get(A)).toMatchObject({ parent: { id: F }, text: "Mine" });
+    await b.travel("undo");
+    expect((b.doc().get(A) as { text?: string }).text ?? "").toBe("");
+    expect(b.steps).toEqual({ undo: 0, redo: 4 });
+  });
+
   it("does not bring back a line to a shape that is gone: nobody could see it, and it would count as a shape of the board", async () => {
     const b = await open([...three(), [L, connector({ ...at("c"), from: { shape: A, side: "auto" }, to: { shape: B, side: "auto" } })]]);
     await b.did(removeOps(b.doc(), b.layout().tree, [A]));
