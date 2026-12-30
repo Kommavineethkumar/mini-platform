@@ -13,7 +13,8 @@
 //              member's host ends up signed out
 //   ui         Portal > Members in Chrome: invite dialog, pending-invite list, revoke, role change, remove
 // Exit code 0 when every check passed. Results: <out>/report.json. Secrets never reach the output.
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -31,7 +32,6 @@ const pkg = resolve(val("--pkg", join(root, "packages/.local/dev.mini.portal.min
 const out = resolve(val("--out", join(tmpdir(), `mini-portal-members-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const withUi = !process.argv.includes("--no-ui");
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
-const SQLITE = process.env.SQLITE3 ?? "sqlite3";
 const PORTAL = "dev.mini.portal";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const run = Date.now().toString(36);
@@ -107,7 +107,16 @@ async function refused(status, method, path, token, body, code) {
   must(r.status === status && (!code || r.json?.error?.code === code), `${method} ${path.split("?")[0]}: wanted ${status}${code ? ` ${code}` : ""}, got ${r.status} ${redact(r.text).slice(0, 200)}`, { status: r.status, body: r.json });
   return r.json;
 }
-const sql = (q) => execFileSync(SQLITE, ["-cmd", ".timeout 8000", join(dataDir, "portal.db"), q], { encoding: "utf8" }).trim();
+/** Runs `q` on the portal's own file; a question answers with its first value. */
+const sql = (q) => {
+  const db = new DatabaseSync(join(dataDir, "portal.db"));
+  try {
+    db.exec("PRAGMA busy_timeout = 8000;");
+    if (/^\s*SELECT\b/i.test(q)) return String(Object.values(db.prepare(q).get() ?? { none: "" })[0]);
+    db.exec(q);
+    return "";
+  } finally { db.close(); }
+};
 const uniq = (p) => `${p}-${run}-${randomBytes(2).toString("hex")}`;
 const emailOf = (n) => `${n.toLowerCase()}@portal-members-e2e.test`;
 const PW = secret(randomBytes(12).toString("base64url"));
@@ -637,15 +646,19 @@ if (withUi) {
     const t = await raw("GET", "/me", uiPeople.zed.token);
     must(t.status === 401, `the removed person's token still works: ${t.status}`);
   }));
+  // Removed people open from the page's More; while they are open their tab shows, selected.
   const openRemoved = async (f) => {
-    const tab = f.getByRole("button", { name: /^Removed/ }).or(f.getByRole("tab", { name: /^Removed/ })).or(f.getByText(/^Removed$/)).first();
-    await tab.click({ timeout: 15000 });
+    await f.getByRole("button", { name: /^More/ }).first().click({ timeout: 15000 });
+    await f.getByRole("menuitem", { name: "Removed people" }).click({ timeout: 15000 });
+    await f.getByRole("radio", { name: "Removed" }).or(f.getByRole("tab", { name: "Removed" })).or(f.getByRole("button", { name: "Removed", exact: true })).first().waitFor({ timeout: 15000 });
   };
   const bodyText = (f) => renderedText(f.locator("body"), { timeout: 3000 }).catch(() => "");
   await check("ui: the Invited tab shows an invitation whose expiry is the epoch (expires_at=1) without any 1970 date", async () => withChrome(async (b) => {
     const { f } = await openMembers(b);
     await f.getByRole("button", { name: /^Invited/ }).or(f.getByText(/^Invited/)).first().click({ timeout: 15000 });
     const row = f.getByRole("row", { name: new RegExp(emailOf("eve")) });
+    // An invitation that has ended is folded away under the open ones.
+    await f.locator("summary", { hasText: "Joined or ended" }).click({ timeout: 15000 });
     await row.waitFor({ timeout: 15000 });
     const t = await renderedText(row, { timeout: 5000 });
     must(!/1970|Expired Jan/.test(t), `the expired invitation row shows an epoch date: ${t.replace(/\s+/g, " ")}`);

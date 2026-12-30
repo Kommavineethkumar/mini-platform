@@ -126,7 +126,8 @@ try {
   await check("a host that stops answering shows a readable error, not a blank or raw failure", async () => {
     await t.host.stop();
     await more("Refresh");
-    const alert = trouble.first();
+    // The live region is there before it has something to say.
+    const alert = trouble.filter({ hasText: /\S/ }).first();
     await alert.waitFor({ timeout: 15000 });
     await frame.getByRole("button", { name: "Try again", exact: true }).waitFor();
     const text = ((await alert.textContent()) ?? "").trim();

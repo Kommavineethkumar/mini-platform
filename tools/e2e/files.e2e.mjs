@@ -35,6 +35,13 @@ try {
   };
   let { page, frame } = await open();
   const rowsOf = (f) => f.locator(".file-row .file-name").allInnerTexts();
+  /** The names listed, once the list is `good`: a filter shows a moment after its press. What is listed at the end either way. */
+  const rowsWhen = async (f, good) => {
+    let rows = await rowsOf(f);
+    for (const end = Date.now() + 8000; !good(rows) && Date.now() < end; rows = await rowsOf(f)) await new Promise((r) => setTimeout(r, 50));
+    return rows;
+  };
+  const only = (...names) => (rows) => rows.join("|") === names.join("|");
   const row = (f, name) => f.locator(".file-row", { hasText: name }).first();
   const filter = (f) => f.getByLabel("Filter and search workspace files");
   const alertText = (f) => renderedText(f.getByRole("alert"));
@@ -61,22 +68,22 @@ try {
 
   await check("quick filters narrow the list (Files, Folders, Blocked, Recent, All)", async () => {
     await frame.getByRole("button", { name: "Folders", exact: true }).click();
-    assert.deepEqual(await rowsOf(frame), ["src"]);
+    assert.deepEqual(await rowsWhen(frame, only("src")), ["src"]);
     await frame.getByRole("button", { name: "Blocked", exact: true }).click();
-    assert.deepEqual(await rowsOf(frame), [".env"]);
+    assert.deepEqual(await rowsWhen(frame, only(".env")), [".env"]);
     await frame.getByRole("button", { name: "Files", exact: true }).click();
-    const files = await rowsOf(frame);
+    const files = await rowsWhen(frame, (rows) => rows.length >= 8);
     assert.ok(files.length >= 8 && !files.includes("src") && files.includes("notes.txt"), `${files}`);
     await frame.getByRole("button", { name: "Recent", exact: true }).click();
-    assert.deepEqual(await rowsOf(frame), ["big.txt"], "only the file the app opened on start is recent");
+    assert.deepEqual(await rowsWhen(frame, only("big.txt")), ["big.txt"], "only the file the app opened on start is recent");
     await frame.getByRole("button", { name: "All", exact: true }).click();
-    assert.ok((await rowsOf(frame)).length >= 12);
+    assert.ok((await rowsWhen(frame, (rows) => rows.length >= 12)).length >= 12);
   });
 
   await check("typing filters by name; a content word finds files in subfolders; no match says so; clearing restores", async () => {
     await filter(frame).fill("note");
     await frame.waitForFunction(() => document.querySelectorAll(".file-row").length === 1);
-    assert.deepEqual(await rowsOf(frame), ["notes.txt"]);
+    assert.deepEqual(await rowsWhen(frame, only("notes.txt")), ["notes.txt"]);
     await filter(frame).fill("needle");
     await frame.waitForFunction(() => document.querySelectorAll(".file-row").length >= 2);
     const hits = (await rowsOf(frame)).join("|");

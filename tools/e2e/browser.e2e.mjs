@@ -168,20 +168,15 @@ try {
   });
 
   // Preview mode has no native webview, so a results page cannot be read here: the action must say so plainly, never invent results.
-  await check("agent action browser.search.v1: refuses empty words, opens the engine's results in an agent tab and says it could not read them", async () => {
+  await check("agent action browser.search.v1: refuses empty words, and outside the desktop app says at once that an agent tab can't open pages here", async () => {
     const bad = await invoke("browser.search.v1", { query: "   " });
     assert.equal(bad.status, 400); assert.equal(bad.body.error.code, "invalid_input"); assert.equal(bad.body.error.message, "Say what to search for.");
+    const asked = Date.now();
     const r = await invoke("browser.search.v1", { query: "mini e2e search", limit: 3 });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-    const out = r.body.output;
-    assert.equal(out.query, "mini e2e search");
-    assert.equal(typeof out.engine, "string");
-    assert.equal(out.ok, false, JSON.stringify(out));
-    assert.ok(["unreadable", "no_results", "blocked"].includes(out.reason), out.reason);
-    assert.equal(out.injection.flagged, false);
-    assert.ok(out.untrusted && out.tabId, JSON.stringify(out));
-    const listed = (await invoke("browser.tabs.list.v1")).body.output.tabs;
-    assert.ok(listed.some((x) => x.id === out.tabId && /mini(\+|%20)e2e(\+|%20)search/.test(x.url)), JSON.stringify(listed.map((x) => x.url)));
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.equal(r.body.error.code, "unsupported_role");
+    assert.match(r.body.error.message, /needs the Mini desktop app/);
+    assert.ok(Date.now() - asked < 10_000, `it took ${Date.now() - asked} ms to say so`);
   });
 
   await check("tab.new action opens a fresh start-page tab in the open view", async () => {
