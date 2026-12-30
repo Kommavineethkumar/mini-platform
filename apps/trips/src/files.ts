@@ -164,11 +164,12 @@ function pieceOf(e: IcsFound): Piece {
   return { ...base, to: e.start.day, kind: "item", item: { text: title, day: e.start.day, ...(start.time ? { time: start.time } : {}), ...(note ? { note } : {}) } };
 }
 
-/** Planners give a stay as two events, one for each end. Together they are one booking. */
+/** Planners give a stay as two events, one for each end. Together they are one booking. What Trips wrote itself is told apart already:
+ *  "Check in at the hotel" is a line of the plan there. */
 function joinStays(events: readonly IcsFound[]): IcsFound[] {
   const out: IcsFound[] = [], waiting = new Map<string, IcsFound>();
   for (const e of [...events].sort((a, b) => (`${a.start.day}${a.start.time ?? ""}` < `${b.start.day}${b.start.time ?? ""}` ? -1 : 1))) {
-    const m = /^check[- ]?(in|out)(?: at)?\s*[:–-]?\s+(\S.*)$/i.exec(e.title), name = m?.[2]?.trim() ?? "";
+    const m = e.uid.endsWith(HOST) ? null : /^check[- ]?(in|out)(?: at)?\s*[:–-]?\s+(\S.*)$/i.exec(e.title), name = m?.[2]?.trim() ?? "";
     if (m?.[1]?.toLowerCase() === "in") {
       const stay = { ...e, title: name, categories: "Lodging" };
       out.push(stay);
@@ -238,12 +239,16 @@ export function planCalendar(read: CalendarRead, where: Where): Plan {
   const here = where.kind === "trip" ? where.contents : { plan: [], bookings: [] };
   const ids = new Set([...here.plan, ...here.bookings].map((x) => x.id));
   const marks = new Set([...here.plan.map((p) => markOf(p.text, p.day, p.time)), ...here.bookings.map((b) => markOf(b.title, b.from, b.fromTime))]);
+  // The same twice in the file itself is one thing given twice, unless its code says that there are two, or Trips wrote both.
+  const given = new Set<string>();
   let items = here.plan.length, bookings = here.bookings.length;
   for (const p of inside) {
     const before = where.kind === "trip" && p.uid ? where.came(p.uid) : undefined;
     const mark = p.kind === "item" ? markOf(p.item.text, p.item.day, p.item.time) : markOf(p.booking.title, p.booking.from, p.booking.fromTime);
     if ((before !== undefined && ids.has(before)) || (p.ownId !== undefined && ids.has(p.ownId)) || marks.has(mark)) { plan.known++; continue; }
-    marks.add(mark);
+    const again = `${mark}\n${p.kind === "item" ? "" : p.booking.code ?? ""}`;
+    if (p.ownId === undefined && given.has(again)) { plan.known++; continue; }
+    given.add(again);
     if (p.kind === "item" ? items >= PLAN_MAX : bookings >= BOOKINGS_MAX) { plan.left.push({ text: titleOf(p), reason: "full" }); continue; }
     if (p.kind === "item") items++; else bookings++;
     plan.pieces.push(p);

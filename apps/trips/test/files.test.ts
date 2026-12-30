@@ -194,6 +194,24 @@ describe("taking an import back", () => {
   });
 });
 
+describe("a trip that Trips saved itself", () => {
+  it("comes back with two rooms booked for one evening, and with what the plan says of checking in", async () => {
+    const id = await add();
+    for (const code of ["ROOM1", "ROOM2"]) await run("trips.booking.add.v1", { trip: id, type: "stay", title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", to: "2027-05-17", code });
+    await run("trips.plan.add.v1", { trip: id, text: "Check in at Ana’s flat", day: "2027-05-17" });
+    await run("trips.plan.add.v1", { trip: id, text: "Check out at Ana’s flat", day: "2027-05-19" });
+    await run("trips.plan.add.v1", { trip: id, text: "Swim", day: "2027-05-18" });
+    await run("trips.plan.add.v1", { trip: id, text: "Swim", day: "2027-05-18" });
+    const { text } = await run("trips.export.v1", { trip: id, bookings: true });
+    await run("trips.delete.v1", { trip: id });
+    const back = inside((await bring(text)).trip?.id ?? "");
+    expect(back.bookings.map((b) => b.code).sort()).toEqual(["ROOM1", "ROOM2"]);
+    expect(back.plan.map((p) => `${p.day} ${p.text}`).sort()).toEqual(["2027-05-17 Check in at Ana’s flat", "2027-05-18 Swim", "2027-05-18 Swim", "2027-05-19 Check out at Ana’s flat"]);
+    // A second time there is nothing new in it.
+    expect(await look(text)).toMatchObject({ adds: 0 });
+  });
+});
+
 describe("hostile files", () => {
   it("refuses what is not a calendar, too large or empty", async () => {
     await expect(look("name,amount\n")).rejects.toThrow("This is not a calendar file.");
