@@ -70,9 +70,10 @@ it("remembers what was read, across two windows and broken storage", () => {
   expect(r.some(x => isNew(x, 10))).toBe(false);
 });
 
-it("tidies only my own old entries under check-ins that left the list, sooner when the room is nearly full", () => {
+it("keeps what the calendar still shows while there is room, then tidies only my own old entries, sooner when it is nearly full", () => {
   const all = [reply("gone", "old", NOW - 31 * DAY), reply("week", "old", NOW - 7 * DAY), reply("now", "old", NOW - 1000), reply("listed", "c1", NOW - 90 * DAY), reply("theirs", "old", NOW - 90 * DAY, "u2"), reply("wait", "old", NOW - 90 * DAY, "u1", { pending: true })];
-  expect(outdated(all, "u1", [{ id: "c1" }], NOW, 2000)).toEqual(["r:gone"]);
+  expect(outdated(all, "u1", [{ id: "c1" }], NOW, 2000)).toEqual([]);
+  expect(outdated(all, "u1", [{ id: "c1" }], NOW, 12)).toEqual(["r:gone"]);
   expect(outdated(all, "u1", [{ id: "c1" }], NOW, 6)).toEqual(["r:gone", "r:week"]);
 });
 

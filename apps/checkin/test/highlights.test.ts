@@ -46,9 +46,10 @@ describe("what is kept", () => {
     expect(momentsOf([mark(old, "Older", "u3")], { ...look, feed: full })[0]).toMatchObject({ line: "Older", listed: false });
   });
 
-  it("lets my old short answers go, and nothing else", () => {
+  it("lets my old short answers go once their room is needed, and nothing else", () => {
     const gone = NOW - 31 * DAY, x = (on: string, by: string) => entry(reactId(on, by), by, { kind: "react", on, say: ["well"], name: "" }, gone);
-    expect(outdated([x("zz", "me"), x("zz", "u3"), x("2", "me"), mark(post("zz", 1, "u1", "- A"), "A", "me", "u1", gone)], "me", feed, NOW)).toEqual([reactId("zz", "me")]);
+    expect(outdated([x("zz", "me"), x("zz", "u3"), x("2", "me"), mark(post("zz", 1, "u1", "- A"), "A", "me", "u1", gone)], "me", feed, NOW, 8)).toEqual([reactId("zz", "me")]);
+    expect(outdated([x("zz", "me")], "me", feed, NOW, 2000)).toEqual([]);
   });
 });
 

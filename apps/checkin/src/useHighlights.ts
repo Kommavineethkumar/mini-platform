@@ -111,12 +111,12 @@ export function useHighlights({ on, ctx, client, feed }: { /** A project is show
   const roomFor = (id: string): boolean => !!room?.get(id) || entries.length < COLLAB_LIMITS.roomEntries;
   const myName = nameToKeep(self?.name);
 
-  // My own short answers go once their check-in has left the list. Once for each reading of the list.
+  // My own short answers under check-ins that have left the list go when the room fills up. Once for each reading of the list.
   const tidied = useRef<Update[] | null>(null);
   useEffect(() => {
     if (!room || !canWrite || state.status !== "live" || !feed?.length || tidied.current === feed) return;
     tidied.current = feed;
-    const old = outdated(entries, me, feed, Date.now());
+    const old = outdated(entries, me, feed, Date.now(), COLLAB_LIMITS.roomEntries);
     if (old.length) void room.batch(old.map(id => ({ op: "del" as const, id }))).catch(() => { /* tried again with the next reading */ });
   }, [room, canWrite, state.status, feed, entries, me]);
 

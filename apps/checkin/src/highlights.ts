@@ -11,7 +11,7 @@
 import { authorId, isAutomatic, isCapped, parseCheckin, sameWords } from "./checkinBody";
 import { bare, type Update } from "./core";
 import { dateWords } from "./days";
-import { hash } from "./replies";
+import { hash, keepFor } from "./replies";
 import { listNames, type Person } from "./round";
 import { weekStart } from "./weeks";
 
@@ -226,11 +226,10 @@ export function newsTitle(news: readonly News[]): string {
 
 // ------------------------------------------------------------------ keeping the room from filling up
 
-const KEEP_MS = 30 * 86_400_000;
-/** My own short answers under check-ins that have left the list: nobody can see them there. Highlights and thanks stay. */
-export function outdated(entries: readonly HighlightEntry[], me: string, feed: readonly Pick<Update, "id">[], now: number): string[] {
-  const listed = new Set(feed.map(u => u.id));
-  return entries.filter(e => e.value.kind === "react" && e.by === me && !e.pending && !listed.has(e.value.on) && now - e.at > KEEP_MS).map(e => e.id);
+/** My own short answers under check-ins that have left the list, once their room is needed (keepFor in replies.ts). Highlights and thanks stay. */
+export function outdated(entries: readonly HighlightEntry[], me: string, feed: readonly Pick<Update, "id">[], now: number, limit: number): string[] {
+  const listed = new Set(feed.map(u => u.id)), keep = keepFor(entries.length, limit);
+  return entries.filter(e => e.value.kind === "react" && e.by === me && !e.pending && !listed.has(e.value.on) && now - e.at > keep).map(e => e.id);
 }
 
 /** Who wrote a check-in, as an entry keeps it. */

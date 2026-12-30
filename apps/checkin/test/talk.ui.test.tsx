@@ -236,7 +236,14 @@ it("says when the room is full", async () => {
   expect(entry("2").textContent).toContain("Deleting some of your own makes room.");
 });
 
-it("tidies my own old replies under check-ins that left the list, once", async () => {
+it("keeps my old replies under check-ins that left the list, as the calendar still shows them", async () => {
+  room.says("mine", "gone", "x", "me1", NOW - 40 * 24 * HOUR);
+  await mount(App);
+  expect(room.batch).not.toHaveBeenCalled();
+});
+
+it("tidies my own old replies under check-ins that left the list when the room fills up, once", async () => {
+  for (let i = 0; i < 1000; i++) room.says(`more${i}`, "2", "x", "u1", NOW - HOUR);
   room.says("mine", "gone", "x", "me1", NOW - 40 * 24 * HOUR);
   room.says("theirs", "gone", "x", "u1", NOW - 40 * 24 * HOUR);
   await mount(App);

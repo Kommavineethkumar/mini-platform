@@ -122,15 +122,18 @@ export function withSeen(seen: Seen, other: Seen, on: string, to: number): Seen 
 
 // ------------------------------------------------------------------ keeping the room from filling up
 
-/** Replies to a check-in that is no longer in the list go after this long; near the room's limit they go after a day. */
+/**
+ * How long something under a check-in that has left the list is kept. The calendar still goes back to that check-in with all that was
+ * said of it, so nothing goes while the room is less than half full. Then it goes after a month, and near the limit after a day.
+ */
 const KEEP_MS = 30 * 86_400_000, KEEP_FULL_MS = 86_400_000;
-const NEARLY_FULL = 0.9;
+export const keepFor = (entries: number, limit: number): number => entries >= limit * 0.9 ? KEEP_FULL_MS : entries >= limit / 2 ? KEEP_MS : Infinity;
 
 /**
- * My own entries that nobody can see here any more: their check-in has left the list. Never anyone else's. The day's grace is for
- * a check-in that was posted since the list was last read.
+ * My own entries that make room by going: their check-in has left the list. Never anyone else's. The day's grace is for a check-in
+ * that was posted since the list was last read.
  */
 export function outdated(entries: readonly TalkEntry[], me: string, feed: readonly Pick<Update, "id">[], now: number, limit: number): string[] {
-  const listed = new Set(feed.map(u => u.id)), keep = entries.length >= limit * NEARLY_FULL ? KEEP_FULL_MS : KEEP_MS;
+  const listed = new Set(feed.map(u => u.id)), keep = keepFor(entries.length, limit);
   return entries.filter(e => e.by === me && !e.pending && !listed.has(e.value.on) && now - e.at > keep).map(e => e.id);
 }
