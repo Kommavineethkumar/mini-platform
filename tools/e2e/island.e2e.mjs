@@ -7,8 +7,8 @@ import { renderedText } from "./rendered-text.mjs";
 
 const t = await setup();
 const { host } = t;
-const call = async (path, body) => {
-  const r = await fetch(`${host.url}${path}`, { method: "POST", headers: { Authorization: `Bearer ${host.shellToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const call = async (path, body, method = "POST") => {
+  const r = await fetch(`${host.url}${path}`, { method, headers: { Authorization: `Bearer ${host.shellToken}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return { status: r.status, json: await r.json().catch(() => ({})) };
 };
 const invoke = (action, input) => call("/api/v1/actions/invoke", { action, input });
@@ -49,14 +49,14 @@ try {
     assert.equal(await page.getByRole("dialog").count(), 0);
   });
 
-  await check("pane: says what the island is and that Voice is not installed (no Start voice button)", async () => {
+  await check("pane: says what the island is, and nothing of Voice while Voice is not installed", async () => {
     // biome-ignore lint/performance/useDomNodeTextContent: asserts on the text a person can see, not hidden nodes
     const txt = await pane.evaluate(() => document.body.innerText);
-    assert.match(txt, /The island in the middle of the top bar shows what is happening/);
-    assert.match(txt, /Voice is not installed, so the island shows activities only\./);
+    assert.match(txt, /The island is the pill in the middle of the top bar\. It shows what your apps are doing/);
+    assert.doesNotMatch(txt, /voice/i);
     assert.equal(await pane.getByRole("button", { name: "Start voice" }).count(), 0);
     assert.equal(await pane.locator("select").inputValue(), "3", "the documented default is 3 entries");
-    assert.equal(await pane.getByRole("switch", { name: "Voice button" }).getAttribute("aria-checked"), "true");
+    assert.equal(await pane.getByRole("switch", { name: "Voice button" }).count(), 0);
   });
 
   await check("bar: with nothing running the island rests as an idle 'Mini' pill", async () => {
@@ -68,9 +68,12 @@ try {
     await host.install("dev.mini.focus");
     const r = await invoke("focus.session.start.v1", { minutes: 15, title: "Writing" });
     assert.equal(r.status, 200, JSON.stringify(r.json));
-    await waitUntil(async () => /^Focus · 1[45]m left$/.test(await pillText(page)), "Focus pill");
+    const time = async () => renderedText((await bar(page)).locator(".pill .d-num").first());
+    await waitUntil(async () => /^Focus$/.test(await pillText(page)) && /^1[45]:\d\d$/.test(await time()), "Focus pill");
+    const first = await time();
+    await waitUntil(async () => (await time()) < first, "the pill counts down");
     // The app's name arrives with the shell's app list, a moment after the entry itself.
-    await waitUntil(async () => /^Focus, Focus · 1[45]m left\. Open activity$/.test(await (await bar(page)).locator(".pill").first().getAttribute("aria-label")), "pill label names the app 'Focus'");
+    await waitUntil(async () => /^Focus, Focus, Counting down to the end of the block, 1[45]:\d\d\. Open activity$/.test(await (await bar(page)).locator(".pill").first().getAttribute("aria-label")), "pill label names the app 'Focus'");
   });
 
   await check("card: clicking the pill opens the list; clicking it again, or clicking outside it, closes it", async () => {
@@ -116,23 +119,38 @@ try {
   });
 
   await check("bar: finishing the session shows it as a finished entry; cancelling a new one clears it", async () => {
-    const b = await bar(page);
+    const label = async () => (await bar(page)).locator(".pill").first().getAttribute("aria-label");
     await invoke("focus.session.cancel.v1", {});
     const r = await invoke("focus.session.start.v1", { minutes: 15, title: "Reading" });
     assert.equal(r.status, 200, JSON.stringify(r.json));
     await waitUntil(async () => /Focus/.test(await pillText(page)), "second Focus pill");
     const c = await invoke("focus.session.complete.v1", {});
     assert.equal(c.status, 200, JSON.stringify(c.json));
-    await waitUntil(async () => (await (await bar(page)).locator(".pill").first().getAttribute("aria-label")).includes("finished") || (await (await bar(page)).locator(".pill.idle").count()) > 0, "finished or idle after completing");
-    void b;
+    await waitUntil(async () => /^Focus, Focus block complete, .*finished\. Open activity$/.test(await label()), "finished after completing");
+    await invoke("focus.session.start.v1", { minutes: 15, title: "Sorting" });
+    await waitUntil(async () => /1[45]:\d\d\. Open activity$/.test(await label()), "third Focus pill");
+    const gone = await invoke("focus.session.cancel.v1", {});
+    assert.equal(gone.status, 200, JSON.stringify(gone.json));
+    await waitUntil(async () => !/\d\d:\d\d/.test(await label()), "nothing counts down after cancelling");
   });
 
   // Opening Focus from the card replaced the Island pane in the workspace: open it again the way a person does.
+  await check("Voice: installed afterwards, its link comes up; the page then speaks of it and the bar gets its button", async () => {
+    await host.install("dev.mini.voice");
+    await waitUntil(async () => (await bar(page)).getByRole("button", { name: "Start voice" }).count(), "Start voice beside the pill");
+    const v = await t.open("dev.mini.island", { fresh: true, shell: "Island", view: "main", w: 1100, h: 700 });
+    await v.frame.getByText("Voice is connected.", { exact: false }).waitFor();
+    await v.frame.getByRole("button", { name: "Start voice" }).waitFor();
+    assert.equal(await v.frame.getByRole("switch", { name: "Voice button" }).getAttribute("aria-checked"), "true", "on by default");
+    await v.page.close();
+  });
+
   await check("settings: Entries shown and Voice button are saved and survive reloading the shell page", async () => {
     const p1 = await t.open("dev.mini.island", { fresh: true, shell: "Island", view: "main", w: 1100, h: 700 });
     await p1.frame.locator("select").selectOption("2");
     await p1.frame.getByRole("switch", { name: "Voice button" }).click();
     assert.equal(await p1.frame.getByRole("switch", { name: "Voice button" }).getAttribute("aria-checked"), "false");
+    await waitUntil(async () => !(await (await bar(p1.page)).getByRole("button", { name: "Start voice" }).count()), "the button beside the pill goes with the switch");
     await p1.page.waitForTimeout(800);
     await p1.page.reload();
     const again = await waitUntil(async () => { const f = view(p1.page, "main"); if (f) { await f.waitForSelector("select", { timeout: 3000 }); return f; } return null; }, "island pane restored after reload", 30000);
@@ -150,8 +168,14 @@ try {
   });
 
   await check("settings: Entries shown is clamped: a value outside 1-5 saved by hand shows as the nearest allowed", async () => {
-    const p3 = await t.open("dev.mini.island", { fresh: true, shell: "Island", view: "main", settings: { maxVisible: 99, voiceButton: true } });
-    void p3; // the dev-host shell hands settings in `init`; the real host serves the saved ones, so this only asserts the page still renders
+    for (const [saved, shown] of [[99, "5"], [0, "1"]]) {
+      const r = await call("/api/v1/apps/dev.mini.island/settings", { maxVisible: saved }, "PUT");
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      const p3 = await t.open("dev.mini.island", { fresh: true, shell: "Island", view: "main", w: 1100, h: 700 });
+      assert.equal(await p3.frame.locator("select").inputValue(), shown, `saved ${saved}`);
+      await p3.page.close();
+    }
   });
 } finally { await t.close(); }
-done(t.errors);
+// Chrome's notes on the shell page's own stylesheet preload say nothing about the island.
+done(t.errors.filter((e) => !/preload/.test(e)));
