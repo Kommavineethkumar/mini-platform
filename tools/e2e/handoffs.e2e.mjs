@@ -64,12 +64,12 @@ async function bringForward(page, name, app) {
 }
 
 const t = await setup();
-// Creative may not read the list of installed apps here, so its send asks and is refused (403) before it opens the other
-// app anyway (handoff.ts sendTo): those refusals are designed, and counted below. Chrome's note about a dialog's field
+// A send asks for nothing it may not have: refusals (403) are counted below. A Mini without the Browser app answers 422 to
+// Builder's and Creative's question for website data, which is what they ask it for. Chrome's note about a dialog's field
 // not being autofocused in a cross-origin frame, and its permissions-policy line when an app frame moves focus before the
 // person has pressed anything in it, are about the browser's rules for frames, not a fault.
 const refused = [];
-const consoleOk = (e) => /^\[dev\.mini\.creative\] error: (Failed to load resource: the server responded with a status of 403|Blocked autofocusing on a <input> element in a cross-origin subframe|Permissions policy violation: focus-without-user-activation is not allowed in this document)/.test(e)
+const consoleOk = (e) => /^\[dev\.mini\.creative\] error: (Failed to load resource: the server responded with a status of 422|Blocked autofocusing on a <input> element in a cross-origin subframe|Permissions policy violation: focus-without-user-activation is not allowed in this document)/.test(e)
   // Chrome's notes on the shell page's own stylesheet preload.
   || /^\[dev\.mini\.creative\] warning: (A preload for '[^']+' is found, but is not used|The resource [^ ]+ was preloaded using link preload but not used)/.test(e);
 try {
@@ -143,7 +143,8 @@ try {
     await snap(page, `handoffs-creative-offer-${theme}`);
     await sheet.getByRole("button", { name: "Start session" }).click();
     await creative.locator("main.session").waitFor();
-    await creative.locator("header.bar .origin", { hasText: "From Canvas: Offsite ideas" }).waitFor();
+    // The session has the board's own title, so the line under it says only which app it came from.
+    await creative.locator("header.bar .origin", { hasText: /From Canvas\s*$/ }).waitFor();
     for (const idea of ["Lunch at the market", "Walk and talk on Friday", "A quiz night"]) await creative.locator(".card", { hasText: idea }).first().waitFor();
   });
 
@@ -191,7 +192,7 @@ try {
     assert.equal(await creative.locator("main.session").count(), 0);
     await sheet.getByRole("button", { name: "Cancel" }).click();
     // Cancel goes back to the session that was open, as it was.
-    await creative.locator("header.bar .origin", { hasText: "From Canvas: Offsite ideas" }).waitFor();
+    await creative.locator("header.bar .origin", { hasText: /From Canvas\s*$/ }).waitFor();
   });
 
   await check("Builder -> Canvas: Put on a board lands with From Builder, and Open in Builder goes back to the app", async () => {
@@ -205,10 +206,7 @@ try {
     await builder.locator(".bd-working").waitFor({ timeout: 20000 });
   });
 
-  await check("the only refusals were Creative asking for the list of installed apps, once for each of its two sends", async () => {
-    // Chrome may write one refused request to the console more than once, so the responses are what is counted.
-    assert.deepEqual(refused, ["GET /api/v1/apps?context=current", "GET /api/v1/apps?context=current"]);
-  });
+  await check("no app was refused anything on the way", async () => { assert.deepEqual(refused, []); });
 } finally {
   await t.close();
 }
