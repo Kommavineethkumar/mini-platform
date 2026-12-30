@@ -6130,7 +6130,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           onAnswer={answerWarm} onIdea={(text) => add(RESULT_LANE[kind], text)} onFinish={finishWarm} onLand={landWarm} onClose={() => setWarmClosed(warm.key)}
           onAgain={() => { setDealFrom(nextDeal(warm.game, kind, warm.ask)); setWarmDealing(warm.game); }} />
       )}
-      {room && !loading && draftRound && <DraftStrip people={drafters} done={imDone} onDone={setImDone} />}
+      {room && !loading && draftRound && <DraftStrip people={drafters} nameless={namesOff} done={imDone} onDone={setImDone} />}
       {room && !loading && <EchoLine echoes={echoes} me={me.name} host={lanesRef} />}
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} coins={coinsOn} />

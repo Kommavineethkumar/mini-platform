@@ -96,11 +96,13 @@ export function useDraftPeople(room: Room<Item> | null, me: Person, mine: Draft 
 /** How many faces the strip shows; the rest are counted. */
 const FACES = 8;
 
-/** The strip under the round's line: a face for each person here, lit by what they are doing, and "I'm done". */
-export function DraftStrip({ people, done, onDone }: { people: readonly DraftPerson[]; done: boolean; onDone: (done: boolean) => void }) {
+/** The strip under the round's line: a face for each person here, lit by what they are doing, and "I'm done".
+ *  `nameless`, while names are off: how many write and how many are done, and no face but your own. */
+export function DraftStrip({ people, done, nameless = false, onDone }: { people: readonly DraftPerson[]; done: boolean; nameless?: boolean; onDone: (done: boolean) => void }) {
   const all = allDone(people);
-  const shown = people.slice(0, FACES);
-  const more = people.length - shown.length;
+  const faces = nameless ? people.filter((p) => p.me) : people;
+  const shown = faces.slice(0, FACES);
+  const more = faces.length - shown.length;
   return (
     <section class={`draft-strip${all ? " all-done" : ""}`} aria-label="Who is writing">
       <ul class="draft-faces">

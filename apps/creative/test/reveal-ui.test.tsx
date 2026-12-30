@@ -108,6 +108,16 @@ describe("reveal together", () => {
     expect(root.querySelector('.draft-strip [aria-label="You: done"]')).not.toBeNull();
   });
 
+  it("with names off says how many are writing, never who", async () => {
+    const now = Date.now(), starts = now - 10_000;
+    fx.presence = [{ id: "ben", name: "Ben", hue: 2, live: { "creative.draft": { r: starts, lane: "ideas", done: false } } }];
+    await open({ labsRound: true, labsReveal: true }, [...roundRows(starts, now + 60_000), { id: "names", value: { t: "names", off: true, by, at: starts } }]);
+    const strip = root.querySelector(".draft-strip");
+    expect(strip?.textContent).toContain("1 writing");
+    expect(strip?.outerHTML).not.toContain("Ben");
+    expect(strip?.querySelectorAll(".draft-face")).toHaveLength(1);
+  });
+
   it("ends the round on the shared three-second count when it is finished early", async () => {
     const now = Date.now();
     const room = await open({ labsRound: true, labsReveal: true }, roundRows(now - 10_000, now + 60_000));
