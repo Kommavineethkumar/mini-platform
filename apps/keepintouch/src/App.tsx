@@ -155,7 +155,8 @@ export function App() {
   /** Runs a change, reads everything again and says it, with the way back. A problem goes to whoever asked. */
   async function change(said: string, work: () => Promise<Pick<Changed, "person"> & { undo?: Undo | null }>) {
     const r = await work();
-    setDialog(null);
+    // Only the form it came from closes: another may have been opened while it was saved.
+    setDialog((now) => (now === dialog ? null : now));
     await reload();
     say(said, undefined, r.undo);
   }

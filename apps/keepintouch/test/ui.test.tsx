@@ -350,6 +350,29 @@ describe("one person", () => {
     await act(async () => { [...document.querySelectorAll<HTMLElement>(".mini-toast")].find((t) => t.textContent?.includes("Note removed"))?.querySelector<HTMLElement>("button")?.click(); }); await settle();
     expect(side()).toMatch(/No peanuts.*Maps/);
   });
+  it("adds a line once however often Enter is pressed, and keeps what is written while it is saved", async () => {
+    const call = shell.call, waiting: (() => void)[] = [];
+    shell.call = async (action, input) => { if (action === "keepintouch.note.add.v1") await new Promise<void>((go) => { waiting.push(go); }); return call(action, input); };
+    const field = await type("Something worth remembering", "Peanuts");
+    await key(field, "Enter"); await key(field, "Enter");
+    expect(field.value).toBe("");
+    await type("Something worth remembering", "Maps");
+    while (waiting.length) { waiting.shift()?.(); await settle(); }
+    expect(field.value).toBe("Maps");
+    expect(side().match(/Peanuts/g)).toHaveLength(1);
+    shell.call = async (action, input) => { if (action === "keepintouch.note.add.v1") throw new Error("This device is full."); return call(action, input); };
+    await key(field, "Enter");
+    expect([field.value, side().includes("This device is full.")]).toEqual(["Maps", true]);
+  });
+  it("leaves a form open that was opened while a line was being saved", async () => {
+    const call = shell.call, waiting: (() => void)[] = [];
+    shell.call = async (action, input) => { if (action === "keepintouch.note.add.v1") await new Promise<void>((go) => { waiting.push(go); }); return call(action, input); };
+    await key(await type("Something worth remembering", "Peanuts"), "Enter");
+    await press("More for Ravi"); await press("Edit…"); await type("How you know them", "From school");
+    waiting[0]?.(); await settle();
+    expect(side()).toContain("Peanuts");
+    expect(dialog()?.textContent).toContain("Edit person");
+  });
   it("keeps gift ideas until they are given", async () => {
     await press("Add a gift idea");
     await key(await type("A gift idea", "Headlamp"), "Enter");

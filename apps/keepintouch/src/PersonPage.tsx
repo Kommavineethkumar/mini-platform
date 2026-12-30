@@ -32,10 +32,14 @@ function AddLine({ keep, label, placeholder, button, onAdd, onLeave }: { keep: s
   const setText = (v: string) => { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); onDevice.keep(keep, v); show(v); };
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
+  /** The line is empty at once for the next one. One after the other, and one that could not be kept is back in the line, before what was written since. */
+  const line = useRef<Promise<void>>(Promise.resolve());
   async function add() {
     if (!text.trim()) return;
-    try { await onAdd(text); setText(""); setError(""); } catch (e) { setError(explain(e)); }
+    setText(""); setError("");
     box.current?.querySelector("input")?.focus();
+    line.current = line.current.then(() => onAdd(text)).then(() => {}, (e) => { const since = unsent.get(keep) ?? ""; setText(since ? `${text} ${since}` : text); setError(explain(e)); });
+    await line.current;
   }
   const written = !!text.trim();
   // Escape would put the person away, and the line with them: it steps out of the line first. The sheet a narrow pane shows them in
