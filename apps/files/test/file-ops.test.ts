@@ -3,6 +3,7 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { BOOKMARK_KEY, RECENT_KEY, TRASH_DIR, TRASH_PREFIX, nextFreeName, sortEntries, type FileEntry } from "../src/core";
 import { WORKSPACE } from "../src/policy";
+import { explain } from "../src/api";
 import { fakeCtx } from "./fake-ctx";
 
 const entry = (name: string, kind: "file" | "dir", size = 0, mtime: number | null = 0): FileEntry =>
@@ -212,6 +213,14 @@ describe("Trash", () => {
     expect([...f.store.keys()].filter((k) => k.startsWith(TRASH_PREFIX))).toEqual([]);
   });
 
+  it("says in words that a file on another disk can't go to Trash, and leaves it", async () => {
+    const f = fakeCtx({ "usb/a.txt": "x" });
+    failing(f, (cap, op) => cap === "host.fs" && op === "rename", Object.assign(new Error("the destination is on a different drive; rename needs the same one"), { code: "invalid_input" }));
+    await expect(worker["files.trash.v1"]({ path: "usb/a.txt" }, f.ctx)).rejects.toMatchObject({ code: "invalid_input", message: "“a.txt” is on another disk than Trash, so Files can’t move it there. It was left where it is." });
+    expect(f.files.has("usb/a.txt")).toBe(true);
+    expect([...f.store.keys()].filter((k) => k.startsWith(TRASH_PREFIX))).toEqual([]);
+  });
+
   it("takes a trashed file out of Recent and offers one undo that puts it back", async () => {
     const f = fakeCtx({ "a.txt": "x", "b.txt": "y" });
     await worker["files.read.v1"]({ path: "a.txt" }, f.ctx);
@@ -394,6 +403,19 @@ describe("copies, moves and duplicates without overwriting", () => {
     await expect(worker["files.copy.v1"]({ path: "gone.txt" }, f.ctx)).rejects.toMatchObject({ code: "not_found", message: "gone.txt no longer exists." });
     expect([...f.files.keys()].sort()).toEqual(["a.txt", "notes.md", "src/lib/x.ts"]);
   });
+});
+
+describe("what the disk refuses is said in words", () => {
+  it.each([
+    ["file: No space left on device (os error 28)", "There is no space left on the disk."],
+    ["path: Read-only file system (os error 30)", "This disk can only be read, so Files can’t change anything on it."],
+    ["the destination is on a different drive; rename needs the same one", "That is on another disk, and Files moves things on one disk only. Copy it there instead."],
+    ["file: File name too long (os error 36)", "This name is too long for the disk."],
+    ["folder: permission denied by the operating system", "This computer does not let Files do that here."],
+    ["path: Input/output error (os error 5)", "The disk did not answer as it should. If it is an external or a network disk, check that it is connected, then try again."],
+    ["folder: Stale file handle (os error 116)", "The disk did not answer as it should. If it is an external or a network disk, check that it is connected, then try again."],
+    ["file is larger than 10 MB", "file is larger than 10 MB"],
+  ])("%s", (said, words) => expect(explain(new Error(said))).toBe(words));
 });
 
 describe("the manifest declares the new actions honestly", () => {

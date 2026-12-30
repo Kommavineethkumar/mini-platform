@@ -4,6 +4,7 @@ import { platformKind } from "@mini/kit/src/platform";
 import type { Context } from "@mini/types";
 import type { ArriveInput } from "./across/receive";
 import type { RestoreReview } from "./core";
+import { plainError } from "./diskWords";
 import { type Own, tellOwn } from "./newhere/own";
 import type { PutBackAsk } from "./keepfolder/putBack";
 import type { RulesInput } from "./rules/engine";
@@ -86,5 +87,5 @@ export const api = {
 export function explain(error: unknown): string {
   const message = (error as { message?: string })?.message ?? String(error);
   if (/capability_not_granted|capability_not_declared/.test((error as { code?: string })?.code ?? "")) return "Files needs permission to read and write workspace files. Review its access in app settings.";
-  return message;
+  return plainError(message);
 }

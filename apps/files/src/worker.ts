@@ -16,6 +16,7 @@ import { type AnyActions, byRule, recorder } from "./history/record";
 import { type HistoryActions, takeBackActions } from "./history/takeBack";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
+import { OTHER_DISK } from "./diskWords";
 import { isKeptDir, KEPT_PREFIX } from "./keepfolder/keep";
 import { keepActions, type KeepActions } from "./keepfolder/keepActions";
 import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
@@ -815,6 +816,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(`${slot}/${name}`) });
     } catch (error) {
       try { await kv.remove(ctx, TRASH_PREFIX + id); await ctx.cap("host.fs", "remove", { path: hostPath(slot) }); } catch { /* an empty slot is harmless */ }
+      if (OTHER_DISK.test(String((error as { message?: unknown } | null)?.message))) throw coded("invalid_input", `“${name}” is on another disk than Trash, so Files can’t move it there. It was left where it is.`);
       throw error;
     }
     // Its mark (flags/) goes to Trash and comes back with it.
