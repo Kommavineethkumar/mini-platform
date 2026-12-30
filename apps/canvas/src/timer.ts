@@ -43,19 +43,38 @@ export function addMinute(t: LiveTimer, now: number): LiveTimer {
   return { end: now + more, len: Math.min(TIMER_MAX_MS, Math.max(t.len, more)) };
 }
 
+/** Less than this is the way a heartbeat takes, not a clock that is wrong. */
+const CLOCK_SLACK_MS = 2000;
+type Beat = { session?: string; at?: number };
+/**
+ * How far this computer's clock is ahead of each teammate's: a heartbeat says when it was sent, by their clock. A timer ends by its
+ * starter's clock, so on a computer some minutes off it would show another time, or be over at once. The least seen counts: the rest is delay.
+ */
+export function peerClocks(): (peers: readonly Beat[], now: number) => (peer: Beat) => number {
+  const seen = new Map<string, { at: number; ahead: number }>();
+  return (peers, now) => {
+    for (const { session, at } of peers) {
+      if (!session || !finite(at) || at <= 0) continue;
+      const was = seen.get(session);
+      if (was?.at !== at) seen.set(session, { at, ahead: Math.min(was?.ahead ?? Infinity, now - at) });
+    }
+    return ({ session }) => { const ahead = (session && seen.get(session)?.ahead) || 0; return Math.abs(ahead) < CLOCK_SLACK_MS ? 0 : ahead; };
+  };
+}
+
 /** The timer shown in the corner. */
 export interface Shown { who: string; hue: number; mine: boolean; end: number; len: number }
 
 /**
  * Which timer the corner shows: the one that ends first among mine and everyone's on the board, while it runs or has
- * only just run out. Null when there is none.
+ * only just run out. Null when there is none. A teammate's end is told by this computer's clock (`ahead`, see `peerClocks`).
  */
-export function shownTimer(mine: LiveTimer | null, peers: readonly (Pick<CollabPeer, "live"> & { name?: string; hue?: number })[], now: number): Shown | null {
+export function shownTimer(mine: LiveTimer | null, peers: readonly (Pick<CollabPeer, "live"> & { name?: string; hue?: number } & Beat)[], now: number, ahead: (peer: Beat) => number = () => 0): Shown | null {
   const all: Shown[] = [];
   if (mine) all.push({ who: "You", hue: 0, mine: true, ...mine });
   for (const p of peers) {
     const t = liveTimer(p);
-    if (t) all.push({ who: p.name || "Someone", hue: p.hue ?? 0, mine: false, ...t });
+    if (t) all.push({ who: p.name || "Someone", hue: p.hue ?? 0, mine: false, ...t, end: t.end + ahead(p) });
   }
   const live = all.filter((t) => now < t.end + TIMER_UP_MS);
   live.sort((a, b) => a.end - b.end || Number(b.mine) - Number(a.mine));

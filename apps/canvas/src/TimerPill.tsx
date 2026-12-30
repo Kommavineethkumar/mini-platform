@@ -4,7 +4,7 @@
 import { useLeaving } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { clock, MINUTE, shownTimer, spoken, type LiveTimer } from "./timer";
+import { clock, MINUTE, peerClocks, shownTimer, spoken, type LiveTimer } from "./timer";
 
 /** How often the clock reads the time. Under a second, so the seconds turn over on time. */
 export const TIMER_TICK_MS = 250;
@@ -24,7 +24,8 @@ export function TimerPill({ mine, peers, onAdd, onStop }: {
 }): JSX.Element | null {
   const [now, setNow] = useState(() => Date.now());
   const leaves = useLeaving<HTMLDivElement>();
-  const t = shownTimer(mine, peers, now);
+  const [clocks] = useState(peerClocks);
+  const t = shownTimer(mine, peers, now, clocks(peers, Date.now()));
   const running = t !== null;
   useEffect(() => {
     if (!running) return;

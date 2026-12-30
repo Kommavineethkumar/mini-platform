@@ -76,6 +76,19 @@ describe("Board timer: on screen", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("shows a teammate's timer as they see it when the two computers' clocks are minutes apart", () => {
+    const pill = (at: number, off: number) => act(() => { render(h(TimerPill, { mine: null, peers: [peer({ session: "s1", at: at + off, live: { timer: { end: T0 + off + 3 * MINUTE, len: 3 * MINUTE } } })], onAdd: vi.fn(), onStop: vi.fn() }), root); });
+    for (const off of [-4 * MINUTE, 0, 4 * MINUTE]) {
+      render(null, root); vi.setSystemTime(T0 + 300);
+      pill(T0, off);
+      expect(root.querySelector(".timer-time")?.textContent).toBe("3:00");
+      act(() => { vi.advanceTimersByTime(20_000); });
+      // The next heartbeat was a second on its way: that is no change of the clock.
+      pill(T0 + 19_300, off);
+      expect(root.querySelector(".timer-time")?.textContent).toBe("2:40");
+    }
+  });
+
   it("lets a teammate read the exact remaining time without turning ticks into live updates", () => {
     const ana = peer({ live: { timer: { end: T0 + 154_000, len: 5 * MINUTE } } });
     act(() => { render(h(TimerPill, { mine: null, peers: [ana], onAdd: vi.fn(), onStop: vi.fn() }), root); });
