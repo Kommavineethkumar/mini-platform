@@ -28,6 +28,19 @@ export const kvOver = (cap: Cap): Store => ({
   list: async (prefix) => (await cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? [],
 });
 
+/**
+ * Changes one stored value on top of what is stored at that moment, one change after another: another window may have changed it since
+ * this one read it. Rejects, with nothing written, when it cannot be read.
+ */
+export function changer<T>(store: Store, key: string, read: (v: unknown) => T): (fn: (now: T) => T) => Promise<T> {
+  let turn: Promise<unknown> = Promise.resolve();
+  return (fn) => {
+    const run = turn.then(async () => { const next = fn(read(await store.get(key))); await store.set(key, next); return next; });
+    turn = run.catch(() => undefined);
+    return run;
+  };
+}
+
 /** Read all values under `prefix` in 1 RPC via `getPrefix` when available, falling back to `list` + `get`. */
 export async function readPrefix<T>(store: Store, prefix: string, limit?: number): Promise<T[]> {
   if (typeof store.getPrefix === "function") {

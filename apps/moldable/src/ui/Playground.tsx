@@ -1,6 +1,6 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import type { SheetText } from "@mini/bring/sheet";
 import { exportFromScript, MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
@@ -12,6 +12,7 @@ import { EXAMPLE_VIEW, FIRST_SCRIPT } from "../core/samples";
 import type { Outcome } from "../core/session";
 import { listPages, savePage } from "../pages";
 import type { SurfaceProps } from "../services";
+import { changer } from "../store";
 import { namedValues } from "./BasicViews";
 import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
@@ -82,9 +83,10 @@ export function Playground({ services, inspect, active = true, incoming, announc
     saved.current = now;
   }
 
-  useEffect(() => { void store.get("play:history").then((saved) => setHistory((now) => (now.length ? now : readHistory(saved)))); }, [store]);
+  useEffect(() => { void store.get("play:history").then((saved) => setHistory((now) => (now.length ? now : readHistory(saved)))).catch(() => { /* the list is read again with the next script that runs */ }); }, [store]);
+  const changeHistory = useMemo(() => changer(store, "play:history", readHistory), [store]);
   const scripts = useRef(history); scripts.current = history;
-  const keep = (script: string) => { if (!script.trim()) return; const next = remember(scripts.current, script); scripts.current = next; setHistory(next); void store.set("play:history", next); };
+  const keep = (script: string) => { if (!script.trim()) return; const next = remember(scripts.current, script); scripts.current = next; setHistory(next); void changeHistory((now) => remember(now, script)).then(setHistory, () => { /* it is in the list of this window */ }); };
   // The script it replaces joins the list, run or not, so going back to it is one press too.
   const bringBack = (script: string) => { if (source !== null) keep(source); edit(script); setResult({ state: "idle" }); };
   const saveAsPage = async () => {
