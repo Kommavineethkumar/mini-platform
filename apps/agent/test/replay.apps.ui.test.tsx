@@ -1461,6 +1461,50 @@ describe("Replay · turn-apps", () => {
     });
   });
 
+  // In Ask, where every chat starts, Mini asks about each of these. The host only notes the yes: whoever asked has to go on.
+  describe("a step taken back while Mini asks first", () => {
+    /** Every named action asks once; the person answers `status` in Requests. */
+    async function asking(status: "allowed" | "denied", run: (s: Awaited<ReturnType<typeof setup>>, ask: (...actions: string[]) => void) => Promise<void>) {
+      const s = await setup();
+      vi.stubGlobal("fetch", async () => {
+        s.pending.clear();
+        return { ok: true, status: 200, json: async () => ({ request: { status, decidedBy: "user" } }) };
+      });
+      try { await run(s, (...actions) => { for (const a of actions) s.pending.add(a); }); } finally { vi.unstubAllGlobals(); }
+    }
+    const conv = (s: Awaited<ReturnType<typeof setup>>) => must(s.c.state.conv, "conv");
+
+    it("goes through its app once the person says yes, and so does its Undo", () => asking("allowed", async (s, ask) => {
+      ask("notes.delete.v1");
+      const r = await s.c.replayInverseRun(conv(s), "r2:n1");
+      expect(r.ok && r.outcome.status).toBe("done");
+      expect(s.notes.get("n_plan")).toBe("trash");
+      ask("notes.restore.v1");
+      expect(await s.c.replayUndoStepFromNote()).toContain("Undone");
+      expect(s.notes.get("n_plan")).toBe("live");
+      expect(s.toasts.every((t) => t.includes("Answer in Requests and this goes on."))).toBe(true);
+      expect(s.toasts).toHaveLength(2);
+    }));
+
+    it("puts its file back once the person says yes, and so does its Undo", () => asking("allowed", async (s, ask) => {
+      const at = must(s.c.state.runs.r2, "r2").steps.filter((x) => x.action === "editor.write.v1").at(-1)?.id;
+      ask("editor.write.v1");
+      const r = await s.c.replayTakeBackStep(conv(s), `r2:${at}`);
+      expect(r.ok && r.result.errors).toEqual([]);
+      expect(s.files.get("src/a.ts")).toBe("v2");
+      ask("editor.write.v1");
+      expect(await s.c.replayUndoStepFromNote()).toContain("Undone");
+      expect(s.files.get("src/a.ts")).toBe("v3");
+    }));
+
+    it("stays as it is after a no, and says so", () => asking("denied", async (s, ask) => {
+      ask("notes.delete.v1");
+      const r = await s.c.replayInverseRun(conv(s), "r2:n1");
+      expect(r.ok && r.outcome).toEqual({ status: "refused", reason: "Not allowed in Requests." });
+      expect(s.notes.get("n_plan")).toBe("live");
+    }));
+  });
+
   it("honors the latest boxes and goes back once on a rapid confirm", async () => {
     const s = await setup();
     await openPanel(s.c);

@@ -165,6 +165,7 @@ import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
+import { waiting } from "../core/change-set";
 import type { ChangeSet } from "../core/change-set";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
@@ -8483,12 +8484,25 @@ export class Controller {
 
   /** The platform for one press of Undo, Redo or Go back (core/going-back.ts `byThePerson`), saying once when a rule makes Mini ask. */
   private byPress(): UndoPlatform {
+    return byThePerson(this.platform, this.saysOnce("One of your rules asks first. Answer in Requests and this goes on."));
+  }
+
+  /**
+   * The platform for a step Replay takes back by itself: asked about as the agent's work is, and gone on with once the person
+   * said yes. The host only notes a yes, so a call that nobody waits for would never run.
+   */
+  private whenAllowed(): UndoPlatform {
+    const p = this.platform;
+    return { ...waiting(p, this.saysOnce("Mini asks first. Answer in Requests and this goes on.")), listTools: () => p.listTools() };
+  }
+
+  private saysOnce(words: string): () => void {
     let said = false;
-    return byThePerson(this.platform, () => {
+    return () => {
       if (said) return;
       said = true;
-      try { this.mini.ui.toast?.("One of your rules asks first. Answer in Requests and this goes on."); } catch { /* outside the shell */ }
-    });
+      try { this.mini.ui.toast?.(words); } catch { /* outside the shell */ }
+    };
   }
 
   /** Undo a group of changes the agent made together (core/together.ts), newest first; what changed since, and what can't go back, stays and is said. */
@@ -8831,7 +8845,7 @@ export class Controller {
     if (!r.ok) return r;
     if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
     const open = this.state.conv;
-    const result = await takeBackStep(this.platform, open, r.scope);
+    const result = await takeBackStep(this.whenAllowed(), open, r.scope);
     void this.replayLeash(open.id, stepsOfFiles(open, r.scope.files, result.changed, snapshotLabel));
     await this.replayTell(open, { how: "back", where: { kind: "before", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed });
     await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed }));
@@ -8844,7 +8858,7 @@ export class Controller {
     const gone = this.replayStepUndoneAlready("step", scope.step.id);
     if (gone) return { changed: [], skipped: [], errors: [gone] };
     await this.replayDropStepUndo("step", scope.step.id);
-    const res = await undoTakeBack(this.platform, conv, scope, changed);
+    const res = await undoTakeBack(this.whenAllowed(), conv, scope, changed);
     await this.replayTell(conv, { how: "again", files: res.changed });
     return res;
   }
@@ -8877,9 +8891,9 @@ export class Controller {
     const apps = want.size ? (await checkAppTakeBacks(this.platform, open, this.state.runs, r.scope)).ready.filter((a) => want.has(a.id)) : [];
     if (!r.scope.files.length && !apps.length) return { ok: false, reason: want.size ? "No later step can go back through its app any more." : "No file a later step changed can go back." };
     const result: RewindFilesResult = r.scope.files.length
-      ? await rewindToStep(this.platform, open, r.scope)
+      ? await rewindToStep(this.whenAllowed(), open, r.scope)
       : { checkpointId: `replay-to-step:${stepId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
-    const ran = apps.length ? await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) : undefined;
+    const ran = apps.length ? await runAppTakeBacks(this.whenAllowed(), open, apps, () => this.replayStopReason(open.id)) : undefined;
     void this.replayLeash(open.id, [...stepsOfFiles(open, r.scope.files, result.changed, snapshotLabel), ...stepsOfApps(this.state.runs, ran?.done ?? [])]);
     await this.replayTell(open, { how: "back", where: { kind: "after", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed, steps: toldSteps(ran?.done) });
     await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "to-step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed, ...(ran ? { apps: ran.done } : {}) }));
@@ -8900,7 +8914,7 @@ export class Controller {
     if (twice) return { undone: [], left: [], stopped: { id: twice.id, title: twice.title, turn: twice.turn, why: "refused", reason: "That was already undone from the note under the chat." } };
     const r = stepUndoLadder(this.state.conv).find((x) => x.kind === "to-step" && x.apps?.some((a) => done.some((d) => d.id === a.id)));
     if (r) await this.replayDropStepUndo("to-step", r.stepId);
-    const res = await undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
+    const res = await undoAppTakeBacks(this.whenAllowed(), conv, done, () => this.replayStopReason(conv.id));
     await this.replayTell(conv, { how: "again", steps: res.undone });
     return res;
   }
@@ -8912,7 +8926,7 @@ export class Controller {
     const gone = this.replayStepUndoneAlready("to-step", scope.step.id);
     if (gone) return { changed: [], skipped: [], errors: [gone] };
     await this.replayDropStepUndo("to-step", scope.step.id);
-    const res = await undoRewindToStep(this.platform, conv, scope, changed);
+    const res = await undoRewindToStep(this.whenAllowed(), conv, scope, changed);
     await this.replayTell(conv, { how: "again", files: res.changed });
     return res;
   }
@@ -8937,7 +8951,7 @@ export class Controller {
     const r = await stepInverseScope(this.platform, this.state.conv, this.state.runs, stepId);
     if (!r.ok) return r;
     const open = this.state.conv;
-    const outcome = await runInverse(this.platform, open, r.scope, r.scope.hint, "take-back");
+    const outcome = await runInverse(this.whenAllowed(), open, r.scope, r.scope.hint, "take-back");
     if (outcome.status === "done" && !outcome.unchanged) void this.replayLeash(open.id, stepsOfApps(this.state.runs, [{ scope: r.scope }]));
     if (outcome.status === "done" && !outcome.unchanged) await this.replayTell(open, { how: "back", steps: [{ title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName }] });
     if (outcome.status === "done") await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "inverse", stepId, title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName, from: r.scope.hint.action, again: outcome.again }));
@@ -8953,7 +8967,7 @@ export class Controller {
     await this.replayDropStepUndo("inverse", scope.step.id);
     const ok = await wayBack(this.platform, scope.hint.action, again, scope.appName);
     if (!ok.ok) return { status: "refused", reason: ok.reason };
-    const out = await runInverse(this.platform, conv, scope, again, "undo");
+    const out = await runInverse(this.whenAllowed(), conv, scope, again, "undo");
     if (out.status === "done" && !out.unchanged) await this.replayTell(conv, { how: "again", steps: [{ title: scope.step.title, turn: scope.step.turn, appName: scope.appName }] });
     return out;
   }
@@ -9059,7 +9073,7 @@ export class Controller {
     for (const a of r.apps ?? []) this.replayStepUndone.add(`app:${a.id}`);
     const open = this.state.conv ?? conv;
     try {
-      const done = await runStepUndo(this.platform, open, r, () => this.replayStopReason(open.id));
+      const done = await runStepUndo(this.whenAllowed(), open, r, () => this.replayStopReason(open.id));
       const inverse = done.inverse?.status === "done" && !done.inverse.unchanged && r.inverse ? [{ title: r.title, turn: r.turn, appName: r.inverse.appName }] : [];
       await this.replayTell(open, { how: "again", files: done.files?.changed, steps: [...(done.apps?.undone ?? []), ...inverse] });
       return stepUndoneLine(done);
