@@ -25,6 +25,8 @@ describe("portal requests", () => {
     expect(request).toHaveBeenCalledWith("POST", "projects/p_1/updates", { health: "at_risk", body: "## Completed\nShipped\n\n## Up next\nReview\n\n## Blockers\nNone", syncProjectHealth: false });
     await snapshot(client, context, "report", "Release · v1", "Ready for release");
     expect(request).toHaveBeenCalledWith("POST", "orgs/org_1/snapshots", { kind: "report", title: "Release · v1", content: "Ready for release", visibility: "org", workspaceId: "ws_1", projectId: "p_1" });
+    await snapshot(client, context, "report", `${"a".repeat(119)}🚀 is out`, "Ready for release");
+    expect(request).toHaveBeenLastCalledWith("POST", "orgs/org_1/snapshots", expect.objectContaining({ title: "a".repeat(119) }));
   });
   it("refuses to share without the reviewed workspace and project identifiers", async () => {
     const request = vi.fn();

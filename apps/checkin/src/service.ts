@@ -1,4 +1,4 @@
-import { runCandidates, noteCandidates, type Answered, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { runCandidates, noteCandidates, type Answered, type Candidate, type SourceId, bare, cut, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { dayString, plusDays } from "./days";
 import { dueCandidates, focusCandidates, meetingCandidates, meetingDays, tickedCandidates, lookFrom } from "./yourDay";
 import { sinceToday, withoutTaskTimes } from "./fromDay";
@@ -227,7 +227,7 @@ export async function snapshot(client: Client, c: Context, kind: "note" | "repor
   const org = bare(c.org), workspaceId = bare(c.workspace), projectId = bare(c.project);
   if (personal(c) || !org || !workspaceId || (c.project && !projectId)) throw new Error("Choose a workspace or project before sharing a snapshot.");
   return client.request("POST", "orgs/" + enc(org) + "/snapshots", {
-    kind, title: title.slice(0, 120), content, visibility: "org", workspaceId,
+    kind, title: cut(title, 120), content, visibility: "org", workspaceId,
     ...(projectId ? { projectId } : {}),
   });
 }

@@ -180,6 +180,12 @@ describe("preview and the owner's approval", () => {
     expect(fx.f.posts).toBe(0);
   });
 
+  it("cuts a long name of the check between characters, so that it can be kept", async () => {
+    const fx = fixture({ t: iso("2026-11-22T10:00:00Z") }), title = `${"a".repeat(79)}🚀 week`;
+    const p = await previewCheck(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN, title });
+    expect((await saveCheckFromPreview(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN, title, previewHash: p.scopeHash })).check.title).toBe("a".repeat(79));
+  });
+
   it("refuses to schedule for an audience the owner did not preview", async () => {
     const now = { t: iso("2026-11-22T10:00:00Z") };
     const fx = fixture(now);

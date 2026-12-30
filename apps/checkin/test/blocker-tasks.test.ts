@@ -27,6 +27,8 @@ describe("the lines", () => {
 it("gives the Board the line as the title, and what does not fit as notes", () => {
   expect(taskInput({ text: "No access", more: [] })).toEqual({ title: "No access" });
   expect(taskInput({ text: "No access", more: ["Asked Tuesday"] })).toEqual({ title: "No access", notes: "Asked Tuesday" });
+  // Half a character is no text the Board takes.
+  expect(taskInput({ text: "No access", more: [`${"a".repeat(1999)}🚀`] }).notes).toBe("a".repeat(1999));
   const long = taskInput({ text: "a".repeat(260), more: [] });
   expect([long.title.length, long.notes?.length]).toEqual([200, 260]);
   expect(taskNamed([{ id: "t1", title: "No access." }], { text: "no access", more: [] })?.id).toBe("t1");

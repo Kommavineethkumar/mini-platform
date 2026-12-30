@@ -12,7 +12,7 @@
 // A goal is where its latest word puts it. Nobody is counted or compared: the page tells how a goal moved, never who moved it most.
 // Milestones (service.ts) are something else: they count the tasks and sign-offs one release still waits for.
 import { authorId, entryLines, newestFirst, parseCheckin, sameWords, writtenParts } from "./checkinBody";
-import type { Update } from "./core";
+import { cut, type Update } from "./core";
 import { dateWords, dayStart, dayString, localDay, plusDays } from "./days";
 import { takenAway } from "./highlights";
 import { blockersOf } from "./replies";
@@ -59,8 +59,7 @@ export const isAmount = (v: unknown): v is number => typeof v === "number" && Nu
 export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(`${v}T00:00Z`)) && new Date(`${v}T00:00Z`).toISOString().startsWith(v);
 const isGoalId = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
 const isTied = (v: unknown): v is Tied[] => Array.isArray(v) && v.length <= TIED_MAX && v.every(t => !!t && typeof t === "object" && text(t.words, LINE_MAX) && text(t.line, LINE_MAX));
-/** Never ends in half a character. */
-export const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+export { cut } from "./core";
 
 function isMeasure(v: unknown): v is Measure {
   const m = v as Partial<Record<string, unknown>> | null;

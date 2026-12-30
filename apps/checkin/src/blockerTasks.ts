@@ -4,7 +4,7 @@
 // A line becomes a task once. Three things hold that: the task Check-ins keeps for the line (its id and a fingerprint of the words,
 // never the words), a task on the board that already has the line as its title, and the retry key Mini keeps a receipt under.
 import { parseCheckin, sameWords, writtenParts, type Entry } from "./checkinBody";
-import { scopeKey, type Context } from "./core";
+import { cut, scopeKey, type Context } from "./core";
 
 export const MAKE_ACTION = "teamboard.task.create.v1", REMOVE_ACTION = "teamboard.task.delete.v1";
 const TITLE_MAX = 200, NOTES_MAX = 2000, KEPT_MAX = 200;
@@ -44,8 +44,8 @@ export const retryKey = (c: Context, line: string, attempt: number): string => `
 /** What the Board is given: the line as the title, and what was written under it (or a line too long for a title) as notes. */
 export function taskInput(entry: Pick<Entry, "text" | "more">): { title: string; notes?: string } {
   const text = entry.text.replace(/\s+/g, " ").trim(), long = text.length > TITLE_MAX;
-  const title = long ? `${text.slice(0, TITLE_MAX - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…` : text;
-  const notes = [...(long ? [text] : []), ...entry.more].join("\n").slice(0, NOTES_MAX);
+  const title = long ? `${cut(text, TITLE_MAX - 1).trimEnd()}…` : text;
+  const notes = cut([...(long ? [text] : []), ...entry.more].join("\n"), NOTES_MAX);
   return { title, ...(notes ? { notes } : {}) };
 }
 

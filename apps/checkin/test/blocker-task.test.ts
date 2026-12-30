@@ -84,3 +84,9 @@ it("stops when the project was switched, and says when only the link could not b
   let n = 0;
   expect(await ask({ room: { ...flaky, update: (...a) => n++ ? Promise.reject(new Error("no")) : flaky.update(...a) } })).toMatchObject({ is: "refused", why: expect.stringContaining("on the Board, but the link") });
 });
+
+it("keeps the link to a task whose long title would be cut inside an emoji", async () => {
+  create.mockResolvedValue({ task: { id: "t1", title: `${"a".repeat(199)}🚀 launch` } });
+  expect(await ask()).toEqual({ is: "made", found: false });
+  expect((entries.get(blocker.key)?.value as { title?: string }).title).toBe("a".repeat(199));
+});

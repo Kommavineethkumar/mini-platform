@@ -2,7 +2,7 @@
 // owner's, on their host: the check and its run ledger in the app's storage, its timing in a host schedule entry. The
 // portal holds only what is shared: the published digest (once per period, `POST /projects/{p}/check-digests`) and who
 // opened it (`/project-updates/{id}/seen`).
-import { bare, explain, personal, type Context, type Task } from "./core";
+import { bare, cut, explain, personal, type Context, type Task } from "./core";
 import {
   canRun, checkKey, CHECK_KIND, describeSchedule, gatherInputs, HOST_WINDOW_MS, hostEntry, isPerson, missedPeriods, mockProvider, normalizeFilters, periodOf,
   scopeHash, sortMembers, upsertRun, validateSchedule, widenedBy,
@@ -96,7 +96,7 @@ export async function previewCheck(env: CheckEnv, ctx: Context, input: CheckInpu
 
 function draftCheck(ctx: Context, owner: Member, audience: Member[], schedule: CheckSchedule, filters: CheckFilters, title: string | undefined, now: number, id: string): ProjectCheck {
   return {
-    id, kind: CHECK_KIND, title: (title ?? "").trim().slice(0, 80) || "Weekly test and review check", owner,
+    id, kind: CHECK_KIND, title: cut((title ?? "").trim(), 80) || "Weekly test and review check", owner,
     scope: { account: ctx.account, org: bare(ctx.org), workspace: bare(ctx.workspace), project: bare(ctx.project), audience, filters },
     schedule, status: "active", target: "project_update", provider: "mock", createdAt: now, updatedAt: now,
   };

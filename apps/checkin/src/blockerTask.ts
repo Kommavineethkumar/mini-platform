@@ -2,7 +2,7 @@
 // (only if nobody else has), then the Board is asked whether it already has the task, then it is made, and the entry names it. A
 // place that was taken and never finished is free again after a while; the look at the Board finds a task that was made after all.
 import { sameWords } from "./checkinBody";
-import { explain, type Task } from "./core";
+import { cut, explain, type Task } from "./core";
 import { abandoned, type Blocker, type TalkEntry, type TalkValue } from "./replies";
 
 export interface TaskRoom {
@@ -81,7 +81,7 @@ export async function makeTask(o: MakeTask): Promise<Outcome> {
       }
     }
   }
-  const made: TalkValue = { ...base, state: "made", task: task.id, title: (task.title.trim() || input.title).slice(0, 200) };
+  const made: TalkValue = { ...base, state: "made", task: task.id, title: cut(task.title.trim() || input.title, 200) };
   try { await room.update(blocker.key, made, { ifSeq: place.seq }); }
   catch (e) {
     const theirs = room.get(blocker.key)?.value;
