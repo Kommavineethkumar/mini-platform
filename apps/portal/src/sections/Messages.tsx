@@ -1673,7 +1673,9 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
   // A reply keeps the thread's subject, so in a brief the field waits behind a button.
   const [withSubject, setWithSubject] = useState(!brief || !!subject);
   useEffect(() => { if (!brief) setWithSubject(true); }, [brief]);
-  const sending = useRef(false), flight = useRef<Written>(), next = useRef<Written>();
+  const sending = useRef(false), flight = useRef<Written>();
+  /** Each Enter while words are on their way: what the box held then. Every one is a message of its own, sent in turn. */
+  const asked = useRef<{ draft: string; items: Written["items"] }[]>([]);
   /** Nothing before the end of the words on their way was touched, so what stands there now begins with them. */
   const behind = useRef(false);
   const composing = useRef<HTMLInputElement | HTMLTextAreaElement>();
@@ -1724,25 +1726,28 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
       pendingCaret.current = { field: el, owner, draft: currentDraft.current, at: expected.start + p.name.length + 2 };
     }
   };
-  const submit = async (submitter?: HTMLElement | null, at?: number) => {
-    const snapshot = currentDraft.current;
+  const submit = async (submitter?: HTMLElement | null, at?: number, part?: { draft: string; items: Written["items"] }) => {
+    const snapshot = part && part.draft !== currentDraft.current.draft ? { ...currentDraft.current, ...part } : currentDraft.current;
     const body = withItems(encodeMentions(snapshot.draft, snapshot.picked), snapshot.items);
     if (!body || composing.current) return;
     if (sending.current) {
-      // Enter on the next message while this one is still on its way: it goes right after, as long as nothing more was written.
-      if (at === undefined && snapshot !== flight.current) next.current = snapshot;
+      // Enter on the next message while this one is still on its way: it goes right after.
+      const held = asked.current.at(-1) ?? flight.current;
+      if (at === undefined && held && (snapshot.draft.trimEnd() !== held.draft.trimEnd() || snapshot.items.length > held.items.length))
+        asked.current = [...(behind.current ? asked.current : []), { draft: snapshot.draft, items: snapshot.items }];
       return;
+    // Changed after its Enter: it waits for the person again.
+    asked.current = asked.current.filter((a) => el.value.startsWith(a.draft));
     }
     const field = input.current;
     sending.current = true;
     flight.current = snapshot;
     behind.current = true;
-    next.current = undefined;
     // Return focus from an about-to-disable Send button only at the deliberate press, never on a late result.
     if (field && submitter && field.ownerDocument.activeElement === submitter) field.focus();
     setConfirmedFor(null);
     setBusyFor(owner);
-    let then = false;
+    let then: typeof part;
     try {
       const about = kind === "mail" ? snapshot.subject.trim() || undefined : undefined;
       const outcome = at !== undefined && onLater ? (await onLater(at, body, about, snapshot) ? "accepted" : "failed") : await onSend(body, about, snapshot);
@@ -1752,17 +1757,19 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
         if (outcome === "confirmed") setConfirmedFor(owner);
       } else if (outcome !== "failed" && currentOwner.current === owner && input.current === field) {
         // Written on behind the words that were still in the box: those went, so only what is new stays.
-        const now = currentDraft.current, asked = next.current === now;
-        const went = behind.current && !!snapshot.draft && now.draft.startsWith(snapshot.draft);
-        if (went || snapshot.items.length) edit({ ...(went ? { draft: now.draft.slice(snapshot.draft.length).trimStart() } : {}), items: now.items.filter((i) => !snapshot.items.some((x) => sameItem(x, i))) });
-        then = asked;
+        const now = currentDraft.current;
+        const went = behind.current && now.draft.startsWith(snapshot.draft);
+        const rest = (a: { draft: string; items: Written["items"] }) => ({ draft: went ? a.draft.slice(snapshot.draft.length).trimStart() : a.draft, items: a.items.filter((i) => !snapshot.items.some((x) => sameItem(x, i))) });
+        if (went || snapshot.items.length) edit(rest(now));
+        asked.current = asked.current.filter((a) => went || a.draft === now.draft).map(rest);
+        then = asked.current.shift();
       }
     } finally {
       sending.current = false;
       flight.current = undefined;
       setBusyFor(null);
     }
-    if (then) void submit();
+    if (then) void submit(undefined, undefined, then);
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current) return;
@@ -1786,6 +1793,7 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
         }
         e.preventDefault();
         pick(choices[current === query ? active : 0] ?? choices[0]!, current);
+      if (!then) asked.current = [];
         return;
       }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }

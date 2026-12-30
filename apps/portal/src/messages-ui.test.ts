@@ -2554,20 +2554,39 @@ it("sends the next message right after one that is still on its way, and does no
   await act(async () => { waiting[0]!(); });
   await settle();
   expect(sent()).toEqual(["One", "Two"]);
-  await type(field, "Two and a third, not finished");
+  // Two more before the answer comes: each Enter is a message of its own, and what has none yet waits for the person.
+  await type(field, "TwoThree");
   await enter();
-  await type(field, "Two and a third, not finished yet");
+  await type(field, "TwoThreeFour");
+  await enter();
+  await type(field, "TwoThreeFour and five, not finished");
   await act(async () => { waiting[1]!(); });
   await settle();
-  // Written on after Enter: it waits for the person.
-  expect(sent()).toEqual(["One", "Two"]);
-  expect(field.value).toBe("and a third, not finished yet");
+  expect(sent()).toEqual(["One", "Two", "Three"]);
+  await act(async () => { waiting[2]!(); });
+  await settle();
+  expect(sent()).toEqual(["One", "Two", "Three", "Four"]);
+  await act(async () => { waiting[3]!(); });
+  await settle();
+  expect([sent().length, field.value]).toEqual([4, "and five, not finished"]);
+  // One that was changed after its Enter waits for the person too.
+  await enter();
+  await type(field, "and five, not finishedSix");
+  await enter();
+  await type(field, "and five, not finishedSeven");
+  await act(async () => { waiting[4]!(); });
+  await settle();
+  expect([sent().length, field.value]).toEqual([5, "Seven"]);
   // The box was emptied and something else written that only begins the same: all of it stays.
   await type(field, "ok");
   await enter();
   await type(field, "");
   await type(field, "okay then");
-  await act(async () => { waiting[2]!(); });
+  await enter();
+  await act(async () => { waiting[5]!(); });
   await settle();
-  expect(field.value).toBe("okay then");
+  expect([sent().at(-1), field.value]).toEqual(["okay then", "okay then"]);
+  await act(async () => { waiting[6]!(); });
+  await settle();
+  expect(field.value).toBe("");
 });
