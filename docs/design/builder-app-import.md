@@ -51,7 +51,8 @@ shared or a copy is put back. The app never gets to see it. An app with a field 
 - One step back: a record that two imports changed goes back through both, the one before those is forgotten.
 
 A table is printed or saved as a spreadsheet: `builder-app-take-out.md`. A copy of everything is one `.json` with every table and the kept files. Putting it back first shows the numbers, then
-adds what is missing or replaces everything; both can be undone. Every value in a copy is checked like a typed one.
+adds what is missing or replaces everything; both can be undone. Every value in a copy is checked like a typed one. What Mini keeps beside
+the fields comes back too: a record's number, that it is archived, its steps, its pin and place. In shared records its number is asked for anew.
 
 ## Rules it keeps
 

@@ -1817,7 +1817,8 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       }
       const numbering = <R extends AppRecord>(t: TableSpec, r: R): R => {
         const to = high[t.name];
-        if (!to || !real || r.demo === true || store?.sharing?.() || r[tools.noMark]) return r;
+        if (!to || !real || r.demo === true || store?.sharing?.()) return r;
+        // One that has its number, as from a copy that was put back, says how far they went.
         const [given] = tools.giveNumbers(t, [r], to);
         keepHigh();
         return (given as R | undefined) ?? r;

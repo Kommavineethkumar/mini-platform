@@ -191,7 +191,7 @@ describe("a copy of everything", () => {
     const wild = { kind: COPY_KIND, version: 1, app: "<b>", savedAt: "nope", tables: { constructor: [], leads: [{ id: "../x" }, null, { id: "ok", company: { a: 1 }, stage: "Gone", value: "NaN", __proto__: { x: 1 }, extra: "no", updatedAt: "1" }] }, files: { f1234567: "javascript:1", "../": "data:a/b;base64,AA" } };
     const back = writer.read(JSON.stringify(wild), tables, 5000);
     expect(back).toMatchObject({ savedAt: null, odd: 2, strange: 1, files: {} });
-    expect(back.tables[1].records[0]).toEqual({ ...lead("ok", ""), createdAt: expect.any(Number), updatedAt: expect.any(Number) });
+    expect(back.tables[1].records[0]).toEqual({ ...lead("ok", ""), "~value": "NaN", createdAt: expect.any(Number), updatedAt: expect.any(Number) });
     expect(() => writer.read(JSON.stringify({ ...wild, tables: { leads: Array(11).fill({ id: "a" }) } }), tables, 10)).toThrow("There is room for 10.");
   });
 });

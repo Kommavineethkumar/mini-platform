@@ -432,6 +432,16 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const alike = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
   const same = (t: TableSpec, a: AppRecord | null, b: AppRecord | null) => a === b || (!!a && !!b && !!tools.old(a) === !!tools.old(b) && t.fields.every((f) => alike(a[f.name], b[f.name])));
 
+  const beside = (t: TableSpec, a: AppRecord, b: AppRecord) => [...new Set([...tools.aside(a, t), ...tools.aside(b, t)])].filter((k) => !alike(a[k], b[k]));
+  /** `to` with what was done beside its fields since it became `was`: a step somebody ticked, a pin, its number. */
+  const since = (t: TableSpec, to: AppRecord | null, was: AppRecord | null, here: AppRecord | null): AppRecord | null => {
+    const more = to && was && here ? beside(t, was, here) : [];
+    if (!to || !here || more.length === 0) return to;
+    const out: Record<string, unknown> = { ...to };
+    for (const k of more) if (here[k] === undefined) delete out[k]; else out[k] = here[k];
+    return out as AppRecord;
+  };
+
   /** `back`: the screen it was asked from, which hears how it went. */
   const undo = (back: (words: string, bad?: boolean) => void) => {
     const done = last;
@@ -446,7 +456,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
           if (m.table !== t.name) continue;
           const here = now.get((m.to ?? m.from)?.id ?? "") ?? null;
           if (same(t, here, m.to)) {
-            moves.push({ table: t.name, from: here, to: m.from });
+            moves.push({ table: t.name, from: here, to: since(t, m.from, m.to, here) });
             continue;
           }
           // Changed since: what was changed then goes back, unless that is what is newer. The other fields stay as they are.
@@ -1033,7 +1043,9 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         const now = io.rows(t.name);
         const ids = new Set(now.map((r) => r.id));
         const gone = records.filter((r) => !ids.has(r.id));
-        return { t, records, now, gone: gone.length, missing: gone.filter((r) => !theirs(t, r)) };
+        // A number is the team's to give: the record gets its own again, or asks for it where somebody else's may have it by now.
+        const asking = (r: AppRecord): AppRecord => { const { [tools.noMark]: no, ...rest } = r; return (with_ && no ? { ...rest, [tools.askMark]: no } : r) as AppRecord; };
+        return { t, records, now, gone: gone.length, missing: gone.filter((r) => !theirs(t, r)).map(asking) };
       });
       const held = lines.reduce((n, l) => n + l.records.length, 0);
       if (held === 0) throw new Error(copy.strange > 0 ? "This copy belongs to another app." : "There are no records in this copy.");
@@ -1045,7 +1057,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         const gone = lines.flatMap((l) => (how === "add" ? [] : l.now.filter((r) => !l.records.some((o) => o.id === r.id)).map((from): Move => ({ table: l.t.name, from, to: null }))));
         const moves = [...lines.flatMap((l) => {
           const now = new Map(l.now.map((r) => [r.id, r]));
-          return (how === "add" ? l.missing : l.records.filter((r) => !same(l.t, now.get(r.id) ?? null, r))).map((to): Move => ({ table: l.t.name, from: now.get(to.id) ?? null, to }));
+          return (how === "add" ? l.missing : l.records.filter((r) => { const here = now.get(r.id); return !here || !same(l.t, here, r) || beside(l.t, here, r).length > 0; })).map((to): Move => ({ table: l.t.name, from: now.get(to.id) ?? null, to }));
         }), ...gone];
         const pick = (value: "add" | "replace", words: string, more: string) => el("label", { class: "c" }, el("input", { type: "radio", name: "how", checked: how === value, onchange: () => { how = value; draw(); } }), el("span", {}, words, el("br"), el("span", { class: "sub" }, more)));
         const run = () =>

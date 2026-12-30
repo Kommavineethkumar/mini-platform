@@ -478,7 +478,16 @@ export function recordWriter(tools: Tools, kind: string) {
         const who = Object.fromEntries(["addedBy", "addedById"].flatMap((k) => (typeof r[k] === "string" && !t.fields.some((f) => f.name === k) ? [[k, tools.text(r[k], 120, false)]] : [])));
         // The day that a short month moved: without it, work of the 31st stays on the 28th.
         const day = t.repeats && Number.isInteger(r._repeatDay) && !t.fields.some((f) => f.name === "_repeatDay") ? { _repeatDay: r._repeatDay } : {};
-        records.set(r.id, { ...who, ...day, ...fields, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord);
+        // What stands beside the fields is the record too: its number, that it is archived, its steps, its place, what was joined into it,
+        // and a field that was taken away. Not the clock of whoever wrote a time in a shared one: here it is this person's.
+        const plain = (v: unknown) => !v || typeof v !== "object" || Array.isArray(v) || typeof (v as { id?: unknown }).id === "string" || typeof (v as { ref?: unknown }).ref === "string";
+        const fits = (k: string, v: unknown) => v !== undefined && (k === "_auto" ? Array.isArray((v as { did?: unknown } | null)?.did) : k.startsWith("~:") || (!k.startsWith("~at:") && plain(v)));
+        const beside = Object.fromEntries([...tools.aside(r, t), ...(t.hidden ?? []).map((f) => f.name)].filter((k) => fits(k, r[k])).map((k) => [k, r[k]]));
+        if (JSON.stringify(beside).length > 64_000) {
+          odd++;
+          continue;
+        }
+        records.set(r.id, { ...beside, ...who, ...day, ...fields, id: r.id, createdAt: at(r.createdAt), updatedAt: at(r.updatedAt) } as AppRecord);
       }
       out.push({ table: t, records: [...records.values()].sort(tools.order) });
     }
