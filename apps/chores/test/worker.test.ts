@@ -106,6 +106,30 @@ describe("done", () => {
     expect((await run("chores.done.v1", { id })).already).toBe(false);
     expect((await run("chores.last.v1", { id })).total).toBe(2);
   });
+  it("stays put off when the undo puts a corrected day back, whichever day was the last one meanwhile", async () => {
+    const { id } = await add("Descale the kettle", "1 month", { lastDone: "2026-12-20" });
+    await run("chores.done.v1", { id, date: "2026-12-22" });
+    await run("chores.putoff.v1", { id, to: "2027-02-10" });
+    const row = async () => (await run("chores.last.v1", { id })).chore, before = await row();
+    expect(before.when).toBe("put off to 10 Feb");
+    const moved = await run("chores.entry.update.v1", { id, date: "2026-12-22", to: "2026-12-18" }), then = await row();
+    expect(then.when).toBe("put off to 10 Feb");
+    const back = await run("chores.entry.update.v1", moved.undo?.input as never);
+    expect(await row()).toEqual(before);
+    const again = await run("chores.entry.update.v1", back.undo?.input as never);
+    expect(await row()).toEqual(then);
+    await undo(again.undo);
+    expect(await row()).toEqual(before);
+  });
+  it("takes back a note that was added to a day marked before, and leaves the day", async () => {
+    const { id } = await add("Descale the kettle", "1 month");
+    await run("chores.done.v1", { id, date: "2026-12-24" });
+    const noted = await run("chores.done.v1", { id, date: "2026-12-24", note: "with vinegar" });
+    expect(noted.already).toBe(true);
+    await undo(noted.undo);
+    expect((await run("chores.last.v1", { id })).history).toEqual([{ date: "2026-12-24" }]);
+    expect((await run("chores.done.v1", { id, date: "2026-12-24" })).undo).toBeNull();
+  });
   it("leaves a note alone that was written after the correction that is taken back", async () => {
     const { id } = await add("Service the car", "1 year", { lastDone: "2026-05-01" });
     const moved = await run("chores.entry.update.v1", { id, date: "2026-05-01", to: "2026-06-01" });

@@ -37,7 +37,7 @@ export type Actions = FileActions & {
   "chores.addmany.v1": { input: { chores: AddInput[] }; output: { added: ChoreRow[]; skipped: string[]; undo?: Undo } };
   "chores.update.v1": { input: ChoreFields & { id: string; paused?: boolean; expected?: Record<string, unknown> }; output: Changed };
   "chores.putoff.v1": { input: Which & { by?: PutOffBy; to?: string; clear?: boolean; /** The undo's: what it was put off to before, and what it is put off to now. */ back?: { was: PutOff | null; now: string | null } }; output: MayChange };
-  "chores.entry.update.v1": { input: { id: string; date: string; to?: string; note?: string; expected?: Record<string, unknown> }; output: Changed };
+  "chores.entry.update.v1": { input: { id: string; date: string; to?: string; note?: string; expected?: Record<string, unknown>; /** The undo's: the day the putting off counted from before, and the one it counts from now. */ back?: { from: string | null; now: string | null } }; output: Changed };
   "chores.entry.remove.v1": { input: { id: string; date: string }; output: Changed };
   "chores.delete.v1": { input: Which & { ids?: string[] }; output: { deleted: { id: string; name: string }[]; undo: Undo } };
   "chores.restore.v1": { input: Which & { ids?: string[] }; output: { restored: { id: string; name: string }[]; undo: Undo } };
@@ -185,10 +185,11 @@ export default defineWorker<Actions>({
   async "chores.done.v1"(input, ctx) {
     const day = today(), date = input?.date ? parsePast(input.date, day) : day, note = parseNote(input?.note);
     const { before, after } = await change(ctx, await idOf(ctx, input ?? {}), (c) => markDone(c, date, note).chore);
-    const already = before.log.includes(date);
+    const already = before.log.includes(date), noted = already && after !== before;
     return {
       chore: rowOf(after, day), date, already,
-      undo: already ? null : { action: "chores.entry.remove.v1", input: { id: after.id, date }, title: `Take back “${after.name}” done ${date === day ? "today" : `on ${dateText(date, day)}`}` },
+      undo: noted ? { action: "chores.entry.update.v1", input: { id: after.id, date, to: date, note: "", expected: leftAs({ note: after.logNotes[date] ?? "" }) }, title: `Take the note off “${after.name}” again` }
+        : already ? null : { action: "chores.entry.remove.v1", input: { id: after.id, date }, title: `Take back “${after.name}” done ${date === day ? "today" : `on ${dateText(date, day)}`}` },
     };
   },
 
@@ -256,13 +257,16 @@ export default defineWorker<Actions>({
   async "chores.entry.update.v1"(input, ctx) {
     const day = today(), date = input?.date, to = input?.to === undefined ? date : parsePast(input.to, day);
     let was = "";
-    const { after } = await change(ctx, input?.id ?? "", (c) => {
+    const { before, after } = await change(ctx, input?.id ?? "", (c) => {
       was = c.logNotes[date] ?? "";
       if (!isStill(input.expected, { note: was })) throw problem(`What you wrote for “${c.name}” was changed again since, so it was left as it is.`, "conflict");
-      return changeEntry(c, date, to, input.note === undefined ? was : parseNote(input.note));
+      const next = changeEntry(c, date, to, input.note === undefined ? was : parseNote(input.note)), { back } = input;
+      return back && next.putOff && c.putOff?.from === back.now && (back.from === null || isDay(back.from)) ? { ...next, putOff: { to: next.putOff.to, from: back.from } } : next;
     });
+    // Whichever day was the last one meanwhile, the undo has the chore put off as it was.
+    const off = before.putOff && after.putOff && to !== date ? { back: { from: before.putOff.from, now: after.putOff.from } } : {};
     // A note that this left alone is not put back: what was written there since stays.
-    return { chore: rowOf(after, day), undo: { action: "chores.entry.update.v1", input: { id: after.id, date: to, to: date, ...(input.note === undefined ? {} : { note: was, expected: leftAs({ note: after.logNotes[to] ?? "" }) }) }, title: "Change that date back" } };
+    return { chore: rowOf(after, day), undo: { action: "chores.entry.update.v1", input: { id: after.id, date: to, to: date, ...(input.note === undefined ? {} : { note: was, expected: leftAs({ note: after.logNotes[to] ?? "" }) }), ...off }, title: "Change that date back" } };
   },
 
   async "chores.entry.remove.v1"(input, ctx) {
