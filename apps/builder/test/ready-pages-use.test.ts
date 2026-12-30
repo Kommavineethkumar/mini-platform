@@ -6,7 +6,9 @@ import { makeReady } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
 import habits from "../src/core/ready/pages/habits";
 import invoice from "../src/core/ready/pages/invoice";
+import price from "../src/core/ready/pages/price";
 import split from "../src/core/ready/pages/split";
+import till from "../src/core/ready/pages/till";
 import { openApp, runApp } from "./smokeRun";
 
 type Words = (selector: string) => string | undefined;
@@ -44,6 +46,27 @@ describe("the ready-made pages in use", () => {
       expect(words(".stamp")).toBe("Paid");
       expect(by.all(".figure strong").map(digits)).toEqual(["0.00", "0.00", "64.80"]);
     });
+  });
+  it("rounds half a cent up, as a calculator does, and reads a thousand with its comma", { timeout: 60_000 }, async () => {
+    await use(invoice, {}, (by, words) => {
+      const line = (many: string, each: string, tax: string) => { by.type('[aria-label="How many, line 1"]', many); by.type('[aria-label="Price each, line 1"]', each); by.type("#tax", tax); };
+      by.press("#own");
+      line("1", "21.50", "21"); // 4.515 of tax
+      expect(digits(words(".sums dd.all"))).toBe("26.02");
+      line("0.3", "7.25", "0"); // 2.175
+      expect(digits(words(".sums dd.all"))).toBe("2.18");
+      line("1", "1,200", "0");
+      expect(digits(words(".sums dd.all"))).toBe("1200.00");
+      line("2", "1,20,000", "0");
+      expect(digits(words(".sums dd.all"))).toBe("240000.00");
+    });
+  });
+  it.each([["invoice", invoice, 1], ["price", price, 1], ["till", till, 1], ["split", split, 100]] as const)("%s reads a typed amount by the signs of the place", (_id, page, unit) => {
+    const code = page.html.slice(page.html.indexOf("const THOUSANDS ="), page.html.indexOf("\n}\n", page.html.indexOf("function read(")) + 3);
+    const read = (place: string) => new Function("unitOf", "now", `${code.replace("toLocaleString()", `toLocaleString("${place}")`)}; return read;`)(() => 100, () => ({})) as (text: string) => number;
+    const all = (place: string, texts: string[]) => texts.map((t) => read(place)(t) / unit);
+    expect(all("en-US", ["1,200", "12,500", "1,20,000", "1,200.50", "1200", "1.50", "1,5", "0,125"])).toEqual([1200, 12500, 120000, 1200.5, 1200, 1.5, 1.5, unit === 100 ? 0.13 : 0.125]);
+    expect(all("de-DE", ["1.200", "1.200.000", "1.200,50", "1,5", "1.5", "0.125"])).toEqual([1200, 1200000, 1200.5, 1.5, 1.5, unit === 100 ? 0.13 : 0.125]);
   });
   it("numbers the next invoice, and brings the lines along when one is used again", { timeout: 60_000 }, async () => {
     await use(invoice, {}, (by) => {

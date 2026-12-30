@@ -186,9 +186,12 @@ function payments(g) {
   return out;
 }
 const spent = (g) => g.costs.filter((c) => !c.back).reduce((n, c) => n + c.amount, 0);
+/** "1,200" is a thousand and more where the comma is not the sign before the cents, and "1.200" where it is. */
+const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{2,3})*,\d{3}$/;
 function read(text) {
   let t = String(text).replace(/[^\d.,-]/g, "");
-  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  if (THOUSANDS.test(t)) t = t.replace(/[.,]/g, "");
+  else if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
   else t = t.replace(",", ".");
   const n = Math.round(Number(t) * unitOf(now().cur));
   return t && Number.isFinite(n) && n > 0 && n < 1e12 ? n : null;

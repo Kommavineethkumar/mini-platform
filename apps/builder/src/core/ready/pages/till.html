@@ -228,11 +228,14 @@ function setCurrency(code) {
 /** Every sum is rounded to whole cents, so 0.1 + 0.2 is 0.30 on the slip and in the takings. */
 const cents = (n) => Math.round((n + 1e-9) * 10 ** digits) / 10 ** digits;
 const money = (n) => moneyFormat.format(cents(n));
+/** "1,200" is a thousand and more where the comma is not the sign before the cents, and "1.200" where it is. */
+const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{2,3})*,\d{3}$/;
 /** A typed number, with a point or a comma; null for what is not one. */
 function read(text) {
   let t = String(text).replace(/[\s']/g, "");
   if (t === "") return 0;
-  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  if (THOUSANDS.test(t)) t = t.replace(/[.,]/g, "");
+  else if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
   else t = t.replace(",", ".");
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 && n < 1e8 ? n : null;

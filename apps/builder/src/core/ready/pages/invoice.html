@@ -176,7 +176,7 @@ const touchedYet = (v) => v.demo || v.to.trim() || v.lines.some((l) => l.what.tr
 const digitsOf = (cur) => new Intl.NumberFormat("en", { style: "currency", currency: cur }).resolvedOptions().maximumFractionDigits;
 const money = (n, cur) => new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(n || 0);
 function sumOf(v) {
-  const unit = 10 ** digitsOf(v.cur), round = (n) => Math.round((n + Number.EPSILON) * unit) / unit;
+  const unit = 10 ** digitsOf(v.cur), round = (n) => Math.round(Number((n * unit).toPrecision(15))) / unit; // 2.175 is 217.49999999999997 cents to a computer
   const each = v.lines.map((l) => round((l.qty || 0) * (l.price || 0)));
   const goods = round(each.reduce((n, x) => n + x, 0)), off = round(goods * Math.min(100, v.off || 0) / 100), tax = round((goods - off) * (v.tax || 0) / 100);
   return { each, goods, off, tax, all: round(goods - off + tax) };
@@ -195,10 +195,13 @@ function together(list) {
   const sums = Object.entries(by).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   return sums.length ? sums.map(([cur, n]) => money(n, cur)).join(" and ") : money(0, now().cur);
 }
+/** "1,200" is a thousand and more where the comma is not the sign before the cents, and "1.200" where it is. */
+const THOUSANDS = (1.5).toLocaleString().includes(",") ? /^[1-9]\d{0,2}(\.\d{3})+$/ : /^[1-9]\d{0,2}(,\d{2,3})*,\d{3}$/;
 /** A typed number, with a point or a comma; null for what is not one. */
 function read(text) {
   let t = String(text).replace(/[\s']/g, "");
-  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  if (THOUSANDS.test(t)) t = t.replace(/[.,]/g, "");
+  else if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
   else t = t.replace(",", ".");
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : null;
