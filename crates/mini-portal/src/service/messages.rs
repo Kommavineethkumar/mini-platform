@@ -829,6 +829,24 @@ pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: Mem
     answer(tx, user, &conv)
 }
 
+/// Takes somebody who leaves the org, and their bots, out of its channels: back later, perhaps as a guest, they are not in a
+/// private one again with all that was said meanwhile until somebody adds them. Direct messages and mail keep their people.
+pub(super) fn leave_channels(tx: &mut Tx<'_>, org_id: &str, user_id: &str) -> MiniResult<()> {
+    loop {
+        let channels = tx.conversations_for_owner(org_id, user_id, Some(ConversationKind::Channel))?;
+        let mut left = false;
+        for c in channels {
+            for m in tx.conversation_members(&c.id)?.into_iter().filter(|m| m.address.owner() == user_id) {
+                left |= tx.conversation_remove_member(&c.id, &m.address)?;
+            }
+        }
+        // The list is capped, so ask again until nobody is left to take out.
+        if !left {
+            return Ok(());
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RenameIn {
     pub title: String,

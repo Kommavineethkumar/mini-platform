@@ -638,6 +638,7 @@ pub fn finalize_removal(
 ) -> MiniResult<OrgMember> {
     let now = now_ms();
     tx.remove_user_from_org_scopes(&m.org_id, &m.user_id)?;
+    super::messages::leave_channels(tx, &m.org_id, &m.user_id)?;
     // Coming back, and whoever they had asked in, takes a new invite from someone who is here. The operator still manages
     // every organization, so what they sent stands.
     let leaver = find_user(tx, &m.user_id)?;

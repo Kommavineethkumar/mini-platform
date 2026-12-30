@@ -1176,3 +1176,26 @@ fn whoever_started_a_channel_and_was_taken_out_does_not_add_themself_back() {
     p.ok(p.post(&members, &c.w.op, json!({"add": [me]})));
     p.ok(p.post(&members, &c.rahul, json!({"add": [me]})));
 }
+
+#[test]
+fn somebody_removed_from_the_org_is_not_in_its_channels_when_they_are_back() {
+    let p = start();
+    let c = crew(&p);
+    let (rahul, priya) = (format!("user:{}", c.rahul_id), format!("user:{}", c.priya_id));
+    let start = |body: Value| p.ok(p.post(&convs(&c), &c.priya, body))["conversation"]["id"].as_str().unwrap().to_string();
+    let private = start(json!({"kind": "channel", "title": "Pay", "members": [rahul]}));
+    let dm = start(json!({"kind": "dm", "members": [rahul]}));
+    p.ok(send(&p, &c, &c.priya, &private, json!({"body": "Before"})));
+    p.ok(send(&p, &c, &c.priya, &dm, json!({"body": "Hello"})));
+    let member = format!("/orgs/{}/members/{}", c.w.org, c.rahul_id);
+    p.ok(p.delete(&member, &c.w.op));
+    p.ok(send(&p, &c, &c.priya, &private, json!({"body": "Said while he was gone"})));
+    p.ok(p.post(&format!("{member}/restore"), &c.w.op, json!({})));
+
+    let back = p.login("rahul@acme.test");
+    assert_eq!(code(&p.get(&format!("{}/{private}/messages", convs(&c)), &back)), (403, Some("not_a_member")));
+    let there = p.ok(p.get(&format!("{}/{private}", convs(&c)), &c.priya));
+    let who: Vec<&str> = there["conversation"]["members"].as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect();
+    assert_eq!(who, [priya.as_str()], "{there}");
+    assert_eq!(seqs(&p.ok(p.get(&format!("{}/{dm}/messages", convs(&c)), &back))), [1], "a direct message keeps its two people");
+}
