@@ -33,6 +33,8 @@ export function bothSides(was: Draft, mine: Draft, theirs: Draft): Draft {
     const from = same(was[k], mine[k]) ? theirs : mine;
     if (from[k] !== undefined) out[k] = from[k];
   }
+  // No side takes the app itself away: a draft without one is from before it was made.
+  if (!theirs.app && mine.app) out.app = mine.app;
   const next = out as unknown as Draft;
   return next.app && next.app === mine.app && mine.app !== undefined ? { ...next, app: withVersionsOf(mine.app, theirs.app, was.app) } : next;
 }

@@ -55,6 +55,13 @@ describe("two that changed one app", () => {
     expect(got.app?.turns).toHaveLength(2);
   });
 
+  it("never lets go of the app because the other side has a draft from before it was made", async () => {
+    const kv = memoryKv(), store = new Store(kv), empty = await store.create("Tally"), was = withApp(empty, await turn(undefined, "one"));
+    const got = await store.save(was, was);
+    expect(got.app?.html).toContain("one");
+    expect((await store.project(empty.projectId as string)).app?.html).toContain("one");
+  });
+
   it("keeps what was published there, with its page", async () => {
     const kv = memoryKv(), was = await kept(kv), two = withApp(was, await turn(was.app, "two"));
     const out = { ...two, version: "0.1.1" }, entry = await sentEntry(out, out.app?.turns[1]?.id ?? "");
