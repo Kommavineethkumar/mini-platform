@@ -69,7 +69,7 @@ body { color: var(--ink); }
 .best { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-8); }
 .best div { font-size: var(--fs-sm); color: var(--muted); }
 .best b { font-size: var(--fs-lg); color: var(--ink); }
-.over-time { display: grid; gap: var(--sp-3); justify-items: start; }
+.over-time { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); justify-items: start; }
 .chart { width: 100%; }
 .chart figcaption { display: flex; justify-content: space-between; gap: var(--sp-3); min-height: calc(var(--fs-sm) * 1.5); font-size: var(--fs-sm); }
 .chart-box { overflow: hidden; }
