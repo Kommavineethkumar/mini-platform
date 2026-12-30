@@ -125,3 +125,15 @@ it("does not take the place of an open file's unsaved text when a snippet is sav
   await click('.tab[data-tab="notes.txt"] button');
   expect(text()).toBe("one\nmine");
 });
+
+it("a renamed file keeps the indentation chosen for it and what its project asks for on Save", async () => {
+  host.disk[".editorconfig"] = "root = true\n[*]\ninsert_final_newline = true\n";
+  await open("notes.txt"); await back(); await wait(50);
+  await type("mine");
+  vi.mocked((await import("@mini/sdk")).mini).call = vi.fn(async () => { host.disk["plan.txt"] = host.disk["notes.txt"] ?? ""; delete host.disk["notes.txt"]; return { from: "notes.txt", path: "plan.txt" }; }) as never;
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })); }); await flush();
+  await field("plan.txt"); await pressDialog("Rename");
+  expect(root.querySelector('.tab[data-on="true"]')?.textContent).toContain("plan.txt");
+  await press("Save");
+  expect(host.disk["plan.txt"]).toBe("one\nmine\n");
+});

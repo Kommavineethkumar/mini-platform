@@ -1663,6 +1663,8 @@ export function App() {
     before.forEach((t, i) => {
       const now = next[i];
       if (!core || !now || now === t || now.kind !== "text") return;
+      indents.now()?.renamed(t.path, now.path);
+      if (now.lang !== t.lang) indents.now()?.again(now.path, stateOf(now.path)?.doc.toString() ?? "", now.lang);
       // Another ending can be another language, and prose wraps where code does not.
       void loadLang(now.lang).then((ext) => {
         const st = live(seq) ? stateOf(now.path) : undefined;
