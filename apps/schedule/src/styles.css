@@ -973,6 +973,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .next > .card.prep { order: 0; flex-basis: min(88%, 340px); }
 }
 .get-ready { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
+/* The part scrolls, so what a row there stands out on each side of the words (above) would be cut off at the edge. */
+.get-ready .bring-list { margin-inline: 0; }
 .gr-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .gr-who { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .gr-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--sp-3) var(--sp-5); }

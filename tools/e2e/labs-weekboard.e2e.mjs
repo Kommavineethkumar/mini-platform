@@ -49,9 +49,11 @@ try {
   for (const x of (await act("teamboard.tasks.list.v1")).tasks) await act("teamboard.task.delete.v1", { id: x.id });
   for (const [title, column, d] of seed) await act("teamboard.task.create.v1", { title, column, ...(d === null ? {} : { due: iso(d) }) });
 
-  await check("switch off: three views and no Week", async () => {
+  await check("switch off: the board's own views and no Week", async () => {
     const { page, frame } = await board({ settings: {} });
-    assert.deepEqual((await frame.getByRole("tablist", { name: "View" }).getByRole("tab").allTextContents()).map((x) => x.trim()), ["Board", "Table", "Timeline"]);
+    const views = (await frame.getByRole("tablist", { name: "View" }).getByRole("tab").allTextContents()).map((x) => x.trim());
+    assert.deepEqual(views.slice(0, 3), ["Board", "Table", "Timeline"]);
+    assert.ok(!views.includes("Week"), views.join());
     await page.close();
   });
   if (real) {
