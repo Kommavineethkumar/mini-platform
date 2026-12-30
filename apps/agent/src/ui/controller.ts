@@ -9418,6 +9418,20 @@ export class Controller {
   private async changeBotSchedules(chatId: string, change: () => Promise<void>): Promise<void> {
     if (await this.store.kv.get(K.lock(chatId))) throw new Error("The bot is working now. Change its schedules when it has finished, or stop it first.");
     await this.store.withBotLock(chatId, change, true);
+    // the open chat and what was last saved here say it too, not only the store
+    const botTriggers = (await this.store.getConversation(chatId))?.botTriggers;
+    if (this.botEdits.has(chatId)) this.botEdits.set(chatId, { ...this.botEdits.get(chatId), botTriggers });
+    if (this.state.conv?.id === chatId) this.set({ conv: { ...this.state.conv, botTriggers } });
+  }
+
+  /** Pause or resume one of a bot's own schedules, also one that has no row (a time a row cannot say). */
+  async pauseBotSchedule(chatId: string, id: string, enabled: boolean): Promise<void> {
+    if ((await this.store.listSchedules()).some((s) => s.id === id)) return this.changeSchedule(id, enabled);
+    await this.changeBotSchedules(chatId, async () => {
+      await this.store.modifyConversation(chatId, (c) => { c.botTriggers = c.botTriggers?.map((t) => (t.id === id ? { ...t, enabled } : t)); });
+    });
+    await registerBotSchedules(this.mini);
+    this.announce();
   }
 
   private async scheduleCommand(text: string): Promise<boolean> {
@@ -10847,6 +10861,7 @@ export class Controller {
   // ---------------------------------------------------------------- bots: responsibilities, working state, Save as recipe (controllerBots.ts)
 
   loadRoutines(...a: Parameters<BotActions["loadRoutines"]>) { return this.bots((b) => b.loadRoutines(...a)).catch(() => undefined); }
+  runBotSchedule(convId: string, triggerId: string) { return this.bots((b) => b.runBotSchedule(convId, triggerId)); }
   runRoutine(id: string) { return this.bots((b) => b.runRoutine(id)); }
   setRoutineEnabled(id: string, on: boolean) { return this.bots((b) => b.setRoutineEnabled(id, on)); }
   turnOnSchedule(...a: Parameters<BotActions["turnOnSchedule"]>) { return this.bots((b) => b.turnOnSchedule(...a)); }

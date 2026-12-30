@@ -1499,6 +1499,40 @@ function ReconcileLog({ log }: { log: readonly ReconcileLogEntry[] }) {
 }
 
 /**
+ * One of the bot's own schedules, which Mini runs itself, with the ways its neighbours from Recipes have. Run now takes as long
+ * as the run; what became of it stands under the row. `change`: with the way to its settings (not when it stands in them).
+ */
+function OwnDuty({ c, conv, t, change }: { c: Controller; conv: Conversation; t: BotTrigger; change: boolean }) {
+  const [busy, setBusy] = useState<"run" | "pause">();
+  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const act = async (what: "run" | "pause", fn: () => Promise<{ ok: boolean; text: string } | undefined>) => {
+    if (busy) return;
+    setBusy(what);
+    setNote(undefined);
+    try { setNote(await fn()); } catch (e) { setNote({ ok: false, text: errText(e) }); }
+    setBusy(undefined);
+  };
+  const next = t.enabled ? nextRunAt({ botTriggers: [t] }) : undefined;
+  return (
+    <>
+      <div class={`bd-row${t.enabled ? "" : " off"}`}>
+        <span class={`bd-dot${t.enabled ? " on" : ""}`} aria-hidden="true" />
+        <span class="bd-text">
+          <span class="bd-t">{t.prompt?.trim() || t.label}</span>
+          <span class="bd-s">{t.enabled ? [t.scheduleHint, next ? `next ${whenText(next)}` : t.scheduleHint ? "Mini can't keep this time, so it does not run. Change it" : ""].filter(Boolean).join(" · ") || "On" : "Paused"}</span>
+        </span>
+        <span class="bd-acts">
+          {t.enabled && <Button size="sm" kind="ghost" label={`Run now: ${t.label}`} disabled={!!busy} onClick={() => void act("run", () => c.runBotSchedule(conv.id, t.id))}>{busy === "run" ? "Running…" : "Run now"}</Button>}
+          <Button size="sm" kind="ghost" label={`${t.enabled ? "Pause" : "Resume"}: ${t.label}`} disabled={!!busy} onClick={() => void act("pause", async () => { await c.pauseBotSchedule(conv.id, t.id, !t.enabled); return undefined; })}>{t.enabled ? "Pause" : "Resume"}</Button>
+          {change && <Button size="sm" kind="ghost" label={`Change: ${t.label}`} onClick={() => c.openBotStudio(conv.id, "triggers")}>Change</Button>}
+        </span>
+      </div>
+      {note && <div class={`bd-note${note.ok ? "" : " err"}`} role={note.ok ? "status" : "alert"}>{note.text}</div>}
+    </>
+  );
+}
+
+/**
  * The routines that keep the open bot busy, with Run now, Pause and Resume, and a way to add one in Recipes. A bot with
  * none yet gets its suggested schedule (its blueprint's, or the one it proposed) with "Turn on schedule": one click.
  */
@@ -1529,19 +1563,7 @@ export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiSt
         {list.length > 0 && <LinkButton onClick={manage}>Manage</LinkButton>}
         <Button size="sm" icon="plus" onClick={add}>Add responsibility</Button>
       </div>
-      {own.map((t) => {
-        const next = t.enabled ? nextRunAt({ botTriggers: [t] }) : undefined;
-        return (
-          <div class={`bd-row${t.enabled ? "" : " off"}`} key={t.id}>
-            <span class={`bd-dot${t.enabled ? " on" : ""}`} aria-hidden="true" />
-            <span class="bd-text">
-              <span class="bd-t">{t.prompt?.trim() || t.label}</span>
-              <span class="bd-s">{t.enabled ? [t.scheduleHint, next ? `next ${whenText(next)}` : t.scheduleHint ? "Mini can't keep this time, so it does not run. Change it" : ""].filter(Boolean).join(" · ") || "On" : "Off"}</span>
-            </span>
-            <Button size="sm" kind="ghost" label={`Change: ${t.label}`} onClick={() => c.openBotStudio(conv.id, "triggers")}>Change</Button>
-          </div>
-        );
-      })}
+      {own.map((t) => <OwnDuty key={`${conv.id} ${t.id}`} c={c} conv={conv} t={t} change={!!quiet} />)}
       {shown.map((x) => (
         <div class={`bd-row${x.enabled ? "" : " off"}`} key={x.id}>
           <span class={`bd-dot${x.enabled ? " on" : ""}`} aria-hidden="true" />

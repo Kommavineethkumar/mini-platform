@@ -865,6 +865,10 @@ button.bot-working-open:hover { background: var(--wash); }
 .bd-head > svg { color: var(--muted); }
 .bd-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 0 0 var(--sp-05); border-top: 1px solid var(--hair); }
 .bd-row.off .bd-t { color: var(--muted); }
+/* A schedule of the bot's own has three buttons: they stay together, under its words where there is no room beside them. */
+.bd-row:has(> .bd-acts) { flex-wrap: wrap; row-gap: 0; }
+.bd-row:has(> .bd-acts) > .bd-text { flex-basis: 12rem; }
+.bd-acts { display: flex; margin-inline-start: auto; }
 .bd-dot { width: 7px; height: 7px; border-radius: var(--r-round); flex: none; background: var(--hair3); }
 .bd-dot.on { background: var(--ok); }
 .bd-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }

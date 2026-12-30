@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 // A bot's own schedules, which Mini's host fires: they stop and come back with the bot, and a person can change one.
-import { expect, it } from "vitest";
-import type { BotTrigger, Conversation } from "../src/core/types";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import type { BotTrigger, BotTriggerOutput, Conversation } from "../src/core/types";
+import { Responsibilities } from "../src/ui/BotStudio";
+import { firedWords } from "../src/ui/bots/firedWords";
+import { useCtl } from "../src/ui/common";
+import type { Controller } from "../src/ui/controller";
 import { studioHarness } from "./studioHarness";
 
 const h = studioHarness();
@@ -121,4 +127,74 @@ it("an app's schedule stays the app's when only its switch moves, and is the per
   await h.type(h.field("Time of day", v.card()), "10:00");
   await v.save();
   expect((await v.kept())[0]?.createdBy).toBeUndefined();
+});
+
+// ---- Run now, Pause and Resume beside the ones from Recipes
+
+let strip: HTMLElement | undefined;
+afterEach(async () => { if (strip) await act(() => render(null, strip as HTMLElement)); strip?.remove(); strip = undefined; });
+function Duties({ c }: { c: Controller }) {
+  const s = useCtl(c);
+  return s.conv ? <Responsibilities c={c} s={s} conv={s.conv} quiet /> : null;
+}
+async function duties(list: BotTrigger[], fired: () => unknown = () => ({ status: "ok", output: {} })) {
+  const v = await h.setup({ invoke: (action) => (action === "agent.bot.trigger.v1" ? fired() : { status: "ok", output: {} }) });
+  await v.c.saveBotTriggers(v.scout, list);
+  await v.c.open(v.scout);
+  const el = document.createElement("div");
+  strip = el;
+  document.body.append(el);
+  await act(() => render(<Duties c={v.c} />, el));
+  const press = (label: string) => h.click(el.querySelector(`[aria-label="${label}"]`));
+  return { ...v, el, press, on: async (id: string) => (await v.c.store.getConversation(v.scout))?.botTriggers?.find((t) => t.id === id)?.enabled };
+}
+
+it("runs one of the bot's own schedules now, says it is running, and what became of it", async () => {
+  let end: (out: unknown) => void = () => {};
+  const v = await duties([trigger()], () => new Promise((r) => { end = r; }));
+  await v.press("Run now: Morning check");
+  expect(v.invoked).toContainEqual({ action: "agent.bot.trigger.v1", input: { conversationId: v.scout, triggerId: "trg_1" } });
+  expect(v.el.querySelector('[aria-label="Run now: Morning check"]')?.textContent).toBe("Running…");
+  await act(async () => { end({ status: "ok", output: { fired: false, reason: "circuit_open" } satisfies Partial<BotTriggerOutput> }); });
+  await h.settle();
+  expect(v.el.querySelector("[role=alert]")?.textContent).toContain("it stopped by itself after failing several times");
+  // it asked once, and tried no other way
+  expect(v.invoked.filter((x) => x.action === "agent.bot.trigger.v1")).toHaveLength(1);
+});
+
+it("has words for each way a run can be held, and calls none of them done", () => {
+  for (const [out, ok, words] of [
+    [{ fired: true, status: "done" }, true, "Done."],
+    [{ fired: true, status: "error" }, false, "something went wrong"],
+    [{ fired: true, status: "waiting" }, true, "waits for your answer"],
+    [{ fired: false, queued: true, reason: "queued" }, true, "waits for your Start on the Work page"],
+    [{ fired: false, reason: "not_accepted" }, false, "its work rules take no scheduled work"],
+    [{ fired: false, reason: "rate_limited" }, false, "used its runs for this hour. Try again later."],
+    [{ fired: false, reason: "rate_limited", deadLetterId: "dlq_1" }, false, "kept under Activity"],
+    [{ fired: false, reason: "something new" }, false, "It did not run."],
+  ] as const) {
+    const r = firedWords(out);
+    expect(r.ok, words).toBe(ok);
+    expect(r.text).toContain(words);
+    expect(r.text).not.toContain("_");
+  }
+});
+
+it("pauses and resumes them at once, also one whose time has no row, and tells the host", async () => {
+  const v = await duties([trigger(), trigger({ id: "trg_2", label: "Bills", scheduleHint: "First Monday of the month at 10:00" })]);
+  expect(await v.c.store.listSchedules()).toHaveLength(1);
+  for (const [id, label] of [["trg_1", "Morning check"], ["trg_2", "Bills"]] as const) {
+    v.invoked.length = 0;
+    await v.press(`Pause: ${label}`);
+    expect(await v.on(id)).toBe(false);
+    expect(v.invoked).toContainEqual({ action: "agent.bot.work.v1", input: expect.objectContaining({ op: "schedules" }) });
+    // the strip says so without the chat being opened again; one that is paused is resumed, not run
+    await vi.waitFor(() => expect(v.el.querySelector(`[aria-label="Resume: ${label}"]`)).not.toBeNull());
+    expect(v.el.querySelector(`[aria-label="Run now: ${label}"]`)).toBeNull();
+  }
+  expect(v.el.textContent).toContain("0 of 2 on");
+  expect((await v.c.store.listSchedules())[0]).toMatchObject({ id: "trg_1", enabled: false });
+  await v.press("Resume: Bills");
+  expect(await v.on("trg_2")).toBe(true);
+  expect(v.el.textContent).toContain("1 of 2 on");
 });

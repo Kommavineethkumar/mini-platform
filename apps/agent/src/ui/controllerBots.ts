@@ -20,8 +20,9 @@ import {
 import { errMessage } from "../core/session";
 import type { TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
+import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, BotTriggerOutput, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, configExtras, lockAt, routinesFor, rowExpression, scheduleSuggestion, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { firedWords } from "./bots/firedWords";
 import { freshRefusalText } from "./bots/pastChatWords";
 import { HANDOFF_SOURCE } from "./bots/startedWork";
 import { toast } from "./common";
@@ -654,6 +655,21 @@ export class BotActions {
       const o = (out ?? {}) as { started?: boolean; skipped?: boolean; reason?: string };
       return o.skipped ? `Not started: ${o.reason ?? "it is already running"}.` : "Started. The bot reports here when it is done.";
     });
+  }
+
+  /**
+   * Run one of the bot's own schedules now, as the person: the same gate as when its time comes (its work rules, its runs per
+   * hour, a bot that stopped itself). Resolves when it is over, with what became of it in words.
+   */
+  async runBotSchedule(convId: string, triggerId: string): Promise<{ ok: boolean; text: string }> {
+    if (this.h.state.sessions[convId]?.running) return { ok: false, text: "Wait for the bot to finish its run first." };
+    try {
+      const r = await this.h.mini.invoke("agent.bot.trigger.v1", { conversationId: convId, triggerId });
+      if (r.status === "pending") return { ok: true, text: "Waiting for your OK in Requests." };
+      return r.status === "ok" ? firedWords(r.output as BotTriggerOutput) : { ok: false, text: r.error?.message ?? "Mini did not allow that." };
+    } catch (e) {
+      return { ok: false, text: errMessage(e) };
+    }
   }
 
   /** Pause or resume a responsibility. */
