@@ -4,7 +4,7 @@
 import { sayDate } from "@mini/sdk/days";
 import type { BillInput } from "./core";
 import { currencyOf } from "@mini/types/currencies";
-import { addDays, dayOfMonth, fullDate, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
+import { addDays, dayOfMonth, daysBetween, fullDate, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
 import { type Cash, readMoney, toDecimal } from "@mini/sdk/money";
 
 export type LineReading =
@@ -56,6 +56,9 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
   const named = (day: string | undefined, month: string | undefined, y: string | undefined, r: Rhythm): Day | null => {
     const m = MONTHS.findIndex((x) => x.startsWith((month ?? "").slice(0, 3))) + 1, at = (of: number) => `${of}-${pad(m)}-${pad(Number(day))}`;
     if (y) return isDay(at(Number(y))) ? { date: at(Number(y)) } : null;
+    // Nearer to come than it is past, it is the first payment itself: "from 1 Jan", typed in December. Else the rounds are counted from it.
+    const [last, coming] = [[year, year - 1].map(at).find((d) => isDay(d) && d <= today), [year, year + 1].map(at).find((d) => isDay(d) && d >= today)];
+    if (coming && (!last || daysBetween(today, coming) <= daysBetween(last, today))) return { date: coming, on: Number(day), ...(Number(day) === 31 ? { last: true as const } : {}) };
     const date = [year, year + 1, year + 2, year + 3].map(at).find((d) => isDay(d));
     return date ? { date: forward(date, today, r, Number(day)), on: Number(day), ...(Number(day) === 31 ? { last: true as const } : {}) } : null;
   };
@@ -98,6 +101,14 @@ function days(today: string): [RegExp, (m: RegExpExecArray, r: Rhythm) => Day | 
 }
 
 const cut = (text: string, at: number, length: number): string => `${text.slice(0, at)} ${text.slice(at + length)}`.replace(/\s+/g, " ").trim();
+/** The last day it is paid, when the line says one with its day: "until 31 Dec 2027", "ends June 5", "till 2027-12-31". */
+const UNTIL = new RegExp(`,? ?\\b(?:until|till|ends|ending)(?: on)? (?:(\\d{4}-\\d\\d-\\d\\d)|(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${MONTH}(?![a-z])|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?)(?![\\d.])(?:,? (20\\d\\d)\\b)?`);
+/** Without a year, the next time that day comes. */
+function untilDay(m: RegExpExecArray, today: string): string | null {
+  if (m[1]) return isDay(m[1]) ? m[1] : null;
+  const month = MONTHS.findIndex((x) => x.startsWith((m[3] ?? m[4] ?? "").slice(0, 3))) + 1, year = Number(today.slice(0, 4));
+  return (m[6] ? [Number(m[6])] : [year, year + 1]).map((y) => `${y}-${pad(month)}-${pad(Number(m[2] ?? m[5]))}`).find((d) => isDay(d) && (!!m[6] || d >= today)) ?? null;
+}
 /** What an example amount looks like in the currency, for the line to show. */
 export const lineExample = (cash: Cash): string => `Music ${currencyOf(cash.code).digits === 0 ? "1200" : cash.code === "INR" || cash.code === "PKR" ? "119" : "11"} monthly on the 5th`;
 
@@ -143,6 +154,9 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
     const m = re.exec(low);
     if (m) { rhythm = read(m); take(m.index, m[0].length); break; }
   }
+  // "until 31 Dec 2027": taken first, or it would be read as the day of the next payment.
+  const end = UNTIL.exec(low), ends = end && untilDay(end, today);
+  if (end && ends && /\d/.test(cut(low, end.index, end[0].length))) take(end.index, end[0].length);
   for (const [re, read] of days(today)) {
     const m = re.exec(low), d = m && read(m, rhythm ?? { every: 1, unit: "month" });
     // "3 may" is never the only number of the line: then it is the amount.
@@ -166,15 +180,16 @@ export function readBillLine(line: string, cash: Cash, today: string): LineReadi
   const r: Rhythm = rhythm ?? { every: 1, unit: day?.often ?? "month" };
   const next = day?.date ?? (r.unit === "day" || r.unit === "week" ? addDays(today, r.every * (r.unit === "week" ? 7 : 1)) : monthsOn(today, r.once ? 0 : r.every * (r.unit === "year" ? 12 : 1)));
   if (r.once && !day) return { ok: false, help: `Say on which day it is due, like ${sayDate(5, "March")}.` };
+  if (ends && ends < next) return { ok: false, help: `It ends before its next payment, on ${fullDate(next)}. Write a later end, or the day of the next payment.` };
   // Typed on the 31st with no day in it, it means the 31st too.
   const said = day ? day.on ?? 0 : dayOfMonth(today), short = (r.unit === "month" || r.unit === "year") && !r.once && next === lastDayOf(monthOf(next));
   const last = (day ? !!day.last : said === 31) && short && dayOfMonth(next) < 31, on = !last && short && said > dayOfMonth(next) ? said : undefined;
   const howOften = r.once ? "once" : `${r.every} ${r.unit}`;
   return {
     ok: true, dated: !!day, varies: !!about && !r.once, often: r.once ? "once" : rhythmText(r.every, r.unit),
-    bill: { name: /^\p{Ll}\p{Lu}/u.test(name) ? name : name.charAt(0).toUpperCase() + name.slice(1), amount: toDecimal(read.minor, cash), howOften, next, ...(last ? { lastDayOfMonth: true } : {}), ...(on ? { dayOfMonth: on } : {}), ...(about && !r.once ? { changesEachTime: true } : {}) },
+    bill: { name: /^\p{Ll}\p{Lu}/u.test(name) ? name : name.charAt(0).toUpperCase() + name.slice(1), amount: toDecimal(read.minor, cash), howOften, next, ...(last ? { lastDayOfMonth: true } : {}), ...(on ? { dayOfMonth: on } : {}), ...(about && !r.once ? { changesEachTime: true } : {}), ...(ends && !r.once ? { ends } : {}) },
   };
 }
 
 /** How the line was understood, after the name and the amount: "every month, next on 5 January 2027". */
-export const readingText = (r: Extract<LineReading, { ok: true }>): string => (r.bill.howOften === "once" ? `once, due on ${fullDate(r.bill.next)}` : `${r.often}, next on ${fullDate(r.bill.next)}`);
+export const readingText = (r: Extract<LineReading, { ok: true }>): string => (r.bill.howOften === "once" ? `once, due on ${fullDate(r.bill.next)}` : `${r.often}, next on ${fullDate(r.bill.next)}${r.bill.ends ? `, until ${fullDate(r.bill.ends)}` : ""}`);

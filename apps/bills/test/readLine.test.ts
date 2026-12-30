@@ -16,6 +16,10 @@ describe("a bill in one line", () => {
     ["Car insurance 480 a year, 3 March", { name: "Car insurance", amount: 480, howOften: "1 year", next: "2027-03-03" }],
     ["Domain 14.50 yearly from 3 Dec", { name: "Domain", amount: 14.5, howOften: "1 year", next: "2027-12-03" }],
     ["Phone 25 from 3 dec", { name: "Phone", amount: 25, howOften: "1 month", next: "2027-01-03" }],
+    ["Gym 30 every week from 1 jan", { name: "Gym", amount: 30, howOften: "1 week", next: "2027-01-01" }],
+    ["Tax 500 on 15 march", { name: "Tax", amount: 500, howOften: "1 month", next: "2027-03-15" }],
+    ["Tax 500 monthly from 31 march", { name: "Tax", amount: 500, howOften: "1 month", next: "2027-03-31" }],
+    ["Club 20 every week from 3 dec", { name: "Club", amount: 20, howOften: "1 week", next: "2026-12-24" }],
     ["Water 60 every 3 months next March 2nd", { name: "Water", amount: 60, howOften: "3 month", next: "2027-03-02" }],
     ["Cleaner 40 every other week from tomorrow", { name: "Cleaner", amount: 40, howOften: "2 week", next: "2026-12-25" }],
     ["Swimming 8 every Friday", { name: "Swimming", amount: 8, howOften: "1 week", next: "2026-12-25" }],
@@ -45,6 +49,15 @@ describe("a bill in one line", () => {
     ["Council tax 140 for 10 months", { name: "Council tax for 10 months", amount: 140, howOften: "1 month", next: "2027-01-24" }],
     ["Loan 250 until June 2027", { name: "Loan until June 2027", amount: 250, howOften: "1 month", next: "2027-01-24" }],
   ])("%s", (line, want) => { expect(bill(line)).toEqual(want); });
+  it("takes the day after “until” for its end, never for the next payment", () => {
+    expect(bill("Car loan 250 monthly until 31 Dec 2027")).toEqual({ name: "Car loan", amount: 250, howOften: "1 month", next: "2027-01-24", ends: "2027-12-31" });
+    expect(bill("Car loan 250 on the 5th till june 5")).toEqual({ name: "Car loan", amount: 250, howOften: "1 month", next: "2027-01-05", ends: "2027-06-05" });
+    expect(bill("Gym 30 every week from 1 jan, ends 2027-03-01")).toEqual({ name: "Gym", amount: 30, howOften: "1 week", next: "2027-01-01", ends: "2027-03-01" });
+    const r = readBillLine("Car loan 250 monthly until 31 Dec 2027", USD, TODAY);
+    expect(r.ok && readingText(r)).toBe("every month, next on 24 January 2027, until 31 December 2027");
+    expect(help("Loan 250 until 30 feb 2027")).toBe("Write a day that is in the calendar, like 5 March.");
+    expect(help("Loan 250 on 5 june until 3 jan")).toBe("It ends before its next payment, on 5 June 2027. Write a later end, or the day of the next payment.");
+  });
   it("leaves words alone that only look like a day", () => {
     expect(bill("Sun cream club 20")).toMatchObject({ name: "Sun cream club", howOften: "1 month" });
     expect(bill("Marching band 20")).toMatchObject({ name: "Marching band" });
