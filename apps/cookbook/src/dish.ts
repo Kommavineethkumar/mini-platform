@@ -50,7 +50,9 @@ export function readTags(text: string): string[] {
 export const ingredientLines = (text: string): string[] => text.split(/\r\n?|\n/).map(tidyLine).filter(Boolean);
 export const stepLines = (text: string): string[] => text.split(/\r\n?|\n/).map(tidyStep).filter(Boolean);
 export const tidyStep = (raw: string): string => tidyLine(raw).length < 300 ? stepText(tidyLine(raw)) : stepText(oneLine(raw));
-const stepText = (s: string): string => s.replace(/^(?:step\s*)?\d{1,2}\s*[.):]\s*(?=\D)/i, "").replace(/^step\s*\d{1,2}\s*$/i, "").trim();
+/** "2. 10 minutes later" is the second step too; "1.5 l water" begins with an amount. */
+const STEP_NUMBER = /^\s*(?:step\s*)?\d{1,2}(?:\s*[.):]\s*(?=\D)|[.)]\s+(?=\d))/i;
+const stepText = (s: string): string => s.replace(STEP_NUMBER, "").replace(/^step\s*\d{1,2}\s*$/i, "").trim();
 
 /** What is wrong with the fields of a dish, as a sentence that says what to do, or null. */
 export function dishProblem(f: DishFields): { field: keyof DishFields; text: string } | null {

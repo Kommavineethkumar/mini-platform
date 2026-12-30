@@ -46,6 +46,8 @@ function timeIn(line: string): { kind: string; minutes: number } | null {
 }
 
 const numbered = (line: string): boolean => /^\s*(?:step\s*)?\d{1,2}\s*[.):]\s+\D/i.test(line);
+/** "2. 10 minutes later, stir." */
+const SECOND_NUMBER = /^\s*(?:step\s*)?\d{1,2}[.)]\s+\d/i;
 const bulleted = (line: string): boolean => /^\s*(?:[-*•·◦▪●‣▢☐□]|\[[ xX]?\])\s*\S/u.test(line);
 
 /** Whether a line reads like an ingredient, for texts without headings. */
@@ -58,13 +60,13 @@ function likeIngredient(line: string): boolean {
 
 /** Steps as they were pasted: a numbered step keeps its following lines, a number alone on a line belongs to the next one. */
 function joinSteps(lines: readonly string[]): string[] {
-  const hasNumbers = lines.filter(numbered).length > 1, out: string[] = [];
+  const begins = (line: string): boolean => numbered(line) || SECOND_NUMBER.test(line), hasNumbers = lines.filter(begins).length > 1, out: string[] = [];
   for (const line of lines) {
     if (/^\s*(?:step\s*)?\d{1,2}[.):]?\s*$/i.test(line)) { if (hasNumbers) continue; else { out.push(""); continue; } }
     const t = tidyStep(line);
     if (!t) continue;
     const last = out.length - 1;
-    if ((hasNumbers && !numbered(line) && last >= 0) || out[last] === "") out[last] = `${out[last]} ${t}`.trim(); else out.push(t);
+    if ((hasNumbers && !begins(line) && last >= 0) || out[last] === "") out[last] = `${out[last]} ${t}`.trim(); else out.push(t);
   }
   return out.filter(Boolean);
 }

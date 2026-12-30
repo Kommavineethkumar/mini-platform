@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, between, dayInWords, dayOf, daysFrom, isDay, rangeWords, weekName } from "../src/days";
-import { type Dish, dishProblem, dishText, findDishes, ingredientsFor, minutesText, pickDish, readDish, readLink, readRow, rowOf, someUnread, tagsOf, tidyFields, withFields } from "../src/dish";
+import { type Dish, dishProblem, dishText, findDishes, ingredientsFor, minutesText, pickDish, readDish, readLink, readRow, rowOf, someUnread, stepLines, tagsOf, tidyFields, withFields } from "../src/dish";
 import { apart, countWord, foodKey, guessGroup, inSentence, isBasic, shopName } from "../src/food";
 import { readWhole } from "../src/paste";
 import { readMeals, weekOut } from "../src/plan";
@@ -138,6 +138,12 @@ describe("a whole recipe, pasted", () => {
   it("is taken apart by what the lines look like when nothing is headed", () => {
     expect(readWhole("Pancakes\n2 eggs\n200 g flour\nbutter\nWhisk everything until smooth.\nFry for 2 minutes on each side.")).toMatchObject({ name: "Pancakes", ingredients: ["2 eggs", "200 g flour", "butter"], steps: ["Whisk everything until smooth.", "Fry for 2 minutes on each side."] });
     expect(readWhole("Toast\r\n\r\n- bread\r\n- butter\r\n\r\n1. Toast it\r\n2. Butter it")).toMatchObject({ ingredients: ["bread", "butter"], steps: ["Toast it", "Butter it"] });
+  });
+  it("keeps a numbered step that begins with a number of its own apart from the one before it", () => {
+    const steps = ["Fry the onion.", "2 eggs go in.", "10 minutes later, stir.", "Serve."];
+    const text = `Eggs\nIngredients\n- 2 eggs\nMethod\n${steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}`;
+    expect(readWhole(text).steps).toEqual(steps);
+    expect(stepLines("1. 2 eggs go in.\n2) 10 minutes later, stir.\n1.5 l water goes in.")).toEqual(["2 eggs go in.", "10 minutes later, stir.", "1.5 l water goes in."]);
   });
   it("reads headings and times in other shapes", () => {
     expect(readWhole("## Quick noodles\n\n**Ingredients:**\n* 200 g noodles\n\n**Instructions:**\n\n1\nBoil them.\n2\nToss.")).toMatchObject({ name: "Quick noodles", ingredients: ["200 g noodles"], steps: ["Boil them.", "Toss."] });
