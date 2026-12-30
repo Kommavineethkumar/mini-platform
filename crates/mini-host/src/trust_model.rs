@@ -241,6 +241,19 @@ pub fn effective_risk(r: &ApprovalRequest, kind: ActionKind) -> Risk {
     risk_for_kind(kind, r.risk.max(floor))
 }
 
+/// Does this call run a command that does more than the one a yes was given for? A yes for a kind of command that only looks
+/// names the action and no command, so without this it would open every command to whoever holds it.
+pub fn command_beyond(given: &ApprovalRequest, def: &mini_contract::ActionDef, input: &Value) -> bool {
+    let kind = kind_of(given);
+    kind == ActionKind::Run && command_call_risk(input).max(crate::dispatch::risk_for(def.side_effect)) > effective_risk(given, kind)
+}
+
+/// The [`command_risk`] of a call's own command, with its arguments.
+fn command_call_risk(input: &Value) -> Risk {
+    let command = input["command"].as_str().or_else(|| input["cmd"].as_str()).map(str::trim).filter(|c| !c.is_empty());
+    command_risk(command.map(|c| command_line(c, &input["args"])).as_deref())
+}
+
 /// The default and longest end of an Always line made from a card (spec 6.4): low 90 days, medium 30. High risk has none
 /// from a card (a lasting yes at high risk is never made from a decision).
 pub fn expiry_for(risk: Risk) -> Option<(i64, i64)> {

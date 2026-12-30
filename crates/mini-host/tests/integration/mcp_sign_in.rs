@@ -231,9 +231,14 @@ async fn answers_that_are_not_the_services_are_not_used() {
     assert!(page.contains("Not signed in to fake") && page.contains("did not come from the service"), "{page}");
     assert_eq!(t.step(&b["id"]).await["reason"], "sign_in_other");
     assert!(s.asked("token").await.is_empty(), "the code went nowhere");
-    // The door is shut once the sign-in is over.
+    // The door is shut once the sign-in is over. Every sign-in uses the same door when it is free, so one of another test may
+    // stand there by now: that one turns this address away.
     let shut = back.clone();
-    assert!(tokio::task::spawn_blocking(move || std::net::TcpStream::connect(shut.split('/').nth(2).unwrap().to_string())).await.unwrap().is_err());
+    let after = tokio::task::spawn_blocking(move || {
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).proxy(None).timeout_global(Some(Duration::from_secs(5))).build().into();
+        a.get(&shut).call().map(|r| r.status().as_u16())
+    });
+    assert!(!matches!(after.await.unwrap(), Ok(status) if status != 404), "the door of a finished sign-in still takes an answer");
 
     // Stopped by the person: a late yes brings nothing in.
     s.set(&format!("iss={}", s.1)).await;

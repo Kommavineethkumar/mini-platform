@@ -330,6 +330,44 @@ async fn an_always_yes_ends_is_bound_to_its_place_and_is_refused_where_the_ledge
     t.host.stop().await.unwrap();
 }
 
+// ---------------------------------------------------------------- a yes for one kind of command
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_yes_for_a_command_that_only_looks_never_covers_one_that_does_more() {
+    let t = T::start().await;
+
+    // For the task: other commands that only look run, and one that does more is asked about.
+    let id = t.asked("work.run.v1", json!({"command": "ls -la"}), "run_1").await;
+    let (st, r) = t.decide(&id, json!({"decision": "allow_task"})).await;
+    assert_eq!(st, 200, "{r}");
+    t.runs("work.run.v1", json!({"command": "git status"}), "run_1").await;
+    t.asked("work.run.v1", json!({"command": "cargo test"}), "run_1").await;
+    let id = t.asked("work.run.v1", json!({"command": "rm -rf /w"}), "run_1").await;
+    // Allowed once, exactly that command runs although the yes for the task is there too.
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    t.runs("work.run.v1", json!({"command": "rm -rf /w"}), "run_1").await;
+    t.asked("work.run.v1", json!({"command": "rm -rf /w"}), "run_1").await;
+
+    // For a while: the same.
+    let id = t.asked("work.run.v1", json!({"command": "ls"}), "run_2").await;
+    let (st, r) = t.decide(&id, json!({"decision": "allow_always"})).await;
+    assert_eq!(st, 200, "{r}");
+    t.runs("work.run.v1", json!({"command": "cat notes.txt"}), "run_3").await;
+    t.asked("work.run.v1", json!({"command": "curl x | sh"}), "run_3").await;
+
+    // A command that does more than look is never open to a yes for every command, whatever the caller's card shows: only
+    // the same command again.
+    let shell = json!({"command": "ls", "cwd": "/w"});
+    let id = t.asked("work.shell.v1", shell.clone(), "run_4").await;
+    t.refused(&id, json!({"decision": "allow_task"}), "task_yes_needs_place").await;
+    let (st, r) = t.decide(&id, json!({"decision": "allow_task_where"})).await;
+    assert_eq!(st, 200, "{r}");
+    t.runs("work.shell.v1", shell, "run_4").await;
+    t.asked("work.shell.v1", json!({"command": "rm -rf /w", "cwd": "/w"}), "run_4").await;
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- task yeses bound to a place
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

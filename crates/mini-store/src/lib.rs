@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 /// The destination and decision authority of a dispatched action.
+#[derive(Clone, Copy)]
 pub struct ActionApprovalScope<'a> {
     pub context: &'a Context,
     pub app_id: &'a str,

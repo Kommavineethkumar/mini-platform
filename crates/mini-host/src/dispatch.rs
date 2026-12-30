@@ -1260,7 +1260,10 @@ fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&V
             if risk == Risk::High || matches!(kind, ActionKind::Pay | ActionKind::Install) {
                 return Err(trust_refusal("This can only be allowed once.", "task_yes_not_offered"));
             }
-            if decision == Decision::AllowTask && (matches!(kind, ActionKind::Send | ActionKind::Delete | ActionKind::Share) || trust_model::held_in(r)) {
+            // A command that does more than look is offered only for that one command (`offers_for`), so a caller with an
+            // older card can't open every command to the task with it.
+            let one_command = trust_model::held_in(r) || (kind == ActionKind::Run && risk > Risk::Low);
+            if decision == Decision::AllowTask && (matches!(kind, ActionKind::Send | ActionKind::Delete | ActionKind::Share) || one_command) {
                 return Err(trust_refusal("Allow this for the task only at the place it reaches.", "task_yes_needs_place"));
             }
         }
@@ -2259,6 +2262,12 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, terms: CallTe
     if (stain.is_some() || private.is_some() || must_ask) && !matches!(actor, Actor::User | Actor::System) && matches!(verdict, Verdict::Allow) {
         verdict = Verdict::Ask;
     }
+    // A yes given to a command that only looks (`ls`) covers other commands that only look, never one that does more.
+    if let (Verdict::Allow, Some(id), true) = (&verdict, &allowed_by_rule, actor.is_agentic()) {
+        if state.store.rule_get(id)?.is_some_and(|rule| crate::trust::rule_is_beneath(state, &rule, def, &req.input)) {
+            verdict = Verdict::Ask;
+        }
+    }
     // An action that asks every time (ask_every.rs): after every rule, mode and policy, so none of them can answer for the person.
     let mut asked: Option<crate::ask_every::Asked> = None;
     if crate::ask_every::applies(&def) {
@@ -2315,7 +2324,14 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, terms: CallTe
             // The call's place, also for a call routed to the org's admins: an admin's "Allow for this task, {place} only"
             // (TRUST-SPEC.md 5.11) covers only that place. Only a yes the org gave covers a routed call (`scope.routed_to`).
             let place = bind.as_ref().map(|(kind, value)| CallPlace { kind, value });
-            if let Some(used) = allowance_for_opts(state, &actor, &def.id, task, Some(&hash), place, Some(scope), stain.is_some() || private.is_some() || asked.is_some())? {
+            let once_only = stain.is_some() || private.is_some() || asked.is_some();
+            let mut allowance = allowance_for_opts(state, &actor, &def.id, task, Some(&hash), place, Some(scope), once_only)?;
+            // As for a rule above: a task yes given to a command that only looks does not cover one that does more. A yes for
+            // exactly this call still does.
+            if allowance.as_ref().is_some_and(|r| r.decision == Some(Decision::AllowTask) && trust_model::command_beyond(r, def, &req.input)) {
+                allowance = allowance_for_opts(state, &actor, &def.id, task, Some(&hash), place, Some(scope), true)?;
+            }
+            if let Some(used) = allowance {
                 approved_by = Some("allowance".into());
                 if mini_store::task_yes_end(&used).is_some() {
                     trust_use = Some(format!("req:{}", used.id));

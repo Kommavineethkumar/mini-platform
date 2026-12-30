@@ -337,6 +337,8 @@ mod tests {
         async fn its_own_port_reaches_this_computer_only() {
             let port = crate::util::free_port().unwrap();
             let c = Confine { ports: vec![port], ..Confine::default() };
+            // A computer with IPv6 off refuses an IPv6 address before Mini's rule is asked: that way out isn't there at all.
+            let v6 = std::net::UdpSocket::bind(("::1", 0)).is_ok();
             for code in [
                 // The same port on another computer (192.0.2.1 is no one's), for the whole network, without a name, and by other spellings.
                 format!("import socket;socket.create_connection(('192.0.2.1',{port}),2)"),
@@ -351,7 +353,8 @@ mod tests {
                 "import socket;a,b=socket.socketpair();a.connect('/run/dbus/system_bus_socket')".to_string(),
             ] {
                 let (ok, out) = python(&code, &c).await;
-                assert!(!ok && out.contains("ermission"), "{code}: {out}");
+                let absent = !v6 && code.contains("AF_INET6") && out.contains("Address family not supported");
+                assert!(!ok && (absent || out.contains("ermission")), "{code}: {out}");
             }
             // Asked many times from many threads while another thread keeps rewriting the address: only what Mini copied counts.
             let race = format!(

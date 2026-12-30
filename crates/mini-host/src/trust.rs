@@ -342,6 +342,13 @@ fn rule_line_risk(state: &HostState, rule: &Rule, kind: ActionKind) -> Risk {
     }
 }
 
+/// Was this lasting yes given to a command that does less than the one this call runs? Only for a rule made from a request:
+/// a line made in Settings says that it covers any command, and is asked about as high risk there.
+pub(crate) fn rule_is_beneath(state: &HostState, rule: &Rule, def: &mini_contract::ActionDef, input: &Value) -> bool {
+    let from = rule.created_from.as_ref().and_then(|o| o.request_id.as_deref());
+    from.and_then(|id| state.store.request_get(id).ok().flatten()).is_some_and(|r| trust_model::command_beyond(&r, def, input))
+}
+
 /// The risk a request was decided at: the host's effective risk, and never below its card's.
 fn request_risk(r: &ApprovalRequest, kind: ActionKind) -> Risk {
     let risk = trust_model::effective_risk(r, kind);
