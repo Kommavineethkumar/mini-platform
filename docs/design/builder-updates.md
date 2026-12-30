@@ -92,6 +92,9 @@ told to when it renames one, and **Show it in …** writes it (`core/app/moved.t
 - **Which workspace an app was made in** is noted by Mini on this device (`ui/shell/src/state/builderHook.ts`), when Builder hands the
   app over. An app published before this has no note, and is looked for in the open workspace.
 - **Two Builder views on one app:** a view that was out of sight reads the app again when it is shown, so it does not go on from an old copy.
+  When the other view, or Mini's Agent, changed the app all the same since this one read it, saving keeps what both did
+  (`core/bothSides.ts`): versions made on the other side are in History. A change the Agent was still making when the person made a
+  version waits in the box.
 
 ## What an agent can do
 

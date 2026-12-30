@@ -84,10 +84,10 @@ describe("in the open view", () => {
   let root: HTMLElement;
   afterEach(() => { act(() => render(null, root)); root.remove(); });
   const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
-  const show = async (kv: KvLike, initial: Draft) => {
+  const show = async (kv: KvLike, initial: Draft, over: Partial<Host> = {}) => {
     root = document.createElement("div"); document.body.appendChild(root);
     const store = new Store(kv);
-    const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+    const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, ...over };
     await act(async () => { render(h(App, { initial, host }), root); });
     return store;
   };
@@ -111,11 +111,12 @@ describe("in the open view", () => {
     expect(await store.project(id)).toMatchObject({ name: "Counter", files: { view: "// typed more" } });
   });
 
-  it("keeps the last words typed when Builder closes right after them", async () => {
+  it("keeps the last words typed at once when Mini puts Builder out of sight", async () => {
     const kv = memoryKv();
-    const store = await show(kv, draftOf("focus")), box = await code();
+    let hide = () => {};
+    const store = await show(kv, draftOf("focus"), { onHidden: (f) => { hide = f; return () => {}; } }), box = await code();
     await type(box, "// the last line");
-    act(() => render(null, root));
+    hide();
     await wait(20);
     expect((await store.load("focus")).files.view).toBe("// the last line");
   });

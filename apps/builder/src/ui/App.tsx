@@ -2,7 +2,7 @@ import { tablesOf } from "../core/app/records";
 import { sampleAsk, sampleSaid } from "../core/sampleAsk";
 import { SAMPLES_ASKED } from "../core/app/sampleRecords";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useProjectHere, useTrailHere, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, formatShortcut, Icon, Kbd, keepTrail, ListRow, pourLab, Segmented, Skeleton, Spinner, ToastStack, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useProjectHere, useTrailHere, useUnsaved, withTrail, withTrailFrom, type TrailArrival, type TrailEntry, type TrailHere, type TrailHereOpen, type TrailHereSource, type TrailStop, markActed } from "@mini/kit";
 import { DEFAULT_BLUEPRINT, blueprint } from "../core/blueprints";
 import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -361,6 +361,8 @@ export interface Host extends TeamHost {
   probeFs?: () => Promise<FsState>;
   /** Called when Builder's view is shown again after being hidden. Returns a way to stop listening. */
   onShown?: (f: () => void) => () => void;
+  /** Called when Mini puts Builder's view out of sight: it may be dropped from then on. Returns a way to stop listening. */
+  onHidden?: (f: () => void) => () => void;
   /** Open a view in Mini: Builder's page in the Library ("Open in Library", "Open permissions") or the ways to a model ("Connect a model"). */
   openView?: (target: { app: string; view: string; params?: Record<string, unknown> }) => void;
   /** Hand a link to one of the person's apps to Board ("Add to a task…"). Rejects when it could not be sent. */
@@ -904,6 +906,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const was = stored.current;
     stored.current = d;
     const kept = await host.store.save(d, was);
+    if (stored.current === currentDraft.current) setUnkept(false);
     if (!kept || kept === d) return;
     if (stored.current === d) stored.current = kept;
     const now = currentDraft.current;
@@ -913,25 +916,30 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setDraft(next);
   }, [host.store]);
 
-  // Builder can go in the pause below (its pane is closed right after the last key): what waits is kept at once then. Before that
-  // effect, so that this one goes first when both end.
+  // Mini can put Builder out of sight in the pause below, and drop it soon after: what waits is kept at once then, and so is what was
+  // changed by hand and is not a version yet. Before that effect, so that this one goes first when both end. While something waits,
+  // Mini holds on to the view (docs/CONTRACT.md § 5, `unsaved`): one that is closed right after the last key goes once it is kept.
+  const [unkept, setUnkept] = useState(false);
+  useUnsaved(unkept || storage.unsaved);
   useEffect(() => {
     const flush = () => {
       const d = currentDraft.current;
-      if (saveTimer.current === null || !d) return;
+      if (!edited.current || !d || stored.current === d) return;
       cancelPendingSave();
       void keepNow(d);
     };
-    const hidden = () => { if (document.visibilityState === "hidden") flush(); };
-    window.addEventListener("pagehide", flush);
+    const leave = () => { if (heldByHand.current) void heldByHand.current.keep().then(flush); else flush(); };
+    const hidden = () => { if (document.visibilityState === "hidden") leave(); };
     document.addEventListener("visibilitychange", hidden);
-    return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); flush(); };
-  }, [keepNow, cancelPendingSave]);
+    const off = host.onHidden?.(leave);
+    return () => { document.removeEventListener("visibilitychange", hidden); off?.(); flush(); };
+  }, [host, keepNow, cancelPendingSave]);
 
   // Keep the draft: after a pause in typing, never on every keystroke.
   useEffect(() => {
     if (!edited.current) return;
     cancelPendingSave();
+    if (stored.current !== draft) setUnkept(true);
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null;
       void keepNow(draft);
@@ -2045,6 +2053,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return () => { live = false; };
   }, [picturesLab, atStart, apps, host.store, refreshApps]);
   const openApp = async (id: string) => {
+    // What was changed by hand on the stage and is not a version yet belongs to the app that is leaving.
+    await heldByHand.current?.keep();
     const seq = ++switchSeq.current;
     setAppsNotice(undefined);
     try {

@@ -12,6 +12,7 @@ import type { HostModel } from "../src/core/app/model";
 import { briefSystemPrompt, type PromptMessage } from "../src/core/app/prompt";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
+import { pageOf } from "../src/core/hand";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
@@ -224,6 +225,55 @@ describe("a narrow window", () => {
     await until(() => side() === "chat", "the chat");
     model.release();
     await until(() => root.textContent.includes("It counts things."), "the answer");
+  });
+});
+
+/** What the stage says when a part of the page is pressed in Edit. */
+async function pressPart(html: string) {
+  const f = root.querySelector('iframe[title="Your app"]') as HTMLIFrameElement;
+  const channel = /"channel":"([0-9-]+)"/.exec(f.getAttribute("srcdoc") ?? "")?.[1], src = html.indexOf("<h1");
+  const part = { kind: "heading", name: "Alpha", path: "body > main > h1", at: { src, rel: "" }, count: 1, texts: [{ src, n: 0, text: "Alpha" }], now: { color: "rgb(0, 0, 0)", background: "transparent", size: 24, weight: 600 }, up: "", box: { x: 0, y: 0, w: 200, h: 30 }, palette: [] };
+  await act(async () => { window.dispatchEvent(new MessageEvent("message", { source: f.contentWindow, origin: "null", data: { miniPreview: 1, channel, payload: JSON.stringify({ type: "pointed", kind: part.kind, text: part.name, path: part.path, html: "<h1>", part }) } } as MessageEventInit)); });
+}
+
+describe("a change by hand that is not a version yet", () => {
+  /** The heading of the open app typed over on the stage, and nothing pressed after it. */
+  const typedOver = async (store: Store, id: string) => {
+    const html = pageOf((await store.project(id)).app?.html ?? "");
+    await until(() => button("Edit") !== undefined, "Edit");
+    await click("Edit");
+    await pressPart(html);
+    const words = root.querySelector<HTMLInputElement>(".bd-hand-words input");
+    if (!words) throw new Error("No panel");
+    await act(async () => { words.value = "By hand"; words.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  const settings = () => ({ labsPointAt: true });
+
+  it("is kept with its app when another one opens from Mini's sidebar", async () => {
+    const { store, ids } = await two({ settings });
+    await typedOver(store, ids.a);
+    await go(ids.b, "Beta");
+    await wait(450);
+    const a = await store.project(ids.a);
+    expect(a.app?.html).toContain(">By hand</h1>");
+    expect(a.app?.turns).toHaveLength(2);
+    expect((await store.project(ids.b)).app?.html).not.toContain("By hand");
+  });
+
+  it("is kept when Mini puts Builder out of sight, and Mini is told while something is not kept", async () => {
+    let hide = () => {};
+    const said: boolean[] = [], parent = { postMessage: (m: { type?: string; on?: boolean }) => { if (m.type === "unsaved") said.push(m.on === true); } };
+    const was = vi.spyOn(window, "parent", "get").mockReturnValue(parent as never);
+    const { store, ids } = await two({ settings, onHidden: (f: () => void) => { hide = f; return () => {}; } });
+    await wait(450);
+    said.length = 0;
+    await typedOver(store, ids.a);
+    expect(said).toEqual([true]);
+    await act(async () => { hide(); });
+    await until(async () => (await store.project(ids.a)).app?.html.includes(">By hand</h1>") === true, "the version");
+    await wait(20);
+    expect(said.at(-1)).toBe(false);
+    was.mockRestore();
   });
 });
 

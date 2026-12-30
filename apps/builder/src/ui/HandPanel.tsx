@@ -3,7 +3,7 @@
 // together; Done, a press outside the app or leaving Edit keeps them as one version. What cannot be changed safely by hand is asked
 // for in words, about just that part. What a change is and where it goes in the page is core/hand.ts.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, formatShortcut, Icon, IconButton, MenuItem, Popover, Segmented, Select } from "@mini/kit";
+import { Button, Checkbox, formatShortcut, Icon, IconButton, MenuItem, Popover, Segmented, Select, useUnsaved } from "@mini/kit";
 import { contrast, hexRgb, readsOn, rgbOf } from "../core/contrast";
 import { listFull, type Pointed, pinLabel, pointedName, tweaksFor } from "../core/point";
 import { sayHand } from "../core/sayHand";
@@ -169,6 +169,7 @@ export function useHand({ html, hand, screens, screen, command, onPage }: { html
     setSteps(moved.ops.length ? [{ ops: moved.ops, tag: "moved", at: 0, base: keptPage, did: [] }] : []);
     if (moved.lost) setNote("The app has changed, and some of the parts you were editing are gone.");
   }, [keptPage]);
+  useUnsaved(steps.length > 0);
   // The stage goes (another app, or Start): what is in hand is kept first.
   useEffect(() => () => { void keep(); }, []);
   const held = hand?.held;
