@@ -301,6 +301,14 @@ export function rulesActions(host: RulesHost) {
     /** Folders moved: their rules go along, and so do the rules that put files in them. */
     async follow(ctx: WorkerCtx, moved: (path: string) => string): Promise<boolean> {
       if (ctx.settings?.[RULES_LAB] !== true) return true;
+      // A file that has another name now is not new in its folder: it stays known, or goes on waiting, under that name.
+      for (const folder of new Set(readRules(await kv.get(ctx, RULES_KEY)).map((r) => r.folder))) {
+        const seen = await readSeen(ctx, folder);
+        if (!seen) continue;
+        const named = (name: string) => { const to = moved(joinPath(folder, name)); return parentPath(to) === folder ? to.slice(to.lastIndexOf("/") + 1) : name; };
+        const known = seen.known.map(named), wait = Object.fromEntries(Object.entries(seen.wait).map(([name, w]) => [named(name), w]));
+        if (known.some((name, i) => name !== seen.known[i]) || Object.keys(seen.wait).some((name) => named(name) !== name)) await saveSeen(ctx, { ...seen, known, wait });
+      }
       for (let turn = 0; turn < 4; turn++) {
         const raw = await kv.get(ctx, RULES_KEY), rules = readRules(raw);
         const next = rules.map((r): Rule => {

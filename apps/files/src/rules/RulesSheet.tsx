@@ -94,8 +94,8 @@ export function RulesSheet(p: RulesSheetProps): JSX.Element {
 
 /** The sentence, with what was chosen in it standing out. */
 function RuleSaid({ rule, words }: { rule: Rule; words: string }): JSX.Element {
-  const [when = words, then = ""] = words.split(/ arrives, /), icon = rule.act.do === "copy" ? "copy" : rule.act.do === "rename" ? "edit" : rule.act.do === "mark" ? "flag" : "folder";
-  return <><span class="rules-when">{when} arrives,</span> <strong><Icon name={icon} size={13} />{then}</strong></>;
+  const [when = words, then = ""] = words.split(/ arrives, /), icon = rule.act.do === "copy" ? "copy" : rule.act.do === "rename" ? "edit" : rule.act.do === "mark" ? "flag" : "folder", first = then.split(" ", 1)[0] ?? "";
+  return <><span class="rules-when">{when} arrives,</span> <strong><span><Icon name={icon} size={13} />{first}</span>{then.slice(first.length)}</strong></>;
 }
 
 /** "Run on what is here": every file that fits, what would happen to it, and any of them can be left out. */

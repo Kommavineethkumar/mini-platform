@@ -101,6 +101,17 @@ it("two folders can't pass a file back and forth, and what the person puts back 
   expect(f.paths()).toEqual(["In/a.txt", "In/k", "Out/k2"]);
 });
 
+it("a file that stays is not new for another name: what waits for its age goes on waiting under it", async () => {
+  const f = start({ "In/k.txt": "k" }, [rule(move("Bills"), { words: ["bill"], days: 2 })]);
+  await f.run();
+  f.put("In/bill 1.txt", "a");
+  await f.settle();
+  await worker["files.rename.v1"]({ path: "In/k.txt", name: "bill k.txt" }, f.ctx); await worker["files.rename.v1"]({ path: "In/bill 1.txt", name: "bill one.txt" }, f.ctx);
+  vi.setSystemTime(Date.now() + 3 * DAY);
+  for (let i = 0; i < 3; i++) await f.settle();
+  expect(f.paths()).toEqual(["Bills/bill one.txt", "In/bill k.txt"]);
+});
+
 it("an age comes in time, and the file is not asked about again after that", async () => {
   const f = start({ "In/k": "k" }, [rule(move("Older"), { days: 2 })]);
   await f.run();

@@ -30,7 +30,8 @@
 .rules-say > button:hover strong { text-decoration: underline; text-underline-offset: 2px; }
 .rules-when { color: var(--ink2); }
 .rules-say strong { font-weight: var(--fw-semibold); }
-.rules-say strong > svg { margin-inline-end: var(--sp-1); color: var(--accent-text); vertical-align: -2px; }
+.rules-say strong > span { white-space: nowrap; }
+.rules-say strong svg { margin-inline-end: var(--sp-1); color: var(--accent-text); vertical-align: -2px; }
 .rules-say > small { color: var(--muted); font-size: var(--fs-sm); }
 .rules-say > .rules-note { align-items: flex-start; flex-wrap: wrap; }
 .rules-say > .rules-note > svg { margin-top: var(--sp-05); }
