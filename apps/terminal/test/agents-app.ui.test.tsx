@@ -229,7 +229,24 @@ it("agent commands saved from the menu are kept and sent to the sessions that ar
   await act(async () => { input.value = "bot"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { labelled("Add").click(); });
   await act(async () => { labelled("Save").click(); });
-  expect(fixture.update.mock.calls).toEqual([["one", { agentPatterns: [{ pattern: "bot", agent: null }] }]]);
+  await vi.waitFor(() => expect(fixture.update.mock.calls).toEqual([["one", { agentPatterns: [{ pattern: "bot", agent: null }] }]]));
+});
+
+it("agent commands saved here leave the ones another Terminal saved since where they are", async () => {
+  fixture.kv = { "agent-commands/v1": [{ pattern: "old", agent: null }, { pattern: "gone", agent: null }] };
+  await start([shell("one")]);
+  await act(async () => { labelled("More").click(); });
+  await act(async () => { labelled("Agent commands…").click(); });
+  await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
+  fixture.kv = { "agent-commands/v1": [{ pattern: "old", agent: "codex" }, { pattern: "gone", agent: null }, { pattern: "theirs *", agent: null }] };
+  await act(async () => { fixture.on.get("storage.changed")?.({ key: "agent-commands/v1" } as never); });
+  const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
+  await act(async () => { input.value = "bot"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { labelled("Add").click(); });
+  await act(async () => { labelled("Remove gone").click(); });
+  await act(async () => { labelled("Save").click(); });
+  await vi.waitFor(() => expect(fixture.agentCommandsWrite).toHaveBeenCalled());
+  expect(fixture.agentCommandsWrite.mock.calls.at(-1)?.[0]).toEqual([{ pattern: "old", agent: "codex" }, { pattern: "bot", agent: null }, { pattern: "theirs *", agent: null }]);
 });
 
 it("a prompt jump with nothing to jump to points at the setting when shell integration is off", () => {
@@ -382,8 +399,8 @@ it("keeps an unconfirmed agent command save open and applies it only after a suc
   expect(document.querySelector(".prow")?.textContent).toContain("new-agent");
   await act(async () => { labelled("Save").click(); });
   expect(fixture.agentCommandsWrite).toHaveBeenCalledTimes(2);
-  expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "new-agent", agent: null }] });
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
+  expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "new-agent", agent: null }] });
 });
 
 it("does not offer an empty Terminal profile editor after saved profiles are unreadable", async () => {

@@ -11,6 +11,7 @@ import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, 
 import type { FindState } from "./FindBar";
 import { CommandHistory, HistoryFeed } from "./history";
 import { KeptHistory } from "./keptHistory";
+import { KeptLayout } from "./keptLayout";
 import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
 import { callLineIn, openInBar, openedNote, useCopyCall, watchCopyCall, type OpenLine } from "./callOpen";
 import { watchDpr } from "./dpr";
@@ -414,16 +415,19 @@ export function App() {
   const runs = useRef<Record<string, LastRun>>({});
   /** Storage never said what was kept: it is left as it is, and this arrangement is not remembered. */
   const layoutUnread = useRef(false);
+  const [keptLayout] = useState(() => new KeptLayout({
+    get: (key) => mini.kv.get<unknown>(key), set: (key, v) => mini.kv.set(key, v), compareExchange: async (key, was, v) => mini.kv.compareExchange?.(key, was, v),
+  }, LAYOUT_KEY, (raw) => readRuns(raw, settingsRef.current.persistHistory)));
+  const leaving = useRef(false);
   const saveLayout = useRef(debounce(() => {
     if (layoutUnread.current) return;
     const keep = new Set(tabsRef.current.flatMap((t) => panes(t.layout)));
     const sch = Object.fromEntries(Object.entries(schemes.current).filter(([id]) => keep.has(id)));
     const where = Object.fromEntries(Object.entries(places.current).filter(([id]) => keep.has(id)));
     runs.current = keepRuns(runs.current, keep, (id) => live.current.get(id)?.last?.entry, settingsRef.current.persistHistory);
-    void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, ...desk.kept(tabsRef.current, activeTabRef.current), schemes: sch, places: where, runs: runs.current });
+    void keptLayout.save({ tabs: tabsRef.current, ...desk.kept(tabsRef.current, activeTabRef.current), schemes: sch, places: where, runs: runs.current }, leaving.current);
   }, 300, 1200)).current;
   const [keptHistory] = useState(() => new KeptHistory({ get: (key) => mini.kv.get<unknown>(key), set: (key, v) => mini.kv.set(key, v), delete: (key) => mini.kv.delete(key) }, history, () => settingsRef.current.persistHistory));
-  const leaving = useRef(false);
   const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) { void keptHistory.save(leaving.current); past.save(); } }, 1000, 5000)).current;
 
   const setTabs = useCallback((next: Tab[], active?: string | null) => {
@@ -465,15 +469,12 @@ export function App() {
   const patternsRef = useRef(patterns);
   const [patternsState, setPatternsState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [patternsRead, setPatternsRead] = useState(0);
-  /** As they were read or saved last, with what cannot be read among them. */
-  const storedPatterns = useRef<unknown>(undefined);
   const [agentsOpen, setAgentsOpen] = useState(false);
   useEffect(() => {
     let active = true;
     setPatternsState("loading");
     void mini.kv.get<unknown>(AGENT_COMMANDS_KEY).then((raw) => {
       if (!active) return;
-      storedPatterns.current = raw;
       patternsRef.current = readPatterns(raw);
       setPatterns(patternsRef.current);
       setPatternsState("ready");
@@ -481,7 +482,10 @@ export function App() {
     return () => { active = false; };
   }, [patternsRead]);
   const savePatterns = async (next: AgentPattern[]) => {
-    const list = readPatterns(next), all = withUnread(list, storedPatterns.current, (row) => readPatterns([row]).length > 0, "Your agent commands") as AgentPattern[];
+    // Another Terminal on screen may have added one since this one read them.
+    const stored = await mini.kv.get<unknown>(AGENT_COMMANDS_KEY), rows = (list: AgentPattern[]) => list.map((p) => ({ id: p.pattern, ...p }));
+    const merged = mergeRows(rows(readPatterns(next)), rows(patternsRef.current), rows(readPatterns(stored))).map(({ pattern, agent }): AgentPattern => ({ pattern, agent }));
+    const all = withUnread(merged, stored, (row) => readPatterns([row]).length > 0, "Your agent commands") as AgentPattern[], list = readPatterns(all);
     try {
       await mini.kv.set(AGENT_COMMANDS_KEY, all);
     } catch (error) {
@@ -490,7 +494,6 @@ export function App() {
       if (!Array.isArray(saved) || saved.length !== all.length ||
           !all.every((entry, i) => saved[i]?.pattern === entry.pattern && saved[i]?.agent === entry.agent)) throw error;
     }
-    storedPatterns.current = all;
     patternsRef.current = list;
     setPatterns(list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
@@ -1580,13 +1583,14 @@ export function App() {
   }, [adoptStarted, readStartedNow]);
 
   // Another Terminal on screen saved a snippet or a profile. An open profile list goes on from what it opened with; its save puts the two together.
-  const rereads = useRef({ profiles: () => {} });
+  const rereads = useRef({ profiles: () => {}, patterns: () => {} });
   rereads.current.profiles = () => { if (!profilesOpen && profilesState === "ready") void mini.kv.get<unknown>(PROFILES_KEY).then((raw) => setProfiles(readProfiles(raw)), () => { /* as they were */ }); };
+  rereads.current.patterns = () => { if (!agentsOpen && patternsState === "ready") void mini.kv.get<unknown>(AGENT_COMMANDS_KEY).then((raw) => { patternsRef.current = readPatterns(raw); setPatterns(patternsRef.current); }, () => { /* as they were */ }); };
   useEffect(() => {
     try {
       return mini.on("storage.changed", (e: unknown) => {
         const key = (e as { key?: unknown } | undefined)?.key;
-        if (key === SNIPPETS_KEY) void snippetStore.read(); else if (key === PROFILES_KEY) rereads.current.profiles();
+        if (key === SNIPPETS_KEY) void snippetStore.read(); else if (key === PROFILES_KEY) rereads.current.profiles(); else if (key === LAYOUT_KEY) keptLayout.heard(); else if (key === AGENT_COMMANDS_KEY) rereads.current.patterns();
       });
     } catch { return undefined; }
   }, []);
@@ -1660,6 +1664,7 @@ export function App() {
         fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
       ]);
       if (dead) return;
+      if (!layoutUnread.current) keptLayout.loaded(saved);
       if (saved) {
         tabsRef.current = readTabs(saved.tabs);
         activeTabRef.current = desk.load(tabsRef.current, typeof saved.active === "string" ? saved.active : null, saved.fronts);
@@ -1876,7 +1881,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); leaving.current = true; saveHistory.flush(); offVis(); offStart(); offThemes(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); leaving.current = true; saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offThemes(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
