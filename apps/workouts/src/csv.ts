@@ -2,11 +2,11 @@
 import type { WorkoutOut } from "./answers";
 import { clock } from "./sets";
 
-/** A cell a spreadsheet would run as a formula gets an apostrophe in front; quotes where the text needs them. */
+/** A cell a spreadsheet would run as a formula gets an apostrophe in front, and so does one that begins like that already, so the reader knows which was put there; quotes where the text needs them. */
 export function cell(v: string | number | undefined): string {
   if (v === undefined) return "";
   if (typeof v === "number") return String(v);
-  const safe = /^\s*[=+\-@\t]/.test(v) ? `'${v}` : v;
+  const safe = /^\s*'*[=+\-@\t]/.test(v) ? `'${v}` : v;
   return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 

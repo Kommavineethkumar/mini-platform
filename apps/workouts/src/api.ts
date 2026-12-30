@@ -67,10 +67,10 @@ export interface Desk {
   remove: (w: WorkoutOut) => void;
 }
 
-/** Hands the person a file to save. False when this window cannot. */
+/** Hands the person a file to save. A table begins with the mark by which a spreadsheet knows its letters: without it "Übung" opens as "Ãœbung". False when this window cannot. */
 export function saveFile(name: string, text: string, type = "text/csv"): boolean {
   try {
-    const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), a = document.createElement("a");
+    const url = URL.createObjectURL(new Blob([type === "text/csv" ? "\ufeff" : "", text], { type: `${type};charset=utf-8` })), a = document.createElement("a");
     a.href = url;
     a.download = name;
     a.hidden = true;

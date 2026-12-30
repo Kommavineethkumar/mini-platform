@@ -140,6 +140,8 @@ export function readNumber(text: string): number | null {
   const t = text.trim().replace(",", ".");
   return /^(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null;
 }
+/** A weight in a field or a file. It is kept to two decimals, so three digits after a comma are thousands, as in the line (line.ts): "1,000" lb. */
+export const readWeight = (text: string): number | null => readNumber(text.replace(/^(\s*[12]),(?=\d{3}(?:\D|$))/, "$1"));
 /** A time typed in a field: "1:30", "28:00", "1:02:30", "28 min", "90 s"; a bare number is in `bare` (60 for minutes, 1 for seconds). */
 export function readTime(text: string, bare: 1 | 60): number | null {
   const t = text.trim().toLowerCase().replace(",", ".");
@@ -173,7 +175,7 @@ export function setsText(kind: Kind, sets: readonly SetVals[], units?: Units): s
   if (kind !== "weight") return shown.map((s) => setText(kind, s)).join(", ");
   const groups: SetVals[][] = [];
   for (const s of shown) { const last = groups[groups.length - 1]; if (last && last[0]?.weight === s.weight) last.push(s); else groups.push([s]); }
-  return groups.map((g) => (g[0]?.weight === undefined ? `${g.map((s) => s.reps).join(", ")} reps` : `${weightText(g[0])} × ${g.map((s) => s.reps).join(", ")}`)).join(" · ");
+  return groups.map((g) => (g[0]?.weight === undefined ? (g.length === 1 ? repsText(g[0]?.reps) : `${g.map((s) => s.reps).join(", ")} reps`) : `${weightText(g[0])} × ${g.map((s) => s.reps).join(", ")}`)).join(" · ");
 }
 
 export const counted = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;

@@ -4,7 +4,7 @@
 import { columnKey, parseCsv, unguard } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
 import { NAME_MAX, nameKey, oneLine } from "./exercises";
-import { type AnyDistance, checkSet, isBlank, readNumber, readTime, type SetVals, type Units, type WeightUnit } from "./sets";
+import { type AnyDistance, checkSet, isBlank, readNumber, readTime, readWeight, type SetVals, type Units, type WeightUnit } from "./sets";
 import { ITEMS_MAX, NOTE_MAX, SETS_MAX, TITLE_MAX } from "./workout";
 
 export const FILE_MAX = 4_000_000, ROWS_MAX = 60_000;
@@ -88,11 +88,12 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
 
     const given: Record<string, unknown> = {};
     let odd = false;
-    const number = (c: Column): number => { const t = cell(row, c); if (!t) return 0; const n = readNumber(t); if (n === null) odd = true; return n ?? 0; };
+    const number = (c: Column): number => { const t = cell(row, c); if (!t) return 0; const n = c === "weight" ? readWeight(t) : readNumber(t); if (n === null) odd = true; return n ?? 0; };
     const weight = number("weight"), reps = number("reps"), distance = number("distance");
     const inTable = cell(row, "seconds") ? number("seconds") : cell(row, "time") ? readTime(cell(row, "time"), 1) ?? Number.NaN : 0;
     if (odd || Number.isNaN(inTable)) { drop("numbers"); continue; }
-    if (weight) {
+    // Other apps write 0 where nothing was lifted; here it is a 0 that was typed.
+    if (weight || (own && cell(row, "weight"))) {
       const unit = weightHead ?? unitIn(WEIGHTS, cell(row, "weightUnit"));
       if (!unit) out.asksWeight = true;
       Object.assign(given, { weight, weightUnit: unit ?? weightUnit });
@@ -133,6 +134,9 @@ export function readFile(text: unknown, today: string, units: Units, choices: Fi
     if (about && !said.includes(about)) said.unshift(about);
     if (here && !said.includes(`${name}: ${here}`)) said.push(`${name}: ${here}`);
   }
+  // The first of a day was done first. This app and many others write the newest on top.
+  const first = out.workouts[0], end = out.workouts[out.workouts.length - 1];
+  if (own || (first && end && first.date > end.date)) out.workouts.reverse();
   for (const [w, said] of notes) w.note = said.join("\n").replace(/[^\S\n]+/g, " ").trim().slice(0, NOTE_MAX);
   if (effort) out.behind.push("effort");
   if (rest) out.behind.push("rest");

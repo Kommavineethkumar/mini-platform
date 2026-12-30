@@ -8,7 +8,7 @@ import type { Exercise } from "./exercises";
 import { usePop } from "./motion";
 import { More, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
-import { type AnyDistance, bareTime, clock, isBlank, isWhole, type Kind, readNumber, readTime, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
+import { type AnyDistance, bareTime, clock, isBlank, isWhole, type Kind, readNumber, readTime, readWeight, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
 import { StepField } from "./StepField";
 import { filled, firstSets, type Last, metresFor, NOTE_MAX, offered, type OpenItem, type OpenSet, targetText, TITLE_MAX } from "./workout";
 
@@ -204,7 +204,7 @@ function SetRow({ n, name, kind, set, before, hasLast, offer, units, distance, o
   const upTo = (most: number) => (n: number | null): number | null => (n !== null && n > most ? null : n);
   const label = `${name}, set ${n}`, last = before && setText(kind, shownIn(before, units));
   const fields = {
-    weight: () => <StepField key="w" label={`${label}, weight in ${units.weight}`} value={v.weight} offer={from?.weight} step={WEIGHT_STEP[units.weight]} min={0} read={(t) => upTo(WEIGHT_MAX)(readNumber(t))} write={String} onValue={(x) => put({ weight: x, weightUnit: x === undefined ? undefined : units.weight })} onEnter={enter(false)} onLeave={leave} />,
+    weight: () => <StepField key="w" label={`${label}, weight in ${units.weight}`} value={v.weight} offer={from?.weight} step={WEIGHT_STEP[units.weight]} min={0} read={(t) => upTo(WEIGHT_MAX)(readWeight(t))} write={String} onValue={(x) => put({ weight: x, weightUnit: x === undefined ? undefined : units.weight })} onEnter={enter(false)} onLeave={leave} />,
     reps: () => <StepField key="r" label={`${label}, reps`} value={v.reps} offer={from?.reps} step={1} min={1} read={(t) => { const x = upTo(REPS_MAX)(readNumber(t)); return x !== null && Number.isInteger(x) ? x : null; }} write={String} onValue={(x) => put({ reps: x })} onEnter={enter(true)} onLeave={leave} />,
     distance: () => <StepField key="d" label={`${label}, distance in ${distance === "m" ? "metres" : distance}`} value={v.distance} offer={from?.distance} step={DISTANCE_STEP[distance]} min={0.001} read={(t) => upTo(DISTANCE_MAX[distance])(readNumber(t))} write={String} onValue={(x) => put({ distance: x, distanceUnit: x === undefined ? undefined : distance })} onEnter={enter(false)} onLeave={leave} />,
     time: () => <StepField key="t" label={`${label}, time${kind === "distance" ? " in minutes" : " in seconds"}`} value={v.seconds} offer={from?.seconds} step={kind === "distance" ? 60 : 5} min={1} read={(t) => upTo(SECONDS_MAX)(readTime(t, bareTime(kind)))} write={clock} onValue={(x) => put({ seconds: x })} onEnter={enter(true)} onLeave={leave} />,

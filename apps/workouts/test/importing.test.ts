@@ -83,6 +83,22 @@ describe("what is here already", () => {
     expect((await run("workouts.import.v1", { text: csv })).added).toBe(5);
     expect((await here()).sort()).toEqual(all.sort());
   });
+  it("keeps the order of two workouts of one day, a weight of 0 and a name that begins with an apostrophe", async () => {
+    for (const text of ["squat 60 kg x 5", "squat 70 kg x 5"]) await run("workouts.log.v1", { text });
+    await run("workouts.log.v1", { name: "'=Late", exercises: [{ name: "Squat", sets: [{ weight: 0, reps: 5 }, { weight: 80, reps: 1 }] }] });
+    const all = await here(), { csv } = await run("workouts.export.v1", {});
+    expect(all).toEqual(["2026-12-23 | '=Late | Squat 0 kg × 5 · 80 kg × 1", "2026-12-23 | Squat 70 kg × 5", "2026-12-23 | Squat 60 kg × 5"]);
+    restore();
+    start();
+    await run("workouts.import.v1", { text: csv });
+    expect(await here()).toEqual(all);
+    expect((await run("workouts.last.v1", { exercises: ["squat"] })).last[0]?.sets).toEqual([{ weight: 0, weightUnit: "kg", reps: 5 }, { weight: 80, weightUnit: "kg", reps: 1 }]);
+  });
+  it("takes the comma in 1,000 lb for thousands, and the one in 62,5 for a decimal", async () => {
+    await run("workouts.setup.set.v1", { weightUnit: "lb" });
+    await run("workouts.import.v1", { text: 'Date,Exercise,Weight (lb),Reps\n2026-12-01,Leg press,"1,000",5\n2026-12-01,Leg press,"1,012.5",5\n2026-12-01,Leg press,"62,5",5\n' });
+    expect(await here()).toEqual(["2026-12-01 | Leg press 1000 lb × 5 · 1012.5 lb × 5 · 62.5 lb × 5"]);
+  });
   it("leaves alone what was changed when the import is taken back, and knows it again", async () => {
     await run("workouts.log.v1", { text: "squat 80x5" });
     const r = await run("workouts.import.v1", { text: STRONG, name: "strong.csv" });
