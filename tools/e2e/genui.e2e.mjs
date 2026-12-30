@@ -433,6 +433,8 @@ try {
     assert.deepEqual(await installedIds(), before, "nothing was installed");
 
     await openApp("Builder");
+    // Builder opens on its start page, which offers the newest draft.
+    await builder.getByRole("button", { name: `Continue ${DRAFT.name}`, exact: true }).click();
     await builder.locator(".bd-org b").getByText(DRAFT.name, { exact: true }).waitFor();
     await snap(page, "genui-draft-in-builder");
   });
