@@ -93,6 +93,8 @@ export function orderQuietFirst<S extends { id: string; title: string; perWeek?:
 
 /** Characters a language without spaces needs for what is one word elsewhere. */
 const DENSE = /[\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]/g;
+/** Characters counted at once. */
+const PIECE = 20_000;
 const DENSE_SOUTH_EAST = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]/g;
 
 /**
@@ -100,9 +102,18 @@ const DENSE_SOUTH_EAST = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]/g;
  * word there, and five in Thai, Lao, Burmese and Khmer.
  */
 export function countWords(text: string): number {
-  if (!text) return 0;
-  const dense = text.match(DENSE)?.length ?? 0, south = text.match(DENSE_SOUTH_EAST)?.length ?? 0;
-  const spaced = (dense || south ? text.replace(DENSE, " ").replace(DENSE_SOUTH_EAST, " ") : text).match(/\S+/g)?.filter((w) => /[\p{L}\p{N}]/u.test(w)).length ?? 0;
+  let spaced = 0, dense = 0, south = 0;
+  // A piece at a time: every character of a very long Chinese page in one list is more than the worker's memory holds.
+  for (let at = 0; at < text.length;) {
+    let end = Math.min(text.length, at + PIECE);
+    // Between two words, where there is a space near.
+    for (let back = 0; end < text.length && back < 200; back++) if (/\s/.test(text.charAt(end - back))) { end -= back; break; }
+    const piece = text.slice(at, end), d = piece.match(DENSE)?.length ?? 0, s = piece.match(DENSE_SOUTH_EAST)?.length ?? 0;
+    spaced += (d || s ? piece.replace(DENSE, " ").replace(DENSE_SOUTH_EAST, " ") : piece).match(/\S+/g)?.filter((w) => /[\p{L}\p{N}]/u.test(w)).length ?? 0;
+    dense += d;
+    south += s;
+    at = end;
+  }
   return spaced + Math.ceil(dense / 2) + Math.ceil(south / 5);
 }
 

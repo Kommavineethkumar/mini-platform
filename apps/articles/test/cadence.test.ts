@@ -62,3 +62,16 @@ describe("time to read", () => {
     expect([0, 20, 230 * 4, 230 * 60, 230 * 75, 230 * 119].map(readingTime)).toEqual(["", "1 min", "4 min", "1 h", "1 h 15 min", "2 h"]);
   });
 });
+
+it("counts a very long text in pieces, exactly, so that the worker's memory holds it", () => {
+  const match = String.prototype.match;
+  let longest = 0;
+  String.prototype.match = function (this: string, ...a: Parameters<typeof match>) { const r = match.apply(this, a); longest = Math.max(longest, r?.length ?? 0); return r; } as typeof match;
+  try {
+    // A page of 300,000 Chinese characters is what one saved page may hold. In one list they were too much for the worker, and it was not saved.
+    expect(countWords("海".repeat(300_000))).toBe(150_000);
+    expect(countWords("the tide, came - in ".repeat(20_000))).toBe(80_000);
+    expect(countWords(`${"潮".repeat(19_999)} tide ${"潮".repeat(20_001)}`)).toBe(20_001);
+  } finally { String.prototype.match = match; }
+  expect(longest).toBeLessThanOrEqual(20_000);
+});
