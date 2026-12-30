@@ -173,6 +173,21 @@ export async function openLabsTab(page) {
   await openLabsMore(page);
 }
 
+/** Open `app` from the sidebar's All apps. Its tile is found by the app's id: the tile's name also says what the app does. */
+export async function openFromAllApps(page, app) {
+  await page.getByRole("button", { name: /All apps/ }).first().click();
+  await page.getByRole("dialog", { name: "All apps" }).locator(`[data-app="${app}"] button.lc-open`).first().click({ timeout: 15000 });
+}
+
+/** One pane or two, by the top band's one button: it says "2 panes" while there is one, and "1 pane" while there are more. */
+export async function setPanes(page, count) {
+  const band = (name) => page.locator(".topband").getByRole("button", { name, exact: true });
+  const [one, two] = [band("1 pane"), band("2 panes")];
+  await one.or(two).first().waitFor({ state: "attached" });
+  if (await one.count()) await one.click();
+  if (count === 2) await two.click();
+}
+
 /** Mini's own shell at `url`: click the app's button (`name`) in the sidebar, or in All apps when it is not pinned, and return
  *  the frame of its `view` (not the hidden session view the shell may also mount for it). */
 async function openInShell(page, url, app, name, view) {
@@ -180,10 +195,7 @@ async function openInShell(page, url, app, name, view) {
   await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
   const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
   if (await pinned.count()) await pinned.first().click({ timeout: 15000 });
-  else {
-    await page.getByRole("button", { name: /All apps/ }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click({ timeout: 15000 });
-  }
+  else await openFromAllApps(page, app);
   const deadline = Date.now() + 30000;
   for (;;) {
     const frame = page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${app}/`) && new URL(f.url()).searchParams.get("view") === view);

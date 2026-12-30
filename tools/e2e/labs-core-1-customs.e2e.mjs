@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, openLabsTab, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -105,9 +105,7 @@ try {
   };
   const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
   const openLabs = async () => {
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await page.waitForSelector('[data-setting="lab-customs"] [role=switch]:not([disabled])');
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);
@@ -189,7 +187,7 @@ try {
     await enterRoom("Alpha room");
     assert.equal(await hereIs(), "Alpha room");
     const reqs = await say(`remember: ${NOTE}`);
-    assert.ok(reqs.some((r) => r.toolResults.some((t) => t.includes('"status": "saved"'))), "the Agent saved the note");
+    assert.ok(reqs.some((r) => r.toolResults.some((t) => /status"?:\s*"?saved/.test(t))), `the Agent saved the note (it was told: ${reqs.flatMap((r) => r.toolResults).join(" | ").slice(0, 200)})`);
     const notes = await taggedNotes();
     assert.equal(notes.length, 1);
     assert.equal(notes[0].room, ids["Alpha room"]);
@@ -215,10 +213,10 @@ try {
     return null;
   };
   await check("Customs on: the Beta run's page says it read only Beta room and what stayed in Alpha room, as counts", async () => {
-    // Open run inspector is a row of the header's More menu (in the full view, behind its own "More…" row).
+    // See steps, the run's own page, is a row of the header's More menu (in the full view, behind its own "More…" row).
     const agent = await agentFrame();
     await agent.getByRole("button", { name: "More", exact: true }).first().click();
-    const inspector = agent.getByRole("menuitem", { name: "Open run inspector", exact: true });
+    const inspector = agent.getByRole("menuitem", { name: "See steps", exact: true });
     if (!(await inspector.count())) await agent.getByRole("menuitem", { name: "More…", exact: true }).click();
     await inspector.click();
     const f = await carriesFrame();
@@ -370,7 +368,7 @@ try {
 
   await check("Customs on: the hallway keeps and reads what belongs to no Room, over a reload", async () => {
     const kept = await say("remember: the ferry gate is Lantern 3 heron");
-    assert.ok(kept.some((r) => r.toolResults.some((t) => t.includes('"status": "saved"'))), "the Agent saved the note");
+    assert.ok(kept.some((r) => r.toolResults.some((t) => /status"?:\s*"?saved/.test(t))), `the Agent saved the note (it was told: ${reqs.flatMap((r) => r.toolResults).join(" | ").slice(0, 200)})`);
     const mine = (await stored()).filter((n) => n.text === "the ferry gate is Lantern 3 heron");
     assert.ok(mine.length > 0 && mine.every((n) => n.room === undefined), `a hallway note carries no Room: ${JSON.stringify((await stored()).map((n) => [n.text, n.room]))} ${JSON.stringify(kept.map((r) => r.toolResults))}`);
     await page.reload();
@@ -388,7 +386,7 @@ try {
     await enterRoom("Beta room");
     assert.equal(await hereIs(), "Beta room");
     const reqs = await say("remember: the dock crane is Gantry 9 pelican");
-    assert.ok(reqs.some((r) => r.toolResults.some((t) => t.includes('"status": "saved"'))), "the Agent saved the note");
+    assert.ok(reqs.some((r) => r.toolResults.some((t) => /status"?:\s*"?saved/.test(t))), `the Agent saved the note (it was told: ${reqs.flatMap((r) => r.toolResults).join(" | ").slice(0, 200)})`);
     const crane = (await stored()).filter((n) => n.text === "the dock crane is Gantry 9 pelican");
     assert.ok(crane.length > 0);
     assert.ok(crane.every((n) => n.room === undefined && n.roomName === undefined), "no Room tag while the lab is off");

@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, openLabsTab, openLibrary, snap, startRealHost } from "./lib.mjs";
+import { check as checkOnce, done, openLabsTab, openLibrary, setPanes, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -119,6 +119,16 @@ try {
   await page.goto(host.url);
   await boot();
 
+  /** One check, starting from a clean window: what a failed one before it left open (the command bar, a menu, a dialog, no network) is
+   *  put away first, so one failure stays one failure. */
+  const check = (name, fn) => checkOnce(name, async () => {
+    await context.setOffline(false);
+    await page.bringToFront();
+    const open = page.locator(".palette, button.mi, [role=dialog]:visible");
+    for (let i = 0; i < 5 && await open.count(); i++) { await page.keyboard.press("Escape"); await settle(250); }
+    try { await fn(); } catch (e) { await snap(page, `labs-core-1-failed-${name.split(/[ :]/)[0]}`).catch(() => undefined); throw e; }
+  });
+
   await check("Labs page: the ten switches exist, can be used, and start as the registry says", async () => {
     await openLabs();
     for (const [id, on] of Object.entries(DEFAULTS)) {
@@ -169,7 +179,16 @@ try {
       assert.equal(await palette.getAttribute("aria-label"), "Command bar for Notes");
       assert.match(await palette.getAttribute("class") ?? "", /\banchored\b/);
       assert.ok(await palette.getAttribute("data-bar-pane"), "tied to a pane");
-      assert.equal(await palette.locator(".pal-sec").first().textContent(), "In Notes");
+      // In a person's first week one step at a time leads, under "Suggested", with the app's own commands right after it.
+      // "Not now" brings the next step, and after the last one the app's own commands lead.
+      const sections = () => palette.locator(".pal-sec").allTextContents();
+      for (let i = 0; i < 9 && (await sections())[0] === "Suggested"; i++) {
+        assert.equal((await sections())[1], "In Notes", "the app's commands follow the first-week step");
+        await palette.locator("button.pal-item", { hasText: "Stop suggesting" }).first().click();
+        await settle();
+        if (!await palette.count()) await openPalette();
+      }
+      assert.equal((await sections())[0], "In Notes");
       await snap(page, "labs-core-1-bar-on");
       await closePalette();
     });
@@ -178,7 +197,7 @@ try {
       const plain = async () => {
         await openApp("Notes");
         await openPalette();
-        assert.equal(await palette.getAttribute("aria-label"), "Command palette");
+        assert.equal(await palette.getAttribute("aria-label"), "Command bar");
         assert.doesNotMatch(await palette.getAttribute("class") ?? "", /\banchored\b/);
         assert.equal(await palette.getAttribute("data-bar-pane"), null);
         assert.equal(await page.locator(".pal-bar-tail").count(), 0);
@@ -262,12 +281,19 @@ try {
 
   // ---------------------------------------------------------------- touch
   if (wants("touch")) {
-    const dialog = page.locator("[role=dialog][aria-label='Review install']");
+    // The review of what it asks for is the one step with "Not now". With one workspace it comes first; with more, "Who is this
+    // for?" and the confirm step come before it, each with a Continue.
+    const dialog = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Not now", exact: true }) });
     const review = async () => {
       await openLibrary(page);
       await page.getByRole("button", { name: "Install Browser", exact: true }).click();
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
-      await page.getByRole("dialog", { name: "Confirm", exact: true }).getByRole("button", { name: /^(Continue|Install for Just me)$/ }).click();
+      const next = page.getByRole("dialog").getByRole("button", { name: "Continue", exact: true });
+      for (let i = 0; i < 3; i++) {
+        await dialog.or(next).first().waitFor();
+        if (await dialog.count()) break;
+        await next.click();
+        await settle(400);
+      }
       await dialog.waitFor();
       await settle(600);
     };
@@ -282,7 +308,9 @@ try {
       assert.equal(await map.count(), 1, "the map");
       assert.equal(await map.locator(".cmap-title").textContent(), "What it can touch");
       const legend = await map.locator(".cmap-legend").textContent() ?? "";
-      for (const word of ["Can reach", "Sensitive", "Out of reach"]) assert.ok(legend.includes(word), `legend says ${word}`);
+      for (const word of ["Can reach", "Sensitive"]) assert.ok(legend.includes(word), `legend says ${word}`);
+      // What it cannot reach is one sentence here, with the whole map on a press (CapabilityMap.tsx `awayText`).
+      assert.match(await map.textContent() ?? "", /It can't reach /, "what it can't reach is said");
       assert.ok(await map.locator("button.cmap-tile[aria-pressed]").count() > 0, "tiles for what it asks for");
       // Sensitive is said in words under the map, not by colour alone.
       assert.ok(await map.locator(".cmap-says-notes", { hasText: "Sensitive" }).count() > 0, "a sensitive reach is named as one");
@@ -501,9 +529,9 @@ try {
   // Notes on the left and a file in the Editor on the right: what seams and recall both need.
   let fileNo = 0;
   const twoPanes = async () => {
-    await page.getByRole("button", { name: "1 pane", exact: true }).click(); await settle(600);
+    await setPanes(page, 1); await settle(600);
     await openApp("Notes");
-    await page.getByRole("button", { name: "2 panes", exact: true }).click(); await settle(900);
+    await setPanes(page, 2); await settle(900);
     await openApp("Editor");
     const notes = await frameTitled("Notes");
     const editor = await frameTitled("Editor");
@@ -519,7 +547,7 @@ try {
     await editor.locator(".cm-content").waitFor();
     return { notes, editor };
   };
-  const onePane = async () => { await page.getByRole("button", { name: "1 pane", exact: true }).click(); await settle(900); };
+  const onePane = async () => { await setPanes(page, 1); await settle(900); };
   /** Copy the note's text in the left pane and paste it into the file in the right one. */
   const carryAcross = async ({ notes, editor }) => {
     await notes.locator("textarea.body").click();
@@ -622,7 +650,7 @@ try {
       await letGo(lift, { x: 100, y: 600 });
       await settle(500);
     };
-    const crossed = async () => Number(/(\d+) crossed/.exec(await badge.getAttribute("aria-label").catch(() => "") ?? "")?.[1] ?? 0);
+    const crossed = async () => Number(/(\d+) moved/.exec(await badge.getAttribute("aria-label").catch(() => "") ?? "")?.[1] ?? 0);
     await check("seams on: text dragged from Notes into the Editor is marked as a drop, and a drag let go elsewhere is not", async () => {
       await setLab("seams", true);
       const panes = await twoPanes();
@@ -730,12 +758,16 @@ try {
     });
     await check("kin off: no marks, K does nothing, over a reload too", async () => {
       await setLab("kin", false);
-      const plain = async () => {
-        // Settings took the pane: bring Notes back, and after a reload put its tabs back in the room.
+      // Settings took the pane: bring Notes back, and after a reload put its tabs back in the room.
+      const listed = async () => {
         await openApp("Notes");
         const make = page.getByRole("button", { name: "Make a room from Notes" });
-        if (!await beta.count() && await make.count()) await make.click();
+        await beta.or(make).first().waitFor({ timeout: 20000 });
+        if (!await beta.count()) await make.click();
         await beta.waitFor();
+      };
+      const plain = async () => {
+        await listed();
         assert.equal(await marks.count(), 0, "no marks");
         assert.doesNotMatch(await beta.getAttribute("aria-label") ?? "", /Cites|related/);
         await beta.focus();
@@ -748,7 +780,7 @@ try {
       assert.equal(await reloaded("kin"), false, "switch off after reload");
       await plain();
       await setLab("kin", true);
-      await beta.waitFor();
+      await listed();
       assert.equal(await marks.count(), 2, "marks back");
       await sidebarLayout(/^Classic/);
     });
@@ -807,7 +839,7 @@ try {
       await page.keyboard.press("k");
       await related.waitFor();
       assert.equal(await related.getByRole("button", { name: "Harbour start, opened it" }).count(), 1);
-      assert.equal(await related.getByRole("button", { name: "Open Harbour start beside Second quay" }).count(), 1, "the opener can be put beside it");
+      assert.equal(await related.getByRole("button", { name: "Open Harbour start beside this" }).count(), 1, "the opener can be put beside it");
       await snap(page, "labs-core-1-kin-opened-on");
       await page.keyboard.press("Escape");
       await related.waitFor({ state: "detached" });
