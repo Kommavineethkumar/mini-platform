@@ -7,10 +7,14 @@ pub struct CommentInput {
     #[serde(flatten)]
     pub comment: CommentIn,
     pub parent_id: Option<String>,
+    /// The caller's own key for this comment: sent again with it, the same comment is answered, not written twice.
+    pub client_id: Option<String>,
 }
 #[derive(Deserialize)]
 pub struct ReactionInput {
     pub emoji: String,
+    /// Which way, so the same request twice changes nothing. Left out by older Minis: the reaction is turned round.
+    pub on: Option<bool>,
 }
 
 pub fn add(tx: &mut Tx<'_>, user: &User, task: &str, input: CommentInput) -> MiniResult<Value> {
@@ -23,6 +27,17 @@ pub fn add(tx: &mut Tx<'_>, user: &User, task: &str, input: CommentInput) -> Min
         }
         None => None,
     };
+    let from = input.comment.from.as_ref().map(Address::to_string).unwrap_or_default();
+    let digest = sent_digest(&[task, input.parent_id.as_deref().unwrap_or_default(), &from, input.comment.body.trim()]);
+    let client_id = clean_client_id(input.client_id)?;
+    if let Some(key) = &client_id {
+        let t = find_task(tx, task)?;
+        require(tx, user, Perm::WriteTasks, &Scope::of_task(&t))?;
+        if let Some(made) = sent_already(tx, Sent::Comment, user, key, &digest)? {
+            let comment = comments_json(tx, user, task)?.into_iter().find(|c| c["id"] == made.as_str());
+            return Ok(json!({"comment": comment.ok_or_else(|| MiniError::not_found("Comment not found on this task."))?}));
+        }
+    }
     let mut answer = add_comment_to(tx, user, task, input.comment, answered.as_ref())?;
     let id = answer["comment"]["id"]
         .as_str()
@@ -30,6 +45,9 @@ pub fn add(tx: &mut Tx<'_>, user: &User, task: &str, input: CommentInput) -> Min
         .to_string();
     if let Some(parent) = input.parent_id {
         tx.discussion_thread(&id, &parent)?;
+    }
+    if let Some(key) = &client_id {
+        tx.sent_now(Sent::Comment, &user.id, key, &id, &digest)?;
     }
     answer["comment"]["thread"] = tx.discussion_meta(&id)?;
     Ok(answer)
@@ -68,7 +86,9 @@ pub fn react(
     if !tx.task_comments(task)?.iter().any(|c| c.id == comment) {
         return Err(MiniError::not_found("Comment not found on this task."));
     }
-    tx.discussion_react(comment, &user.id, &input.emoji)?;
+    if !tx.discussion_react(comment, &user.id, &input.emoji, input.on)? {
+        return tx.discussion_meta(comment);
+    }
     audit(
         tx,
         &t.org_id,

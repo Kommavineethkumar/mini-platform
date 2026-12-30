@@ -651,3 +651,43 @@ fn an_outsider_gets_the_same_answer_for_an_org_that_exists_and_one_that_does_not
         assert_eq!(p.get(&format!("/{kind}/{id}"), &stranger), p.get(&format!("/{kind}/nothing"), &stranger));
     }
 }
+
+#[test]
+fn a_task_or_a_comment_sent_again_after_its_answer_was_lost_is_there_once() {
+    let p = start();
+    let c = crew(&p);
+    let tasks = format!("/workspaces/{}/tasks", c.w.eng);
+    let board = || p.ok(p.get(&format!("/workspaces/{}/board", c.w.eng), &c.priya)).to_string();
+    let new = json!({"title": "Order paper 📄", "notes": "Two boxes", "clientId": "k1"});
+    let first = p.ok(p.post(&tasks, &c.rahul, new.clone()))["task"].clone();
+    let path = format!("/tasks/{}", first["id"].as_str().unwrap());
+    // Somebody changed it meanwhile: the second answer is the task as it stands.
+    p.ok(p.patch(&path, &c.priya, json!({"title": "Order more paper"})));
+    let again = p.ok(p.post(&tasks, &c.rahul, new.clone()))["task"].clone();
+    assert_eq!((&again["id"], again["title"].as_str()), (&first["id"], Some("Order more paper")));
+    assert_eq!(board().matches("Order ").count(), 1);
+    let reused = p.post(&tasks, &c.rahul, json!({"title": "Something else", "clientId": "k1"}));
+    assert_eq!((reused.0, reused.1["error"]["detail"]["code"].as_str()), (409, Some("client_id_reused")));
+    assert_ne!(p.ok(p.post(&tasks, &c.priya, new.clone()))["task"]["id"], first["id"], "a key is its person's own");
+    assert_eq!(p.post(&tasks, &c.lena, new.clone()).0, 403);
+
+    let comments = format!("{path}/comments");
+    let said = json!({"body": "Which size?", "clientId": "k1"});
+    let one = p.ok(p.post(&comments, &c.rahul, said.clone()))["comment"].clone();
+    let answer = json!({"body": "A4", "parentId": one["id"], "clientId": "k2"});
+    let two = p.ok(p.post(&comments, &c.rahul, answer.clone()))["comment"].clone();
+    assert_eq!(p.ok(p.post(&comments, &c.rahul, said))["comment"], one);
+    assert_eq!(p.ok(p.post(&comments, &c.rahul, answer))["comment"], two);
+    assert_eq!(p.post(&comments, &c.rahul, json!({"body": "A5", "clientId": "k2"})).0, 409);
+    assert_eq!(p.ok(p.get(&comments, &c.priya))["comments"].as_array().unwrap().len(), 2);
+
+    // A reaction that says which way it goes is not undone by the same request.
+    let react = format!("{comments}/{}/reactions", one["id"].as_str().unwrap());
+    let marks = |body: Value| p.ok(p.post(&react, &c.priya, body))["reactions"].as_array().unwrap().len();
+    assert_eq!([marks(json!({"emoji": "👍", "on": true})), marks(json!({"emoji": "👍", "on": true}))], [1, 1]);
+    assert_eq!([marks(json!({"emoji": "👍", "on": false})), marks(json!({"emoji": "👍", "on": false}))], [0, 0]);
+    assert_eq!([marks(json!({"emoji": "👍"})), marks(json!({"emoji": "👍"}))], [1, 0], "older Minis turn it round");
+
+    p.ok(p.delete(&path, &c.priya));
+    assert_eq!(p.ok(p.post(&tasks, &c.rahul, new)).as_object().unwrap().len(), 1, "a deleted task does not hold its key");
+}

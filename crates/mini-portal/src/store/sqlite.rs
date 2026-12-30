@@ -24,6 +24,7 @@ mod time_away;
 mod vibe;
 mod webhook_inbox;
 pub mod collab_past;
+pub mod sent_once;
 pub mod deleted_tasks;
 
 use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
@@ -1627,6 +1628,8 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "collab_past", hooks: &[], sql: collab_past::SCHEMA },
     // Up to where a room has forgotten what was deleted: who last read before that reads the room whole (service/collab.rs).
     Migration { name: "collab_forgotten", hooks: &[collab_forgotten_column], sql: "SELECT 1;" },
+    // Which task or comment a request that was sent twice made the first time (tasks.rs).
+    Migration { name: "sent_once", hooks: &[], sql: sent_once::SCHEMA },
 ];
 
 fn collab_forgotten_column(c: &Connection) -> MiniResult<()> {
@@ -5798,11 +5801,13 @@ impl SqliteTx<'_> {
     pub fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()> {
         self.exec("INSERT INTO task_comment_threads(comment_id,parent_id) VALUES(?1,?2)", params![comment,parent])?; Ok(())
     }
-    pub fn discussion_react(&mut self, comment: &str, user: &str, emoji: &str) -> MiniResult<()> {
+    /// With `on`, the reaction is there or not as it says; without, it is turned round. Answers whether anything changed.
+    pub fn discussion_react(&mut self, comment: &str, user: &str, emoji: &str, on: Option<bool>) -> MiniResult<bool> {
         let exists: Option<i64> = self.one("SELECT 1 FROM task_reactions WHERE comment_id=?1 AND user_id=?2 AND emoji=?3", params![comment,user,emoji], |r| r.get(0))?;
+        if on == Some(exists.is_some()) { return Ok(false); }
         if exists.is_some() { self.exec("DELETE FROM task_reactions WHERE comment_id=?1 AND user_id=?2 AND emoji=?3",params![comment,user,emoji])?; }
         else { self.exec("INSERT INTO task_reactions(comment_id,user_id,emoji) VALUES(?1,?2,?3)",params![comment,user,emoji])?; }
-        Ok(())
+        Ok(true)
     }
     pub fn notification_put(&mut self, org: &str, about: NotificationAbout<'_>, recipient: &str, sender: &str, body: &str) -> MiniResult<()> {
         let done_via;

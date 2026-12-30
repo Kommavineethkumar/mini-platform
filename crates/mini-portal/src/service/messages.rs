@@ -348,7 +348,7 @@ fn unknown_member(a: &Address) -> MiniError {
 
 // ---------------------------------------------------------------- clean input
 
-fn clean_client_id(raw: Option<String>) -> MiniResult<Option<String>> {
+pub(crate) fn clean_client_id(raw: Option<String>) -> MiniResult<Option<String>> {
     match raw.filter(|s| !s.is_empty()) {
         Some(s) if s.len() > MAX_CLIENT_ID_BYTES || s.chars().any(char::is_control) => {
             Err(MiniError::invalid(format!("clientId is 1 to {MAX_CLIENT_ID_BYTES} bytes of text.")))

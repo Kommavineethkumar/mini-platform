@@ -27,6 +27,8 @@ use crate::boardcfg::{self, BoardConfig, FieldDef, FieldFilter, FieldKind};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::service::{conflict, double_option, people};
+use crate::service::messages::clean_client_id;
+use crate::store::sqlite::sent_once::Sent;
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -222,6 +224,9 @@ pub struct TaskIn {
     /// One of the caller's bots, when a lead bot creates the task for its owner (`bot:<caller>/<botId>`).
     #[serde(default, rename = "as")]
     pub acting_as: Option<Address>,
+    /// The caller's own key for this task: sent again with it, the same task is answered, not made twice.
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 /// `null` clears `assignee` and `due`; an absent key leaves them alone.
@@ -327,7 +332,7 @@ pub struct ApprovalIn {
     pub expected_updated_at: Option<i64>,
 }
 
-fn approval_response(tx: &mut Tx<'_>, user: &User, t: &TaskRow) -> MiniResult<Value> {
+fn task_answer(tx: &mut Tx<'_>, user: &User, t: &TaskRow) -> MiniResult<Value> {
     let sc = Scope::of_task(t);
     let cfg = boardcfg::load_board_config(tx, &sc.org_id, &sc.workspace_id, sc.project_id.as_deref())?;
     let count = tx.task_comment_count(&t.id)?;
@@ -356,7 +361,7 @@ pub fn request_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalI
             tx.notification_put(&t.org_id, NotificationAbout::ReviewRequested { task: &t.id }, &m.user_id, &user.id, &t.title)?;
         }
     }
-    approval_response(tx, user, &t)
+    task_answer(tx, user, &t)
 }
 
 /// Whether the org member may approve or reject the task's high-risk approval: an active org owner or admin, an org approver
@@ -418,7 +423,7 @@ pub fn decide_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalIn
     t.updated_by = user.id.clone();
     tx.update_task(&t)?;
     audit(tx, &t.org_id, user, None, "task.approval.decide", "task", &t.id, json!({"workspaceId":t.workspace_id,"projectId":t.project_id,"decision": status, "note": note}))?;
-    approval_response(tx, user, &t)
+    task_answer(tx, user, &t)
 }
 
 pub fn reject_approval(tx: &mut Tx<'_>, user: &User, id: &str, mut input: ApprovalIn) -> MiniResult<Value> {
@@ -1105,6 +1110,19 @@ fn resolve_person(
     }
 }
 
+/// What the same request sent earlier made, by the caller's own key for it; that key with another request is refused.
+fn sent_already(tx: &mut Tx<'_>, what: Sent, user: &User, key: &str, digest: &str) -> MiniResult<Option<String>> {
+    match tx.sent_before(what, &user.id, key)? {
+        Some((made, before)) if before == digest => Ok(Some(made)),
+        Some(_) => Err(conflict("This clientId was already used for something else.").with_detail(json!({"code": "client_id_reused"}))),
+        None => Ok(None),
+    }
+}
+
+fn sent_digest(parts: &[&str]) -> String {
+    crate::service::hash_token(&serde_json::to_string(parts).unwrap_or_default())
+}
+
 pub fn create_task(
     tx: &mut Tx<'_>,
     user: &User,
@@ -1115,6 +1133,14 @@ pub fn create_task(
     require(tx, user, Perm::WriteTasks, &sc)?;
     let title = clean_title(&input.title)?;
     let notes = clean_notes(input.notes.as_deref().unwrap_or(""))?;
+    let client_id = clean_client_id(input.client_id)?;
+    let digest = sent_digest(&[&sc.key, input.parent_id.as_deref().unwrap_or_default(), &title, &notes]);
+    if let Some(key) = &client_id {
+        if let Some(made) = sent_already(tx, Sent::Task, user, key, &digest)? {
+            let t = find_task(tx, &made)?;
+            return task_answer(tx, user, &t);
+        }
+    }
     let milestone_id = validate_milestone(tx, &sc, input.milestone_id)?;
     let (board, cfg) = ensure_board(tx, &sc)?;
     let column = match input.column.as_deref().filter(|c| !c.is_empty()) {
@@ -1195,6 +1221,9 @@ pub fn create_task(
         parent_id,
     };
     tx.insert_task(&t)?;
+    if let Some(key) = &client_id {
+        tx.sent_now(Sent::Task, &user.id, key, &t.id, &digest)?;
+    }
     let label = event_label(tx, &t)?;
     let detail = json!({
         "title": t.title, "column": column_name(&board, &t.column_id), "workspaceId": t.workspace_id, "projectId": t.project_id,
