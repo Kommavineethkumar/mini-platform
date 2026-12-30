@@ -103,7 +103,7 @@ try {
   const watchPage = (p, name) => {
     const note = (kind, text) => { if (!/favicon|\.map\b/.test(text)) errors.push(`${name} ${kind}: ${text}`); };
     // The Agent looks for a folder of commands (.mini/commands) as it starts; the host's plain "not found" is no fault.
-    p.on("console", (m) => { if (m.type() === "error" && !(/404/.test(m.text()) && /\/actions\/invoke$/.test(m.location()?.url ?? ""))) note("console", `${m.text()} ${m.location()?.url ?? ""}`); });
+    p.on("console", (m) => { if (m.type() === "error" && !(/404/.test(m.text()) && /\/actions\/invoke$/.test(m.location()?.url ?? "")) && !(/502/.test(m.text()) && /\/messages\/me$/.test(m.location()?.url ?? ""))) note("console", `${m.text()} ${m.location()?.url ?? ""}`); });
     p.on("pageerror", (e) => note("page", e.message));
     p.on("response", async (r) => { if (process.env.LABS_DEBUG && (r.request().method() === "POST" || r.status() >= 400)) console.log(`debug ${name}: ${r.status()} ${r.url().replace(host.url, "").slice(0, 90)} ${r.request().postData()?.slice(0, 220) ?? ""} -> ${(await r.text().catch(() => "")).slice(0, 160)}`); });
   };

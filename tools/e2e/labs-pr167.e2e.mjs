@@ -139,7 +139,8 @@ try {
     seen.push(`${kind}: ${text}`);
     errors.push(`${kind}: ${text}`);
   };
-  page.on("console", (m) => { if (m.type() === "error") note("console", m.text()); });
+  // The Agent asks for its messages from a phone, which this profile has no service for.
+  page.on("console", (m) => { if (m.type() === "error" && !(/\b502\b/.test(m.text()) && m.location().url.endsWith("/api/v1/messages/me"))) note("console", m.text()); });
   page.on("pageerror", (e) => note("page", e.message));
 
   const row = page.locator('[data-setting="lab-stain"]');
