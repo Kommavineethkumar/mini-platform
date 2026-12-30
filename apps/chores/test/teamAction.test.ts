@@ -42,6 +42,14 @@ describe("a shared chore, changed by the agent", () => {
     await changeTeamChore({ do: "not-done", name: "bins", date: "yesterday" });
     expect(held()[`d:bins1:${day(-1)}:me1`]).toBeUndefined();
   });
+  it("takes someone who left out of the turns, and they can join again", async () => {
+    await changeTeamChore({ do: "done", name: "bins" });
+    const r = await changeTeamChore({ do: "take-out", name: "bins", person: "asha" });
+    expect(r).toMatchObject({ message: "Asha does not take turns on “Take out the bins” any more. They can join again. Everyone in Flat 4 can see it.", chore: { turn: "You", takeTurns: ["You"] } });
+    await refused({ do: "take-out", name: "bins", person: "asha" }, "Nobody else takes turns");
+    team.put(ROOM, "asha", "t:bins1:asha", { name: "Asha", since: 7 });
+    await refused({ do: "take-out", name: "bins" }, "Say who no longer takes turns, by name. Taking turns: Asha.");
+  });
   it("puts one off and back, by a while or to a day", async () => {
     expect((await changeTeamChore({ do: "put-off", name: "plants", by: "week" })).chore).toMatchObject({ due: day(7) });
     await changeTeamChore({ do: "put-off", name: "plants", date: day(2) });

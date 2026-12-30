@@ -4,7 +4,7 @@ import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
-  awayId, awayOf, awayTimes, checkRoom, doneAgain, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, factsSince, goneOps, handId, keyOf, myName, noteId, onItId, partners, partsId, readParts, readShared, ROOM, thanksId, turnId, unknownOf,
+  awayId, awayOf, awayTimes, checkRoom, doneAgain, doneId, doneOps, entryProblem, factsBack, factsId, factsOf, factsSince, goneOps, handId, keyOf, myName, noteId, onItId, outWith, partners, partsId, readParts, readShared, ROOM, thanksId, turnId, unknownOf,
   type Away, type AwayValue, type DoneValue, type FactsValue, type PartsValue, type Person, type SharedChore, type SharedEntry, type SharedOp, type SharedValue, type TurnValue,
 } from "./shared";
 import { told } from "./told";
@@ -48,6 +48,8 @@ export interface Shared {
   changeDone(c: SharedChore, day: string, to: { day: string; note: string } | null): Promise<Back>;
   join(c: SharedChore): Promise<Back>;
   leave(c: SharedChore): Promise<Back>;
+  /** Takes somebody else out of the turns, who left the household or the team. They can join again. */
+  takeOut(c: SharedChore, who: Person): Promise<Back>;
   pass(c: SharedChore, to: Person): Promise<Back>;
   /** Asks whoever is there to take this person's turn, or with null no more. */
   askForHand(c: SharedChore, note: string | null): Promise<Back>;
@@ -272,6 +274,13 @@ export function sharedChanges({ quiet, room, me, list, entries, gone, today }: C
       return back;
     },
     leave: (c) => take(turnId(c.chore.id, me.id)),
+    takeOut: async (c, who) => {
+      const since = (id: string) => (now(turnId(c.chore.id, id)) as TurnValue | undefined)?.since;
+      if (since(who.id) === undefined) throw problem(`${who.name} does not take turns on this one any more.`, "conflict");
+      const back = await change(c.chore.id, (f) => ({ ...f, out: outWith(f, who.id, since) }));
+      say(c.chore.id, "changed who takes turns", "changed who takes turns on a chore");
+      return back;
+    },
     pass: async (c, to) => {
       const id = turnId(c.chore.id, me.id), mine = now(id) as TurnValue | undefined;
       if (!mine) throw problem("You do not take turns on this one.");

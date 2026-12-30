@@ -13,7 +13,8 @@
 // So two people can press Done in the same moment and both count, and whose word an entry is comes from the `by` the Portal
 // recorded, not from the name written in it.
 //
-// Nobody is put in line by someone else: a person takes turns once they press the button. The line is not kept anywhere. It follows
+// Nobody is put in line by someone else: a person takes turns once they press the button. Anyone can take out somebody who is not
+// there any more, whose turn would else stand for good, and who comes back presses the button again. The line is not kept anywhere. It follows
 // from who did it: whoever did it longest ago is next, so doing it out of turn counts too, and nothing has to be moved along.
 // Someone who is away is passed over, and a time it was done while they were away counts as if they had done it. So their turns do
 // not wait in a heap for the day they are back.
@@ -48,7 +49,7 @@ const BEFORE_KEPT = 8;
 
 export interface Person { id: string; name: string }
 /** `log` is the days from before it was shared. */
-export interface FactsValue { v: 1; name: string; every: number; unit: Chore["unit"]; place?: string; notes?: string; months?: number[]; putOff?: PutOff; log: string[]; gone?: string; /** What it takes, each of which someone can do. */ parts?: string[]; /** Due for nobody until someone turns it on again. */ paused?: boolean; pausedBy?: PausedBy }
+export interface FactsValue { v: 1; name: string; every: number; unit: Chore["unit"]; place?: string; notes?: string; months?: number[]; putOff?: PutOff; log: string[]; gone?: string; /** What it takes, each of which someone can do. */ parts?: string[]; /** Due for nobody until someone turns it on again. */ paused?: boolean; pausedBy?: PausedBy; /** Taken out of the turns by somebody else: whoever joined at that moment. With another one they joined again since. */ out?: { id: string; since: number }[] }
 /** Who paused it, and the day they did. */
 export interface PausedBy extends Person { day: string }
 export interface DoneValue { name: string; note?: string; /** Who did the other parts. */ with?: Person[]; /** When it was marked done, for one that was written again since: a correction is not another time it was done. */ at?: number; /** The days it said before it was corrected. What others said of those days they said of this one. */ before?: string[] }
@@ -185,6 +186,11 @@ export function awayTimes(was: AwayValue | undefined, next: Away | null, today: 
   return [...over, next].slice(-TIMES_KEPT);
 }
 
+const isOut = (f: FactsValue, who: string, since: number): boolean => Array.isArray(f.out) && f.out.some((o) => o?.id === who && o.since === since);
+/** What to write to take a person out of the turns of a chore. Those before them who left or joined again since are let go of. */
+export const outWith = (f: FactsValue, who: string, sinceOf: (who: string) => number | undefined): FactsValue["out"] =>
+  [...(Array.isArray(f.out) ? f.out : []).filter((o) => o?.id !== who && o?.since !== undefined && sinceOf(o.id) === o.since), { id: who, since: sinceOf(who) ?? 0 }];
+
 export function readShared(entries: readonly SharedEntry[], me: string | undefined, today: string): SharedChore[] {
   const facts = new Map<string, FactsValue>(), rest = new Map<string, { key: Key; e: SharedEntry }[]>(), away = new Map<string, readonly Away[]>();
   for (const e of entries) {
@@ -220,7 +226,7 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
       })),
       ...past.filter((d) => !dones.some((x) => x.key.day === d)).map((day) => ({ day, mine: false, thanks: [] })),
     ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-    const turns = own.filter((x) => x.key.kind === "t");
+    const turns = own.filter((x) => x.key.kind === "t" && !isOut(f, x.key.who, (x.e.value as TurnValue).since));
     const line = lineOf(turns.map((x) => ({ ...person(x), since: (x.e.value as TurnValue).since })), dones.map((x) => ({ day: x.key.day, who: x.key.who, with: helpers(x).map((p) => p.id) })), away);
     const back = new Map(line.flatMap((p) => { const t = awayOn(away.get(p.id), today); return t ? [[p.id, t.until] as const] : []; })), here = line.filter((p) => !back.has(p.id));
     // Only whoever has the turn can pass it on, so the newest word about this round is the one that holds.

@@ -129,6 +129,26 @@ describe("sharing several of one's own", () => {
   });
 });
 
+describe("someone who left the household", () => {
+  const turns = (by: string, name: string, since: number) => put(by, turnId("bins1", by), { name, since });
+  it("can be taken out of the turns by anyone, so the turn goes on, and can join again", async () => {
+    await put("asha", factsId("bins1"), bins()); await turns("asha", "Asha", 1); await turns("me1", "Ben", 2); await put("me1", doneId("bins1", "2026-12-15", "me1"), { name: "Ben" });
+    await mount(); await press("Take out the bins"); expect(text()).toContain("Asha's turn");
+    await press("Take someone out"); await press("Asha");
+    expect(text()).toContain("Asha no longer takes turns: Take out the bins"); expect(text()).not.toContain("Asha's turn"); expect(has("Take someone out")).toBe(false);
+    // Said to the team without a name, and nothing of what Asha did is gone.
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("changed who takes turns"); expect(ids()).toContain(turnId("bins1", "asha"));
+    await press("Undo"); expect(text()).toContain("Asha's turn");
+    await press("Take someone out"); await press("Asha"); expect(text()).not.toContain("Asha's turn");
+    await turns("asha", "Asha", 9); expect(text()).toContain("Asha's turn");
+  });
+  it("stays out when the chore is changed or put off after", async () => {
+    await put("asha", factsId("bins1"), bins({ out: [{ id: "asha", since: 1 }] })); await turns("asha", "Asha", 1); await turns("cleo", "Cleo", 3); await turns("me1", "Ben", 2);
+    await mount(); await press("More for Take out the bins"); await press("Edit…"); await type("What needs doing", "Bins out"); await press("Save changes");
+    await press("Bins out"); expect(text()).not.toContain("Asha"); expect(team.all("chores").find((e) => e.id === factsId("bins1"))?.value).toMatchObject({ name: "Bins out", out: [{ id: "asha", since: 1 }] });
+  });
+});
+
 describe("whose chores", () => {
   it("says nothing of sharing in a personal workspace, and opens no room", async () => {
     team.say({ ...team.scope(), kind: "personal" });

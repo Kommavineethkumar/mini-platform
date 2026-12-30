@@ -11,7 +11,7 @@ import { placeName } from "./useTeamRoom";
 
 export const TEAM_CHANGE = "chores.team.change.v1";
 export const TEAM_ADD = "chores.team.add.v1";
-export const DOES = ["done", "not-done", "put-off", "not-put-off", "on-it", "not-on-it", "ask-for-help", "stop-asking", "help", "stop-helping", "leave-note", "remove-note", "join", "leave", "pass-turn", "away", "not-away"] as const;
+export const DOES = ["done", "not-done", "put-off", "not-put-off", "on-it", "not-on-it", "ask-for-help", "stop-asking", "help", "stop-helping", "leave-note", "remove-note", "join", "leave", "take-out", "pass-turn", "away", "not-away"] as const;
 type Does = (typeof DOES)[number];
 interface Ask { do?: unknown; name?: unknown; key?: unknown; date?: unknown; note?: unknown; by?: unknown; from?: unknown; until?: unknown; person?: unknown }
 export interface TeamChanged { message: string; place: string; chore?: TeamChore; untrusted: typeof TEAM_WORDS }
@@ -55,10 +55,10 @@ function which(list: readonly SharedChore[], { key, name }: Ask): SharedChore {
 }
 
 /** Someone in the line, by their name or a part of it that fits only them. */
-function personOf(all: readonly Person[], said: string): Person {
+function personOf(all: readonly Person[], said: string, which = "who gets the turn", those = "It can go to"): Person {
   const q = said.trim().toLowerCase(), exact = all.filter((p) => p.name.toLowerCase() === q), hits = exact.length ? exact : all.filter((p) => q && p.name.toLowerCase().includes(q)), [one] = hits;
   if (one && hits.length === 1) return one;
-  throw problem(`${hits.length ? `Several people fit “${said.trim()}”.` : "Say who gets the turn, by name."} It can go to ${all.map((p) => p.name).join(", ")}.`);
+  throw problem(`${hits.length ? `Several people fit “${said.trim()}”.` : `Say ${which}, by name.`} ${those} ${all.map((p) => p.name).join(", ")}.`);
 }
 
 const BY: readonly PutOffBy[] = ["few-days", "week", "month"];
@@ -94,6 +94,12 @@ function make(does: Does, ask: Ask, c: SharedChore, { changes, me, today, room }
     case "remove-note": mine(noteId(c.chore.id, me.id), `The person has no note on ${quoted}.`); return [changes.leaveNote(c, null), `Took the person's note off ${quoted}.`];
     case "join": if (c.line.some((p) => p.id === me.id)) throw problem(`The person takes turns on ${quoted} already.`, "conflict"); return [changes.join(c), `The person takes turns on ${quoted} now.`];
     case "leave": if (!c.line.some((p) => p.id === me.id)) throw problem(`The person does not take turns on ${quoted}.`, "conflict"); return [changes.leave(c), `The person does not take turns on ${quoted} any more.`];
+    case "take-out": {
+      const others = c.line.filter((p) => p.id !== me.id);
+      if (!others.length) throw problem(`Nobody else takes turns on ${quoted}.`, "conflict");
+      const who = personOf(others, text(ask.person), "who no longer takes turns", "Taking turns:");
+      return [changes.takeOut(c, who), `${who.name} does not take turns on ${quoted} any more. They can join again.`];
+    }
     case "pass-turn": {
       if (c.turn?.id !== me.id) throw problem(`It is not the person's turn on ${quoted}.`, "conflict");
       const others = c.line.filter((p) => p.id !== me.id && !c.back.has(p.id));

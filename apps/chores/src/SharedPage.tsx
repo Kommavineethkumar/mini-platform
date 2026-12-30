@@ -19,7 +19,8 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
   onTick: (part: string, yes: boolean) => void;
 }) {
   const [all, setAll] = useState(false);
-  const [passing, setPassing] = useState<{ x: number; y: number } | null>(null);
+  const [passing, setPassing] = useState<{ x: number; y: number } | null>(null), [taking, setTaking] = useState<{ x: number; y: number } | null>(null);
+  const under = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; };
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const { row, line, turn, passedBy, asks, helps, on } = c, { me, mayWrite } = shared, name = row.name;
@@ -86,8 +87,10 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         {mayWrite && <div class="ch-acts ch-turn-acts">
           {!inLine && <Button size="sm" onClick={() => onTell(`You take turns now: ${name}`, () => shared.join(c))}>Take turns</Button>}
           {mine && !helps && !asks && <Button size="sm" haspopup="dialog" onClick={onAskHand}>Ask for a hand</Button>}
-          {mine && !helps && others.length > 0 && <Button size="sm" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setPassing({ x: r.left, y: r.bottom + 4 }); }}>Pass it on</Button>}
+          {mine && !helps && others.length > 0 && <Button size="sm" haspopup="menu" onClick={(e) => setPassing(under(e))}>Pass it on</Button>}
           {inLine && <Button size="sm" kind="ghost" onClick={() => onTell(`You no longer take turns: ${name}`, () => shared.leave(c))}>Leave the turns</Button>}
+          {/* Whoever left the household cannot press it themselves, and their turn would stand for good. */}
+          {line.some((p) => p.id !== me.id) && <Button size="sm" kind="ghost" haspopup="menu" onClick={(e) => setTaking(under(e))}>Take someone out</Button>}
         </div>}
       </section>
       <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
@@ -102,6 +105,9 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
       </section>
       {passing && <Popover x={passing.x} y={passing.y} width={230} label="Pass this turn to" onClose={() => setPassing(null)}>
         {others.map((p) => <MenuItem key={p.id} icon="user" onClick={() => { setPassing(null); onTell(`${p.name} has this turn: ${name}`, () => shared.pass(c, p)); }}>{p.name}</MenuItem>)}
+      </Popover>}
+      {taking && <Popover x={taking.x} y={taking.y} width={230} label="Take out of the turns" onClose={() => setTaking(null)}>
+        {line.filter((p) => p.id !== me.id).map((p) => <MenuItem key={p.id} icon="user" onClick={() => { setTaking(null); onTell(`${p.name} no longer takes turns: ${name}`, () => shared.takeOut(c, p)); }}>{p.name}</MenuItem>)}
       </Popover>}
     </div>
   );
