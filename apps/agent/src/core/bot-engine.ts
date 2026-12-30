@@ -1497,6 +1497,7 @@ interface ScheduleSpec {
 }
 
 const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const DAY_WORD = String.raw`(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?s?\b`;
 const PART_OF_DAY: Record<string, [number, number]> = { morning: [9, 0], noon: [12, 0], midday: [12, 0], afternoon: [14, 0], evening: [18, 0], night: [21, 0], midnight: [0, 0] };
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -1595,10 +1596,26 @@ function parseScheduleHint(hint: string): ScheduleSpec | { everyMs: number; alig
   if (/\bhourly\b/.test(text)) return { minutes: [0], hours: workHours ? range(9, 17) : range(0, 23), dows: workHours ? new Set([1, 2, 3, 4, 5]) : null };
   const [h, mi] = parseClock(text) ?? [9, 0];
   const days = DAY_NAMES.map((name, i) => (new RegExp(`\\b${name.slice(0, 3)}(${name.slice(3)})?s?\\b`).test(text) ? i : -1)).filter((i) => i >= 0);
+  // Rarer than every week or every few days: only what the host can keep is read, and nothing is taken for every day.
+  const each = /\b(?:every|each)\s+(\d+|other|second|two|three|four|five|six)\s*(day|week|month|year)s?\b/.exec(text);
+  const n = each ? ({ other: 2, second: 2, two: 2, three: 3, four: 4, five: 5, six: 6 }[each[1]] ?? Number(each[1])) : 1;
+  const everyDay = n === 1 && /\b(daily|(every|each)\s*(day|morning|evening|night)|nightly)\b/.test(text);
+  const named = new RegExp(`\\b(?:every|each)\\s+${DAY_WORD}`).test(text) && !/\bof\s+(?:the|each|every)\s+month\b/.test(text);
+  if (!everyDay && !named) {
+    if (/\b(bi-?weekly|fortnight(ly)?|quarter(ly|s)?|year(ly|s)?|annual(ly)?)\b/.test(text) || (n > 1 && each?.[2] !== "day")) return undefined;
+    if (new RegExp(`\\b(?:every|each)\\s+(?:other|second|third)\\s+${DAY_WORD}`).test(text)) return undefined;
+    if (/\bmonth(ly|s)?\b/.test(text)) {
+      if (days.length || /\blast\b/.test(text)) return undefined;
+      const on = [...text.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)\b/g)].map((m) => Number(m[1]));
+      return on.some((d) => d < 1 || d > 31) ? undefined : { minutes: [mi], hours: [h], dows: null, doms: new Set(on.length ? on : [1]) };
+    }
+    if (n > 1) return n > 15 ? undefined : { minutes: [mi], hours: [h], dows: null, doms: new Set(range(1, 31, n)) };
+  }
   let dows: Set<number> | null = null;
   if (/week\s*days?\b|weekday|mon(day)?\s*(-|to|through)\s*fri(day)?/.test(text)) dows = new Set([1, 2, 3, 4, 5]);
   else if (/weekends?\b/.test(text)) dows = new Set([0, 6]);
   else if (days.length) dows = new Set(days);
+  else if (!everyDay && /\b(weekly|(every|each)\s+week)\b/.test(text)) dows = new Set([1]);
   const daily = /\b(daily|every\s*day|each\s*day|every\s*morning|every\s*evening|every\s*night|nightly)\b/.test(text) || (every?.[2] === "day");
   if (!dows && !daily && !parseClock(text)) return undefined;
   return { minutes: [mi], hours: [h], dows };
@@ -1626,7 +1643,8 @@ export function hostScheduleOf(scheduleHint?: string): { every: number } | { cro
 
 /**
  * The next `count` times a schedule hint would fire after `now`, as epoch ms. Understands `every N minutes/hours`,
- * `hourly`, `daily at HH:MM`, `every weekday at 8am`, `every Friday afternoon`, `weekends at 10:00`, and 5-field cron
+ * `hourly`, `daily at HH:MM`, `every weekday at 8am`, `every Friday afternoon`, `weekends at 10:00`, `every 2 days`, `monthly on
+ * the 15th`, and 5-field cron
  * (`M H DOM MON DOW`). Wall-clock times are read in `timeZone` (an IANA name; absent or unknown: the runtime's own zone).
  * Returns `[]` for a hint it cannot read. Pure.
  */
@@ -1655,8 +1673,9 @@ export function previewScheduleRuns(scheduleHint?: string, timeZone?: string, no
   for (let day = 0; day < maxDays && out.length < n; day++) {
     const date = new Date(Date.UTC(today.y, today.mo - 1, today.d + day));
     const y = date.getUTCFullYear(), mo = date.getUTCMonth() + 1, d = date.getUTCDate();
-    if (spec.dows && !spec.dows.has(date.getUTCDay())) continue;
-    if (spec.doms && !spec.doms.has(d)) continue;
+    const w = !spec.dows || spec.dows.has(date.getUTCDay()), m = !spec.doms || spec.doms.has(d);
+    // as the host reads a cron: with both kept to some days, either one is enough
+    if (spec.dows && spec.doms ? !w && !m : !w || !m) continue;
     if (spec.months && !spec.months.has(mo)) continue;
     for (const h of spec.hours) {
       for (const mi of spec.minutes) {

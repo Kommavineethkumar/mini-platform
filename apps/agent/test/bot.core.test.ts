@@ -1,6 +1,7 @@
 // Consolidated Agent Bot test suite (activity, chat-words, draft-call, draft, drafting, duplicate, engine-v3, fields, fleet, fresh, history).
 import { DESCRIPTION_MAX, draftBotWith, draftInstructionsWith, readDraftReply, readInstructionsReply, type DraftModel } from "../src/core/bot-drafting";
-import { botRuntimeOf, callerTextBlock, evaluateBotHandoffs, handoffResultJson, isEscalation, previewBotHandoffs, previewScheduleRuns, renderHandoffTemplate, triggerEventBlock } from "../src/core/bot-engine";
+import { botRuntimeOf, callerTextBlock, evaluateBotHandoffs, handoffResultJson, hostScheduleOf, isEscalation, previewBotHandoffs, previewScheduleRuns, renderHandoffTemplate, triggerEventBlock } from "../src/core/bot-engine";
+import { nextRun } from "../src/core/scheduler";
 import { BOT_CLEARABLE_FIELDS, BOT_FIELDS, BOT_LIST_FIELDS, BOT_PACK_FIELDS, BOT_STUDIO_FIELDS, BOT_TASK_FIELDS, BOT_THREAD_FIELDS } from "../src/core/bot-fields";
 import { BOT_HISTORY_MAX, BOT_HISTORY_MAX_BYTES, appendBotVersion, botVersionOf, numberedVersions, readBotHistory, recordBotVersion, restorePatch, versionChanges, versionChangesLine, versionDiff, versionFacts, versionNumberAt, type BotVersion } from "../src/core/bot-history";
 import { MAX_BOT_RUN_ENTRIES, MAX_STORED_PAYLOADS, appendBotRunLedger, botPayloadKey, botRunsKey, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "../src/core/bot-ledger";
@@ -1319,6 +1320,32 @@ describe("Bot · engine-v3", () => {
       expect(previewScheduleRuns("30 9 * * 1-5", "UTC", FRI_1000, 2)).toEqual([Date.UTC(2026, 10, 23, 9, 30), Date.UTC(2026, 10, 24, 9, 30)]);
       expect(previewScheduleRuns("Every Friday afternoon", "UTC", MON_0710, 1)).toEqual([Date.UTC(2026, 10, 20, 14)]);
       expect(previewScheduleRuns("every 45 minutes", "UTC", MON_0710, 2)).toEqual([Date.UTC(2026, 10, 16, 7, 55), Date.UTC(2026, 10, 16, 8, 40)]);
+    });
+    it("reads every few days, weekly and monthly as what they say, never as every day", () => {
+      const cron = (hint: string) => (hostScheduleOf(hint) as { cron?: string } | undefined)?.cron;
+      expect(cron("every 2 days at 09:00")).toBe("0 9 1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31 * *");
+      expect(cron("Every other day at 8am")).toBe(cron("every 2 days at 08:00"));
+      expect(cron("every 1 day at 07:00")).toBe("0 7 * * *");
+      expect(cron("Monthly on the 15th at 10:00")).toBe("0 10 15 * *");
+      expect(cron("On the 1st of every month at 09:00")).toBe("0 9 1 * *");
+      expect(cron("the 1st and 15th of each month at 6pm")).toBe("0 18 1,15 * *");
+      expect(cron("every month")).toBe("0 9 1 * *");
+      expect(cron("Weekly at 09:00")).toBe("0 9 * * 1");
+      expect(cron("Every week on Friday at 16:00")).toBe("0 16 * * 5");
+      // what the host cannot keep is said to have no time, not run more often than asked
+      for (const hint of ["every 2 weeks on Monday at 09:00", "Biweekly on Friday at 10:00", "every other Friday at 10:00", "First Monday of the month at 09:00", "every 3 months at 09:00", "quarterly at 09:00", "Every year at 09:00", "last day of the month at 18:00"]) {
+        expect(hostScheduleOf(hint), hint).toBeUndefined();
+        expect(previewScheduleRuns(hint, "UTC", MON_0710), hint).toEqual([]);
+      }
+    });
+    it("shows the times the host fires at, whatever the cron", () => {
+      const some = (n: number, of: number[]) => { const v = of.filter((_, i) => (i * 7 + n) % 5 < 2).slice(0, 3); return v.length ? v.join(",") : "*"; };
+      const crons = Array.from({ length: 40 }, (_, n) => [some(n, [0, 5, 30, 59, 12]), some(n + 1, [23, 0, 9, 14, 18]), n % 3 ? "*" : some(n, [1, 15, 28, 31, 30]), n % 7 ? "*" : "3,11", n % 2 ? "*" : some(n + 2, [1, 5, 0, 3, 6])].join(" "));
+      for (const c of [...crons, "0 9 15 * 1"]) {
+        const host = (hostScheduleOf(c) as { cron: string }).cron, want: number[] = [];
+        while (want.length < 5) want.push(nextRun(host, want.at(-1) ?? MON_0710, "UTC"));
+        expect(previewScheduleRuns(c, "UTC", MON_0710, 5), c).toEqual(want);
+      }
     });
     it("uses the trigger's time zone and gives up on hints it cannot read", () => {
       expect(previewScheduleRuns("daily at 08:00", "Asia/Kolkata", Date.UTC(2026, 10, 16, 0, 0), 2)).toEqual([Date.UTC(2026, 10, 16, 2, 30), Date.UTC(2026, 10, 17, 2, 30)]);
