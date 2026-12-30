@@ -111,13 +111,16 @@ function runProps(tag: "a:rPr" | "a:endParaRPr", size: number, r: Omit<TextRun, 
 /** Is this a line of a list? A list numbered from nought has an item 0, so a number counts whatever it is. */
 export const isItem = (p: Paragraph): boolean => p.bullet === true || typeof p.bullet === "number";
 
+/** Whether these words run from right to left, by their first letter, as Hebrew and Arabic do: it says where a full stop and a number go among them. */
+const runsLeftward = (words: string): boolean => /^[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(/\p{L}/u.exec(words)?.[0] ?? "");
+
 function paragraphs(t: TextBody): string {
   const list: Paragraph[] = typeof t.paragraphs === "string" ? t.paragraphs.split(/\r\n?|\n/).map((text) => ({ runs: text ? [{ text }] : [] })) : t.paragraphs;
   const base = { ...(t.bold ? { bold: true } : {}), ...(t.color ? { color: t.color } : {}) };
   return list.map((p) => {
     const align = p.align ?? t.align, hang = emu(t.size * (typeof p.bullet === "number" ? 1.4 : 1.1)), deep = Math.min(8, Math.max(0, Math.trunc(p.level ?? 0)));
     const mark = typeof p.bullet === "number" ? `<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod" startAt="${Math.min(32767, Math.max(1, Math.trunc(p.bullet) || 1))}"/>` : p.bullet ? '<a:buFont typeface="Arial"/><a:buChar char="•"/>' : "<a:buNone/>";
-    const props = `<a:pPr${isItem(p) ? ` marL="${hang + deep * emu(t.size * 1.4)}" indent="-${hang}"${deep ? ` lvl="${deep}"` : ""}` : ""}${align ? ` algn="${ALIGN[align]}"` : ""}>${p.before ? `<a:spcBef><a:spcPts val="${Math.round(p.before * 100)}"/></a:spcBef>` : ""}${mark}</a:pPr>`;
+    const props = `<a:pPr${isItem(p) ? ` marL="${hang + deep * emu(t.size * 1.4)}" indent="-${hang}"${deep ? ` lvl="${deep}"` : ""}` : ""}${align ? ` algn="${ALIGN[align]}"` : ""}${runsLeftward(p.runs.map((r) => r.text).join("")) ? ' rtl="1"' : ""}>${p.before ? `<a:spcBef><a:spcPts val="${Math.round(p.before * 100)}"/></a:spcBef>` : ""}${mark}</a:pPr>`;
     // A line break inside a run would be dropped, so it is written as one.
     const runs = p.runs.filter((r) => r.text).map((r) => r.text.split(/\r\n?|\n/).map((text) => `<a:r>${runProps("a:rPr", t.size, { ...base, ...r })}<a:t>${xml(text)}</a:t></a:r>`).join("<a:br/>")).join("");
     return `<a:p>${props}${runs || runProps("a:endParaRPr", t.size, base)}</a:p>`;

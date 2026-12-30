@@ -23,6 +23,11 @@ function unzip(bytes: Uint8Array): Map<string, Uint8Array> {
 const read = (deck: Deck) => { const files = unzip(pptx(deck)); return { files, text: (path: string) => new TextDecoder().decode(files.get(path) ?? new Uint8Array()) }; };
 const slide = (o: Partial<Slide> = {}): Slide => ({ title: "One", items: [], ...o });
 
+it("says of a paragraph in Hebrew or Arabic that it runs from right to left, so that its full stop and numbers stand where they belong", () => {
+  const { text } = read({ title: "T", slides: [slide({ items: [{ kind: "box", shape: "rect", x: 0, y: 0, w: 300, h: 100, text: { paragraphs: "שלום, 3 פגישות.\nPlan for שלום\n12. مرحبا", size: 16, align: "center" } }] })] });
+  expect([...text("ppt/slides/slide1.xml").matchAll(/<a:pPr([^>]*)>/g)].map((m) => m[1]).filter((p) => p?.includes("ctr"))).toEqual([' algn="ctr" rtl="1"', ' algn="ctr"', ' algn="ctr" rtl="1"']);
+});
+
 describe("solid", () => {
   it("reads the ways CSS writes a colour", () => {
     expect(solid("#abc")).toEqual({ hex: "AABBCC", alpha: 1 });
