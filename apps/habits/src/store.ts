@@ -190,6 +190,8 @@ export async function deletedHabits(ctx: WorkerCtx, now: number): Promise<{ habi
 /** Out of every list, and kept with its history for 30 days so it can be brought back. */
 export async function removeHabit(ctx: WorkerCtx, h: Habit, now: number): Promise<void> {
   const stored = await get(ctx, habitKey(h.id));
+  // Deleted from another window a moment ago: written now, nothing would take the place of what was kept to bring it back.
+  if (stored === undefined) throw notFound("That habit is not there any more.");
   const r = await kv<{ swapped: boolean }>(ctx, "compareExchangeMany", {
     checks: { [habitKey(h.id)]: slot(stored) }, entries: { [`${GONE}${h.id}`]: { v: 1, at: now, habit: stored } }, deleteKeys: [habitKey(h.id)],
   });

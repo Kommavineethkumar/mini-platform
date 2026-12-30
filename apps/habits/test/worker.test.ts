@@ -210,6 +210,17 @@ describe("changing a habit", () => {
 });
 
 describe("what was deleted", () => {
+  it("can still be brought back when it was deleted from two windows at once", async () => {
+    const { id } = await add({ name: "Read" });
+    // The other window's delete lands after this one has read the habits, and before it deletes.
+    let other = false;
+    const ctx = { ...host.ctx, cap: async (cap: string, op: string, args: { key?: string }) => {
+      if (!other && op === "get" && args.key === `habit:${id}`) { other = true; await run("habits.delete.v1", { id }); }
+      return host.ctx.cap(cap, op, args);
+    } } as typeof host.ctx;
+    await expect(run("habits.delete.v1", { id }, ctx)).rejects.toMatchObject({ code: "not_found" });
+    expect((await run("habits.restore.v1", { id })).habit.name).toBe("Read");
+  });
   it("is listed for 30 days, the last one first, and is brought back only while its name is free", async () => {
     const { habit: a } = await run("habits.add.v1", { name: "Read" });
     expect(await run("habits.deleted.v1", {})).toEqual({ habits: [] });
