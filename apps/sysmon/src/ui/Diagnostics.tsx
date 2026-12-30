@@ -451,7 +451,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <dl class="tiles">
         <Tile label="Processor" value={pct(snap.totals.cpu)} caption={<><span class="whole">of one core,</span> <span class="whole">{share(snap.totals.cpu, snap.host.cores * 100)} of this computer</span></>} title={`This computer has ${plural(snap.host.cores, "core")}`} spark={cpuSpark} />
         <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={<><span class="whole">{share(snap.totals.rssBytes, snap.host.totalMemoryBytes)} of {bytes(snap.host.totalMemoryBytes)},</span> <span class="whole">{plural(snap.totals.processes, "process", "processes")}</span></>} spark={memSpark} />
-        <Tile label="Disk" value={disk.scannedAt ? <RollingTally value={bytes(disk.totalBytes)} /> : "Measuring"} caption="Mini's own folders" />
+        <Tile label="Disk" value={disk.scannedAt ? <RollingTally value={bytes(disk.totalBytes)} /> : <span class="tile-wait">Measuring</span>} caption="Mini's own folders" />
         <Tile label="Health" value={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? "Slow" : "Good"} caption={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? `takes ${Math.round(snap.health.eventLoopLagMs)} ms to answer` : "answers right away"} title={`Event loop lag: ${snap.health.eventLoopLagMs} ms`} />
       </dl>
 

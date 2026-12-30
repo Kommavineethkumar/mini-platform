@@ -36,6 +36,20 @@ try {
     await snap(page, "sysmon-diagnostics");
   });
 
+  await check("in a narrow pane nothing scrolls sideways and no word of the processes is broken in two", async () => {
+    const width = (w) => page.evaluate((x) => { document.querySelector("#frame").style.width = `${x}px`; }, w);
+    await width(320);
+    await page.waitForTimeout(300);
+    assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "scrolls sideways at 320 px");
+    const lines = await frame.locator("tr.grp td.muted").first().evaluate((cell) => {
+      const at = document.createRange(), words = [...cell.childNodes].find((n) => n.textContent.includes("process")), from = words.textContent.indexOf("process");
+      at.setStart(words, from); at.setEnd(words, words.textContent.length);
+      return new Set([...at.getClientRects()].map((r) => Math.round(r.top))).size;
+    });
+    assert.equal(lines, 1, `"process" stands on ${lines} lines`);
+    await width(900);
+  });
+
   await check("Refresh takes a fresh sample and leaves no error", async () => {
     // Paused, so that only the press can move the clock.
     await more("Pause updates");
