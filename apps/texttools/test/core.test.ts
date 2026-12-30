@@ -70,6 +70,12 @@ describe("letters", () => {
     expect(run("sentence", "hello There. how Is NASA? \"fine\", i'm on my iPhone\nnew line")).toBe("Hello there. How is NASA? \"Fine\", I'm on my iPhone\nNew line");
     expect(run("sentence", "STOP NOW. GO HOME.")).toBe("Stop now. Go home.");
   });
+  it("writes a lone i as I in English only: it is “the” in Italian and “and” in Polish", () => {
+    expect(applyStep("leggo i libri. PSY i koty", { do: "sentence" }, "it")).toBe("Leggo i libri. PSY i koty");
+    expect(applyStep("PSY I KOTY", { do: "sentence" }, "pl-PL")).toBe("Psy i koty");
+    expect(applyStep("What I said", { do: "sentence" }, "it")).toBe("What I said");
+    expect(applyStep("so i said", { do: "sentence" }, "en-IN")).toBe("So I said"); expect(applyStep("so i said", { do: "sentence" })).toBe("So I said");
+  });
   it("does not start a sentence inside 3.5 or e.mail", () => expect(run("sentence", "it is 3.5 km. ok")).toBe("It is 3.5 km. Ok"));
   it("writes Title Case with small words small, but not at the ends", () => {
     expect(run("title", "the lord of the rings\nwhat to look for")).toBe("The Lord of the Rings\nWhat to Look For");

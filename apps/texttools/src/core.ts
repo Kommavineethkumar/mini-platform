@@ -153,10 +153,12 @@ const bare = (address: string): string => address.replace(/[.!?…।॥。！�
 const shouted = (given: string): boolean => { const t = given.replace(new RegExp(ADDRESS.source, "giu"), " "); return /\p{Lu}{2}/u.test(t) && !/\p{Ll}/u.test(t); };
 /** NASA and iPhone keep their letters, unless the whole text is in capitals. */
 const ownLetters = (w: string): boolean => /^.+\p{Lu}/u.test(w);
+/** The English word: one letter that is always a capital. */
+const I_WORD = /^i(?:['’](?:m|ll|d|ve))?$/i;
 const first = (w: string, lang?: string): string => { const c = [...w][0] ?? ""; return upper(c, lang) + w.slice(c.length); };
 
 function sentence(t: string, lang?: string): string {
-  const loud = shouted(t);
+  const loud = shouted(t), english = !lang || /^en\b/i.test(lang);
   let at = 0, start = true;
   return t.replace(PIECE, (w, i: number) => {
     const between = t.slice(at, i);
@@ -166,7 +168,9 @@ function sentence(t: string, lang?: string): string {
     if (isAddress(w)) return w;
     if (!loud && ownLetters(w)) return w;
     const low = lower(w, lang);
-    return was || /^i(?:['’](?:m|ll|d|ve))?$/.test(low) ? first(low, lang) : low;
+    // In Polish or Italian a lone “i” is a word of its own; an I that somebody wrote there is left as it is.
+    if (!was && I_WORD.test(w)) return english ? first(low, lang) : loud ? low : w;
+    return was ? first(low, lang) : low;
   });
 }
 const SMALL = new Set("a an and as at but by for from in into nor of on or per the to via with".split(" "));
