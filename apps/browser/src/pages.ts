@@ -3113,6 +3113,23 @@ function onDownload(e: WebviewEvent, tab: Tab) {
   else if (e.state === "started") quietToast(`Downloading ${row.name}`);
 }
 
+/** How long after a new address the built-in engine may take to say that a document comes with it. It says both at once. */
+export const MOVED_WITHIN_MS = 300;
+/**
+ * A press on Back, or an address that is another part of the same page, moves within the page: the built-in engine loads nothing and
+ * tells only the new address, so the load that was asked for ends here. Otherwise the page would say it is loading until it is left.
+ */
+function endIfWithin(tabId: string, wvId: string) {
+  bumpLoad(wvId);
+  const version = loadVersion.get(wvId);
+  setTimeout(() => {
+    if (pages.value[tabId]?.wvId !== wvId || !pages.value[tabId]?.loading || loadVersion.get(wvId) !== version) return;
+    pendingLoads.delete(wvId);
+    fire(tabId);
+    setPage(tabId, { loading: false, progress: undefined });
+  }, MOVED_WITHIN_MS);
+}
+
 /**
  * The tab has a new address: the questions of the document it left go, the others stay. A page often changes its own address with
  * no new document (a map as it moves), and then it still waits for its answer. In Chromium a question can also come before the
@@ -3161,6 +3178,7 @@ function onEvent(e: WebviewEvent) {
       // The page came after all, by itself: Chromium asks again when the network is back. So the note over it goes.
       if (e.opened && e.url && isWebUrl(e.url) && pages.value[tabId]?.failed) setPage(tabId, { failed: undefined, failedEngine: undefined });
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
+      else if (isBuiltIn(pages.value[tabId]) && pendingLoads.has(e.id)) endIfWithin(tabId, e.id);
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });

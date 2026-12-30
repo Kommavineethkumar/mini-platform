@@ -1699,6 +1699,31 @@ describe("closing a tab takes its page off the screen at once", () => {
 });
 
 describe("a lost load event does not leave the spinner spinning", () => {
+  it.each(["navigate", "back", "forward"] as const)("ends when %s only moves within the page, which the built-in engine tells by the address alone", async (op) => {
+    await open("a", "https://a.example/#one");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/#one" });
+    wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: op === "navigate" }] } as never);
+    if (op === "navigate") await P.navigate("a", "https://a.example/#two");
+    else { wv[op].mockResolvedValueOnce({ navigated: true }); await P.control("a", op); }
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/#two" });
+    await vi.waitFor(() => expect(P.pages.value.a?.loading).toBe(false));
+    expect(S.tabs.value.tabs[0]?.url).toBe("https://a.example/#two");
+  });
+
+  it("goes on when a new page is on its way, whose address the built-in engine tells just before it says loading", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    await P.navigate("a", "https://b.example/");
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://b.example/" });
+    emit({ type: "webview.event", id: "wv1", event: "loading", url: "https://b.example/" });
+    // The new page moves its own address on while the rest of it still comes.
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://b.example/start" });
+    await new Promise((r) => setTimeout(r, P.MOVED_WITHIN_MS + 50));
+    expect(P.pages.value.a?.loading).toBe(true);
+  });
+
   it("finishes a page that has said loading for a while once the host reports it idle", async () => {
     wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: true }] } as never);
     await open("a", "https://a.example/");
