@@ -41,7 +41,8 @@ export interface HeardChipProps {
   live: LiveSessionLike | LiveSession;
   /** The session's id, for hiding the ring for this session on this device. */
   session: string;
-  entries: readonly unknown[];
+  /** The board, as the room keeps it: each thing under `value`. */
+  entries: readonly { value: unknown }[];
   /** Everyone else here, from the room's presence. */
   peers: readonly CollabPeerLike[];
   me: { id: string; name: string };
@@ -77,7 +78,7 @@ export function HeardChip({ live, session, entries, peers, me, wave = false, onR
     return list;
   }, [peers, me.id, me.name]);
   const since = state?.startedAt ?? 0;
-  const heard = useMemo(() => heardOf({ entries, since, here, me: me.id, seen: seen.current, now: Math.max(now, Date.now()) }),
+  const heard = useMemo(() => heardOf({ entries: entries.map((e) => e.value), since, here, me: me.id, seen: seen.current, now: Math.max(now, Date.now()) }),
     [entries, since, here, me.id, now]);
   const [open, setOpen] = useState<{ x: number; y: number } | null>(null);
   const chip = useRef<HTMLButtonElement>(null);

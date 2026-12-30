@@ -27,7 +27,8 @@ const peers = [
   { id: "mei", name: "Mei", role: "editor", hue: 4 },
 ] as never[];
 const me = { id: "me", name: "Asha" };
-const card = (who: string, extra: Record<string, unknown> = {}) => ({ t: "card", text: "x", lane: "a", by: { id: who, name: who }, at: T0 + 30_000, ...extra });
+/** A card as the session hands it over: the room's entry, with the card under `value`. */
+const card = (who: string, extra: Record<string, unknown> = {}) => ({ id: `c-${who}`, value: { t: "card", text: "x", lane: "a", by: { id: who, name: who }, at: T0 + 30_000, ...extra } });
 
 let root: HTMLElement;
 beforeEach(() => {
