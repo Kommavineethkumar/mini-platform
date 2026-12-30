@@ -344,6 +344,21 @@ describe("a tab list too long for one stored value", () => {
   });
 });
 
+it("lets go of the owner records of tabs that are gone when the Browser starts, and of no other", async () => {
+  const a = await frame("a"), key = (id: string) => `browser.handoff.tab.${id}`;
+  await open(a, "here", 1);
+  const now = `t_${Date.now().toString(36)}abcde`;
+  for (const id of ["here", "gone-1", "gone-2", now]) storage.set(key(id), { v: 2, epoch: 1, applied: [], holder: "old" });
+  const records = () => [...storage.keys()].filter((k) => k.startsWith("browser.handoff.tab."));
+  const b = await frame("b");
+  await b.boot({ wipePrivate: false });
+  expect(records()).toHaveLength(4);
+  const c = await frame("c");
+  await c.boot({ wipePrivate: true });
+  // One made just now may be of a tab whose save is still on its way.
+  await vi.waitFor(() => expect(records()).toEqual([key("here"), key(now)]));
+});
+
 describe("debounced cosmetic saves (perf #9)", () => {
   let writes = 0;
   const title = (view: View, id: string, t: string) => view.dispatch({ type: "update", id, patch: { title: t } });

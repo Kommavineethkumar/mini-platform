@@ -14,6 +14,7 @@ import { unseen } from "./unseen";
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
+import { recordKey } from "./handoffClaim";
 import { forgetClosed } from "./forgetClosed";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { forgetTrailSince, forgetTrailVisits, forgetTrails, noteTrailVisit, restoreTrail, type TrailTaken } from "./projectTrail";
@@ -282,15 +283,25 @@ async function writeList(
 }
 
 const LOST_PART_MS = 10 * 60_000;
+/** An id of `uid` made just now may belong to a save that is still on its way. */
+const madeJustNow = (id: string) => Number.parseInt(/^[a-z]+_(\w{8})/.exec(id)?.[1] ?? "0", 36) > Date.now() - LOST_PART_MS;
 /** The first Browser view of a session: nothing of the last one's private tabs stays, nor parts that a crash left without a list. */
 async function dropLostParts(): Promise<void> {
   const workspace = mini.context?.workspace;
   try {
     const found = await mini.kv.list(`${KV.tabs}.shard.`, workspace);
     const named = new Set(found.length ? tabPartKeys(await mini.kv.get<unknown>(KV.tabs, workspace), KV.tabs) : []);
-    // One made just now may belong to a save that is still on its way.
-    const old = (k: string) => !(Number.parseInt(/^p_(\w{8})/.exec(k.slice(KV.tabs.length + 7))?.[1] ?? "0", 36) > Date.now() - LOST_PART_MS);
-    await dropParts([...found.filter((k) => !named.has(k) && old(k)), ...await mini.kv.list(`${KV.private}.shard.`, workspace)], workspace);
+    await dropParts([...found.filter((k) => !named.has(k) && !madeJustNow(k.slice(KV.tabs.length + 7))), ...await mini.kv.list(`${KV.private}.shard.`, workspace)], workspace);
+  } catch { /* the next start tries again */ }
+}
+/** And who held the page of a tab that is gone (handoffClaim.ts): some at each start, so that a long past is no slow start. */
+async function dropLostRecords(): Promise<void> {
+  const workspace = mini.context?.workspace;
+  try {
+    const found = await mini.kv.list(recordKey(""), workspace);
+    if (!found.length) return;
+    const there = new Set((await readList(KV.tabs, "shared", workspace, true)).state.tabs.map((t) => recordKey(t.id)));
+    await dropParts(found.filter((k) => !there.has(k) && !madeJustNow(k.slice(recordKey("").length))).slice(0, 500), workspace);
   } catch { /* the next start tries again */ }
 }
 
@@ -978,6 +989,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
     try { await mini.kv.delete(KV.private); } catch { /* nothing stored */ }
     // In line before any save of this view, which makes parts of its own.
     void enqueue(dropLostParts);
+    void enqueue(dropLostRecords);
   }
   const { shared, all } = await readSavedTabs(!opts.wipePrivate);
   const wanted = viewParams().tabId as string | undefined;
