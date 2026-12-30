@@ -1378,8 +1378,14 @@ export function App() {
     return file;
   }, [activate, saver]);
 
+  /** Once every save under way is over, in this workspace: nothing is closed under a write, and a press meanwhile still counts. */
+  const afterSaves = (then: () => void) => {
+    if (!saves.current.size) { then(); return; }
+    const seq = contextSeq.current;
+    void Promise.allSettled([...saves.current.values()]).then(() => new Promise((r) => setTimeout(r))).then(() => { if (live(seq)) afterSaves(then); });
+  };
   const closeTab = (path: string) => {
-    if (saves.current.size > 0) return;
+    if (saves.current.size > 0) { afterSaves(() => closeTab(path)); return; }
     const t = tabsRef.current.find(x => x.path === path);
     if (!t) return;
     const buffer = stateOf(path), baseline = saved.current.get(path);
@@ -1412,7 +1418,7 @@ export function App() {
 
   /** Close every file but one. A file with edits not saved stays open, and the line says so. */
   const closeOthers = (keep: string) => {
-    if (saves.current.size > 0) return;
+    if (saves.current.size > 0) { afterSaves(() => closeOthers(keep)); return; }
     const others = tabsRef.current.filter((t) => t.path !== keep), stay = others.filter((t) => t.draft || t.live || t.unavailable || isEdited(t.path));
     if (activeRef.current !== keep) activate(keep);
     for (const t of others) if (!stay.includes(t)) doClose(t.path);
@@ -1422,7 +1428,10 @@ export function App() {
   const resolveClose = (review: NonNullable<typeof confirmClose>, choice: "cancel" | "discard" | "save") => {
     if (closeReview.current !== review) return;
     setConfirmClose(null);
-    if (choice === "cancel" || saves.current.size > 0 || !tabsRef.current.some(tab => tab.path === review.path)) return;
+    if (choice !== "cancel") afterSaves(() => endClose(review, choice));
+  };
+  const endClose = (review: NonNullable<typeof confirmClose>, choice: "discard" | "save") => {
+    if (!tabsRef.current.some(tab => tab.path === review.path)) return;
     if (choice === "discard") {
       const file = doClose(review.path);
       dropped.current = file?.edits ? file.id : null;

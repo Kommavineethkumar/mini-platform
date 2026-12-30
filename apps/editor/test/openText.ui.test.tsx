@@ -191,3 +191,25 @@ it("Mini is told while there is text that could not be kept, and no longer than 
     expect(said).toEqual([true, false]);
   } finally { mini.kv.compareExchange = swap; post.mockRestore(); delete (window as { parent?: unknown }).parent; }
 });
+
+it("a tab closes once the save under way is over, and an answer given meanwhile is not lost", async () => {
+  await open("other.txt"); await open("notes.txt"); await type("mine");
+  let release = () => {};
+  const write = mocks.write.getMockImplementation();
+  mocks.write.mockImplementationOnce(async (p: string, t: string) => { await new Promise<void>((r) => { release = r; }); return write?.(p, t); });
+  await press("Save");
+  await click('.tab[data-tab="other.txt"] .x');
+  await click('.tab[data-tab="notes.txt"] .x');
+  expect(root.querySelectorAll(".tabs li")).toHaveLength(2);
+  release(); await flush();
+  expect(root.querySelectorAll(".tabs li")).toHaveLength(0);
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+  // Asked about one file while another is being saved.
+  await open("other.txt"); await type("ours"); await open("notes.txt"); await type("more");
+  await click('.tab[data-tab="other.txt"] .x');
+  mocks.write.mockImplementationOnce(async (p: string, t: string) => { await new Promise<void>((r) => { release = r; }); return write?.(p, t); });
+  await act(async () => { button("Save")?.click(); }); await flush();
+  await pressDialog("Don't save");
+  release(); await flush();
+  expect([...root.querySelectorAll(".tabs li")].map((t) => t.getAttribute("data-tab"))).toEqual(["notes.txt"]);
+});
