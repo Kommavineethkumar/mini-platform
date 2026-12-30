@@ -8097,7 +8097,13 @@ export class Controller {
       this.set({ error: "Queued bot messages cannot be changed while they may be dispatched." });
       return;
     }
-    this.session.updateQueued(id, patch);
+    const sess = this.session;
+    if (!sess.updateQueued(id, patch)) return;
+    // Its saved copy says what the message says now: a view that goes before its turn gives back the words as they were changed.
+    const text = patch.text;
+    if (!text?.trim()) return;
+    for (const p of this.pendingSends.get(sess) ?? []) if (p.qid === id) p.rec = { ...p.rec, text };
+    void this.unsent.schedule(0);
   }
 
   /**

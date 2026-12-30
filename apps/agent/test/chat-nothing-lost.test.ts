@@ -79,3 +79,21 @@ it("a long unsent message comes back whole", async () => {
   await next.c.open(id);
   expect((await next.c.draftOf(id)).length).toBe(long.length);
 });
+
+it("a message changed while it waits behind a run comes back as it was changed", async () => {
+  const { c, kv, id, hold } = await chat();
+  const go = hold();
+  await c.send("First");
+  await wait();
+  await c.send("Book the 9 o'clock", { how: "queue" });
+  const waiting = c.session.snapshot.queue[0];
+  c.updateQueuedMessage(waiting?.id ?? "", { text: "Book the 11 o'clock" });
+  await c.flushDrafts();
+  await wait();
+  expect(kept(kv).map((r) => ({ text: r.text, for: r.fromConv }))).toContainEqual({ text: "Book the 11 o'clock", for: id });
+  expect(kept(kv).map((r) => r.text)).not.toContain("Book the 9 o'clock");
+  go();
+  await c.session.idle();
+  await c.flushDrafts();
+  expect(kept(kv)).toEqual([]);
+});
