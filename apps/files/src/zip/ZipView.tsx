@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { Button, Disclosure, EmptyPanel, Icon, IconButton, ProgressLine, useMakesRoom } from "@mini/kit";
 import { explain } from "../api";
 import { nextFreeName, type FileEntry } from "../core";
-import { failedWords, progressWords, type JobResult } from "../pick/job";
+import { failedWords, progressWords, resultWords, undoLabel, type JobResult } from "../pick/job";
 import type { Running } from "../pick/PickFoot";
 import { parentPath } from "../policy";
 import { goalOf, hereSteps, openZip, packSteps, type OpenZip } from "./disk";
@@ -125,11 +125,12 @@ export function ZipView(p: ZipViewProps) {
       return <Card icon="box" title={p.running.stopping ? "Stopping…" : p.running.undo ? "Moving to Trash…" : `${now}…`} acts={<Button size="sm" disabled={p.running.stopping} onClick={p.onStop}>Stop</Button>}>
         <ProgressLine value={p.running.share ?? (p.running.total ? p.running.finished / p.running.total : 0)} label={now} color="var(--ink2)" /></Card>;
     }
-    if (p.ended && !p.ended.undo) {
-      const { said, failed: missed, done, folder, file } = p.ended, bad = missed.length > 0, made = done.length > 0;
+    // An Undo that took everything back is said on the card of the zip itself.
+    if (p.ended && (!p.ended.undo || p.ended.rest?.length)) {
+      const { failed: missed, done, folder, file, undo } = p.ended, said = resultWords(p.ended), bad = missed.length > 0, made = !undo && done.length > 0, again = undoLabel(p.ended);
       return <Card icon={bad ? "warn" : "check"} tone={bad ? "warn" : "ok"} title={said && !/\. /.test(said) ? said.replace(/\.$/, "") : said}
         acts={<>{made && folder !== undefined && folder !== p.folder && <Button size="sm" kind="primary" onClick={() => p.onOpen(folder, file ? "file" : "folder")}>{file ? "Open file" : "Open folder"}</Button>}
-          {made && <Button size="sm" disabled={p.busy} onClick={p.onUndo}>Undo</Button>}
+          {again && <Button size="sm" disabled={p.busy} onClick={p.onUndo}>{again}</Button>}
           {made && !bad && !p.ended.stopped && <Button size="sm" kind="ghost" disabled={p.busy} onClick={p.onTrash}>Move the zip to Trash</Button>}
           <IconButton icon="x" label="Dismiss" onClick={p.onDismiss} /></>}>
         {bad && <ul class="zip-stay zip-missed" aria-label={failedWords(p.ended)}>{missed.slice(0, 100).map((one) => <li key={one.path}><b>{one.path}</b><span>{one.why}</span></li>)}</ul>}
@@ -160,7 +161,7 @@ export function ZipView(p: ZipViewProps) {
   if (shown) return <ZipFile open={open} item={shown} copy={p.copy} busy={p.busy} state={stateWords(here?.states[items.indexOf(shown)])} onBack={back} onUnpack={() => { setShown(undefined); p.onUnpack(open, [shown]); }} />;
   return <div class="zip-view">
     {/* The card is drawn anew when the work ends, so how it went was not read out. */}
-    <span class="sr-only" role="status">{p.running ? "" : p.ended?.said}</span>
+    <span class="sr-only" role="status">{p.running || !p.ended ? "" : resultWords(p.ended)}</span>
     <div class="zip-top" ref={card}>{theCard()}</div>
     {stay.length > 0 && <Disclosure class="zip-left" title={`${countFiles(stay.length)} ${stay.length === 1 ? "stays" : "stay"} in the zip`}>
       <ul class="zip-stay">{stay.slice(0, 100).map((one, i) => <li key={i}><b>{one.name}</b><span>{one.why}</span></li>)}</ul>

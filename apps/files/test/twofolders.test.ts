@@ -147,6 +147,15 @@ describe("a job", () => {
     await takeBack(out.result, out.trail, watching());
     expect(seen(f)).toEqual(before);
   });
+  it("an Undo that was stopped goes on where it was", async () => {
+    const f = setup(), before = seen(f), out = await carry("copy", [{ ...file("A/new.md"), taken: "replace" }, { ...file("A/size.txt"), taken: "replace" }, { path: "A/In", kind: "dir", size: 0 }], "B", apiOf(f), watching());
+    let left = 1;
+    const first = await takeBack(out.result, out.trail, watching(() => left-- > 0));
+    expect(first).toMatchObject({ stopped: true, failed: [], rest: [{ from: "A/new.md", to: "B/new.md" }, { from: "A/size.txt", to: "B/size.txt" }] });
+    const second = await takeBack({ ...out.result, done: first.rest ?? [] }, out.trail, watching());
+    expect(second).toMatchObject({ failed: [], total: 2 }); expect(second.rest).toBeUndefined();
+    expect(seen(f)).toEqual(before);
+  });
   it("a stop in the middle of a folder leaves nothing half copied and gives back what it replaced", async () => {
     const f = setup(); f.files.set("A/In/two.txt", { content: "2", kind: "file", mtime: 1 }); f.files.set("B/In/old.txt", { content: "old", kind: "file", mtime: 100 });
     const before = seen(f); let asked = 0;

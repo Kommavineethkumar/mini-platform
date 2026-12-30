@@ -75,7 +75,8 @@ export function useAcross(host: { workspace: string | undefined; jobs: Jobs; ava
       back: async (_job, watch) => {
         const { result, gone } = await undoAcross(made, where, steps, { ...watch, words: say });
         if (gone.length) tell({ type: PLACE_UNDONE, id, paths: gone });
-        return result;
+        made = made.filter((one) => !gone.includes(one.path));
+        return made.length ? { ...result, rest: made.map(({ path }) => ({ from: path, to: path })) } : result;
       },
       show: () => tell({ type: PLACE_SHOW, id }),
     });

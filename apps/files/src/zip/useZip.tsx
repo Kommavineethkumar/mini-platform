@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import type { FileEntry, Preview } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
+import { undoable } from "../pick/job";
 import type { Jobs } from "../pick/useJobs";
 import { startUnpack, startZip, ZIP_KEY } from "./start";
 import { ZipView } from "../later";
@@ -46,9 +47,9 @@ export function useZip(needs: ZipNeeds) {
         onUnpack={(open, chosen, goal) => { if (needs.available()) startUnpack(jobs, file, open, chosen, goal); }}
         onStop={jobs.stop} onDismiss={jobs.dismiss}
         onUndo={() => {
-          if (!ended || ended.undo || !needs.available()) return;
+          if (!ended || !undoable(ended).length || !needs.available()) return;
           // Unsaved edits to an unpacked file are asked about before it goes.
-          if (ended.done.some((done) => needs.holdsDraft(done.to))) needs.guard(jobs.undo); else jobs.undo();
+          if (undoable(ended).some((done) => needs.holdsDraft(done.to))) needs.guard(jobs.undo); else jobs.undo();
         }}
         onOpen={needs.open} onTrash={() => needs.trash(file)} />;
     },

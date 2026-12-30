@@ -15,6 +15,7 @@ import type { Names } from "../flags/model";
 import { seek, type Trail } from "../flags/seek";
 import { useRowMenu } from "../handoff/useRowMenu";
 import { MoreMenu, type MoreRow } from "../MoreMenu";
+import { undoLabel } from "../pick/job";
 import { AddFiles } from "./AddFiles";
 import { Cover, Leaf } from "./Cover";
 import type { List } from "./gather";
@@ -285,7 +286,7 @@ export function Page({ host }: { host: PageHost }) {
     {chosen.length > 0 ? <fieldset class="coll-foot" aria-label="Picked items"><strong>{chosen.length.toLocaleString("en-US")} picked</strong><span class="toolbar-grow" />
         <Button size="sm" onClick={() => takeOut(chosen)}>Take out</Button><Button size="sm" haspopup="dialog" onClick={() => acts.addTo(chosen.map(adding), () => setPicked(new Set()))}>Add to…</Button><Button size="sm" haspopup="dialog" onClick={() => { if (ready()) setCopying(whole(chosen)); }}>Copy to…</Button><IconButton icon="x" label="Let go of picked items" onClick={() => setPicked(new Set())} /></fieldset>
       : running ? <div class="coll-foot" role="status"><Spinner size={12} label="" /><span>{running.stopping ? "Stopping…" : `${running.doing ?? "Working"}…`}</span><Button size="sm" disabled={running.stopping} onClick={jobs?.stop}>Stop</Button></div>
-      : ended ? <div class="coll-foot" role="status"><span>{ended.result.said}</span>{ended.show && <Button size="sm" onClick={ended.show}>Show it</Button>}{!ended.result.undo && ended.result.done.length > 0 && <Button size="sm" onClick={jobs?.undo}>Undo</Button>}<IconButton icon="x" label="Dismiss" onClick={() => jobs?.dismiss()} /></div> : null}
+      : ended ? <div class="coll-foot" role="status"><span>{ended.result.said}</span>{ended.show && <Button size="sm" onClick={ended.show}>Show it</Button>}{undoLabel(ended.result) && <Button size="sm" onClick={jobs?.undo}>{undoLabel(ended.result)}</Button>}<IconButton icon="x" label="Dismiss" onClick={() => jobs?.dismiss()} /></div> : null}
     <span class="sr-only" role="status">{said}</span>
     {menu.layer}
     {noting && <Popover x={noting.x} y={noting.y} width={narrow ? 280 : 320} role="dialog" modal label={`Note on ${noting.row.name}`} onClose={() => { setNoting(undefined); focusOn(noting.row.path); }}><NoteForm start={noting.row.note ?? ""} onSave={(text) => { const { row } = noting, was = row.note ?? ""; setNoting(undefined); void acts.change(c.id, (now1) => setNote(now1, row.path, row.kind, text, row.size, Date.now()), text ? "Saved the note" : "The note is gone", (now1) => setNote(now1, row.path, row.kind, was, row.size, Date.now())).then(() => focusOn(row.path)); }} /></Popover>}

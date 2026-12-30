@@ -77,7 +77,9 @@ export async function undoTidy(id: string, count: number, disk: TidyDisk, watch:
     break;
   }
   watch.progress(result.done.length + result.failed.length);
-  return result;
+  const went = new Set(result.done.map((file) => file.from)), stays = new Set(result.failed.map((file) => file.path));
+  const rest = known.filter((path) => !went.has(path) && (result.stopped || stays.has(path))).map((path) => ({ from: path, to: path }));
+  return rest.length ? { ...result, rest } : result;
 }
 
 /** The newest tidy of `folder` that can still be taken back, from the lists Files keeps. */

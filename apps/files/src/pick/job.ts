@@ -14,6 +14,7 @@ export interface JobResult { kind: JobKind; total: number; done: Done[]; failed:
   /** A move into several folders (tidy/): the ones made for it, which an Undo takes away again when they are empty. */ made?: string[]; /** That tidy, by which its Undo finds it. */ tidy?: string;
   /** A job that says how it ended in its own words (zip/): the line, and what heads the list of what did not work. */ said?: string; missed?: string;
   /** `folder` is the one file it made, not a folder. */ file?: true;
+  /** Of an Undo that was stopped, or could not take everything back: what is still to take back, for another go. */ rest?: Done[];
   /** Of an Undo: how many of those are gone again, and how many stay because something is in them. */ cleared?: number; kept?: number;
   /** Copies made ready to send (sendready/): what they weighed, what they weigh now, and the folder or file to show. */ ready?: { before: number; after: number; show: string } }
 
@@ -70,7 +71,7 @@ export async function runJob(kind: JobKind, items: readonly JobItem[], folder: s
 
 /** Take a finished job back, newest first. `failed` names the items that stayed where the job put them, and why. */
 export async function undoJob(job: JobResult, steps: JobSteps, watch: JobWatch): Promise<JobResult> {
-  const result: JobResult = { kind: job.kind, total: job.done.length, done: [], failed: [], stopped: false, undo: true };
+  const result: JobResult = { kind: job.kind, total: job.done.length, done: [], failed: [], stopped: false, undo: true }, back = new Set<Done>();
   for (const [index, item] of [...job.done].reverse().entries()) {
     if (!watch.go()) { result.stopped = true; break; }
     watch.progress(index);
@@ -83,12 +84,14 @@ export async function undoJob(job: JobResult, steps: JobSteps, watch: JobWatch):
         if (out?.item?.from !== item.to || !text(out.item.id)) throw new Error("Files could not confirm the move to Trash. Open Trash to check.");
         watch.moved(item.to, null);
         result.done.push({ from: item.to, to: "", trashId: out.item.id });
+        back.add(item);
         continue;
       }
       if (job.kind === "trash") {
         const out = await steps.restore(item.trashId ?? "");
         if (!text(out?.path) || out.from !== item.from) throw new Error("Files could not confirm this was put back. Open Trash to check.");
         result.done.push({ from: item.from, to: out.path });
+        back.add(item);
         continue;
       }
       let now = item.to;
@@ -108,10 +111,12 @@ export async function undoJob(job: JobResult, steps: JobSteps, watch: JobWatch):
       // Once, where it ended: the view does not look for the name it had for a moment.
       if (now !== item.to) watch.moved(item.to, now);
       result.done.push({ from: item.from, to: now });
+      back.add(item);
     } catch (error) { result.failed.push({ path: at, why: watch.words(error) }); }
   }
   watch.progress(result.done.length + result.failed.length);
-  return result;
+  const rest = job.done.filter((item) => !back.has(item));
+  return rest.length ? { ...result, rest } : result;
 }
 
 export const countItems = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
@@ -151,6 +156,11 @@ export function resultWords(job: JobResult): string {
   if (job.done.some((d) => d.trackingIncomplete)) said.push("Some saved bookmarks, Recent entries, or checkpoints may still use the old place.");
   return said.join(" ");
 }
+
+/** The button that takes a job back, or goes on with an Undo that left something. Nothing: there is nothing to take back. */
+export const undoLabel = (job: JobResult): string | undefined => job.undo ? job.rest?.length ? job.done.length ? "Undo the rest" : "Try again" : undefined : job.done.length ? "Undo" : undefined;
+/** What a press on it would take back. */
+export const undoable = (job: JobResult): readonly Done[] => job.undo ? job.rest ?? [] : job.done;
 
 /** Heads the list of what did not work: "2 were not moved". */
 export function failedWords(job: JobResult): string {

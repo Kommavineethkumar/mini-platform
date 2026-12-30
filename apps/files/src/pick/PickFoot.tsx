@@ -4,7 +4,7 @@ import { Button, Icon, IconButton, ProgressLine, RollingTally } from "@mini/kit"
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { MoreMenu, type MoreRow } from "../MoreMenu";
 import { formatBytes } from "../core";
-import { failedWords, progressWords, resultWords, type JobKind, type JobResult } from "./job";
+import { failedWords, progressWords, resultWords, undoLabel, type JobKind, type JobResult } from "./job";
 import { leafName, type Picks } from "./usePicks";
 
 export interface Running { kind: JobKind; undo: boolean; finished: number; total: number; stopping: boolean; share?: number; doing?: string; tag?: string }
@@ -67,13 +67,13 @@ export function JobProgress({ job, onStop }: { job: Running; onStop: () => void 
 }
 
 export function JobLine({ job, busy, onUndo, onDismiss, onShow }: { job: JobResult; busy: boolean; onUndo: () => void; onDismiss: () => void; onShow?: () => void }) {
-  const wrong = job.failed.length > 0;
+  const wrong = job.failed.length > 0, undo = undoLabel(job);
   return <div class="pick-bar" data-mini-region="file-column/job-result" data-mini-region-label="What happened">
     <div class={`pick-head pick-result${onShow ? " wide" : ""}`}>
       <Icon name={wrong ? "warn" : "check"} size={14} />
       <span class="pick-grow">{resultWords(job)}</span>
       {onShow && <Button size="sm" onClick={onShow}>{job.done.length === 1 ? "Show it" : "Show them"}</Button>}
-      {!job.undo && job.done.length > 0 && <Button size="sm" disabled={busy} onClick={onUndo}>Undo</Button>}
+      {undo && <Button size="sm" disabled={busy} onClick={onUndo}>{undo}</Button>}
       <IconButton icon="x" label="Dismiss" onClick={onDismiss} />
     </div>
     {wrong && <details class="pick-failed" open={job.failed.length < 3}>

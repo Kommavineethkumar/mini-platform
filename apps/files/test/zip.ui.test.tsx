@@ -10,7 +10,7 @@ import { closeMore, menuItem, openMore, press } from "./menus";
 import { build, type Part } from "./zip-build";
 
 const disk = vi.hoisted(() => ({ fake: undefined as unknown as ReturnType<typeof import("./fake-ctx").fakeCtx> }));
-const calls = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined, reads: 0 }));
+const calls = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined, reads: 0, away: false }));
 vi.mock("../src/api", () => {
   const ctx = () => disk.fake.ctx;
   return {
@@ -31,7 +31,7 @@ vi.mock("../src/api", () => {
       checkpoints: (path?: string) => worker["files.checkpoint.list.v1"](path ? { path } : {}, ctx()),
       recent: () => worker["files.widget.recent.v1"]({ limit: 20 }, ctx()),
       bookmarks: () => worker["files.bookmark.list.v1"](undefined, ctx()),
-      trashItem: (path: string) => worker["files.trash.v1"]({ path }, ctx()),
+      trashItem: async (path: string) => { if (calls.away) throw new Error("The disk is away."); return worker["files.trash.v1"]({ path }, ctx()); },
       trash: () => worker["files.trash.list.v1"](undefined, ctx()),
       restoreTrash: (id: string) => worker["files.trash.restore.v1"]({ id }, ctx()),
       emptyTrash: () => worker["files.trash.empty.v1"](undefined, ctx()),
@@ -136,6 +136,20 @@ it("unpacks into one folder, and one Undo moves it to Trash", async () => {
   expect(root.querySelector(".pick-result")).toBeNull();
   expect(buttonIn(card(), "Move the zip to Trash")).not.toBeNull();
   await press(buttonIn(card(), "Undo"));
+  await until(() => expect(paths()).toEqual(["Trip.zip"]));
+  expect(card()?.textContent).toContain("Undone. What was unpacked is in Trash.");
+});
+
+it("an Undo that did not work says why, and can be tried again", async () => {
+  await mount({}, { "Trip.zip": TRIP });
+  await open("Trip.zip");
+  await press(buttonIn(card(), "Unpack"));
+  await until(() => expect(card()?.textContent).toContain("Unpacked 4 files into “Trip”."));
+  calls.away = true;
+  await press(buttonIn(card(), "Undo"));
+  await until(() => expect(card()?.textContent).toContain("The disk is away."));
+  calls.away = false;
+  await press(buttonIn(card(), "Try again"));
   await until(() => expect(paths()).toEqual(["Trip.zip"]));
   expect(card()?.textContent).toContain("Undone. What was unpacked is in Trash.");
 });

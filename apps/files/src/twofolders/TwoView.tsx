@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import type { FileEntry } from "../core";
 import type { MoreRow } from "../MoreMenu";
-import { failedWords, resultWords, runJob, undoJob } from "../pick/job";
+import { failedWords, resultWords, runJob, undoable, undoJob } from "../pick/job";
 import { JobLine, JobProgress, pickedWords } from "../pick/PickFoot";
 import { leafName } from "../pick/usePicks";
 import { steps } from "../pick/useJobs";
@@ -126,7 +126,7 @@ export function TwoView({ workspace, narrow, jobs, available, compareTwo, keys, 
     jobs.start({ owner: "", kind: todo.some((step) => step.kind === "copy") ? "copy" : "trash", total: todo.length,
       run: async (watch) => { const out = await match(todo, api, watch); ({ trail } = out); return out.result; }, back: (job, watch) => takeBack(job, trail, watch) });
   };
-  const undo = () => { if (jobs.ended && !jobs.ended.result.undo && free()) jobs.undo(); };
+  const undo = () => { if (jobs.ended && undoable(jobs.ended.result).length && free()) jobs.undo(); };
 
   const swap = () => {
     const [a, b] = [{ path: left.path, order: left.order }, { path: right.path, order: right.order }];
@@ -150,7 +150,7 @@ export function TwoView({ workspace, narrow, jobs, available, compareTwo, keys, 
   hears.current = (e) => {
     if (e.defaultPrevented || e.isComposing || typing(e.target) || document.querySelector('[aria-modal="true"]')) return;
     const letter = e.key.toLowerCase();
-    if (mod(e) && !e.shiftKey && !e.altKey && letter === "z") { if (jobs.ended && !jobs.ended.result.undo) { e.preventDefault(); if (!e.repeat) undo(); } return; }
+    if (mod(e) && !e.shiftKey && !e.altKey && letter === "z") { if (jobs.ended && undoable(jobs.ended.result).length) { e.preventDefault(); if (!e.repeat) undo(); } return; }
     // Keys of the usual view, which is not on the page: they would open something behind this one.
     if ((e.key === "/" && !mod(e)) || (mod(e) && !e.altKey && (letter === "p" || (letter === "z" && e.shiftKey)))) e.preventDefault();
     if (mod(e) && !e.shiftKey && !e.altKey && letter === "n") { e.preventDefault(); if (!e.repeat && mode === "browse") setNaming({ side, folder: pane.path }); }

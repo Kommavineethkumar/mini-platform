@@ -8,7 +8,7 @@ import { Icon } from "@mini/kit";
 import { FolderPicker, RenameSheet } from "../later";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
-import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, type JobKind } from "./job";
+import { countItems, failedWords, resultWords, runJob, undoable, undoJob, type JobItem, type JobKind } from "./job";
 import { topMost, type NamePlan, type PickedItem } from "./names";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { wayBack } from "../handle/wayBack";
@@ -94,9 +94,9 @@ export function usePicking(host: PickHost): Picking {
   };
   const undo = () => {
     const job = jobs.ended?.result;
-    if (!job || job.undo || !host.available()) return;
+    if (!job || !undoable(job).length || !host.available()) return;
     const go = () => { setChooser(undefined); setRenaming(undefined); picks.clear(); jobs.undo(); };
-    if (job.done.some((d) => d.to && host.holdsDraft(d.to))) host.guard(go); else go();
+    if (undoable(job).some((d) => d.to && host.holdsDraft(d.to))) host.guard(go); else go();
   };
   const choose = (verb: "Move" | "Copy") => { if (host.available()) setChooser({ verb, items: topMost(picks.picked), scope }); };
   const pickFolder = (folder: string) => {

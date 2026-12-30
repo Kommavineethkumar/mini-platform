@@ -192,6 +192,29 @@ it("moves several files, says what happened, and one Undo puts them all back", a
   expect(line()).toBeNull();
 });
 
+it("an Undo that could not take everything back can be asked for again, for what is left", async () => {
+  await mount(FILES);
+  for (const name of ["agenda.md", "budget.csv", "plan.md"]) await click(name, { metaKey: true });
+  await press(buttonIn(bar(), "Move to…"));
+  await settle();
+  await press(buttonIn(modal("Move 3 items"), "Reports"));
+  await settle();
+  await press(buttonIn(modal("Move 3 items"), "Move here"));
+  await settle();
+  // The disk went away for a moment: only one of them goes back.
+  calls.fail.add("Reports/agenda.md"); calls.fail.add("Reports/plan.md");
+  await press(buttonIn(line(), "Undo"));
+  await settle();
+  expect(line()?.textContent).toContain("Put back 1 of 3 items.");
+  calls.fail.clear();
+  await press(buttonIn(line(), "Undo the rest"));
+  await settle();
+  expect(on("agenda.md") && on("budget.csv") && on("plan.md")).toBe(true);
+  expect(line()?.textContent).toContain("Put back 2 items.");
+  expect(buttonIn(line(), "Undo")).toBeNull();
+  expect(buttonIn(line(), "Undo the rest")).toBeNull();
+});
+
 it("tells Mini how a long job ended when Files is not on screen, and nothing when it is", async () => {
   await mount(FILES);
   const move = async (names: string[]) => {

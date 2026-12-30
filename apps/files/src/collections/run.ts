@@ -27,7 +27,7 @@ const undone = (said: string) => async (job: JobResult, watch: JobWatch): Promis
     if (reply?.item?.from !== made || !reply.item.id) throw new Error("Files could not confirm the move to Trash. Open Trash to check.");
     watch.moved(made, null);
     out.done.push({ from: made, to: "", trashId: reply.item.id });
-  } catch (error) { out.failed.push({ path: made, why: explain(error) }); out.said = "Nothing was taken back."; out.missed = "Why"; }
+  } catch (error) { out.failed.push({ path: made, why: explain(error) }); out.said = "Nothing was taken back."; out.missed = "Why"; out.rest = job.done; }
   return out;
 };
 
