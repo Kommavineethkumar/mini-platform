@@ -93,7 +93,7 @@ export default defineWorker<Actions>({
     if (!steps.length) throw new Refusal("Give at least one step to save.");
     const wrong = nameProblem(name, all.filter((s) => s.id !== id));
     if (wrong) throw new Refusal(wrong);
-    if (!old && all.length >= SETS_MAX) throw new Refusal(`There is room for ${SETS_MAX} saved sets of steps. Delete one you no longer need.`, "limit");
+    if (!old && all.length >= SETS_MAX) throw new Refusal(`There is room for ${SETS_MAX} saved sets of steps. Delete one you no longer need.`, "conflict");
     const set: StepSet = { id: id || newId(), name, steps, at: old?.at ?? Date.now() };
     await ctx.cap("storage.kv", "set", { key: SET + set.id, value: { v: 1, ...set } });
     return { set, undo: old ? { action: "texttools.sets.save.v1", input: { id: old.id, name: old.name, steps: old.steps, expected: leftAs({ name, steps }) }, title: `Put “${old.name}” back as it was` } : { action: "texttools.sets.delete.v1", input: { id: set.id }, title: `Delete “${name}”` } };

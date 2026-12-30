@@ -97,6 +97,10 @@ describe("saved steps", () => {
     await expect(run("texttools.change.v1", { text: "a", saved: "on" })).rejects.toThrow("Several fit: “One");
     await expect(run("texttools.change.v1", { text: "a", saved: "Three" })).rejects.toMatchObject({ code: "not_found", message: expect.stringContaining("There are: “One") });
   });
+  it("says when there is no room for more, in a way the Agent can act on", async () => {
+    for (let n = 0; n < 60; n++) host.kv.set(`set:s${n}00`, { v: 1, id: `s${n}00`, name: `Set ${n}`, steps, at: n });
+    await expect(run("texttools.sets.save.v1", { name: "One more", steps })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("There is room for 60") });
+  });
   it("shows them in the command bar, also when there are none", async () => {
     expect(checkLauncherScreen(await host.run(worker, "texttools.launcher.sets.v1", {}))).toBeNull();
     const { set } = await run("texttools.sets.save.v1", { name: "One", steps }), screen = await host.run(worker, "texttools.launcher.sets.v1", { query: "one" });
