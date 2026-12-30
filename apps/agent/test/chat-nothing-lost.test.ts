@@ -97,3 +97,23 @@ it("a message changed while it waits behind a run comes back as it was changed",
   await c.flushDrafts();
   expect(kept(kv)).toEqual([]);
 });
+
+it("words this window set aside and put back again can be sent", async () => {
+  const first = await chat();
+  // Another window left words for this chat that its draft does not have: they are set aside when it is opened.
+  first.kv.set(UNSENT_KEY, [{ id: "kept_old", kind: "draft", text: "Order the flowers", attachments: [], at: 1, convId: first.id }]);
+  first.kv.set(`draft:${first.id}`, "Something newer");
+  const { c, requests } = await view(first.kv);
+  await c.open(first.id);
+  await c.flushDrafts();
+  const aside = c.state.recovered.find((r) => r.text === "Order the flowers");
+  c.saveDraft(first.id, "");
+  await c.flushDrafts();
+  await c.restoreRecovered(aside?.id ?? "");
+  expect(c.state.prefill?.text).toBe("Order the flowers");
+  await c.flushDrafts();
+  c.set({ error: undefined });
+  expect({ sent: await c.send("Order the flowers", { fromDraft: true }), error: c.state.error }).toEqual({ sent: true, error: undefined });
+  await c.session.idle();
+  expect(requests).toHaveLength(1);
+});

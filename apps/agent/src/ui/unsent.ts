@@ -552,6 +552,7 @@ export class UnsentStore {
         }
         // Only this view has its latest copy: its new owner writes it (over any older saved copy) from now on.
         this.forget(id);
+        this.revoked.delete(id);
         this.host.changed();
         return { rec: kept };
       }
@@ -580,6 +581,8 @@ export class UnsentStore {
       }
       if (token) {
         this.free.delete(id);
+        // A fresh claim: this view let the record go before, or lost it, and holds it again.
+        this.revoked.delete(id);
         this.held.set(id, token);
       }
       // Claimed elsewhere or gone: what this view offered was out of date, and the list it shows is now the stored one.
