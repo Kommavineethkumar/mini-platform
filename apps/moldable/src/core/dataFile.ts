@@ -1,7 +1,16 @@
 // A data file the person opens in Play, as a value a script can use: a CSV becomes a list of records, JSON what it holds.
+import { decodeText } from "@mini/bring/text";
 
 export const DATA_ACCEPT = ".csv,.tsv,.xlsx,.xlsm,.xls,.json,.jsonl,.ndjson,.txt,text/csv,application/json";
 export const DATA_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * A file's text. Excel's plain CSV is in the old Windows encoding, and some exports are in UTF-16: read as UTF-8 their accents are gone.
+ * What is no text comes back with the marks `readData` knows it by.
+ */
+export function textOf(bytes: Uint8Array): string {
+  try { return decodeText(bytes); } catch { return new TextDecoder().decode(bytes); }
+}
 
 /** The fields of every line. A quoted field may hold the separator, line breaks and doubled quotes. */
 export function csvFields(text: string, separator: string): string[][] {
@@ -47,21 +56,39 @@ function readAmounts(rows: Record<string, unknown>[], names: readonly string[]):
   return rows;
 }
 
+// "12,50", "1.234,5" and then also "2.000", as written with a semicolon between the cells. "0,500" alone may be a thousand's comma, so one
+// cell of the column must say which it is.
+const DECIMAL = /^-?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d+)?$/, SURE = /\..*,|,(?!\d{3}$)/;
+/** Turns the columns of numbers written with a decimal comma into numbers. `lines`: the cells as they were written. */
+function readDecimalCommas(rows: Record<string, unknown>[], lines: readonly string[][], names: readonly string[]): Record<string, unknown>[] {
+  names.forEach((name, i) => {
+    const cells = lines.map((l) => l[i]?.trim() ?? "");
+    if (!cells.some((c) => SURE.test(c)) || !cells.every((c) => !c || DECIMAL.test(c))) return;
+    rows.forEach((r, at) => { const c = cells[at]; if (c) r[name] = Number(c.replace(/\./g, "").replace(",", ".")); });
+  });
+  return rows;
+}
+
 /** Records named by the first line. A column without a name is "Column 3", and a name used twice gets a number. */
 export function parseCsv(source: string): Record<string, unknown>[] {
   const text = source.replace(/^\uFEFF/, "");
-  return records(csvFields(text, separatorOf(text)));
+  const separator = separatorOf(text);
+  return records(csvFields(text, separator), separator);
 }
 
-function records([head = [], ...lines]: string[][]): Record<string, unknown>[] {
-  const names: string[] = [];
-  for (let i = 0; i < Math.max(head.length, ...lines.slice(0, 50).map((l) => l.length)); i++) {
+function records([head = [], ...lines]: string[][], separator = ","): Record<string, unknown>[] {
+  const names: string[] = [], taken = new Set<string>();
+  let width = head.length;
+  for (const l of lines) width = Math.max(width, l.length);
+  for (let i = 0; i < width; i++) {
     const base = head[i]?.trim() || `Column ${i + 1}`;
     let name = base;
-    for (let n = 2; names.includes(name); n++) name = `${base} ${n}`;
+    for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
     names.push(name);
+    taken.add(name);
   }
-  return readAmounts(lines.map((l) => Object.fromEntries(names.map((name, i) => [name, cellValue(l[i]?.trim() ?? "")]))), names);
+  const rows = readAmounts(lines.map((l) => Object.fromEntries(names.map((name, i) => [name, cellValue(l[i]?.trim() ?? "")]))), names);
+  return separator === ";" ? readDecimalCommas(rows, lines, names) : rows;
 }
 
 /** How a line of a script starts, or ends before a remark: one lined up with tabs is still a script. */
@@ -88,7 +115,7 @@ function csvRecords(text: string): Record<string, unknown>[] | null {
   if (separator === "\t") return null;
   const rows = csvFields(text.replace(/^\uFEFF/, "").trim(), separator), names = rows[0] ?? [];
   if (rows.length < 3 || names.length < 2 || rows.some((r) => r.length !== names.length)) return null;
-  return names.every((c) => c.trim() && typeof cellValue(c.trim()) === "string" && !GROUPED.test(c.trim()) && !CODE_IN_NAMES.test(c)) && !rows.some((r) => CODE.test(r[0] ?? "") || /[;{(]\s*$/.test(r.at(-1) ?? "")) ? records(rows) : null;
+  return names.every((c) => c.trim() && typeof cellValue(c.trim()) === "string" && !GROUPED.test(c.trim()) && !CODE_IN_NAMES.test(c)) && !rows.some((r) => CODE.test(r[0] ?? "") || /[;{(]\s*$/.test(r.at(-1) ?? "")) ? records(rows, separator) : null;
 }
 
 /**

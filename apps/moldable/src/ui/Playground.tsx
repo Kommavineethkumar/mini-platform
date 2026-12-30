@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import type { SheetText } from "@mini/bring/sheet";
 import { exportFromScript, MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
-import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData } from "../core/dataFile";
+import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData, textOf } from "../core/dataFile";
 import { didYouMean, withWord } from "../core/didYouMean";
 import { missing, missingSaid, type OpenTable, readTables, withTable } from "../core/openTables";
 import { earlier, pageFromScript, readHistory, remember, scriptTitle } from "../core/playHistory";
@@ -117,7 +117,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
         const { readWorkbook, tableText } = await import("@mini/bring/sheet"), bytes = new Uint8Array(await file.arrayBuffer());
         book = await readWorkbook(bytes);
         value = parseCsv(book?.text ?? await tableText(bytes));
-      } else value = readData(file.name, await file.text());
+      } else value = readData(file.name, textOf(new Uint8Array(await file.arrayBuffer())));
       const name = session.addData(file.name, value);
       opened(name, file.name);
       setData({ said: openedLine(file.name, book ?? undefined), name });
