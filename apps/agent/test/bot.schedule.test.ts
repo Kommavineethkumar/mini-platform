@@ -1003,6 +1003,34 @@ describe("Bot · schedules", () => {
       expect(f.kv.get(mark)).toBe(at);
     });
 
+    it("takes what waits for a bot, and what its rules declined, with the bot when it is deleted", async () => {
+      const f = fakeCtx();
+      const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] }), other = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
+      for (const b of [id, other]) {
+        await setRules(f.ctx, b, { rows: { schedule: { start: "ask", results: "post" } } });
+        await fire(f.ctx, b, { triggerId: "t", scheduledFor: hoursAgo(1) });
+        await beat(f.ctx, b, hoursAgo(1));
+        await queueScheduledRun(f.store, { id: "app:x/k1", botId: b, source: "app", triggerId: "", label: "x", scheduledAt: 1 }, 1, { prompt: "an app's words" });
+        await setRules(f.ctx, b, { rows: { schedule: { start: "never" } } });
+        await fire(f.ctx, b, { triggerId: "t", scheduledFor: hoursAgo(0) });
+      }
+      const mine = (b: string) => [...f.kv.keys()].filter((k) => /^bot-(sched|hb)-/.test(k) && k.includes(b)).sort();
+      expect(mine(id).length).toBeGreaterThanOrEqual(5);
+      const kept = mine(other);
+      await new AgentStore(f.store).deleteConversation(id);
+      expect(mine(id)).toEqual([]);
+      expect(mine(other)).toEqual(kept);
+    });
+
+    it("keeps no words of a waiting firing that newer ones pushed out", async () => {
+      const kv = new MemoryKv();
+      const app = (n: number) => queueScheduledRun(kv, { id: `app:x/k${n}`, botId: "b", source: "app", triggerId: "", label: "x", scheduledAt: n }, n, { prompt: "p".repeat(1000) });
+      for (let n = 1; n <= MAX_APP_RUNS + 5; n++) await app(n);
+      const left = (await scheduledRuns(kv, "b")).map((r) => queuedFiringKey("b", r.id));
+      expect(left).toHaveLength(MAX_APP_RUNS);
+      expect((await kv.list("bot-sched-firing:")).sort()).toEqual(left.sort());
+    });
+
     it("leaves an immediate heartbeat replayable when the bot claim fails before admission", async () => {
       const f = fakeCtx();
       const id = await makeBot(f.ctx);

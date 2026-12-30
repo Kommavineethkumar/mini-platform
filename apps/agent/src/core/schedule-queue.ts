@@ -89,16 +89,20 @@ export async function queueScheduledRun(kv: KvStore, r: Omit<ScheduledRun, "id" 
   const id = (r.id ?? scheduledRunId(r.triggerId, r.scheduledAt)).slice(0, 300);
   if ((await scheduledRuns(kv, r.botId)).some((x) => x.id === id)) return false;
   if (firing) await updateKvAtomic<QueuedFiring>(kv, queuedFiringKey(r.botId, id), (cur) => (cur && typeof cur === "object" ? undefined : firing));
-  let added = false;
+  let added = false, out: ScheduledRun[] = [];
   await updateKvAtomic<unknown[]>(kv, scheduleQueueKey(r.botId), (cur) => {
     const list = listOf(cur);
+    out = [];
     if (list.some((x) => x.id === id)) return undefined;
     const item: ScheduledRun = { ...r, id, scheduledAt: Math.floor(r.scheduledAt), label: r.label.slice(0, 120), queuedAt: now };
     const next = bounded([...list, item]);
     if (!next.includes(item)) throw Object.assign(new Error("The Work queue is full of runs with Start requested."), { code: "queue_full" });
     added = true;
+    out = list.filter((x) => !next.includes(x));
     return next;
   });
+  // the words of one that newer firings pushed out go with it: nothing lists them any more
+  for (const x of out) await kv.delete?.(queuedFiringKey(r.botId, x.id)).catch(() => undefined);
   return added;
 }
 

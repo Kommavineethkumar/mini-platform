@@ -262,6 +262,11 @@ export const K = {
   /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
   botPrecheck: (convId: string) => `bot-precheck:${convId}`, // the same key as `botPrecheckKey` (core/bot-precheck.ts, which imports this module)
   botPrecheckLast: (convId: string) => `bot-precheck-last:${convId}`, // the same key as `botPrecheckLastKey`
+  /** The runs of a bot that wait for its owner's Start, and those its rules declined (core/schedule-queue.ts, which imports this module). */
+  botSchedQueue: (convId: string) => `bot-sched-queue:${convId}`, // the same key as `scheduleQueueKey`
+  botSchedDeclined: (convId: string) => `bot-sched-declined:${convId}`, // the same key as `declinedKey`
+  /** What the waiting ones were asked, and the last window of each schedule: one key each, under these. */
+  botSchedEach: (convId: string) => [`bot-sched-firing:${convId}:`, `bot-sched-mark:${convId}:`, `bot-hb-mark:${convId}:`] as const,
   /** A bot's run ledger. */
   botRuns: (convId: string) => `bot-runs:${convId}`,
   /** The answers of several models to one message, side by side (`AnswerCompare[]`, core/answer-compare.ts). */
@@ -501,7 +506,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botSchedQueue(convId), K.botSchedDeclined(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId), K.harness(convId), K.answerCompares(convId),
 ];
 
@@ -2488,10 +2493,21 @@ export class AgentStore {
     return out;
   }
 
+  /** What a bot's waiting firings were asked goes, while their list still names them; then, where keys can be listed, what no list names. */
+  private async dropWaitingFirings(id: string): Promise<void> {
+    const rows = await this.kv.get<unknown>(K.botSchedQueue(id));
+    const [firing] = K.botSchedEach(id);
+    for (const r of Array.isArray(rows) ? rows : []) if (typeof r?.id === "string") await this.deleteKey(`${firing}${r.id}`.slice(0, 400));
+    for (const prefix of K.botSchedEach(id)) {
+      try { for (const k of (await this.kv.list?.(prefix)) ?? []) await this.deleteKey(k); } catch { return; }
+    }
+  }
+
   /** Chat `id`'s keys other than its record go; its outbox stays only while it holds a bot's deletion claim. */
   private async dropChatKeys(id: string): Promise<void> {
     // A bot's filed chats first, while their list still names them: the list is one of `convKeys` and goes below.
     await this.dropPastChats(id);
+    await this.dropWaitingFirings(id);
     for (const k of convKeys(id)) {
       if (k === K.conv(id)) continue;
       if (k === K.outbox(id) && isDeletionClaim(await this.kv.get<unknown>(k))) continue;
