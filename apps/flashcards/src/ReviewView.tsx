@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { Library, Tell } from "./App";
 import { call, gapsSaved, openSource, saveCard, takeBack, words } from "./api";
 import { AnswerWords, CheckBar, type Given, HowDialog, spokenVerdict, TypeBox, TypedLine, useAskedBy, useJudged } from "./AnswerView";
+import { AloudDialog } from "./AloudDialog";
+import { type Side, useAloud } from "./aloud";
 import { AskCheck, CheckLine, sharedCard } from "./CheckView";
 import { isAsked } from "./checks";
 import { counted } from "./days";
@@ -53,7 +55,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
   /** The cards that were missed, once more after a sitting. As when going through all cards, nothing of it is saved. */
   const [once, setOnce] = useState(!!from && !all), free = all || once;
   const [shown, setShown] = useState(false);
-  const [editing, setEditing] = useState(false), [leaving, setLeaving] = useState(false), [asking, setAsking] = useState(false);
+  const [editing, setEditing] = useState(false), [leaving, setLeaving] = useState(false), [asking, setAsking] = useState(false), [hearing, setHearing] = useState(false);
   const [error, setError] = useState("");
   /** For a screen reader only: a card saved here is seen on the card. */
   const [saved, setSaved] = useState("");
@@ -112,6 +114,12 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
     show(text, j?.verdict === "right" || j?.verdict === "near");
   };
   const lookUp = () => (asked.way === "type" ? check() : show());
+  const aloud = useAloud(item?.deck, item?.card, onStage, shown, item && cardsOf[item.deck], (d) => readCards([d]));
+  /** Beside each side that this device has a voice for. */
+  const hear = (side: Side) => aloud.can(side) && (
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a press here is not one on the card, and leaves the focus where Space goes on
+    <span class="hear" onClick={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}><IconButton icon="speaker" size={16} label={side === "front" ? "Read the front aloud" : "Read the back aloud"} shortcut={(side === "back") === shown ? "R" : undefined} onClick={() => aloud.say(side)} /></span>
+  );
   // Its answer said "in 10 min", and here it is again: without a word that reads as a press that did not count.
   const early = useMemo(() => !free && steps > 0 && item?.card.plan.k === "learn" && item.card.plan.due > Date.now(), [onStage]);
   useListMotion(stage, shown ? ["answer"] : [], { ready: !!item, still: useChanged(onStage) });
@@ -127,7 +135,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
   }, [shown, onStage]);
   // The focus follows the card: to Show answer, then to the answer itself (so it is read out), then to the end.
   useEffect(() => {
-    if (editing || leaving || asking || choosing) return;
+    if (editing || leaving || asking || choosing || hearing) return;
     if (done) end.current?.focus();
     else if (shown) answerText.current?.focus({ preventScroll: true });
     else if (asked.way === "type") stage.current?.querySelector("textarea")?.focus({ preventScroll: true });
@@ -204,7 +212,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const target = e.target as HTMLElement | null;
-    if (editing || leaving || asking || choosing || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
+    if (editing || leaving || asking || choosing || hearing || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || target?.closest("input, textarea, select, .mini-menu, [role=dialog]")) return;
     const nth = /^[1-4]$/.test(e.key) ? Number(e.key) : Number(/^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1] ?? 0);
     // Space and Enter show the answer, and then say what is said of most cards: it was known.
     const onward = (e.key === " " || e.key === "Enter") && !target?.closest("button, a"), usual = onward && performance.now() - shownAt.current > READ_MS;
@@ -212,6 +220,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
     const slip = nth > 0 && asked.way === "pick" && shown && performance.now() - shownAt.current <= READ_MS, pick = choiceOf(e);
     const a = slip ? undefined : usual ? usualAnswer : ANSWERS[nth - 1], way = slip ? undefined : usual ? KNEW[usualAnswer === "good" || usualAnswer === "easy" ? 1 : 0] : KNEW[nth - 1];
     if (e.key === "u" || e.key === "U") void undo();
+    else if (item && (e.key === "r" || e.key === "R") && aloud.any) aloud.say(shown ? "back" : "front");
     else if (item && (e.key === "e" || e.key === "E")) setEditing(true);
     else if (shown && mayLeave && (e.key === "w" || e.key === "W")) setLeaving(true);
     else if (item && shown && free) { if (way) void goOn(way.knew); else return; }
@@ -289,6 +298,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
           ...(shown && mayLeave && theirs && !isAsked(ways?.check(theirs)) ? [{ label: "Ask if it is still right", icon: "flag" as const, onSelect: () => setAsking(true) }] : []),
           ...(shown && mayLeave ? [{ label: page ? "Change the web page" : "Add the web page it is from", icon: "globe" as const, onSelect: () => setPaging(true) }] : []),
           { label: "Answer another way", icon: "keyboard", onSelect: () => setChoosing(true) },
+          ...(aloud.any ? [{ label: "Read cards aloud", icon: "speaker" as const, onSelect: () => setHearing(true) }] : []),
           { label: "Pause card", icon: "pause", onSelect: pause },
           { label: "Delete card", icon: "trash", danger: true, onSelect: remove },
         ]} />
@@ -300,10 +310,12 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
         {asked.way !== "pick" && asked.why && !shown && <p class="muted from">{asked.why}</p>}
         {early && <p class="muted from">Back early, because nothing else is left.</p>}
         <div class="side" id="card-front" data-size={sizeOf(card.front)} data-many={manyLines(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
+        {hear("front")}
         {asked.way === "type" && !shown && <TypeBox key={onStage} back={answerOf(card)} text={writing.text} hints={writing.hints} onInput={(text) => setDraft({ ...writing, text })} onCheck={check} />}
         {shown && judged && <TypedLine judged={judged} />}
         {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
         {shown && <div class="side answer" role="group" aria-label={`${judged ? `${spokenVerdict(judged)}. ` : picked >= 0 ? (said?.ok ? "Right. " : "Not this time. ") : ""}Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} data-many={manyLines(card.back)} ref={answerText} tabIndex={-1}><AnswerWords judged={judged}>{card.back}</AnswerWords></div>}
+        {shown && hear("back")}
         {shown && card.source && <Button kind="ghost" size="sm" onClick={() => card.source && openSource(card.source, tell)}>{`See it in the ${kindWord(card.source)}`}</Button>}
         {shown && theirs && ways && <CheckLine ways={ways} card={theirs} tell={tell} onEdit={() => setEditing(true)} />}
         {shown && page && <PageLink page={page} tell={tell} />}
@@ -341,6 +353,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
       {leaving && there && ways && <LeaveWay card={there} front={card.front} ways={ways} onClose={() => setLeaving(false)} onLeft={() => setLeaving(false)} />}
       {paging && there && ways && <SetPage card={there} front={card.front} ways={ways} onClose={() => setPaging(false)} onSet={(now, undo) => { setPaging(false); tell(now ? "Saved. Others can open it from the answer." : "Removed.", undo); }} />}
       {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
+      {hearing && <AloudDialog deck={item.deckName} aloud={aloud} shown={shown} onClose={() => setHearing(false)} />}
       {choosing && <HowDialog deck={item.deckName} value={item.how ?? "flip"} onChoose={answerAs} onClose={() => setChoosing(false)} />}
       {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides, changed, more) => {
         const r = await saveCard(item.deck, card, changed, more);

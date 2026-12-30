@@ -1,5 +1,5 @@
 // What practice leaves behind for the person alone: the best times in Match, how the last test of a deck went and how it was set up,
-// and a test that was left halfway. In the view's own storage, for each workspace. It is never part of a shared deck.
+// a test that was left halfway, and how cards are read aloud. In the view's own storage, for each workspace. It is never part of a shared deck.
 import { mini } from "@mini/sdk";
 import { type Halfway, type Kind, KINDS, readHalfway } from "./quiz";
 
@@ -8,10 +8,12 @@ export const halfwayKey = (deck: string): string => `practice:test:${deck}`;
 /** The decks practised last are kept, no more. */
 const DECKS_KEPT = 200;
 
-export interface DeckMarks { /** By how many pairs were on the board, in milliseconds. */ best?: Record<string, number>; /** The last test. */ test?: { had: number; of: number } }
-export interface Marks { decks: Record<string, DeckMarks>; /** How the last test was set up. */ kinds?: Kind[]; count?: number }
+export interface DeckMarks { /** By how many pairs were on the board, in milliseconds. */ best?: Record<string, number>; /** The last test. */ test?: { had: number; of: number }; /** The languages its sides are read aloud in, where the person chose. */ voices?: Voices }
+export interface Voices { front?: string; back?: string }
+export interface Marks { decks: Record<string, DeckMarks>; /** How the last test was set up. */ kinds?: Kind[]; count?: number; /** Cards are read aloud as they come. */ aloud?: true }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const voicesOf = (v: unknown): Voices => (isObj(v) ? Object.fromEntries((["front", "back"] as const).filter((s) => typeof v[s] === "string" && /^[a-z]{2,3}$/.test(v[s])).map((s) => [s, v[s]])) : {});
 const count = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 /** Anything malformed is left out. */
 export function readMarks(raw: unknown): Marks {
@@ -19,10 +21,11 @@ export function readMarks(raw: unknown): Marks {
   for (const [id, v] of Object.entries(isObj(r.decks) ? r.decks : {}).slice(-DECKS_KEPT)) {
     if (!isObj(v)) continue;
     const best = Object.fromEntries(Object.entries(isObj(v.best) ? v.best : {}).filter((e): e is [string, number] => count(e[1]) && e[1] > 0));
-    decks[id] = { ...(Object.keys(best).length ? { best } : {}), ...(isObj(v.test) && count(v.test.had) && count(v.test.of) && v.test.of > 0 ? { test: { had: v.test.had, of: v.test.of } } : {}) };
+    const voices = voicesOf(v.voices);
+    decks[id] = { ...(Object.keys(best).length ? { best } : {}), ...(Object.keys(voices).length ? { voices } : {}), ...(isObj(v.test) && count(v.test.had) && count(v.test.of) && v.test.of > 0 ? { test: { had: v.test.had, of: v.test.of } } : {}) };
   }
   const kinds = Array.isArray(r.kinds) ? KINDS.filter((k) => (r.kinds as unknown[]).includes(k)) : [];
-  return { decks, ...(kinds.length ? { kinds } : {}), ...(count(r.count) && r.count > 0 ? { count: r.count } : {}) };
+  return { decks, ...(kinds.length ? { kinds } : {}), ...(count(r.count) && r.count > 0 ? { count: r.count } : {}), ...(r.aloud === true ? { aloud: true as const } : {}) };
 }
 
 const kv = () => { try { return mini.kv; } catch { return undefined; } };
@@ -56,6 +59,8 @@ export async function keepTime(deck: string, pairs: number, ms: number): Promise
   return before;
 }
 export const keepScore = (deck: string, had: number, of: number): Promise<void> => change(deck, (d) => ({ ...d, test: { had, of } }));
+export const keepVoices = (deck: string, voices: Voices): Promise<void> => change(deck, (d) => ({ ...d, voices }));
+export const keepAloud = async (on: boolean): Promise<void> => { const { aloud: _was, ...all } = await marks(); await write(MARKS_KEY, { ...all, ...(on ? { aloud: true } : {}) }); };
 export const keepSetUp = (deck: string, kinds: Kind[], count: number): Promise<void> => change(deck, (d) => d, { kinds, count });
 
 export const halfwayOf = async (deck: string): Promise<Halfway | null> => readHalfway(await read(halfwayKey(deck)));

@@ -142,6 +142,7 @@ body { margin: 0; color: var(--ink); }
 .reveal { display: flex; }
 .reveal .btn { flex: 1; min-height: 56px; font-size: var(--fs-title); }
 /* A press anywhere on the card shows the answer. */
+.hear { margin-block: calc(-1 * var(--sp-2)); }
 .review:has(.reveal) .stage { cursor: pointer; }
 .answers { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
 .answers.two { grid-template-columns: repeat(2, 1fr); }

@@ -679,7 +679,7 @@ describe("a sentence with gaps", () => {
     expect(text()).toContain("This makes one card"); expect(focused()).toBe("Front");
     await select(38); await key("g", { ctrlKey: true });
     expect((find("Front") as HTMLTextAreaElement).value).toBe("The capital of {{c1::France}} is {{c2::Paris}}");
-    expect(has("Both ways")).toBe(false);
+    expect(has(/^Both ways/)).toBe(false);
     await press("Add 2 cards");
     expect((await deck("Capitals")).slice(1).map((c) => c.front)).toEqual(["The capital of [...] is Paris", "The capital of France is [...]"]);
     expect((find("Front") as HTMLTextAreaElement).value).toBe("");
@@ -695,5 +695,35 @@ describe("a sentence with gaps", () => {
     expect(text()).toContain("Card saved, and one more card made for the other gap.");
     await press("Undo");
     expect((await deck("Capitals")).map((c) => c.front)).toEqual(["The capital of France is Paris"]);
+  });
+});
+
+describe("reading aloud", () => {
+  let said: string[] = [];
+  const speak = (voices: { lang: string; localService: boolean; default: boolean }[]) => {
+    said = [];
+    vi.stubGlobal("SpeechSynthesisUtterance", class { voice?: { lang: string }; constructor(public text: string) {} });
+    Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { getVoices: () => voices, speak: (u: { text: string; voice: { lang: string } }) => { said.push(`${u.voice.lang}: ${u.text}`); }, cancel: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined } });
+  };
+  afterEach(() => { vi.unstubAllGlobals(); Reflect.deleteProperty(window, "speechSynthesis"); });
+  const start = async () => { await h.host.run(worker, "flashcards.cards.add.v1", { deck: "Spanish", front: "casa", back: "house" }); await open({ review: true }); };
+
+  it("shows nothing of it on a device without a voice", async () => {
+    await add("Spanish", ["uno"]); await open({ review: true });
+    expect(has(/aloud/)).toBe(false); await press("More"); expect(text()).not.toContain("aloud");
+  });
+  it("reads on a press or with R, never by itself until it is asked to, in the language chosen for each side", async () => {
+    speak([{ lang: "en-US", localService: true, default: true }, { lang: "es-ES", localService: true, default: false }]);
+    await start();
+    await press("Read the front aloud"); expect(said).toEqual(["en-US: casa"]); expect(has(/^Show answer/)).toBe(true);
+    await press("More"); await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Read cards aloud"))?.click(); }); await settle();
+    const fronts = find("Language of the fronts") as HTMLSelectElement;
+    await act(async () => { fronts.value = "es"; fronts.dispatchEvent(new Event("change", { bubbles: true })); }); await settle();
+    await press("Hear the front"); await press(/^Read each card as it comes/); await press("Done");
+    expect(said.splice(0)).toEqual(["en-US: casa", "es-ES: casa"]);
+    await press(/^Show answer/); expect(said.splice(0)).toEqual(["en-US: house"]);
+    await key("r"); expect(said.splice(0)).toEqual(["en-US: house"]);
+    await act(async () => { render(null, root); }); await open({ review: true });
+    expect(said).toEqual(["es-ES: casa"]);
   });
 });

@@ -40,6 +40,9 @@ function sideOf(cards: readonly Row[]): (c: Row) => number {
   return (c) => { const twin = by.get(`${plain(c.back)}\n${plain(c.front)}`); return !twin || twin.id === c.id ? 0 : orderOf(c.id) < orderOf(twin.id) ? 1 : -1; };
 }
 
+/** Whether a card is the other way round of one that was written, as "Both ways" makes it. */
+export const turnedOver = (card: Row, cards: readonly Row[]): boolean => sideOf(cards)(card) === -1;
+
 /** How little `back` looks like it could be the answer of `card`. */
 function unlike(card: Row, back: string): number {
   const a = card.back, longest = Math.max(a.length, back.length);
