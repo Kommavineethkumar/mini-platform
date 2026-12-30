@@ -1,4 +1,7 @@
 import { expect, it } from "vitest";
+import { matchesTitle } from "../src/agentQueueFilters";
+import { matchesQuery } from "../src/backlogFind";
+import { filterHours, highlight } from "../src/history";
 import { line } from "../src/day/read";
 import { title } from "../src/planDay";
 import { ANSWER_MAX, readCarried, withLine } from "../src/review/reviewModel";
@@ -23,4 +26,16 @@ it("never cuts an emoji in half, which Mini could not store", () => {
   expect(title(long(200))).not.toMatch(/[\ud800-\udbff]$/);
   expect(readCarried([{ title: long(120), to: "backlog" }])[0]?.title).toBe("a".repeat(119));
   expect(withLine("a".repeat(ANSWER_MAX - 2), "🎉 party")).toBe(`${"a".repeat(ANSWER_MAX - 2)}\n`);
+});
+
+it("finds words whatever their case and accents, and marks them as they are written", () => {
+  const row = (intention: string) => ({ id: intention, intention, title: intention, date: "2026-12-14", startTime: "09:00", status: "open" });
+  for (const [written, typed] of [["Café with Zoë", "cafe zoe"], ["İstanbul trip", "istanbul"], ["Isparta IŞIK", "ışık"], ["Straße fegen", "STRASSE"], ["Résumé", "résumé"], ["Naïve plan", "NAIVE"]] as const) {
+    expect(filterHours([row(written)], typed, null, "2026-12-15"), typed).toHaveLength(1);
+    expect(matchesQuery(row(written), typed), typed).toBe(true);
+    expect(matchesTitle(row(written), typed), typed).toBe(true);
+  }
+  const marked = (text: string, query: string) => highlight(text, query).map(p => (p.hit ? `[${p.text}]` : p.text)).join("");
+  expect([marked("Café with Zoë", "cafe zoe"), marked("İstanbul, istanbul", "istanbul"), marked("Straße", "strasse"), marked("Cafe\u0301 bar", "cafe"), marked("a.b", ".")])
+    .toEqual(["[Café] with [Zoë]", "[İstanbul], [istanbul]", "[Straße]", "[Cafe\u0301] bar", "a[.]b"]);
 });

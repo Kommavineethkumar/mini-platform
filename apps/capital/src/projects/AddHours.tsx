@@ -5,6 +5,7 @@ import { totalTime } from "../backlogFind";
 import type { Row } from "../core";
 import { filterHours } from "../history";
 import { clockWord, dayWord } from "../planTimes";
+import { fold } from "../words";
 import { ProjectMark } from "./parts";
 import { type Project, projectIdOf } from "./projectModel";
 import type { Rows } from "./useProjects";
@@ -16,11 +17,11 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /** What can go in, for the words looked for. With none, only what is in no project: that is what is most often missing. */
 export function foundFor(query: string, project: Project, projects: readonly Project[], hours: readonly Row[], backlog: readonly Row[], today: string): Rows {
   const loose = (r: Row) => !projects.some(p => p.id === projectIdOf(r)), other = (r: Row) => projectIdOf(r) !== project.id && (query.trim() !== "" || loose(r));
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean), start = (h: Row) => `${text(h.date)} ${text(h.startTime)}`;
+  const words = fold(query).split(/\s+/).filter(Boolean), start = (h: Row) => `${text(h.date)} ${text(h.startTime)}`;
   const first = (a: Row, b: Row) => Number(!loose(a)) - Number(!loose(b));
   return {
     hours: filterHours(hours.filter(other), query, null, today).sort((a, b) => first(a, b) || start(b).localeCompare(start(a))),
-    items: backlog.filter(b => b.status === "open" && other(b) && words.every(w => text(b.title).toLowerCase().includes(w))).sort(first),
+    items: backlog.filter(b => b.status === "open" && other(b) && words.every(w => fold(text(b.title)).includes(w))).sort(first),
   };
 }
 

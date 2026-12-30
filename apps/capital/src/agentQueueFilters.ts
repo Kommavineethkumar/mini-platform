@@ -1,4 +1,5 @@
 import type { Row } from "./core";
+import { fold } from "./words";
 
 /** The Agent queue's status filters: a few plain groups over the statuses `task.update` accepts. */
 export type QueueFilter = "all" | "waiting" | "running" | "needs_input" | "done";
@@ -32,10 +33,10 @@ export function filterCounts(tasks: readonly Row[]): Record<QueueFilter, number>
   return counts;
 }
 
-/** True when the task's title contains every word of the query (case-insensitive). */
+/** True when the task's title contains every word of the query (any case, with or without accents). */
 export function matchesTitle(task: Row, query: string): boolean {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const title = String(task.title ?? "").toLowerCase();
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
+  const title = fold(String(task.title ?? ""));
   return words.every(word => title.includes(word));
 }
 

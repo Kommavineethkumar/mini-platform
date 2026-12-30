@@ -1,5 +1,6 @@
 // History list helpers: search, category counts, day grouping and the week summary for "History & backup".
 import { categoryName, type Row } from "./core";
+import { fold } from "./words";
 import { shortTime, stepsWords } from "./work/workModel";
 
 /** The local calendar date of `now` as YYYY-MM-DD. */
@@ -27,7 +28,7 @@ export function dayLabel(day: string, today: string): string {
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
-const wordsOf = (query: string) => query.toLowerCase().split(/[\s,]+/).filter(Boolean);
+const wordsOf = (query: string) => fold(query).split(/[\s,]+/).filter(Boolean);
 const NUMBER = /^\d{1,2}(st|nd|rd|th|\.)?$/;
 
 /** What a day can be asked for by: its weekday and month, "today" and "yesterday", and its number and year. */
@@ -38,7 +39,7 @@ function dayNames(date: string, today: string): DayNames | null {
   const said = (["long", "short"] as const).flatMap((style) => [d.toLocaleDateString(undefined, { weekday: style }), d.toLocaleDateString(undefined, { month: style })]);
   const near = dayLabel(date, today);
   if (/^(Today|Yesterday|Tomorrow)$/.test(near)) said.push(near);
-  return { names: said.map((w) => w.toLowerCase()), day: String(d.getDate()), date };
+  return { names: said.map(fold), day: String(d.getDate()), date };
 }
 /** Three letters are enough to name a day or a month ("dec", "tue"); fewer would find one in almost any word. */
 const named = (word: string, at: DayNames) => word.length >= 3 && at.names.some((n) => n.startsWith(word));
@@ -56,14 +57,14 @@ export function filterHours(hours: Row[], query: string, category: string | null
     const at = dayOf(text(h.date)), onDay = at !== null && words.some((w) => named(w, at));
     // "dec 14" is that day, not an hour in December with "14" somewhere in its notes.
     if (onDay && words.some((w) => NUMBER.test(w)) && words.every((w) => NUMBER.test(w) || named(w, at) || w === at.date.slice(0, 4))) return words.every((w) => !NUMBER.test(w) || String(Number.parseInt(w, 10)) === at.day);
-    const hay = [h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, stepsWords(h.steps), h.followUp, h.category, categoryName(h.category), also(h)].map(text).join(" ").toLowerCase();
+    const hay = fold([h.intention, h.actualActivity, h.output, h.expectedOutput, h.notes, stepsWords(h.steps), h.followUp, h.category, categoryName(h.category), also(h)].map(text).join(" "));
     return words.every((w) => hay.includes(w) || (at !== null && (named(w, at) || (/^\d{4}(-\d{1,2}){0,2}$/.test(w) && at.date.startsWith(w)) || (onDay && NUMBER.test(w) && String(Number.parseInt(w, 10)) === at.day))));
   });
 }
 
 /** What is shown under an hour: what happened where it was not what was planned, what came of it, and whatever else holds a word looked for. */
 export function hourLines(h: Row, query: string): { name: string; text: string }[] {
-  const words = wordsOf(query), has = (v: string) => words.some((w) => v.toLowerCase().includes(w));
+  const words = wordsOf(query), has = (v: string) => words.some((w) => fold(v).includes(w));
   const did = text(h.actualActivity).trim(), output = text(h.output).trim();
   // What was written and ticked off while it was worked on is always there to look back on.
   const worked = typeof h.spentMinutes === "number" || Array.isArray(h.steps);
@@ -105,11 +106,22 @@ export function weekSummary(hours: Row[], today: string, first = 1): { logged: n
   return { logged: week.length, topCategory: categoryCounts(week)[0]?.category ?? null };
 }
 
-/** `text` cut into parts, with each match of a word of `query` (any case) marked as a hit. */
+/** `text` cut into parts, with each match of a word of `query` (any case, with or without accents) marked as a hit. */
 export function highlight(text: string, query: string): { text: string; hit: boolean }[] {
   const words = wordsOf(query).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (!words.length || !text) return [{ text, hit: false }];
-  const re = new RegExp(`(${words.join("|")})`, "gi");
-  // split with one capturing group puts each match at an odd index.
-  return text.split(re).map((part, i) => ({ text: part, hit: i % 2 === 1 })).filter((part) => part.text);
+  // Looked for in the folded text, whose letters may be fewer or more than those written: `from` says which letter each came from.
+  const letters = text.match(/\P{Mn}\p{Mn}*|\p{Mn}+/gu) ?? [], from: number[] = [];
+  let folded = "";
+  letters.forEach((letter, i) => { const f = fold(letter); folded += f; for (let n = 0; n < f.length; n++) from.push(i); });
+  const parts: { text: string; hit: boolean }[] = [];
+  let at = 0;
+  for (const m of folded.matchAll(new RegExp(words.join("|"), "g"))) {
+    const start = Math.max(at, from[m.index]!), end = from[m.index + m[0].length - 1]! + 1;
+    if (end <= at) continue;
+    parts.push({ text: letters.slice(at, start).join(""), hit: false }, { text: letters.slice(start, end).join(""), hit: true });
+    at = end;
+  }
+  parts.push({ text: letters.slice(at).join(""), hit: false });
+  return parts.filter((part) => part.text);
 }

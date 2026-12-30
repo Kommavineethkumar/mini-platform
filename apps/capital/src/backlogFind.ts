@@ -1,12 +1,13 @@
 // Backlog search and chip filters: plain helpers so the view stays small and the rules are testable.
 import type { Row } from "./core";
+import { fold } from "./words";
 import { dueOf, IMPORTANCE } from "./planweek/planWeekModel";
 
-/** True when the row's title or expected output contains every word of the query (case-insensitive). */
+/** True when the row's title or expected output contains every word of the query (any case, with or without accents). */
 export function matchesQuery(row: Row, query: string): boolean {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const text = `${String(row.title ?? "")} ${String(row.expectedOutput ?? "")}`.toLowerCase();
+  const text = fold(`${String(row.title ?? "")} ${String(row.expectedOutput ?? "")}`);
   return words.every(word => text.includes(word));
 }
 

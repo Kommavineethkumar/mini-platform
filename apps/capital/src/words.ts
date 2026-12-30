@@ -6,3 +6,6 @@ export const HIDDEN = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu;
 export const cut = (s: string, max: number): string => (s.length <= max ? s : s.slice(0, max).replace(/[\ud800-\udbff]$/, ""));
 /** One line of plain words. */
 export const oneLine = (v: unknown, max: number): string => cut((typeof v === "string" ? v : "").replace(HIDDEN, " ").replace(/\s+/g, " ").trim(), max);
+/** A text as searches compare it: any case, and Latin and Greek letters without their accents ("Café", "İstanbul", "Straße"). In other scripts a mark is part of the letter and stays. */
+export const fold = (s: string): string => /^[\x00-\x7f]*$/.test(s) ? s.toLowerCase()
+  : s.normalize("NFD").replace(/([\p{Script=Latin}\p{Script=Greek}])\p{Mn}+/gu, "$1").normalize("NFC").toLowerCase().replace(/ı/g, "i").replace(/ß/g, "ss").replace(/ς/g, "σ");
