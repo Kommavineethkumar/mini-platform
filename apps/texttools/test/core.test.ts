@@ -17,6 +17,11 @@ describe("tidy", () => {
   it("joins the broken lines of a paragraph, mends a cut word, and keeps paragraphs and lists", () => {
     expect(run("join", "This is an exam-\nple of a\nbroken text.\n\n\nNext part\ngoes on.\n- one\n- two\nmore")).toBe("This is an example of a broken text.\n\nNext part goes on.\n- one\n- two more");
   });
+  it("puts no space where the language writes none", () => {
+    expect(run("join", "これは日本語の\n文章です。\n次の行「あ」\n終わり")).toBe("これは日本語の文章です。次の行「あ」終わり");
+    expect(run("join", "这是，\n一行\n\nสวัส\nดี")).toBe("这是，一行\n\nสวัสดี");
+    expect(run("join", "東京\nTokyo\n大阪")).toBe("東京 Tokyo 大阪"); expect(run("join", "한국어\n문장")).toBe("한국어 문장");
+  });
   it("leaves a dash before a capital alone", () => expect(run("join", "Smith-\nJones")).toBe("Smith- Jones"));
   it("turns quote marks straight and curly", () => {
     expect(run("curly", "\"It's 'fine',\" she said ('90s)")).toBe("“It’s ‘fine’,” she said (’90s)");
@@ -193,10 +198,11 @@ describe("compare", () => {
   });
 });
 
-it("is quick with thousands of empty lines or full stops in a row", () => {
+it("is quick with thousands of empty lines, full stops or lines of one paragraph in a row", () => {
   const lines = `a${"\n".repeat(60_000)}b`, dots = `${".".repeat(60_000)}a. b${" .".repeat(30_000)}`, from = performance.now();
   expect(run("flip", ` \n\n${lines}\n \n`)).toBe(`b${"\n".repeat(60_000)}a`);
   expect(sentencesOf(dots)).toBe(2);
+  expect(run("join", "a b\n".repeat(60_000))).toHaveLength(60_000 * 4 - 1);
   expect(performance.now() - from).toBeLessThan(2000); // a few milliseconds alone; squared time takes ten seconds and more
 }, 60_000);
 

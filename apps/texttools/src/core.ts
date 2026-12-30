@@ -71,20 +71,23 @@ const spaces = (t: string): string => mapLines(t.replace(/[\u200B\uFEFF]/g, ""),
 const MARK = /^\s*(?:[-*•‣▪–☐☑☒]|\p{Nd}{1,4}[.)])\s+/u;
 /** The box of a checklist, as "- [ ] milk" has it. */
 const TICK = /^\[[ xX]?\]\s+/;
+/** Letters and marks of the languages that write no space between words: Chinese, Japanese, Thai, Lao, Khmer and Burmese. */
+const CLOSE = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}\\uFF01-\\uFF0F\\uFF1A-\\uFF20\\uFF3B-\\uFF65]";
+const CLOSE_END = new RegExp(`${CLOSE}$`, "u"), CLOSE_START = new RegExp(`^${CLOSE}`, "u");
 /** Lines of one paragraph become one line; an empty line still ends it, and a list keeps its rows. A word cut by a hyphen is whole again. */
 function join(t: string): string {
+  // `out` holds pieces and the breaks between them, so that a long paragraph is not looked through again for each of its lines.
   const out: string[] = [];
-  let open = false;
+  let open = false, last = "";
   for (const raw of linesOf(t)) {
     const line = raw.replace(SPACES, " ").trim();
-    if (!line) { if (out.length && out[out.length - 1] !== "") out.push(""); open = false; continue; }
-    const last = out[out.length - 1] ?? "";
-    if (!open || MARK.test(line)) out.push(line);
-    else if (/\p{L}\u00AD$/u.test(last) || (/\p{L}[-‐]$/u.test(last) && /^\p{Ll}/u.test(line))) out[out.length - 1] = last.slice(0, -1) + line;
-    else out[out.length - 1] = `${last} ${line}`;
-    open = true;
+    if (!line) { if (open) out.push("\n"); open = false; continue; }
+    if (!open || MARK.test(line)) out.push(out.length ? "\n" : "", line);
+    else if (/\p{L}\u00AD$/u.test(last) || (/\p{L}[-‐]$/u.test(last) && /^\p{Ll}/u.test(line))) out.splice(-1, 1, last.slice(0, -1), line);
+    else out.push(CLOSE_END.test(last) && CLOSE_START.test(line) ? "" : " ", line);
+    open = true; last = line;
   }
-  return out.join("\n").trim();
+  return out.join("").trim();
 }
 
 const straight = (t: string): string => t.replace(/[“”„‟]/g, "\"").replace(/[‘’‚‛]/g, "'");
