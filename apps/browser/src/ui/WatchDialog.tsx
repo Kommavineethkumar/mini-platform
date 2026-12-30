@@ -96,6 +96,9 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
   const [read, setRead] = useState<Read | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Said at the end, which is out of sight with More options open.
+  const told = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) told.current?.scrollIntoView?.({ block: "nearest" }); }, [error]);
   const [needsYes, setNeedsYes] = useState(false);
   useFocusBack(busy);
 
@@ -202,7 +205,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
           </div>
         </Disclosure>
         {watch && watch.lastAt !== undefined && <Disclosure title="Last checks"><LastChecks id={watch.id} /></Disclosure>}
-        {error && <ErrorNote error={error} />}
+        {error && <div ref={told}><ErrorNote error={error} /></div>}
       </div>
     </Dialog>
   );

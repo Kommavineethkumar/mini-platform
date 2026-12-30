@@ -48,6 +48,15 @@ describe("setting a watch up", () => {
     await settle(50);
     expect(watched.value).toEqual([]);
   });
+  it("brings into sight what stopped it, which is said at the end", async () => {
+    const seen: string[] = [];
+    const look = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push(this.textContent ?? ""); });
+    try {
+      await open(); host.now.state.fail.add("browser.watch.create.v1");
+      await press("Watch page");
+      expect(seen.some((s) => s.includes("The host did not answer."))).toBe(true);
+    } finally { look.mockRestore(); }
+  });
   it("asks the site once, however long the person types", async () => {
     await open();
     await type("when it says “Book now”");
