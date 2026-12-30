@@ -78,6 +78,7 @@ describe("vault.login.save.v1", () => {
       const e = await Promise.resolve().then(() => worker[ACTION](input as never, ctx({ status: "created", item }, calls))).then(() => null, (x: Error) => x);
       expect(e?.message, JSON.stringify(input).slice(0, 60)).toBe(message);
       expect(e?.message).not.toContain(PASSWORD);
+      expect((e as { code?: string } | null)?.code).toBe("invalid_input");
     }
     expect(calls).toEqual([]);
   });

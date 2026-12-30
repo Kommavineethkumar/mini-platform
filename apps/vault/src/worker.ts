@@ -18,17 +18,19 @@ export type VaultActions = {
   "vault.login.save.v1": { input: LoginSaveInput; output: LoginSaveOutput };
 };
 
+/** The caller sent something that cannot be saved: said as that, not as a fault of Vault. */
+const wrong = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
 /** The checked input of `vault.login.save.v1`. The messages never repeat what was given. */
 function loginToSave(input: unknown): { site: string; username: string; password: string } {
   const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const site = typeof i.site === "string" ? i.site.trim().toLowerCase() : "";
-  if (!site) throw new Error("Give the site this login is for.");
-  if (site.length > 253 || [...site].some((c) => /\s/.test(c) || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) throw new Error("Give the site as a web address, such as example.com.");
-  if (i.username !== undefined && i.username !== null && typeof i.username !== "string") throw new Error("The sign-in name must be text.");
+  if (!site) throw wrong("Give the site this login is for.");
+  if (site.length > 253 || [...site].some((c) => /\s/.test(c) || c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) throw wrong("Give the site as a web address, such as example.com.");
+  if (i.username !== undefined && i.username !== null && typeof i.username !== "string") throw wrong("The sign-in name must be text.");
   const username = typeof i.username === "string" ? i.username.trim() : "";
-  if (username.length > 500) throw new Error("The sign-in name is too long (500 characters at most).");
-  if (typeof i.password !== "string" || !i.password) throw new Error("Give the password to save.");
-  if (i.password.length > 4096) throw new Error("The password is too long (4096 characters at most).");
+  if (username.length > 500) throw wrong("The sign-in name is too long (500 characters at most).");
+  if (typeof i.password !== "string" || !i.password) throw wrong("Give the password to save.");
+  if (i.password.length > 4096) throw wrong("The password is too long (4096 characters at most).");
   return { site, username, password: i.password };
 }
 
