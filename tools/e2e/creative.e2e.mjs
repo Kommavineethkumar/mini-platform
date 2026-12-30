@@ -73,7 +73,7 @@ try {
     assert.equal(await frame.locator(".card").count(), 2);
   });
 
-  await check("runs the session live: host, hand, a card on screen, a countdown", async () => {
+  await check("runs the session live: host, a card on screen, a countdown", async () => {
     await card("Hack week").getByRole("button", { name: "More for Hack week" }).click();
     assert.equal(await frame.getByRole("menuitem", { name: "Put on screen" }).count(), 0);
     await page.keyboard.press("Escape");
@@ -82,8 +82,9 @@ try {
     await frame.getByRole("region", { name: "Live session: Offsite ideas" }).waitFor();
     await frame.getByText("This session has not started.").waitFor({ state: "detached" });
 
-    await frame.getByRole("button", { name: "Raise hand" }).click();
-    await frame.getByRole("list", { name: "People in this session" }).getByText("Hand up").waitFor();
+    // Alone in a session of your own there is nobody to raise a hand to; the host's own controls are there.
+    assert.equal(await frame.getByRole("button", { name: "Raise hand" }).count(), 0);
+    await frame.getByRole("button", { name: "End", exact: true }).waitFor();
 
     await cardMenu("Hack week", "Put on screen");
     const stage = frame.getByRole("region", { name: "On screen for everyone" });
@@ -145,7 +146,8 @@ try {
     const into = await t.open(APP, { w: 1180, h: 760, params: words });
     const sheet = into.frame.getByRole("dialog", { name: "Add to a session" });
     await sheet.getByText("From Notes: Reading list").waitFor();
-    await sheet.getByRole("checkbox", { name: "Lunch" }).uncheck({ force: true });
+    await sheet.locator("label", { hasText: "Lunch" }).click();
+    assert.equal(await sheet.getByRole("checkbox", { name: "Lunch" }).isChecked(), false);
     // The one that is on is chosen first; the person picks another, and its second lane.
     assert.equal(await sheet.getByRole("radio", { name: /^Design review: planner/ }).isChecked(), true);
     await sheet.getByText("Offsite ideas").click();

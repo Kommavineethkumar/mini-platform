@@ -26,6 +26,8 @@ put("cd:c:lamps", detail("cover", "lamps", { cover: "violet" }));
 put("cd:n:music", detail("notes", "music", { text: "Ask Mira first." }, ana));
 put("a:rain:u1", { t: "answer", card: "rain", text: "The school hall is ours until six", by: ana, at: T + 20 * MIN });
 
+// The real host (--binary) has no app until it is installed; the dev host has every one.
+await t.host.install?.(APP);
 const { token } = await post(`/api/v1/apps/${APP}/token`, {}, t.host.shellToken);
 const rows = (room, list) => Promise.all(list.map((e, i) => post("/api/v1/cap/storage.kv/set", { key: `collab/v1/p/${room}/e/${e.id}`, value: { value: e.value, seq: i + 1, by: "me", at: e.value.at ?? T } }, token)));
 await rows("sessions", [{ id: SESSION, value: { title: "Spring fair", kind: KIND, by: ana, at: T } }]);
