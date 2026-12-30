@@ -80,8 +80,8 @@ describe("the days", () => {
     const { out, dates } = await ask(launch());
     expect(Object.keys(ICONS)).toContain(out.icon);
     expect(dates).toEqual([
-      { id: "milestone/m1/2027-03-12", title: "Public launch · Spring launch", day: "2027-03-12", detail: "Milestone", open: { view: "main", params: { section: "projects", project: "p1", milestone: "m1" } } },
-      { id: "target/p1/2027-03-31", title: "Spring launch: target date", day: "2027-03-31", open: { view: "main", params: { section: "projects", project: "p1" } } },
+      { id: "milestone/m1", title: "Public launch · Spring launch", day: "2027-03-12", detail: "Milestone", open: { view: "main", params: { section: "projects", project: "p1", milestone: "m1" } } },
+      { id: "target/p1", title: "Spring launch: target date", day: "2027-03-31", open: { view: "main", params: { section: "projects", project: "p1" } } },
     ]);
     // The Portal's own reader of view params takes each of them whole.
     for (const d of dates) expect(placeOf(d.open.params)).toEqual({ section: "projects", params: Object.fromEntries(Object.entries(d.open.params ?? {}).filter(([k]) => k !== "section")) });

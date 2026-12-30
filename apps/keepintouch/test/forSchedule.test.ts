@@ -35,6 +35,16 @@ it("gives birthdays, other dates and the days to say hello, by name alone", asyn
   // A range over more than a year has a yearly date twice, once for each year.
   expect((await dates("2026-12-24", "2028-01-20")).filter((d) => d.title === "Ravi's birthday").map((d) => d.day)).toEqual(["2027-01-02", "2028-01-02"]);
 });
+it("keeps a date's id when its name or its day is put right, in any script", async () => {
+  const name = "می\u200cنا", { person } = await run("keepintouch.person.add.v1", { name, birthday: "1986-02-02", dates: [{ title: "Wedding", date: "2014-06-02", yearly: true }, { title: "Moves in", date: "2027-03-01", yearly: false }] } as never);
+  const seen = async () => (await dates("2026-12-24", "2027-12-31")).filter((d) => !d.id.endsWith("/hello"));
+  const before = await seen();
+  expect(before.map((d) => [d.title, d.day])).toEqual([[`${name}'s birthday`, "2027-02-02"], ["Moves in", "2027-03-01"], ["Wedding", "2027-06-02"]]);
+  await run("keepintouch.person.update.v1", { id: person.id, name: "Mina", birthday: "1986-02-12", dates: [{ title: "Wedding day", date: "2014-06-12", yearly: true }, { title: "Moves in", date: "2027-03-05", yearly: false }] } as never);
+  const after = await seen();
+  expect(after.map((d) => d.day)).toEqual(["2027-02-12", "2027-03-05", "2027-06-12"]);
+  expect(after.map((d) => d.id)).toEqual(before.map((d) => d.id));
+});
 it("puts a hello that is late today, and one put off on its later day", async () => {
   const { person } = await run("keepintouch.person.add.v1", { name: "Asha", every: "week" });
   await run("keepintouch.talked.v1", { id: person.id, date: "2026-12-01" });

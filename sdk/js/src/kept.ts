@@ -176,7 +176,14 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const CONTROL_G = /[\u0000-\u001f\u007f-\u009f]+/g;
 /** Characters that change how the text around them reads (bidi overrides and isolates, zero-width marks, BOM). */
-const INVISIBLE_G = /[​-‏‪-‮⁠-⁩﻿]/g;
+const INVISIBLE_G = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+/**
+ * The two joiners (U+200C, U+200D) are part of how Persian, Hindi and many more are spelled, and hold an emoji of several together:
+ * one stays behind a letter of such a script or an emoji. Alone, in a row or in Latin letters it shows nothing and goes.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ASCII as a whole
+const JOINER_G = /([^\u0000-\u007f\s\u200c\u200d][\u200c\u200d])|[\u200c\u200d]/g;
+const seen = (s: string): string => s.replace(INVISIBLE_G, "").replace(JOINER_G, (_, stays?: string) => stays ?? "");
 const SOURCE_ID = /^[a-z0-9-]{1,32}$/;
 const ICON_NAME = /^[a-z0-9-]{1,40}$/;
 const VIEW_ID = /^[A-Za-z0-9._-]{1,64}$/;
@@ -209,7 +216,7 @@ export function keptLine(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
   // A string far over the limit is cut before it is scanned, so a megabyte of text costs no more than its first part.
   const head = v.length > max * 4 + 64 ? v.slice(0, max * 4 + 64) : v;
-  const s = head.replace(INVISIBLE_G, "").replace(CONTROL_G, " ").replace(/\s+/g, " ").trim();
+  const s = seen(head).replace(CONTROL_G, " ").replace(/\s+/g, " ").trim();
   const out = cut(s, max);
   return out ? out : null;
 }
@@ -468,7 +475,7 @@ export function parseKeptAbout(raw: unknown, perSection: number = KEPT_LIMITS.se
 export function keptText(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
   const head = v.length > max * 4 + 64 ? v.slice(0, max * 4 + 64) : v;
-  const lines = head.replace(INVISIBLE_G, "").replace(/\r\n?|[\u2028\u2029]/g, "\n").split("\n")
+  const lines = seen(head).replace(/\r\n?|[\u2028\u2029]/g, "\n").split("\n")
     .map((l) => l.replace(CONTROL_G, " ").replace(/\s+/g, " ").trim());
   const s = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   const out = cut(s, max);

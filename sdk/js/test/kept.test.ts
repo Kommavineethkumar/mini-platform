@@ -261,6 +261,15 @@ describe("findKeptProviders: the apps the action catalogue says answer kept.item
 });
 
 describe("keptLine", () => {
+  it("keeps the joiners that a word or an emoji is written with, and none that only hide", () => {
+    for (const word of ["می\u200cخواهم", "ವಿ\u200cಜಯ", "ශ්\u200dරී", "\u{1F468}\u200d\u{1F469}\u200d\u{1F467}", "❤️\u200d\u{1F525}"]) {
+      expect(keptLine(word, 80)).toBe(word);
+      expect(keptText(`${word}\n${word}`, 80)).toBe(`${word}\n${word}`);
+    }
+    expect(keptLine("pay\u200cpal\u200d.com", 80)).toBe("paypal.com");
+    expect(keptLine("می\u200c\u200c\u200dخ", 80)).toBe("می\u200cخ");
+    for (const nothing of ["\u200c", "\u200d \u200c\u200d", "\u200b\u200c\u2060\u200d"]) expect(keptLine(nothing, 80)).toBeNull();
+  });
   it("bounds the work on a huge string", () => {
     const t = performance.now();
     expect(keptLine(`${"a ".repeat(5_000_000)}`, 10)).toBe("a a a a a");

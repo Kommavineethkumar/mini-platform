@@ -68,7 +68,7 @@ export async function datesOfProjects(org: string, read: DateReads, now = Date.n
   const going = workspaces.flatMap((w) => w.projects).flatMap((p) => { const plan = plans.get(p.id); return plan && !plan.closed ? [{ id: p.id, name: p.name, ...plan }] : []; });
   const put = (id: string, title: string, due: string, open: Record<string, string>, what?: string): DateItem => {
     const late = due < today, detail = [what, late && dueText(due, today)].filter(Boolean).join(", ");
-    return { id: `${id}/${due}`, title, day: late ? today : due, ...(detail ? { detail } : {}), open: { view: "main", params: { section: "projects", ...open } } };
+    return { id, title, day: late ? today : due, ...(detail ? { detail } : {}), open: { view: "main", params: { section: "projects", ...open } } };
   };
   // A target date that passed with nothing left to do is history, as on the Projects page.
   const targets = going.flatMap((p) => (p.target && !(p.target < today && p.allDone)
