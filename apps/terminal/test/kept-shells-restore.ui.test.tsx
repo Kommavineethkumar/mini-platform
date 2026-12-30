@@ -10,6 +10,9 @@ const fixture = vi.hoisted(() => ({
   bound: [] as string[],
   sessions: [] as Record<string, unknown>[],
   layout: undefined as unknown,
+  /** So many times the storage does not answer when the arrangement is asked for. */
+  unread: 0,
+  wrote: [] as unknown[],
   settings: {} as Record<string, unknown>,
   spawn: vi.fn(async (_: unknown) => { fixture.sessions = [{ id: "new", status: "running", shell: "/bin/zsh" }]; return { id: "new" }; }),
   pasted: [] as string[],
@@ -23,7 +26,7 @@ vi.mock("@mini/sdk", () => ({
     handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: async () => fixture.sessions.map((s) => ({ ...s })), kill: vi.fn(), keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
-    kv: { get: async (key: string) => (key === "layout/v1" ? fixture.layout : undefined), set: async () => {}, delete: async () => {} },
+    kv: { get: async (key: string) => { if (key !== "layout/v1") return undefined; if (fixture.unread-- > 0) throw new Error("storage is busy"); return fixture.layout; }, set: async (key: string, value: unknown) => { if (key === "layout/v1") fixture.wrote.push(value); }, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: vi.fn(), toastError: vi.fn() },
     updateSettings: vi.fn(async () => {}),
   },
@@ -64,6 +67,8 @@ afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove();
   fixture.bound = [];
+  fixture.unread = 0;
+  fixture.wrote = [];
 });
 
 const running = (id: string) => ({ id, customName: `Kept ${id}`, status: "running", shell: "/bin/zsh" });
@@ -102,4 +107,30 @@ it("with past commands kept, it names the command and puts it at a new prompt, n
   await vi.waitFor(() => expect(fixture.pasted).toEqual(["npm test"]), { timeout: 5_000 });
   expect(fixture.spawn).toHaveBeenCalledTimes(1);
   delete fixture.settings.persistHistory;
+});
+
+const saved = () => ({ tabs: [{ key: "t1", name: "Shop", layout: split, focus: "kept" }], active: "t1", schemes: {}, places: {} });
+
+it("asks again for the arrangement when storage does not answer the first time", async () => {
+  fixture.layout = saved();
+  fixture.unread = 1;
+  fixture.sessions = [running("kept")];
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.bound).toContain("kept"), { timeout: 3000 });
+  expect(root.querySelector('[role="tab"]')?.textContent).toContain("Shop");
+  expect(root.textContent).toContain("Session ended");
+});
+
+it("writes nothing over an arrangement it could not read", async () => {
+  fixture.layout = saved();
+  fixture.unread = 1000;
+  fixture.sessions = [running("kept")];
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  // The shell is there to work in all the same.
+  await vi.waitFor(() => expect(fixture.bound).toContain("kept"), { timeout: 5000 });
+  await act(async () => { await new Promise((r) => setTimeout(r, 1500)); });
+  await act(async () => { render(null, root); });
+  expect(fixture.wrote).toEqual([]);
 });

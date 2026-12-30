@@ -159,6 +159,11 @@ function download(name: string, text: string): boolean {
 }
 
 const kvGet = async <T,>(key: string): Promise<T | undefined> => { try { return await mini.kv.get<T>(key); } catch { return undefined; } };
+/** The same, asked again twice when storage does not answer (not when it may not), and it throws when it never did. */
+const kvAsk = async <T,>(key: string): Promise<T | undefined> => {
+  for (const wait of [150, 600]) { try { return await mini.kv.get<T>(key); } catch (e) { if (String((e as { code?: unknown } | null)?.code).startsWith("capability")) throw e; await new Promise((r) => setTimeout(r, wait)); } }
+  return mini.kv.get<T>(key);
+};
 // Storage is a convenience here: without it (no grant, an old host) Terminal still works, it just does not remember.
 const kvSet = async (key: string, v: unknown) => { try { await mini.kv.set(key, v); } catch { /* not remembered */ } };
 /** Claude Code's own record of a session's conversation, from a host that can read it; `null` from one that cannot. */
@@ -407,7 +412,10 @@ export function App() {
   const places = useRef<Record<string, Place>>({});
   /** What was run last in each pane and how it ended (keptRun.ts), for the ones whose shell is gone when Terminal opens again. */
   const runs = useRef<Record<string, LastRun>>({});
+  /** Storage never said what was kept: it is left as it is, and this arrangement is not remembered. */
+  const layoutUnread = useRef(false);
   const saveLayout = useRef(debounce(() => {
+    if (layoutUnread.current) return;
     const keep = new Set(tabsRef.current.flatMap((t) => panes(t.layout)));
     const sch = Object.fromEntries(Object.entries(schemes.current).filter(([id]) => keep.has(id)));
     const where = Object.fromEntries(Object.entries(places.current).filter(([id]) => keep.has(id)));
@@ -1633,7 +1641,7 @@ export function App() {
         void keptHistory.read().then(() => { if (!dead) past.linesRead(); });
       } else past.linesRead();
       const [saved, prof] = await Promise.all([
-        kvGet<{ tabs?: unknown; active?: unknown; fronts?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY),
+        kvAsk<{ tabs?: unknown; active?: unknown; fronts?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY).catch(() => { layoutUnread.current = true; return undefined; }),
         mini.kv.get<unknown>(PROFILES_KEY).then((raw) => ({ ok: true as const, raw }), () => ({ ok: false as const })),
         // Fonts in parallel with KV & PTY list: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
         fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
