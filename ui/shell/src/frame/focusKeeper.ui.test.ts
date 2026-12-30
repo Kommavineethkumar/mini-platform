@@ -188,6 +188,20 @@ describe("focus keeper", () => {
     });
   });
 
+  // Chrome gives a press in an app that came into sight a moment ago to the frame itself, in this page.
+  it("keeps the keyboard in an app that is pressed the moment it comes into sight", () => {
+    const frame = el('<iframe data-item="a" tabindex="0"></iframe>');
+    byId("pane-a").append(frame);
+    const press = () => { const e = new MouseEvent("mousedown", { bubbles: true, cancelable: true }); frame.dispatchEvent(e); return e.defaultPrevented; };
+    frame.focus();
+    expect(press()).toBe(true);
+    expect(document.activeElement).toBe(frame);
+    byId("search").focus();
+    expect(press()).toBe(true);
+    expect(document.activeElement).toBe(frame);
+    expect(byId("search").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))).toBe(true);
+  });
+
   it("does nothing after it is stopped", async () => {
     byId("close-tab").focus();
     stop();

@@ -126,6 +126,18 @@ export function frameHidden(frame: HTMLElement): void {
   requestAnimationFrame(() => focusFront(undefined, there));
 }
 
+/**
+ * For about a quarter of a second after a view comes into sight, Chrome does not know yet that the pointer is over the app: a press
+ * lands on the page around it, on the frame itself. Such a press must not take the keyboard out of the app, where the person had just
+ * been put: everything they typed next would go nowhere.
+ */
+function onFramePress(e: MouseEvent): void {
+  const t = e.target;
+  if (!(t instanceof HTMLIFrameElement) || !t.dataset.item) return;
+  e.preventDefault();
+  if (document.activeElement !== t) t.focus({ preventScroll: true });
+}
+
 /** Watch `root` (the shell). Returns the function that stops. */
 export function installFocusKeeper(root: HTMLElement = document.body): () => void {
   let last: HTMLElement | null = null;
@@ -184,6 +196,7 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
   document.addEventListener("focusin", onFocusIn);
   document.addEventListener("keydown", onKey, true);
   document.addEventListener("pointerdown", onPointer, true);
+  document.addEventListener("mousedown", onFramePress, true);
   watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden", "inert"] });
-  return () => { document.removeEventListener("focusin", onFocusIn); document.removeEventListener("keydown", onKey, true); document.removeEventListener("pointerdown", onPointer, true); byKey = false; watch.disconnect(); last = null; };
+  return () => { document.removeEventListener("focusin", onFocusIn); document.removeEventListener("keydown", onKey, true); document.removeEventListener("pointerdown", onPointer, true); document.removeEventListener("mousedown", onFramePress, true); byKey = false; watch.disconnect(); last = null; };
 }
