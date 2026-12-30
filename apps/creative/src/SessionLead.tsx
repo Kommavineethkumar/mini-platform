@@ -4,6 +4,7 @@ import type { JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, motionLevel, peerHue, useLiveSession } from "@mini/kit";
 import { mini, type LiveSession } from "@mini/sdk";
+import { roomNow } from "./roomClock";
 import { calledText, calling, followsHost, followText, freshCall, leadLab, leadSaid, leading, shortName, type Lead } from "./lead";
 import type { Person } from "./model";
 import "./SessionLead.css";
@@ -95,7 +96,7 @@ export function LeadControls({ live, lead, me, write, board, showCard, cardText 
     const before = seen.current;
     seen.current = lead?.call ?? 0;
     if (before === null || hosting || !host || !lead?.card) return;
-    if (!freshCall(lead, before, host.id, Date.now())) return;
+    if (!freshCall(lead, before, host.id, roomNow())) return;
     setPaused(false);
     showCard(lead.card);
     say(calledText(host.name, cardText(lead.card)));
@@ -106,8 +107,8 @@ export function LeadControls({ live, lead, me, write, board, showCard, cardText 
 
   if (hosting) {
     const on = followsHost(lead, me.id);
-    const toggle = () => write(leading(lead, !on, me, Date.now()));
-    const bring = () => { if (myFocus) write(calling(lead, myFocus, me, Date.now())); };
+    const toggle = () => write(leading(lead, !on, me, roomNow()));
+    const bring = () => { if (myFocus) write(calling(lead, myFocus, me, roomNow())); };
     return (
       <div class={`lead-row host${on ? " on" : ""}`}>
         <Button size="sm" kind="ghost" icon="cursor" pressed={on} onClick={toggle}
@@ -204,7 +205,7 @@ export function LeadMark({ live, lead, host: board }: { live: LiveSession; lead:
     const before = seen.current;
     seen.current = lead?.call ?? 0;
     if (before === null || !host || snap?.canControl || !lead?.card) return;
-    if (!freshCall(lead, before, host.id, Date.now())) return;
+    if (!freshCall(lead, before, host.id, roomNow())) return;
     setRipple({ card: lead.card, n: lead.call });
     // With less motion there is no ripple to end, so it goes after a moment either way.
     const t = setTimeout(() => setRipple(null), RIPPLE_MS);
