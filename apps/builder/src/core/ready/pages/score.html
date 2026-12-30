@@ -275,24 +275,27 @@ function keep() {
 }
 /** Every change goes through here, so each can be taken back. */
 function change(what, act) {
-  steps.push({ what, games: JSON.stringify(games), currentId, draft: JSON.stringify(draft) });
-  steps = steps.slice(-40);
+  const step = { what, was: JSON.stringify({ games, currentId, draft }) };
+  steps = [...steps, step].slice(-40);
   act();
   const game = current();
   if (game) settle(game);
+  step.after = JSON.stringify({ games, currentId, draft });
   keep();
   draw();
 }
-function undo() {
-  const step = steps.pop();
-  if (!step) return;
-  games = JSON.parse(step.games);
-  currentId = step.currentId;
-  draft = JSON.parse(step.draft);
+/** Takes one change back, the last one or the one a line with Undo is about. What was added and typed since stays. */
+function undo(step = steps[steps.length - 1]) {
+  if (!steps.includes(step)) return;
+  steps = steps.filter((s) => s !== step);
+  ({ games, currentId, draft } = undoneIn(JSON.parse(step.was), JSON.parse(step.after), { games, currentId, draft }));
+  if (current()) settle(current());
   setup = null;
   keep();
   draw();
 }
+/** For the line with Undo: this change, whatever comes after it. */
+const undoLast = () => { const step = steps[steps.length - 1]; return () => undo(step); };
 const freshDraft = (game) => ({ game: game.id, rows: Object.fromEntries(game.players.map((p) => [p.id, { text: "", minus: false }])) });
 
 // ---- Who is playing --------------------------------------------------------------------------
@@ -400,7 +403,7 @@ $("setup").addEventListener("submit", (e) => {
     for (const p of game.players) if (!draft.rows[p.id]) draft.rows[p.id] = { text: "", minus: false };
     setup = null;
   });
-  if (gone) undoToast("Game changed. A player left the table", undo);
+  if (gone) undoToast("Game changed. A player left the table", undoLast());
 });
 $("add-person").addEventListener("click", () => {
   if (!setup) return;
@@ -579,7 +582,7 @@ $("fix-form").addEventListener("submit", (e) => {
 $("fix-remove").addEventListener("click", () => {
   $("fix").close();
   change("removing the round", () => { const g = current(); g.rounds = g.rounds.filter((r) => r.id !== fixing); });
-  undoToast("Round removed", undo);
+  undoToast("Round removed", undoLast());
 });
 $("fix-cancel").addEventListener("click", () => $("fix").close());
 
@@ -609,7 +612,7 @@ function drawPast() {
         el("button", { class: "button", type: "button", onclick: () => startGame(g) }, "Play again"),
         el("button", { class: "button quiet danger", type: "button", onclick: () => {
           change("removing the game", () => { games = games.filter((x) => x.id !== g.id); if (currentId === g.id) currentId = null; });
-          undoToast("Game removed", undo);
+          undoToast("Game removed", undoLast());
         } }, "Remove")));
   }));
 }
@@ -657,15 +660,15 @@ $("other").addEventListener("click", () => { openSetup("new"); draw(); $("people
 $("end-game").addEventListener("click", () => {
   if (!current()) return;
   change("ending the game", () => { const g = current(); g.ended = Date.now(); g.by = "hand"; });
-  undoToast("Game ended", undo);
+  undoToast("Game ended", undoLast());
 });
 $("again").addEventListener("click", () => { if (current()) startGame(current()); });
 $("keep-on").addEventListener("click", () => {
   if (!current()) return;
   change("going on", () => { const g = current(); if (g.by === "target") g.target = null; g.ended = null; g.by = null; draft = freshDraft(g); });
-  undoToast("The game goes on without an end", undo);
+  undoToast("The game goes on without an end", undoLast());
 });
-$("undo").addEventListener("click", undo);
+$("undo").addEventListener("click", () => undo());
 let sized = 0;
 window.addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => { if (current() && !setup && view === "play") drawLines(current()); }, 120); });
 
