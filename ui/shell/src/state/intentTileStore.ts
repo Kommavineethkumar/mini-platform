@@ -8,12 +8,13 @@ import { computed, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { lockedNow } from "./audience";
 import {
-  UNDO_MS, alternatives, readIntent, screenSig, tileLayout, viewsOf, type PanesPlan, type TileApp, type TileInput, type TilePlan, type TileResult,
+  UNDO_MS, alternatives, readIntent, screenSig, tileLayout, viewsOf, type PanesPlan, type TileApp, type TileInput, type TilePlan, type TileResult, type TileView,
 } from "./intentTile";
 import { labIntentTile } from "./labs";
 import type { ShellLayout } from "./layout";
 import { sameLayout, type LayoutHistory } from "./layoutHistory";
 import { isPrivateView } from "./layoutRecall";
+import { awayApps } from "./openApps";
 import { currentRoomId, enterRoom, leaveRoom, roomsState } from "./roomsStore";
 import { bundleEnv } from "./savedLayouts";
 import { activeWorkspaceId, appById, focusedId, itemTitle, layout, layoutHistory, maxPanes, newItemId, replaceLayout, slotsOf, toast, undoLayout } from "./store";
@@ -47,10 +48,16 @@ export function tileApps(): TileApp[] {
 export function tileInput(text: string): TileInput {
   const l = layout.value;
   const maxCols = maxPanes.value;
+  const apps = tileApps();
+  // The apps on screen just before this one: with one pane they are what "these two" means beside it.
+  const away = awayApps.value.flatMap((a): TileView[] => {
+    const viewId = a.item?.viewId ?? apps.find((x) => x.id === a.appId)?.view;
+    return viewId ? [{ id: `open:${a.appId}`, appId: a.appId, viewId, slot: "pane", title: a.title, focused: false, visible: false, away: true, ...(a.item && isPrivateView(a.item) ? { private: true } : {}) }] : [];
+  });
   return {
     text,
-    views: viewsOf(l, maxCols, focusedId.value, (v) => itemTitle(v).title, isPrivateView),
-    apps: tileApps(),
+    views: [...viewsOf(l, maxCols, focusedId.value, (v) => itemTitle(v).title, isPrivateView), ...away],
+    apps,
     rooms: roomsState.value.rooms.map((r) => ({ id: r.id, name: r.name })),
     maxCols,
     canDock: (appId, viewId) => slotsOf({ id: "", appId, viewId, slot: "pane" }).includes("dock"),

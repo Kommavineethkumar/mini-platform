@@ -116,6 +116,8 @@ export interface TileView {
   visible: boolean;
   /** A private pane: its title is never quoted back. */
   private?: boolean;
+  /** Its app is open but has no pane now (the sidebar's Open apps): placing it brings its waiting page back. */
+  away?: boolean;
 }
 /** An installed app the reader may open. */
 export interface TileApp {
@@ -237,6 +239,8 @@ function byPresence(views: readonly TileView[]): TileView[] {
 }
 /** The columns on screen, left to right (what "these two" points at). */
 const onScreen = (views: readonly TileView[]) => views.filter((v) => v.visible);
+/** What "these two" points at: the columns on screen, then (with one pane, say) the apps that were on screen just before. */
+const lately = (views: readonly TileView[]) => [...onScreen(views), ...views.filter((v) => v.away)];
 
 const titleWords = (v: TileView) => new Set(words(v.title).map(stem));
 const shortTitle = (t: string) => (t.length > 32 ? `${t.slice(0, 31).trimEnd()}…` : t);
@@ -253,11 +257,11 @@ function readClause(c: Clause, i: TileInput, used: Set<string>, missed: string[]
   const count = ws.map((w) => COUNT_WORDS[w]).find((n) => n !== undefined) ?? null;
   const appName = (id: string) => i.apps.find((a) => a.id === id)?.name ?? id.split(".").pop() ?? id;
   const viewPart = (v: TileView, word: string, r: Role, byTitle: boolean): TilePart => ({
-    ref: { id: v.id }, appId: v.appId, viewId: v.viewId, word, role: r,
+    ref: v.away ? { open: v.appId, view: v.viewId } : { id: v.id }, appId: v.appId, viewId: v.viewId, word, role: r,
     label: byTitle && v.title && !v.private ? `${appName(v.appId)} “${shortTitle(v.title)}”` : appName(v.appId),
   });
   const free = (v: TileView) => !used.has(v.id);
-  const take = (list: TilePart[]): Found[] => { for (const p of list) if ("id" in p.ref) used.add(p.ref.id); return list.map((part) => ({ part, dock })); };
+  const take = (list: TilePart[]): Found[] => { for (const p of list) used.add("id" in p.ref ? p.ref.id : i.views.find((v) => v.away && v.appId === p.appId)?.id ?? ""); return list.map((part) => ({ part, dock })); };
 
   // 1. Words that match an open view's title (only that app's views when the clause names an app: "notes about pricing").
   const named = ws.map((w) => ({ w, a: appOfWord(w, i.apps) })).find((x) => x.a);
@@ -279,7 +283,8 @@ function readClause(c: Clause, i: TileInput, used: Set<string>, missed: string[]
   // 2. "these two", "both", "this".
   const these = ws.find((w) => THESE_WORDS.has(w));
   if (these || (count && !nouns.length)) {
-    const list = onScreen(i.views).filter(free).slice(0, count ?? Math.max(2, onScreen(i.views).length));
+    const n = count ?? (ws.some((w) => COMPARE_WORDS.has(w)) ? 2 : null);
+    const list = (n ? lately(i.views) : onScreen(i.views)).filter(free).slice(0, n ?? Math.max(2, onScreen(i.views).length));
     if (list.length) return take(list.map((v) => viewPart(v, these ?? String(count), role ?? APP_ROLE[v.appId] ?? "named", false)));
   }
   const thisWord = ws.find((w) => THIS_WORDS.has(w));
@@ -346,7 +351,7 @@ function roomOf(text: string, rooms: readonly TileRoom[]): TileRoom | null {
 /** The views the plan does not place, by the name the because line uses. */
 function keptOut(i: TileInput, placed: Set<string>): string[] {
   const appName = (id: string) => i.apps.find((a) => a.id === id)?.name ?? id.split(".").pop() ?? id;
-  return i.views.filter((v) => v.slot !== "sidebar-panel" && !placed.has(v.id)).map((v) => appName(v.appId));
+  return i.views.filter((v) => v.slot !== "sidebar-panel" && !v.away && !placed.has(v.id)).map((v) => appName(v.appId));
 }
 
 /**

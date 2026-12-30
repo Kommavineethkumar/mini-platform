@@ -98,6 +98,9 @@ const atWork = computed<ReadonlyMap<string, string>>(() => {
   return out;
 });
 
+/** An app's view that waits out of sight (its newest, when it has several), if its page is still running. */
+const waitingView = (appId: string) => parked.value.filter((p) => p.item.appId === appId && (!p.context || sameContext(p.context, activeContext.value))).sort((a, b) => b.lastActive - a.lastActive)[0];
+
 /** The rows the sidebar draws. An app that is not installed or is turned off here is left out, and is back when the app is. */
 export const openRows = computed<OpenRow[]>(() => {
   const front = frontId();
@@ -110,7 +113,7 @@ export const openRows = computed<OpenRow[]>(() => {
     const items = layout.value.items.filter((i) => i.appId === o.appId && counts(i));
     const item = items.find((i) => i.id === focused.value?.id) ?? items[0];
     // Hidden, it is what it last said it was showing (its newest view, when it has several).
-    const waiting = item ? undefined : parked.value.filter((p) => p.item.appId === o.appId && (!p.context || sameContext(p.context, activeContext.value))).sort((a, b) => b.lastActive - a.lastActive)[0];
+    const waiting = item ? undefined : waitingView(o.appId);
     const said = item ? titles.value[item.id] : waiting && parkedTitle(waiting.item.id);
     const name = app.manifest.name;
     const title = [said?.title, said?.subtitle].find((t) => t && t !== name) ?? "";
@@ -118,6 +121,12 @@ export const openRows = computed<OpenRow[]>(() => {
     out.push({ appId: o.appId, name, at: o.at, title, shown: shown.has(o.appId), front: o.appId === front, calls: kind === "needs" || !!badges.value[o.appId], asks: kind === "needs", working: kind === "working" || working.has(o.appId) });
   }
   return out;
+});
+
+/** The open apps with no view in a pane or the dock, the one last in front first, each with the view that waits (when it still runs). */
+export const awayApps = computed(() => {
+  const here = new Set(layout.value.items.filter(counts).map((i) => i.appId));
+  return openRows.value.filter((r) => !here.has(r.appId)).sort((a, b) => b.at - a.at).map((r) => ({ appId: r.appId, title: r.title, at: r.at, item: waitingView(r.appId)?.item }));
 });
 
 /** Is there anywhere to switch to? One open app that is already in front needs no list. */

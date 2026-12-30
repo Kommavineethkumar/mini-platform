@@ -12,6 +12,7 @@ import { labIntentTile } from "../state/labs";
 import { protection } from "../state/lock";
 import { columns, dockOf, type ShellLayout } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
+import { openList, resetOpenAppsForTest } from "../state/openApps";
 import { emptyRooms, type Room } from "../state/rooms";
 import { __resetRoomsForTests, CURRENT_KEY, currentRoomId, roomsState } from "../state/roomsStore";
 import { apps, dockSpan, focusedId, layout, layoutHistory, maxPanes, swapItems, toasts, winW } from "../state/store";
@@ -87,6 +88,16 @@ afterEach(() => {
 });
 
 describe("with the lab off", () => {
+  it("“compare these two” with one pane sets the app in front beside the one opened before it, and Undo puts one pane back", () => {
+    labIntentTile.value = true;
+    openList.value = [{ appId: BROWSER_APP, at: 5 }, { appId: NOTES_APP, at: 9 }, { appId: TERMINAL_APP, at: 12 }];
+    arrangeWords("compare these two");
+    expect(shown()).toEqual([TERMINAL_APP, NOTES_APP]);
+    act(() => { expect(undoIntent()).toBe(true); });
+    expect(shown()).toEqual([TERMINAL_APP]);
+    resetOpenAppsForTest();
+  });
+
   it("shows no field, offers no rows and arranges nothing", () => {
     mount();
     expect(root.querySelector(".it")).toBeNull();

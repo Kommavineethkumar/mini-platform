@@ -42,6 +42,18 @@ describe("intent tiling: reading the words", () => {
     expect(p.lines.at(-1)).toBe("Nothing was closed: Notes stays open out of sight, and Undo arrangement brings the old desk back.");
   });
 
+  it("compare these two with one pane: the view in front and the app that was there just before, which is opened again", () => {
+    const away = { slot: "pane" as const, visible: false, away: true };
+    const views = [view("n", NOTES_APP, "Budget", { focused: true }), view("open:b", BROWSER_APP, "Venues", away), view("open:s", "dev.mini.schedule", "", away)];
+    const p = panes("compare these two", views);
+    expect(p.cols.map((c) => c.ref)).toEqual([{ id: "n" }, { open: BROWSER_APP, view: "main" }]);
+    expect(p.because).toBe("Because “compare” sets Notes and Browser side by side at the same size.");
+    expect(p.lines.at(-1)).toBe("Nothing was closed, and Undo arrangement brings the old desk back.");
+    // Its title finds it too, and two clauses never place it twice.
+    expect(panes("write while reading venues", views).cols.map((c) => c.ref)).toEqual([{ id: "n" }, { open: BROWSER_APP, view: "main" }]);
+    expect(panes("just this", views).cols.map((c) => c.ref)).toEqual([{ id: "n" }]);
+  });
+
   it("write the reply while reading the thread: the writer leads, the thread stays beside it", () => {
     const views = [view("t", BROWSER_APP, "Re: launch thread"), view("n", NOTES_APP, "Draft", { focused: true })];
     const p = panes("write the reply while reading the thread", views);
