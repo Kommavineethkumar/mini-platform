@@ -241,7 +241,7 @@ function isWs(c: number): boolean {
 }
 
 /** A picture of this workspace as a note names it: `![label](Pictures/name.png)`. A web address or a path from the disk's top is not one. */
-const PICTURE = /!\[([^\]\n]*)\]\((?![a-z][\w+.-]*:|\/)[^()\s]+\.(?:png|jpe?g|webp|gif)\)/gi;
+const PICTURE = /!\[([^\]\n]{0,1000})\]\((?![a-z][\w+.-]*:|\/)[^()\s]+\.(?:png|jpe?g|webp|gif)\)/gi;
 /** `line` without the pictures in it: the words that are left are what it says. */
 export const withoutPictures = (line: string): string => (line.includes("![") ? line.replace(PICTURE, " ").trim() : line);
 /** A line that holds pictures and nothing else. */

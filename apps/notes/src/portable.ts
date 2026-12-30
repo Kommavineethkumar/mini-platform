@@ -80,7 +80,7 @@ const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const INLINE_RE = new RegExp([
   "(`+)([\\s\\S]*?)\\1", // 1 2: code span
   WIKI_LINK, // 3 4: [[title|shown]]
-  "!?\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture
+  "!?\\[([^\\]\\n]{0,1000})\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture
   "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
   "~~([^~\\n]+)~~", // 8: struck
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
@@ -184,9 +184,15 @@ const alignOf = (rule: string): string => {
   const side = r.startsWith(":") && r.endsWith(":") ? "center" : r.endsWith(":") ? "right" : r.startsWith(":") ? "left" : "";
   return side ? ` style="text-align:${side}"` : "";
 };
+/** Quotes inside quotes that are written as such, as in the preview; the marks past them are words. */
+const QUOTES_DEEP = 40;
+let deep = 0;
 const line = (lines: string[], i: number): string => lines[i] ?? "";
 const isTableStart = (lines: string[], i: number) => line(lines, i).includes("|") && i + 1 < lines.length && line(lines, i + 1).includes("-") && TABLE_RULE.test(line(lines, i + 1)) && cells(line(lines, i + 1)).length === cells(line(lines, i)).length;
 const startsBlock = (lines: string[], i: number) => { const t = line(lines, i); return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i) || (startsFormula(t) && !!formulaAt((k) => lines[k], i)); };
+
+/** What is in a quote or a box. */
+const inQuote = <T,>(make: () => T): T => { deep++; try { return make(); } finally { deep--; } };
 
 function blocks(lines: string[]): string[] {
   const out: string[] = [];
@@ -217,17 +223,17 @@ function blocks(lines: string[]): string[] {
 
     if (RULE.test(text)) { out.push("<hr>"); i++; continue; }
 
-    if (QUOTE.test(text)) {
+    if (QUOTE.test(text) && deep < QUOTES_DEEP) {
       const box = boxAt((k) => lines[k], i);
       if (box) {
-        const title = box.head.title ? inline(box.head.title) : "", inside = (ls: readonly string[]) => (mail?.blocks ?? ((t: string) => blocks(t.split("\n")).join("\n")))(ls.join("\n"));
+        const title = box.head.title ? inline(box.head.title) : "", inside = (ls: readonly string[]) => inQuote(() => (mail?.blocks ?? ((t: string) => blocks(t.split("\n")).join("\n")))(ls.join("\n")));
         out.push(box.head.look === "columns" ? columnsHtml(box.head, title, columnLines(box.body).map(inside), !!mail) : boxHtml(box.head, title, inside(box.body), mail));
         i = box.to;
         continue;
       }
       const inner: string[] = [];
       while (i < lines.length && QUOTE.test(line(lines, i))) { inner.push(line(lines, i).match(QUOTE)?.[1] ?? ""); i++; }
-      out.push(`<blockquote>${blocks(inner).join("\n")}</blockquote>`);
+      out.push(`<blockquote>${inQuote(() => blocks(inner)).join("\n")}</blockquote>`);
       continue;
     }
 

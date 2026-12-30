@@ -33,7 +33,7 @@ export function pictureLink(label: string, path: string): string {
   return `![${said}](${path.replace(/[\s%()<>[\]#?"`|]/g, (c) => (c === "(" ? "%28" : c === ")" ? "%29" : encodeURIComponent(c)))})`;
 }
 
-const ONE = /!\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+const ONE = /!\[([^\]\n]{0,1000})\]\(([^)\s]+)\)/g;
 /** The pictures of a line that holds nothing else, or null. */
 export function pictureRow(line: string): NotePicture[] | null {
   if (!line.includes("![")) return null;

@@ -101,12 +101,14 @@ export interface PictureDraw {
 
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null; /** The code kept in the note, by the line it starts on. */ pieces?: ReadonlyMap<number, CodeBlock>; /** The lines of the whole text as written. */ written?: readonly string[] };
+type Ctx = Omit<MarkdownProps, "text"> & { /** How many quotes and boxes this is inside of. */ deep?: number; inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null; /** The code kept in the note, by the line it starts on. */ pieces?: ReadonlyMap<number, CodeBlock>; /** The lines of the whole text as written. */ written?: readonly string[] };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
+/** Quotes inside quotes that are drawn as such; the marks past them are words. A pasted line of thousands of ">" must not stop the page. */
+const QUOTES_DEEP = 40;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 
@@ -323,7 +325,8 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
 
     if (RULE.test(text)) { out.push(<hr data-block-line={lines[i]?.n} />); i++; continue; }
 
-    if (QUOTE.test(text)) {
+    if (QUOTE.test(text) && (c.deep ?? 0) < QUOTES_DEEP) {
+      const deep = (c.deep ?? 0) + 1;
       const inner: Line[] = [];
       const at = lines[i]?.n, piece = c.code && at !== undefined ? c.pieces?.get(at) : undefined;
       if (piece && c.code) { out.push(<CodeCard block={piece} cards={c.code} />); while ((lines[i]?.n ?? Infinity) <= piece.to) i++; continue; }
@@ -333,13 +336,13 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         if (box.head.look === "columns") {
           const say = (l: Line | undefined) => ({ n: l?.n, text: l ? c.written?.[l.n] ?? "" : "" });
           out.push(<ColumnsView head={box.head} title={box.head.title ? inline(box.head.title, c) : null} first={say(lines[i])} last={say(lines[box.to - 1])} onChange={c.readOnly ? undefined : c.onChangeLine}
-            columns={columnsIn(box.body).map((k) => { const own = inside.slice(k.from, k.to); return { filled: own.some((l) => l.text.trim()), drawn: blocks(own, { ...c, note: false, table: undefined, lineEnd: undefined }) }; })} />);
+            columns={columnsIn(box.body).map((k) => { const own = inside.slice(k.from, k.to); return { filled: own.some((l) => l.text.trim()), drawn: blocks(own, { ...c, deep, note: false, table: undefined, lineEnd: undefined }) }; })} />);
           i = box.to;
           continue;
         }
         out.push(
           <BoxView head={box.head} title={box.head.title ? inline(box.head.title, { ...c, inLink: box.head.fold !== "" ? true : c.inLink, ...(box.head.fold ? { onWikiLink: undefined, onTag: undefined } : {}) }) : null} filled={filled} line={at} written={at === undefined ? "" : c.written?.[at] ?? ""} onChange={c.readOnly ? undefined : c.onChangeLine}>
-            {filled && blocks(inside, { ...c, note: false, table: undefined, lineEnd: undefined })}
+            {filled && blocks(inside, { ...c, deep, note: false, table: undefined, lineEnd: undefined })}
           </BoxView>,
         );
         i = box.to;
@@ -348,7 +351,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (i < lines.length && QUOTE.test(lines[i].text)) { inner.push({ text: lines[i].text.match(QUOTE)![1], n: lines[i].n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
-      out.push(<blockquote dir={sideOf(inner[0]?.text ?? "")} class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
+      out.push(<blockquote dir={sideOf(inner[0]?.text ?? "")} class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, deep, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 

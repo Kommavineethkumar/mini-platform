@@ -5,7 +5,7 @@ import { pictureLink, type NotePicture } from "../pictures/model";
 
 export type NoteRecording = NotePicture;
 const EXTENSION = /\.(webm|ogg|m4a)$/i;
-const ONE = /!\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+const ONE = /!\[([^\]\n]{0,1000})\]\(([^)\s]+)\)/g;
 
 /** The workspace path a Markdown address names when it is a recording, or null. The same care as with a picture's (pictures/model.ts). */
 export function recordingPath(url: unknown): string | null {

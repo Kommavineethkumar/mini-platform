@@ -6,7 +6,7 @@ import { TAG_BODY, WIKI_LINK } from "./core";
 const INLINE = [
   "(`+)([\\s\\S]*?)\\1", // 1 2: code span
   WIKI_LINK, // 3 4: [[title|shown]]
-  "!?\\[([^\\]\\n]*)\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture, shown as its link
+  "!?\\[([^\\]\\n]{0,1000})\\]\\(([^)\\s]+)\\)", // 5 6: [label](url), and ![label](url), a picture, shown as its link
   "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
   "~~([^~\\n]+)~~", // 8: struck
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis

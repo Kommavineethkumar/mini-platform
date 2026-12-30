@@ -132,6 +132,18 @@ describe("reading a .md file as a note", () => {
     }
   });
 
+  it("reads and writes a note of one enormous odd line in a moment, as every list and search does", () => {
+    const before = performance.now();
+    for (const mark of ["![", "[", "[[", ">", "> "]) {
+      const text = `Odd\n${mark.repeat(Math.floor(MAX_TEXT / mark.length) - 10)}`, n = note(text);
+      expect(titleOf(text.slice(4)).length).toBeLessThanOrEqual(80);
+      expect(exportNote(n, "html").text).toContain("</html>");
+      expect(ok("odd.md", exportNote(n, "markdown").text).text).toBe(text.trimEnd());
+    }
+    // It took minutes, and the marks of quotes stopped it.
+    expect(performance.now() - before).toBeLessThan(20_000);
+  });
+
   it("keeps front matter it does not know as the person wrote it", () => {
     const text = "---\nlayout: post\ntitle: Hello\n---\n\nBody";
     expect(ok("hello.md", text).text).toBe(`# hello\n\n${text}`);
