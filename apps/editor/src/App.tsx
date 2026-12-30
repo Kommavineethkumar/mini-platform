@@ -453,6 +453,8 @@ export function App() {
   const view = useRef<EditorView | null>(null);
   const states = useRef(new Map<string, EditorState>());
   const saved = useRef(new Map<string, Text>());
+  /** The text of a Save whose answer never came: it may be in the file all the same. */
+  const unsure = useRef(new Map<string, Text>());
   /** Files whose lines end the Windows way (CRLF): a save keeps that, and the status bar's language says it on Windows. */
   const crlf = useRef(new Set<string>());
   const noteEnding = (path: string, disk: string) => { if (usesCrlf(disk)) crlf.current.add(path); else crlf.current.delete(path); };
@@ -1302,17 +1304,28 @@ export function App() {
       const missing = !!currentTab()?.missing;
       const now = currentTab();
       if (now && undone(now)) { await reload(p, true); return !desks.tab(p)?.external; }
-      if (now?.external && !missing) return keepDraft();
+      if (now?.external && !missing) {
+        // Unless what the disk holds is what is here.
+        const disk = await fsx.read(p).catch(() => undefined);
+        if (disk === undefined || seq !== contextSeq.current || !oursOn(p, disk)) return keepDraft();
+      }
       let wrote = false, before: string | undefined;
       try {
         // Gone, and the person asked for it back: there is no text on disk to compare with.
         const gone = missing && (await fsx.stat(p)).exists === false;
-        const base = saved.current.get(p) ?? (gone ? doc : undefined);
+        let base = saved.current.get(p) ?? (gone ? doc : undefined);
         if (!base && !missing) throw new Error("Could not verify the last loaded version.");
         const disk = gone ? "" : await fsx.read(p);
         before = disk;
         if (seq !== contextSeq.current || !currentTab()) return false;
-        const same = gone || disk.replace(/\r\n?/g, "\n") === base?.toString();
+        let same = gone || disk.replace(/\r\n?/g, "\n") === base?.toString();
+        const ours = same || !base ? undefined : oursOn(p, disk);
+        if (ours) {
+          patchTab(p, { missing: false, unavailable: false });
+          heldAs(p, ours, disk, undefined);
+          if (!isEdited(p)) { if (!auto) setSavedSaid((s) => ({ name: t.name, n: s.n + 1 })); return true; }
+          base = ours; same = true;
+        }
         if (!base || (missing && !same)) { noteFound(p, disk); return keepDraft(); }
         if (!same || (currentTab()?.external && !missing)) return keepDraft();
         wrote = true;
@@ -1333,7 +1346,7 @@ export function App() {
         else if (current) saver.schedule(ws, p, () => draftSource(ws, p)); // bind edits during the write to the new disk baseline
         patchTab(p, { dirty: !clean, mtime: st?.mtime ?? t.mtime, external: false, restored: undefined, ...(missing ? { missing: false, unavailable: false } : {}) });
         setRev((r) => r + 1);
-        autoFailed.current.delete(p);
+        autoFailed.current.delete(p); unsure.current.delete(p);
         // Where the bar goes on to say what the page being built makes of it, a note over that would say it twice.
         const told = pageSaved.current(p);
         // For the file in front the status bar goes from Unsaved to Saved; a notice as well lay over the buttons above it (Commit, a run's errors).
@@ -1345,6 +1358,7 @@ export function App() {
         if (seq !== contextSeq.current) return false;
         if (!wrote && !missing && await noteMissing(p)) return false;
         const text = `Could not save ${t.name}: ${explain(e)}`;
+        if (wrote) unsure.current.set(p, doc);
         if (auto) autoFailed.current.add(p);
         setError(text);
         if (premendedOn()) {
@@ -1383,7 +1397,7 @@ export function App() {
 
   /** Let go of the text of a file that is open nowhere any more, with the draft of it. */
   const forget = (path: string) => {
-    states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path);
+    states.current.delete(path); saved.current.delete(path); unsure.current.delete(path); changes.end(path); indents.now()?.end(path);
     saver.discard(wsRef.current, path); // closed without saving: the edits were given up
     autosaver.cancel(path); autoFailed.current.delete(path); grid.forget(path); outline.forget(path); logs.forget(path); database.forget(path);
   };
@@ -1574,13 +1588,23 @@ export function App() {
 
   /** The edits that kept the disk version out are undone, so nothing stands in its way any more. */
   const undone = (t: Tab): boolean => !!t.external && !t.unavailable && !t.missing && saved.current.has(t.path) && !isEdited(t.path);
+  /** Which text of ours the disk holds, when it is not the one last known to be there: what is in the tab now, or that of such a Save. */
+  const oursOn = (path: string, disk: string): Text | undefined => { const plain = disk.replace(/\r\n?/g, "\n"); return [stateOf(path)?.doc, unsure.current.get(path)].find((doc) => doc?.toString() === plain); };
+  /** The file holds `doc`, so that is what was saved last; only what was typed after it is unsaved. */
+  const heldAs = (path: string, doc: Text, disk: string, mtime: number | undefined) => {
+    const ws = wsRef.current, clean = !!stateOf(path)?.doc.eq(doc);
+    saved.current.set(path, doc); noteEnding(path, disk); unsure.current.delete(path);
+    if (clean) saver.discard(ws, path); else saver.schedule(ws, path, () => draftSource(ws, path));
+    patchTab(path, { dirty: !clean, external: false, restored: undefined, ...(mtime === undefined ? {} : { mtime }) });
+    setRev((r) => r + 1);
+  };
   /** What an open file reads on the disk now: the same text (written again, or by our own Save) is no change, a new one goes in unless there are edits here. */
   const follow = useCallback(async (path: string, text: string, mtime: number, seq: number): Promise<void> => {
     const now = desks.tab(path); // as it is after the wait: saved, edited or closed meanwhile
     if (seq !== contextSeq.current || !now) return;
     const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
     if (what === "same") { if (mtime !== now.mtime || undone(now)) patchTab(path, { mtime, ...(undone(now) ? { external: false } : {}) }); }
-    else if (what === "changed") patchTab(path, { external: true, mtime });
+    else if (what === "changed") { const ours = saves.current.has(path) ? undefined : oursOn(path, text); if (ours) heldAs(path, ours, text, mtime); else patchTab(path, { external: true, mtime }); }
     else await reload(path, true);
   }, [patchTab, reload]);
 
@@ -1713,7 +1737,7 @@ export function App() {
       if (crlf.current.delete(t.path)) crlf.current.add(now.path);
       if (autoFailed.current.delete(t.path)) autoFailed.current.add(now.path);
     });
-    moveKeys(states.current, from, to); moveKeys(saved.current, from, to);
+    moveKeys(states.current, from, to); moveKeys(saved.current, from, to); moveKeys(unsure.current, from, to);
     closed.current.moved(from, to);
     trail.renamed((p) => movedPath(p, from, to) ?? p); way.renamed(from, to);
     together.now.current?.renamed((p) => movedPath(p, from, to));
@@ -2870,7 +2894,7 @@ export function App() {
       if (nextWs !== wsRef.current) { setTaken([]); setHeld(null); }
       wsRef.current = nextWs;
       askSeq.current++;
-      desks.every().forEach((t) => { states.current.delete(t.path); }); desks.clear(); saved.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); trail.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
+      desks.every().forEach((t) => { states.current.delete(t.path); }); desks.clear(); saved.current.clear(); unsure.current.clear(); changes.clear(); indents.now()?.clear(); closed.current.clear(); trail.clear(); dropped.current = null; lastRename.current = null; rowAfter.current = null; setRenaming(null); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); fileList.clear(); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = ""; findPlace.current = null; namesRef.current?.clear();
       pinKnown.current.clear(); // what pinned files were found to be belongs to the workspace being left

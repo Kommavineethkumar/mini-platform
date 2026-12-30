@@ -292,3 +292,32 @@ it("Save takes the disk version in when there are no edits left to save", async 
   expect(mocks.write).not.toHaveBeenCalled();
   expect(root.textContent).not.toContain("Your draft is still open");
 });
+
+const lost = () => { const write = mocks.write.getMockImplementation(); mocks.write.mockImplementationOnce(async (p: string, t: string) => { await write?.(p, t); throw Object.assign(new Error("lost"), { code: "network_error" }); }); };
+it("knows its own text in the file when the answer to a Save was lost, and saves what was typed after it", async () => {
+  await open("notes.txt"); await type("mine");
+  lost(); await press("Save");
+  expect(root.textContent).toContain("Could not save notes.txt");
+  await type(", more"); await back();
+  expect(root.textContent).not.toContain("changed on disk");
+  await press("Save");
+  expect(host.disk["notes.txt"]).toBe("one\nmine, more");
+  await type("!"); lost(); await press("Save");
+  await press("Save"); // straight away, with nothing typed and no look in between
+  expect(root.textContent).not.toContain("changed on disk");
+  expect(root.querySelector(".sb.unsaved")).toBeNull();
+});
+
+it("finds no conflict where another pane or the Agent wrote the very text that is here", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "one\nmine"); await back();
+  expect(root.textContent).not.toContain("changed on disk");
+  expect(root.querySelector(".sb.unsaved")).toBeNull();
+  outside("notes.txt", "theirs\n"); await back();
+  expect(text()).toBe("theirs\n");
+  await type("A"); outside("notes.txt", "other\n"); await back();
+  expect(root.textContent).toContain("changed on disk");
+  outside("notes.txt", "theirs\nA");
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await flush();
+  expect(root.textContent).not.toContain("changed on disk");
+});
