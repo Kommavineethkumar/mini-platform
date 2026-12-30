@@ -24,6 +24,7 @@ vi.mock("../api/client", async (importOriginal) => {
 });
 
 import { labGlance, labTide, labTideSnooze } from "../state/labSignals";
+import { clearSnoozes } from "../state/requestSnooze";
 import { dismissedRequests, islandOpen, pendingRequests, reviewRequestId, toasts } from "../state/store";
 import { glanceManual } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
@@ -161,6 +162,19 @@ describe("the island's request row under Tide", () => {
     const l = labels(row());
     expect(l[0]).toMatch(/^Snooze/);
     expect(l.slice(1)).toEqual(["Don't allow", "Allow once"]);
+  });
+
+  it("says a snoozed request is snoozed, and does not offer it again until the snooze ends", async () => {
+    labTideSnooze.value = true;
+    draw();
+    await press([...row().querySelectorAll("button")].find((b) => /^Snooze/.test(b.textContent ?? "")));
+    expect(islandOpen.value).toBe(false);
+    draw();
+    expect(row().textContent).toContain("Snoozed");
+    expect(labels(row())).toEqual(["Don't allow", "Allow once"]);
+    act(() => clearSnoozes());
+    expect(row().textContent).not.toContain("Snoozed");
+    expect(labels(row())[0]).toMatch(/^Snooze/);
   });
 });
 

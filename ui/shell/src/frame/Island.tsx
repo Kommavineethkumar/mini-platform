@@ -27,7 +27,7 @@ import { askSentence, askerOf } from "../state/askWords";
 import { mayAddHere, openAdd } from "../state/addOpen";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate, topbarVoiceButton } from "../state/store";
 import { labTide, labTideSnooze } from "../state/labSignals";
-import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
+import { expiryText, snoozeLabel, snoozeRequest, snoozeState } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
 import { forgetSettled, settledLines, settledShown, type SettledLine } from "../state/tideSettled";
 import "./tideSettled.css";
@@ -247,11 +247,13 @@ function Card() {
           // Tide: Go to the pane the request came from, when it is on screen and not in front (frame/tideAskGoTo.ts). Only
           // the press moves focus and closes the card; nothing is answered and the request keeps waiting.
           const go = labTide.value ? askGoToFor(r, seen.inPlace && !seen.reduced) : null;
+          // Snoozed already: the row says so, as the Missed notices tray does, and does not offer it again.
+          const away = asks && snoozeState(r.id) === "snoozed";
           return (
           <div class="isl-need" key={r.id} data-tide-answer={quick ? "" : undefined}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
             <span class="isl-need-body">
-              <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && soonText(r)}</span>
+              <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && soonText(r)}{away && <span class="muted"> · Snoozed</span>}</span>
               {quick && <TideCells line={quick.line} />}
               {hint && <StainHint text={hint} class="isl-need-stain" />}
               {hint && <IslandStainCopies r={r} />}
@@ -259,7 +261,7 @@ function Card() {
             </span>
             {go && <Button size="sm" kind="ghost" class="isl-need-goto" onClick={() => { if (askGoToPress(r.id)) islandOpen.value = false; }}>{go.label}</Button>}
             {asks
-              ? snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
+              ? !away && snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
               : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}
             {quick
               ? <IslandAnswerButtons r={r} answer={quick} place={place} go={!!go} />
