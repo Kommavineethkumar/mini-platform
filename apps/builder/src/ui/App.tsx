@@ -937,7 +937,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   // Keep the draft: after a pause in typing, never on every keystroke.
   useEffect(() => {
-    if (!edited.current) return;
+    if (!edited.current) { setUnkept(false); return; }
     cancelPendingSave();
     if (stored.current !== draft) setUnkept(true);
     saveTimer.current = setTimeout(() => {
