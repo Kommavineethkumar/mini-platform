@@ -88,7 +88,7 @@ export default defineWorker<Actions>({
     const { kind, fields } = given(input), code = newCode(newId(), input?.name, kind, fields, Date.now(), input?.design);
     const there = assists(ctx) ? (await readAll(ctx)).find((c) => plain(c) === plain(code)) : undefined;
     if (there) return { code: rowOf(there), already: true, undo: null };
-    if ((await entriesOf(ctx, CODE)).length >= CODES_MAX) throw problem(`There is room for ${CODES_MAX} saved codes. Delete one you no longer need.`, "limit");
+    if ((await entriesOf(ctx, CODE)).length >= CODES_MAX) throw problem(`There is room for ${CODES_MAX} saved codes. Delete one you no longer need.`, "conflict");
     await ctx.cap("storage.kv", "set", { key: CODE + code.id, value: code });
     return { code: rowOf(code), undo: { action: "qrcodes.delete.v1", input: { id: code.id }, title: `Delete “${code.name}”` } };
   },

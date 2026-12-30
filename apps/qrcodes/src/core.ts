@@ -240,7 +240,7 @@ export function findByName(all: readonly Code[], name: unknown): Code {
   const same = all.filter((c) => fold(c.name) === want), hits = same.length ? same : all.filter((c) => fold(c.name).includes(want));
   const [first] = hits;
   if (!first) throw problem(`No saved QR code is called “${line(String(name)).slice(0, NAME_MAX)}”.`, "not_found");
-  if (hits.length > 1) throw problem(`Several fit: ${hits.slice(0, 5).map((c) => `“${c.name}” (${c.id})`).join(", ")}. Give the id.`, "ambiguous");
+  if (hits.length > 1) throw problem(`Several fit: ${hits.slice(0, 5).map((c) => `“${c.name}” (${c.id})`).join(", ")}. Give the id.`, "conflict");
   return first;
 }
 export const countText = (n: number): string => `${n} saved ${n === 1 ? "code" : "codes"}`;

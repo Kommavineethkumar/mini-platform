@@ -41,6 +41,20 @@ describe("making", () => {
     const { svg } = await run("qrcodes.make.v1", wifi);
     expect(svg).toContain('fill="#fff"'); expect(svg).toContain('fill="#000"'); expect(svg).not.toContain("horse");
   });
+  it("throws real errors: Mini writes out anything else as code, and takes it for a fault of the app", async () => {
+    const code = (n: number) => host.kv.set(`code:c${n}`, { v: 1, id: `c${n}`, name: `Table ${n}`, kind: "text", fields: { text: "a" }, made: n });
+    for (let n = 0; n < 500; n++) code(n);
+    const wrong: [() => Promise<unknown>, string, string][] = [
+      [() => run("qrcodes.make.v1", {}), "invalid_input", "Enter a link or some text."], [() => run("qrcodes.make.v1", { id: "gone" }), "not_found", "That code is not saved any more."],
+      [() => run("qrcodes.delete.v1", { name: "table 1" }), "", ""], [() => run("qrcodes.delete.v1", { name: "table 4" }), "", ""],
+      [() => run("qrcodes.delete.v1", { name: "able" }), "conflict", "Several fit"], [() => { code(500); code(501); return run("qrcodes.save.v1", { text: "a" }); }, "conflict", "There is room for 500"],
+    ];
+    for (const [call, is, says] of wrong) {
+      const e = await call().then(() => null, (x: unknown) => x);
+      if (!is) { expect(e).toBeNull(); continue; }
+      expect(e).toBeInstanceOf(Error); expect(e).toMatchObject({ code: is, message: expect.stringContaining(says) });
+    }
+  });
   it("says what is wrong", async () => {
     await expect(run("qrcodes.make.v1", {})).rejects.toMatchObject({ message: "Enter a link or some text." });
     await expect(run("qrcodes.make.v1", { kind: "fax" as Kind })).rejects.toMatchObject({ message: expect.stringContaining("Choose one of these kinds: text, wifi") });
