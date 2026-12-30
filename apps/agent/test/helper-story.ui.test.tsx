@@ -149,6 +149,12 @@ describe("where a figure was read", () => {
     expect(c.state.prefill?.text).toBe("Where does 18% in Planner’s report come from?");
     expect(sent).toEqual([]);
   });
+  it("when no figure was read, the button does not speak of others", async () => {
+    await setup({ planner: { segments: [seg("a"), say("It is 18% and 19%.")] } });
+    expect(the(".hs-check").textContent).toContain("Neither figure is in what it read");
+    await press(button("Show them"));
+    expect(the('[role="dialog"]').textContent).toContain("18% is not in anything Planner read.");
+  });
   it("reads the whole of a long result from where it is kept, and is silent when it cannot", async () => {
     const steps = [tool("a", { input: { path: "bill.csv" }, output: { _truncated: true, preview: '"serv' }, outputRef: "out:s1:a", outputChars: 90_000 })];
     await setup({ planner: { steps, segments: [seg("a"), say("It is $61,300 and 18%.")] }, kv: { "out:s1:a": { v: 1, text: "service,cost\nreports,61300", chars: 26 } } });

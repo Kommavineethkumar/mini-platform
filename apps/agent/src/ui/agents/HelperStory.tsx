@@ -452,7 +452,7 @@ export function HelperStory({ c, s, node: given, above, order, conversationId, o
           <div class="hs-check" data-absent={count.absent ? "" : undefined} role="status">
             <Icon name={count.absent ? "info" : "check"} size={12} />
             <span>{line}</span>
-            {count.absent > 0 && <LinkButton onClick={showUnread}>{count.absent === 1 ? "Show the other" : `Show the other ${count.absent}`}</LinkButton>}
+            {count.absent > 0 && <LinkButton onClick={showUnread}>{count.absent === count.figures ? (count.absent === 1 ? "Show it" : "Show them") : count.absent === 1 ? "Show the other" : `Show the other ${count.absent}`}</LinkButton>}
           </div>
         )}
         {plan && <HelperPlan key={id} c={c} s={s} plan={plan} node={given} who={given.name} masked={masked} conversationId={conversationId} />}

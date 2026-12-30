@@ -344,6 +344,13 @@ describe("Live board: the Agent's view", () => {
     expect(views).toEqual([]);
   });
 
+  it("says when a board comes, once Canvas is picked with no task going", async () => {
+    const { c } = await boot({ labsLiveBoard: true });
+    expect((await show(c)).textContent).not.toContain("The next task");
+    c.setBoardChoice({ draw: true });
+    expect((await show(c)).textContent).toContain("The next task in this chat is drawn on a board, which opens beside it.");
+  });
+
   it("without the toggle, an Only-when-I-ask run draws nothing", async () => {
     const { c, calls } = await boot({ labsLiveBoard: true, liveBoard: "ask" });
     await c.send("Plan the launch");

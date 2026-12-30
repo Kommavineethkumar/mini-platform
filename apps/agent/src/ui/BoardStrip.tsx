@@ -8,7 +8,7 @@
 import { Button, Icon, Segmented, Select } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
-import { BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardOffer, boardPhase, boardPicks, boardWhy, canvasOn, choiceOf, pickKey, runLive, stripRun } from "./boardModel";
+import { BOARD_NEXT, BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardOffer, boardPhase, boardPicks, boardWhy, canvasOn, choiceOf, pickKey, runLive, stripRun } from "./boardModel";
 
 export { stripRun };
 
@@ -72,7 +72,7 @@ export function BoardStrip({ c, s, sides = true }: { c: Controller; s: UiState; 
   const ctl = boardControls(run);
   const line = phase === "none" ? "" : boardLine(run, s.contexts);
   const why = boardWhy(run);
-  const offer = canvas ? "" : boardOffer(run);
+  const offer = canvas ? (runLive(run) || line ? "" : BOARD_NEXT) : boardOffer(run);
   return (
     <div class={`bd-strip ${line ? phase : "ask"}`} role="status" aria-label="Live board">
       {line && <div class="bd-head"><span class={`bd-dot ${phase}`} aria-hidden="true" /><span class="bd-line">{line}</span></div>}

@@ -56,6 +56,9 @@ export const boardOffer = (run: Pick<Run, "liveBoard" | "status" | "todo"> | und
   return runLive(run) && !run?.liveBoard?.on && n >= AUTO_MIN_STEPS ? `This task has ${n} steps. Canvas can show them.` : "";
 };
 
+/** Canvas was picked and nothing is being drawn: the press shows no board yet, so the strip says when one comes. */
+export const BOARD_NEXT = "The next task in this chat is drawn on a board, which opens beside it.";
+
 export type BoardPhase = "none" | "drawing" | "paused" | "waiting" | "refused" | "missing" | "failed" | "closed" | "done";
 
 /** Where the board stands, for the strip's dot and words. `none`: this run has no board. */
@@ -108,7 +111,7 @@ export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, co
     case "refused": return "Canvas did not allow the Agent to draw on the board. The task carries on without it.";
     case "missing": return "The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. Open the board to let the Agent draw when it next updates the plan.";
     case "failed": return `The last drawing did not reach the board${b?.lastApply?.error ? `: ${b.lastApply.error}` : "."} The Agent tries again at its next step.`;
-    case "waiting": return `Starting a board on ${where}.`;
+    case "waiting": return `Starting a board on ${where}. If Mini asks, allow the Agent to draw there.`;
     case "paused": return `Paused on the board: ${held === 1 ? "a step is" : `${held} steps are`} held until an edit made there is answered.`;
     case "done": return `This task's flow is on ${where}. Edits there no longer steer it.`;
     case "drawing": return `Drawing this task on ${where}.`;
