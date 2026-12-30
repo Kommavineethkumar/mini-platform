@@ -333,19 +333,54 @@ const TAB_SAVE_MAX_WAIT_MS = 2000;
 const cosmetic = (a: TabAction) =>
   a.type === "activate" || a.type === "touch" || (a.type === "update" && Object.keys(a.patch).every((k) => k === "title"));
 
+/** How many of `pendingTabs`' first groups a save has already failed for. They stay in this view's list and go with the next save. */
+let unsaved = 0, unsavedIn: string | undefined;
+/** Past this many changes storage is not coming back by itself; the oldest are not kept for ever. */
+const UNSAVED_MAX = 2000;
+
+/** The host looked at the change and said no (too large, another workspace): the same change would be refused again. */
+const refused = (e: unknown) => !!e && typeof e === "object" && "code" in e && e.code === "invalid_input";
+
+/** A save whose answer was lost may have landed, so what is sent again must come out the same when it is applied twice. */
+function repeatable(actions: TabAction[]): TabAction[] {
+  if (!actions.some((a) => a.type === "createGroup" || a.type === "toggleGroup")) return actions;
+  return actions.map((a): TabAction => {
+    if (a.type === "createGroup") return { ...a, ifMissing: true };
+    const now = a.type === "toggleGroup" ? tabs.peek().groups.find((g) => g.id === a.id) : undefined;
+    return a.type === "toggleGroup" && now ? { ...a, to: now.collapsed } : a;
+  });
+}
+
+/** Store what earlier saves could not, then `more` groups. A failure that may pass keeps them all for the next save. */
+async function settleTabs(more: number): Promise<TabsState> {
+  const workspace = mini.context?.workspace;
+  if (unsaved && unsavedIn !== workspace) { pendingTabs.splice(0, unsaved); unsaved = 0; }
+  const count = unsaved + more;
+  const actions = pendingTabs.slice(0, count).flat();
+  const base = settledTabs;
+  let next: TabsState;
+  try {
+    next = await saveTabs(actions, base);
+  } catch (e) {
+    console.warn("tabs not saved", e);
+    next = actions.reduce(tabsReducer, base);
+    if (!refused(e) && workspace === mini.context?.workspace && actions.length <= UNSAVED_MAX) {
+      // Forgetting them here would close a tab the person just opened, or bring back one they closed, at the next refresh.
+      for (let i = 0; i < count; i++) pendingTabs[i] = repeatable(pendingTabs[i] ?? []);
+      unsaved = count;
+      unsavedIn = workspace;
+      return next;
+    }
+  }
+  unsaved = 0;
+  pendingTabs.splice(0, count);
+  publishTabs(next);
+  return next;
+}
+
 // One read and compare-and-swap write per batch, not per dispatch: dispatches join the batch until its save starts.
 const tabSaves = saveBatcher<TabAction, TabsState>({
-  run: async (groups) => {
-    const actions = groups.flat();
-    const base = settledTabs;
-    const next = await saveTabs(actions, base).catch((e) => {
-      console.warn("tabs not saved", e);
-      return actions.reduce(tabsReducer, base);
-    });
-    pendingTabs.splice(0, groups.length);
-    publishTabs(next);
-    return next;
-  },
+  run: (groups) => settleTabs(groups.length),
   urgent: (a) => !cosmetic(a),
   enqueue: (job) => { void enqueue(job); },
   debounceMs: TAB_SAVE_DEBOUNCE_MS,
@@ -370,8 +405,9 @@ export function dispatch(...given: TabAction[]): Promise<TabsState> {
   return saved;
 }
 
-/** Store tab changes still waiting for their debounce. Called on pagehide, a hidden page and beforeunload. */
+/** Store tab changes still waiting for their debounce, or for storage to answer again. Called on pagehide, a hidden page and beforeunload. */
 export function flushTabs(): Promise<void> {
+  if (unsaved && !tabSaves.waiting()) return enqueue(async () => { if (unsaved) await settleTabs(0); });
   return tabSaves.flush();
 }
 
@@ -381,11 +417,12 @@ export async function readSavedPublicTab(id: string): Promise<Tab | undefined> {
   return findTab(shared.tabs, id);
 }
 
-/** Re-read tabs written by other views. A failed read leaves the open session intact for retry. */
+/** Re-read tabs written by other views, and store what could not be stored before. A failed read leaves the open session intact for retry. */
 export async function refreshTabs() {
   await enqueue(async () => {
     const { shared, priv } = await readSavedTabs(true, true);
     publishTabs(combineTabs(shared, priv, pendingTabs.length ? settledTabs : tabs.peek()));
+    if (unsaved) await settleTabs(0);
   });
 }
 

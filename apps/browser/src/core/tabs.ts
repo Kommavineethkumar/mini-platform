@@ -385,7 +385,8 @@ export type TabAction =
   | { type: "setGroupFrom"; id: string; from: NonNullable<Group["from"]> }
   | { type: "renameGroup"; id: string; name: string }
   | { type: "setGroupColor"; id: string; color: string }
-  | { type: "toggleGroup"; id: string }
+  /** `to`: fold it (true) or open it, whatever it is now, so the action can be sent twice. */
+  | { type: "toggleGroup"; id: string; to?: boolean }
   | { type: "removeGroup"; id: string }
   /**
    * The group follows a tab group the team shares: these pages are handed to it (core/teamGroups.ts). A page it was handed before is
@@ -1011,7 +1012,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return !from || !s.groups.some((g) => g.id === a.id) ? s : bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, from } : g)) });
     }
     case "toggleGroup":
-      return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: !g.collapsed } : g)) });
+      return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: a.to ?? !g.collapsed } : g)) });
     case "removeGroup":
       return bump(s, { groups: s.groups.filter((g) => g.id !== a.id), tabs: s.tabs.map((t) => (t.group === a.id ? { ...t, group: null } : t)) });
     case "move": {

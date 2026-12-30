@@ -204,7 +204,64 @@ it("keeps CAS enabled after a transient save failure", async () => {
     await open(destination, "b", 2);
   };
   await open(source, "a", 3);
-  expect(ids(source)).toEqual(["a", "b"]);
+  // The tab storage missed goes along with the next save.
+  expect(ids(source)).toEqual(["a", "b", "unsaved"]);
+  expect((storage.get(KV.tabs) as TabsState).tabs.map(t => t.id).sort()).toEqual(["a", "b", "unsaved"]);
+});
+
+describe("while storage does not answer for a moment", () => {
+  beforeEach(() => { vi.spyOn(console, "warn").mockImplementation(() => {}); });
+  const down = (code = "network_error") => { beforeWrite = async (view) => { if (view === "a") throw Object.assign(new Error("storage unavailable"), { code }); }; };
+  const stored = () => (storage.get(KV.tabs) as TabsState);
+
+  it("keeps a tab opened then in the strip, and one closed then closed, through the next refresh, and stores both", async () => {
+    const a = await frame("a"), b = await frame("b");
+    await open(a, "old", 1);
+    down();
+    await open(a, "new", 2);
+    await a.dispatch({ type: "close", id: "old" });
+    beforeWrite = undefined;
+    await open(b, "peer", 3);
+    await a.refreshTabs();
+    expect(ids(a)).toEqual(["new", "peer"]);
+    expect(a.tabs.value.activeId).toBe("new");
+    expect(stored().tabs.map(t => t.id).sort()).toEqual(["new", "peer"]);
+    // Stored now: closing it in the other view is not undone by what was sent again.
+    await b.refreshTabs();
+    await b.dispatch({ type: "close", id: "new" });
+    await a.refreshTabs();
+    expect(ids(a)).toEqual(["peer"]);
+  });
+
+  it("stores it when the view is left before anything else happens", async () => {
+    const a = await frame("a");
+    down();
+    await open(a, "new", 1);
+    beforeWrite = undefined;
+    await a.flushTabs();
+    expect(stored().tabs.map(t => t.id)).toEqual(["new"]);
+  });
+
+  it("does not make a group twice or fold it back when only the answer was lost", async () => {
+    const a = await frame("a");
+    await open(a, "one", 1);
+    const set = storage.set.bind(storage);
+    const lost = vi.spyOn(storage, "set").mockImplementation((key, value) => { set(key, value); throw new Error("the answer was lost"); });
+    await a.dispatch({ type: "createGroup", id: "g", name: "Trip", tabId: "one" }, { type: "toggleGroup", id: "g" });
+    lost.mockRestore();
+    await a.refreshTabs();
+    expect(a.tabs.value.groups).toEqual([expect.objectContaining({ id: "g", name: "Trip", collapsed: true })]);
+    expect(stored().groups).toEqual([expect.objectContaining({ id: "g", collapsed: true })]);
+  });
+
+  it("does not send a change again that the host refused, so later ones are still saved", async () => {
+    const a = await frame("a");
+    down("invalid_input");
+    await open(a, "refused", 1);
+    beforeWrite = undefined;
+    await open(a, "next", 2);
+    expect(stored().tabs.map(t => t.id)).toEqual(["next"]);
+  });
 });
 
 describe("debounced cosmetic saves (perf #9)", () => {
