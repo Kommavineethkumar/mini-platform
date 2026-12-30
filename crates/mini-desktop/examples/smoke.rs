@@ -111,6 +111,16 @@ async fn call_direct(ready: &Ready, actor: Actor, app: &str, op: &str, args: Val
     }
 }
 
+/// The web processes that run now: the shell's and one for each page.
+#[cfg(target_os = "linux")]
+fn page_processes() -> Vec<u32> {
+    let Ok(dir) = std::fs::read_dir("/proc") else { return Vec::new() };
+    dir.flatten()
+        .filter(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.starts_with("WebKitWebProc")))
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect()
+}
+
 /// Minimal HTTP/1.1 client for the host API (no extra dependencies).
 async fn http(ready: &Ready, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
     let authority = ready.host_url.trim_start_matches("http://").to_string();
@@ -432,6 +442,26 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
         }
         tokio::time::sleep(Duration::from_millis(1500)).await;
     }
+
+    // A page caught in its own script never hears that it closes; its process must not go on at full speed for good.
+    #[cfg(target_os = "linux")]
+    step!("a page caught in a loop takes its process with it", async {
+        let before = page_processes();
+        let url = format!("{}/child.html", ready.host_url);
+        let v = call(&ready, app, "create", json!({"url": url, "bounds": {"x": 0, "y": 0, "w": 200, "h": 100}, "viewInstance": "smoke-loop"})).await?;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        call(&ready, app, "eval", json!({"id": v["id"], "script": "setTimeout(() => { for (;;); }, 200)"})).await?;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let its: Vec<u32> = page_processes().into_iter().filter(|p| !before.contains(p)).collect();
+        if its.is_empty() {
+            return Err("the page has no process of its own".to_string());
+        }
+        call(&ready, app, "close", json!({"id": v["id"]})).await?;
+        tokio::time::sleep(Duration::from_millis(6500)).await;
+        let left: Vec<u32> = page_processes().into_iter().filter(|p| its.contains(p)).collect();
+        if left.is_empty() { Ok(json!({"ended": its})) } else { Err(format!("still running: {left:?}")) }
+    }
+    .await);
 
     step!("hide", call(&ready, app, "hide", json!({"id": id})).await);
     step!("show", call(&ready, app, "show", json!({"id": id})).await);

@@ -129,6 +129,29 @@ pub fn on_process_ended(view: &wry::WebView, tell: impl Fn() + 'static) {
     });
 }
 
+/// How long a page that closes may take to show that it still answers.
+const LAST_WORD: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Let go of a page that closes. WebKit asks the process of a closed page to end, and one caught in its own script never hears it: it
+/// went on at full speed until the computer was restarted. So the view goes once its page answers, and else its process is ended.
+pub fn let_go(view: wry::WebView) {
+    use gtk::prelude::WidgetExt;
+    use std::cell::Cell;
+    let wk = view.webview();
+    wk.hide();
+    let leaving = Rc::new(Cell::new(Some(view)));
+    let answered = leaving.clone();
+    // Out of the answer itself first: the view must not go while WebKit is still at work in it.
+    wk.evaluate_javascript("1", Some(WORLD_NAME), None, None::<&gtk::gio::Cancellable>, move |_| {
+        gtk::glib::idle_add_local_once(move || drop(answered.take()));
+    });
+    gtk::glib::timeout_add_local_once(LAST_WORD, move || {
+        if let Some(view) = leaving.take() {
+            view.webview().terminate_web_process();
+        }
+    });
+}
+
 fn not_opened(at: webkit2gtk::LoadEvent, error: &gtk::glib::Error) -> bool {
     use webkit2gtk::{LoadEvent, NetworkError, PolicyError};
     matches!(at, LoadEvent::Started | LoadEvent::Redirected)

@@ -465,6 +465,11 @@ impl Native {
         let entry = self.registry.remove(id);
         self.active.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, v| v != id);
         // Dropping the WebView destroys it (removes it from the window).
+        #[cfg(target_os = "linux")]
+        if let Some(c) = removed {
+            crate::auto_gtk::let_go(c.view);
+        }
+        #[cfg(not(target_os = "linux"))]
         drop(removed);
         if let Some(e) = entry {
             Emitter { sink: self.sink.clone(), app_id: e.app_id, id: id.to_string() }.emit("closed", Value::Null);
