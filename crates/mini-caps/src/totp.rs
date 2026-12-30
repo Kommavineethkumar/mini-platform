@@ -38,7 +38,8 @@ fn decode_base32(input: &str) -> MiniResult<Zeroizing<Vec<u8>>> {
             acc &= (1 << bits) - 1;
         }
     }
-    if out.is_empty() || bits >= 5 || acc != 0 {
+    // What is left over in the last letter fills no byte. Services draw their keys letter by letter, so it need not be zero.
+    if out.is_empty() || bits >= 5 {
         return Err(MiniError::invalid("invalid TOTP secret"));
     }
     Ok(out)

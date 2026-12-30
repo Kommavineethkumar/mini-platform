@@ -72,6 +72,20 @@ fn parsing_and_validation() {
     }
 }
 
+/// Services draw a key letter by letter, so its last letter may hold bits that fill no byte. Every authenticator leaves those out.
+#[test]
+fn a_key_of_a_length_that_fills_no_byte() {
+    for (drawn, same) in [
+        ("JBSWY3DPEHPK3PXPJBSWY3DPE7", "JBSWY3DPEHPK3PXPJBSWY3DPE4"),
+        ("JBSWY3DPE7", "JBSWY3DPE4"),
+    ] {
+        assert_eq!(
+            totp::generate(drawn, 60).unwrap().code,
+            totp::generate(same, 60).unwrap().code
+        );
+    }
+}
+
 #[tokio::test]
 async fn capability_dispatch_and_passwords() {
     let env = FakeEnv::temp();
