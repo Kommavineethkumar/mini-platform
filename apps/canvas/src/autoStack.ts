@@ -215,6 +215,12 @@ export function settleStacks(doc: Doc, ops: DocOp[]): { ops: DocOp[]; moved: Sha
   return { ops: out, moved };
 }
 
+/** What puts these stacks right as the board is now: nothing for one whose items and edges stand where they belong. */
+export function mendOps(doc: Doc, ids: readonly ShapeId[]): DocOp[] {
+  const asked = ids.filter((id) => isStack(doc.get(id))).map((id): DocOp => ({ op: "update", id, patch: {} }));
+  return asked.length ? settleStacks(doc, asked).ops.filter((op) => op.op === "update" && Object.keys(op.patch).length > 0) : [];
+}
+
 /** A frame pulled by its left or top side that comes back to the size it had stays where it was. */
 function heldEdge(was: Shape | undefined, patch: Partial<BoxShape>): Partial<BoxShape> {
   if (!isBox(was) || !isStack(was) || was.rot) return patch;

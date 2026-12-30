@@ -160,6 +160,7 @@ import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, removeUnlockedOps, unframeOps } from "./framing";
 import { anyStack, placeCopies, placeNew, settleStacks, stackDrop } from "./autoStack";
 import { useStacks } from "./useStacks";
+import { useStackMend } from "./useStackMend";
 import { isArtKind } from "./art";
 import { pictureOps } from "./library";
 import { seenMiddle, useLibrary, type Library } from "./LibraryPanel";
@@ -899,7 +900,7 @@ export function App() {
       kept: (dir, n) => setToast(`${dir === "undo" ? "Undone" : "Redone"}, except for ${n === 1 ? "a shape" : `${n} shapes`} someone else has changed since.`),
       // Whatever makes a timeline wider or narrower takes what stands on it along, in the same step (timeline.ts).
       // A copy of a part keeps its original's layout (parts.ts).
-      prepare: (asked) => { const l = store.current, { ops, held } = guardCopies(l, asked, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); return arranged(splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope))); },
+      prepare: (asked) => { const l = store.current, before = l.doc, { ops, held } = guardCopies(l, asked, stretchedOps(l.doc, asked)), all = anyTimeline(l.doc) ? stretchOps(l.doc, l.tree, ops) : ops; if (held) setToast(COPY_HELD); queueMicrotask(() => stackTouched(asked.map((op) => op.id), before)); return arranged(splitThings(sources.current?.prepare(all) ?? all, sharedPlace(room.scope))); },
       replaced() {
         boardEpoch.current++;
         retirePresentation.current();
@@ -933,8 +934,16 @@ export function App() {
     if (mode.current.kind !== "idle" || !edits.current) return;
     if (historyLen[dir]) travelled.current = { dir, doc: store.current.doc, moved: [], over: [] };
     partsRef.current?.touched();
+    const before = store.current.doc;
     edits.current.travel(dir);
+    // What a step leaves of a stack when part of it stayed as someone else made it is put right too.
+    const after = store.current.doc;
+    if (after !== before && anyStack(before)) stackTouched([...new Set([...before.keys(), ...after.keys()])].filter((id) => before.get(id) !== after.get(id)), before);
   };
+  const stackTouched = useStackMend({
+    doc: store.current.doc, ready: !!room && !readOnly && rs.status === "live", layout: () => store.current, idle: () => mode.current.kind === "idle",
+    pending: (id) => roomRef.current?.get(id)?.pending === true, settle: (ops) => edits.current?.settle(ops) ?? Promise.resolve(false), glide: (ids) => glide([...ids]),
+  });
 
   // What a change makes necessary in the stacks it touches is written with it (autoStack.ts), and what makes room glides there. While a
   // shape is in the hand nothing settles: the board draws the room it would get, and the drop writes it.
