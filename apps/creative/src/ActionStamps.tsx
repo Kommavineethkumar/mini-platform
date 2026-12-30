@@ -151,16 +151,18 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
       const r = from?.getBoundingClientRect();
       const at = r ? { x: Math.max(8, Math.min(r.left, window.innerWidth - EDIT_WIDTH - 8)), y: r.bottom + 4 } : { x: 16, y: 96 };
       const have = byCard.get(card);
+      // Once the card's menu has closed: opened while it still stands, this card is taken for a part of it and closes with it.
+      const show = (e: Editing) => { setTimeout(() => setEditing(e), 0); };
       if (!have) {
         const c = cards.get(card)?.card;
         if (!c || readonly) return;
         // Who and when it has on the timeline already, else what its words say.
         const had = saidBy(whens.current.get(card)), item = { ...newAction(c, card, people, me, Date.now()), ...had };
         void write(item);
-        setEditing({ card, ...at, from, guessed: item.owner !== null || item.due !== null });
+        show({ card, ...at, from, guessed: item.owner !== null || item.due !== null });
         return;
       }
-      setEditing({ card, ...at, from, guessed: false });
+      show({ card, ...at, from, guessed: false });
     };
     const follow = async (task: string, { owner, due }: Partial<Pick<ActionItem, "owner" | "due">>) => {
       const via = makingNow.current, to = !owner ? owner : addressIn(owner, me, via && via.where !== null && owner.id !== me.id ? await via.people() : []);

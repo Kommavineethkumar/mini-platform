@@ -3965,7 +3965,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       track(r.batch(going.map((id, i) => ({ op: "set" as const, id: parkId(id), value: { t: "park" as const, card: id, by: self, at: at + i } }))))
         .then(() => { retried(c.id, PARK_FAILED); setParkedAt(Date.now()); setSaid(parkSaid(c.card.text, n)); }, failed(PARK_FAILED, c.id));
     },
-    ...(linksOn ? { connect(c: CardView) { linkPick.current?.(c.id); } } : {}),
+    // Once the card's menu has closed: a list opened while it still stands is taken for a part of it, and closes with it.
+    ...(linksOn ? { connect(c: CardView) { setTimeout(() => linkPick.current?.(c.id), 0); } } : {}),
     show(id) { host(ctxRef.current.live?.spotlight(id)); },
     look(id) {
       // Names off: which card someone is looking at would say who just wrote it, so it is not shared at all.
