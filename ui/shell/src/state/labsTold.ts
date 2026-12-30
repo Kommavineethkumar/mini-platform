@@ -1718,8 +1718,8 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Canvas, Arrange",
   },
   tilt: {
-    sentence: "Pinned app tiles in the command bar lean a little toward the pointer as it moves over them, catch a soft light where it is, and spring back when it leaves. Touch, dragging and reduced motion keep them still.",
-    where: "The command bar, the Pinned group",
+    sentence: "Pinned app tiles in All apps lean a little toward the pointer as it moves over them, catch a soft light where it is, and spring back when it leaves. Touch, dragging and reduced motion keep them still.",
+    where: "All apps, the Pinned group",
   },
   timesplit: {
     sentence: "A strip above each run shows its time from start to end, and a sentence says how long each part took. While a run waits on your answer, it counts how long it has waited.",
