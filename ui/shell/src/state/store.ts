@@ -503,7 +503,8 @@ export function itemTitle(item: ViewItem): { app: string; title: string; icon: s
   if (item.appId === CORE) { const t = pageTitle(item.viewId); return { app: t, title: "", icon: pageIcon(item.viewId) }; }
   const app = appById.value.get(item.appId);
   const view = app?.manifest.views.find((v) => v.id === item.viewId);
-  const live = titles.value[item.id]?.title;
+  const said = titles.value[item.id]?.title;
+  const live = said === app?.manifest.name ? "" : said; // "Schedule, Schedule" says nothing twice
   return { app: app?.manifest.name ?? item.appId, title: live || (view && view.title !== app?.manifest.name ? view.title : ""), icon: app?.manifest.category === "agent" ? "agent" : "box" };
 }
 

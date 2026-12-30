@@ -72,11 +72,10 @@ const CAM_TOLERANCE = [0.5, 0.5, 0.0005];
 // same function while the lab is on, because keyboard focus in a frame keeps the key from this window.
 export { isGlideChord };
 
-/** A card's words. An app out of sight says what it was last showing; a title that only repeats the app's name is left out. */
+/** A card's words. An app out of sight says what it was last showing. */
 function itemTitle(it: ViewItem): { app: string; title: string; icon: string } {
   const t = titleOf(it);
-  const title = isOpenAppItem(it) ? openRows.peek().find((r) => r.appId === it.appId)?.title ?? "" : t.title;
-  return { ...t, title: title === t.app ? "" : title };
+  return isOpenAppItem(it) ? { ...t, title: openRows.peek().find((r) => r.appId === it.appId)?.title ?? "" } : t;
 }
 /** The view a card stands for as it is now, or null once it is closed. */
 function stillOpen(it: ViewItem | undefined): ViewItem | null {

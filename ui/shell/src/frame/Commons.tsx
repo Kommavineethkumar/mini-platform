@@ -22,7 +22,7 @@ import {
 import { paneFacts } from "../state/deskTapeStore";
 import { paneKeyOf } from "../state/rooms";
 import { currentRoom } from "../state/roomsStore";
-import { dragging, focused, itemTitle, layout, maxPanes, soloPane, titles } from "../state/store";
+import { dragging, focused, itemTitle, layout, maxPanes, soloPane } from "../state/store";
 import { SCREEN_ID } from "../state/zoomDesk";
 import { deskPictures, pictureFor, picturesHidden } from "../state/zoomDeskStore";
 import { Pane } from "./Panes";
@@ -37,8 +37,7 @@ export const COMMONS_LEGEND_PICTURES =
 
 const nameOf = (item: ViewItem): CardName => {
   const t = itemTitle(item);
-  const live = titles.value[item.id]?.title || t.title;
-  return { app: t.app, ...(live ? { title: live } : {}) };
+  return { app: t.app, ...(t.title ? { title: t.title } : {}) };
 };
 /** The words of a card: one pane's name, or both halves of a split pair. */
 const cardWords = (c: CommonsCard): string => c.items.map((i) => cardText(nameOf(i))).join(" and ");
