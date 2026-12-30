@@ -8,6 +8,7 @@ use mini_contract::{ActionGateway, Actor, InvokeRequest, InvokeResponse};
 use mini_mcp::{connect_external_with, HttpGateway, McpServer, RequestWaiter, WaitOutcome};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,6 +19,17 @@ struct Host {
     connects: Mutex<Vec<Value>>,
     deny: Mutex<bool>,
     invoked: Mutex<Vec<InvokeRequest>>,
+    /// Callers of `notes.hold.v1` that went away before Mini answered.
+    gone: Arc<AtomicUsize>,
+}
+
+/// Counts when it is dropped: axum drops a handler whose client closed the connection.
+struct Gone(Arc<AtomicUsize>);
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 fn authed(h: &Host, headers: &HeaderMap) -> bool {
@@ -43,6 +55,11 @@ async fn invoke(State(h): State<Arc<Host>>, headers: HeaderMap, Json(req): Json<
         return unauth();
     }
     h.invoked.lock().unwrap().push(req.clone());
+    if req.action == "notes.hold.v1" {
+        // An approval card nobody has answered: the host holds the call, and withdraws the card when the caller goes.
+        let _gone = Gone(h.gone.clone());
+        std::future::pending::<()>().await;
+    }
     match req.action.as_str() {
         "notes.create.v1" => (StatusCode::OK, Json(json!({"status": "ok", "output": {"id": "n_1", "waitMs": req.wait_ms}, "invocation": "inv_1"}))),
         "notes.purge.v1" => (StatusCode::ACCEPTED, Json(json!({"status": "pending", "request": "req_1", "expiresAt": 99}))),
@@ -208,4 +225,32 @@ async fn connect_denied_and_host_not_running() {
     std::fs::write(dead.path().join("runtime.json"), json!({"port": dead_port}).to_string()).unwrap();
     let e = connect_external_with(dead.path(), "Codex", "codex", fast, Duration::from_secs(5)).await.unwrap_err();
     assert!(e.to_string().contains("Cannot reach Mini"), "{e}");
+}
+
+/// Esc in Claude Code: the call it gave up on must leave Mini too, or its card stays in Requests and a late yes runs it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_call_closes_its_connection_to_mini() {
+    let (host, port) = start_host().await;
+    host.valid_tokens.lock().unwrap().push("tok".into());
+    let gw = HttpGateway::new(format!("http://127.0.0.1:{port}"), "tok");
+    let actor = Actor::External { agent_id: "claude-code".into(), name: "Claude Code".into() };
+    let request: InvokeRequest = serde_json::from_value(json!({"action": "notes.hold.v1", "input": {}, "waitMs": 120_000})).unwrap();
+
+    let call = tokio::spawn(gw.invoke(actor, request));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while host.invoked.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the call reached Mini");
+    assert_eq!(host.gone.load(Ordering::SeqCst), 0);
+
+    call.abort();
+    let left = tokio::time::timeout(Duration::from_secs(3), async {
+        while host.gone.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    assert!(left.await.is_ok(), "Mini still holds the call the client gave up on");
 }

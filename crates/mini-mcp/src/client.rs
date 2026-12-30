@@ -16,16 +16,18 @@ const SHORT: Duration = Duration::from_secs(15);
 const CONNECT_POLL: Duration = Duration::from_secs(1);
 const CONNECT_MAX: Duration = Duration::from_secs(5 * 60);
 
-// ---------------------------------------------------------------- blocking HTTP helpers
+// ---------------------------------------------------------------- HTTP helpers
 
-fn agent() -> ureq::Agent {
-    // No proxy: Mini is on this computer, and the call carries its token.
-    ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into()
+/// The most one answer may hold.
+const MAX_BODY: usize = 32 * 1024 * 1024;
+
+fn agent() -> reqwest::Client {
+    // No proxy: Mini is on this computer, and the call carries its token. A client that names no proxy and no TLS cannot fail to build.
+    reqwest::Client::builder().no_proxy().build().unwrap_or_default()
 }
 
-fn send(agent: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration)
-    -> Result<(u16, Value), ureq::Error> {
-    let (status, text) = send_text(agent, method, url, token, body, timeout)?;
+async fn send(agent: &reqwest::Client, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration) -> Result<(u16, Value), String> {
+    let (status, text) = send_text(agent, method, url, token, body, timeout).await?;
     Ok((status, body_value(text)))
 }
 
@@ -38,38 +40,41 @@ fn body_revision(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
-/// The response status and body as received, not parsed.
-fn send_text(agent: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration)
-    -> Result<(u16, String), ureq::Error> {
-    let auth = token.map(|t| format!("Bearer {t}"));
-    let mut resp = match method {
-        "POST" => {
-            let mut rb = agent.post(url).config().timeout_global(Some(timeout)).build();
-            if let Some(a) = &auth {
-                rb = rb.header("Authorization", a);
-            }
-            let text = body.map(|b| b.to_string()).unwrap_or_else(|| "{}".into());
-            rb.header("Content-Type", "application/json").send(text)?
-        }
-        "DELETE" => {
-            let mut rb = agent.delete(url).config().timeout_global(Some(timeout)).build();
-            if let Some(a) = &auth {
-                rb = rb.header("Authorization", a);
-            }
-            rb.call()?
-        }
-        _ => {
-            let mut rb = agent.get(url).config().timeout_global(Some(timeout)).build();
-            if let Some(a) = &auth {
-                rb = rb.header("Authorization", a);
-            }
-            rb.header("Accept", "application/json").call()?
-        }
+/// What went wrong, at the bottom of the error's causes ("Connection refused"), without the address.
+fn cause(e: reqwest::Error) -> String {
+    if e.is_timeout() {
+        return "no answer in time".into();
+    }
+    let e = e.without_url();
+    let mut at: &dyn std::error::Error = &e;
+    while let Some(under) = at.source() {
+        at = under;
+    }
+    at.to_string()
+}
+
+/// The response status and body as received, not parsed. Dropping this future closes the connection, which is how Mini
+/// learns that the caller is gone and withdraws the approval card the call was waiting on.
+async fn send_text(agent: &reqwest::Client, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration) -> Result<(u16, String), String> {
+    let mut call = match method {
+        "POST" => agent.post(url).header("Content-Type", "application/json").body(body.map_or_else(|| "{}".into(), Value::to_string)),
+        _ => agent.get(url).header("Accept", "application/json"),
     };
+    if let Some(t) = token {
+        call = call.bearer_auth(t);
+    }
+    let mut resp = call.timeout(timeout).send().await.map_err(cause)?;
     let status = resp.status().as_u16();
     // A truncated, oversized or undecodable body is an error, not an empty answer: an empty
     // `200` would read as "no actions" and wipe the tool list, or as a bare success elsewhere.
-    let text = resp.body_mut().with_config().limit(32 * 1024 * 1024).read_to_string()?;
+    let mut bytes = Vec::new();
+    while let Some(part) = resp.chunk().await.map_err(cause)? {
+        if bytes.len() + part.len() > MAX_BODY {
+            return Err(format!("the answer is larger than {} MB", MAX_BODY / (1024 * 1024)));
+        }
+        bytes.extend_from_slice(&part);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "the answer is not text".to_string())?;
     Ok((status, text))
 }
 
@@ -170,13 +175,12 @@ fn parse_wait(request_id: &str, status: u16, v: &Value) -> MiniResult<WaitOutcom
 // ---------------------------------------------------------------- HttpGateway
 
 /// [`ActionGateway`] over a running host's HTTP API, authenticated with a bearer token (the actor is
-/// whatever the token says; the `actor` arguments are ignored). Blocking ureq calls run in
-/// `spawn_blocking`.
+/// whatever the token says; the `actor` arguments are ignored).
 #[derive(Clone)]
 pub struct HttpGateway {
     base: String,
     token: String,
-    agent: ureq::Agent,
+    agent: reqwest::Client,
 }
 
 impl HttpGateway {
@@ -189,17 +193,15 @@ impl HttpGateway {
         &self.base
     }
 
+    fn unreachable(&self, why: &str) -> MiniError {
+        MiniError::new(ErrorCode::UpstreamError, format!("Cannot reach Mini at {}: {why}", self.base))
+    }
+
     fn call(&self, method: &'static str, path: String, body: Option<Value>, timeout: Duration) -> BoxFuture<'static, MiniResult<(u16, Value)>> {
         let this = self.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || {
-                let url = format!("{}{}", this.base, path);
-                send(&this.agent, method, &url, Some(&this.token), body.as_ref(), timeout).map_err(|e| {
-                    MiniError::new(ErrorCode::UpstreamError, format!("Cannot reach Mini at {}: {e}", this.base))
-                })
-            })
-            .await
-            .unwrap_or_else(|_| Err(MiniError::internal("HTTP task failed")))
+            let url = format!("{}{}", this.base, path);
+            send(&this.agent, method, &url, Some(&this.token), body.as_ref(), timeout).await.map_err(|e| this.unreachable(&e))
         })
     }
 
@@ -340,13 +342,14 @@ fn save_token(path: &Path, token: &str) -> anyhow::Result<()> {
 }
 
 /// A saved token, if the host still accepts it (removed when the host rejects it).
-fn saved_token(agent: &ureq::Agent, url: &str, path: &Path) -> anyhow::Result<Option<String>> {
+async fn saved_token(agent: &reqwest::Client, url: &str, path: &Path) -> anyhow::Result<Option<String>> {
     let Ok(token) = std::fs::read_to_string(path) else { return Ok(None) };
     let token = token.trim().to_string();
     if token.is_empty() {
         return Ok(None);
     }
     let (status, _) = send(agent, "GET", &format!("{url}/api/v1/actions"), Some(&token), None, SHORT)
+        .await
         .map_err(|e| anyhow!("Cannot reach Mini at {url}: {e}"))?;
     match status {
         200..=299 => Ok(Some(token)),
@@ -368,8 +371,9 @@ fn token_in(v: &Value) -> Option<String> {
     v.get("token").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from)
 }
 
-fn start_connect(agent: &ureq::Agent, url: &str, name: &str, kind: &str) -> anyhow::Result<ConnectStart> {
+async fn start_connect(agent: &reqwest::Client, url: &str, name: &str, kind: &str) -> anyhow::Result<ConnectStart> {
     let (status, v) = send(agent, "POST", &format!("{url}/api/v1/agents/connect"), None, Some(&json!({ "name": name, "kind": kind })), SHORT)
+        .await
         .map_err(|e| anyhow!("Cannot reach Mini at {url}: {e}"))?;
     if !(200..300).contains(&status) {
         bail!("Mini refused the connection request: {}", error_from(status, &v).message);
@@ -387,14 +391,14 @@ fn start_connect(agent: &ureq::Agent, url: &str, name: &str, kind: &str) -> anyh
     Ok(ConnectStart::Request(rid.to_string()))
 }
 
-fn poll_connect(agent: &ureq::Agent, url: &str, name: &str, request_id: &str, every: Duration, max: Duration) -> anyhow::Result<String> {
+async fn poll_connect(agent: &reqwest::Client, url: &str, name: &str, request_id: &str, every: Duration, max: Duration) -> anyhow::Result<String> {
     let started = Instant::now();
     loop {
         // The host long-polls with `waitMs` (it caps it at 60 s), so this is mostly idle waiting.
         let left = max.saturating_sub(started.elapsed());
         let wait_ms = left.min(Duration::from_secs(25)).as_millis();
         let poll_url = format!("{url}/api/v1/agents/connect/{request_id}?waitMs={wait_ms}");
-        match send(agent, "GET", &poll_url, None, None, Duration::from_millis(wait_ms as u64) + SHORT) {
+        match send(agent, "GET", &poll_url, None, None, Duration::from_millis(wait_ms as u64) + SHORT).await {
             Ok((status, v)) => {
                 if (200..300).contains(&status) {
                     if let Some(t) = token_in(&v) {
@@ -420,7 +424,7 @@ fn poll_connect(agent: &ureq::Agent, url: &str, name: &str, request_id: &str, ev
         if started.elapsed() >= max {
             bail!("Timed out waiting for “{name}” to be approved in Mini");
         }
-        std::thread::sleep(every);
+        tokio::time::sleep(every).await;
     }
 }
 
@@ -433,26 +437,21 @@ pub async fn connect_external(profile_dir: &Path, name: &str, kind: &str) -> any
 /// [`connect_external`] with explicit poll interval and overall timeout.
 pub async fn connect_external_with(profile_dir: &Path, name: &str, kind: &str, every: Duration, max: Duration)
     -> anyhow::Result<(String, String)> {
-    let (profile_dir, name, kind) = (profile_dir.to_path_buf(), name.to_string(), kind.to_string());
-    tokio::task::spawn_blocking(move || {
-        let agent = agent();
-        let url = discover(&profile_dir)?;
-        let path = token_path(&profile_dir, &name);
-        if let Some(t) = saved_token(&agent, &url, &path)? {
-            return Ok((url, t));
+    let agent = agent();
+    let url = discover(profile_dir)?;
+    let path = token_path(profile_dir, name);
+    if let Some(t) = saved_token(&agent, &url, &path).await? {
+        return Ok((url, t));
+    }
+    let token = match start_connect(&agent, &url, name, kind).await? {
+        ConnectStart::Token(t) => t,
+        ConnectStart::Request(rid) => {
+            eprintln!("Approve “{name}” in Mini (Requests)");
+            poll_connect(&agent, &url, name, &rid, every, max).await?
         }
-        let token = match start_connect(&agent, &url, &name, &kind)? {
-            ConnectStart::Token(t) => t,
-            ConnectStart::Request(rid) => {
-                eprintln!("Approve “{name}” in Mini (Requests)");
-                poll_connect(&agent, &url, &name, &rid, every, max)?
-            }
-        };
-        save_token(&path, &token)?;
-        Ok((url, token))
-    })
-    .await
-    .map_err(|e| anyhow!("connect task failed: {e}"))?
+    };
+    save_token(&path, &token)?;
+    Ok((url, token))
 }
 
 // ---------------------------------------------------------------- lazy gateway for `mini mcp`
@@ -483,22 +482,16 @@ impl ListChanges for HttpGateway {
     fn list_if_changed(&self, _actor: Actor, known: Option<u64>) -> BoxFuture<'static, MiniResult<(u64, Option<Vec<ActionInfo>>)>> {
         let this = self.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || {
-                let url = format!("{}{}", this.base, ACTIONS_PATH);
-                let (status, text) = send_text(&this.agent, "GET", &url, Some(&this.token), None, SHORT).map_err(|e| {
-                    MiniError::new(ErrorCode::UpstreamError, format!("Cannot reach Mini at {}: {e}", this.base))
-                })?;
-                if !(200..300).contains(&status) {
-                    return Err(error_from(status, &body_value(text)));
-                }
-                let revision = body_revision(&text);
-                if known == Some(revision) {
-                    return Ok((revision, None));
-                }
-                Ok((revision, Some(parse_actions(&body_value(text)))))
-            })
-            .await
-            .unwrap_or_else(|_| Err(MiniError::internal("HTTP task failed")))
+            let url = format!("{}{}", this.base, ACTIONS_PATH);
+            let (status, text) = send_text(&this.agent, "GET", &url, Some(&this.token), None, SHORT).await.map_err(|e| this.unreachable(&e))?;
+            if !(200..300).contains(&status) {
+                return Err(error_from(status, &body_value(text)));
+            }
+            let revision = body_revision(&text);
+            if known == Some(revision) {
+                return Ok((revision, None));
+            }
+            Ok((revision, Some(parse_actions(&body_value(text)))))
         })
     }
 }
@@ -560,28 +553,21 @@ pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> a
     let name = name.trim();
     let name = if name.is_empty() { "MCP agent" } else { name };
     let kind = kind_for(name);
-    let (profile, owned_name) = (profile_dir.to_path_buf(), name.to_string());
 
     // Fast path: host discovery and a saved token, or a new approval request.
-    let start = tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Result<String, String>)> {
-        let agent = agent();
-        let url = discover(&profile)?;
-        let path = token_path(&profile, &owned_name);
-        if let Some(t) = saved_token(&agent, &url, &path)? {
-            return Ok((url, Ok(t)));
-        }
-        match start_connect(&agent, &url, &owned_name, kind)? {
+    let agent = agent();
+    let url = discover(profile_dir)?;
+    let path = token_path(profile_dir, name);
+    let first = match saved_token(&agent, &url, &path).await? {
+        Some(t) => Ok(t),
+        None => match start_connect(&agent, &url, name, kind).await? {
             ConnectStart::Token(t) => {
                 save_token(&path, &t)?;
-                Ok((url, Ok(t)))
+                Ok(t)
             }
-            ConnectStart::Request(rid) => Ok((url, Err(rid))),
-        }
-    })
-    .await
-    .map_err(|e| anyhow!("connect task failed: {e}"))??;
-
-    let (url, first) = start;
+            ConnectStart::Request(rid) => Err(rid),
+        },
+    };
     let lazy = Arc::new(LazyGateway {
         state: RwLock::new(match &first {
             Ok(t) => LazyState::Ready(Arc::new(HttpGateway::new(url.clone(), t.clone()))),
@@ -592,18 +578,11 @@ pub async fn run_mcp_command(profile_dir: &Path, name: &str, compact: bool) -> a
 
     if let Err(rid) = first {
         eprintln!("Approve “{name}” in Mini (Requests)");
-        let (lazy, server, profile, name, url) = (lazy.clone(), server.clone(), profile_dir.to_path_buf(), name.to_string(), url.clone());
+        let (lazy, server, name, url) = (lazy.clone(), server.clone(), name.to_string(), url.clone());
         tokio::spawn(async move {
-            let res = {
-                let (name, url) = (name.clone(), url.clone());
-                tokio::task::spawn_blocking(move || -> anyhow::Result<String> {
-                    let t = poll_connect(&agent(), &url, &name, &rid, CONNECT_POLL, CONNECT_MAX)?;
-                    save_token(&token_path(&profile, &name), &t)?;
-                    Ok(t)
-                })
-                .await
-                .map_err(|e| anyhow!("{e}"))
-                .and_then(|r| r)
+            let res = match poll_connect(&agent, &url, &name, &rid, CONNECT_POLL, CONNECT_MAX).await {
+                Ok(t) => save_token(&path, &t).map(|()| t),
+                Err(e) => Err(e),
             };
             let new_state = match res {
                 Ok(t) => {
@@ -697,8 +676,8 @@ mod tests {
     const ACTIONS_BODY: &[u8] = br#"{"actions":[{"id":"a.b.v1","appId":"x","appName":"X"}]}"#;
 
     /// Many work computers set `HTTPS_PROXY` for every program. Mini is on this computer: the call must go straight to it.
-    #[test]
-    fn a_proxy_in_the_environment_is_not_used_for_mini() {
+    #[tokio::test]
+    async fn a_proxy_in_the_environment_is_not_used_for_mini() {
         const CHILD: &str = "MINI_MCP_TEST_PROXY_CHILD";
         if std::env::var_os(CHILD).is_none() {
             // The environment belongs to the whole process, so the check runs in one of its own.
@@ -717,27 +696,27 @@ mod tests {
             format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", ACTIONS_BODY.len()),
             ACTIONS_BODY,
         );
-        let answer = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5));
+        let answer = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5)).await;
         assert_eq!(answer.expect("the call goes to Mini, not to the proxy").0, 200);
         h.join().unwrap();
     }
 
-    #[test]
-    fn truncated_body_is_an_error_not_empty_success() {
+    #[tokio::test]
+    async fn truncated_body_is_an_error_not_empty_success() {
         let promised = ACTIONS_BODY.len() + 64;
         let (base, h) = one_shot(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {promised}\r\nConnection: close\r\n\r\n"), ACTIONS_BODY);
-        let r = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5));
+        let r = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5)).await;
         h.join().unwrap();
         assert!(r.is_err(), "a short body must not read as success: {r:?}");
     }
 
-    #[test]
-    fn complete_body_still_reads() {
+    #[tokio::test]
+    async fn complete_body_still_reads() {
         let (base, h) = one_shot(
             format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", ACTIONS_BODY.len()),
             ACTIONS_BODY,
         );
-        let (status, text) = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5)).unwrap();
+        let (status, text) = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5)).await.unwrap();
         h.join().unwrap();
         assert_eq!(status, 200);
         assert_eq!(text.as_bytes(), ACTIONS_BODY);
