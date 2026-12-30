@@ -32,8 +32,6 @@ export interface TaskStart { started: boolean; why?: "busy" | "closed"; sessionI
 /** How one command stands: still `running`, `finished` with its exit code and what it printed, or its session is gone (`closed`). */
 export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean }
 
-/** What the caller has wrong, by its own code: a plain error reads as a broken Terminal (docs/dev/CONVENTIONS.md, Error codes). */
-
 const listed = async (ctx: Pick<WorkerCtx, "cap">): Promise<RunLook[]> => {
   const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
   return Array.isArray(r) ? r : r?.sessions ?? [];
