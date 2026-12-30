@@ -159,6 +159,22 @@ it("collects notes on lines, and puts them in the Agent's box only on the press"
   await soon(() => expect(named("Send", pane() as HTMLElement)).toBeUndefined());
 });
 
+it("keeps notes that were not sent when the Editor goes away, until they are sent", async () => {
+  change();
+  await mount(); await chord(); await review(); await showing("a.txt", "line 12");
+  await press(named("Tell the Agent", pane() as HTMLElement));
+  const el = pane()?.querySelector("input") as HTMLInputElement;
+  await act(async () => { el.value = "Why not a number?"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await key("Enter", el);
+  await act(async () => { render(null, root); });
+  await mount(); await chord(); await review();
+  await soon(() => expect(named("1 note for the Agent", pane() as HTMLElement)).toBeTruthy());
+  await press(named("1 note for the Agent", pane() as HTMLElement));
+  await press(named("Send 1 note to the Agent", pane() as HTMLElement));
+  expect((mocks.send.mock.calls[0]?.[0] as { data: { prompt: string } }).data.prompt).toContain("Why not a number?");
+  await soon(() => expect(mocks.kv.get("editor.reviewnotes.v1:ws-git")).toEqual([]));
+});
+
 it("leads on to the commit once all is looked at, only where the Editor can commit", async () => {
   mocks.host.put("a.txt", `${TEXT}more\n`);
   await mount({ labsGitChanges: true, labsCommit: true }); await chord();

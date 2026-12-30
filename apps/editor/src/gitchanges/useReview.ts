@@ -2,9 +2,9 @@
 // (ReviewPane.tsx), and the notes for the Agent. It reads git and writes nothing but the ticks (looked.ts).
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { type Looked, LookedStore, lookedOf, type Tick, ticked } from "./looked";
+import { ListStore, type Looked, LookedStore, lookedOf, type Tick, ticked } from "./looked";
 import type { ChangedFile } from "./files";
-import { MAX_NOTES, type Note, notesAsk } from "./notes";
+import { MAX_NOTES, type Note, notesAsk, notesKey, readNotes } from "./notes";
 
 /** The files a review goes through: a new folder has nothing to show, and `scope` narrows it to the ones asked for. */
 export const toReview = (files: readonly ChangedFile[], scope?: ReadonlySet<string> | null): ChangedFile[] => files.filter((f) => f.kind !== "folder" && (!scope || scope.has(f.path)));
@@ -17,7 +17,7 @@ interface At { path: string | null }
  * list or the review is on screen, so the ticks are wanted. `scope`: the files another app asked for, reviewed first.
  */
 export function useReview({ files, known, watching, scope }: { files: readonly ChangedFile[]; known: boolean; watching: boolean; scope: ReadonlySet<string> | null }) {
-  const store = useMemo(() => new LookedStore(mini.kv), []);
+  const store = useMemo(() => new LookedStore(mini.kv), []), noteStore = useMemo(() => new ListStore(mini.kv, notesKey, readNotes, "the notes of a review"), []);
   const [kept, setKept] = useState<{ ws: string; ticks: Tick[] } | null>(null);
   const [marks, setMarks] = useState<ReadonlyMap<string, string>>(new Map());
   const [at, setAt] = useState<At | null>(null);
@@ -35,6 +35,13 @@ export function useReview({ files, known, watching, scope }: { files: readonly C
     void store.load(ws).then((list) => { if (here) setKept({ ws, ticks: list }); });
     return () => { here = false; };
   }, [on, ticks, ws, store]);
+  // Notes written before and not sent yet: words of the person's own, so they outlast the Editor.
+  const notesOf = useRef<string | null>(null);
+  useEffect(() => {
+    if (!on || notesOf.current === ws) return;
+    notesOf.current = ws;
+    void noteStore.load(ws).then((list) => { if (notesOf.current === ws) setNotes((now) => [...list.filter((n) => !now.some((m) => m.id === n.id)), ...now].slice(0, MAX_NOTES)); });
+  }, [on, ws, noteStore]);
   const change = useCallback((how: (list: Tick[]) => Tick[]) => {
     setKept((k) => (k?.ws === ws ? { ws, ticks: how(k.ticks) } : k));
     void store.change(ws, how);
@@ -99,13 +106,17 @@ export function useReview({ files, known, watching, scope }: { files: readonly C
     pause: () => { setPaused(file?.path ?? null); setAt(null); },
     paused: paused !== null && queue.length > 0 ? paused : null,
     resume: () => { const path = paused; setPaused(null); if (path !== null) setAt({ path }); },
-    forget: useCallback(() => { turn.current++; setAt(null); setPaused(null); setNotes([]); setMarks(new Map()); setWide(false); }, []),
+    forget: useCallback(() => { turn.current++; notesOf.current = null; setAt(null); setPaused(null); setNotes([]); setMarks(new Map()); setWide(false); }, []),
     notes,
-    note: (n: Omit<Note, "id">) => setNotes((list) => [...list, { ...n, id: ++noteId.current }].slice(0, MAX_NOTES)),
-    dropNote: (id: number) => setNotes((list) => list.filter((n) => n.id !== id)),
+    note: (n: Omit<Note, "id">) => {
+      const at = Date.now(), add = (one: Note) => (list: Note[]) => [...list, one].slice(0, MAX_NOTES);
+      const how = add({ ...n, at, id: at * 100 + (++noteId.current % 100) }); // another pane writes notes of its own
+      setNotes(how); void noteStore.change(ws, how);
+    },
+    dropNote: (id: number) => { const how = (list: Note[]) => list.filter((n) => n.id !== id); setNotes(how); void noteStore.change(ws, how); },
     /** Every note goes to the Agent's box, for the person to read and send. They stay here until it took them. */
     sendNotes: async (): Promise<void> => {
-      try { const r = await mini.intents.send(notesAsk(notes)); if (r?.ok) setNotes([]); }
+      try { const r = await mini.intents.send(notesAsk(notes)); if (r?.ok) { const sent = new Set(notes.map((n) => n.id)), how = (list: Note[]) => list.filter((n) => !sent.has(n.id)); setNotes(how); void noteStore.change(ws, how); } }
       catch { mini.ui.toastError("Could not hand the notes to the Agent. Try again."); }
     },
   };

@@ -44,28 +44,30 @@ export function lookedOf(ticks: readonly Tick[], marks: ReadonlyMap<string, stri
   return out;
 }
 
-/** The ticks in `kv`, one write at a time. A refused or failed write is never in the way: the ticks then last while the Editor is open. */
-export class LookedStore {
+/** A list in `kv`, one write at a time. A refused or failed write is never in the way: what is in it then lasts while the Editor is open. */
+export class ListStore<T> {
   private chain: Promise<unknown> = Promise.resolve();
-  constructor(private kv: LookedKv | null | undefined) {}
+  constructor(private kv: LookedKv | null | undefined, private keyOf: (workspace: string) => string, private read: (raw: unknown) => T[], private what: string) {}
 
-  async load(workspace: string): Promise<Tick[]> {
+  async load(workspace: string): Promise<T[]> {
     await this.chain;
-    try { return readTicks(await this.kv?.get(lookedKey(workspace), workspace)); } catch { return []; }
+    try { return this.read(await this.kv?.get(this.keyOf(workspace), workspace)); } catch { return []; }
   }
   /** With a compare and swap, so that two Editor panes both keep theirs. */
-  change(workspace: string, how: (list: Tick[]) => Tick[]): Promise<void> {
-    const kv = this.kv, key = lookedKey(workspace);
+  change(workspace: string, how: (list: T[]) => T[]): Promise<void> {
+    const kv = this.kv, key = this.keyOf(workspace);
     if (!kv) return Promise.resolve();
     const next = this.chain.then(async () => {
       for (let i = 0; i < TRIES; i++) {
-        const cur = await kv.get(key, workspace), to = how(readTicks(cur));
+        const cur = await kv.get(key, workspace), to = how(this.read(cur));
         const swapped = kv.compareExchange ? await kv.compareExchange(key, cur ?? undefined, to, workspace) : undefined;
         if (swapped === undefined) await kv.set(key, to, workspace);
         if (swapped !== false) return;
       }
-    }).catch((e) => console.warn("[editor] could not keep which changes were looked at", e));
+    }).catch((e) => console.warn(`[editor] could not keep ${this.what}`, e));
     this.chain = next;
     return next;
   }
 }
+/** The ticks. */
+export class LookedStore extends ListStore<Tick> { constructor(kv: LookedKv | null | undefined) { super(kv, lookedKey, readTicks, "which changes were looked at"); } }

@@ -11,6 +11,17 @@ export interface Note {
   words: string;
   /** The lines around it, as a patch shows them. */
   around: string;
+  /** When it was written. */
+  at?: number;
+}
+export const notesKey = (workspace: string): string => `editor.reviewnotes.v1:${encodeURIComponent(workspace)}`;
+/** Notes kept on this device from before, while they are recent: what they are about has mostly gone on by then. */
+const KEEP_MS = 14 * 86_400_000;
+export function readNotes(raw: unknown, now = Date.now()): Note[] {
+  if (!Array.isArray(raw)) return [];
+  const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+  return raw.filter((n): n is Note & { at: number } => !!n && typeof n === "object" && Number.isFinite((n as Note).id) && text((n as Note).path, 4096) && text((n as Note).where, 5000)
+    && text((n as Note).words, MAX_NOTE_CHARS) && typeof (n as Note).around === "string" && Number.isFinite((n as Note).at) && now - ((n as Note).at ?? 0) < KEEP_MS).slice(-MAX_NOTES);
 }
 export const MAX_NOTES = 40;
 export const MAX_NOTE_CHARS = 500;
