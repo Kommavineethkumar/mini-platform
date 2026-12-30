@@ -582,3 +582,24 @@ describe("what moves", () => {
     expect(text()).toContain("Drill");
   });
 });
+
+describe("a form that was open while something else changed the same thing", () => {
+  it("sends only what the person changed in it", async () => {
+    const { thing: { id } } = await run("belongings.add.v1", { name: "Drill", place: "Garage", bought: "2026-12-01", price: 80, warrantyMonths: 24, returnDays: 30 });
+    await mount({ thing: id });
+    await press("Edit");
+    await type("Notes", "Bits are in the case");
+    await run("belongings.update.v1", { id, place: "Attic", price: 75, warrantyMonths: 36, returnDays: 0 });
+    await press("Save changes");
+    expect(top()?.textContent ?? "").not.toContain("Edit thing");
+    expect((await run<{ thing: object }>("belongings.get.v1", { id })).thing).toMatchObject({ notes: "Bits are in the case", place: "Attic", price: 75, warrantyMonths: 36, canReturn: false });
+  });
+  it("saves a thing whose price has more decimals than the currency of now", async () => {
+    await run("belongings.currency.set.v1", { currency: "KWD" });
+    const { thing: { id } } = await run("belongings.add.v1", { name: "Drill", price: 1.234 });
+    await run("belongings.currency.set.v1", { currency: "EUR" });
+    await mount({ thing: id });
+    await press("Edit"); await type("Where it is kept", "Attic"); await press("Save changes");
+    expect((await run<{ thing: object }>("belongings.get.v1", { id })).thing).toMatchObject({ place: "Attic", price: 1.234 });
+  });
+});

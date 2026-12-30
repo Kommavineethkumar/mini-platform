@@ -67,6 +67,9 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
   const [returns, setReturns] = useState(untilOf(was?.returnUntil, was?.returnDays));
   const [warranty, setWarranty] = useState(untilOf(was?.warrantyUntil, undefined, was?.warrantyMonths ?? start?.warrantyMonths));
   const [pictures, setPictures] = useState<Picture[]>([]);
+  /** What the form held as it was opened. Of a thing that is there already only what differs from it is sent: the Agent or another window
+   *  may have changed the rest meanwhile. */
+  const [opened] = useState({ text, price, returns, warranty }), same = (now: unknown, then: unknown) => !!row && JSON.stringify(now) === JSON.stringify(then);
   const [reading, setReading] = useState(false);
   const [more, setMore] = useState(!!row || (!!start && !start.brief));
   const kept = useKeptForm(mini, row ? `edit:${row.id}` : "add", text.name.trim(), { ...text, price, returns, warranty }, ({ price, returns, warranty, ...text }) => {
@@ -118,9 +121,9 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
     setBusy(true); setWrong(null);
     try {
       await onSave({
-        ...text, ...(row || read ? { price: read ? toDecimal(read.minor) : 0 } : {}),
-        ...(returns.kind === "date" ? { returnUntil: returns.on } : row || returns.count ? { returnDays: returns.count ?? 0 } : {}),
-        ...(warranty.kind === "date" ? { warrantyUntil: warranty.on } : row || warranty.count ? { warrantyMonths: warranty.kind === "none" ? 0 : monthsIn(warranty) } : {}),
+        ...Object.fromEntries(Object.entries(text).filter(([k, v]) => !same(v, opened.text[k as keyof typeof text]))), ...((row || read) && !same(price, opened.price) ? { price: read ? toDecimal(read.minor) : 0 } : {}),
+        ...(same(returns, opened.returns) ? {} : returns.kind === "date" ? { returnUntil: returns.on } : row || returns.count ? { returnDays: returns.count ?? 0 } : {}),
+        ...(same(warranty, opened.warranty) ? {} : warranty.kind === "date" ? { warrantyUntil: warranty.on } : row || warranty.count ? { warrantyMonths: warranty.kind === "none" ? 0 : monthsIn(warranty) } : {}),
       }, pictures, again);
       if (!again) return;
       // What is written down next is mostly in the same place, so that stays.
