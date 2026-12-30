@@ -1412,6 +1412,24 @@ describe("pop-ups, downloads, prompts", () => {
     expect((wv as any).answerPermission).toHaveBeenCalledWith("wv1", "r2", false);
   });
 
+  it("an answer kept for a site also answers the same question asked twice or in another tab, and nothing else", async () => {
+    const live = await L();
+    live.prompts.value = []; live.sitePerms.value = {};
+    const answerPermission = vi.fn(async () => ({}));
+    (wv as Record<string, unknown>).answerPermission = answerPermission;
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    await open("p", "https://a.example/", { private: true });
+    await vi.waitFor(() => expect(P.pages.value.p?.wvId).toBe("wv2"));
+    const ask = (id: string, requestId: string, more = {}) => emit({ type: "webview.event", id, event: "permission", requestId, permission: "geolocation", origin: "https://a.example", ...more });
+    ask("wv1", "first"); ask("wv1", "again"); ask("wv1", "camera", { permission: "camera" }); ask("wv1", "other", { origin: "https://b.example" }); ask("wv2", "private");
+    live.settlePrompt("first");
+    live.rememberAnswer("https://a.example", "geolocation", "allow");
+    expect(answerPermission.mock.calls).toEqual([["wv1", "again", true]]);
+    expect(live.prompts.value.map((p) => p.requestId)).toEqual(["camera", "other", "private"]);
+    live.prompts.value = [];
+  });
+
   it("Labs, Ask from where it asked: a request a lasting answer settled is noted for the mark in the address, after the answer", async () => {
     const live = await L();
     const AW = await import("./askWhere");

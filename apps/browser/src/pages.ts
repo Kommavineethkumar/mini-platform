@@ -32,7 +32,7 @@ import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { followable, followIcons, iconMayChange, startTabIcons, tabIcons, type IconPage } from "./tabIcons";
-import { downloads, dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, letDownloadsGo, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { downloads, dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, letDownloadsGo, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer, settlePrompt, sitePerms } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
@@ -2171,6 +2171,16 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void pages.value; untracked(armLoading); }),
+    // An answer kept for a site is the answer to the same question already waiting, from another tab or asked twice.
+    effect(() => {
+      void sitePerms.value;
+      untracked(() => {
+        for (const p of prompts.value) {
+          const t = p.kind === "permission" ? findTab(tabs.value.tabs, p.tabId) : undefined;
+          if (t && autoAnswer(p, t)) settlePrompt(p.requestId);
+        }
+      });
+    }),
     effect(() => { void downloads.value; if (fileTabs.size) queueMicrotask(closeFileTabs); }),
     // Icons that pages change while they are open, such as an unread count (tabIcons.ts).
     startTabIcons(evalIn),
