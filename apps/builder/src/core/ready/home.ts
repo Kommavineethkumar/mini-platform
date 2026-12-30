@@ -90,7 +90,7 @@ const budget: ReadySpec = {
       const now = spentIn(shownMonth);
       const total = sum(now), due = toPayIn(shownMonth);
       const limit = rows("categories").reduce((n, c) => n + (c.monthlyLimit || 0), 0);
-      const parts = rows("categories").map((c) => ({ label: c.name, value: spentOn(c) }));
+      const parts = [...rows("categories"), ...TABLES.categories.archived()].map((c) => ({ label: c.name, value: spentOn(c) }));
       const loose = sum(now.filter((r) => !nameOf("categories", r.category)));
       return {
         figures: [

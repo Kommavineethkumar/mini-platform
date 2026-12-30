@@ -3,12 +3,14 @@
 // taken back with one press.
 import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
+import { makeReady } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
 import clientwork from "../src/core/ready/pages/clientwork";
 import garage from "../src/core/ready/pages/garage";
 import legal from "../src/core/ready/pages/legal";
 import matches from "../src/core/ready/pages/matches";
 import roadmap from "../src/core/ready/pages/roadmap";
+import rooms from "../src/core/ready/pages/rooms";
 import samples from "../src/core/ready/pages/samples";
 import signoffs from "../src/core/ready/pages/signoffs";
 import { openApp } from "./smokeRun";
@@ -268,5 +270,28 @@ describe("what somebody said before", { timeout: 60_000 }, () => {
       await by.fill({ code: "S-0002", what: "Flour" });
       expect(by.text("#editor .form-error")).toBe("There is a S-0002 already. The next free number is S-0003.");
     });
+  });
+  it("rooms: a room given back in the minute it was booked is free, and not taken until tomorrow", async () => {
+    await use(rooms, async (by) => {
+      const r = table(by, "rooms").add({ name: "Room 1" }), now = new Date(), two = (n: number) => String(n).padStart(2, "0"), at = `${two(now.getHours())}:${two(now.getMinutes())}`;
+      const later = new Date(now.getTime() + 3_600_000), u = table(by, "uses").add({ what: "Call", room: r.id, who: "Tom Reed", starts: `${day(0)}T${at}`, until: `${two(later.getHours())}:${two(later.getMinutes())}` });
+      await drawn();
+      (by.win.document.querySelector(`[data-key="use day ${u.id}"]`) as unknown as HTMLElement).click(); await drawn();
+      await by.press("It is free now");
+      const [h, m] = String(table(by, "uses").get(u.id)?.until).split(":").map(Number) as [number, number];
+      expect(((h * 60 + m - now.getHours() * 60 - now.getMinutes()) + 1440) % 1440).toBeGreaterThan(0);
+      expect(((h * 60 + m - now.getHours() * 60 - now.getMinutes()) + 1440) % 1440).toBeLessThan(5);
+    });
+  });
+  it("budget: what was spent in a category that was archived still says where it went", async () => {
+    const { win, close } = await openApp((await makeReady("budget")).html.replace("const MAIN = ", "window.kept = TABLES;\nconst MAIN = "), {});
+    try {
+      const by = hands(win), car = table(by, "categories").add({ name: "Old car" });
+      table(by, "spending").add({ what: "Petrol", amount: 60, date: day(0), category: car.id });
+      table(by, "categories").archive(car.id);
+      await drawn();
+      expect(by.text("main")).toContain("Spent$60");
+      expect(by.text("main .chart")).toContain("Old car");
+    } finally { await close(); }
   });
 });
