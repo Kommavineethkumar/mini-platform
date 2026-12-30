@@ -4,6 +4,7 @@ import { useContext, useEffect, useState } from "preact/hooks";
 import type { CollabPeerLike } from "@mini/kit";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { followBox } from "./boxHere";
+import { keepHuesApart } from "./huesApart";
 import type { Person } from "./model";
 
 /** The session header counts people, like LivePeople. Reopening can leave two heartbeats for one person
@@ -59,7 +60,7 @@ export function useRoom<T>(name: string | null, validate: Validate, presenceMs?:
         const r = await c.room<T, unknown>(name, presenceMs === undefined ? { validate } : { validate, presenceMs });
         // A newer open (or the unmount) overtook this one while it waited.
         if (gen !== held.gen || (pinned !== null && (r.scope.key !== pinned || c.scope().key !== pinned))) { r.close(); return; }
-        held.room = r;
+        held.room = keepHuesApart(r);
         setRoom(r);
       } catch (e) {
         if (gen === held.gen) setError(explain(e));
