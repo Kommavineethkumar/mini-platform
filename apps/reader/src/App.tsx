@@ -19,7 +19,7 @@ import { CompareRow } from "./notebook/readingTable";
 import { useReadingNote } from "./notebook/useReadingNote";
 import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
 import { pagePicture } from "./view/pagePicture";
-import { documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
+import { documentCapture, keptAboutView, passageSource, shareText, textWithWeb, upTo } from "./notesHandoff";
 import { passageSeed, pdfSeed } from "./makeAppFrom";
 import { cardsFromPassage, cardsFromPdf } from "./makeCardsFrom";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
@@ -1637,7 +1637,7 @@ export function App() {
     setNotice("");
     const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
     try {
-      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (${pagesWords(from, to)}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, ${to > from ? pagesWords(from, to) : `p. ${from}`}`, text: textWithWeb(text.slice(0, 12_000), home.web?.url), ...(source ? { from: source } : {}) }] } });
+      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (${pagesWords(from, to)}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, ${to > from ? pagesWords(from, to) : `p. ${from}`}`, text: textWithWeb(upTo(text, 12_000), home.web?.url), ...(source ? { from: source } : {}) }] } });
       if (s.generation !== session.state.generation || r.ok) return;
       if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
       else if (r.status === "none") setNotice("No Agent is installed to send this to.");
@@ -1719,7 +1719,7 @@ export function App() {
     // Notes' capture sheet opens with the selection (or the page's text) and where it came from; nothing is saved until the
     // person presses Save there (notesHandoff.ts).
     const chosen = (sel && paragraphsOn() && selectedParagraphs(scroller.current, model)) || sel;
-    const handoff = shareText({ title: s.title, path: s.path, page: from, web: home.web?.url }, chosen, model.pages[s.page - 1]?.text ?? "", c.text);
+    const handoff = shareText({ title: s.title, path: s.path, page: from, web: home.web?.url }, chosen, model.pages[s.page - 1]?.text ?? "", c.text, citation(s.title, model, from, undefined, picked?.to).text);
     notesPending.current = s.generation;
     paintHandoffs(n => n + 1);
     setPopover("");

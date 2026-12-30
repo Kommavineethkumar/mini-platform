@@ -3,7 +3,6 @@
 // path, so it has no way back; excerpts from several PDFs have none either. Nothing else goes along: not the page around the
 // passage, another page, or a review's comments. Pure.
 import { sendTextRequest, sendTitle } from "@mini/sdk/sendTo";
-import { MAX_SHARED_TEXT } from "./notesHandoff";
 import { excerptWords, countOf, excerptsMarkdown, type ShareDoc } from "./study/share";
 
 export interface SendDoc { title: string; path: string }
@@ -16,7 +15,8 @@ const back = (d: SendDoc, page?: number) => (d.path ? { view: "main", params: { 
 /** `label` is the page as the PDF numbers it: the citation's own "Title, p. 12". */
 export function passageRequest(d: SendDoc, passage: Passage, label: string) {
   // A page breaks its lines at the margin, not where a sentence ends; an empty line is a new paragraph.
-  const paragraphs = passage.text.slice(0, MAX_SHARED_TEXT).split(/\n[ \t]*\n/).map(oneLine).filter(Boolean);
+  // How long it may be is the request's own rule, which says so when it cuts.
+  const paragraphs = passage.text.split(/\n[ \t]*\n/).map(oneLine).filter(Boolean);
   if (!paragraphs.length) return null;
   return sendTextRequest({ text: `${paragraphs.map((p) => `> ${p}`).join("\n>\n")}\n\n[${oneLine(label)}]`, title: sendTitle(label), back: back(d, passage.from) });
 }

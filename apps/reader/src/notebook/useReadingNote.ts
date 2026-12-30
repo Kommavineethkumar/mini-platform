@@ -6,14 +6,14 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { addToTableWords, addToWords, readingNotes, type Reading, type ReadingNotesHost } from "@mini/sdk/readingNote";
 import { SELECTION_ADD } from "@mini/sdk/selection";
-import { MAX_SHARED_TEXT } from "../notesHandoff";
+import { MAX_SHARED_TEXT, upTo } from "../notesHandoff";
 
 export interface ReadingDoc { path: string; title: string; page: number; web?: string }
 /** The words selected on the pages, and the first page they are on; `source` is how the Reader cites them: the title and page. */
 export interface Chosen { text: string; from: number; source?: string }
 
 /** A page breaks its lines at the margin, not where a sentence ends; an empty line is a new paragraph. */
-export const paragraphsOf = (text: string): string => text.slice(0, MAX_SHARED_TEXT).split(/\n[ \t]*\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n");
+export const paragraphsOf = (text: string): string => upTo(text.split(/\n[ \t]*\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n"), MAX_SHARED_TEXT);
 
 /** The PDF as Notes takes it, at `page`. Null without a path. Pure. */
 export const readingFor = (d: ReadingDoc, page = d.page): Reading | null => (d.path ? { path: d.path, page, title: d.title.slice(0, 200), ...(d.web ? { web: d.web } : {}) } : null);

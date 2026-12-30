@@ -129,11 +129,12 @@ export function citation(title: string, model: ReadingModel, page: number, quote
   const entry = model.pages[p - 1];
   const labelOf = (n: number) => { const l = model.pages[n - 1]?.label; return l && l !== String(n) ? `${l} (pdf ${n})` : String(n); };
   const where = last > p ? `pages ${labelOf(p)} to ${labelOf(last)}` : `p. ${labelOf(p)}`;
-  const q = quote ? normalizeQuote(quote) : "";
+  const all = quote ? quote.replace(/\s+/g, " ").trim() : "", q = all.slice(0, MAX_CITED).replace(/[\uD800-\uDBFF]$/, "");
   const block = q ? entry?.blocks.find((b) => fold(b.text).includes(fold(q))) : undefined;
-  return { label: `${title}, ${where}`, page: p, ...(block ? { blockId: block.id } : {}), text: `[${title}, ${where}]${q ? ` “${q}”` : ""}` };
+  return { label: `${title}, ${where}`, page: p, ...(block ? { blockId: block.id } : {}), text: `[${title}, ${where}]${q ? ` “${q}${q.length < all.length ? "…" : ""}”` : ""}` };
 }
-const normalizeQuote = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 400);
+/** Letters of the quote in a citation. A longer one ends in "…". */
+const MAX_CITED = 400;
 
 /** Estimated reading time in minutes for a text length (230 words a minute, 5.7 characters a word). */
 export const readingMinutes = (chars: number) => Math.max(1, Math.round(chars / 5.7 / 230));
