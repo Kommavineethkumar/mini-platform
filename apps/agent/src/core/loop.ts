@@ -148,6 +148,7 @@ import {
   STOP_APPROVED_NOT_RUN,
   STOP_APPROVED_UNKNOWN,
   STOP_WAITING,
+  WRITTEN_CALL_NOTE,
   carryOnNote,
   changesMade,
   claimNote,
@@ -171,7 +172,6 @@ import {
   unresolvedNotice,
   unresolvedSteps,
   withNotice,
-  WRITTEN_CALL_NOTE,
   writtenCallAt,
   // sorted:end
 } from "./unresolved";
