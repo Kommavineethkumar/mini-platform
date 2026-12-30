@@ -28,7 +28,7 @@ class CapError extends Error {
 async function call(op, args = {}) {
   const res = await fetch(`${base}/api/v1/cap/host.webview/${op}`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-mini-instance': 'automation-check' },
     body: JSON.stringify(args),
   });
   const body = await res.json().catch(() => ({}));
