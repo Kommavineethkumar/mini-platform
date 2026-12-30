@@ -127,12 +127,14 @@ button.fact-page[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent
 .beside-split::after { content: ""; position: absolute; inset: 0 3px; border-radius: var(--r-2xs); background: transparent; }
 .beside-split:is(:hover, :focus-visible, [data-dragging])::after { background: var(--focus-ring); }
 @media (max-width: 760px) {
-  /* In the column with the stage rather than over it, so the pages keep their own height and scroll clear of it. */
+  /* In the column with the stage rather than over it, so the pages keep their own height and scroll clear of it. `min-height`: a tall kept page took all but the top line. */
   .reader:has(.side.labs.beside:not(:where([data-exit]))) { --pad-b: clamp(150px, var(--beside-share, 44%), calc(100% - 180px)); }
-  .side.labs.beside { position: relative; order: 1; top: auto; bottom: auto; flex: 0 0 var(--pad-b); width: 100%; border-left: 0; border-top: 1px solid var(--hair); }
+  .side.labs.beside { position: relative; order: 1; top: auto; bottom: auto; flex: 0 0 var(--pad-b); min-height: 0; width: 100%; border-left: 0; border-top: 1px solid var(--hair); }
   .beside-split { inset: -5px 0 auto; width: auto; height: 9px; cursor: row-resize; }
   .beside-split::after { inset: 3px 0; }
-  .reader:has(.side.labs.beside:not(:where([data-exit]))) .readleft { bottom: calc(var(--sp-3) + var(--pad-b)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))) :is(.readleft, .jump-back, .follow-strip, .recall-bar, .fill-bar, .fill-offer, .draw-bar) { bottom: calc(var(--sp-3) + var(--pad-b)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))):has(.fill-offer) .readleft { bottom: calc(var(--sp-3) + 42px + var(--pad-b)); }
+  .reader:has(.side.labs.beside:not(:where([data-exit]))):not(:has(.aloud-bar)) { --cut-up: var(--pad-b); }
 }
 @media (forced-colors: active) { .beside-split::after { background: CanvasText; } .beside-split:is(:hover, :focus-visible, [data-dragging])::after { background: Highlight; } }
 

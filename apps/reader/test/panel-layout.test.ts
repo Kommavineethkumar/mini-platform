@@ -35,6 +35,19 @@ describe("panels beside the page", () => {
   });
 });
 
+it("a kept page under the pages takes its share of a narrow pane, however tall the page is", () => {
+  const labs = readFileSync(new URL("../src/labs/labs.css", import.meta.url), "utf8");
+  expect(labs).toMatch(/\.side\.labs\.beside \{ position: relative;[^}]*flex: 0 0 var\(--pad-b\); min-height: 0;/);
+  // What stands at the foot of the pages stands over it, not behind it.
+  for (const bar of [".readleft", ".fill-bar", ".fill-offer", ".draw-bar", ".recall-bar", ".jump-back"]) expect(labs.match(/:is\(([^)]*)\) \{ bottom: calc\(var\(--sp-3\) \+ var\(--pad-b\)\); \}/)?.[1]?.split(", ")).toContain(bar);
+});
+
+it("asks for a dark page or theme by names that are set: the wash on a passage kept in Study shows on a dark page too", () => {
+  // The Reader sets `data-reading` on its box; Mini sets the class `dark` on the root, and no `data-theme`.
+  expect(css).not.toContain('[data-theme=');
+  expect(css).toMatch(/\.reader:is\(\[data-reading="dark"\][^)]*\) \.studyMark \{ mix-blend-mode: normal;/);
+});
+
 it("a panel, find bar or notice that is only fading away holds no room: the page has it back at once", () => {
   for (const file of ["styles.css", "labs/labs.css", "aloud/aloud.css", "cutout/cutout.css"]) {
     const css = readFileSync(join(import.meta.dirname, "../src", file), "utf8");
