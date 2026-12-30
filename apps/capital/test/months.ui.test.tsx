@@ -94,6 +94,15 @@ it("is walked by keyboard, into the month before and back out with Escape", asyn
   await key("Escape"); expect(root.querySelector(".mo")).toBeNull();
 });
 
+it("goes back with Escape also while the keyboard is still on the section it was opened from", async () => {
+  fill(); await open(); await act(async () => root.querySelector<HTMLElement>(".sections [aria-current]")?.focus());
+  await key("m", { code: "KeyM", altKey: true });
+  // The arrows there are the browser's own, so the month stays.
+  await act(async () => root.querySelector<HTMLElement>(".sections [aria-current]")?.focus());
+  await key("ArrowLeft"); expect(text()).toContain("4 hours in December");
+  await key("Escape"); expect(root.querySelector(".mo")).toBeNull();
+});
+
 it("copies the month as text", async () => {
   fill(); await open(); await key("m", { code: "KeyM", altKey: true });
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);

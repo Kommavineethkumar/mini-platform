@@ -108,7 +108,8 @@ function Months({ period, setPeriod, hours: held, limit, call, now, onBack, onRe
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isTyping(e.target) || document.querySelector("dialog[open], [role=menu]")) return;
-      if (e.target instanceof Element && e.target.closest("[role=radiogroup], .sections")) return;
+      // These use the arrows themselves.
+      if (e.key !== "Escape" && e.target instanceof Element && e.target.closest("[role=radiogroup], .sections")) return;
       const k = keys.current;
       if (e.key === "Escape") { if (k.open) k.close(); else k.onBack(); }
       else if (e.key === "ArrowLeft") k.turn(-1);
