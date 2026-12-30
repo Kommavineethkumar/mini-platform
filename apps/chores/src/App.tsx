@@ -35,6 +35,7 @@ import { useTeam } from "./useTeamRoom";
 import type { Entry, Undo } from "./worker";
 
 const TITLE = "Chores";
+const IN_THE_WAY = "Finish or close what is open in Chores first.";
 type Open = { kind: "add"; start?: StartsWith } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry; noting?: boolean } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "year" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
 
 const choreOf = (params: unknown): string | null => {
@@ -62,17 +63,20 @@ export function App() {
   const [asked, setAsked] = useState(() => choreOf(mini.view?.params));
   /** A shared chore the widget, the launcher or a teammate's link asked for, until the list is here. */
   const [wanted, setWanted] = useState(() => sharedOf(mini.view?.params));
-  useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
+  /** A form is open, and something may be half written in it: a link, a widget or the launcher does not take its place. A chore's own page makes room. */
+  const inTheWay = (): boolean => { const on = !!document.querySelector('[role="dialog"] :is(input, textarea, select)'); if (on) mini.ui.toast(IN_THE_WAY); return on; };
+  useEffect(() => mini.on("params", (p) => { const id = choreOf(p); if ((id || sideOf(p) === "shared") && inTheWay()) return; if (id) { setSide("yours"); setAsked(id); } else if (sideOf(p) === "shared") { setSide("shared"); setWanted(sharedOf(p)); } }), []);
   /** One of the person's own chores, from what it is linked to in another app, until the list is here. */
   const [linked, setLinked] = useState<string | null>(null);
   useEffect(() => mini.shared?.onOpen((key) => {
+    if (inTheWay()) return;
     const id = mineId(key);
     setSide(id === null ? "shared" : "yours"); setWanted(id === null ? key : null); setLinked(id);
   }), []);
   // A file chosen in Mini's "Bring something in" opens the import of the person's own list; something half written stays.
   const [brought, setBrought] = useState<BroughtFile[] | null>(null);
   useBrought((take) => onBroughtFiles(mini, take), (files) => {
-    if (windowOpen()) return "Finish or close what is open in Chores first.";
+    if (windowOpen()) return IN_THE_WAY;
     setSide("yours");
     setBrought(files);
   });

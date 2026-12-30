@@ -66,6 +66,7 @@ const SHARED_TABS: Partial<Record<string, Tab>> = { shopping: "shopping", dinner
 const isTab = (v: unknown): v is Tab => TABS.some((t) => t.value === v);
 /** Several stored values change together: they are read once. */
 const SETTLE_MS = 120;
+const IN_THE_WAY = "Finish or close what is open in Cookbook first.";
 /** From this many planned dinners on, the week is a plan. */
 const A_FEW = 3;
 /** What the SDK and @mini/sdk/teamCopy keep of the team's rooms, and what is half done (unfinished.ts). */
@@ -123,9 +124,14 @@ export function App() {
   useBrought((take) => onBroughtFiles(mini, take), (brought) => {
     // Which dishes are here already is part of the preview, and something half done stays.
     if (!data) return false;
-    if (files?.way === "export" || planning || sharing || held || jotting || finished) return "Finish or close what is open in Cookbook first.";
+    if (files?.way === "export" || planning || sharing || held || jotting || finished) return IN_THE_WAY;
     setFiles({ way: "import", brought });
   });
+  /** The note for next time that is being written: what another part of Mini asked to open does not take its place. */
+  const noteOpen = useRef(false);
+  noteOpen.current = !!jotting;
+  const visit = (to: Parameters<typeof arrive>[0]): void => { if (unsaved.current) setHeld(to); else arrive(to); };
+  const inTheWay = (): boolean => { if (noteOpen.current) mini.ui.toast(IN_THE_WAY); return noteOpen.current; };
   const notes = useNotes(), weekly = useEveryWeek(), reminding = useReminder(), noting = useRef(false);
   const arrive = ({ screen: to, tab: on }: { screen: Screen; tab?: Tab }): void => { setHeld(null); setPlanning(null); setSharing(null); setJotting(null); setFinished(null); if (on) setTab(on); go(to); if (to.at === "tab") lookAnew(); };
   // A teammate's link to the shared list, the shared week, the shared dishes, or one of either.
@@ -133,8 +139,9 @@ export function App() {
     const [, kind, id = ""] = /^(dinner|dish):([A-Za-z0-9_-]{1,60})$/.exec(key) ?? [], on = kind === "dinner" ? "week" : kind === "dish" ? "dishes" : SHARED_TABS[key];
     if (!on) return;
     const to: Parameters<typeof arrive>[0] = { screen: kind === "dinner" ? { at: "dinner", id } : kind === "dish" ? { at: "team dish", id } : { at: "tab" }, tab: on };
+    if (inTheWay()) return;
     setSide("shared");
-    if (unsaved.current) setHeld(to); else arrive(to);
+    visit(to);
   };
   /** One of the person's own dishes, from what it is linked to in another app: it waits for the list. */
   const [linked, setLinked] = useState<string | null>(null);
@@ -144,8 +151,9 @@ export function App() {
     setLinked(null);
     if (!data.dishes.some((d) => d.id === linked)) { fail(new Error("That dish is not there any more.")); return; }
     const to: Parameters<typeof arrive>[0] = { screen: { at: "dish", id: linked } };
+    if (inTheWay()) return;
     setSide("yours");
-    if (unsaved.current) setHeld(to); else arrive(to);
+    visit(to);
   }, [linked, data]);
 
   const wanted = useRef(from);
@@ -188,9 +196,10 @@ export function App() {
           : isTab(p.tab) ? { screen: { at: "tab" }, tab: p.tab } : null;
         // A pane that was drawn again is told what it was opened with once more: a dish that was handed over then is not a new one.
         if (!to || (sent && handoff?.resume)) return;
+        if (inTheWay()) return;
         // Their own dish or list, also when the shared side was last in front.
         if (!sent) setSide("yours");
-        if (unsaved.current) setHeld(to); else arrive(to);
+        visit(to);
       }),
     ];
     return () => { clearTimeout(timer); for (const off of offs) off(); };

@@ -14,13 +14,13 @@ type Listener = (v: unknown) => void;
 const team = createTeam();
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown,
-  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), setTitle: vi.fn(),
+  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), setTitle: vi.fn(), toast: vi.fn(),
   settings: {} as Record<string, unknown>, view: { params: {} as Record<string, unknown> }, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.chores" }, context: { workspace: "acc/ws" }, view: shell.view, get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), ui: { setTitle: shell.setTitle }, get collab() { return shell.collab; },
+    app: { id: "dev.mini.chores" }, context: { workspace: "acc/ws" }, view: shell.view, get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), ui: { setTitle: shell.setTitle, toast: shell.toast }, get collab() { return shell.collab; },
     shared: { show: shell.show, linkable: shell.linkable, did: shell.did, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
     typed: () => ({ call }), call, activeInterval: () => () => {},
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
@@ -980,5 +980,19 @@ describe("two people at the shared chores in the same moment", () => {
     await put("asha", factsId("bins1"), bins({ name: "The bins", place: "Yard", notes: "Black bags", every: 2 })); await press("Save changes"); expect(dialog()).toContain("Someone else just changed this.");
     await put("asha", factsId("bins1"), bins({ name: "The bins", place: "Shed", notes: "Green bags", every: 3 })); await press("Save changes");
     expect(facts()).toMatchObject({ name: "Bins out", place: "Shed", notes: "Green bags", every: 3 });
+  });
+  it("stays half written when a link or a widget asks for another chore", async () => {
+    await put("asha", factsId("bins1"), bins()); const own = await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" }) as { chore: { id: string } };
+    for (const side of ["Shared", "Yours"] as const) {
+      if (side === "Shared") await mount(); else await press("Yours");
+      await press("Add"); await type("What needs doing", "Water the plants");
+      for (const from of [() => shell.open?.("bins1"), () => shell.open?.(`mine:${own.chore.id}`), () => { for (const fn of shell.listeners.get("params") ?? []) fn({ side: side === "Shared" ? "yours" : "shared", chore: own.chore.id }); }]) {
+        shell.toast.mockClear();
+        await act(async () => { from(); }); await settle();
+        expect([...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input')].map((i) => i.value)).toContain("Water the plants");
+        expect(shell.toast).toHaveBeenCalledWith("Finish or close what is open in Chores first.");
+      }
+      await press("Cancel"); if (has("Discard")) await press("Discard");
+    }
   });
 });

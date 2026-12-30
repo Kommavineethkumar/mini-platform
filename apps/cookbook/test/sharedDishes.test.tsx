@@ -11,7 +11,7 @@ import { createTeam } from "./teamRoom";
 
 const team = createTeam();
 const h = vi.hoisted(() => ({
-  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), gone: vi.fn(), refuse: null as string | null,
+  host: null as unknown as TestHost, title: "" as string | undefined, collab: undefined as unknown, open: undefined as ((key: string) => void) | undefined, params: undefined as ((p: unknown) => void) | undefined, show: vi.fn(), linkable: vi.fn(), did: vi.fn(), toast: vi.fn(), gone: vi.fn(), refuse: null as string | null,
   listeners: new Map<string, Set<(e: unknown) => void>>(),
 }));
 vi.mock("@mini/sdk", () => {
@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", () => {
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
-    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: (fn: (p: unknown) => void) => { h.params = fn; return () => {}; }, ui: { setTitle: (_n: string, s?: string) => { h.title = s; } },
+    call, typed: () => ({ call }), on, cap: async () => ({}), context: { workspace: "acc/ws" }, onViewParams: (fn: (p: unknown) => void) => { h.params = fn; return () => {}; }, ui: { toast: h.toast, setTitle: (_n: string, s?: string) => { h.title = s; } },
     kv: { get: async (key: string) => h.host.kv.get(key) }, get collab() { return h.collab; },
     shared: { show: h.show, did: h.did, gone: h.gone, linkable: h.linkable, onOpen: (fn: (key: string) => void) => { h.open = fn; return () => {}; } },
   } };
@@ -348,5 +348,17 @@ describe("two people at the shared dishes in the same moment", () => {
     await dish("a1"); await wish("a1", "Asha"); await run("cookbook.dish.add.v1", { name: "Soup" }); await open("Shared"); await off();
     await press("Share your dishes"); await press("Soup"); await press("Share 1 dish");
     expect(team.all("dishes").map((e) => e.id)).toContain(wishKey("a1", "asha"));
+  });
+  it("does not take the place of a note that is being written", async () => {
+    const { dish: { id } } = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", { ...dal, steps: ["Cook it."] }); await dish("a1");
+    await open("Yours"); await press("Dal"); await press("Cook"); await press("Finish"); await press("Add a note");
+    const note = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!;
+    await act(async () => { note.value = "Less salt"; note.dispatchEvent(new Event("input", { bubbles: true })); });
+    for (const from of [() => h.open?.("dish:a1"), () => h.open?.(`mine:${id}`), () => h.params?.({ tab: "shopping" })]) {
+      h.toast.mockClear();
+      await act(async () => { from(); }); await settle();
+      expect(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')?.value).toBe("Less salt");
+      expect(h.toast).toHaveBeenCalledWith("Finish or close what is open in Cookbook first.");
+    }
   });
 });
