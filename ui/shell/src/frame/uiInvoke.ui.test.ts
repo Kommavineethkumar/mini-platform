@@ -140,6 +140,33 @@ describe("UI action replies", () => {
     }
   });
 
+  it("keeps a hidden copy mounted while it is still at work on a later call", async () => {
+    vi.useFakeTimers();
+    try {
+      hiddenFrames.value = [{ id: "h_w", appId: fixture.appId, viewId: "first" }];
+      let finish = () => {};
+      const handler = vi.fn<() => unknown>(() => ({}));
+      await appFrame("h_w", handler);
+      await invoke();
+      // Just before it would be let go the agent asks it for something that takes a while (a wait for a page).
+      vi.advanceTimersByTime(HIDDEN_IDLE_MS - 1000);
+      handler.mockImplementationOnce(() => new Promise((ok) => { finish = () => ok({ waited: true }); }));
+      const second = invoke();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(hiddenFrames.value).toHaveLength(1);
+      finish();
+      await second;
+      expect(fixture.uiResult).toHaveBeenLastCalledWith("inv", { output: { waited: true } });
+      vi.advanceTimersByTime(HIDDEN_IDLE_MS - 1000);
+      expect(hiddenFrames.value).toHaveLength(1);
+      vi.advanceTimersByTime(2000);
+      expect(hiddenFrames.value).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+      hiddenFrames.value = [];
+    }
+  });
+
   it("asks a parked frame of the handler view before an open frame of another view (FR3)", async () => {
     const before = layout.value;
     layout.value = { mode: 1, items: [{ id: "second", appId: fixture.appId, viewId: "second", slot: "pane" }] };

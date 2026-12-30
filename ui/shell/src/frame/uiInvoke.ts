@@ -20,10 +20,22 @@ export const HIDDEN_IDLE_MS = 5 * 60_000;
 const HIDDEN_FAILED_MS = 5000;
 const hiddenTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** Calls a view is at work on now, by its frame: a hidden copy is not let go under one, however long that takes. */
+const working = new Map<string, number>();
+async function atWork<T>(ctx: FrameCtx, run: () => Promise<T>): Promise<T> {
+  const id = ctx.itemId;
+  working.set(id, (working.get(id) ?? 0) + 1);
+  try { return await run(); } finally {
+    const left = (working.get(id) ?? 1) - 1;
+    if (left) working.set(id, left); else working.delete(id);
+  }
+}
+
 /** (Re)start the timer that unmounts hidden copy `id`; each new call pushes it back. */
 function retireHiddenLater(id: string, ms: number) {
   clearTimeout(hiddenTimers.get(id));
   hiddenTimers.set(id, setTimeout(() => {
+    if (working.has(id)) { retireHiddenLater(id, ms); return; }
     hiddenTimers.delete(id);
     hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id);
   }, ms));
@@ -119,7 +131,7 @@ async function answer(appId: string, action: string, input: unknown, task: strin
     }
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000)) || !sameContext(next.ctx.context, requested)) continue;
-    const res = await callFrame(next.ctx, action, input, ms, task, meta);
+    const res = await atWork(next.ctx, () => callFrame(next.ctx, action, input, ms, task, meta));
     if (!res.handled && isNoHandler(res.error)) {
       refused = res;
       if (saysNoHandler(res.error) && starting(next.ctx)) again.add(next.ctx.itemId);
@@ -141,7 +153,8 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   if (!sameContext(h.ctx.context, requested)) {
     throw Object.assign(new Error("The workspace changed before the app could run the action."), { hiddenId: h.hiddenId });
   }
-  return { res: await callOnceUp(h.ctx, ms, action, input, task, meta), hiddenId: h.hiddenId, warm: true };
+  const { ctx } = h;
+  return { res: await atWork(ctx, () => callOnceUp(ctx, ms, action, input, task, meta)), hiddenId: h.hiddenId, warm: true };
 }
 
 export async function runUiInvoke(ev: MiniEvent) {
