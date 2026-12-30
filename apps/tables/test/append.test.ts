@@ -152,6 +152,9 @@ describe("a new table for a log", () => {
     expect([await createTable(disk, "Dollar / euro", COLUMNS), host.text("Dollar - euro.csv")]).toEqual([{ path: "Dollar euro.csv" }, "mine"]);
     expect(await createTable(disk, "Dollar / euro", COLUMNS)).toEqual({ path: "Dollar euro 2.csv" });
     expect(await createTable(disk, " .env", COLUMNS)).toEqual({ path: "env.csv" });
+    // A name with a bar in it is one column, whichever mark parts the cells of other files.
+    await createTable(disk, "Pages", ["Title | Site"]);
+    expect(host.text("Pages.csv")).toBe("\"Title | Site\"\r\n");
     expect((await appendRows(disk, "Dollar euro.csv", { columns: COLUMNS, rows: [["2026-12-24 16:58", "€1.09", "x"]] })).answer).toEqual({ added: 1, had: 0 });
     expect([...(host.files.get("Dollar euro.csv")?.bytes.subarray(0, 3) ?? [])]).toEqual([0xef, 0xbb, 0xbf]);
     expect(host.text("Dollar euro.csv")).toBe("Time,Value,Page\r\n2026-12-24 16:58,€1.09,x\r\n");

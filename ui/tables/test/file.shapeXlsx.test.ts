@@ -139,4 +139,9 @@ describe("a table written as an Excel file", () => {
     expect([s.key(0, 1), s.key(0, 2), s.key(1, 3), s.formula(0, 4)]).toEqual([1204.5, Date.UTC(2026, 2, 4), 4.5, null]);
     expect(xml).not.toContain("<f");
   });
+
+  it("keeps the seconds of a time that is written in a way Excel does not show", async () => {
+    const t = await newTable({ columns: ["At", "Kind"], rows: [["2026-03-04T14:30:15", "in"], ["2026-03-04T14:30:00", "out"], ["2026-03-05T09:05:59", "in"]] }), s = await (await openTable(await xlsxBytes(await t.sheet(0), "Log"), "a.xlsx")).sheet(0);
+    expect(grid(s).slice(1).map((r) => r[0])).toEqual(["2026-03-04 14:30:15", "2026-03-04 14:30", "2026-03-05 09:05:59"]);
+  });
 });

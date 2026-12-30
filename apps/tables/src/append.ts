@@ -171,7 +171,7 @@ async function remade(disk: Disk, path: string, ask: Rows, places: readonly numb
 
 /** A table with these columns, empty unless it is given rows, in the workspace folder. A name that is taken is never written over: the next free one is used. */
 export async function createTable(disk: Disk, name: string, columns: readonly string[], rows: readonly (readonly string[])[] = []): Promise<{ path: string } | { path: ""; why: Why; words: string }> {
-  const quoted = [columns, ...rows].map((r) => r.map((c) => (/[",;\t\r\n]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(",")).join("\r\n"), called = fileNameOf(name), file = `${isBlocked(`${called}.csv`) ? "Table" : called}.csv`;
+  const quoted = [columns, ...rows].map((r) => r.map((c) => (/[",;|\t\r\n]/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(",")).join("\r\n"), called = fileNameOf(name), file = `${isBlocked(`${called}.csv`) ? "Table" : called}.csv`;
   // The mark in front lets Excel read letters with accents, which a page may bring any day.
   const bytes = enc.encode(`\ufeff${quoted}\r\n`);
   for (let n = 1; n <= 50; n++) {

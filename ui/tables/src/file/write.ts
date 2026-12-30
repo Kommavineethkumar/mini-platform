@@ -61,7 +61,7 @@ function dateCell(text: string, ms: number): { value: number; code: string } | n
   const value = toSerial(ms, false);
   if (value < 61) return null; // before March 1900 a spreadsheet's days are off by one
   const timed = !Number.isInteger(value), codes = timed ? DATES.flatMap((d) => [`${d} hh:mm`, `${d} hh:mm:ss`]) : DATES;
-  return { value, code: codes.find((c) => makeFormat(c, false).show(value) === text.trim()) ?? (timed ? "yyyy-mm-dd hh:mm" : "yyyy-mm-dd") };
+  return { value, code: codes.find((c) => makeFormat(c, false).show(value) === text.trim()) ?? (!timed ? "yyyy-mm-dd" : ms % 60_000 ? "yyyy-mm-dd hh:mm:ss" : "yyyy-mm-dd hh:mm") };
 }
 
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships", PACKAGE = "http://schemas.openxmlformats.org/package/2006";
