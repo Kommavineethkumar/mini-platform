@@ -36,6 +36,15 @@ async function fill() {
   await run("bills.cancel.v1", { name: "News" });
 }
 
+it("cuts a long name before an emoji, never through it", async () => {
+  const long = `${"n".repeat(59)}😀 more`;
+  await bring(`Name,Amount\n${long},5\n`);
+  expect((await list()).map((b) => b.name)).toEqual(["n".repeat(59)]);
+  await bring(`Name,Amount\n${"m".repeat(57)}😀,5\n`);
+  await bring(`Name,Amount\n${"m".repeat(57)}😀,6\n`);
+  expect((await list()).map((b) => b.name).sort()).toEqual([`${"m".repeat(57)} 2`, `${"m".repeat(57)}😀`, "n".repeat(59)]);
+});
+
 describe("a CSV of its own", () => {
   it("comes back exactly, on another day and in another copy of the app", async () => {
     await fill();

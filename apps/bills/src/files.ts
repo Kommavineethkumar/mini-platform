@@ -126,6 +126,8 @@ export interface FileRead {
   unclosedAt?: number;
 }
 
+/** The first `max` letters, never half an emoji. */
+const cutAt = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trim();
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
 const low = (s: string): string => oneLine(s).toLowerCase();
 
@@ -248,7 +250,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
   const otherHead = otherMoney(table.columns[used.amount] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency);
 
   for (const [i, { line, cells }] of table.rows.entries()) {
-    const whole = oneLine(at(cells, used.name)), name = Array.from(whole).slice(0, NAME_MAX).join("").slice(0, NAME_MAX).trim();
+    const whole = oneLine(at(cells, used.name)), name = cutAt(whole, NAME_MAX);
     const leave = (reason: LeftReason): void => { out.left.push({ line, text: whole || cells.filter(Boolean).join(", "), reason }); };
     if (!cells.some((c) => c.trim())) continue;
     if (!name) { leave("name"); continue; }
@@ -264,7 +266,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     const dueCell = at(cells, used.due), exact = days.days[i], due: Due | null = !dueCell ? null : exact ? { next: exact } : readLoose(dueCell, rhythm.unit, today);
     if (dueCell && !due) { leave("date"); continue; }
 
-    const paidWith = oneLine(at(cells, extra.paidWith)).slice(0, NAME_MAX), note = at(cells, extra.note).replace(/\r\n?/g, "\n").slice(0, NOTE_MAX);
+    const paidWith = cutAt(oneLine(at(cells, extra.paidWith)), NAME_MAX), note = cutAt(at(cells, extra.note).replace(/\r\n?/g, "\n"), NOTE_MAX);
     if (hasCardNumber(paidWith, true) || hasCardNumber(note)) { leave("card"); continue; }
     const kind = KINDS.find((k) => k.toLowerCase() === low(at(cells, extra.kind)));
     const cancelDays = /^\d{1,3}$/.test(at(cells, extra.cancelDays)) ? Math.min(365, Number(at(cells, extra.cancelDays))) : undefined;
@@ -336,7 +338,7 @@ export function planBills(file: FileRead, here: readonly Bill[]): Plan {
     if (here.length + plan.adds.length >= BILLS_MAX) { plan.left.push({ line, text: bill.name, reason: "full" }); continue; }
     const all = [...here, ...plan.adds];
     let name = bill.name;
-    for (let n = 2; nameTaken(all, name); n++) name = `${bill.name.slice(0, NAME_MAX - String(n).length - 1).trim()} ${n}`;
+    for (let n = 2; nameTaken(all, name); n++) name = `${cutAt(bill.name, NAME_MAX - String(n).length - 1)} ${n}`;
     if (name !== bill.name) plan.renamed.push([bill.name, name]);
     if (cut) plan.cut++;
     plan.adds.push({ ...bill, name });
