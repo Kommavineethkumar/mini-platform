@@ -7,9 +7,9 @@ function fake() {
   const calls: unknown[] = [];
   const ctx: WorkerCtx = {
     actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {},
-    async invoke(action, input) { calls.push({ action, input }); return {} as any; },
+    async invoke(action, input) { calls.push({ action, input }); return {} as never; },
     async cap(capability, op, args: any) {
-      if (capability === "actions.invoke") return { status: "pending", request: "r" } as any; // as the host answers when a rule asks first
+      if (capability === "actions.invoke") return { status: "pending", request: "r" } as never; // as the host answers when a rule asks first
       if (capability !== "storage.kv") throw new Error("unexpected capability");
       if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");
       switch (op.replace(/Guarded$/, "")) {

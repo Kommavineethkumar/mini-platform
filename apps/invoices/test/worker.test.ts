@@ -435,7 +435,7 @@ describe("invoices.linked.items.v1", () => {
     expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
   });
   it("says how it stands and when it is due, never how much", async () => {
-    const { id } = await create("Lindgren"), stands = async () => { const { state, facts } = (await ask({ keys: [`mine:${id}`] })).items[0]!; return [state, facts]; };
+    const { id } = await create("Lindgren"), stands = async () => { const row = (await ask({ keys: [`mine:${id}`] })).items[0]; return [row?.state, row?.facts]; };
     await run("invoices.sent.v1", { id });
     expect(await stands()).toEqual([{ label: "Waiting to be paid", tone: "progress" }, [{ label: "Due", value: expect.any(String) }]]);
     host.clock.advance(200 * 86_400_000);

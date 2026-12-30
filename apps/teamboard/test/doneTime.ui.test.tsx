@@ -32,7 +32,7 @@ vi.mock("@mini/sdk", async (original) => { const { overInvoke } = await import("
   },
   call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: vi.fn() }, request: async () => ({ comments: [] }),
-}; return { ...(await original<object>()), mini: Object.assign(mini, { invokeOrWait: overInvoke((action, input) => (h.asks ? (h.asks--, Promise.resolve({ status: "pending", request: "r" })) : mini.invoke(action, input as never))) }) }; });
+}; return { ...(await original<object>()), mini: Object.assign(mini, { invokeOrWait: overInvoke((action, input) => (h.asks-- > 0 ? Promise.resolve({ status: "pending", request: "r" }) : mini.invoke(action, input as never))) }) }; });
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: vi.fn(async () => {}), onSidebarActivate: () => () => {} }));
 document.hasFocus = () => true;

@@ -51,10 +51,10 @@ describe("a bill paid by hand", () => {
     const not = await run("bills.paid.v1", { id, date: "2026-12-20", paid: false });
     expect(not.spending).toBe("It is taken out of Spending too.");
     expect(await spending.rows()).toEqual([]);
-    const back = await run("bills.restore.v1", not.undo!.input as { id: string });
+    const back = await run("bills.restore.v1", not.undo?.input as { id: string });
     expect(back.message).toBe("Rent is as it was before. It is in Spending again too.");
     expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
-    const off = await run("bills.restore.v1", back.undo!.input as { id: string });
+    const off = await run("bills.restore.v1", back.undo?.input as { id: string });
     expect(off.spending).toBe("It is taken out of Spending too.");
     expect(await spending.rows()).toEqual([]);
     await undo(off.undo);

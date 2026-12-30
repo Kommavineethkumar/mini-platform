@@ -65,7 +65,7 @@ describe("linking a bill to its note and its event", () => {
     expect(from.linked.map((x: any) => [x.title, x.kind, x.there])).toEqual([["Rent notes", "Note", true], ["Pay the rent", "Event", true]]);
     // Followed by the link it was given, the other way.
     const back = await linked({ link: from.linked[0].link });
-    expect(back.linked.map((x: any) => x.title)).toEqual(["Rent"]);
+    expect(back.linked.map((x: { title: string; key: string; there: boolean }) => x.title)).toEqual(["Rent"]);
   });
   it("keeps apps, keys and a time, and no name", async () => {
     await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
@@ -225,9 +225,9 @@ describe("an item that has another key now, since the team has it", () => {
   it("keeps what it was linked to, and leads there by the key it has now", async () => {
     share();
     const from = await linked({ app: BILLS, id: "t9" });
-    expect(from.linked.map((x: any) => x.title)).toEqual(["Rent notes"]);
+    expect(from.linked.map((x: { title: string }) => x.title)).toEqual(["Rent notes"]);
     const back = await linked({ app: NOTES, id: "n1" });
-    expect(back.linked.map((x: any) => [x.title, x.key, x.there])).toEqual([["Rent", "t9", true]]);
+    expect(back.linked.map((x: { title: string; key: string; there: boolean }) => [x.title, x.key, x.there])).toEqual([["Rent", "t9", true]]);
     expect(back.linked[0].link).toContain("item=t9");
     // By its old link too, as in a note's text.
     expect((await linked({ link: "mini://open?app=dev.mini.bills&item=mine%3Ab1" })).item).toMatchObject({ key: "t9", title: "Rent" });

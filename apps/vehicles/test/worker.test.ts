@@ -224,7 +224,7 @@ describe("vehicles.linked.items.v1", () => {
   it("says for the preview what runs out next", async () => {
     const { id } = await add();
     await run("vehicles.paper.v1", { what: "Road tax", until: "2028-12-30" });
-    const item = async () => (await ask({ keys: [`mine:${id}`] })).items[0]!;
+    const item = async () => (await ask({ keys: [`mine:${id}`] })).items[0];
     expect(await item()).toMatchObject({ facts: [{ label: "Runs out next", value: expect.stringMatching(/^Road tax: /) }] });
     expect(await item()).not.toHaveProperty("state");
     await run("vehicles.paper.v1", { what: "Insurance", until: "2026-12-30" });
@@ -246,8 +246,8 @@ describe("vehicles.dates.list.v1", () => {
       { id: expect.any(String), title: "Swift: Pollution check", day: "2026-12-24", detail: "Last day was 1 Dec", open }, { id: expect.any(String), title: "Swift: Insurance", day: "2026-12-30", detail: "Last day", open },
     ]);
     // Put right to another day, it is still the same date.
-    await run("vehicles.paper.v1", { id: seen[1]!.id, until: "2027-01-05" });
-    expect((await dates("2026-12-20", "2027-01-10"))[1]).toMatchObject({ id: seen[1]!.id, day: "2027-01-05" });
+    await run("vehicles.paper.v1", { id: String(seen[1]?.id), until: "2027-01-05" });
+    expect((await dates("2026-12-20", "2027-01-10"))[1]).toMatchObject({ id: seen[1]?.id, day: "2027-01-05" });
     expect(await dates("2026-11-20", "2026-12-10")).toEqual([]);
     await run("vehicles.delete.v1", { id });
     expect(await dates("2026-12-20", "2027-01-10")).toEqual([]);

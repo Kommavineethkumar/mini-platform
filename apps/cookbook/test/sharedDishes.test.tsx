@@ -352,7 +352,8 @@ describe("two people at the shared dishes in the same moment", () => {
   it("does not take the place of a note that is being written", async () => {
     const { dish: { id } } = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", { ...dal, steps: ["Cook it."] }); await dish("a1");
     await open("Yours"); await press("Dal"); await press("Cook"); await press("Finish"); await press("Add a note");
-    const note = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!;
+    const note = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+    if (!note) throw new Error("no note to write in");
     await act(async () => { note.value = "Less salt"; note.dispatchEvent(new Event("input", { bubbles: true })); });
     for (const from of [() => h.open?.("dish:a1"), () => h.open?.(`mine:${id}`), () => h.params?.({ tab: "shopping" })]) {
       h.toast.mockClear();
