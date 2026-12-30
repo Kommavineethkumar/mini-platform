@@ -29,7 +29,7 @@ const read = async (app, widget, input) => {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   looked.set(key, Date.now());
   const s = await call("POST", "/widgets/read", { app, widget, force: true, ...(input ? { input } : {}) });
-  assert.equal(s.status, "ok", `${app}/${widget}: ${s.status} ${s.error ?? s.reason ?? ""}`);
+  assert.equal(s.status, "ok", `${app}/${widget}: ${s.status} ${s.error ?? s.reason ?? ""} ${s.pausedBecause ?? ""}`);
   return s.data;
 };
 /** As the shell runs a widget's button. Answers the action's output. */
