@@ -231,7 +231,8 @@ export function TodayView({usualAsked = null, onUsual, work: working, page, load
  const turnWeek = (weeks: number) => { setEditing(""); setAhead(at=>at + weeks); };
  const openInWeek = (id: string) => { const last = editing; setEditing(id); if (!id) focusSoon(()=>[...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === last)?.querySelector<HTMLElement>("button")); };
  const planOn = (date: string) => { setPlanning(false); setPlanned(""); setPickedDate(date); setPickedTime(null); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
- const spanSwitch = <span class="view-switch"><Segmented kind="choice" label="Show the day or the week" items={SPANS} value={span} onChange={v=>{thisWeek();setSpan(v);}}/></span>;
+ // The day and the week each draw the switch in their own head: the keyboard goes along to the choice made.
+ const spanSwitch = <span class="view-switch"><Segmented kind="choice" label="Show the day or the week" items={SPANS} value={span} onChange={v=>{thisWeek();setSpan(v);if (document.activeElement?.closest(".view-switch")) requestAnimationFrame(()=>document.querySelector<HTMLElement>('.view-switch [aria-checked="true"]')?.focus());}}/></span>;
  const planAt = (gap: Gap) => { setPlanning(false); setPlanned(""); setPickedDate(null); setPickedTime(toTime(startIn(gap, todaysEvents))); filledIn(TIME); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
  // One main button at a time: an hour being closed out or edited has it first, then the list that fills the day in, then the plan.
  const answering = closing !== undefined || hours.some(h=>h.id === editing), quiet = answering || !!working?.hour || (fill && filling);

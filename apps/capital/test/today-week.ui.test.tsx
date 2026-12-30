@@ -205,6 +205,15 @@ it("turns the week with the arrow keys, but not while typing", async () => {
   expect(await key("ArrowRight")).toBe(false);
 });
 
+it("keeps the keyboard on the switch between the day and the week, both ways", async () => {
+  seed("a", TODAY, "15:00", "Call the bank"); await open();
+  const now = () => `${plain(document.activeElement?.textContent)} ${document.activeElement?.getAttribute("aria-checked")}`;
+  const arrow = async (key: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); await settle(); };
+  await act(async () => find("Day")?.focus());
+  await arrow("ArrowRight"); expect([now(), !!root.querySelector(".week")]).toEqual(["Week true", true]);
+  await arrow("ArrowLeft"); expect([now(), !!root.querySelector(".week")]).toEqual(["Day true", false]);
+});
+
 it("plans into a later week, stays there, and Undo takes it off", async () => {
   await week(); await press("Later week");
   await press("Plan an hour for Wed, Dec 30");
