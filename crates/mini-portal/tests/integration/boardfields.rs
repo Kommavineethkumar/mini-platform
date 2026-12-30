@@ -216,6 +216,28 @@ fn hiding_removing_retyping_and_deleting_options_never_loses_values() {
     assert_eq!(read()["size"], "l");
 }
 
+/// A card keeps what a field held before its type changed or an option went. The person who opens it sees none of that, so
+/// giving the field a value is no conflict with a teammate.
+#[test]
+fn a_value_nobody_sees_any_more_is_no_conflict() {
+    let z = z();
+    let fields = |size: &str, parts: Value| json!([{"id": "size", "name": "Size", "type": size}, {"id": "parts", "name": "Parts", "type": "multiselect", "options": parts}]);
+    let (a, b, c) = (json!({"id": "a", "label": "A"}), json!({"id": "b", "label": "B"}), json!({"id": "c", "label": "C"}));
+    z.p.ok(z.set_fields(fields("text", json!([a, b, c]))));
+    let id = z.p.ok(z.create(&z.c.rahul, json!({"title": "t", "fields": {"size": "three days", "parts": ["a", "b"]}})))["task"]["id"].as_str().unwrap().to_string();
+    z.p.ok(z.set_fields(fields("number", json!([a, c]))));
+    let read = || z.p.ok(z.p.get(&format!("/tasks/{id}"), &z.c.rahul))["task"].clone();
+    let seen = read();
+    assert_eq!(seen["fields"], json!({"parts": ["a"]}));
+    let save = |fields: Value| z.p.patch(&format!("/tasks/{id}"), &z.c.rahul, json!({"fields": fields, "base": {"fields": seen["fields"]}}));
+    z.p.ok(save(json!({"size": 3})));
+    z.p.ok(save(json!({"parts": ["a", "c"]})));
+    assert_eq!(read()["fields"], json!({"size": 3, "parts": ["a", "c"]}));
+    // what somebody changed since is one still, told as it is shown
+    let (status, body) = save(json!({"size": 8}));
+    assert_eq!((status, &body["error"]["detail"]["current"]["size"]), (409, &json!(3)), "{body}");
+}
+
 #[test]
 fn tasks_filter_by_field_value() {
     let z = z();

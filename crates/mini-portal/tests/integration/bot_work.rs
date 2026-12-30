@@ -1101,3 +1101,24 @@ fn rehearse_rendered_held_report(decline: bool) {
         assert_eq!(rows[0]["body"], "Edited and reviewed fixture B.");
     }
 }
+
+/// Whoever sees a colleague's bot only as a handle takes its card over like any other: the handle they were shown is who had it.
+#[test]
+fn a_card_that_somebody_elses_hidden_bot_had_is_taken_over() {
+    let p = start();
+    let t = team_unshared(&p);
+    let priya = format!("user:{}", me(&p, &t.c.priya));
+    let id = p.ok(p.post(&t.tasks, &t.c.rahul, json!({"title": "Sort the mail", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    let read = || p.ok(p.get(&format!("/tasks/{id}"), &t.c.priya))["task"].clone();
+    let shown = read();
+    assert!(shown["assignee"].as_str().unwrap().starts_with("bot:hidden/"), "{shown}");
+    let was = json!({"assignee": shown["assignee"], "assigneeLabel": shown["assigneeLabel"]});
+    // rahul gave it to his other bot meanwhile: that is a change she has not seen, and the answer does not name the bot
+    p.ok(p.patch(&format!("/tasks/{id}"), &t.c.rahul, json!({"assignee": t.writer})));
+    let (status, body) = p.patch(&format!("/tasks/{id}"), &t.c.priya, json!({"assignee": priya, "base": was}));
+    assert_eq!((status, &body["error"]["detail"]["field"]), (409, &json!("assignee")), "{body}");
+    assert_eq!(body["error"]["detail"]["current"], read()["assignee"]);
+    let now = read();
+    let taken = p.ok(p.patch(&format!("/tasks/{id}"), &t.c.priya, json!({"assignee": priya, "base": {"assignee": now["assignee"], "assigneeLabel": now["assigneeLabel"]}})));
+    assert_eq!(taken["task"]["assignee"], json!(priya));
+}

@@ -3111,7 +3111,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
             return Err(review_error("reviewed_task_changed", "The task changed after review. Open the latest task and review the changes again.", ErrorCode::Conflict));
         }
     }
-    discussion::merge_patch(&t,&mut p)?;
+    discussion::merge_patch(tx, user, &cfg.fields, &t, &mut p)?;
     let via = clean_via(p.via.as_deref())?;
     let via_app = clean_via_app(via.as_deref(), p.via_app.as_deref())?;
     let from_column = t.column_id.clone();

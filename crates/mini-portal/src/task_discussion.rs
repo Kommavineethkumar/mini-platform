@@ -261,11 +261,16 @@ pub fn mark_read(tx: &mut Tx<'_>, user: &User, org: &str, id: &str) -> MiniResul
     Ok(json!({"ok":true}))
 }
 
-pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<()> {
+/// `base` is what the writer was shown, so it is compared with what they would be shown now, never with what is stored: a value
+/// from before its field changed type, or an option that is gone, reads as nothing, and somebody else's bot as a handle.
+pub(super) fn merge_patch(tx: &mut Tx<'_>, user: &User, defs: &[FieldDef], task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<()> {
     let Some(base) = patch.base.as_ref() else {
         return Ok(());
     };
-    let current = json!({"title":task.title,"notes":task.notes,"column":task.column_id,"due":task.due,"milestoneId":task.milestone_id,"labels":task.labels,"risk":task.risk,"fields":task.fields,"assignee":task.assignee,"assigneeLabel":task.assignee_label});
+    let mut names = Names::default();
+    let shown = shown_address(tx, &mut names, user, &task.org_id, task.assignee.as_ref())?;
+    let label = assignee_label(tx, user, &mut names, task)?;
+    let current = json!({"title":task.title,"notes":task.notes,"column":task.column_id,"due":task.due,"milestoneId":task.milestone_id,"labels":task.labels,"risk":task.risk,"fields":boardcfg::values_out(defs, &task.fields),"assignee":shown,"assigneeLabel":label});
     let conflict = |field: &str| {
         MiniError::new(
             ErrorCode::Conflict,
@@ -297,7 +302,9 @@ pub(super) fn merge_patch(task: &TaskRow, patch: &mut TaskPatch) -> MiniResult<(
             Some(a) => Some(AssigneeIn::Address(a.clone())),
             None => task.assignee_label.clone().map(AssigneeIn::Legacy),
         };
-        if base_assignee(base) != now && wanted.as_ref() != now.as_ref() {
+        let handle = shown.as_str().and_then(Address::parse).map(AssigneeIn::Address);
+        let has_it = |a: Option<&AssigneeIn>| a == now.as_ref() || (a.is_some() && a == handle.as_ref());
+        if !has_it(base_assignee(base).as_ref()) && !has_it(wanted.as_ref()) {
             return Err(conflict("assignee"));
         }
     }
