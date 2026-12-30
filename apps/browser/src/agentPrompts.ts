@@ -159,7 +159,7 @@ interface PromptInput {
 const gone = () => new MiniApiError("not_found", "That prompt is not waiting any more: it was answered, or the page gave up on it after its time limit. Take a browser.snapshot.v1 to see the page now.");
 
 async function resolvePrompt(input: PromptInput, mode: "answer" | "dismiss") {
-  await assertNotStopped();
+  await assertNotStopped(input);
   if (typeof input?.tabId !== "string" || !input.tabId || typeof input.promptId !== "string" || !input.promptId) throw new MiniApiError("invalid_input", "tabId and promptId are required: use them from `prompts` in the last result.");
   const tab = tabOf(input.tabId);
   if (!tab) throw new MiniApiError("not_found", `There is no tab ${input.tabId}.`);

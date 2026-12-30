@@ -322,7 +322,7 @@ export const KV = {
   settings: "browser.settings",
   /** Last main-view instance the person interacted with. */
   focus: "browser.focus",
-  /** Time (ms) the person pressed Stop on an agent tab; agent actions are refused for a while after. */
+  /** When (ms) the person pressed Stop on an agent tab, and the task it was (`AgentStop`, agentStop.ts); that task is refused for a while after. */
   agentStop: "browser.agentStop",
   /** Offer to save a login (loginSave.ts): sites the person marked "Never for this site". Hosts only. */
   loginSaveNever: "browser.loginSave.never",

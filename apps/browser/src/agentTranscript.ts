@@ -49,23 +49,23 @@ function cleanLanguage(v: unknown): string | undefined {
 const videoOf = (info: TrackInfo) => (info.videoId ? { videoId: info.videoId } : {});
 
 /** The page's caption data, looked at again for a moment while the player is catching up with the address. */
-async function readTracks(tabId: string): Promise<TrackInfo> {
+async function readTracks(tabId: string, input: TranscriptInput): Promise<TrackInfo> {
   const until = Date.now() + LOADING_WAIT_MS;
   for (;;) {
     const info = await evalIn<TrackInfo>(tabId, captionTracksScript);
     if (info?.state !== "loading" || Date.now() >= until) return info;
-    await assertStillAllowed(tabId);
+    await assertStillAllowed(tabId, input);
     await sleep(POLL_MS);
   }
 }
 
 /** Fetches one caption file in the page and waits for it. Null when it could not be read. */
-async function fetchBody(tabId: string, track: CaptionTrack): Promise<string | null> {
+async function fetchBody(tabId: string, track: CaptionTrack, input: TranscriptInput): Promise<string | null> {
   const key = `__miniCaptions_${crypto.randomUUID()}`;
   if ((await evalIn<boolean>(tabId, transcriptScript(key, track.src))) !== true) return null;
   const until = Date.now() + WAIT_MS;
   while (Date.now() < until) {
-    await assertStillAllowed(tabId);
+    await assertStillAllowed(tabId, input);
     const got = await evalIn<Taken>(tabId, takeTranscriptScript(key));
     if (got !== "pending") return got?.ok && typeof got.body === "string" ? got.body : null;
     await sleep(POLL_MS);
@@ -75,14 +75,14 @@ async function fetchBody(tabId: string, track: CaptionTrack): Promise<string | n
 }
 
 export async function transcriptAction(input: TranscriptInput) {
-  await assertNotStopped();
+  await assertNotStopped(input);
   const wanted = cleanLanguage(input?.language);
   const t = await pickTab(input);
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
   const tab = tabs.value.tabs.find((x) => x.id === t.id) ?? t;
-  const info = await readTracks(t.id);
+  const info = await readTracks(t.id, input);
   const title = typeof info?.title === "string" ? info.title : tab.title;
   const source = hostOf(tab.url) || "the page";
 
@@ -110,7 +110,7 @@ export async function transcriptAction(input: TranscriptInput) {
   const hit = key ? cache.get(key) : undefined;
   if (hit && Date.now() - hit.at < CACHE_MS) return reply({ available: true, ...videoOf(info), ...hit.answer });
 
-  const body = await fetchBody(t.id, track);
+  const body = await fetchBody(t.id, track, input);
   const cues = body ? parseCaptions(body) : [];
   if (!cues.length) return no("unavailable");
   const answer: Answer = { language: code(track.lang), auto: track.auto, languages, ...(info.durationSeconds ? { durationSeconds: info.durationSeconds } : {}), ...fitTranscript(cues, TRANSCRIPT_MAX_CHARS) };

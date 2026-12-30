@@ -3,6 +3,7 @@
 import { MiniApiError } from "@mini/sdk";
 import { requirePersonalAccess } from "./access";
 import { KV, type Tab } from "./core/types";
+import { readStop, sparedByStop } from "./agentStop";
 import { mini } from "./mini";
 import { isBlocking } from "./core/prompts";
 import { promptsOf } from "./live";
@@ -59,10 +60,10 @@ export async function pickTab(input: TabInput | undefined): Promise<Tab> {
 }
 
 const STOP_WINDOW_MS = 60_000;
-/** After the person presses Stop, agent actions are refused for a minute so a still-running task winds down. */
-export async function assertNotStopped() {
-  const at = await mini.kv.get<number>(KV.agentStop).catch(() => undefined);
-  if (at && Date.now() - at < STOP_WINDOW_MS) throw new MiniApiError("request_denied", "The person pressed Stop on the agent's tab. End the task now and tell them what you did so far.");
+/** After the person presses Stop, the task they stopped is refused for a minute so it winds down (agentStop.ts says which that is). */
+export async function assertNotStopped(input: TabInput | undefined) {
+  const stop = readStop(await mini.kv.get<unknown>(KV.agentStop).catch(() => undefined));
+  if (stop && Date.now() - stop.at < STOP_WINDOW_MS && !await sparedByStop(input?.runId, stop)) throw new MiniApiError("request_denied", "The person pressed Stop on the agent's tab. End the task now and tell them what you did so far.");
 }
 
 /** The person's own tabs have no "control"; an agent tab does, and the agent only acts while it holds it. */
@@ -76,8 +77,8 @@ export function mustBeDriving(t: Tab, opts: { navigating?: boolean } = {}) {
 }
 
 /** The check a long action repeats while it waits: Stop or a take-over ends the wait with the same sentence a new action would get. */
-export async function assertStillAllowed(tabId: string) {
-  await assertNotStopped();
+export async function assertStillAllowed(tabId: string, input: TabInput | undefined) {
+  await assertNotStopped(input);
   const t = tabs.value.tabs.find((x) => x.id === tabId);
   if (!t) throw new MiniApiError("not_found", "The tab was closed.");
   mustBeDriving(t);

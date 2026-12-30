@@ -15,6 +15,7 @@ import { setFrame } from "./overlay";
 import { assertAllowed } from "./orgPolicy";
 import { withFoundBy } from "./core/kinFound";
 import { stopJobOfRun } from "./jobs";
+import type { AgentStop } from "./agentStop";
 
 /** The run an agent call belongs to, for History (`runId`, and `runName` when the Agent sends the task's name). */
 export function runOf(input: { runId?: string; runName?: string } | undefined): { id: string; name?: string } | undefined {
@@ -98,12 +99,13 @@ export const takeOver = async (id: string) => { await dispatch({ type: "control"
 export const resume = async (id: string) => { await mini.kv.delete(KV.agentStop).catch(() => {}); await dispatch({ type: "control", id, control: "agent" }); void frameFor(id, "agent"); };
 /** Stop: the tab becomes the person's, the agent is told to wind down, and the yes to using personal tabs is taken back. */
 export async function stopAgent(id: string) {
-  await mini.kv.set(KV.agentStop, Date.now()).catch(() => {});
+  const run = tabs.peek().tabs.find((t) => t.id === id)?.run?.id;
+  await mini.kv.set(KV.agentStop, { at: Date.now(), ...(run ? { run } : {}) } satisfies AgentStop).catch(() => {});
   revokeAccess();
   clearPermits();
   clearAgentStep(id);
   // A job from the address field is stopped as a whole: its run ends, not only this tab.
-  stopJobOfRun(tabs.peek().tabs.find((t) => t.id === id)?.run?.id);
+  stopJobOfRun(run);
   const wvId = webviewIdOf(id);
   await dispatch({ type: "release", id });
   await setFrame(wvId, null).catch(() => {});

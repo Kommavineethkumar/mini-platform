@@ -72,7 +72,7 @@ function withEntries(s: AgentSiteStore, p: Place, entries: Entries): AgentSiteSt
 
 /** The tab's site, after the checks every agent action starts with. Private tabs and tabs that are not on a web page have no agent storage. */
 async function placeOf(input: AgentStorageInput | undefined): Promise<Place> {
-  await assertNotStopped();
+  await assertNotStopped(input);
   const scope = scopeOf(input?.scope);
   const tab = await pickTab(input);
   mustBeDriving(tab);

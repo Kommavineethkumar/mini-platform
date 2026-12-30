@@ -21,7 +21,7 @@ type Skipped = { id: string; reason: AgentCloseSkip | "in_use" };
 const tabWord = (n: number) => `${n} ${n === 1 ? "tab" : "tabs"}`;
 
 export async function closeTabsAction(input: { tabIds?: unknown; runId?: unknown } | undefined) {
-  await assertNotStopped();
+  await assertNotStopped(typeof input?.runId === "string" ? { runId: input.runId } : undefined);
   const ids = Array.isArray(input?.tabIds) ? input.tabIds.filter((x): x is string => typeof x === "string").slice(0, IDS_MAX) : [];
   if (!ids.length) throw new MiniApiError("invalid_input", "tabIds must list at least one tab id from the tab list.");
   const none = (skipped: Skipped[]) => ({ ok: true, closed: 0, closedIds: [] as string[], skipped, note: "Nothing was closed." });

@@ -34,7 +34,7 @@ import { transcriptAction } from "./agentTranscript";
 export async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
   // Kin: the chat whose run this is, checked against the caller in agent.ts; it rides on the tab's run (never a private tab's).
   const found = foundByOn(input);
-  await assertNotStopped();
+  await assertNotStopped(input);
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
   await assertAllowed(url, { agent: true });
@@ -79,7 +79,7 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
 }
 
 async function readAction(input: { tabId?: string; runId?: string }) {
-  await assertNotStopped();
+  await assertNotStopped(input);
   const t = await pickTab(input);
   mustBeDriving(t);
   assertNotBlocked(t);
@@ -141,7 +141,7 @@ function pageResult(r: PageActionResult & Record<string, unknown>, what: string)
 async function clickAction(input: { selector?: string; text?: string; tabId?: string; runId?: string; ref?: string; label?: string; role?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
   // A ref from browser.snapshot.v1 is the precise way: trusted input where the engine has it.
   if (input?.ref || input?.label) return clickByRef(input);
-  await assertNotStopped();
+  await assertNotStopped(input);
   if (!input?.selector && !input?.text) throw new MiniApiError("invalid_input", "Give a ref from browser.snapshot.v1, a selector, or the text of the thing to click.");
   const t = await pickTab(input);
   mustBeDriving(t);
@@ -155,7 +155,7 @@ async function clickAction(input: { selector?: string; text?: string; tabId?: st
 }
 
 async function typeAction(input: { selector?: string; text?: string; submit?: boolean; tabId?: string; runId?: string }) {
-  await assertNotStopped();
+  await assertNotStopped(input);
   if (!input?.selector || typeof input.text !== "string") throw new MiniApiError("invalid_input", "selector and text are required.");
   const t = await pickTab(input);
   mustBeDriving(t);
@@ -176,7 +176,7 @@ function shotResult(s: Shot) {
 }
 
 async function screenshotAction(input: { tabId?: string; runId?: string }) {
-  await assertNotStopped();
+  await assertNotStopped(input);
   const t = await pickTab(input);
   mustBeDriving(t);
   assertNotBlocked(t);

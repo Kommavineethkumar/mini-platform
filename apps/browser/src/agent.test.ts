@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 type CompareExchangeArgs = { key: string; expected: { present: boolean; value?: unknown }; replacement: { value: unknown } };
 let roleNow: string | null = null;
+/** What the Agent answers when it is asked for its runs. */
+let agentRuns: Record<string, unknown>[] = [];
 const handlers = new Map<string, (i: unknown) => Promise<any>>();
 let events: ((e: unknown) => void) | null = null;
 let n = 0;
@@ -41,6 +43,7 @@ vi.mock("./mini", () => ({
       list: async () => [],
     },
     ui: { toast: vi.fn(), openView: vi.fn() },
+    call: async (action: string) => { if (action !== "agent.runs.list.v1") throw new Error(`unexpected ${action}`); return { runs: agentRuns }; },
     cap: vi.fn(async (cap: string, op: string, args: CompareExchangeArgs) => {
       if (cap === "storage.kv" && op === "compareExchange") {
         const current = store.get(args.key);
@@ -75,7 +78,7 @@ const agentEvals = () => wv.eval.mock.calls.filter(([, script]) => !isColourRead
 let stop: (() => void)[] = [];
 beforeEach(async () => {
   stop.forEach((s) => s()); stop = [];
-  store.clear(); n = 0; events = null; roleNow = null;
+  store.clear(); n = 0; events = null; roleNow = null; agentRuns = [];
   Object.values(wv).forEach((f) => (f as any).mockClear?.());
   wv.eval.mockReset().mockResolvedValue({});
   for (const id of Object.keys(P.pages.value)) await P.closePage(id);
@@ -268,6 +271,41 @@ describe("take over and stop", () => {
     expect(S.tabs.value.tabs.find((t) => t.id === id)).toMatchObject({ agent: false });
     await expect(call("browser.navigate.v1", { url: "https://b.example/", newTab: true })).rejects.toMatchObject({ code: "request_denied", message: expect.stringContaining("Stop") });
     await expect(call("browser.read.v1", {})).rejects.toMatchObject({ code: "request_denied" });
+  });
+
+  describe("on one task's tab", () => {
+    let stoppedAt = 0;
+    const visit = (runId: string, extra: Record<string, unknown> = {}) => call("browser.navigate.v1", { url: `https://${runId.replace("_", "-")}.example/`, newTab: true, runId, ...extra });
+    beforeEach(async () => {
+      const r = await visit("run_a");
+      stoppedAt = Date.now();
+      await A.stopAgent(r.tabId);
+    });
+
+    it("the task the person starts next is not refused, and goes on past its first page", async () => {
+      agentRuns = [{ id: "run_b", startedAt: stoppedAt + 2_000 }, { id: "run_a", startedAt: stoppedAt - 9_000 }];
+      const r = await visit("run_b");
+      expect(r).toMatchObject({ ok: true });
+      wv.eval.mockResolvedValue({ url: "u", title: "t", text: "x", links: [] });
+      await expect(call("browser.read.v1", { runId: "run_b", tabId: r.tabId })).resolves.toMatchObject({ text: "x" });
+    });
+
+    it("another task that was under way goes on, with its helpers", async () => {
+      agentRuns = [{ id: "run_h", startedAt: stoppedAt - 1_000, parentRunId: "run_c" }, { id: "run_c", startedAt: stoppedAt - 5_000 }, { id: "run_a", startedAt: stoppedAt - 9_000 }];
+      await expect(visit("run_c")).resolves.toMatchObject({ ok: true });
+      await expect(visit("run_h")).resolves.toMatchObject({ ok: true });
+    });
+
+    it("the stopped task and its helpers stay refused, also one it starts afterwards", async () => {
+      agentRuns = [{ id: "run_h", startedAt: stoppedAt + 1_000, parentRunId: "run_a" }, { id: "run_a", startedAt: stoppedAt - 9_000 }];
+      await expect(visit("run_a")).rejects.toMatchObject({ code: "request_denied" });
+      await expect(visit("run_h")).rejects.toMatchObject({ code: "request_denied" });
+    });
+
+    it("a task Mini knows nothing of stays refused", async () => {
+      agentRuns = [{ id: "run_a", startedAt: stoppedAt - 9_000 }];
+      await expect(visit("run_z")).rejects.toMatchObject({ code: "request_denied" });
+    });
   });
 });
 

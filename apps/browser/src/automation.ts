@@ -128,7 +128,7 @@ async function prepareChange(input: TabInput | undefined, what: string, feature?
 
 /** Steps 1 and 2: may the agent act, on which page, can this engine do it. */
 async function prepare(input: TabInput | undefined, what: string, feature?: keyof Automation): Promise<Target> {
-  await assertNotStopped();
+  await assertNotStopped(input);
   const tab = await pickTab(input);
   mustBeDriving(tab);
   assertNotBlocked(tab);
@@ -201,7 +201,7 @@ function checkTarget(input: Named | undefined): void {
   if (input.role !== undefined && (typeof input.role !== "string" || input.role.length > 40)) throw new MiniApiError("invalid_input", "role must be a role from browser.snapshot.v1, for example \"button\".");
 }
 /** The ref to act on. A label is looked up in a fresh snapshot, waiting a little for a page that is still drawing. */
-async function targetRef(t: Target, input: Named): Promise<string> {
+async function targetRef(t: Target, input: TabInput & Named): Promise<string> {
   if (input.ref !== undefined) return needRef(input.ref);
   const label = (input.label ?? "").trim(), until = Date.now() + tuning.labelWaitMs;
   for (;;) {
@@ -210,7 +210,7 @@ async function targetRef(t: Target, input: Named): Promise<string> {
     if (hit.found > 1) throw new MiniApiError("conflict", `The page has ${hit.found} elements called "${clipText(label, 80)}", so it is not clear which one is meant. Take browser.snapshot.v1 and give a ref.`);
     if (Date.now() >= until) throw new MiniApiError("not_found", `Nothing on the page is called "${clipText(label, 80)}". The site may have changed, or be asking you to sign in.`);
     await sleep(Math.min(250, tuning.labelWaitMs));
-    await assertNotStopped();
+    await assertNotStopped(input);
   }
 }
 
@@ -366,7 +366,7 @@ export async function fillFormAction(input: TabInput & { fields?: unknown }) {
       for (const [i, f] of plan.fields.entries()) {
         if (i > 0) {
           // What wait_for checks between polls: Stop, a take-over, a closed tab and a caller that has gone.
-          await assertStillAllowed(t.tab.id);
+          await assertStillAllowed(t.tab.id, input);
           await assertMayChange(tabNow(t.tab));
           if (callOf(input)?.done) throw new MiniApiError("conflict", "The caller stopped filling in the form.");
           // A dialog or a slow page ends the batch with what was typed so far, as a result and not as an error.
@@ -479,7 +479,7 @@ export async function waitForAction(input: TabInput & { text?: string; textGone?
     const tabId = t.tab.id;
     const call = callOf(input);
     const stillOk = async () => {
-      await assertStillAllowed(tabId);
+      await assertStillAllowed(tabId, input);
       assertNotBlocked({ id: tabId });
       if (call?.done) throw new MiniApiError("conflict", "The caller stopped waiting.");
     };

@@ -45,7 +45,7 @@ function wordsOfUrl(url: string): string {
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Read the page until it shows at least one candidate or the time is up. A page that cannot be read at all gives null. */
-async function readResults(tabId: string, limit: number): Promise<RawSearchPage | null> {
+async function readResults(tabId: string, limit: number, input: SearchInput): Promise<RawSearchPage | null> {
   const script = searchScript(limit);
   const until = Date.now() + WAIT_MS;
   for (;;) {
@@ -55,12 +55,12 @@ async function readResults(tabId: string, limit: number): Promise<RawSearchPage 
     if (page.candidates.length > 0 || Date.now() >= until) return page;
     await wait(POLL_MS);
     // The person may press Stop while the page fills: end at once instead of reading on for the rest of the wait.
-    await assertNotStopped();
+    await assertNotStopped(input);
   }
 }
 
 export async function searchAction(input: SearchInput, navigate: Navigate) {
-  await assertNotStopped();
+  await assertNotStopped(input);
   const query = cleanQuery(input?.query);
   const limit = cleanLimit(input?.limit);
   const choice = searchChoice.peek();
@@ -70,7 +70,7 @@ export async function searchAction(input: SearchInput, navigate: Navigate) {
   const nav = await navigate({ ...rest, url: searchUrl(query, choice) } as NavigateInput);
   const tab = tabs.value.tabs.find((t) => t.id === nav.tabId);
   if (!tab) throw new MiniApiError("internal", "The tab closed while the page loaded.");
-  const raw = await readResults(tab.id, limit);
+  const raw = await readResults(tab.id, limit, input);
   const results: SearchResult[] = parseResults(raw, limit);
   const now = tabs.value.tabs.find((t) => t.id === tab.id) ?? tab;
   const source = hostOf(now.url) || "the search page";
