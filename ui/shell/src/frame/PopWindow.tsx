@@ -36,6 +36,7 @@ import { shortcutKey, wireShortcuts } from "../state/shortcuts";
 import { wireAppKeys } from "./appKeys";
 import { WINDOW_RUN_COMMANDS, wireRunKeys } from "./runKeys";
 import { installPageBack } from "./pageBack";
+import { recentsBlur, recentsKeyDown, recentsKeyUp, recentsOpen } from "./recentTabsKeys";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { wireMaterialsInWindow } from "../state/materialsStore";
 import { wireSitesWaitInWindow } from "./sitesWait";
@@ -86,6 +87,16 @@ export function RuntimeWindow() {
   // The person's own keys, and the ones an app frame here hands over: into this window's sidebar and back (sidebarKey.ts).
   useEffect(() => { wireShortcuts(); const off = wireAppKeys(), keys = wireRunKeys(); return () => { off(); keys(); }; }, []);
   useEffect(() => installPageBack(), []);
+  // The recent tabs that Ctrl+Tab in a web page opened: the page is hidden under them, so their keys come here (as in Frame.tsx).
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => { if (recentsOpen() && recentsKeyDown(e)) { e.preventDefault(); e.stopPropagation(); } };
+    const up = (e: KeyboardEvent) => { recentsKeyUp(e); };
+    const blur = () => { recentsBlur(); };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
+  }, []);
   // Ctrl/Cmd+W closes the focused view (the last one takes the window); Mod+Shift+W always closes the window;
   // Mod+Shift+M / Ctrl+Alt+M toggles the runtime switcher symmetrically with the main window.
   useEffect(() => {

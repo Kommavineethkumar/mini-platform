@@ -172,6 +172,29 @@ it("Ctrl/Cmd+W closes the focused view, and the last one takes the window with i
   expect(posted).toContainEqual({ type: "window", op: "close" });
 });
 
+it("Control coming up lands the recent tabs that a web page in this window opened", async () => {
+  const { registerFrame } = await import("./bridge");
+  const { recentsStep } = await import("./recentTabsKeys");
+  const post = vi.fn();
+  await show([item("dev.mini.browser", "br")]);
+  const reg = registerFrame({ itemId: "v_br", appId: "dev.mini.browser", win: { postMessage: post } as unknown as Window, hostOrigin: HOST, handler: () => {} });
+  reg.ctx.ready = true;
+  const acts = () => post.mock.calls.map(([msg]) => msg.act).filter(Boolean);
+  const key = (type: string, k: string, ctrlKey: boolean) => act(() => { window.dispatchEvent(new KeyboardEvent(type, { key: k, ctrlKey, bubbles: true, cancelable: true })); });
+  try {
+    // Ctrl+Tab in the page arrives through the desktop. The list then hides the page, and the keyboard is in this window's shell.
+    recentsStep("next");
+    key("keydown", "Tab", true);
+    key("keyup", "Control", false);
+    expect(acts()).toEqual(["next", "next", "release"]);
+    recentsStep("next");
+    key("keydown", "Escape", true);
+    recentsStep("next");
+    window.dispatchEvent(new Event("blur"));
+    expect(acts().slice(3)).toEqual(["next", "cancel", "next", "cancel"]);
+  } finally { reg.unregister(); }
+});
+
 it("⌘⇧L opens the Look panel here too, under the window's bar, without the layout editor's entry", async () => {
   await show([item("dev.test.app", "a")]);
   const qs = await import("../state/quickStyle");
