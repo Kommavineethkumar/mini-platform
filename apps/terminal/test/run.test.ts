@@ -102,9 +102,9 @@ describe("terminal.run.v1", () => {
     expect(f.calls.find((c) => c.method === "write")?.args).toEqual({ id: "pty_1", data: "npm test\r" });
   });
   it("refuses a busy, unknown or ended session without writing", async () => {
-    for (const [states, id, re] of [[[{ commandRunning: true }], "pty_1", /already running/], [[{}], "nope", /does not exist/], [[{ status: "exited", exitCode: 0 }], "pty_1", /ended/]] as const) {
+    for (const [states, id, re, code] of [[[{ commandRunning: true }], "pty_1", /already running/, "conflict"], [[{}], "nope", /does not exist/, "not_found"], [[{ status: "exited", exitCode: 0 }], "pty_1", /ended/, "conflict"]] as const) {
       const f = fake([...states]);
-      await expect(run({ sessionId: id, command: "ls" }, f.ctx)).rejects.toThrow(re);
+      await expect(run({ sessionId: id, command: "ls" }, f.ctx)).rejects.toMatchObject({ message: expect.stringMatching(re), code });
       expect(f.calls.some((c) => c.method === "write")).toBe(false);
     }
   });

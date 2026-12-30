@@ -162,6 +162,10 @@ describe("Builder manifest & Agent actions", () => {
     expect(customBar.testResult?.message).toBe("MINI ROCKS");
   });
 
+  it("says that a model is missing as something to put right, not as Builder being broken", async () => {
+    await expect(worker["builder.theme.create.v1"]({ name: "Forest", prompt: "calm greens" } as never, makeCtx().ctx)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("No AI model") });
+  });
+
   it("creates and contrast-fixes a custom Mini colour theme pack and stores it in themeStore", async () => {
     const { ctx, store } = makeCtx();
     const res = await worker["builder.theme.create.v1"](

@@ -5,7 +5,8 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 
 const openView = vi.hoisted(() => vi.fn());
-vi.mock("@mini/sdk", async (actual) => ({ ...(await actual<object>()), mini: { handle: () => () => {}, on: () => () => {}, ui: { openView } } }));
+const handle = vi.hoisted(() => vi.fn((_action: string, _fn: () => unknown) => () => {}));
+vi.mock("@mini/sdk", async (actual) => ({ ...(await actual<object>()), mini: { handle, on: () => () => {}, ui: { openView } } }));
 const { NoOrganisation } = await import("./app");
 
 const root = document.createElement("div");
@@ -22,4 +23,12 @@ it("goes straight to the form for a link, and shows how to make one only when as
   await press("Make one for your team");
   expect(root.querySelector("code")?.textContent).toContain("mini portal");
   expect(root.textContent).toContain("It prints a link");
+});
+
+it("tells an agent that asks for the Portal what is missing, not that the Portal is broken", async () => {
+  await act(() => render(<NoOrganisation />, root));
+  const open = handle.mock.calls.find(([action]) => action === "portal.open.v1")?.[1];
+  let said: unknown;
+  try { open?.(); } catch (e) { said = e; }
+  expect(said).toMatchObject({ code: "conflict", message: expect.stringContaining("Join an organisation") });
 });

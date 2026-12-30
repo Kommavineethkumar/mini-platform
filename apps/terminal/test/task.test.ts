@@ -179,7 +179,7 @@ describe("terminal.task.follow.v1", () => {
     expect(h.of("snapshot").at(-1)?.maxBytes).toBe(TASK_OUTPUT_BYTES);
   });
   it("refuses a mark it did not make", async () => {
-    await expect(follow({ sessionId: "pty_1", mark: "x" }, host([{ ...free }]).ctx)).rejects.toThrow(/mark/);
+    await expect(follow({ sessionId: "pty_1", mark: "x" }, host([{ ...free }]).ctx)).rejects.toMatchObject({ message: expect.stringMatching(/mark/), code: "invalid_input" });
     expect(parseMark("3:4")).toEqual({ ended: 3, bytes: 4 });
     for (const bad of [null, {}, { sessionId: "a" }, { sessionId: "a", mark: "1:1", waitSeconds: "2" }, { sessionId: "a", mark: "1:1", x: 1 }]) expect(parseFollow(bad).ok).toBe(false);
   });
@@ -195,7 +195,7 @@ it("terminal.session.open.v1 opens its own view at the session, and says when it
   const h = host([{ ...free }]);
   expect(await show({ sessionId: "pty_1" }, h.ctx)).toEqual({ shown: true });
   expect(h.of("open")).toEqual([{ viewId: "main", params: { sessionId: "pty_1" } }]);
-  await expect(show({ sessionId: "pty_2" }, h.ctx)).rejects.toThrow("That terminal session is closed.");
+  await expect(show({ sessionId: "pty_2" }, h.ctx)).rejects.toMatchObject({ message: "That terminal session is closed.", code: "not_found" });
 });
 
 it("the manifest says what each one does", () => {

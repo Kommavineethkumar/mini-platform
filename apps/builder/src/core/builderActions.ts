@@ -57,7 +57,8 @@ import type { Draft, Said, SentVersion } from "./types";
 import { projectKey, projectRows, PROJECTS_KEY } from "../widgets";
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
-const unavailable = (message: string) => Object.assign(new Error(message), { code: "unavailable" });
+/** The model is missing, not Builder at fault: a code Mini does not know reaches the caller as "this app is broken". */
+const noModel = (message: string) => Object.assign(new Error(message), { code: "conflict" });
 const oneLine = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const livePublished = (sent: readonly SentVersion[] | undefined): boolean =>
@@ -628,9 +629,9 @@ export async function createTheme(
   } else {
     const desc = oneLine(input.description, 500);
     if (!desc) throw invalid("Give a theme description or explicit light and dark colours.");
-    if (!model) throw unavailable("No AI model is available to generate a theme from words. Pass explicit light and dark theme colours instead.");
+    if (!model) throw noModel("No AI model is available to generate a theme from words. Pass explicit light and dark theme colours instead.");
     const res = await makeTheme({ model }, overrideName ? `${desc}\nName: ${overrideName}` : desc);
-    if (!res.ok) throw unavailable(res.error);
+    if (!res.ok) throw Object.assign(new Error(res.error), { code: "upstream_error" });
     made = overrideName ? { ...res.theme, name: overrideName } : res.theme;
   }
 
@@ -683,11 +684,11 @@ export async function buildBuilderApp(
   const explicit = typeof input.change === "string" ? input.change.trim().slice(0, MAX_CHANGE) : "";
   const ask = explicit || (!draft.app && draft.asked?.trim() ? draft.asked.trim() : waiting);
   if (!ask) throw invalid("Say what to build or change in \"change\".");
-  if (!model) throw unavailable("No AI model is set up to build this app right now. Open it in Builder once a model is configured.");
+  if (!model) throw noModel("No AI model is set up to build this app right now. Open it in Builder once a model is configured.");
 
   const catalog = await model.catalog();
   if (catalog.access !== "ready") {
-    throw unavailable("No AI model is ready to build this app right now. Check AI model settings and try again.");
+    throw noModel("No AI model is ready to build this app right now. Check AI model settings and try again.");
   }
 
   let approvalNeeded = false;

@@ -645,7 +645,7 @@ export const watchActions = {
   /** Every price on a public page and how often it is paid (../shop/core/plans.ts), for an app that follows a price page. Nothing is kept. */
   async "browser.prices.read.v1"(input: { url?: unknown } | undefined, ctx: Ctx) {
     const who = ownerOf(ctx), blocked = blockedFor(ctx, who), url = await pageToWatch(ctx, { url: input?.url });
-    const cannot = (problem: ProblemCode) => fail("unavailable", problemWords(problem), { reason: problem });
+    const cannot = (problem: ProblemCode) => fail(problem === "blocked" ? "denied_by_rule" : "upstream_error", problemWords(problem), { reason: problem });
     if (blocked(url)) throw cannot("blocked");
     // Sent on to a site that is not allowed: what came is not read, and the page is not opened for more.
     const r = await withinLimits(ctx, "prices", { byPerson: who.kind === "person" }, async (allowed) => { const page = await loadPage(ctx, url, { allowed, waiting: who.kind === "person", blocked, enough: (p) => plansOf(p).length > 0 }); return { out: page, bytes: page.bytes }; });

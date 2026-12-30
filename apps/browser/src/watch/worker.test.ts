@@ -416,7 +416,7 @@ describe("the prices on a page, for another app", () => {
     expect((await read(h) as { prices: unknown[] }).prices).toMatchObject([{ plan: "Basic", amount: 499, currency: "EUR" }, { plan: "Family", amount: 799 }]);
   });
   it("keeps to the sites the organisation allows, also when a page sends it on", async () => {
-    const policy = { browser: { blockedDomains: ["blocked.example"] } }, blocked = { code: "unavailable", detail: { reason: "blocked" } };
+    const policy = { browser: { blockedDomains: ["blocked.example"] } }, blocked = { code: "denied_by_rule", detail: { reason: "blocked" } };
     const h = host({ site: { body: plans }, page: null }), ask = (url: string) => watchActions["browser.prices.read.v1"]({ url }, { ...h.ctx(bills), policy });
     await expect(ask("https://www.blocked.example/prices")).rejects.toMatchObject(blocked);
     expect(h.did("net.fetch", "request")).toEqual([]); // never asked
@@ -433,7 +433,7 @@ describe("the prices on a page, for another app", () => {
     const h = host({ site: { body: html("<p>Call us.</p>") } });
     expect(await read(h)).toMatchObject({ prices: [] });
     h.state.site = { status: 404 };
-    await expect(read(h)).rejects.toMatchObject({ code: "unavailable", detail: { reason: "gone" } });
+    await expect(read(h)).rejects.toMatchObject({ code: "upstream_error", detail: { reason: "gone" } });
     await expect(read(h, "http://192.168.1.1/prices")).rejects.toMatchObject({ code: "invalid_input" });
   });
 });

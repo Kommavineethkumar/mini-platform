@@ -31,6 +31,8 @@ export interface TaskStart { started: boolean; why?: "busy" | "closed"; sessionI
 /** How one command stands: still `running`, `finished` with its exit code and what it printed, or its session is gone (`closed`). */
 export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean }
 
+/** A no that says what to put right. A plain `Error` from a worker reaches an agent as "this app is broken" (docs/dev/CONVENTIONS.md, Error codes 5). */
+const no = (code: "invalid_input" | "not_found" | "conflict" | "forbidden", words: string) => Object.assign(new Error(words), { code });
 const listed = async (ctx: Pick<WorkerCtx, "cap">): Promise<RunLook[]> => {
   const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
   return Array.isArray(r) ? r : r?.sessions ?? [];
@@ -114,19 +116,19 @@ export default defineWorker<TerminalActions>({
   /** Labs, Work through a note's commands: Notes offers a note's commands to Terminal only while this is on. */
   async "terminal.steps.ready.v1"(_input, ctx) {
     const a = ctx.actor as { kind?: unknown } | null | undefined;
-    if (a?.kind !== "app" && a?.kind !== "user") throw new Error("This is for the Notes app");
+    if (a?.kind !== "app" && a?.kind !== "user") throw no("forbidden", "This is for the Notes app");
     return { on: ctx.settings?.labsNoteSteps === true };
   },
 
   async "terminal.input.v1"(input, ctx) {
     const p = parseInput(input);
-    if (!p.ok) throw new Error(p.error);
+    if (!p.ok) throw no("invalid_input", p.error);
     // Only write to a shell that is known and still running; the host's write takes `{ id, data }`.
     const r = await ctx.cap<any>("host.pty", "list", {});
     const list: any[] = Array.isArray(r) ? r : r?.sessions ?? [];
     const view = list.map((s) => toView(s)).find((v) => v.id === p.value.sessionId);
-    if (!view) throw new Error(`Session ${p.value.sessionId} does not exist`);
-    if (view.ended) throw new Error(`Session ${p.value.sessionId} has ended`);
+    if (!view) throw no("not_found", `Session ${p.value.sessionId} does not exist`);
+    if (view.ended) throw no("conflict", `Session ${p.value.sessionId} has ended`);
     // Log the id and size only: the data can be a password.
     ctx.log(`terminal.input session=${p.value.sessionId} bytes=${utf8Bytes(p.value.data)}`);
     await ctx.cap("host.pty", "write", { id: p.value.sessionId, data: p.value.data });
@@ -135,21 +137,21 @@ export default defineWorker<TerminalActions>({
 
   async "terminal.run.v1"(input, ctx) {
     const p = parseRun(input);
-    if (!p.ok) throw new Error(p.error);
+    if (!p.ok) throw no("invalid_input", p.error);
     const { sessionId, command, waitSeconds } = p.value;
     const look = async () => {
       const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
       const list: RunLook[] = Array.isArray(r) ? r : r?.sessions ?? [];
       const s = list.find((x) => x?.id === sessionId);
-      if (!s) throw new Error(`Session ${sessionId} does not exist`);
-      if (toView(s).ended) throw new Error(`Session ${sessionId} has ended`);
+      if (!s) throw no("not_found", `Session ${sessionId} does not exist`);
+      if (toView(s).ended) throw no("conflict", `Session ${sessionId} has ended`);
       return s;
     };
     const ended = (s: RunLook) => (typeof s?.commandsEnded === "number" ? s.commandsEnded : 0);
     // The look and the write are two host calls, so a command the person starts between them gets this text typed into it.
     // That window is a few milliseconds; the host has no atomic "write if idle".
     const before = await look();
-    if (before.commandRunning === true) throw new Error(`Session ${sessionId} is already running a command; wait for it or use another session`);
+    if (before.commandRunning === true) throw no("conflict", `Session ${sessionId} is already running a command; wait for it or use another session`);
     const integrated = before.shellIntegration === true;
     ctx.log(`terminal.run session=${sessionId} bytes=${utf8Bytes(command)}`);
     await ctx.cap("host.pty", "write", { id: sessionId, data: `${command}\r` });
@@ -184,7 +186,7 @@ export default defineWorker<TerminalActions>({
     // An agent reads the result next, so it waits unless it says otherwise. An app follows the command itself.
     const agent = ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
     const p = parseTask(input, agent ? RUN_WAIT : 0);
-    if (!p.ok) throw new Error(p.error);
+    if (!p.ok) throw no("invalid_input", p.error);
     const { command, cwd, sessionId, earlier, onlyThere, waitSeconds } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
     const size = { cols: 120, rows: 30 };
     const before = sessionId ? (await listed(ctx)).find((x) => String(x.id) === sessionId) : undefined;
@@ -216,15 +218,15 @@ export default defineWorker<TerminalActions>({
 
   async "terminal.task.follow.v1"(input, ctx) {
     const p = parseFollow(input);
-    if (!p.ok) throw new Error(p.error);
+    if (!p.ok) throw no("invalid_input", p.error);
     const { sessionId, waitSeconds } = p.value, mark = parseMark(p.value.mark);
-    if (!mark) throw new Error("mark must be the one terminal.task.run.v1 returned.");
+    if (!mark) throw no("invalid_input", "mark must be the one terminal.task.run.v1 returned.");
     return followed(ctx, sessionId, mark, waitSeconds);
   },
 
   async "terminal.session.open.v1"(input, ctx) {
     const id = (input as { sessionId?: unknown } | null)?.sessionId;
-    if (typeof id !== "string" || !(await listed(ctx)).some((x) => String(x.id) === id)) throw new Error("That terminal session is closed.");
+    if (typeof id !== "string" || !(await listed(ctx)).some((x) => String(x.id) === id)) throw no("not_found", "That terminal session is closed.");
     await ctx.cap("shell.views", "open", { viewId: "main", params: { sessionId: id } });
     return { shown: true };
   },
