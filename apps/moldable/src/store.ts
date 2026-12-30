@@ -1,25 +1,27 @@
 import type { Cap, Store } from "./services";
 
+/** The most entries the host gives for one `getPrefix`; without a limit it gives 500 and does not say that there are more. */
+const MOST_AT_ONCE = 2000;
+
+async function readAll<T>(cap: Cap, keys: readonly string[]): Promise<{ key: string; value: T }[]> {
+  const values = await Promise.all(keys.map((key) => cap<{ value?: T }>("storage.kv", "get", { key })));
+  return keys.flatMap((key, i) => { const v = values[i]?.value; return v === undefined || v === null ? [] : [{ key, value: v }]; });
+}
+
 /** A Store over `storage.kv`, for the UI (`mini.cap`) and the worker (`ctx.cap`) alike. */
 export const kvOver = (cap: Cap): Store => ({
   get: async (key) => ((await cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined) as never,
   getPrefix: async <T>(prefix: string, limit?: number): Promise<{ key: string; value: T }[]> => {
     try {
-      const r = await cap<{ entries?: { key: string; value: T }[] }>("storage.kv", "getPrefix", {
-        prefix,
-        ...(limit !== undefined ? { limit } : {}),
-      });
-      if (r && Array.isArray(r.entries)) return r.entries;
+      const r = await cap<{ entries?: { key: string; value: T }[] }>("storage.kv", "getPrefix", { prefix, limit: limit ?? MOST_AT_ONCE });
+      if (r && Array.isArray(r.entries)) {
+        if (limit !== undefined || r.entries.length < MOST_AT_ONCE) return r.entries;
+        const have = new Set(r.entries.map((e) => e.key)), rest = ((await cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? []).filter((k) => !have.has(k));
+        return [...r.entries, ...await readAll<T>(cap, rest)];
+      }
     } catch { /* fall back to list + get when getPrefix is unavailable */ }
     const keys = (await cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? [];
-    const slice = limit !== undefined ? keys.slice(0, limit) : keys;
-    const values = await Promise.all(slice.map((key) => cap<{ value?: T }>("storage.kv", "get", { key })));
-    const out: { key: string; value: T }[] = [];
-    for (const [i, key] of slice.entries()) {
-      const v = values[i]?.value;
-      if (v !== undefined && v !== null) out.push({ key, value: v });
-    }
-    return out;
+    return readAll<T>(cap, limit !== undefined ? keys.slice(0, limit) : keys);
   },
   set: async (key, value) => { await cap("storage.kv", "set", { key, value }); },
   delete: async (key) => { await cap("storage.kv", "delete", { key }); },
