@@ -118,6 +118,19 @@ function customFields(cell: string): string[] | null {
   } catch { return null; }
 }
 
+const ESCAPED = /&(amp|lt|gt);/g, RAW = /&(?!(?:amp|lt|gt);)|[<>]/;
+/**
+ * LastPass's Chrome extension, and its web vault where the export is shown as a page, write & < and > as &amp; &lt; and &gt;, in
+ * passwords too; its other exports do not (sourceforge.net/p/keepass/bugs/1539, bitwarden.com/help/import-from-lastpass). Nothing in the
+ * file says which it is. So it is put right only where no cell has one of the three by itself, and a password that really says
+ * "&amp;" stays as it is beside any "A&B". A web address may hold what the others may not, so it is no sign of either.
+ */
+function unescaped(rows: readonly string[][], site: number): string[][] {
+  const cells = rows.slice(1).flatMap((row) => row.filter((_, i) => i !== site));
+  if (cells.some((c) => RAW.test(c)) || !cells.some((c) => c.search(ESCAPED) >= 0)) return [...rows];
+  return rows.map((row, r) => (r ? row.map((c) => c.replace(ESCAPED, (_, name: string) => (name === "amp" ? "&" : name === "lt" ? "<" : ">"))) : row));
+}
+
 const NOTE_TYPES = ["note", "securenote", "secure_note"];
 const LOGIN_TYPES = ["login", "password"];
 
@@ -140,7 +153,7 @@ export function readPasswordCsv(text: string): FileResult {
 
   const folders = COLUMNS.folder.map((c) => names.indexOf(c)).filter((i) => i >= 0);
   const entries: FileEntry[] = [];
-  for (const [r, row] of csv.rows.entries()) {
+  for (const [r, row] of (format === "lastpass" ? unescaped(csv.rows, at.site) : csv.rows).entries()) {
     if (r === 0) continue;
     const cell = (column: Column): string => (at[column] >= 0 ? row[at[column]] ?? "" : "");
     const named = (name: string): string => row[names.indexOf(name)] ?? "";

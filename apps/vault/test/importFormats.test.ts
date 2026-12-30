@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "../src/core";
-import { folderTag, MAX_ENTRIES } from "../src/importFormats";
+import { folderTag, MAX_ENTRIES, readPasswordCsv } from "../src/importFormats";
 import { addMade, importWords, newImport, readLastImport, sortOut, takeBack, takenBackWords } from "../src/importUndo";
 import { itemWords, readLoginFile, skipSummary, type ImportPlan } from "../src/transferCore";
 
@@ -23,6 +23,14 @@ describe("each tool's own file", () => {
     ]);
   });
 
+  it("LastPass, where it wrote & < and > as a web page has them, and only there", () => {
+    const head = "url,username,password,totp,extra,name,grouping,fav", read = (rows: string[], h = head) => { const r = readPasswordCsv([h, ...rows].join("\n")); if (!r.ok) throw new Error(r.error); return r.file.entries.map((e) => [e.sites[0], e.username, e.password, e.notes, e.name, e.tags[0]]); };
+    expect(read(["https://a.example/?x=1&y=2,ava,p&amp;q&lt;r&gt;&amp;lt;,,Tom &amp; Jo,A &amp; B,R&amp;D,0"])).toEqual([["https://a.example/?x=1&y=2", "ava", "p&q<r>&lt;", "Tom & Jo", "A & B", "R&D"]]);
+    // One of them by itself anywhere: this export writes them as they are, and what reads like the others is what was typed.
+    for (const other of ["https://b.example,bo,x&y,,,B,,0", "https://b.example,bo,x,,a < b,B,,0"]) expect(read(["https://a.example,ava,p&amp;q,,,A,,0", other])[0]?.[2]).toBe("p&amp;q");
+    // Another program's file is never touched.
+    expect(read(["https://a.example,ava,p&amp;q,A"], "url,username,password,name")[0]?.[2]).toBe("p&amp;q");
+  });
   it("LastPass, with its secure notes", () => {
     const p = plan(`url,username,password,totp,extra,name,grouping,fav\nhttps://mail.example,ava,"p,w",${KEY},line one,Mail,Work\\Mail,1\nhttp://sn,,,,"NoteType:Server\nHostname:h1",Server,,0\n`);
     expect(p.format).toBe("lastpass");
