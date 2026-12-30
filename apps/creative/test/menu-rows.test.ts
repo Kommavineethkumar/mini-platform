@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldRows, MENU_ROWS } from "../src/menuRows";
+import { foldRows, MENU_ROWS, type MenuRow, restGroups } from "../src/menuRows";
 
 const rows = (...ranks: number[]) => ranks.map((rank, id) => ({ id, rank }));
 const ids = (r: readonly { id: number }[]) => r.map((x) => x.id);
@@ -21,5 +21,15 @@ describe("a long menu", () => {
       expect(rest.length).toBeGreaterThan(1);
       expect(ids([...front, ...rest]).sort((a, b) => a - b)).toEqual(Array.from({ length: n }, (_, i) => i));
     }
+  });
+  it("puts the rows that wait under names once they are more than ten, and loses none", () => {
+    const names = [{ id: "run", label: "Together", icon: "play" }, { id: "none", label: "Empty", icon: "play" }, { id: "find", label: "Find", icon: "search" }];
+    const rest = (n: number): MenuRow[] => Array.from({ length: n }, (_, i) => ({ key: `r${i}`, rank: 3, row: null, group: i % 5 === 4 ? undefined : i % 2 ? "find" : "run" }));
+    expect(restGroups(rest(MENU_ROWS - 1), names)).toBeNull();
+    const by = restGroups(rest(MENU_ROWS + 5), names);
+    expect(by?.groups.map((g) => g.name.id)).toEqual(["run", "find"]);
+    expect([...(by?.groups.flatMap((g) => g.rows) ?? []), ...(by?.loose ?? [])].map((r) => r.key).sort()).toEqual(rest(MENU_ROWS + 5).map((r) => r.key).sort());
+    // One name for everything says nothing: the plain list is better.
+    expect(restGroups(rest(MENU_ROWS + 5).map((r) => ({ ...r, group: "run" })), names)).toBeNull();
   });
 });

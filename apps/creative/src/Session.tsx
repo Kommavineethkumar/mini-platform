@@ -12,6 +12,7 @@ import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type
 import {
   ariaKeyShortcuts, AutoChunkSentinel, Banner, Button, CollabStatusPill, Dialog, DoorwayStack, doorwayLab, ErrorNote, Icon, IconButton, LinkButton, LIVE_REACTION_MARKS, LiveBar, LivePeople, liveSpan, liveRefusalText, MenuItem, MenuSep, modPressed, motionLevel, frameHidden, mayWriteHere, Popover, Spinner,
   Trail, TRAIL_APP_ICON, TRAIL_APP_NAME, TRAIL_HERE_WHERE, useAutoChunk, useCollabRoom, useDoorway, useLiveSession, withTrail, type CollabPeerLike, type TrailStop,
+  useMenuGroups,
 } from "@mini/kit";
 import {
   appCardSource, boardOf, cardOrigin, LAST_ID, budgetText, cardIdsOf, cardMatches, endsView, FIND_FROM, findCards, finding, isKind, isLabel, keepViews, KIND_ICON, KIND_LABEL, labelCounts, LABEL_ICON, LABEL_TEXT, LABELS, laneOf, LANE_ICON, LANES, lanesOf, LIMITS, movedCards, newCards, nextEndsTick, nextLabel, NO_FIND, TIMER_LAST_SAID, timerLast, oneLine, recapDay, RECAP_LANE_CARDS, removalOf, roomOf, RULES_ID, rulesOf,
@@ -71,7 +72,7 @@ import { BRING, BRING_FAILED } from "./bring";
 import { BringSheet, usePlacesCount } from "./BringSheet";
 import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
-import { FrontRows, RestRows, rowsOf, type MenuRow } from "./menuRows";
+import { FrontRows, RestRows, rowsOf, type MenuRow, type RowGroup } from "./menuRows";
 import { namedLink, shortLinks } from "./CardWords";
 import { topLine } from "./topLine";
 import { useHoldPress, WhoVoted } from "./WhoVoted";
@@ -327,6 +328,15 @@ const DECIDE_FAILED = "The card was not decided";
 const NO_AGREEMENT: Agreement = { call: null, agreed: [], sealed: new Map() };
 /** The rows of the two long menus that wait one step behind (menuRows.tsx). */
 export const MORE_SESSION = "More for this session", MORE_CARD = "More for this card";
+/** The names the waiting rows of More stand under when most of Labs is on (menuRows.tsx), in the order they are drawn. */
+const MORE_NAMES: readonly RowGroup[] = [
+  { id: "run", label: "Do something together", icon: "play" },
+  { id: "people", label: "Talk and join in", icon: "chat" },
+  { id: "room", label: "Set up the room", icon: "sliders" },
+  { id: "board", label: "See the cards another way", icon: "columns" },
+  { id: "keep", label: "Keep and share", icon: "upload" },
+  { id: "find", label: "Find and shortcuts", icon: "search" },
+];
 /** The line near the cards while the votes are hidden; whoever runs the session also gets Show votes beside it. */
 export const VOTES_HIDDEN = "Votes are hidden until they are shown.";
 /** What the session menu and the line near the cards call showing hidden votes, and how long the counts take to come in. */
@@ -5596,6 +5606,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setMenuView(v);
   };
   const menuBack = () => showMenuView(menuParent.current)();
+  const moreGroups = useMenuGroups("creative-session");
   // The keyboard shortcuts: `?` anywhere outside a field, or More. From the menu the sheet opens once the menu has handed
   // the keyboard back to More, so closing the sheet returns it there.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -5786,32 +5797,32 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       canRun && warmLabOn && warmLive && { key: "warm-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(finishWarm)}>Finish the warm-up</MenuItem> },
       !!live && huddleOn && inHuddle(live) && { key: "huddle-end", rank: 1, row: <MenuItem icon="logout" onClick={menuDo(() => { if (live) leaveHuddle(live); })}>Leave the huddle</MenuItem> },
       // Where the session goes on.
-      copyable && { key: "canvas", rank: 2, row: <MenuItem icon="grid" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
-      copyable && { key: "app", rank: 2, row: <MenuItem icon="puzzle" onClick={menuDo(() => { void makeApp(null); })}>Make an app from this</MenuItem> },
-      canCopy() && mayTask && { key: "task", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
-      carryOn && canCopy() && { key: "take", rank: 2, row: <MenuItem icon="popout" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
-      bringable && otherPlaces > 0 && { key: "bring", rank: 2, row: <MenuItem icon="plus" onClick={menuDo(() => setBringing(true))}>{BRING}</MenuItem> },
-      toBuild.length > 0 && { key: "fan-out", rank: 2, row: <MenuItem icon="wand" onClick={menuDo(() => { void fanOutToBuilder(); })}>{fanOutLabel(toBuild.length)}</MenuItem> },
+      copyable && { key: "canvas", group: "keep", rank: 2, row: <MenuItem icon="grid" onClick={menuDo(() => { void putOnBoard(); })}>Put on a board</MenuItem> },
+      copyable && { key: "app", group: "keep", rank: 2, row: <MenuItem icon="puzzle" onClick={menuDo(() => { void makeApp(null); })}>Make an app from this</MenuItem> },
+      canCopy() && mayTask && { key: "task", group: "keep", rank: 2, row: <MenuItem icon={TASK_ICON} onClick={menuDo(() => { void addToTask(); })}>{ADD_TO_TASK}</MenuItem> },
+      carryOn && canCopy() && { key: "take", group: "keep", rank: 2, row: <MenuItem icon="popout" onClick={menuDo(() => { void takeAway(null); })}>{TAKE_SHAPE}</MenuItem> },
+      bringable && otherPlaces > 0 && { key: "bring", group: "keep", rank: 2, row: <MenuItem icon="plus" onClick={menuDo(() => setBringing(true))}>{BRING}</MenuItem> },
+      toBuild.length > 0 && { key: "fan-out", group: "keep", rank: 2, row: <MenuItem icon="wand" onClick={menuDo(() => { void fanOutToBuilder(); })}>{fanOutLabel(toBuild.length)}</MenuItem> },
       !!live && { key: "people", rank: 1, row: <MenuItem icon="users" onClick={menuDo(() => setPeople(!showPeople))}>{showPeople ? "Hide people" : "Show people"}</MenuItem> },
       canRun && { key: "voting", rank: 1, row: <MenuItem icon="sliders" sub={rulesSummary(rules)} onClick={showMenuView("voting")}><span ref={menuOpeners.voting}>Voting</span></MenuItem> },
       // Running the session: what its host turned on in Labs.
-      canRun && roundLabOn && !roundLive && { key: "round", rank: 2, row: <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={menuOpeners.round}>Writing round</span></MenuItem> },
-      canRun && bo.lab && !(bo.live && bo.b) && { key: "groups", rank: 2, row: <MenuItem icon="users" onClick={menuDo(() => setBoSetup(true))}>Breakout groups</MenuItem> },
-      presentOn && canShow && board.cards > 0 && !show?.on && { key: "present", rank: 2, row: <MenuItem icon="play" onClick={menuDo(() => setPathOpen(true))}>{PRESENT_LABEL}</MenuItem> },
-      decideOn && !rs.readOnly && board.cards >= 2 && { key: "decide", rank: 2, row: <MenuItem icon="columns" onClick={menuDo(() => setDecideAsk((n) => n + 1))}>Weigh up a choice</MenuItem> },
-      canRun && warmLabOn && !warmLive && { key: "warm", rank: 2, row: <MenuItem icon="zap" onClick={showMenuView("warmup")}><span ref={menuOpeners.warmup}>Warm up</span></MenuItem> },
-      canRun && gamesOn && { key: "game", rank: 2, row: <MenuItem icon="zap" onClick={menuDo(() => setGameSheet(true))}>Play a game</MenuItem> },
-      canRun && (namesLabOn || namesOff) && { key: "names", rank: namesOff ? 1 : 3, row: <MenuItem icon={namesOff ? "user" : "eyeoff"} disabled={!namesOff && !canTurnNamesOff(room)} sub={!namesOff && !canTurnNamesOff(room) ? NAMES_NEEDS_PORTAL : undefined} onClick={menuDo(() => setNames(!namesOff))}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem> },
-      calm.canCalm && !!live && { key: "calm", rank: 2, row: <MenuItem icon="shield" onClick={menuDo(() => setCalmOpen(true))}>Keep the room calm</MenuItem> },
-      canRun && overDaysOn && { key: "days", rank: 3, row: <MenuItem icon="sunmoon" onClick={menuDo(() => { setTimeout(openOverDays, 0); })}>Run over days</MenuItem> },
-      canRun && alongLabOn && { key: "along", rank: 3, row: <MenuItem icon="flag" onClick={menuDo(() => setAlongSetup(true))}>{alongRunning ? "Edit the build-along" : "Run a build-along"}</MenuItem> },
-      togetherOn && { key: "together", rank: 3, row: <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} /> },
-      helperOn && !rs.readOnly && !helper && { key: "helper", rank: 3, row: <MenuItem icon="wand" agent onClick={menuDo(inviteHelper)}>Invite the helper</MenuItem> },
+      canRun && roundLabOn && !roundLive && { key: "round", group: "run", rank: 2, row: <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={menuOpeners.round}>Writing round</span></MenuItem> },
+      canRun && bo.lab && !(bo.live && bo.b) && { key: "groups", group: "run", rank: 2, row: <MenuItem icon="users" onClick={menuDo(() => setBoSetup(true))}>Breakout groups</MenuItem> },
+      presentOn && canShow && board.cards > 0 && !show?.on && { key: "present", group: "run", rank: 2, row: <MenuItem icon="play" onClick={menuDo(() => setPathOpen(true))}>{PRESENT_LABEL}</MenuItem> },
+      decideOn && !rs.readOnly && board.cards >= 2 && { key: "decide", group: "run", rank: 2, row: <MenuItem icon="columns" onClick={menuDo(() => setDecideAsk((n) => n + 1))}>Weigh up a choice</MenuItem> },
+      canRun && warmLabOn && !warmLive && { key: "warm", group: "run", rank: 2, row: <MenuItem icon="zap" onClick={showMenuView("warmup")}><span ref={menuOpeners.warmup}>Warm up</span></MenuItem> },
+      canRun && gamesOn && { key: "game", group: "run", rank: 2, row: <MenuItem icon="zap" onClick={menuDo(() => setGameSheet(true))}>Play a game</MenuItem> },
+      canRun && (namesLabOn || namesOff) && { key: "names", group: "room", rank: namesOff ? 1 : 3, row: <MenuItem icon={namesOff ? "user" : "eyeoff"} disabled={!namesOff && !canTurnNamesOff(room)} sub={!namesOff && !canTurnNamesOff(room) ? NAMES_NEEDS_PORTAL : undefined} onClick={menuDo(() => setNames(!namesOff))}>{namesOff ? TURN_ON : TURN_OFF}</MenuItem> },
+      calm.canCalm && !!live && { key: "calm", group: "room", rank: 2, row: <MenuItem icon="shield" onClick={menuDo(() => setCalmOpen(true))}>Keep the room calm</MenuItem> },
+      canRun && overDaysOn && { key: "days", group: "run", rank: 3, row: <MenuItem icon="sunmoon" onClick={menuDo(() => { setTimeout(openOverDays, 0); })}>Run over days</MenuItem> },
+      canRun && alongLabOn && { key: "along", group: "run", rank: 3, row: <MenuItem icon="flag" onClick={menuDo(() => setAlongSetup(true))}>{alongRunning ? "Edit the build-along" : "Run a build-along"}</MenuItem> },
+      togetherOn && { key: "together", group: "run", rank: 3, row: <TogetherMenuRow kind={kind} onPick={() => setMenu(null)} /> },
+      helperOn && !rs.readOnly && !helper && { key: "helper", group: "people", rank: 3, row: <MenuItem icon="wand" agent onClick={menuDo(inviteHelper)}>Invite the helper</MenuItem> },
       // The people here.
-      !!live && playOn && others && { key: "wave", rank: 3, row: <MenuItem icon="hand" onClick={menuDo(() => { if (live) sendWave(live, null); })}>Wave at everyone</MenuItem> },
-      !!live && playOn && others && { key: "say", rank: 3, row: <MenuItem icon="chat" onClick={menuDo(() => { if (live) setTimeout(() => openSay(live), 0); })}>Say something</MenuItem> },
-      !!live && huddleOn && !inHuddle(live) && { key: "huddle", rank: 2, row: <MenuItem icon="mic" onClick={menuDo(() => { if (live) joinHuddle(live); })}>Join the huddle</MenuItem> },
-      !!live && (playOn || soundsOn) && { key: "sounds", rank: 3, row: <MenuItem icon="speaker" check={soundsOn} onClick={menuDo(() => { setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); })}>Play sounds</MenuItem> },
+      !!live && playOn && others && { key: "wave", group: "people", rank: 3, row: <MenuItem icon="hand" onClick={menuDo(() => { if (live) sendWave(live, null); })}>Wave at everyone</MenuItem> },
+      !!live && playOn && others && { key: "say", group: "people", rank: 3, row: <MenuItem icon="chat" onClick={menuDo(() => { if (live) setTimeout(() => openSay(live), 0); })}>Say something</MenuItem> },
+      !!live && huddleOn && !inHuddle(live) && { key: "huddle", group: "people", rank: 2, row: <MenuItem icon="mic" onClick={menuDo(() => { if (live) joinHuddle(live); })}>Join the huddle</MenuItem> },
+      !!live && (playOn || soundsOn) && { key: "sounds", group: "people", rank: 3, row: <MenuItem icon="speaker" check={soundsOn} onClick={menuDo(() => { setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); })}>Play sounds</MenuItem> },
       // The cards as they are shown.
       (board.cards > 0 || timeline.rows.length > 0) && !rewinding && { key: "timeline", group: "board", rank: timelineNow.current.length > 0 ? 1 : 2, row: <MenuItem icon="cal" shortcut={pointing && !timelineView.open ? undefined : KEYS.timeline.toUpperCase()} check={timelineView.open} onClick={menuDo(() => { if (timelineView.open) closeMap(null); else timelineView.show(); })}>{TIMELINE}</MenuItem> },
       linksOn && board.cards > 1 && { key: "map", group: "board", rank: 2, row: <MenuItem icon="map" check={mapOpen} onClick={menuDo(() => setMapOpen(!mapOpen))}>{SHOW_MAP}</MenuItem> },
@@ -5819,26 +5830,26 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       sortOn && !!stacks && stacks.piles.size > 1 && { key: "stacks", group: "board", rank: 3, row: allStacksOpen
         ? <MenuItem icon="up" onClick={menuDo(() => { setOpenStacks(NONE); setSaid(foldedText(stacks.piles.size)); })}>Close all stacks</MenuItem>
         : <MenuItem icon="down" onClick={menuDo(() => { setOpenStacks(new Set(stacks.piles.keys())); setSaid(unfoldedText(stacks.piles.size)); })}>Open all stacks</MenuItem> },
-      stickerOn && !rs.readOnly && { key: "stickers", rank: 3, row: <MenuItem icon="star" check={sheetOpen} onClick={menuDo(() => setSheetOpen(!sheetOpen))}>Sticker sheet</MenuItem> },
-      canRun && looksOn && { key: "look", rank: 3, row: <MenuItem icon="sunmoon" sub={LOOK_NAME[lookWant]} onClick={menuDo(() => setLookOpen(true))}>Session look</MenuItem> },
-      history.on && { key: "history", rank: 2, row: <MenuItem icon="history" sub={history.shelf.length > 0 ? `${history.shelf.length} removed` : undefined} onClick={menuDo(() => setHistoryOpen(true))}>{HISTORY_TITLE}</MenuItem> },
-      rewindLabOn && !!span && !rewinding && { key: "rewind", rank: 3, row: <MenuItem icon="history" onClick={menuDo(openRewind)}>Rewind the session</MenuItem> },
-      templatesOn && { key: "template", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSaveOpen(true))}>{SAVE_TITLE}</MenuItem> },
-      !!liveWindowLink && { key: "live-window", rank: 3, row: <MenuItem icon="link" onClick={menuDo(() => { void copyLiveWindow(); })}>{COPY_LIVE_WINDOW}</MenuItem> },
-      findOn && board.cards > 0 && { key: "find-board", rank: 3, row: <MenuItem icon="search" shortcut={findKeys()} onClick={menuDo(() => { setTimeout(openFind, 0); })}>{FIND_LABEL}</MenuItem> },
-      voiceOn && { key: "recently-said", rank: 3, row: <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={menuDo(() => { setTimeout(() => setRecentOpen(true), 0); })}>{RECENT_TITLE}</MenuItem> },
-      commandsOn && { key: "commands", rank: 3, row: <MenuItem icon="search" shortcut="K" onClick={menuDo(() => { setTimeout(() => setCommandsAsked((n) => n + 1), 0); })}>{COMMANDS_TITLE}</MenuItem> },
-      !!looks.value.ask && { key: "ask-look", rank: 3, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
-      { key: "keys", rank: 3, row: <MenuItem icon="keyboard" shortcut="?" onClick={menuDo(() => { setTimeout(openKeys, 0); })}>{SHORTCUTS_TITLE}</MenuItem> },
-      canRun && !rewinding && board.cards > 0 && !sizing.round.table && { key: "size", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSizeSetup(true))}>{SIZE_WORK}</MenuItem> },
+      stickerOn && !rs.readOnly && { key: "stickers", group: "board", rank: 3, row: <MenuItem icon="star" check={sheetOpen} onClick={menuDo(() => setSheetOpen(!sheetOpen))}>Sticker sheet</MenuItem> },
+      canRun && looksOn && { key: "look", group: "room", rank: 3, row: <MenuItem icon="sunmoon" sub={LOOK_NAME[lookWant]} onClick={menuDo(() => setLookOpen(true))}>Session look</MenuItem> },
+      history.on && { key: "history", group: "board", rank: 2, row: <MenuItem icon="history" sub={history.shelf.length > 0 ? `${history.shelf.length} removed` : undefined} onClick={menuDo(() => setHistoryOpen(true))}>{HISTORY_TITLE}</MenuItem> },
+      rewindLabOn && !!span && !rewinding && { key: "rewind", group: "board", rank: 3, row: <MenuItem icon="history" onClick={menuDo(openRewind)}>Rewind the session</MenuItem> },
+      templatesOn && { key: "template", group: "keep", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSaveOpen(true))}>{SAVE_TITLE}</MenuItem> },
+      !!liveWindowLink && { key: "live-window", group: "keep", rank: 3, row: <MenuItem icon="link" onClick={menuDo(() => { void copyLiveWindow(); })}>{COPY_LIVE_WINDOW}</MenuItem> },
+      findOn && board.cards > 0 && { key: "find-board", group: "find", rank: 3, row: <MenuItem icon="search" shortcut={findKeys()} onClick={menuDo(() => { setTimeout(openFind, 0); })}>{FIND_LABEL}</MenuItem> },
+      voiceOn && { key: "recently-said", group: "find", rank: 3, row: <MenuItem icon="history" shortcut={RECENT_KEYS} onClick={menuDo(() => { setTimeout(() => setRecentOpen(true), 0); })}>{RECENT_TITLE}</MenuItem> },
+      commandsOn && { key: "commands", group: "find", rank: 3, row: <MenuItem icon="search" shortcut="K" onClick={menuDo(() => { setTimeout(() => setCommandsAsked((n) => n + 1), 0); })}>{COMMANDS_TITLE}</MenuItem> },
+      !!looks.value.ask && { key: "ask-look", group: "people", rank: 3, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
+      { key: "keys", group: "find", rank: 3, row: <MenuItem icon="keyboard" shortcut="?" onClick={menuDo(() => { setTimeout(openKeys, 0); })}>{SHORTCUTS_TITLE}</MenuItem> },
+      canRun && !rewinding && board.cards > 0 && !sizing.round.table && { key: "size", group: "run", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSizeSetup(true))}>{SIZE_WORK}</MenuItem> },
       // Tips while you learn (Labs, SessionTips.tsx): only once they were turned off.
-      tipsOn && tipMemory.off && { key: "tips", rank: 3, row: <MenuItem icon="info" onClick={menuDo(showTipsAgain)}>{TIPS_AGAIN_LABEL}</MenuItem> },
+      tipsOn && tipMemory.off && { key: "tips", group: "find", rank: 3, row: <MenuItem icon="info" onClick={menuDo(showTipsAgain)}>{TIPS_AGAIN_LABEL}</MenuItem> },
       // The order of the cards as one checked pair, at the foot.
       ...(sortable ? ORDERS.map((o, i) => ({
         key: `order-${o.value}`, rank: 1 as const, foot: true, sep: i === 0,
         row: <MenuItem check={order === o.value} onClick={menuDo(() => changeOrder(o.value))}>{o.label}</MenuItem>,
       })) : []),
-      dimmable && { key: "dim", rank: 3, foot: true, sep: true, row: <MenuItem check={dim} onClick={menuDo(() => { setDim(!dim); setSaid(dim ? DIM_OFF_SAID : DIM_ON_SAID); })}>{DIM_LABEL}</MenuItem> },
+      dimmable && { key: "dim", group: "board", rank: 3, foot: true, sep: true, row: <MenuItem check={dim} onClick={menuDo(() => { setDim(!dim); setSaid(dim ? DIM_OFF_SAID : DIM_ON_SAID); })}>{DIM_LABEL}</MenuItem> },
     ]);
   };
 
@@ -5926,7 +5937,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <Popover x={menu.x - (carryOn ? TAKE_WIDTH - MENU_WIDTH : 0)} y={menu.y} width={carryOn ? TAKE_WIDTH : MENU_WIDTH} label="Session options" onClose={() => setMenu(null)}>
           {menuView === "main"
             ? <FrontRows rows={menuRows()} more={MORE_SESSION} moreRef={menuOpeners.more} onMore={showMenuView("more")} />
-            : <RestRows rows={menuRows()} onBack={showMenuView("main")} />}
+            : <RestRows rows={menuRows()} onBack={showMenuView("main")} names={MORE_NAMES} open={moreGroups} />}
         </Popover>
       )}
       {lanesOpen && laneTools && <LanesSheet tools={laneTools} cardsIn={cardsInLane} onClose={() => setLanesOpen(false)} />}

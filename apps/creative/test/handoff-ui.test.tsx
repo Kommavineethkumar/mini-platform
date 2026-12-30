@@ -127,11 +127,21 @@ describe("from a session", () => {
     await go("More for this session");
     const rest = said();
     expect(rest[0]).toBe("Back");
-    expect(rest).toContain("Keyboard shortcuts?");
-    expect(rest.slice(1).filter((r) => front.includes(r))).toEqual([]);
+    // Ten and more wait here, so they stand under a few names, one open at a time, and every row is under one of them.
+    // A name for one row alone would say nothing: "Save as a template" stands by itself.
+    expect(rest.slice(1)).toEqual(["Do something together", "See the cards another way", "Save as a template", "Find and shortcuts"]);
+    const names = ["Do something together", "See the cards another way", "Find and shortcuts"];
+    const under = new Map<string, (string | undefined)[]>();
+    for (const n of names) { await go(n); const now = said(); under.set(n, now.slice(now.indexOf(n) + 1, now.indexOf(n) + 1 + now.length - rest.length)); }
+    expect(under.get("Find and shortcuts")).toContain("Keyboard shortcuts?");
+    const waited = [...under.values()].flat();
+    expect(waited.length).toBeGreaterThan(7);
+    expect(waited.filter((r) => front.includes(r))).toEqual([]);
+    await go("Do something together");
+    const opened = said();
     await go("Warm up");
     await go("Back");
-    expect(said()).toEqual(rest);
+    expect(said()).toEqual(opened);
     expect(document.activeElement?.textContent?.trim()).toBe("Warm up");
     await go("Back");
     expect(said()).toEqual(front);
