@@ -99,3 +99,15 @@ it("does not call a file changed when only its time did", async () => {
   await press("Save");
   expect(host.disk["notes.txt"]).toBe("one\nmine");
 });
+
+it("saves a copy of a file with Windows line endings with the same endings", async () => {
+  host.disk["notes.txt"] = "one\r\ntwo\r\n";
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\r\n"); await back();
+  await press("Save a copy");
+  await field("copy.txt");
+  await pressDialog("Create copy");
+  const { mini } = await import("@mini/sdk");
+  const made = vi.mocked(mini.cap).mock.calls.find((c) => c[1] === "create");
+  expect((made?.[2] as { content?: string } | undefined)?.content).toBe("one\r\ntwo\r\nmine");
+});

@@ -1792,7 +1792,8 @@ export function App() {
       const refused = nameRefused(path);
       if (refused) throw new Error(refused);
       // create refuses existing files, so a snippet never silently overwrites workspace content.
-      await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
+      const eol = indents.now()?.eol(draftPath) ?? (crlf.current.has(draftPath) ? "\r\n" : "\n"); // a copy ends its lines as the file does
+      await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString().replaceAll("\n", eol), createDirs: true });
       noteSaved(path);
       if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
       void forgetMakers(new Set([path])); // the person made this file: a maker kept for a file once at this path is not its own
