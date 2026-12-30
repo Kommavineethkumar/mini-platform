@@ -38,9 +38,11 @@ const FUEL_WORDS: Record<Fuel, { unit: string; one: string; many: string }> = {
 export const fuelWords = (f: Fuel) => FUEL_WORDS[f];
 export const distanceWord = (d: Distance): string => (d === "km" ? "km" : "miles");
 
+/** Without what counting in fractions leaves behind: 26.740000000000002 is 26.74. Nobody types more than six decimals. */
+const plainly = (n: number): number => { const t = Math.round(n * 1e6) / 1e6; return t || n; };
 /** 1234567.5 as "1,234,567.5", or "12,34,567.5" beside rupees. Every decimal that was typed stays. */
 export function numberText(n: number, currency = ""): string {
-  const [whole = "0", part] = String(n).split(".");
+  const [whole = "0", part] = String(plainly(n)).split(".");
   const every = currency === "INR" ? /\B(?=(\d\d)*\d\d\d$)/g : /\B(?=(\d\d\d)+$)/g;
   return whole.replace(every, ",") + (part ? `.${part}` : "");
 }
@@ -123,7 +125,7 @@ function dayOf(v: unknown, today: string, future: boolean): string {
 }
 function odometerOf(v: unknown): number {
   if (!isNumber(v)) throw problem("Give the odometer as a number, like 23410.");
-  return v;
+  return plainly(v);
 }
 function costOf(v: unknown, currency: string): number {
   const kept = typeof v === "number" ? fromDecimal(v, currency) : null;
@@ -159,7 +161,7 @@ export function makeFill(i: Given, was: Fill | undefined, id: string, at: number
   if (!given(x.odometer)) throw problem("Give what the odometer shows, like 23410.");
   const unit = FUEL_WORDS[v.fuel];
   if (!isNumber(x.amount) || x.amount === 0) throw problem(`Give how much went in, in ${v.fuel === "l" || v.fuel === "gal" ? unit.many.toLowerCase() : unit.unit}, like 32.5.`);
-  return { v: 1, id: was?.id ?? id, day: dayOf(x.day ?? today, today, false), odometer: odometerOf(x.odometer), amount: x.amount, ...(given(x.cost) ? { cost: costGiven(x.cost, was?.cost, v.currency) } : {}), full: x.full !== false, ...(x.missed === true ? { missed: true } : {}), at: was?.at ?? at };
+  return { v: 1, id: was?.id ?? id, day: dayOf(x.day ?? today, today, false), odometer: odometerOf(x.odometer), amount: plainly(x.amount), ...(given(x.cost) ? { cost: costGiven(x.cost, was?.cost, v.currency) } : {}), full: x.full !== false, ...(x.missed === true ? { missed: true } : {}), at: was?.at ?? at };
 }
 export function makeWork(i: Given, was: Work | undefined, id: string, at: number, today: string, v: Vehicle): Work {
   const x = over(asGiven(was), i), note = typeof x.note === "string" ? x.note.trim() : "";

@@ -110,6 +110,11 @@ describe("fill-ups", () => {
     expect(await book()).toMatchObject({ fills: [{ amount: 31, cost: 12.55 }], works: [{ what: "Wash and wax", cost: 3.25 }] });
     await expect(run("vehicles.fill.v1", { id, cost: 12.5 })).rejects.toThrow("Give the cost as a number, like 1250.");
   });
+  it("keeps an amount that was worked out without the noise of fractions", async () => {
+    const c = await run("vehicles.fill.v1", { odometer: 1000.1 + 0.2, amount: 24 + 2 * 1.37 });
+    expect(c.text).toBe("Swift: 26.74 L, at 1,000.3 km");
+    expect((await book()).fills[0]).toMatchObject({ odometer: 1000.3, amount: 26.74 });
+  });
   it("does not take back a change that was changed again", async () => {
     const { id } = await run("vehicles.fill.v1", { odometer: 1000, amount: 30 }), first = await run("vehicles.fill.v1", { id, amount: 31 });
     await run("vehicles.fill.v1", { id, amount: 32 });
