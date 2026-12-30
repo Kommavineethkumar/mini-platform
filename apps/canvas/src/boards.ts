@@ -3,6 +3,7 @@
 // Canvas's own storage per workspace, gives them names. A deleted board waits a moment under `gone`, so Undo is only taking it back.
 // Pure: no DOM, no host but the storage passed in.
 import type { SidebarEntry } from "@mini/sdk";
+import { isChatBoard } from "./chatBoard";
 import { boardOf } from "./duplicate";
 import type { BoardEntry, PlacesKv } from "./place";
 import { leftOut, listIn } from "./stored";
@@ -158,3 +159,5 @@ export function boardChanges(have: readonly SidebarEntry[], rows: readonly Row[]
 
 /** A fresh title for a board that came from a copy, when nothing named it. */
 export const COPY_TITLE = "Copy of the board";
+/** A chat's board (chatBoard.ts) is no copy and has its own way in: it is on the list only where its person gave it a name. */
+export const withoutChats = (b: Boards): Boards => (b.boards.some((x) => isChatBoard(x.id) && x.title === COPY_TITLE) ? { ...b, boards: b.boards.filter((x) => !isChatBoard(x.id) || x.title !== COPY_TITLE) } : b);

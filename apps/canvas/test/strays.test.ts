@@ -1,14 +1,14 @@
 // What is put into a frame that somebody deletes at that moment, or while its writer has no connection, stays where it was seen
 // (strays.ts); and Undo of a frame a teammate has put something in keeps the frame, and does not stand in the way of earlier steps.
 import { describe, expect, it, vi } from "vitest";
-import { removeOps, type BoxShape, type DocOp, type ShapeId } from "../src/model";
+import { removeOps, type BoxShape, type DocOp, type Shape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { boardNet, settle, type BoardPerson } from "./boardNet";
 import { connector, rect } from "./fixtures/boards";
 
 const F = "seed1:1" as ShapeId, S = "seed1:2" as ShapeId, T = "seed1:3" as ShapeId, L = "seed1:4" as ShapeId;
 const FRAME = rect({ kind: "frame", x: 1000, y: 500, w: 400, h: 400 });
-const create = (id: ShapeId, shape = rect()): DocOp => ({ op: "create", id, shape });
+const create = (id: ShapeId, shape: Shape = rect()): DocOp => ({ op: "create", id, shape });
 const take = (p: BoardPerson, id: ShapeId) => { const l = new Layout(p.doc()); p.edits.commit(removeOps(l.doc, l.tree, [id])); };
 const into = (x: number, y: number): DocOp => ({ op: "update", id: S, patch: { parent: { id: F, pos: "V" }, x, y } as Partial<BoxShape> });
 

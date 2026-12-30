@@ -34,6 +34,7 @@ import { createCollabRoom, type SidebarEntry, type CollabHost, type CollabRoomOp
 import { App } from "../src/App";
 import { validShape, type BoxShape as Shape } from "../src/model";
 import { closeMenus, moreRow } from "./fixtures/boardMenus";
+import { CHAT_BOARD_TITLE } from "../src/chatBoard";
 import { boardsKey, cameBack, movedAway, type Boards } from "../src/boards";
 import { OWN_BOARD_GONE } from "../src/sharedBoard";
 
@@ -238,6 +239,24 @@ it("goes to a whole board that view params name: {} is the shared one, { board }
   await params({ board: id });
   expect(label()).toBe("Canvas with 1 shape");
   expect(active()).toEqual(["Board 2"]);
+});
+
+it("shows a chat's board as that, not as another copy of the board on the list, and takes such a row off again", async () => {
+  const chat = "canvas.session.44444444-aaaa-4bbb-8ccc-000000000004", old = "canvas.session.44444444-aaaa-4bbb-8ccc-000000000005", named = "canvas.session.44444444-aaaa-4bbb-8ccc-000000000006";
+  appKv.store.set(boardsKey("local:ws_1"), { v: 1, boards: [{ id: old, title: "Copy of the board", at: 1 }, { id: named, title: "Venue research", at: 1 }], gone: [] });
+  const { mini } = await import("@mini/sdk");
+  vi.mocked(mini.ui.setTitle).mockClear();
+  const r = await (mocks.collab as MiniCollab).room<Shape, never>(chat, { validate: validShape, scope: "personal" });
+  await r.batch([{ op: "set", id: LEFT, value: shape({}), ifSeq: 0 }]);
+  r.close();
+  await act(async () => { for (const fn of mocks.commands) fn({ name: "view.params", args: { params: { board: chat } } }); });
+  await settle();
+  await vi.waitFor(() => expect(mini.ui.setTitle).toHaveBeenLastCalledWith("Canvas", CHAT_BOARD_TITLE));
+  expect(kept()?.boards.map((b) => b.title)).toEqual(["Venue research"]);
+  expect(host.textContent).not.toContain("Copy of the board");
+  // The way back to the shared board is there as before.
+  await command("activate", { id: SCOPE.key });
+  expect(label()).toBe("Canvas with 2 shapes");
 });
 
 it("goes to a board the launcher found while Canvas is open, an empty one too, and stays for one that is not on the list", async () => {

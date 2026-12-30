@@ -6,7 +6,7 @@ import { MOVE_WORK_LABEL } from "@mini/kit";
 import type { CanvasOp, CanvasRoom } from "./collab";
 import { isChatBoard } from "./chatBoard";
 import { newBoardName } from "./duplicate";
-import { type Boards, COPY_TITLE, NONE, UNDO_MS, WHOSE, boardChanges, boardRows, boardsKey, cleanTitle, deleted, forgotten, isOwnBoard, lapsed, nextTitle, opened, renamed, readBoards, restored, updateBoards, withBoard } from "./boards";
+import { type Boards, COPY_TITLE, NONE, UNDO_MS, WHOSE, boardChanges, boardRows, boardsKey, cleanTitle, deleted, forgotten, isOwnBoard, lapsed, nextTitle, opened, renamed, readBoards, restored, updateBoards, withBoard, withoutChats } from "./boards";
 import { followMoved } from "./move/away";
 import type { BoardEntry, BoardKind, PlacesKv } from "./place";
 import type { NewBoardAsk } from "./NewBoardDialog";
@@ -159,7 +159,10 @@ export function useBoards(host: BoardsHost): BoardsApi {
     const kv = h.current.kvApi(), ws = h.current.workspaceNow();
     if (!kv || !ws || !real()) return;
     const at = Date.now();
-    change((b) => (copyBoard && isOwnBoard(copyBoard) && !b.gone.some((x) => x.id === copyBoard) ? opened(withBoard(b, { id: copyBoard, title: COPY_TITLE, at }), copyBoard, at) : b))
+    change((all) => {
+      const b = withoutChats(all);
+      return copyBoard && isOwnBoard(copyBoard) && !b.gone.some((x) => x.id === copyBoard) ? opened(isChatBoard(copyBoard) ? b : withBoard(b, { id: copyBoard, title: COPY_TITLE, at }), copyBoard, at) : b;
+    })
       .then(sweep).catch(() => { /* the list is read again when the next board opens */ });
   }, [room]);
   // Mini's own window has this app's worker take a board away or bring one (move/steps.ts): the list is read again when it was written.
