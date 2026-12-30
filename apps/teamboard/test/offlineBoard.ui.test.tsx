@@ -102,6 +102,7 @@ it("keeps what is being changed in a new task's sheet when the connection comes 
   await add("Call the printer");
   await act(async () => { card("Call the printer").click(); }); await settle();
   const title = () => must(document.querySelector<HTMLInputElement>('[aria-label="Task title"]'), "the title");
+  await vi.waitFor(title); // the sheet is loaded the first time one opens
   await act(async () => { title().value = "Call the printer on Monday"; title().dispatchEvent(new Event("input", { bubbles: true })); });
   tasksOf.up = true;
   await refresh();
