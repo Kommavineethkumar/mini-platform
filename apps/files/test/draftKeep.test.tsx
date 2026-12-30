@@ -4,14 +4,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const host = vi.hoisted(() => ({ kv: new Map<string, unknown>(), up: true, sets: 0 }));
+const host = vi.hoisted(() => ({ kv: new Map<string, unknown>(), up: true, full: false, sets: 0 }));
 vi.mock("@mini/sdk", () => {
   const net = <T,>(work: () => T) => async () => { if (!host.up) throw Object.assign(new Error("away"), { code: "network_error" }); return work(); };
   return { mini: {
     context: { workspace: "one" }, on: () => () => {}, onResync: () => () => {},
     kv: {
       get: (key: string) => net(() => host.kv.get(key))(),
-      set: (key: string, value: unknown) => net(() => { host.sets++; host.kv.set(key, value); })(),
+      set: (key: string, value: unknown) => net(() => { host.sets++; if (host.full) throw Object.assign(new Error("database or disk is full"), { code: "internal" }); host.kv.set(key, value); })(),
       delete: (key: string) => net(() => { host.kv.delete(key); })(),
     },
   } };
@@ -20,13 +20,13 @@ import { draftKey, KEEP_AFTER_MS, useDraftKeep, type KeptDraft } from "../src/dr
 
 let root: HTMLElement;
 function Edit({ text, dirty = true, path = "a.txt" }: { text: string; dirty?: boolean; path?: string }) {
-  useDraftKeep(dirty, text, () => (dirty ? { path, text, base: "old", workspace: "one" } : null));
-  return null;
+  const { unkept } = useDraftKeep(dirty, text, () => (dirty ? { path, text, base: "old", workspace: "one" } : null));
+  return <p>{unkept ? "not kept" : ""}</p>;
 }
 const draw = (props: { text: string; dirty?: boolean; path?: string }) => act(() => render(<Edit {...props} />, root));
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const kept = (path = "a.txt") => (host.kv.get(draftKey(path)) as KeptDraft | undefined)?.text;
-beforeEach(() => { vi.useFakeTimers(); host.kv.clear(); host.up = true; host.sets = 0; root = document.createElement("div"); });
+beforeEach(() => { vi.useFakeTimers(); host.kv.clear(); host.up = true; host.full = false; host.sets = 0; root = document.createElement("div"); });
 afterEach(() => { act(() => render(null, root)); vi.useRealTimers(); });
 
 it("keeps the edit once the typing rests, not at every letter, and lets it go once it is saved", async () => {
@@ -57,4 +57,24 @@ it("moves with the file when it is renamed", async () => {
   draw({ text: "xy", path: "b.txt" });
   await pass(KEEP_AFTER_MS);
   expect([kept(), kept("b.txt")]).toEqual([undefined, "xy"]);
+});
+
+it("says so while the edit can't be kept, and keeps it as soon as it can, also when nothing more is typed", async () => {
+  host.full = true;
+  draw({ text: "x" });
+  await pass(KEEP_AFTER_MS);
+  expect([kept(), root.textContent]).toEqual([undefined, "not kept"]);
+  host.full = false;
+  await pass(60_000);
+  expect([kept(), root.textContent]).toEqual(["x", ""]);
+  host.full = true;
+  draw({ text: "xy" });
+  await pass(KEEP_AFTER_MS);
+  expect(root.textContent).toBe("not kept");
+  draw({ text: "xy", dirty: false });
+  await pass(0);
+  expect(root.textContent).toBe("");
+  const { sets } = host;
+  await pass(120_000);
+  expect(host.sets).toBe(sets);
 });

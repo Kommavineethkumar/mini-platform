@@ -4,7 +4,7 @@
 // lifecycle"). While Mini can't be reached they are kept once it answers again. The kept copy goes once the edit is saved or
 // discarded. `base` and `revision` are the text the edit began with, so a file that changed meanwhile still asks.
 import { mini } from "@mini/sdk";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { notReached, whenBack } from "@mini/kit";
 import { contentHash } from "./core";
 
@@ -13,6 +13,8 @@ export const DRAFT_PREFIX = "files:draft:";
 const MAX_VALUE_BYTES = 1024 * 1024;
 /** How long the typing rests before the edit is kept. */
 export const KEEP_AFTER_MS = 800;
+/** An edit that could not be kept (a full disk, a text too long to store) is tried again after this long. */
+const AGAIN_MS = 30_000;
 export interface KeptDraft { path: string; text: string; base?: string; revision?: string }
 export type Held = KeptDraft & { workspace?: string };
 
@@ -43,7 +45,9 @@ export function useDraftKeep(dirty: boolean, text: string, now: () => Held | nul
   const line = useRef<Promise<unknown>>(Promise.resolve()), stop = useRef<(() => void) | undefined>(undefined);
   const next = (work: () => unknown) => (line.current = line.current.then(work).catch(() => undefined));
   const forget = (spent: Held) => { void next(() => kvApi()?.delete?.(draftKey(spent.path), spent.workspace)); };
-  const settle = () => { stop.current?.(); stop.current = undefined; if (held.current) forget(held.current); held.current = undefined; };
+  /** The edit on screen is nowhere but on screen: said beside it. */
+  const [unkept, setUnkept] = useState(false), again = useRef<ReturnType<typeof setTimeout>>();
+  const settle = () => { stop.current?.(); stop.current = undefined; clearTimeout(again.current); setUnkept(false); if (held.current) forget(held.current); held.current = undefined; };
   const keep = (draft: Held | null) => {
     if (!draft) return;
     const before = held.current;
@@ -52,15 +56,17 @@ export function useDraftKeep(dirty: boolean, text: string, now: () => Held | nul
     if (before && before.path !== draft.path) forget(before);
     void next(async () => {
       if (held.current !== draft) return; // a newer text follows, or the edit is over
-      try { await kvApi()?.set(draftKey(draft.path), draftValue(draft), draft.workspace); } catch (e) {
+      clearTimeout(again.current);
+      try { await kvApi()?.set(draftKey(draft.path), draftValue(draft), draft.workspace); setUnkept(false); } catch (e) {
         if (notReached(e) && held.current === draft) stop.current ??= whenBack(() => kvApi()?.get("files:reach"), () => { stop.current?.(); stop.current = undefined; keep(latest.current()); }, (cb) => mini.onResync?.(cb));
+        else if (held.current === draft && !notReached(e)) { setUnkept(true); again.current = setTimeout(() => keep(latest.current()), AGAIN_MS); }
       }
     });
   };
   useEffect(() => {
     if (!kvApi()) return;
     const off = mini.on("lifecycle", ({ state }) => { if (state === "discarding") keep(latest.current()); });
-    return () => { off(); stop.current?.(); };
+    return () => { off(); stop.current?.(); clearTimeout(again.current); };
   }, []);
   useEffect(() => {
     if (!dirty || !kvApi()) return;
@@ -69,6 +75,7 @@ export function useDraftKeep(dirty: boolean, text: string, now: () => Held | nul
   }, [dirty, text]);
   useEffect(() => { if (!dirty) settle(); }, [dirty]);
   return {
+    unkept,
     async find(path: string): Promise<Held | null> {
       const workspace = mini.context?.workspace;
       try {
