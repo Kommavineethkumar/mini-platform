@@ -90,7 +90,13 @@ export async function ensureLive(t: Tab) {
   if (t.snoozedUntil) await dispatch({ type: "unsnooze", id: t.id, now: Date.now() });
   // Another Browser view holds this tab's page: the agent works in the view it was asked in, so bring the page here.
   if (pages.value[t.id]?.elsewhere) await takePage(t.id);
-  const fresh = tabs.value.tabs.find((x) => x.id === t.id)!;
-  await ensurePage(fresh);
+  // The person can close the tab at any of these waits.
+  const here = (): Tab => {
+    const now = tabs.value.tabs.find((x) => x.id === t.id);
+    if (!now) throw new MiniApiError("not_found", "The tab was closed.");
+    return now;
+  };
+  await ensurePage(here());
   await waitLoaded(t.id, 20000);
+  here();
 }

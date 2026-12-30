@@ -188,6 +188,19 @@ describe("browser.read / click / type", () => {
     expect(r.links).toHaveLength(100);
   });
 
+  it("says that the tab was closed when the person closes it while its page still loads", async () => {
+    for (const [a, i] of [["browser.read.v1", {}], ["browser.click.v1", { text: "x" }], ["browser.snapshot.v1", {}]] as const) {
+      const id = `t_${a}`;
+      await open(id, "https://slow.example/", { agent: true, activate: false });
+      wv.create.mockImplementationOnce(async () => ({ id: `wv${++n}` }));
+      const got = call(a, { ...i, tabId: id }).catch((e: unknown) => e);
+      await vi.waitFor(() => expect(P.pages.value[id]?.wvId).toBeTruthy());
+      await S.dispatch({ type: "close", id, now: Date.now() } as never);
+      await P.closePage(id);
+      expect(await got, a).toMatchObject({ code: "not_found", message: "The tab was closed." });
+    }
+  });
+
   it("click and type report page results and map failures to typed errors", async () => {
     wv.eval.mockResolvedValueOnce({ ok: true, tag: "button", text: "Comment" });
     expect(await call("browser.click.v1", { text: "Comment" })).toMatchObject({ ok: true, clicked: { tag: "button" } });
