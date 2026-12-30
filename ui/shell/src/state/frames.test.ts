@@ -4,11 +4,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { must } from "../testSupport";
 
+const onWindow: [string, () => void][] = [];
 beforeAll(async () => {
   const mem = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
   vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
-  vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } });
+  vi.stubGlobal("window", { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener(type: string, fn: () => void) { onWindow.push([type, fn]); }, location: { search: "" } });
   vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {}, setAttribute() {}, removeAttribute() {}, getAttribute: () => null }, addEventListener() {}, visibilityState: "visible" });
   // The first load of the shell's modules is slow on a busy computer. It happens here, once, so that it does not count
   // against the first test's five seconds.
@@ -58,6 +59,17 @@ describe("frame lifecycle", () => {
     await vi.advanceTimersByTimeAsync(300); // what the desktop waits before it closes the windows
     expect(puts.filter((p) => p.includes("/api/v1/layout") && p.includes("a.one"))).toHaveLength(1);
     s.contexts.value = null as never;
+  });
+
+  it("tells every app to save the moment the page is reloaded or its tab is closed", async () => {
+    const { s, frame, posted } = await setup(["a.one", "a.two"]);
+    const one = must(s.openView({ appId: "a.one" }));
+    const two = must(s.openView({ appId: "a.two" }));
+    const regs = [frame(one, "a.one"), frame(two, "a.two")]; // one hidden, one shown
+    for (const m of posted.values()) m.length = 0;
+    for (const [type, fn] of onWindow) if (type === "beforeunload") fn();
+    for (const id of [one, two]) expect(posted.get(id)).toContainEqual(expect.objectContaining({ type: "lifecycle", state: "discarding" }));
+    for (const r of regs) r.unregister();
   });
 
   it("replacing a view parks its frame and opening it again re-uses the same item (no new iframe)", async () => {

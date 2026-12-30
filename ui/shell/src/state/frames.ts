@@ -249,6 +249,9 @@ export function startFrameLifecycle() {
   if (started) return;
   started = true;
   connectOtherWorkspace();
+  // Reloading the page, or closing its tab, ends it as quitting does. Once the page is going (`pagehide`) nothing an app sends is
+  // heard any more; here there is still a moment, so what was typed in the last second is stored.
+  window.addEventListener("beforeunload", () => { void quitPrep(); });
   hooks.framesClosed = (items, appId) => {
     for (const i of items) {
       const id = isOtherItem(i) ? innerIdOf(i.id) : i.id;
