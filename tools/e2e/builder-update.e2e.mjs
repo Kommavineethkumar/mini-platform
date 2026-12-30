@@ -126,7 +126,7 @@ await run(async () => {
     await asha.view.keyboard.press("Escape");
     await builder().getByRole("button", { name: "Share", exact: true }).click();
     const box = builder().getByRole("dialog", { name: "Share this version?" });
-    must((await words(box)).includes("The phone of each lead"), "Share does not warn");
+    await until("Share to warn", async () => (await words(box)).includes("The phone of each lead"), 5000);
     await asha.picture("5-share-warns");
     await box.getByRole("button", { name: "Ask Builder to keep it" }).click();
     await until("the ask in the box", async () => (await builder().locator("textarea").first().inputValue()).includes('Keep the field "phone" of "leads"'));
