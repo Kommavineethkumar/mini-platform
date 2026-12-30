@@ -1290,7 +1290,7 @@ Describe a diagram is a Labs feature and is off by default. When it is on, you t
 
 ### Turning it on
 
-Open Settings, go to `Labs` and turn on the switch named `Describe a diagram`. The row says `Where: Canvas, the toolbar or the command menu.` The same setting is also declared by the Canvas app itself, titled `Labs: Describe a diagram`, and it is off until you turn it on. Turning the switch off while the dialog is open closes the dialog and drops any request in progress.
+Open Settings, go to `Labs` and turn on the switch named `Describe a diagram`. The row says `Where: Canvas, More menu or the command menu.` The same setting is also declared by the Canvas app itself, titled `Labs: Describe a diagram`, and it is off until you turn it on. Turning the switch off while the dialog is open closes the dialog and drops any request in progress.
 
 The feature needs the Canvas to be allowed to use the `model` capability. The Canvas states its reason in its manifest: `Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Agent › Models, which writes the diagram)`.
 

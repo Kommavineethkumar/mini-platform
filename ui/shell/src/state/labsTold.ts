@@ -43,7 +43,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   annotate: {
     sentence: "Send one comment now, queue several, or add them to the Agent's chat. A picture of that part of the board goes with it, and the answer comes back to the shape. Queued comments and answers stay on this device.",
-    where: "Canvas toolbar: \"Comment for the Agent\"",
+    where: "Canvas, More menu: Comment for the Agent; or C on a selected shape",
   },
   another: {
     sentence: "In Builder, make a copy of your app from any version to try a different direction, like calmer or bolder. The app you started from stays as it was.",
@@ -387,7 +387,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   diagram: {
     sentence: "Describe a flowchart or mind map and the model you chose in Settings › Agent › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it.",
-    where: "Canvas, the toolbar or the command menu",
+    where: "Canvas, More menu or the command menu",
   },
   door: {
     sentence: "It shows who invited you, your role, and what the organisation can manage, can see and never sees, from the invite and Portal's rules. It also says what Mini cannot know. Nothing changes until you press Accept.",
@@ -1391,7 +1391,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   review: {
     sentence: "Review a board together like a live prototype: edit any shape right on the canvas, and pin comments to the exact shape they are about.",
-    where: "Canvas › Inspect",
+    where: "Canvas, More menu: Inspect",
   },
   reviewthrough: {
     sentence: "A comment of a review can become a task on the project's board, and then says how that task stands, who has it and when it is due. The top of the review says how many comments are settled. Go over the open ones together in a new event in Schedule.",
