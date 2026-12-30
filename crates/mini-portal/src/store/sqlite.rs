@@ -2438,26 +2438,31 @@ impl SqliteBackend {
         tx.commit().map_err(db_err)
     }
 
+    /// Runs `jobs` in order, together in one transaction where that holds, each on its own feet: one that fails takes back only
+    /// what it wrote itself.
     pub fn run_write_batch(
         &self,
         jobs: &mut [super::WriteJob],
     ) -> Vec<BatchJobOut> {
         let mut out = Vec::with_capacity(jobs.len());
-        if jobs.is_empty() {
-            return out;
-        }
         let mut conn = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        // More than one round only when SQLite itself ended the transaction under a job (a full disk does that).
+        while out.len() < jobs.len() {
+            let done = out.len();
+            out.extend(Self::run_together(&mut conn, &mut jobs[done..]));
+        }
+        out
+    }
+
+    /// The results of the jobs that ran, in order: of every job, or of those up to the one that lost the transaction.
+    fn run_together(conn: &mut Connection, jobs: &mut [super::WriteJob]) -> Vec<BatchJobOut> {
+        let failed = |e: MiniError| BatchJobOut { res: Err(e), audit: Vec::new(), dirty: DirtyInfo::default() };
+        let mut out = Vec::with_capacity(jobs.len());
         let tx = match conn.transaction_with_behavior(TransactionBehavior::Immediate) {
             Ok(tx) => tx,
             Err(e) => {
                 let err = db_err(e);
-                for _ in jobs.iter() {
-                    out.push(BatchJobOut {
-                        res: Err(err.clone()),
-                        audit: Vec::new(),
-                        dirty: DirtyInfo::default(),
-                    });
-                }
+                out.extend(jobs.iter().map(|_| failed(err.clone())));
                 return out;
             }
         };
@@ -2484,30 +2489,39 @@ impl SqliteBackend {
         let mut any_ok = false;
         for job in jobs.iter_mut() {
             if let Err(e) = tx.execute_batch("SAVEPOINT sp_batch") {
-                out.push(BatchJobOut {
-                    res: Err(db_err(e)),
-                    audit: Vec::new(),
-                    dirty: DirtyInfo::default(),
-                });
+                out.push(failed(db_err(e)));
                 continue;
             }
             let mut stx = SqliteTx::new(&tx);
-            let res = job(&mut stx);
+            // A job that panics costs its own caller the answer, never the others who happened to save at the same moment.
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut stx))).unwrap_or_else(|_| {
+                tracing::error!(thread = "portal-db-w", "a database write panicked; what it wrote was rolled back");
+                Err(MiniError::internal("database worker cancelled"))
+            });
             let (audit, dirty) = if res.is_ok() {
                 (stx.take_audit_log(), stx.take_dirty_info())
             } else {
                 (Vec::new(), DirtyInfo::default())
             };
             drop(stx);
+            // A full disk (or no memory) can make SQLite roll back everything, not the one statement. What the jobs before
+            // this one wrote went with it, so they failed too; the jobs after it start again in a transaction of their own,
+            // or each would be saved by itself and then be reported as failed.
+            if tx.is_autocommit() {
+                let err = res.err().unwrap_or_else(|| MiniError::internal("the transaction ended before it was saved"));
+                for before in &mut out {
+                    if before.res.is_ok() {
+                        *before = failed(err.clone());
+                    }
+                }
+                out.push(failed(err));
+                return out;
+            }
             match res {
                 Ok(()) => {
                     if let Err(e) = tx.execute_batch("RELEASE SAVEPOINT sp_batch") {
                         let _ = tx.execute_batch("ROLLBACK TO SAVEPOINT sp_batch; RELEASE SAVEPOINT sp_batch");
-                        out.push(BatchJobOut {
-                            res: Err(db_err(e)),
-                            audit: Vec::new(),
-                            dirty: DirtyInfo::default(),
-                        });
+                        out.push(failed(db_err(e)));
                     } else {
                         any_ok = true;
                         out.push(BatchJobOut {
@@ -2519,11 +2533,7 @@ impl SqliteBackend {
                 }
                 Err(e) => {
                     let _ = tx.execute_batch("ROLLBACK TO SAVEPOINT sp_batch; RELEASE SAVEPOINT sp_batch");
-                    out.push(BatchJobOut {
-                        res: Err(e),
-                        audit: Vec::new(),
-                        dirty: DirtyInfo::default(),
-                    });
+                    out.push(failed(e));
                 }
             }
         }
@@ -2532,9 +2542,7 @@ impl SqliteBackend {
                 let err = db_err(e);
                 for item in &mut out {
                     if item.res.is_ok() {
-                        item.res = Err(err.clone());
-                        item.audit.clear();
-                        item.dirty = DirtyInfo::default();
+                        *item = failed(err.clone());
                     }
                 }
             }
@@ -9691,6 +9699,58 @@ mod tests {
             assert_eq!(store.write(|tx| tx.table_count(CountTable::Users)).await.unwrap(), 0);
             assert_eq!(store.read(|tx| tx.table_count(CountTable::Users)).await.unwrap(), 0);
         });
+    }
+
+    fn setting(key: &'static str, len: usize) -> crate::store::WriteJob {
+        Box::new(move |tx| tx.put_portal_setting(key, &"x".repeat(len)))
+    }
+
+    fn saved(backend: &SqliteBackend, keys: [&str; 3]) -> [bool; 3] {
+        let mut out = [false; 3];
+        backend
+            .run(false, &mut |tx| {
+                for (i, k) in keys.iter().enumerate() {
+                    out[i] = tx.portal_setting(k)?.is_some();
+                }
+                Ok(())
+            })
+            .unwrap();
+        out
+    }
+
+    /// A disk that fills up under one write takes back the whole transaction in SQLite. Whoever saved in the same batch is told
+    /// the truth: what is gone is an error, and what is there is not.
+    #[test]
+    fn a_full_disk_under_one_write_leaves_every_answer_true() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = SqliteBackend::open(&dir.path().join("full.db"), 1).unwrap();
+        {
+            let c = backend.writer.lock().unwrap();
+            let pages: i64 = c.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap();
+            c.query_row(&format!("PRAGMA max_page_count = {}", pages + 20), [], |r| r.get::<_, i64>(0)).unwrap();
+        }
+        let mut jobs = [setting("before", 10), setting("huge", 4 << 20), setting("after", 10)];
+        let told: Vec<bool> = backend.run_write_batch(&mut jobs).iter().map(|o| o.res.is_ok()).collect();
+        assert_eq!(told, saved(&backend, ["before", "huge", "after"]));
+        assert_eq!(told, [false, false, true], "the write after it had room and was kept");
+    }
+
+    /// One write that panics fails for whoever sent it; the writes beside it in the batch are saved.
+    #[test]
+    fn a_panic_in_one_write_of_a_batch_does_not_fail_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = SqliteBackend::open(&dir.path().join("b.db"), 1).unwrap();
+        let mut jobs: [crate::store::WriteJob; 3] = [
+            setting("one", 1),
+            Box::new(|tx| {
+                tx.put_portal_setting("two", "x")?;
+                unreachable!("the job under test gives up")
+            }),
+            setting("three", 1),
+        ];
+        let told: Vec<bool> = backend.run_write_batch(&mut jobs).iter().map(|o| o.res.is_ok()).collect();
+        assert_eq!(told, [true, false, true]);
+        assert_eq!(saved(&backend, ["one", "two", "three"]), [true, false, true]);
     }
 
     /// The federation sweep's read says "nothing to delete" on an idle portal and "yes" once a row is old enough.
