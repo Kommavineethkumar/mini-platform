@@ -17,7 +17,7 @@ async function load(dir, entry) {
     stdin: { contents: entry, resolveDir: join(root, "apps/canvas"), loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false, jsx: "automatic", jsxImportSource: "preact", loader: { ".css": "empty" }, logLevel: "error",
     plugins: [{ name: "host", setup(b) {
       b.onResolve({ filter: /^@mini\/sdk$/ }, (a) => (a.pluginData === "real" ? undefined : { path: "sdk", namespace: "host" }));
-      b.onLoad({ filter: /.*/, namespace: "host" }, () => ({ contents: `export * from ${JSON.stringify(join(root, "sdk/js/src/source.ts"))}; export const readWorkScreen = () => null, WORK_SCREEN_KINDS = []; export const mini = new Proxy({}, { get: (_, k) => globalThis.__mini[k] });`, resolveDir: root, loader: "ts" }));
+      b.onLoad({ filter: /.*/, namespace: "host" }, () => ({ contents: `export * from ${JSON.stringify(join(root, "sdk/js/src/source.ts"))}; export { boardThing } from ${JSON.stringify(join(root, "sdk/js/src/boardHandoff.ts"))}; export const readWorkScreen = () => null, WORK_SCREEN_KINDS = []; export const mini = new Proxy({}, { get: (_, k) => globalThis.__mini[k] });`, resolveDir: root, loader: "ts" }));
     } }],
   });
   const file = join(dir, "canvas.mjs");

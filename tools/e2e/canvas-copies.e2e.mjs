@@ -5,7 +5,7 @@
 //   node tools/e2e/canvas-copies.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
-import { showLayers } from "./canvas.lib.mjs";
+import { emptyBoard, showLayers } from "./canvas.lib.mjs";
 
 const APP = "dev.mini.canvas", NOTES = "dev.mini.notes";
 const t = await setup();
@@ -16,7 +16,7 @@ try {
   assert.ok(t.host.install, "canvas-copies.e2e.mjs needs the real host: pass --binary <path> or MINI_E2E_BINARY");
   await t.host.install(NOTES);
   const call = async (action, input) => {
-    const r = await fetch(`${t.host.url}/api/v1/actions/${action}/invoke`, { method: "POST", headers: { authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ input }) });
+    const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) });
     const text = await r.text();
     if (!r.ok) throw new Error(`${action}: ${r.status} ${text.slice(0, 200)}`);
     const v = JSON.parse(text);
@@ -45,19 +45,23 @@ try {
   };
   const mark = (f) => f.locator(".copy-mark");
 
-  await check("switch off: the Export menu says Save to Notes as before, and there is no command", async () => {
+  await check("switch off: the Export menu offers to write the board up as a note, and there is no command", async () => {
     const { page, frame } = await look({ settings: { labsListNotes: true } });
+    await emptyBoard(frame);
     await paste(frame, LIST);
     await shapes(frame, 8);
     await board(frame).focus();
     await page.keyboard.press("Escape");
     await frame.getByRole("button", { name: "Export", exact: true }).click();
-    await row(frame, "Save to Notes").waitFor();
+    await row(frame, "Write up as a note").waitFor();
     assert.equal(await row(frame, "Keep as a note").count(), 0);
     await page.close();
   });
 
   const { page, frame } = await look();
+  await shapes(frame, 8);
+  await board(frame).focus();
+  await page.keyboard.press("Shift+Digit1"); // the whole board in view, with the marks under its frames
   await check("a frame becomes a note, and says so under its corner", async () => {
     await shapes(frame, 8);
     await showLayers(frame);
@@ -115,6 +119,9 @@ try {
     await call("notes.delete.v1", { id: (await notes())[0].id });
     await back();
     await frame.waitForFunction(() => document.querySelector(".copy-mark")?.textContent?.trim() === "Note in Trash");
+    await board(frame).focus();
+    await page.keyboard.press("Shift+Digit1"); // the frame grew with what came in
+    await frame.locator(".toast-wrap").getByRole("button", { name: "Dismiss" }).click({ timeout: 2000 }).catch(() => {}); // it goes by itself too
     await mark(frame).click();
     await frame.getByRole("button", { name: "Make a new note" }).waitFor();
     await snap(page, "trash-light-1300");
@@ -128,6 +135,9 @@ try {
     if (theme === "light" && w === 1300) continue;
     await check(`the mark, its panel and the sheet, ${theme}, ${w} wide`, async () => {
       const v = await look({ theme, w });
+      await shapes(v.frame, "\\d+");
+      await board(v.frame).focus();
+      await v.page.keyboard.press("Shift+Digit1");
       await v.frame.waitForFunction(() => /2 changes/.test(document.querySelector(".copy-mark")?.textContent ?? ""));
       await snap(v.page, `mark-${theme}-${w}`);
       await mark(v.frame).focus();
