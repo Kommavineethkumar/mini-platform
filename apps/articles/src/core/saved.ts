@@ -50,10 +50,11 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
     ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}), ...(plays ? { plays } : {}), ...(input.auto === true ? { auto: true } : {}), ...(input.cited === true ? { cited: true } : {}),
   };
   await willChange(ctx, `p:${id}`);
+  // The new text goes in first: when it cannot be written, the old copy is still whole.
+  await set(ctx, KEYS.savedBody(id), body);
   // The old copy goes, and so does one removed earlier: its pictures belong to other blocks.
   await deletePictures(ctx, id);
   await del(ctx, keptPageKey(id));
-  await set(ctx, KEYS.savedBody(id), body);
   let replaced = false;
   const page = await change<StoredPage>(ctx, KEYS.saved(id), (cur) => {
     replaced = !!cur;

@@ -44,6 +44,17 @@ describe("saving a page", () => {
     expect((await f.worker["articles.saved.list.v1"]({}, f.ctx)).pages).toHaveLength(1);
   });
 
+  it("leaves the copy there is whole when a newer one cannot be written", async () => {
+    const f = fake();
+    const { page: one } = await put(f, { blocks: [p("Old"), img(1)] });
+    await f.worker["articles.saved.picture.v1"]({ id: one.id, n: 1, src: PNG }, f.ctx);
+    await f.worker["articles.saved.done.v1"]({ id: one.id }, f.ctx);
+    const before = new Map(f.store);
+    f.hooks.before = (_op, key) => { if (key === KEYS.savedBody(one.id)) throw hostError("internal", "the disk is full"); };
+    await expect(put(f, { blocks: [p("New")] })).rejects.toThrow("the disk is full");
+    for (const key of [KEYS.saved(one.id), KEYS.savedBody(one.id), KEYS.savedPic(one.id, 1)]) expect(f.store.get(key), key).toEqual(before.get(key));
+  });
+
   it("refuses what is not a page to read", async () => {
     const f = fake();
     for (const bad of [{ url: "javascript:alert(1)" }, { url: "file:///etc/passwd" }, { blocks: [] }, { blocks: "x" }, { blocks: [{ t: "rule" }] }]) await expect(put(f, bad), JSON.stringify(bad)).rejects.toMatchObject({ code: "invalid_input" });
