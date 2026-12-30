@@ -422,6 +422,17 @@ describe("belongings.linked.items.v1", () => {
     await run("belongings.delete.v1", { id });
     expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
   });
+  it("says for the preview that a thing is lent and until when, and which days it has, never who has it", async () => {
+    const { id } = await add("Drill", { bought: "2026-12-10", warrantyMonths: 24 });
+    await run("belongings.lend.v1", { id, to: "Ana", back: "2027-01-15" });
+    const item = async () => (await ask({ keys: [`mine:${id}`] }, PERSON)).items[0]!;
+    const out = await item();
+    expect(out.state).toEqual({ label: "Lent out", tone: "progress" });
+    expect(out.facts?.map((f) => f.label)).toEqual(["Back by", "Warranty until"]);
+    expect(JSON.stringify(out)).not.toContain("Ana");
+    host.clock.set(new Date(2027, 1, 1, 10));
+    expect((await item()).state).toEqual({ label: "Lent, back late", tone: "warn" });
+  });
   it("refuses another app", async () => { await expect(ask({ query: "ring" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
 

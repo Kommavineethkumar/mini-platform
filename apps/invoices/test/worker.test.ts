@@ -428,11 +428,18 @@ describe("invoices.linked.items.v1", () => {
   it("names one by its key, its number or its client, and says nothing of what it comes to", async () => {
     const { id } = await create("Lindgren");
     await create("Tern Films");
-    const row = { key: `mine:${id}`, title: "2026-001", kind: "Invoice", detail: "Lindgren" };
+    const row = { key: `mine:${id}`, title: "2026-001", kind: "Invoice", detail: "Lindgren", state: { label: "Draft", tone: "neutral" } };
     expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
     expect(await ask({ query: "lindgren" }, AGENT)).toEqual({ items: [row] });
     await run("invoices.delete.v1", { id });
     expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("says how it stands and when it is due, never how much", async () => {
+    const { id } = await create("Lindgren"), stands = async () => { const { state, facts } = (await ask({ keys: [`mine:${id}`] })).items[0]!; return [state, facts]; };
+    await run("invoices.sent.v1", { id });
+    expect(await stands()).toEqual([{ label: "Waiting to be paid", tone: "progress" }, [{ label: "Due", value: expect.any(String) }]]);
+    host.clock.advance(200 * 86_400_000);
+    expect((await stands())[0]).toEqual({ label: "Overdue", tone: "warn" });
   });
   it("refuses another app", async () => { await expect(ask({ query: "2026" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

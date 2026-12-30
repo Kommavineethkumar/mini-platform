@@ -11,6 +11,7 @@ import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
 import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
+import { STATE_NAME } from "./words";
 import { plainMoney, toDecimal } from "./money";
 import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcoming } from "./numbers";
 import { type RepeatActions, repeatActions } from "./repeatActions";
@@ -169,6 +170,9 @@ function setupOut(d: Pick<Draft, "book" | "clients">, nextNumber: string, invoic
 }
 
 const FILTER: Record<Filter, (s: State) => boolean> = { open: isOpen, overdue: (s) => s === "overdue", draft: (s) => s === "draft", paid: (s) => s === "paid", cancelled: (s) => s === "cancelled" || s === "replaced" };
+
+/** How a linked invoice stands, as a color beside its words. */
+const LINKED_TONE: Record<State, "neutral" | "ok" | "progress" | "warn"> = { draft: "neutral", waiting: "progress", partly: "progress", overdue: "warn", paid: "ok", cancelled: "neutral", replaced: "neutral" };
 
 export default defineWorker<Actions>({
   ...repeatActions({ blank, count, keepClient, around, pick, newId, undoing, assists }),
@@ -426,7 +430,8 @@ export default defineWorker<Actions>({
   async "invoices.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const now = today(), { rows } = await read(ctx, now);
-    return linkedItems(input, [...rows].sort(byUrgency(now)).map((r) => ({ key: mineKey(r.id), title: r.number, kind: "Invoice", detail: r.client || "No client yet" })));
+    return linkedItems(input, [...rows].sort(byUrgency(now)).map((r) => ({ key: mineKey(r.id), title: r.number, kind: "Invoice", detail: r.client || "No client yet",
+      state: { label: STATE_NAME[stateOf(r, now)], tone: LINKED_TONE[stateOf(r, now)] }, ...(isOpen(stateOf(r, now)) ? { facts: [{ label: "Due", value: shortDay(r.due, now) }] } : {}) })));
   },
 
   async "invoices.launcher.find.v1"(input, ctx) {

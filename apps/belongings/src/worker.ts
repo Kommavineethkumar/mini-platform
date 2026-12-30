@@ -14,7 +14,7 @@ import { insuranceList, type InsuranceList } from "./insurance";
 import type { GivenThing } from "./listFile";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
-import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
+import { answerText, coming, countsOf, FILTERS, linkedFacts, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
 import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type SharedList, sharedList, type TeamCopy, teamLinks } from "./teamGlance";
@@ -400,7 +400,7 @@ export default defineWorker<Actions>({
   async "belongings.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
-    const own = all.sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) }));
+    const own = all.sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}), ...linkedFacts(rowOf(t, day), day) }));
     return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
   },
 

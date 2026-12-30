@@ -1,4 +1,5 @@
 // A thing as every place shows it, and the lists made of it: what is found, what is coming up, what can be filtered by. Pure.
+import type { LinkedItem } from "@mini/sdk/linked";
 import { dateText, daysBetween, fullDate, monthText, yearOf } from "./days";
 import { plainMoney, toDecimal, toKept } from "./money";
 import { compareNames, fold, returnDay, warrantyDay, type Loan, type PastLoan, type Thing } from "./thing";
@@ -110,4 +111,16 @@ export function answerText(r: ThingRow, past: readonly PastLoan[], today: string
     r.serial && `Serial number: ${r.serial}`,
   ];
   return said.filter(Boolean).map((s) => `${s}.`).join(" ");
+}
+
+/** For the preview of a link from another app: how a thing stands and the days it has. Never who has it, a price or a serial number. */
+export function linkedFacts(r: ThingRow, today: string): Pick<LinkedItem, "state" | "facts"> {
+  const late = !!r.lent?.back && r.lent.back < today;
+  const state = r.gone ? { label: "Sold or gone" } : r.lent ? (late ? { label: "Lent, back late", tone: "warn" as const } : { label: "Lent out", tone: "progress" as const }) : undefined;
+  const facts = [
+    ...(!r.gone && r.lent?.back ? [{ label: "Back by", value: dateText(r.lent.back, today) }] : []),
+    ...(r.returnUntil && r.canReturn ? [{ label: "Return by", value: dateText(r.returnUntil, today) }] : []),
+    ...(r.warrantyUntil && r.underWarranty ? [{ label: "Warranty until", value: dateText(r.warrantyUntil, today) }] : []),
+  ];
+  return { ...(state ? { state } : {}), ...(facts.length ? { facts } : {}) };
 }
