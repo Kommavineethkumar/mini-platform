@@ -111,6 +111,20 @@ describe("the ready-made pages in use", () => {
       expect(by.all("rect.yes")).toHaveLength(2);
     });
   });
+  it("Team leave counts a day that two bookings have in common once", { timeout: 60_000 }, async () => {
+    const { win, close } = await openApp((await makeReady("leave")).html.replace("\n// ---- Records ", "\nwindow.kept = TABLES;\n// ---- Records "), {});
+    try {
+      const kept = (win as unknown as { kept: Record<string, { add(v: object): { id: string } }> }).kept, year = new Date().getFullYear();
+      const ana = kept.people.add({ name: "Ana Costa", daysAYear: 25 });
+      // A Monday to Friday of this year, and three of its days once more.
+      const monday = Array.from({ length: 7 }, (_, i) => 5 + i).find((d) => new Date(year, 5, d).getDay() === 1) as number, on = (n: number) => `${year}-06-${String(monday + n).padStart(2, "0")}`;
+      kept.leave.add({ person: ana.id, from: on(0), until: on(4), what: "Holiday", answer: "Agreed" });
+      kept.leave.add({ person: ana.id, from: on(2), until: on(6), what: "Holiday, asked again", answer: "Asked" });
+      await new Promise((r) => setTimeout(r, 20));
+      (win.document.querySelector('[data-view="people"]') as unknown as HTMLElement).click();
+      expect(win.document.querySelector("main")?.textContent).toContain("20 of 25 days left");
+    } finally { await close(); }
+  });
   it("Undo of a removed habit leaves what was ticked since", { timeout: 60_000 }, async () => {
     const own = [{ id: "a", name: "Read", tone: 0, times: 7, days: { "2026-01-05": 1 } }, { id: "b", name: "Swim", tone: 1, times: 7, days: {} }];
     const { win, close } = await openApp((await makeReady("habits")).html, { "app:habits": JSON.stringify(own) }), by = hands(win);

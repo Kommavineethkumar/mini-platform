@@ -170,7 +170,7 @@ const leave: ReadySpec = {
   },
   show: {
     people: { lead: js("(r) => face(r.name)"), sub: js("(r) => (r.daysAYear === null ? `${daysOff(r.id)} days booked this year` : `${r.daysAYear - daysOff(r.id)} of ${r.daysAYear} days left`)"), tag: js('(r) => (linked("leave", "person", r.id).some(isAway) ? "Away" : "")') },
-    leave: { lead: js('(r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person)))'), title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person) || "Removed person")'), sub: js('(r, from) => line(spanWords(r), count(workdays(r), "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
+    leave: { lead: js('(r, from) => (from === "people" ? leaf(r.from) : face(nameOf("people", r.person)))'), title: js('(r, from) => (from === "people" ? r.what || "Time off" : nameOf("people", r.person) || "Removed person")'), sub: js('(r, from) => line(spanWords(r), count(workdays(r).length, "day", "days"), from !== "people" && r.what)'), tag: js("(r) => r.answer") },
   },
   pages: {
     people: { figures: js(`(r) => [
@@ -193,12 +193,12 @@ function inWorkdays(n) {
 const isAway = (r) => r.from <= today() && r.until >= today();
 /** Monday to Friday, both ends counted. With a year, only the days in that year. */
 function workdays({ from, until }, year = "") {
-  let n = 0;
-  for (const d = asDate(from), last = asDate(until); d <= last; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && dayOf(d).startsWith(year)) n += 1;
-  return n;
+  const all = [];
+  for (const d = asDate(from), last = asDate(until); d <= last; d.setDate(d.getDate() + 1)) if (d.getDay() % 6 && dayOf(d).startsWith(year)) all.push(dayOf(d));
+  return all;
 }
-/** The working days a person has booked this year: all of them, or only the ones with this answer. */
-const daysOff = (person, answer) => linked("leave", "person", person).filter((r) => !answer || r.answer === answer).reduce((n, r) => n + workdays(r, today().slice(0, 4)), 0);
+/** The working days a person has booked this year: all of them, or only the ones with this answer. A day that two bookings have in common is one day. */
+const daysOff = (person, answer) => new Set(linked("leave", "person", person).filter((r) => !answer || r.answer === answer).flatMap((r) => workdays(r, today().slice(0, 4)))).size;
 const spanWords = (r) => (r.from === r.until ? dateWords(r.from) : \`\${dateWords(r.from)} to \${dateWords(r.until)}\`);`),
   fresh: { leave: js("() => ({ from: today(), until: today() })"), people: js("() => ({ daysAYear: 25 })") },
   check: { leave: js('(v) => (v.until < v.from ? "The last day is before the first day." : asDate(v.until) - asDate(v.from) > 366 * 86400000 ? "That is more than a year. Check the dates." : "")') },
