@@ -220,8 +220,7 @@ export const closedCount = signal(0);
 export const closedList = signal<readonly ClosedTab[]>([]);
 let closedQueue: Promise<unknown> = Promise.resolve();
 const closedSerial = <T>(fn: () => Promise<T>): Promise<T> => { const p = closedQueue.then(fn, fn); closedQueue = p.catch(() => {}); return p; };
-const readStored = async (requireComplete = false) => {
-  const stored = await mini.kv.get(KV.closed);
+const ringOf = (stored: unknown, requireComplete: boolean) => {
   const list = readClosed(stored);
   // Ordinary Reopen consumes the newest record and rewrites the ring. Don't do that from a partial decode.
   if (requireComplete && stored !== undefined && (!Array.isArray(stored) || list.length !== stored.length)) {
@@ -229,8 +228,25 @@ const readStored = async (requireComplete = false) => {
   }
   return list;
 };
+const readStored = async (requireComplete = false) => ringOf(await mini.kv.get(KV.closed), requireComplete);
 const tryReadStored = () => readStored().catch(() => null);
 const keepClosed = (list: ClosedTab[]) => { closedList.value = list; closedCount.value = list.length; };
+/**
+ * Read the ring, change it and store it, inside `closedSerial`. Another window may close or reopen a tab between the read and the
+ * write: then `fn` is asked again about the ring as it is now, so neither change is lost. Without a `next` nothing is written.
+ */
+async function rewriteRing<T>(requireComplete: boolean, fn: (list: ClosedTab[]) => { next?: ClosedTab[]; answer: T }): Promise<T> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const raw = await mini.kv.get<unknown>(KV.closed), list = ringOf(raw, requireComplete), { next, answer } = fn(list);
+    if (!next) return answer;
+    const swapped = await mini.kv.compareExchange?.(KV.closed, raw, next);
+    if (swapped === false) continue;
+    if (swapped === undefined) await mini.kv.set(KV.closed, next);
+    keepClosed(next);
+    return answer;
+  }
+  throw new Error("Couldn’t keep the closed tab list.");
+}
 
 export async function loadClosed() {
   await closedSerial(async () => {
@@ -272,19 +288,15 @@ export const oldPagesGone = (ids: readonly string[]): Promise<unknown> => Promis
 /** The ring as it is stored, behind every change this view has begun. Empty when it can't be read. */
 export const readRing = async (): Promise<ClosedTab[]> => (await closedSerial(tryReadStored)) ?? [];
 /** Change the ring in its own queue. A ring that can't be read whole is left as it is. */
-export const changeRing = (fn: (list: ClosedTab[]) => ClosedTab[]): Promise<void> => closedSerial(async () => {
-  const list = await readStored(true), next = fn(list);
-  if (next === list) return;
-  await mini.kv.set(KV.closed, next);
-  keepClosed(next);
-});
-/** Clear history, a time of it, or a project's profile: those closed tabs go, also from a ring that holds something unreadable. */
-onForgetClosed((gone) => closedSerial(async () => {
-  const list = await readStored(), left = list.filter((r) => !gone(r));
-  if (left.length === list.length) return;
-  await mini.kv.set(KV.closed, left);
-  keepClosed(left);
+export const changeRing = (fn: (list: ClosedTab[]) => ClosedTab[]): Promise<void> => closedSerial(() => rewriteRing<void>(true, (list) => {
+  const next = fn(list);
+  return { next: next === list ? undefined : next, answer: undefined };
 }));
+/** Clear history, a time of it, or a project's profile: those closed tabs go, also from a ring that holds something unreadable. */
+onForgetClosed((gone) => closedSerial(() => rewriteRing<void>(false, (list) => {
+  const left = list.filter((r) => !gone(r));
+  return { next: left.length === list.length ? undefined : left, answer: undefined };
+})));
 /** The person closed this tab; it is in the list only until its page is gone. */
 export const isClosing = (id: string): boolean => pagesClosing.has(id);
 
@@ -339,9 +351,7 @@ export async function closeTabOutcome(id: string): Promise<"remembered" | "histo
     const entry = await capture;
     if (!entry) return "no-undo" as const;
     // Do not rewrite the saved ring from a failed or partial read. The tab still closes without Undo.
-    const next = pushClosed(await readStored(true), entry);
-    await mini.kv.set(KV.closed, next);
-    keepClosed(next);
+    await rewriteRing<void>(true, (list) => ({ next: pushClosed(list, entry), answer: undefined }));
     return entry.tabId === id ? "remembered" as const : "no-undo" as const;
   }).catch(() => "history-unconfirmed" as const);
   const kept = capture.then((entry) => keepForProjects(entry ? [entry] : []));
@@ -378,13 +388,14 @@ async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activ
     (await Promise.all(captures)).forEach((e, i) => { const t = picked[i]; if (e && t) { entries.push(e); owner.set(e, t); } });
     if (!entries.length) return nothing;
     // Do not rewrite the saved ring from a failed or partial read: then nothing closes.
-    const list = await readStored(true);
-    // Look again after the slow reads, so the window left for a tab to be used is the one write below.
-    const fresh = entries.filter((e) => { const t = owner.get(e); return !!t && stillIdle(t); });
-    if (!fresh.length) return nothing;
-    const batch = pushClosedBatch(list, fresh);
-    await mini.kv.set(KV.closed, batch.list);
-    keepClosed(batch.list);
+    const batch = await rewriteRing(true, (list) => {
+      // Look again after the slow reads, so the window left for a tab to be used is the one write that follows.
+      const fresh = entries.filter((e) => { const t = owner.get(e); return !!t && stillIdle(t); });
+      if (!fresh.length) return { answer: null };
+      const b = pushClosedBatch(list, fresh);
+      return { next: b.list, answer: b };
+    });
+    if (!batch) return nothing;
     const ring = new Map<string, string>();
     batch.kept.forEach((e, i) => { const t = owner.get(e); if (t) ring.set(t.id, batch.ids[i] ?? ""); });
     return { ring, evicted: batch.evicted.length, entries: batch.kept };
@@ -399,14 +410,10 @@ async function closeBatch(ids: readonly string[], ok: (cur: Tab, was: Tab, activ
     for (const t of leaving) { hidePageNow(t.id); readings.set(t.id, readBeforeClose(t.id)); }
     if (leaving.length) await dispatch(...batchCloseActions(leaving));
     await keepForProjects(entries.filter((e) => e.tabId && go.has(e.tabId)));
-    if (back.length) await closedSerial(async () => {
-      const cur = await tryReadStored();
-      if (!cur) return;
+    if (back.length) await closedSerial(() => rewriteRing<void>(false, (cur) => {
       const { taken, rest } = takeClosedById(cur, back);
-      if (!taken.length) return;
-      await mini.kv.set(KV.closed, rest);
-      keepClosed(rest);
-    }).catch(() => {});
+      return { next: taken.length ? rest : undefined, answer: undefined };
+    })).catch(() => {});
     return { go, back: new Set(back) };
   });
   const pages = picked.map((t) => closeAfter(t.id, gone, async ({ go }) => {
@@ -610,13 +617,12 @@ export function reopenSessionClosed(since: number, enabled: () => boolean) {
 async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeof takeClosedById>, requireComplete: boolean) {
   const taken = await closedSerial(async () => {
     // Keep the established no-match behavior for exact sidebar/Undo requests.
-    const list = requireComplete ? await readStored(true) : await tryReadStored();
-    if (!list) return [];
-    const pick = select(list);
-    if (!pick.taken.length) { keepClosed(list); return []; }
-    await mini.kv.set(KV.closed, pick.rest);
-    keepClosed(pick.rest);
-    return pick.taken;
+    if (!requireComplete && !(await tryReadStored())) return [];
+    return rewriteRing(requireComplete, (list) => {
+      const pick = select(list);
+      if (!pick.taken.length) { keepClosed(list); return { answer: [] }; }
+      return { next: pick.rest, answer: pick.taken };
+    });
   });
   if (!taken.length) return [];
   const acts: TabAction[] = [];
@@ -686,13 +692,11 @@ export async function reopenClosedTab(): Promise<ClosedTab | null> {
 export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo: string } | null> {
   if (!isTabId(tabId) || tabs.value.tabs.some((t) => t.id === tabId)) return null;
   const entry = await closedSerial(async () => {
-    const list = await tryReadStored();
-    if (!list) return null;
-    const { entry: e, rest } = takeClosed(list, tabId);
-    if (!e) return null;
-    await mini.kv.set(KV.closed, rest);
-    keepClosed(rest);
-    return e;
+    if (!(await tryReadStored())) return null;
+    return rewriteRing(false, (list) => {
+      const { entry: e, rest } = takeClosed(list, tabId);
+      return { next: e ? rest : undefined, answer: e ?? null };
+    });
   });
   if (!entry) return null;
   await pagesClosing.get(tabId)?.catch(() => {});

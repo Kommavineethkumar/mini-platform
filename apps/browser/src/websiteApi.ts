@@ -66,11 +66,17 @@ export async function startApi(tab: OpenTab): Promise<void> {
   await go();
 }
 
-/** Keep what was heard for an hour, so that whoever saves names a call by its number (siteApi/worker.ts). */
+/** Keep what was heard for an hour, so that whoever saves names a call by its number (siteApi/worker.ts). Another window's stays. */
 export async function keepLearned(l: Omit<Learned, "id" | "at">): Promise<string> {
-  const now = Date.now(), id = `l_${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`, had = await mini.kv.get<Learned[]>(API_KV.learned).catch(() => null);
-  await mini.kv.set(API_KV.learned, [...(Array.isArray(had) ? had : []).filter((x) => now - x.at < 60 * 60_000).slice(-5), { ...l, id, at: now }]);
-  return id;
+  const now = Date.now(), id = `l_${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const had = await mini.kv.get<Learned[]>(API_KV.learned).catch(() => undefined);
+    const next = [...(Array.isArray(had) ? had : []).filter((x) => now - x.at < 60 * 60_000).slice(-5), { ...l, id, at: now }];
+    const swapped = await mini.kv.compareExchange?.(API_KV.learned, had, next);
+    if (swapped === undefined) await mini.kv.set(API_KV.learned, next);
+    if (swapped !== false) return id;
+  }
+  throw new Error("Couldn’t keep what the page asked for. Try again.");
 }
 /** Whose sign-in a tab has, and the engine it is kept in when that is not the computer's own. */
 export function whereOf(tab: { id: string; agent?: unknown; profile?: string }): { as: SiteApi["as"]; engine?: string } {
