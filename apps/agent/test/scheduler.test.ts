@@ -26,7 +26,56 @@ describe("schedule expressions", () => {
     expect(parseScheduleCommand("/schedule list")).toEqual({ kind: "list" });
   });
 });
+describe("the days the clocks change", () => {
+  const NY = "America/New_York";
+  const runs = (expression: string, from: string, n: number, zone = NY) => {
+    const out: string[] = [];
+    for (let at = Date.parse(from); out.length < n;) { at = nextRun(expression, at, zone); out.push(new Date(at).toISOString().slice(0, 16)); }
+    return out;
+  };
+  it("runs a daily time that comes twice once, the first time", () => {
+    // New York goes back an hour on 1 November 2026 at 06:00 UTC: 01:30 is at 05:30 and again at 06:30
+    expect(runs("30 1 * * *", "2026-10-31T12:00:00Z", 2)).toEqual(["2026-11-01T05:30", "2026-11-02T06:30"]);
+    expect(runs("0,30 1 1 11 *", "2026-10-31T12:00:00Z", 2)).toEqual(["2026-11-01T05:00", "2026-11-01T05:30"]);
+  });
+  it("runs a daily time that is skipped when the clocks have gone ahead, not a day later", () => {
+    // and ahead on 8 March 2026 at 07:00 UTC: there is no 02:30
+    expect(runs("30 2 * * *", "2026-03-07T12:00:00Z", 2)).toEqual(["2026-03-08T07:00", "2026-03-09T06:30"]);
+    expect(runs("30 2 * * 1-5", "2026-03-07T12:00:00Z", 1)).toEqual(["2026-03-09T06:30"]);
+  });
+  it("keeps one that runs every hour or few minutes going through both", () => {
+    expect(runs("0 * * * *", "2026-11-01T04:30:00Z", 4)).toEqual(["2026-11-01T05:00", "2026-11-01T06:00", "2026-11-01T07:00", "2026-11-01T08:00"]);
+    expect(runs("*/30 * * * *", "2026-03-08T06:20:00Z", 3)).toEqual(["2026-03-08T06:30", "2026-03-08T07:00", "2026-03-08T07:30"]);
+  });
+  it("does so in a zone that moves by half an hour, and leaves one that never moves alone", () => {
+    // Lord Howe goes back 30 minutes on 5 April 2026 at 15:00 UTC the day before: 01:45 comes twice
+    expect(runs("45 1 * * *", "2026-04-04T00:00:00Z", 2, "Australia/Lord_Howe")).toEqual(["2026-04-04T14:45", "2026-04-05T15:15"]);
+    expect(runs("30 2 * * *", "2026-03-07T00:00:00Z", 2, "Asia/Kolkata")).toEqual(["2026-03-07T21:00", "2026-03-08T21:00"]);
+  });
+});
 describe("schedule runner", () => {
+  it("starts the others when one of them cannot be looked at or saved, and tries that one again", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(local(2026, 11, 17));
+    const row = (id: string, expression = "every 1h"): ChatSchedule => ({ id, chatId: `chat_${id}`, bot: false, enabled: true, expression, prompt: id, nextRunAt: Date.now() });
+    let schedules = [row("unread"), row("nonsense", "whenever"), row("unsaved"), row("fine")];
+    let broken = true;
+    const ran: string[] = [], errors: string[] = [];
+    const runner = new Scheduler({
+      list: async () => schedules,
+      save: async (s) => { if (broken && s.id === "unsaved") throw new Error("not saved"); schedules = schedules.map((x) => (x.id === s.id ? s : x)); },
+      busy: async (chat) => { if (broken && chat === "chat_unread") throw new Error("not read"); return false; },
+      run: async (s) => void ran.push(s.id),
+      error: (e) => void errors.push((e as Error).message),
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ran).toEqual(["fine"]);
+    expect(errors).toHaveLength(3);
+    broken = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    runner.stop();
+    expect(ran).toEqual(["fine", "unread", "unsaved"]);
+  });
   it("catches up once, skips overlapping runs and stops its timer", async () => {
     vi.useFakeTimers(); vi.setSystemTime(local(2026, 11, 17));
     let schedules: ChatSchedule[] = [{ id: "s", chatId: "c", bot: false, enabled: true, expression: "every 1m", prompt: "hello", nextRunAt: Date.now() - 86400000 }];

@@ -14,7 +14,20 @@ function field(raw: string, min: number, max: number): Set<number> {
   return values;
 }
 
-/** Strictly after `after`, in the device's local calendar (or an explicit bot IANA zone). */
+/** The wall clock at `at`, as if it were UTC: in an IANA zone, else on this device. */
+function wallClock(timeZone?: string): (at: number) => number {
+  if (!timeZone) return (at) => at - new Date(at).getTimezoneOffset() * 60000;
+  const formatter = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", minute: "numeric", hour: "numeric", hourCycle: "h23", day: "numeric", month: "numeric" });
+  return (at) => {
+    const part = Object.fromEntries(formatter.formatToParts(at).map(p => [p.type, Number(p.value)]));
+    return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute);
+  };
+}
+
+/**
+ * Strictly after `after`, in the device's local calendar (or an explicit bot IANA zone). On the days the clocks change, a set
+ * time (no `*` hour or minute) that comes twice runs once, the first time, and one that is skipped runs as the clocks go ahead.
+ */
 export function nextRun(expression: string, after: number, timeZone?: string): number {
   const interval = /^every\s+(\d+)\s*([mhd])$/i.exec(expression.trim());
   if (interval) {
@@ -26,23 +39,30 @@ export function nextRun(expression: string, after: number, timeZone?: string): n
   if (parts.length !== 5) throw new Error("Expected five cron fields or every 30m, 2h, 1d");
   const [minute, hour, dom, month, dow] = [field(parts[0], 0, 59), field(parts[1], 0, 23), field(parts[2], 1, 31), field(parts[3], 1, 12), field(parts[4], 0, 7)];
   if (dow.has(7)) dow.add(0);
-  const formatter = timeZone ? new Intl.DateTimeFormat("en-US", { timeZone, minute: "numeric", hour: "numeric", hourCycle: "h23", day: "numeric", month: "numeric", weekday: "short" }) : undefined;
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const setTime = !parts[0].startsWith("*") && !parts[1].startsWith("*");
+  const wall = wallClock(timeZone);
+  const hourMatches = (w: Date) => {
+    const d = dom.has(w.getUTCDate()), o = dow.has(w.getUTCDay());
+    // Cron uses OR when both day fields are restricted.
+    return month.has(w.getUTCMonth() + 1) && (parts[2] === "*" ? o : parts[4] === "*" ? d : d || o) && hour.has(w.getUTCHours());
+  };
   let at = Math.floor(after / 60000) * 60000 + 60000;
   const limit = at + 366 * 24 * 60 * 60000 * 8;
+  let ahead = setTime ? wall(at - 60000) - (at - 60000) : 0;
   while (at < limit) {
-    const date = new Date(at);
-    const formatted = formatter?.formatToParts(date);
-    const value = (key: string, fallback: number) => formatted ? Number(formatted.find(p => p.type === key)?.value) : fallback;
-    const m = value("minute", date.getMinutes()), h = value("hour", date.getHours());
-    const d = dom.has(value("day", date.getDate()));
-    const w = dow.has(formatted ? days.indexOf(formatted.find(p => p.type === "weekday")?.value ?? "") : date.getDay());
-    // Cron uses OR when both day fields are restricted.
-    const dayOk = month.has(value("month", date.getMonth() + 1)) && (parts[2] === "*" ? w : parts[4] === "*" ? d : d || w);
+    const now = wall(at), here = new Date(now), m = here.getUTCMinutes();
+    const was = ahead;
+    ahead = now - at;
+    if (setTime && ahead > was) {
+      for (let skipped = at + was; skipped < now; skipped += 60000) {
+        const w = new Date(skipped);
+        if (minute.has(w.getUTCMinutes()) && hourMatches(w)) return at;
+      }
+    }
     // A wrong day or hour skips to the next hour boundary (never past a whole hour, so DST shifts cannot jump a match):
     // a sparse cron then costs hours, not minutes, to search, and the UI thread does not stall.
-    if (!dayOk || !hour.has(h)) { at += (60 - m) * 60000; continue; }
-    if (minute.has(m)) return at;
+    if (!hourMatches(here)) { at += (60 - m) * 60000; continue; }
+    if (minute.has(m) && !(setTime && [30, 60].some(back => wall(at - back * 60000) === now))) return at;
     at += 60000;
   }
   throw new Error("Cron has no occurrence in the next eight years");
@@ -114,16 +134,9 @@ export class Scheduler {
       const now = Date.now();
       for (const s of schedules) {
         if (!s.enabled || s.bot) continue;
-        if (s.nextRunAt <= now) {
-          const status = this.active.has(s.chatId) || await this.host.busy(s.chatId) ? "skipped" : "started";
-          const next = { ...s, nextRunAt: nextRun(s.expression, now, s.timeZone), lastRunAt: now, lastStatus: status } satisfies ChatSchedule;
-          if (await this.host.save(next, s.nextRunAt) === false) { delay = Math.min(delay, 60000); continue; }
-          if (status === "started" && !this.stopped) {
-            this.active.add(s.chatId);
-            void this.host.run(s).catch(e => this.host.error(e)).finally(() => this.active.delete(s.chatId));
-          }
-          delay = Math.min(delay, next.nextRunAt - now);
-        } else delay = Math.min(delay, s.nextRunAt - now);
+        // One that cannot be looked at or saved now must not hold up the others; it is tried again.
+        try { delay = Math.min(delay, await this.due(s, now)); }
+        catch (e) { delay = Math.min(delay, 60000); this.host.error(e); }
       }
     } catch (e) {
       // A temporary read or claim failure must not stop polling for due schedules.
@@ -131,6 +144,18 @@ export class Scheduler {
       this.host.error(e);
     }
     finally { this.ticking = false; if (!this.stopped && Number.isFinite(delay)) this.timer = setTimeout(() => void this.tick(), Math.min(60000, Math.max(1, delay))); }
+  }
+  /** Start it if it is due; how long until it is worth another look. */
+  private async due(s: ChatSchedule, now: number): Promise<number> {
+    if (s.nextRunAt > now) return s.nextRunAt - now;
+    const status = this.active.has(s.chatId) || await this.host.busy(s.chatId) ? "skipped" : "started";
+    const next = { ...s, nextRunAt: nextRun(s.expression, now, s.timeZone), lastRunAt: now, lastStatus: status } satisfies ChatSchedule;
+    if (await this.host.save(next, s.nextRunAt) === false) return 60000;
+    if (status === "started" && !this.stopped) {
+      this.active.add(s.chatId);
+      void this.host.run(s).catch(e => this.host.error(e)).finally(() => this.active.delete(s.chatId));
+    }
+    return next.nextRunAt - now;
   }
 }
 
