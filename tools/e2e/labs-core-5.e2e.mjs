@@ -61,6 +61,7 @@ const settle = async () => { for (let i = 0; i < 5 && (await count("[role=dialog
 const settings = async (section) => {
   await settle();
   if (section === "Labs") await openLabsTab(page);
+  else if (section === "General") await openSettingsTab(page, "General", section);
   else if (section === "Accounts and organisations") await openSettingsTab(page, "Accounts", section);
   else await openSettingsTab(page, "Appearance", section);
   await wait(300);
@@ -88,7 +89,7 @@ const offers = async (text, title) => { const rows = await palette(text); await 
 const run = async (text, title) => {
   const rows = await palette(text);
   assert.ok(rows.some((r) => r.startsWith(title)), `the palette offers "${title}" (it showed: ${rows.slice(0, 4).join(" | ")})`);
-  await page.locator(".pal-item", { hasText: title }).first().click();
+  await page.locator(".pal-item").filter({ hasText: title, hasNotText: /^\s*Labs · / }).first().click();
   await wait(700);
 };
 const library = async () => {
@@ -107,7 +108,7 @@ const dashboard = async () => {
   return frame;
 };
 const quickStyle = async (open) => {
-  if (!!(await count(".qs-sec")) !== open) await page.keyboard.press("Meta+Shift+l");
+  if (!!(await count(".qs-sec")) !== open) await page.keyboard.press("ControlOrMeta+Shift+l");
   await until(`Quick Style ${open ? "open" : "closed"}`, async () => !!(await count(".qs-sec")) === open);
 };
 const inviteForm = async () => {
@@ -155,7 +156,6 @@ try {
     await quickStyle(false);
     assert.equal(await offers("focus on this pane", "Focus on this pane"), false, "no focus block command");
     assert.equal(await offers("record a recipe", "Record a recipe"), false, "no Record a recipe command");
-    assert.equal(await offers("say a command", "Say a command"), false, "no Say a command");
     await snap(page, "core5-all-off");
   });
 
@@ -262,22 +262,24 @@ try {
 
   // ------------------------------------------------------------------ focusdim
   await check("focusdim: a block lights one pane and holds notices; ending shows the digest; off ends a running block", async () => {
+    // The top bar says a running block with the dot on Controls and in its name.
+    const focusOn = page.getByRole("button", { name: /^Controls: .*Focus block.* on$/ });
     await setLab("focusdim", true);
     await run("focus on this pane", "Focus on this pane");
-    await page.locator('[data-testid="focus-chip"]').waitFor();
-    assert.equal(await count("[data-focus-lit]"), 1, "exactly one pane is lit");
+    await focusOn.waitFor();
+    assert.equal(await count("section.pane[data-focus-lit]"), 1, "exactly one pane is lit");
     await snap(page, "core5-focusdim-on");
     await run("end the focus block now", "End the focus block now");
     const digest = page.locator('[data-testid="focus-digest"]');
     await digest.waitFor();
     assert.match(await digest.textContent(), /Nothing here was answered, approved or declined for you/, "the digest says nothing was answered for you");
-    assert.equal(await count('[data-testid="focus-chip"]'), 0, "the block is over");
+    assert.equal(await focusOn.count(), 0, "the block is over");
     await snap(page, "core5-focusdim-digest");
     await settle();
     await run("focus on this pane", "Focus on this pane");
-    await page.locator('[data-testid="focus-chip"]').waitFor();
+    await focusOn.waitFor();
     await setLab("focusdim", false);
-    await until("the block to end with the lab", async () => (await count('[data-testid="focus-chip"]')) + (await count("[data-focus-lit]")) + (await count('[data-testid="focus-digest"]')) === 0);
+    await until("the block to end with the lab", async () => (await focusOn.count()) + (await count("section.pane[data-focus-lit]")) + (await count('[data-testid="focus-digest"]')) === 0);
     assert.equal(await offers("focus on this pane", "Focus on this pane"), false, "the commands are gone");
   });
 

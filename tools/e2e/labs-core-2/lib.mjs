@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright-core";
 import { chromePath } from "../../chrome-path.mjs";
-import { openLabsTab, startRealHost } from "../lib.mjs";
+import { openLabsTab, openSettingsTab, startRealHost } from "../lib.mjs";
 
 export const SHOTS = process.env.MINI_SHOTS ?? join(tmpdir(), "mini-labs-core-2-shots");
 mkdirSync(SHOTS, { recursive: true });
@@ -53,14 +53,18 @@ export async function skipOnboarding(page) {
   if (await skip.count()) { await skip.click(); await skip.waitFor({ state: "detached" }); }
 }
 
-/** After Get, choose the default scope. Apps with requested permissions have one more review after Confirm. */
+/** After Get: yes to each step until the press that installs. With one workspace of one's own there is one step (the review of
+ *  what the app asks for, or the confirm); with more, "Who is this for?" and the confirm step come first. */
 export async function installForMe(page) {
-  await page.getByRole("dialog", { name: "Who is this for?" }).getByRole("button", { name: "Continue" }).click();
-  const confirm = page.getByRole("dialog", { name: "Confirm", exact: true });
-  await confirm.waitFor();
-  const next = confirm.getByRole("button", { name: "Continue", exact: true });
-  if (await next.isVisible()) await next.click();
-  await page.getByRole("dialog").getByRole("button", { name: /^Install for / }).click();
+  const dialog = page.getByRole("dialog");
+  const install = dialog.getByRole("button", { name: /^Install( and allow| for .+)?$/ }), next = dialog.getByRole("button", { name: "Continue", exact: true });
+  for (let i = 0; i < 4; i++) {
+    await install.or(next).first().waitFor();
+    if (await install.count()) { await install.first().click(); return; }
+    await next.first().click();
+    await page.waitForTimeout(400);
+  }
+  throw new Error("the install window never offered Install");
 }
 
 export async function openLabs(page) {
@@ -68,6 +72,14 @@ export async function openLabs(page) {
   await page.getByRole("switch", { name: "Warn before web text is sent", exact: true }).last().waitFor();
   // The switches are drawn off and disabled until the saved settings arrive; reading one sooner reads nothing.
   await page.waitForFunction(() => { const s = document.querySelector('[role=switch][aria-label="Notices that wait while you read"]'); return !!s && !s.disabled; });
+}
+
+/** Settings › Privacy and data, with its folded "See what Mini keeps and what apps can reach" open. */
+export async function openKept(page) {
+  await openSettingsTab(page, "Privacy and security", "Privacy and data");
+  const fold = page.getByText("See what Mini keeps and what apps can reach", { exact: true });
+  await fold.waitFor();
+  if (!await fold.evaluate((el) => !!el.closest("details")?.open)) await fold.click();
 }
 
 // A lab that is on is listed twice, under Turned on and in its group: the last one is the row in its group.
@@ -91,11 +103,17 @@ export async function reload(page) {
 export const shot = async (page, name) => { const path = join(SHOTS, `${name}.png`); await page.screenshot({ path }); return path; };
 
 /** Runs named checks in order, prints one line each, and exits non-zero on any failure or any error seen in the page. */
+/** Closes what a failed check left open (the command bar, a menu, a dialog), so one failure stays one failure. */
+async function putAway(page) {
+  const open = page.locator(".palette, button.mi, [role=dialog]:visible");
+  for (let i = 0; i < 5 && await open.count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(250); }
+}
+
 export async function run(flag, session, checks) {
   let failed = 0;
   for (const [name, fn] of checks) {
     try { await fn(); console.log(`ok    ${flag}: ${name}`); }
-    catch (e) { failed++; console.log(`FAIL  ${flag}: ${name}\n      ${String(e?.message ?? e).split("\n").slice(0, 4).join("\n      ")}`); await shot(session.page, `${flag}-FAIL-${failed}`).catch(() => undefined); }
+    catch (e) { failed++; console.log(`FAIL  ${flag}: ${name}\n      ${String(e?.message ?? e).split("\n").slice(0, 4).join("\n      ")}`); await shot(session.page, `${flag}-FAIL-${failed}`).catch(() => undefined); await putAway(session.page).catch(() => undefined); }
   }
   const missing = [...new Set(session.notFound)];
   if (missing.length) console.log(`note  ${flag}: 404s seen: ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ` (+${missing.length - 8})` : ""}`);

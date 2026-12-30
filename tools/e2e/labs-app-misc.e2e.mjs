@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { openLabsTab, startRealHost } from "./lib.mjs";
+import { openFromAllApps, openLabsTab, startRealHost } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -47,7 +47,7 @@ const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").spli
       (s) => s.replace("Mod", "Ctrl").replace("ArrowUp", "↑").replace("ArrowDown", "↓"), (k) => k, () => false, () => "Ctrl+Alt+Shift+Super", () => "linux", () => "linux", () => "the app launcher", (s) => `${s.replace("Mod", "Ctrl")}-click`);
   };
   const text = (field) => said(field) ?? JSON.parse(new RegExp(`(?:^|\\n)    ${field}:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(row)?.[1] ?? assert.fail(`labs.ts: no ${field} in the row starting ${row.slice(0, 40)}`));
-  return { id: text("id"), name: text("name"), sentence: text("sentence"), where: text("where"), defaultOn: /\n {4}defaultOn: true,/.test(row), kind: /switch: \{ kind: "(core|app)"/.exec(row)?.[1] };
+  return { id: text("id"), name: text("name"), sentence: text("sentence"), where: text("where"), defaultOn: /\n {4}defaultOn: true,/.test(row), comesWith: /\n {4}comesWith: "([^"]+)"/.exec(row)?.[1], kind: /switch: \{ kind: "(core|app)"/.exec(row)?.[1] };
 });
 const lab = (id) => LABS.find((l) => l.id === id) ?? assert.fail(`no lab "${id}" in ui/shell/src/state/labs.ts`);
 
@@ -110,7 +110,7 @@ async function session(browser, host, { quickStart = true } = {}) {
     if (reload) await home();
     const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
     if (await pinned.count()) await pinned.first().click();
-    else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click(); }
+    else await openFromAllApps(page, app);
     return until(`the ${view} view of ${app}`, async () => {
       const f = page.frames().find((x) => !x.isDetached() && x.url().includes(`/apps/${app}/`) && new URL(x.url()).searchParams.get("view") === view);
       if (!f) return null;
@@ -152,17 +152,19 @@ async function labsPage(s) {
 
   await check("a fresh profile: the default-on labs are on and every other lab is off", async () => {
     for (const l of LABS) {
-      const missing = (await state(l.id)).startsWith("Needs ");
-      assert.equal(await sw(l.id).getAttribute("aria-checked"), String(l.defaultOn && !missing), l.id);
-      if (!missing) assert((await state(l.id)).startsWith(l.defaultOn ? "On by default." : "Where:"), `${l.id}: ${await state(l.id)}`);
+      // A tool that comes with another lab follows that one.
+      const missing = await sw(l.id).isDisabled(), brings = l.comesWith && lab(l.comesWith), on = l.defaultOn || !!brings?.defaultOn;
+      assert.equal(await sw(l.id).getAttribute("aria-checked"), String(on && !missing), l.id);
+      if (!missing) assert((await state(l.id)).startsWith(l.defaultOn ? "On by default." : on ? `On with ${brings.name}.` : "Where:"), `${l.id}: ${await state(l.id)}`);
     }
     assert(LABS.some((l) => l.defaultOn), "no default-on lab in the registry");
   });
 
   await check("a lab whose app is not installed says which app it needs, cannot be turned on, and asks the host nothing", async () => {
-    for (const id of ["policyread", "floor", "capitalwords", "river"]) {
-      assert.match(await state(id), /^Needs (Portal|Capital|Schedule), which is not installed\./, id);
-      assert(await sw(id).isDisabled(), `${id} can be pressed`);
+    // The app is named once, over the switches it would bring; the switches under it cannot be pressed.
+    for (const [group, name, ids] of [["portal", "Portal", ["policyread", "floor"]], ["capital", "Capital", ["capitalwords"]], ["schedule", "Schedule", ["river"]]]) {
+      assert.match(await seen(page.locator(`[data-setting="labs-in-${group}-app"]`)), new RegExp(`^${name} is not installed`), group);
+      for (const id of ids) assert(await sw(id).isDisabled(), `${id} can be pressed`);
     }
     for (const id of ["copilot", "pond"]) assert(!(await sw(id).isDisabled()), `${id} cannot be pressed though its app is installed`);
     assert.deepEqual(problems.filter((p) => /404/.test(p)), [], "the page asked for settings of apps that are not installed");
@@ -232,10 +234,12 @@ async function labsPage(s) {
   });
 
   await check("Tab goes from a row's About button to its switch, then to the next row", async () => {
-    await row("stain").getByRole("button", { name: `About ${lab("stain").name}` }).focus();
+    // The rows as the page draws them: an app's labs stand in named parts, so the order is not the registry's.
+    const [first, second] = await page.locator('details[open] [data-setting^="lab-"]').evaluateAll((rows) => rows.slice(0, 2).map((r) => r.getAttribute("data-setting").slice("lab-".length)));
+    await row(first).getByRole("button", { name: `About ${lab(first).name}` }).focus();
     const seen = [];
     for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); seen.push(await page.evaluate(() => `${document.activeElement?.getAttribute("role") ?? document.activeElement?.tagName.toLowerCase()}:${document.activeElement?.getAttribute("aria-label")}`)); }
-    assert.deepEqual(seen, [`switch:${LABS[0].name}`, `button:About ${LABS[1].name}`, `switch:${LABS[1].name}`]);
+    assert.deepEqual(seen, [`switch:${lab(first).name}`, `button:About ${lab(second).name}`, `switch:${lab(second).name}`]);
   });
 
   await check("Settings search finds a lab by its name and lands on its row", async () => {

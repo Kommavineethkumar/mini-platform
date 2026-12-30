@@ -1,6 +1,5 @@
 // Live check for the Journal lab (labs.journal, off by default).
-import { openSettingsTab } from "../lib.mjs";
-import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
+import { assert, boot, labIsOn, openKept, openLabs, openLibrary, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -26,12 +25,9 @@ const entries = () => page.evaluate(() => [...document.querySelectorAll("[data-e
   buttons: [...e.querySelectorAll("button")].map((b) => b.textContent.trim()),
 })));
 // A draft that stood for under 20 seconds is replaced by the next one, so each stop has to last longer than that.
-const stops = ["Library", "Agent", "Settings"];
+const settings = () => page.getByRole("button", { name: "Settings", exact: true }).first().click();
 const wander = async () => {
-  for (const n of stops) {
-    await page.getByRole("button", { name: n, exact: true }).first().click().catch(() => {});
-    await page.waitForTimeout(21500);
-  }
+  for (const go of [() => openLibrary(page), settings]) { await go(); await page.waitForTimeout(21500); }
 };
 const screen = () => page.evaluate(() => [...document.querySelectorAll("[data-pane]")].map((e) => `${e.getAttribute("data-pane")}:${(e.textContent || "").trim().slice(0, 30)}`).join(" / "));
 const toasts = () => page.evaluate(() => [...document.querySelectorAll("[role=status],[role=alert]")].map((t) => t.textContent.trim()).filter(Boolean));
@@ -39,7 +35,7 @@ const toasts = () => page.evaluate(() => [...document.querySelectorAll("[role=st
 await run("journal", s, [
   ["off by default and no Journal layout in the sidebar menu", async () => {
     await openLabs(page);
-    assert(!(await labIsOn(page, "Journal")), "journal was on in a fresh profile");
+    assert(!(await labIsOn(page, "A diary of your day")), "journal was on in a fresh profile");
     const items = await menuItems();
     console.log("      menu while off:", JSON.stringify(items));
     await shot(page, "journal-off-menu");
@@ -74,7 +70,7 @@ await run("journal", s, [
     const es = await entries();
     const target = es.find((e) => /Library/.test(e.text));
     assert(target, "no line about Library to put back");
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click().catch(() => {});
+    await settings();
     await page.waitForTimeout(1500);
     const before = await screen();
     await page.locator(`[data-entry="${target.id}"] button`, { hasText: "Reopen" }).click();
@@ -88,7 +84,7 @@ await run("journal", s, [
     assert(t.some((x) => /^Reopened/.test(x)), "Reopen gave no confirmation");
   }],
   ["a line for an app that no longer exists says so and does not crash", async () => {
-    await page.getByRole("button", { name: "Agent", exact: true }).first().click().catch(() => {});
+    await settings();
     await page.waitForTimeout(1500);
     const key = await page.evaluate(() => Object.keys(localStorage).find((k) => k.startsWith("mini.journal.v1")));
     assert(key, "no journal storage key to edit");
@@ -123,7 +119,7 @@ await run("journal", s, [
   }],
   ["receipt: Journal line count is true, Forget empties it and the diary", async () => {
     await setLab(page, "A diary of your day", true);
-    await openSettingsTab(page, "Privacy and security", "Privacy and data");
+    await openKept(page);
     await page.locator("[data-line]").first().waitFor();
     const read = () => page.evaluate(() => ({
       lines: [...document.querySelectorAll("[data-line]")].map((l) => [l.getAttribute("data-line"), l.querySelector(".rcpt-amt")?.textContent ?? ""]),

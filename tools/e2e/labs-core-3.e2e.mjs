@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { openLabsTab, startRealHost } from "./lib.mjs";
+import { openLabsTab, setPanes, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
@@ -52,7 +52,7 @@ const boot = async () => {
 const closeOverlays = async () => { for (let i = 0; i < 2; i++) { if (await shown(".palette")) await page.keyboard.press("Escape"); await sleep(100); } };
 const settings = async (tab) => {
   await closeOverlays();
-  if (!(await shown("input[aria-label='Search settings']"))) { await page.keyboard.press("Meta+Comma"); await page.waitForSelector("input[aria-label='Search settings']", { timeout: 10000 }); }
+  if (!(await shown("input[aria-label='Search settings']"))) { await page.keyboard.press("ControlOrMeta+Comma"); await page.waitForSelector("input[aria-label='Search settings']", { timeout: 10000 }); }
   if (tab === "Labs") return openLabsTab(page);
   if (tab === "Tools for the agent") {
     // Go straight to Tools. Opening Agent first mounts Access and runs its deliberate 400 capability probe.
@@ -97,7 +97,7 @@ const option = (title) => page.locator(".pal-list [role='option']").filter({ has
 /** Whether the command palette lists a command with this title. Leaves the palette closed. */
 const paletteHas = async (title) => {
   await closeOverlays();
-  await page.keyboard.press("Meta+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.waitForSelector(".palette input[role='combobox']", { timeout: 8000 });
   await page.locator(".palette input[role='combobox']").fill(title);
   await sleep(500);
@@ -108,7 +108,7 @@ const paletteHas = async (title) => {
 };
 const paletteRun = async (title) => {
   await closeOverlays();
-  await page.keyboard.press("Meta+k");
+  await page.keyboard.press("ControlOrMeta+k");
   await page.waitForSelector(".palette input[role='combobox']", { timeout: 8000 });
   await page.locator(".palette input[role='combobox']").fill(title);
   await sleep(500);
@@ -173,15 +173,15 @@ try {
 
   // wipe: the palette offers the wipe, and running it lands on the other theme.
   await lab("wipe", {
-    present: async () => (await paletteHas("Wipe to dark theme")) || (await paletteHas("Wipe to light theme")),
+    present: async () => (await paletteHas("Sweep to dark theme")) || (await paletteHas("Sweep to light theme")),
     act: async () => {
       const theme = () => page.evaluate(() => (document.documentElement.classList.contains("dark") ? "dark" : "light"));
       const before = await theme();
-      await paletteRun(before === "dark" ? "Wipe to light theme" : "Wipe to dark theme");
+      await paletteRun(before === "dark" ? "Sweep to light theme" : "Sweep to dark theme");
       await until("the theme to change", async () => (await theme()) !== before, 5000);
       await snap("labs-wipe-after");
       const mid = await theme();
-      await paletteRun(mid === "dark" ? "Wipe to light theme" : "Wipe to dark theme");
+      await paletteRun(mid === "dark" ? "Sweep to light theme" : "Sweep to dark theme");
       await until("the theme to change back", async () => (await theme()) === before, 5000);
     },
   });
@@ -262,8 +262,7 @@ try {
     present: async () => {
       // Glide needs two views to glide between: two panes, Settings in one and the dashboard in the other.
       await closeOverlays();
-      const two = page.getByRole("button", { name: "2 panes", exact: true });
-      if (await two.count()) { await two.first().click(); await sleep(500); }
+      await setPanes(page, 2); await sleep(500);
       const empty = page.getByText("Open something here", { exact: true });
       if (await empty.count()) { await empty.first().locator("xpath=..").getByRole("button", { name: "Library" }).click(); await sleep(800); }
       return paletteHas("Glide between apps");

@@ -27,9 +27,10 @@ async function session({ pair, viewport }) {
   await page.locator('[data-app-id="dev.mini.browser"]').first().click();
   await page.waitForTimeout(2500);
   const frames = () => page.frames().filter((f) => f.url().includes("/_grant/"));
-  const go = async (url) => { const ab = frames()[0].getByPlaceholder(/Search or enter/); await ab.click(); await ab.fill(url); await page.keyboard.press("Enter"); await page.waitForTimeout(2500); };
+  // A new tab's own page has the address box.
+  const go = async (url) => { const ab = frames()[0].locator("form.start-search input").first(); await ab.click(); await ab.fill(url); await ab.press("Enter"); await page.waitForTimeout(2500); };
   await go(`${origin}/one`);
-  await page.keyboard.press("Meta+t"); await page.waitForTimeout(1200);
+  await page.keyboard.press("ControlOrMeta+t"); await page.waitForTimeout(1200);
   await go(`${origin}/two`);
   return {
     s, page, host, frames, go,
@@ -82,7 +83,7 @@ checks.push(["pair on: tapping the tab in front gives it the whole window; Resto
   console.log("      panes before/after tap", before, one);
   await shot(P.page, "tabs-tapped");
   assert(one < before, `tap did not give the tab the whole window (${before} -> ${one})`);
-  await P.page.keyboard.press("Meta+k"); await P.page.waitForTimeout(600);
+  await P.page.keyboard.press("ControlOrMeta+k"); await P.page.waitForTimeout(600);
   await P.page.keyboard.type("Restore Pair split"); await P.page.waitForTimeout(600);
   await P.page.keyboard.press("Enter"); await P.page.waitForTimeout(2500);
   const back = (await P.panes()).length;

@@ -114,7 +114,7 @@ await run("talkpoint", s, [
     assert((await marks()) === 1, "no pin before switch-off");
     await labsOpen();
     // The layer sits over the stage, so the pointer cannot reach the switch while it is up; the keyboard can.
-    const sw = page.getByRole("switch", { name: "Talk and point", exact: true });
+    const sw = page.getByRole("switch", { name: "Talk and point", exact: true }).last();
     await sw.focus();
     await page.keyboard.press("Space");
     await page.waitForTimeout(500);

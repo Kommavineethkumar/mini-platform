@@ -1,11 +1,12 @@
 // Live check of the Cairn lab: off -> on -> stone drafted on leaving a pane -> reload and reopen -> off.
-import { boot, installForMe, shot, setLab, openLabs, openLibrary, reload } from "./lib.mjs";
+import { boot, shot, setLab, openLabs, reload } from "./lib.mjs";
+import { setPanes } from "../lib.mjs";
 
 const s = await boot();
 const { page } = s;
 const log = (...a) => console.log(...a);
 const palette = async (q) => {
-  await page.keyboard.press("Meta+k");
+  await page.keyboard.press("ControlOrMeta+k");
   const box = page.getByRole("combobox", { name: /Search, open or ask/ });
   await box.waitFor();
   const chip = page.locator(".pal-scope, [class*=scope]").filter({ hasText: /^in / }).first();
@@ -16,14 +17,11 @@ const palette = async (q) => {
 };
 const rows = async () => (await page.locator(".pal-item").allInnerTexts()).map((x) => x.replace(/\n/g, " | ").slice(0, 90));
 const closePal = async () => { for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); } };
+// Installing by hand is the Library's own check (labs-core-1 touch, talkpoint); here it only has to be there.
 const install = async (name) => {
-  await openLibrary(page);
-  await page.getByPlaceholder("Search library").waitFor();
-  await page.getByPlaceholder("Search library").fill(name);
-  await page.waitForTimeout(500);
-  await page.locator(`button[aria-label="Install ${name}"]`).first().click();
-  await installForMe(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await s.host.install(`dev.mini.${name.toLowerCase()}`);
+  await page.reload();
+  await page.locator(`.app-btn[aria-label="${name}"]`).first().waitFor({ state: "attached" });
 };
 const stonesStorage = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => /cairn/i.test(k)).map(([k, v]) => `${k}=${v.slice(0, 400)}`));
 try {
@@ -50,7 +48,7 @@ try {
   await page.clock.runFor(31_000);
   await shot(page, "cairn-3-notes-open");
   log("top buttons:", JSON.stringify(await page.locator("header button, .topbar button, [class*=top] button").evaluateAll((b) => b.map((x) => x.getAttribute("aria-label") || x.title).filter(Boolean).slice(0, 30))));
-  await page.getByRole("button", { name: "2 panes", exact: true }).first().click();
+  await setPanes(page, 2);
   await page.waitForTimeout(800);
   await shot(page, "cairn-3b-split");
   log("regions:", JSON.stringify(await page.locator("[role=region]").evaluateAll((r) => r.map((x) => x.getAttribute("aria-label")))));

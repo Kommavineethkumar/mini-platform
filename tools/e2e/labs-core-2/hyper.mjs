@@ -21,7 +21,7 @@ const gotoShortcuts = async () => {
 let fails = 0;
 const check = (n, c, d) => { console.log(c ? "ok  " : "FAIL", n, c ? "" : JSON.stringify(d)); if (!c) fails++; };
 try {
-  await setLab(page, "Hyper key", false);
+  await setLab(page, "A spare key for shortcuts", false);
   await page.keyboard.press("Escape");
   await hold(); await page.waitForTimeout(700);
   let d = await st(); check("off: holding the four modifiers lights no map", !d.map && d.chips === 0, d);
@@ -31,7 +31,7 @@ try {
   await page.keyboard.press("Escape");
   await gotoShortcuts(); d = await st(); await shot(page, "hy2-off-shortcuts");
   check("off: Shortcuts shows no Hyper controls", !d.caps && !d.keep, d);
-  await setLab(page, "Hyper key", true);
+  await setLab(page, "A spare key for shortcuts", true);
   await gotoShortcuts(); d = await st(); await shot(page, "hy2-on-shortcuts");
   check("on: Shortcuts shows Caps Lock and Keep the map lit", d.caps && d.keep, d);
   const sw = page.getByRole("switch", { name: "Keep the map lit" });
@@ -40,7 +40,7 @@ try {
   check("on: Keep the map lit shows the map with nothing held", d.map && d.chips > 0, d);
   await sw.click(); await page.waitForTimeout(400);
   d = await st(); check("on: turning Keep the map lit off removes the map", !d.map, d);
-  await setLab(page, "Hyper key", false); await page.waitForTimeout(300);
+  await setLab(page, "A spare key for shortcuts", false); await page.waitForTimeout(300);
   await hold(); await page.waitForTimeout(700);
   d = await st(); check("off again: holding the modifiers lights no map", !d.map, d);
   await release();

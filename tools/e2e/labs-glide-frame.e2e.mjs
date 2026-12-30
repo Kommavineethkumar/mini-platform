@@ -8,7 +8,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { startRealHost, openLabsMore } from "./lib.mjs";
+import { openFromAllApps, openLabsTab, setPanes, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const shots = process.env.MINI_SHOTS ?? "/tmp/mini-sdk-shots";
@@ -54,17 +54,7 @@ const isOn = async () => (await labSwitch.getAttribute("aria-checked")) === "tru
 /** Flip the lab on the real Labs page (Settings > Labs), and wait for the switch to say so. */
 const setLab = async (on) => {
   await closeOverlays();
-  if (!(await shown("input[aria-label='Search settings']"))) {
-    // From the shell's own chrome, so the shortcut does not depend on what an app frame forwards.
-    await page.getByRole("complementary", { name: "Sidebar" }).click({ position: { x: 6, y: 300 } }).catch(() => {});
-    await page.keyboard.press("Meta+Comma");
-    await page.waitForSelector("input[aria-label='Search settings']", { timeout: 10000 });
-  }
-  let t = page.getByRole("tab", { name: "Labs", exact: true });
-  if (!(await t.count())) t = page.getByRole("button", { name: "Labs", exact: true });
-  if (!(await t.count())) t = page.getByText("Labs", { exact: true });
-  await t.first().click({ timeout: 10000 });
-  await openLabsMore(page);
+  await openLabsTab(page);
   await labSwitch.waitFor({ timeout: 10000 });
   await labSwitch.scrollIntoViewIfNeeded();
   if ((await isOn()) !== on) {
@@ -82,10 +72,7 @@ const openApp = async (app, name) => {
   await closeOverlays();
   const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
   if (await pinned.count()) await pinned.first().click({ timeout: 15000 });
-  else {
-    await page.getByRole("button", { name: /All apps/ }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click({ timeout: 15000 });
-  }
+  else await openFromAllApps(page, app);
   await until(`${name}'s frame`, async () => !!appFrame(app), 30000);
   await appFrame(app).waitForSelector("#app > *", { timeout: 15000 });
   await sleep(600);
@@ -117,8 +104,7 @@ try {
   await page.goto(host.url);
   await boot();
   // Glide needs two views to glide between: two panes, the Terminal in one and Notes in the other.
-  const two = page.getByRole("button", { name: "2 panes", exact: true });
-  if (await two.count()) { await two.first().click(); await sleep(500); }
+  await setPanes(page, 2); await sleep(500);
   await openApp(TERMINAL, "Terminal");
   await openApp(NOTES, "Notes");
   await watchKeys(NOTES);

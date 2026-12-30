@@ -8,11 +8,11 @@ const wait = (ms) => page.waitForTimeout(ms);
 const toastCount = () => page.locator(".mini-toast").count();
 const lineCount = () => page.locator(".tide").count();
 
-// A real notice: flipping a lab on the Labs page raises one. "Hyper key" is not under test; it is left off at the end.
+// A real notice: flipping a lab on the Labs page raises one. "A spare key for shortcuts" is not under test; it is left off at the end.
 let stainOn = false;
 async function raise() {
   stainOn = !stainOn;
-  await setLab(page, "Hyper key", stainOn);
+  await setLab(page, "A spare key for shortcuts", stainOn);
   await page.locator(".mini-toast").first().waitFor();
 }
 async function clearToasts() { await page.mouse.move(5, 5); await wait(5500); }
@@ -30,20 +30,18 @@ const unhide = () => page.evaluate(() => {
   delete document.visibilityState; delete document.hidden;
   document.dispatchEvent(new Event("visibilitychange"));
 });
-const toastBox = async () => { const b = await page.locator(".mini-toast").first().boundingBox(); assert(b, "no toast box"); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 
 await run("tide", s, [
   ["Tide is on in a fresh profile, Missed notices is off, and there is no line", async () => {
     await openLabs(page);
-    assert(await labIsOn(page, "Tide"), "Tide was off in a fresh profile");
+    assert(await labIsOn(page, "Notices that wait while you read"), "Tide was off in a fresh profile");
     assert(!(await labIsOn(page, "Missed notices")), "Missed notices was on in a fresh profile");
     assert((await lineCount()) === 0, "a tide line was drawn with Missed notices off");
   }],
   ["Tide on: a toast shows its countdown and stays while pointed at, then goes once the pointer leaves", async () => {
     await raise();
     assert((await page.locator(".mini-toast .tbar").count()) > 0, "no countdown bar on a toast with Tide on");
-    const { x, y } = await toastBox();
-    await page.mouse.move(x, y);
+    await page.locator(".mini-toast").first().hover(); // waits until it has settled in its place
     await wait(6500);
     assert((await toastCount()) > 0, "the toast timed out while the pointer was on it");
     await shot(page, "tide-on-hover");
@@ -104,7 +102,7 @@ await run("tide", s, [
     await page.locator(".tide-count").click();
     await page.locator(".tide-tray").waitFor();
     const rows = await page.locator(".tide-tray .tide-text").allInnerTexts();
-    assert(rows.length === 1 && /Hyper/i.test(rows[0]), `tray rows: ${JSON.stringify(rows)}`);
+    assert(rows.length === 1 && /A spare key for shortcuts/.test(rows[0]), `tray rows: ${JSON.stringify(rows)}`);
     await wait(600); // the tray fades in; a shot taken at once catches it at opacity 0
     await shot(page, "tide-line-open");
     await page.getByRole("button", { name: "Clear all" }).click();
@@ -132,19 +130,24 @@ await run("tide", s, [
     await clearToasts();
     assert((await lineCount()) === 0, "a line is drawn with Tide off");
   }],
-  ["Tide off: plain toast, no countdown, pointing changes nothing, plain clock", async () => {
+  // Without the lab the shell's own timer waits the same way (state/store.ts `holdToasts`); what the lab adds is the time left.
+  ["Tide off: plain toast, no countdown, and it too stays while pointed at", async () => {
     await raise();
     assert((await page.locator(".mini-toast .tbar").count()) === 0, "countdown bar with Tide off");
-    const { x, y } = await toastBox();
-    await page.mouse.move(x, y);
-    await page.locator(".mini-toast").first().waitFor({ state: "detached", timeout: 7500 });
+    await page.locator(".mini-toast").first().hover();
+    await wait(6500);
+    assert((await toastCount()) > 0, "the toast went from under the pointer");
     await page.mouse.move(5, 5);
+    await page.locator(".mini-toast").first().waitFor({ state: "detached", timeout: 12000 });
   }],
-  ["Tide off: a hidden window does not hold a toast", async () => {
+  ["Tide off: a toast does not go while the window is hidden, and goes after it is shown", async () => {
     await raise();
     await hide();
-    await page.locator(".mini-toast").first().waitFor({ state: "detached", timeout: 7500 });
-    await unhide();
+    try {
+      await wait(6500);
+      assert((await toastCount()) > 0, "the toast went while the window was hidden");
+    } finally { await unhide(); }
+    await page.locator(".mini-toast").first().waitFor({ state: "detached", timeout: 12000 });
   }],
   ["Tide off: an away notice never collects, even with Missed notices on", async () => {
     await raise();
@@ -188,7 +191,7 @@ await run("tide", s, [
     await setLab(page, "Missed notices", true);
     await reload(page);
     await openLabs(page);
-    assert(await labIsOn(page, "Tide"), "Tide off after reload");
+    assert(await labIsOn(page, "Notices that wait while you read"), "Tide off after reload");
     assert(await labIsOn(page, "Missed notices"), "Missed notices off after reload");
   }],
   ["Everything off again: nothing drawn", async () => {
@@ -198,6 +201,6 @@ await run("tide", s, [
     assert((await lineCount()) === 0, "line left");
     await reload(page);
     await openLabs(page);
-    assert(!(await labIsOn(page, "Tide")), "Tide on after turning it off and reloading");
+    assert(!(await labIsOn(page, "Notices that wait while you read")), "Tide on after turning it off and reloading");
   }],
 ]);

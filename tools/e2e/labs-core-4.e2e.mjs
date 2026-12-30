@@ -8,7 +8,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, shots, snap, startRealHost } from "./lib.mjs";
+import { check, done, setPanes, shots, snap, startRealHost } from "./lib.mjs";
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = arg("--binary") ?? process.env.MINI_E2E_BINARY;
@@ -45,21 +45,22 @@ try {
 
   const palette = page.locator(".pal, [role=dialog]:has([role=listbox])").first();
   const closePalette = async () => { for (let i = 0; i < 3 && await page.locator("[role=option]").count(); i++) { await page.keyboard.press("Escape"); await sleep(250); } };
-  /** Open the palette, type, and return the titles it lists. */
+  /** Open the palette, type, and return the titles it lists. A lab that is off is still found by name, as its row in Settings ("Labs · …"):
+   *  that is not the command, so it is left out. */
   async function search(text) {
     await closePalette();
     await page.keyboard.press(`${mod}+k`);
     await page.locator("[role=combobox], .pal input").first().waitFor({ timeout: 5000 });
     await page.keyboard.type(text, { delay: 15 });
     await sleep(700);
-    return page.locator("[role=option]").evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()));
+    return page.locator("[role=option]").evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()).filter((t) => !t.startsWith("Labs · ")));
   }
   const lists = (rows, title) => rows.some((r) => r.includes(title));
   /** Run the palette command with this title. */
   async function run(title) {
     const rows = await search(title);
     assert(lists(rows, title), `the palette does not list "${title}" (it lists: ${rows.slice(0, 4).join(" | ")})`);
-    await page.locator("[role=option]", { hasText: title }).first().click();
+    await page.locator("[role=option]").filter({ hasText: title, hasNotText: /^\s*Labs · / }).first().click();
     await sleep(700);
   }
   const want = (id) => !only || only.includes(id);
@@ -78,7 +79,8 @@ try {
   /** Every key this window keeps on the device, so a lab that is off again can be shown to have left none behind. */
   const kept = () => page.evaluate(() => [...Object.keys(localStorage).map((k) => `local:${k}`), ...Object.keys(sessionStorage).map((k) => `session:${k}`)].sort());
   const leftBehind = async (before, allowed = []) => (await kept()).filter((k) => !before.includes(k) && !allowed.some((a) => k.includes(a)));
-  const frameOf = (appId) => page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${appId}/`));
+  // The app's own page: Mini may also hold a hidden view of it (a widget, the session).
+  const frameOf = (appId) => page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${appId}/`) && new URL(f.url()).searchParams.get("view") === "main");
   const toastUndo = () => page.locator(".toasts").getByRole("button", { name: "Undo" }).last();
   const ground = () => page.evaluate(() => { const c = getComputedStyle(document.documentElement); return ["--ground", "--raised", "--ink", "--accent"].map((v) => c.getPropertyValue(v).trim()).join("|"); });
 
@@ -137,7 +139,8 @@ try {
     await closePalette();
     await lab("quiet", true);
     await run("Start a quiet hour");
-    const chip = page.locator('[data-testid="quiet-chip"]');
+    // The top bar says a running hour with the dot on Controls and in its name.
+    const chip = page.getByRole("button", { name: /^Controls: .*Quiet hour.* on$/ });
     await chip.waitFor({ timeout: 5000 });
     const settings = await api("GET", "/api/v1/settings");
     assert(JSON.stringify(settings).includes("dnd"), "Do Not Disturb was not written for the hour");
@@ -298,7 +301,7 @@ try {
   if (want("cables")) await step("cables: only a plug you make carries a selection across, it can be taken back, and off leaves nothing", async () => {
     if (await panes() > 1) { await run("Restore default layout"); await sleep(500); }
     if (!await panes()) await openApp("Notes");
-    await page.getByRole("button", { name: "2 panes", exact: true }).click(); await sleep(800);
+    await setPanes(page, 2); await sleep(800);
     await page.locator(".slot-empty .home-app", { hasText: "Agent" }).first().click(); await sleep(2500);
     assert(await panes() === 2, `expected Notes beside Agent, found ${await panes()} pane(s)`);
     assert(await page.locator(".cable-port, .cable-svg").count() === 0, "ports or cables show with the lab off");
@@ -341,7 +344,8 @@ try {
         const sel = getSelection();
         sel.removeAllRanges();
         sel.addRange(r);
-        return;
+        // Words a drag cannot select (user-select: none) read as nothing: go on to the next run.
+        if (String(sel).trim().length >= 4) return;
       }
     });
     await sleep(2600);
@@ -398,12 +402,9 @@ try {
     await load();
     if (!await panes()) await openApp("Notes");
     if (await panes() > 1) { await run("Restore default layout"); await sleep(500); }
-    // A view left out of sight by the check before comes back with the split, so ask for one more pane than is filled.
+    // The home page is the first empty pane: the views on screen go out of sight, and none is closed.
     const emptyPane = async () => {
-      for (const n of [2, 3, 4]) {
-        if (await page.locator(".slot-empty").count()) return;
-        await page.getByRole("button", { name: `${n} panes`, exact: true }).click(); await sleep(800);
-      }
+      if (!await page.locator(".slot-empty").count()) await run("Home");
       await page.locator(".slot-empty").first().waitFor({ timeout: 5000 });
     };
     await emptyPane();
@@ -444,20 +445,21 @@ try {
   });
 
   if (want("fifteen")) await step("fifteen: setup's first screen asks for the sentence only while the lab is on", async () => {
+    // Settings' Welcome tour no longer is setup. Setup left half-way comes back by itself after a reload, so that is what is put here.
     const open = async () => {
-      // Setup that was left half-way comes back by itself after a reload, with the sidebar held still behind it.
-      if (await page.locator(".onb-hello").count()) return;
-      await page.getByRole("button", { name: "Settings" }).first().click(); await sleep(900);
-      const again = page.locator('[data-setting="welcome-tour"] button').first();
-      await again.waitFor({ timeout: 8000 });
-      await again.click(); await sleep(1200);
+      await page.evaluate(() => { localStorage.setItem("mini.onboarded", "false"); localStorage.setItem("mini.onboarding.progress", JSON.stringify({ step: "welcome" })); });
+      await load();
+      await page.locator(".onb-hello").first().waitFor({ timeout: 8000 });
     };
+    const leave = async () => { await page.getByRole("button", { name: "Skip for now" }).first().click(); await sleep(900); };
     await open();
     assert(await page.locator(".fif-sentence").count() === 0, "the sentence shows with the lab off");
+    await leave();
     await lab("fifteen", true);
-    await load(); await open();
+    await open();
     await page.locator(".fif-sentence").first().waitFor({ timeout: 6000 });
     await snapBoth("core-4-fifteen");
+    await leave();
     await lab("fifteen", false);
   });
 

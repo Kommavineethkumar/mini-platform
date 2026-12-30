@@ -1,17 +1,9 @@
 // Live Pair checks: two real apps, the shell's sidebar, its palette and the Labs switch.
-import { assert, boot, installForMe, labIsOn, openLabs, openLibrary, reload, run, setLab, shot } from "./lib.mjs";
+import { assert, boot, labIsOn, openLabs, reload, run, setLab, shot } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
 
-async function install(app, open) {
-  await openLibrary(page);
-  await page.getByPlaceholder("Search library").fill(app);
-  await page.getByRole("button", { name: `Install ${app}`, exact: true }).first().click();
-  await installForMe(page);
-  await page.getByRole("button", { name: `Open ${app}`, exact: true }).waitFor();
-  await page.getByRole("button", { name: open ? `Open ${app}` : "Done", exact: true }).click();
-}
 const icon = (id) => page.locator(`.app-btn[data-app-id="dev.mini.${id}"]:visible`);
 const box = async (id) => {
   const b = await icon(id).boundingBox();
@@ -60,8 +52,9 @@ async function off(fresh = false) {
 }
 
 try {
-  await install("Notes", false);
-  await install("Files", true);
+  for (const app of ["notes", "files"]) await s.host.install(`dev.mini.${app}`);
+  await page.reload();
+  await icon("files").click();
   await expectStage(["Files"]);
 } catch (e) { await s.close(); throw e; }
 
@@ -69,12 +62,12 @@ let pairIds;
 await run("pair", s, [
   ["off: dragging does not split or highlight, and the palette cannot restore a split", async () => {
     await openLabs(page);
-    assert(!(await labIsOn(page, "Pair")), "Pair was on in a fresh profile");
+    assert(!(await labIsOn(page, "Drag two apps together")), "Pair was on in a fresh profile");
     await off(true);
   }],
   ["on: drag highlights only the other app; Escape cancels without splitting", async () => {
     await setLab(page, "Drag two apps together", true);
-    assert(await labIsOn(page, "Pair"), "Pair not on");
+    assert(await labIsOn(page, "Drag two apps together"), "Pair not on");
     await icon("files").click();
     const before = await expectStage(["Files"]);
     await hold("notes", "files");
@@ -117,7 +110,7 @@ await run("pair", s, [
     await page.mouse.up();
     assert(String(await expectStage(["Notes", "Files"])) === String(pairIds), "self-drop changed the split");
   }],
-  ["reload keeps the switch on", async () => { await reload(page); await openLabs(page); assert(await labIsOn(page, "Pair"), "off after reload"); }],
+  ["reload keeps the switch on", async () => { await reload(page); await openLabs(page); assert(await labIsOn(page, "Drag two apps together"), "off after reload"); }],
   ["off again: no highlight, split or palette command", async () => {
     await setLab(page, "Drag two apps together", false);
     await off();

@@ -1,5 +1,5 @@
 // Live check of the Mise en place lab: empty pane off/on, "Get panes ready for", Set it up, Put it back (one undo restores exactly).
-import { boot, installForMe, shot, setLab, openLabs, openLibrary } from "./lib.mjs";
+import { boot, shot, setLab, openLabs } from "./lib.mjs";
 
 const s = await boot();
 const { page } = s;
@@ -7,7 +7,7 @@ const log = (...a) => console.log(...a);
 let failed = 0;
 const check = (name, ok, extra = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name} ${extra}`); if (!ok) failed++; };
 const palette = async (q) => {
-  await page.keyboard.press("Meta+k");
+  await page.keyboard.press("ControlOrMeta+k");
   const box = page.getByRole("combobox", { name: /Search, open or ask/ });
   await box.waitFor();
   const chip = page.locator(".pal-scope, [class*=scope]").filter({ hasText: /^in / }).first();
@@ -18,14 +18,11 @@ const palette = async (q) => {
 };
 const rows = async () => (await page.locator(".pal-item").allInnerTexts()).map((x) => x.replace(/\n/g, " | ").slice(0, 120));
 const closePal = async () => { for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(150); } };
+// Installing by hand is the Library's own check (labs-core-1 touch, talkpoint); here it only has to be there.
 const install = async (name) => {
-  await openLibrary(page);
-  await page.getByPlaceholder("Search library").waitFor();
-  await page.getByPlaceholder("Search library").fill(name);
-  await page.waitForTimeout(500);
-  await page.locator(`button[aria-label="Install ${name}"]`).first().click();
-  await installForMe(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await s.host.install(`dev.mini.${name.toLowerCase()}`);
+  await page.reload();
+  await page.locator(`.app-btn[aria-label="${name}"]`).first().waitFor({ state: "attached" });
 };
 // What the stage looks like: the panes (aria-label of each region / pane) and the grid.
 const layoutSig = () => page.evaluate(() => {

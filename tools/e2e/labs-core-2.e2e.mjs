@@ -9,13 +9,18 @@
 // go to MINI_SHOTS (default: a folder in the system temp directory). CHROME picks the browser; see
 // labs-core-2/lib.mjs for why the managed Google Chrome in /Applications is refused.
 import { spawn } from "node:child_process";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "labs-core-2");
 // tide.mjs covers tideline too; the rest are one flag each.
 const ALL = ["tide", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "tabs", "talkpoint", "mise"];
+// `--binary path` and `--packages-dir path` say the same as MINI_E2E_BINARY and PKGDIR, as in the other scripts.
 const asked = process.argv.slice(2);
+for (const [flag, name] of [["--binary", "MINI_E2E_BINARY"], ["--packages-dir", "PKGDIR"]]) {
+  const i = asked.indexOf(flag);
+  if (i >= 0) process.env[name] = resolve(asked.splice(i, 2)[1] ?? "");
+}
 const unknown = asked.filter((name) => !ALL.includes(name));
 if (unknown.length) {
   console.error(`unknown script: ${unknown.join(", ")} (known: ${ALL.join(", ")})`);
@@ -26,7 +31,7 @@ if (unknown.length) {
 const SAYS_FAILED = /(^|[\s:>])(FAIL|FAILED|ERR)\b|\b[1-9]\d* failed\b/;
 
 const runOne = (name) =>
-  new Promise((resolve) => {
+  new Promise((ok) => {
     const child = spawn(process.execPath, [join(here, `${name}.mjs`)], { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     const take = (chunk) => {
@@ -35,7 +40,7 @@ const runOne = (name) =>
     };
     child.stdout.on("data", take);
     child.stderr.on("data", take);
-    child.on("close", (code) => resolve(code === 0 && !out.split("\n").some((line) => SAYS_FAILED.test(line))));
+    child.on("close", (code) => ok(code === 0 && !out.split("\n").some((line) => SAYS_FAILED.test(line))));
   });
 
 const failed = [];
