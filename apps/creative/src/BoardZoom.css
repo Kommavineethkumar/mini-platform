@@ -2,6 +2,8 @@
    the map at the bottom right. Kit tokens only, so it reads in light and dark. The board is scaled with a transform, so the
    cards keep every press, drag and key; the lanes stop scrolling one by one and the whole board scrolls together. */
 .creative-app .board-frame { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+/* The Add pill (Labs) rests over the top of the board: the board as one plane would cover it, and take its press. */
+.creative-app .work > .pour-dock:not([data-open], [data-thirsty]) { z-index: 1; } /* style-ok: local stacking, over this board and nothing else */
 .creative-app .board-view { position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; cursor: grab; touch-action: pan-x pan-y; }
 .creative-app .board-view.panning { cursor: grabbing; user-select: none; }
 .creative-app .board-view.panning * { cursor: grabbing; }

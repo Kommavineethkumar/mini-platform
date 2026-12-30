@@ -72,6 +72,14 @@ try {
     await frame.locator("[role=menu]").first().waitFor({ state: "detached" });
   });
 
+  await check("the Add pill over the board can be pressed, and Escape closes it", async () => {
+    await frame.locator(".pour-pill").click();
+    await frame.locator(".pour-dock[data-open]").waitFor();
+    await snap(page, "creative-labs-add");
+    await page.keyboard.press("Escape");
+    await frame.locator(".pour-dock[data-open]").waitFor({ state: "detached" });
+  });
+
   await check("what a card's menu opens stays once the menu has closed", async () => {
     await cardMenu(IDEAS[3], /action/i);
     const who = frame.getByRole("dialog", { name: "Action item" });
