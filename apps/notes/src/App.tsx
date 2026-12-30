@@ -227,6 +227,10 @@ export function App() {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const composition = useRef<HTMLTextAreaElement | null>(null);
   const composingNote = (): boolean => !!composition.current && composition.current === taRef.current;
+  /** The page is about to go (Mini quits, a new version of Notes, the view closes). */
+  const leaving = useRef(false);
+  /** A word is being put together, so a save waits for it, unless there is no later. */
+  const midWord = (): boolean => composingNote() && !leaving.current;
   // A table another app wrote, or a report whose figures say where they are from, is made to be read, so such a note opens laid out, this once: the mode picked for the other notes stays.
   const openId = sel.kind === "note" ? sel.id : null;
   const laidOut = useMemo(() => handed !== null && handed === openId && (mayHoldFacts(draft) || noteBlocks(draft).some((b) => b.kind === "table")), [handed, openId]);
@@ -412,7 +416,7 @@ export function App() {
   syncRef.current ??= createNoteSync({
     open: () => (selRef.current.kind === "note" ? selRef.current.id : null),
     mine: () => pending.current ?? draftRef.current,
-    unsynced, composing: composingNote, conflict: () => conflictRef.current, showConflict, by: () => lastBy.current, notice: setError,
+    unsynced, composing: midWord, conflict: () => conflictRef.current, showConflict, by: () => lastBy.current, notice: setError,
     show: (text) => { undo.current?.joined(); swapText(taRef.current, text); draftRef.current = text; setDraft(text); },
     queue: (text, soon) => {
       window.clearTimeout(timer.current);
@@ -426,7 +430,7 @@ export function App() {
   /** The open note of this device, and the version its text was made on (ownNote.ts). */
   const ownNoteRef = useRef<ReturnType<typeof createOwnNote>>();
   ownNoteRef.current ??= createOwnNote({
-    get: api.get, update: api.update, composing: composingNote,
+    get: api.get, update: api.update, composing: midWord,
     typed: () => { const text = pending.current; if (text !== null) { window.clearTimeout(timer.current); pending.current = null; } return text; },
     show: (text) => { swapText(taRef.current, text); draftRef.current = text; setDraft(text); },
     heldBack: (now) => batonS.batonOnRef.current && now.editedBy === "agent",
@@ -562,7 +566,7 @@ export function App() {
     chain.current = chain.current.then(async () => {
       if (store.current === api && uncheckedSave.current) return false;
       if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
-      if (composingNote()) return false;
+      if (midWord()) return false;
       // While two versions disagree nothing is sent: the person's text stays in the editor until they choose.
       if (conflictRef.current) { setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false; }
       let text = pending.current;
@@ -779,7 +783,8 @@ export function App() {
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
     // endregion
     // Mini is quitting, or a new version of Notes comes in: the frame goes in a moment, however long the typing has gone on.
-    const offLast = mini.on("lifecycle", ({ state }) => { if (state === "discarding") void flush(); });
+    const lastSave = () => { leaving.current = true; void flush().finally(() => { leaving.current = false; }); };
+    const offLast = mini.on("lifecycle", ({ state }) => { if (state === "discarding") lastSave(); });
     // A note made or changed elsewhere (by the Agent, or in another Notes view) joins the list while it is on screen too. The one
     // open here is read by itself: most of its changes are this view's own saves, and then it reads as it does on screen.
     let follow = 0, followOpen = 0;
@@ -812,7 +817,7 @@ export function App() {
     });
     const onFocus = refreshOnReturn;
     const onBlur = () => { returning.current = null; };
-    const onHide = () => { void flush(); };
+    const onHide = lastSave;
     window.addEventListener("focus", onFocus); window.addEventListener("pagehide", onHide);
     window.addEventListener("blur", onBlur);
     const offSet = mini.on("settings", () => setNotes((c) => (c ? order(c) : c)));

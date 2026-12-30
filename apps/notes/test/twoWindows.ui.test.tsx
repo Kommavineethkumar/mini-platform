@@ -136,3 +136,17 @@ it("saves what was typed last when Mini quits or a new version of Notes comes in
   await act(async () => { for (const tell of [...(at.listeners.get("lifecycle") ?? [])]) tell({ state: "discarding" }); await vi.advanceTimersByTimeAsync(20); });
   expect((await stored()).text).toBe("Trip\n- tickets\n- hotel\n- the last words\n");
 });
+
+it("saves a word that is still being put together, and all before it, when Mini quits or the page goes", async () => {
+  for (const go of [() => { for (const tell of [...(at.listeners.get("lifecycle") ?? [])]) tell({ state: "discarding" }); }, () => { window.dispatchEvent(new Event("pagehide")); }]) {
+    const before = (await stored()).text;
+    await act(async () => { editor().dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+    await type(`${before}- \u65c5\u884c \u307b\u3066\u308b\n`);
+    await pass(3_000);
+    expect((await stored()).text).toBe(before); // not under the person's hands
+    await act(async () => { go(); await vi.advanceTimersByTimeAsync(20); });
+    expect((await stored()).text).toBe(`${before}- \u65c5\u884c \u307b\u3066\u308b\n`);
+    await act(async () => { editor().dispatchEvent(new Event("compositionend", { bubbles: true })); });
+    await pass(2_000);
+  }
+});
