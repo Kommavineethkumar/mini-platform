@@ -6,6 +6,8 @@
 //     is unit-testable and the agent actions (actions.ts) run on the same blocks the person reads.
 // Not ported: per-run fill colour (needs the operator list, which is the slow pass) and figure extraction.
 
+import { firstOf, goesStraightOn, lastOf } from "./unspaced";
+
 export const MODEL_VERSION = 1;
 
 /** One positioned run of text, as pdf.js `getTextContent()` gives it. */
@@ -121,14 +123,16 @@ export function normalizeSpans(spans: Span[]): Span[] {
 }
 export const spansText = (spans: Span[]) => spans.map((s) => s.t).join("");
 
-/** Join two lines of one paragraph: a line-end hyphen joins the word, anything else gets one space. */
+/** Join two lines of one paragraph: a line-end hyphen joins the word, a script without spaces goes straight on, anything else gets one space. */
 function joinSpans(a: Span[], b: Span[]): Span[] {
   if (!a.length) return b.map((s) => ({ ...s }));
   if (!b.length) return a.map((s) => ({ ...s }));
   const left = a.map((s) => ({ ...s }));
   const last = left[left.length - 1];
   const right = b.map((s) => ({ ...s }));
-  if (/\w-$/.test(last.t) && /^\w/.test(right[0].t)) { last.t = last.t.slice(0, -1); return normalizeSpans([...left, ...right]); }
+  // "Saint-" and "Malo", "COVID-" and "19" keep theirs.
+  if (/[\p{L}\p{N}_][-\u2010]$/u.test(last.t) && /^[\p{L}\p{N}_]/u.test(right[0].t)) { if (/^\p{Ll}/u.test(right[0].t)) last.t = last.t.slice(0, -1); return normalizeSpans([...left, ...right]); }
+  if (goesStraightOn(lastOf(last.t), firstOf(right[0].t))) return normalizeSpans([...left, ...right]);
   return normalizeSpans([...left, { t: " " }, ...right]);
 }
 /** Drop a leading list marker from a line's spans. */

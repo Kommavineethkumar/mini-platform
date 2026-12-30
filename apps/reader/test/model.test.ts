@@ -47,6 +47,17 @@ describe("reading model on synthetic pages", () => {
     expect(m.blocks.map((b) => b.text)).toEqual(["This sentence is wrapped with an international word and keeps going.", "Second paragraph starts after a gap."]);
   });
 
+  it.each([
+    ["a word with its own letters", ["Die geplante Ver-", "änderung gilt ab Mai."], "Die geplante Veränderung gilt ab Mai."],
+    ["a Russian word", ["Решение прави-", "тельства вступило в силу."], "Решение правительства вступило в силу."],
+    ["a hyphen that belongs", ["The road from Saint-", "Malo closed in the COVID-", "19 years."], "The road from Saint-Malo closed in the COVID-19 years."],
+    ["Chinese, which has no spaces", ["本合同自二〇二六年五月一日起生", "效，有效期为一年。", "期满后自动续约。"], "本合同自二〇二六年五月一日起生效，有效期为一年。期满后自动续约。"],
+    ["Japanese with a word in Latin letters", ["この契約は五月に始まり、Mini", "の利用は無料である。"], "この契約は五月に始まり、Mini の利用は無料である。"],
+    ["Korean, which has them", ["이 계약은 오월에", "시작한다."], "이 계약은 오월에 시작한다."],
+  ])("joins the lines of %s", (_what, lines, text) => {
+    expect(buildModel([page(lines.map((l, i) => run(l, 72, 700 - i * 14)))]).blocks.map((b) => b.text)).toEqual([text]);
+  });
+
   it("keeps a lead in larger type, set wider than the body, in one paragraph", () => {
     const body = (n: number) => run(`Body line number ${n} of ordinary running text here, long enough to be the body.`, 72, 600 - n * 14, 11);
     const m = buildModel([page([run("Four short pages to practise on, one thing", 72, 700, 13), run("to do in each of them.", 72, 680, 13), run("Another one.", 72, 640, 13), ...[0, 1, 2, 3].map(body)])]);

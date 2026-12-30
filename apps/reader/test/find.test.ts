@@ -24,6 +24,30 @@ describe("findInItems: the plan's cases", () => {
   it("ordinals count from 0 and matches do not overlap", () => expect(findInItems({ strs: ["aaaa"], eol: [false] }, "aa", { matchCase: false, wholeWord: false }).map(m => m.ordinal)).toEqual([0, 1]));
 });
 
+describe("findInItems: a word that a line's end cut", () => {
+  const lines = (...strs: string[]): PageItems => ({ strs, eol: strs.map(() => true) });
+  const at = (items: PageItems, q: string, o = ANY) => findInItems(items, q, o).map((m) => m.ranges.map((r) => items.strs[r.item]?.slice(r.start, r.end)));
+  it("is found whole, with the hyphen in the mark", () => {
+    const page = lines("The trans-", "lation of a well-", "known translation.");
+    expect(at(page, "translation")).toEqual([["trans-", "lation"], ["translation"]]);
+    expect(findInItems(page, "translation", ANY).map((m) => m.ordinal)).toEqual([0, 1]);
+    expect(at(page, "translation", WORD)).toHaveLength(2);
+    expect(at(page, "well-known")).toEqual([["well-", "known"]]);
+    expect(at(page, "trans")).toEqual([["trans"], ["trans"]]);
+    expect(findInItems(page, "translation", ANY)[0]?.snippet).toBe("The translation of a wellknown translation.");
+  });
+  it("is found in a script without spaces", () => {
+    expect(at(lines("今日の潮", "位は高い"), "潮位")).toEqual([["潮", "位"]]);
+    expect(at(lines("วันนี้น้ำ", "ขึ้นสูง"), "น้ำขึ้น")).toHaveLength(1);
+    expect(at(lines("오늘은 물이", "높다"), "물이 높다")).toHaveLength(1);
+  });
+  it("keeps the hyphen of a name, and leaves a dash alone", () => {
+    expect(at(lines("tides -", "and more"), "- and")).toHaveLength(1);
+    expect(at(lines("Saint-", "Malo"), "saint-malo")).toEqual([["Saint-", "Malo"]]);
+    expect(at(lines("Saint-", "Malo"), "saintmalo")).toEqual([]);
+  });
+});
+
 describe("findInItems: offsets", () => {
   it("finds Greek final sigma irrespective of case without changing source offsets", () => {
     const text = one("Ο μέσος και ΜΕΣΟΣ.");

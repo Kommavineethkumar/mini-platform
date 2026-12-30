@@ -5,6 +5,7 @@
 // pattern of either. Pure: no DOM, no SDK.
 import type { PageItems } from "../pdf";
 import { fold } from "../reading/queries";
+import { firstOf, goesStraightOn, lastOf } from "../reading/unspaced";
 
 /** Letters kept of one page: a page of a drawing or a data sheet can hold a whole book's worth. */
 export const PAGE_CHARS = 60_000;
@@ -27,6 +28,7 @@ export function pageText(items: PageItems, heights: readonly number[] = []): str
       if (height > 0) size = height;
       if (apart) out += "\n";
       else if (ended && LINE_HYPHEN.test(out) && A_WORD.test(words)) { if (GOES_ON.test(words)) out = out.slice(0, -1); } // "Saint-" and "Malo" keep theirs
+      else if (out && ended && goesStraightOn(lastOf(out), firstOf(words))) { /* a script without spaces: the line ended in the middle of a word */ }
       else if (out && (ended || space || s.startsWith(" "))) out += " ";
       out += words;
       ended = false;

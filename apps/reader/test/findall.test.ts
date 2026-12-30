@@ -23,6 +23,10 @@ describe("a page's words", () => {
     expect(pageText(lines("The har-", "bour of Saint-", "Malo is \ufb01ne."))).toBe("The harbour of Saint-Malo is fine.");
     expect(pageText({ strs: ["Ti", "des ", "", "rise"], eol: [false, false, false, true] })).toBe("Tides rise");
   });
+  it("goes on without a space where the script has none", () => {
+    expect(pageText(lines("今日の潮", "位は高い。", "Mini で見る"))).toBe("今日の潮位は高い。 Mini で見る");
+    expect(find("潮位", pageText(lines("今日の潮", "位は高い"))).pages).toBe(1);
+  });
   it("keeps a title of larger letters apart from the text under it", () => {
     const text = pageText(lines("Tides", "A harbour keeps time."), [18, 12]);
     expect(find("harbour", text).passages[0]).toMatchObject({ text: "A harbour keeps time.", before: false, after: false });

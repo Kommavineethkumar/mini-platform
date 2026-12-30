@@ -2,6 +2,7 @@
 // The text comes from the PDF and the query from the reader's typing; both are untrusted, and nothing here throws.
 import type { PageItems } from "../pdf";
 import { fold, isAccentMark, stripAccents } from "../reading/queries";
+import { goesStraightOn } from "../reading/unspaced";
 
 export type { PageItems };
 export interface FindOptions { matchCase: boolean; wholeWord: boolean }
@@ -16,7 +17,7 @@ export const SNIPPET_PAD = 40;
 const SNIPPET_MAX_MATCH = 200;
 
 const SPACE = /\s/;
-const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u, LETTER = /\p{L}/u;
 
 /**
  * The page as the search sees it. Each "char" is one code point of an item, or one run of white space
@@ -40,6 +41,8 @@ interface PageText {
   shown: string;
   /** Where each char starts in `shown`. */
   shownStart: number[];
+  /** Words that a line's end cut with a hyphen. */
+  cuts: number;
 }
 
 /**
@@ -52,11 +55,14 @@ function searchForm(ch: string, cp: number, followsChar: boolean, matchCase: boo
   return matchCase ? stripAccents(ch) : ch === "ς" ? "σ" : fold(ch);
 }
 
-function readPage(items: PageItems, matchCase: boolean): PageText {
+const HYPHEN = /^[-\u2010\u00ad]$/, SMALL = /\p{Ll}/u;
+
+/** `whole`: a word cut with a hyphen at a line's end is read without it. Else the hyphen stays, for one that belongs there ("well-known"). */
+function readPage(items: PageItems, matchCase: boolean, whole = false): PageText {
   const strs: unknown = items?.strs, eol: unknown = items?.eol;
   const list: unknown[] = Array.isArray(strs) ? strs : [];
   const ends: unknown[] = Array.isArray(eol) ? eol : [];
-  const page: PageText = { folded: "", unitChar: [], foldEnd: [], item: [], start: [], end: [], word: [], shown: "", shownStart: [] };
+  const page: PageText = { folded: "", unitChar: [], foldEnd: [], item: [], start: [], end: [], word: [], shown: "", shownStart: [], cuts: 0 };
   const folded: string[] = [], shown: string[] = [];
   let foldedLength = 0, shownLength = 0;
 
@@ -76,7 +82,7 @@ function readPage(items: PageItems, matchCase: boolean): PageText {
   };
 
   // White space is held back until a char follows it, so the page's leading and trailing white space never shows.
-  let pendingSpace = false;
+  let pendingSpace = false, lineEnded = false;
   for (let i = 0; i < list.length; i++) {
     const s = typeof list[i] === "string" ? (list[i] as string) : "";
     let at = 0;
@@ -88,8 +94,14 @@ function readPage(items: PageItems, matchCase: boolean): PageText {
         continue;
       }
       if (pendingSpace) {
-        add(-1, 0, 0, false, " ", " ");
-        pendingSpace = false;
+        const n = shown.length, before = shown[n - 1] ?? "";
+        const cut = lineEnded && HYPHEN.test(before) && LETTER.test(shown[n - 2] ?? "") && LETTER_OR_DIGIT.test(ch);
+        if (cut) {
+          // "Saint-" and "Malo" keep theirs.
+          if (SMALL.test(ch)) page.cuts++;
+          if (whole && SMALL.test(ch)) { foldedLength -= (folded[n - 1] ?? "").length; folded[n - 1] = ""; page.unitChar.length = foldedLength; page.foldEnd[n - 1] = foldedLength; shown[n - 1] = ""; shownLength -= before.length; }
+        } else if (!(lineEnded && goesStraightOn(before, ch))) add(-1, 0, 0, false, " ", " ");
+        pendingSpace = lineEnded = false;
       }
       const cp = ch.codePointAt(0) ?? 0;
       const last = page.item.length - 1;
@@ -97,7 +109,7 @@ function readPage(items: PageItems, matchCase: boolean): PageText {
       const word = isAccentMark(cp) && last >= 0 ? page.word[last] : LETTER_OR_DIGIT.test(ch);
       add(i, start, at, word, searchForm(ch, cp, last >= 0 && page.item[last] >= 0, matchCase), ch);
     }
-    if (ends[i] === true && page.item.length > 0) pendingSpace = true;
+    if (ends[i] === true && page.item.length > 0) pendingSpace = lineEnded = true;
   }
   page.folded = folded.join("");
   page.shown = shown.join("");
@@ -180,7 +192,8 @@ function snippetOf(page: PageText, first: number, last: number): string {
 
 /**
  * Every match of `query` on the page, in text order and not overlapping. Items are joined with nothing between them
- * and one space after an item that ends a line; any white space run matches one space. Accents are ignored on both
+ * and one space after an item that ends a line, unless the line ended inside a word (a hyphen, or a script without
+ * spaces); any white space run matches one space. Accents are ignored on both
  * sides; `matchCase` decides only whether letter case counts. With `wholeWord`, the chars just outside the match must
  * each be off the page or not part of a word: a word is letters and digits, with any marks that follow them.
  * Matching is literal: the query never becomes a pattern.
@@ -189,7 +202,18 @@ export function findInItems(items: PageItems, query: string, opts: FindOptions):
   const matchCase = opts?.matchCase === true, wholeWord = opts?.wholeWord === true;
   const q = searchQuery(query, matchCase);
   if (!q) return [];
-  const page = readPage(items, matchCase);
+  const page = readPage(items, matchCase), found = findIn(page, q, wholeWord);
+  if (!page.cuts) return found;
+  // And each word that a line's end cut, as one: what it adds stands beside what was found.
+  const more = findIn(readPage(items, matchCase, true), q, wholeWord).filter((m) => !found.some((o) => overlap(o.ranges, m.ranges)));
+  if (!more.length) return found;
+  return [...found, ...more].sort((a, b) => before(a.ranges[0], b.ranges[0])).map((m, ordinal) => ({ ...m, ordinal }));
+}
+
+const before = (a: ItemRange | undefined, b: ItemRange | undefined): number => (a?.item ?? 0) - (b?.item ?? 0) || (a?.start ?? 0) - (b?.start ?? 0);
+const overlap = (a: readonly ItemRange[], b: readonly ItemRange[]): boolean => a.some((x) => b.some((y) => x.item === y.item && x.start < y.end && y.start < x.end));
+
+function findIn(page: PageText, q: string, wholeWord: boolean): PageMatch[] {
   const matches: PageMatch[] = [];
   let from = 0;
   for (let at = page.folded.indexOf(q); at >= 0; at = page.folded.indexOf(q, from)) {
