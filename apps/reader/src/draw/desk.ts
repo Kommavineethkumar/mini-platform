@@ -13,7 +13,7 @@ export type Keeping = "yes" | "open" | "no" | "unread";
 export type Shown = null | "save" | "pages";
 export interface DeskDeps {
   store: Pick<DrawStore, "keep" | "keepPens"> | null;
-  /** Empty for a PDF that is not in the workspace. */
+  /** What its marks go by (key.ts `keptBy`). Empty for a PDF whose marks are not kept. */
   path: string;
   measure?: Measure;
   say(text: string): void;

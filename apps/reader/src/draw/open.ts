@@ -9,6 +9,7 @@ import type { ReaderSession } from "../session";
 import { copyName, saveCopy } from "../view/save";
 import { markedCopy, markedName } from "./copy";
 import { DrawDesk, type DeskDeps, type Keeping } from "./desk";
+import { keptBy } from "./key";
 import type { Mark } from "./marks";
 import { DrawStore, type DrawKv } from "./store";
 
@@ -16,7 +17,7 @@ function storeHere(): DrawStore | null {
   try { const kv = mini.kv as unknown as DrawKv | undefined; return kv ? new DrawStore(kv, mini.context?.workspace ?? "") : null; } catch { return null; }
 }
 export async function openDesk(session: ReaderSession, to: Pick<DeskDeps, "say" | "problem" | "show">): Promise<DrawDesk> {
-  const path = session.inThisWorkspace() ? session.state.path : "", store = storeHere();
+  const path = await keptBy(session), store = storeHere();
   let marks: Mark[] = [], keeping: Keeping | undefined;
   if (path && store) try { const got = await store.load(path); ({ marks } = got); if (got.unread) keeping = "unread"; } catch { keeping = "no"; }
   return new DrawDesk({ store, path, measure, ...to }, { marks, keeping, pens: await store?.pens() });

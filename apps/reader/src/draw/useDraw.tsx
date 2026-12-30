@@ -10,7 +10,7 @@ import type { PageBox } from "../view/layout";
 import type { PageScrollerHandle } from "../view/PageScroller";
 import type { DrawDesk } from "./desk";
 import { Glyph } from "./glyphs";
-import { drawKey } from "./key";
+import { drawKey, keptBy } from "./key";
 
 const DrawUi = lazyPanel(() => import("./DrawUi").then((m) => m.DrawUi));
 const DrawPage = lazyPanel(() => import("./DrawUi").then((m) => m.DrawPage));
@@ -69,9 +69,11 @@ export function useDraw(d: DrawDeps, s: DocState, presenting: boolean): DrawApi 
   }, []);
   /** Shows what was drawn on this PDF before, if anything was. */
   const look = useCallback(async () => {
-    const { session } = deps.current, { generation, path } = session.state;
-    if (session.state.status !== "ready" || !path || !session.inThisWorkspace()) return;
+    const { session } = deps.current, { generation } = session.state;
+    if (session.state.status !== "ready") return;
     try {
+      const path = await keptBy(session);
+      if (!path || session.state.generation !== generation) return;
       const ws = mini.context?.workspace ?? "", raw = await mini.kv.get<unknown>(drawKey(ws, path), ws || undefined);
       if (session.state.generation === generation && hasMarks(raw)) await open();
     } catch { /* it is read again when the person starts to draw, and says so then */ }

@@ -368,7 +368,8 @@ the PDF has marks.
   up, with Shift they change its size, Delete takes it off. `Ctrl/⌘ Z` and `Shift+Ctrl/⌘ Z` undo and redo, `Esc` lets go, then ends.
 * **What is kept** (`store.ts`): one value in `storage.kv` for each PDF, by its path, written on top of what is there (two windows add up),
   up to 5,000 marks or 900 KB. Past that, and when storage refuses, the bar says so and nothing drawn is lost while the PDF is open.
-  A PDF from the computer keeps its marks only while it is open. A PDF that is renamed takes them along (`home/carryMarks.ts`). No action or
+  For a PDF from the computer they go by its bytes, so they are
+  there again under any name; on a review's PDF they last while it is open. A PDF that is renamed takes them along (`home/carryMarks.ts`). No action or
   tool of the agent reads them.
 * **The marked copy** (`copy.ts`) is a new file beside the original, by `files.pdf.keep.v1`; the original is never changed. Ink and shapes are
   drawn in the page, the highlighter blended with the words under it, a note as real words. A file whose maker allows no changes says so.

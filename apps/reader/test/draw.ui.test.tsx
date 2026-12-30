@@ -165,6 +165,23 @@ describe("drawing", () => {
       expect(kept()[i], `turn ${i}`).toMatchObject({ kind: "box", x0: expect.closeTo(100, 0), y0: expect.closeTo(60, 0), x1: expect.closeTo(260, 0), y1: expect.closeTo(150, 0) });
     }
   });
+  it("keeps what is drawn on a PDF from the computer by its bytes, under any name, and nothing of the name", async () => {
+    const pick = async (name: string, bytes = synthPdf(3)) => {
+      const input = must(host.querySelector<HTMLInputElement>('input[type="file"]'));
+      Object.defineProperty(input, "files", { configurable: true, value: [new File([bytes as BlobPart], name, { type: "application/pdf" })] });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+      await wait(() => host.querySelector(".reader")?.getAttribute("data-status") === "ready"); await flush();
+    };
+    await pick("Blood test.pdf");
+    await begin(); await drag([on(100, 100), on(160, 130), on(220, 110)]); await settle();
+    expect(q(".draw-status")).toBeNull();
+    await press(byName("Done"));
+    const names = [...fx.kv.keys()].filter((k) => k.startsWith("mini.reader.draw.v1:"));
+    expect(names).toHaveLength(1); expect(JSON.stringify([...fx.kv])).not.toContain("Blood");
+    await open(); expect(q(".draw-ink path")).toBeNull();
+    await pick("renamed.pdf"); await wait(() => q(".draw-ink path"));
+    await pick("Other.pdf", synthPdf(2)); await flush(20); expect(q(".draw-ink path")).toBeNull();
+  });
   it("undoes and does again with the keys, and the eraser takes one swipe in one step", async () => {
     await open(); await begin(); await key("l");
     for (const y of [100, 200, 300]) await drag([on(100, y), on(300, y)]);
