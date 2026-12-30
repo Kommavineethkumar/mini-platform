@@ -1,4 +1,4 @@
-// What a note says is often one number or one letter.
+// What a note says is often one number or one letter, and what a person asks may be in a script without spaces.
 import { describe, expect, it } from "vitest";
 import { MemoryEngine } from "../src/core/memory";
 import { DEFAULT_MEMORY_CONFIG } from "../src/core/memory/config";
@@ -33,5 +33,19 @@ describe("a note whose whole value is a number or a letter", () => {
 
   it("is still the same note when only the writing differs", () => {
     for (const [a, b] of [["The rent for the flat in Leeds is 1,200 a month", "The rent for the flat in Leeds is 1,200 a month."], ["Ana is in team B", "Ana is in Team B"], ["Ana's car is blue", "Anas car is blue"], ["Lunch is at 12", "Lunch is at 12!"]] as const) expect(relate(b, a).relation, b).toBe("same");
+  });
+});
+
+describe("recall in scripts that put no space between words", () => {
+  it.each([
+    ["我喜欢咖啡", "你知道我喝不喝咖啡吗"],
+    ["私は大阪に住んでいます", "大阪"],
+    ["저는 매운 음식을 못 먹어요", "음식"],
+    ["ฉันแพ้ถั่วลิสง", "ถั่วลิสง"],
+    ["मुझे चाय पसंद है", "चाय"],
+  ])("finds “%s” for “%s”", async (note, question) => {
+    const e = engine();
+    for (const text of [note, "Backups run on Sunday", "会议在星期五"]) await e.save({ text }, ctx, { author: "person" });
+    expect((await e.recall(question, ctx)).map((h) => h.item.text)).toEqual([note]);
   });
 });

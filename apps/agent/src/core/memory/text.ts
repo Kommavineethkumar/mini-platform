@@ -148,9 +148,18 @@ export function words(text: string, mode: StemMode = "plain"): string[] {
 
 export const isNegated = (text: string) => NEG_CUES.test(String(text ?? ""));
 
+/** Letters of scripts that put no space between words, or hang endings on them: Chinese, Japanese, Korean, Thai, Lao, Burmese, Khmer. */
+const UNSPACED = "\\u0e00-\\u0eff\\u1000-\\u109f\\u1780-\\u17ff\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff";
+const RUNS = new RegExp(`[${UNSPACED}]+|[^${UNSPACED}]+`, "g");
+const FIRST_UNSPACED = new RegExp(`^[${UNSPACED}]`);
+
+/** A word of such a script is a whole sentence as it is written, so it is found by its pairs of letters: "咖啡" in "我喜欢咖啡". */
+const pairs = (w: string): string[] => (w.match(RUNS) ?? []).flatMap((run) =>
+  !FIRST_UNSPACED.test(run) ? (run.length > 1 ? [run] : []) : run.length < 3 ? [run] : Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2)));
+
 /** Tokens for the index: words plus the negation marker. */
 export function tokens(text: string): string[] {
-  const t = words(text);
+  const t = words(text).flatMap(pairs);
   return isNegated(text) ? [...t, NEG] : t;
 }
 
