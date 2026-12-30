@@ -20,22 +20,29 @@ export function toSpeakable(input: string, maxChars = 1200): string {
     .replace(/\s+/g, " ")
     .trim();
   if (t.length > maxChars) {
-    const cut = t.slice(0, maxChars);
+    const cut = t.slice(0, whole(t, maxChars));
     const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
     t = `${(end > maxChars * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "")).replace(/\.$/, "")}…`;
   }
   return t;
 }
 
+/** Where to cut `t` at `at` at the latest, without cutting a character in two (an emoji is two units long): half of one is no text. */
+const whole = (t: string, at: number): number => (/[\ud800-\udbff]/.test(t.charAt(at - 1)) ? at - 1 : at);
+
+/** Letters that stand for a whole syllable or word: a voice says three or four of them in a second. */
+const SYLLABLES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+const syllables = (t: string): number => t.match(SYLLABLES)?.length ?? 0;
+
 /** Pieces of at most `max` characters, cut at sentence ends where possible. Chrome stops long utterances after about 15 seconds. */
-export function chunkSpeech(text: string, max = 200): string[] {
+export function chunkSpeech(text: string, max = syllables(text) > text.length / 2 ? 50 : 200): string[] {
   const out: string[] = [];
   let rest = text.trim();
   while (rest.length > max) {
     const window = rest.slice(0, max);
-    let at = Math.max(window.lastIndexOf(". "), window.lastIndexOf("? "), window.lastIndexOf("! "), window.lastIndexOf("; "));
-    if (at < max * 0.4) at = Math.max(window.lastIndexOf(", "), window.lastIndexOf(" "));
-    if (at < 1) at = max - 1;
+    let at = Math.max(window.lastIndexOf(". "), window.lastIndexOf("? "), window.lastIndexOf("! "), window.lastIndexOf("; "), ...["。", "！", "？", "；"].map((c) => window.lastIndexOf(c)));
+    if (at < max * 0.4) at = Math.max(window.lastIndexOf(", "), window.lastIndexOf(" "), window.lastIndexOf("，"), window.lastIndexOf("、"));
+    if (at < 1) at = whole(rest, max) - 1;
     out.push(rest.slice(0, at + 1).trim());
     rest = rest.slice(at + 1).trim();
   }
@@ -43,5 +50,11 @@ export function chunkSpeech(text: string, max = 200): string[] {
   return out;
 }
 
-/** A guess at how long speaking takes, to end the "speaking" state if the engine never reports the end (headless browsers, missing voices). */
-export const estimateSpeechMs = (text: string, rate: number) => Math.round((text.length / (14 * Math.max(0.5, rate))) * 1000) + 2500;
+/**
+ * The longest speaking may take, to end the "speaking" state if the engine never reports the end (headless browsers, missing voices).
+ * It is for a slow voice: what is still being said when it is over is cut off.
+ */
+export const estimateSpeechMs = (text: string, rate: number) => {
+  const slow = syllables(text);
+  return Math.round(((text.length - slow) / 10 + slow / 3) / Math.max(0.5, rate) * 1000) + 2500;
+};

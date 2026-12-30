@@ -60,10 +60,12 @@ export function createTts(win: Window = window): Tts | null {
         u.onend = () => next(i + 1);
         // Our own cancel has moved the token on, so a cancel heard here came from elsewhere: another view, or the system.
         u.onerror = (e) => { if (mine === token) end(e.error === "canceled" || e.error === "interrupted" ? "cancel" : "error"); };
+        if (o.maxMs === undefined) watch(estimateSpeechMs(parts[i], o.rate)); // each piece anew: a slow voice falls behind a little more with every one
         synth.speak(u);
       };
       // Some engines (headless browsers, no voices installed) never report the end: do not stay "speaking" forever.
-      timer = window.setTimeout(() => { if (mine === token) { synth.cancel(); end("end"); } }, o.maxMs ?? estimateSpeechMs(text, o.rate));
+      const watch = (ms: number) => { window.clearTimeout(timer); timer = window.setTimeout(() => { if (mine === token) { synth.cancel(); end("end"); } }, ms); };
+      if (o.maxMs !== undefined) watch(o.maxMs);
       next(0);
       try { synth.resume(); } catch { /* ignore */ }
     },
