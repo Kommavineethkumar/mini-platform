@@ -199,7 +199,7 @@ await check("@ in Quick open finds a name of the folder; without it, files again
   await frame.locator('[aria-label="Go to file"]').waitFor();
   await frame.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Go to file");
   await page.keyboard.press("Escape");
-  await frame.waitForFunction(() => !document.querySelector(".qo:not([data-exit])"));
+  await frame.waitForFunction(() => !document.querySelector(".qo"), null, { timeout: 8000 }); // gone, its picture too
 });
 await check("F2 changes a name everywhere it means the same in the file, as one Undo step", async () => {
   await (await caretIn(page, frame, "if (!fits", "fits")).click();
