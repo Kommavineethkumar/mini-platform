@@ -97,8 +97,8 @@ export const SCREEN_CSS = [
   ":host{container-type:inline-size}article{padding:clamp(18px,6cqi,60px)}img{max-width:min(52mm,100%)}", // style-ok: ink on paper
   "@container (max-width:560px){header{flex-direction:column-reverse;gap:22px}.what{max-width:none}h1{text-align:left;margin-bottom:8px}dl{justify-content:start}dd{text-align:left}.to,.lines{margin-top:24px}.end{flex-direction:column;gap:22px;align-items:stretch}.sums{min-width:0;width:100%}.aside{max-width:none}", // style-ok: ink on paper
   ".lines thead{display:none}.lines tbody{border-top:1pt solid #111;display:block}.lines,.lines tr{display:block}.lines tr{display:grid;grid-template-columns:auto auto 1fr;padding:8px 0;border-bottom:.5pt solid #d4d4d4}.lines tbody td{border:0;padding:0;width:auto}.lines tbody .n{width:auto}.lines td:first-child{grid-column:1/-1}.lines .p::before{content:'\\00a0×\\00a0'}.lines[data-plain] tr{grid-template-columns:1fr auto;column-gap:16px}.lines[data-plain] td:first-child{grid-column:auto}}", // style-ok: ink on paper
-  // A statement: what it is stands above its day, the amount and the balance after it.
-  "@container (max-width:560px){.lines[data-statement] tr{grid-template-columns:1fr auto auto;column-gap:14px}.lines[data-statement] td:first-child{grid-column:auto}.lines[data-statement] .w{order:-1;grid-column:1/-1}.lines[data-statement] .b::before{content:'Balance\\00a0'}}", // style-ok: ink on paper
+  // A statement: the day, what it is, and under them the amount and the balance after it.
+  "@container (max-width:560px){.lines[data-statement] tr{grid-template-columns:1fr auto;column-gap:14px}.lines[data-statement] tbody td{width:auto;padding-right:0}.lines[data-statement] td:first-child,.lines[data-statement] .w{grid-column:1/-1}.lines[data-statement] .d{font-size:9.5pt}.lines[data-statement] .b::before{content:'Balance\\00a0'}}", // style-ok: ink on paper
 ].join("");
 
 /** The invoice on it. */

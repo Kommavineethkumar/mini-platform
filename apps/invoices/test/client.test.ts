@@ -115,3 +115,9 @@ describe("a statement", () => {
     expect(html).toContain("Page 2 of 2");
   });
 });
+
+it("gives up the widths of a statement's columns on a narrow screen, so no amount is cut off", async () => {
+  const { PAPER_CSS, SCREEN_CSS } = await import("../src/paper"), fixed = [...PAPER_CSS.matchAll(/\.lines \.([db])\{width:\d+mm/g)].map((m) => m[1]);
+  expect(fixed).toEqual(["d", "b"]);
+  expect(SCREEN_CSS.split("@container").find((part) => part.includes("[data-statement]"))).toContain(".lines[data-statement] tbody td{width:auto;padding-right:0}");
+});
