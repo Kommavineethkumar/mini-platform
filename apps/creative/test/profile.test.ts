@@ -81,6 +81,16 @@ describe("a profile", () => {
     expect(p.remixes.ofTheirs.map((r) => r.session).sort()).toEqual(["b", "d"]);
   });
 
+  it("counts the cards a remix brought along where they were written, not again in the remix", () => {
+    const from = { from: { session: "a", title: "Original", kind: "brainstorm", makers: [rico], people: 1, cards: 2 } };
+    const list = [session("a", "Original", rico, NOW - 2 * DAY), session("b", "Bo's take", bo, NOW - DAY, from)];
+    const old = [card("c1", rico, NOW - 2 * DAY), card("c2", rico, NOW - 2 * DAY)];
+    const p = buildProfile(rico, list, new Map([["a", old], ["b", [...old, card("c3", bo, NOW)]]]), NOW);
+    expect(p.sessions.map((s) => [s.session, s.cards])).toEqual([["a", 2]]);
+    const both = buildProfile(rico, list, new Map([["a", old], ["b", [...old, card("c4", rico, NOW)]]]), NOW);
+    expect(both.sessions.map((s) => [s.session, s.cards])).toEqual([["b", 1], ["a", 2]]);
+  });
+
   it("reads a remix's source defensively", () => {
     expect(remixFrom({ from: { id: "a", title: "A", makers: [rico, { id: "", name: "x" }, "bad"] } })).toEqual({ id: "a", title: "A", makers: [rico] });
     expect(remixFrom({ from: { id: 3 } })).toBeNull();

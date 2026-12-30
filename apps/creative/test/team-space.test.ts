@@ -111,6 +111,15 @@ describe("the team view", () => {
     expect(view.going.map((g) => [g.row.session, g.line])).toEqual([["live", "On now · 20 min left"]]);
   });
 
+  it("does not take the cards a remix brought along for something done there", () => {
+    const from = { session: "plan", title: "Spring planning", kind: "brainstorm" as const, makers: [me], people: 1, cards: 1 };
+    const list = listSessions([session("remix", "Remix of Spring planning", NOW - MIN, { by: ken, from })], NOW);
+    const carried = teamView({ list, now: NOW, self: "me", here: [], reads: reads({ remix: [card("a", me, NOW - 3 * MIN)] }) });
+    expect(carried.going).toEqual([]);
+    const added = teamView({ list, now: NOW, self: "me", here: [], reads: reads({ remix: [card("a", me, NOW - 3 * MIN), card("b", ken, NOW)] }) });
+    expect(added.going.map((g) => g.line)).toEqual(["Ken is adding ideas"]);
+  });
+
   it("says what I was doing when only I have been adding", () => {
     const list = listSessions([session("plan", "Spring planning", NOW - HOUR)], NOW);
     const view = teamView({ list, now: NOW, self: "me", here: [], reads: reads({ plan: [card("a", me, NOW - 3 * MIN)] }) });

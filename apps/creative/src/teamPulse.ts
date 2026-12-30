@@ -222,6 +222,16 @@ export interface TeamInput {
   locale?: string;
 }
 
+/** The reads without the cards a remix brought along (Remix, Labs): those keep who wrote them and when, in another session. */
+function madeThere(list: SessionList, reads: ReadonlyMap<string, SessionRead>): ReadonlyMap<string, SessionRead> {
+  const out = new Map(reads);
+  for (const r of [...list.now, ...list.next, ...list.earlier]) {
+    const read = r.from ? reads.get(r.session) : undefined;
+    if (read) out.set(r.session, { ...read, marks: read.marks.filter((m) => m.what !== "card" || m.at >= r.at) });
+  }
+  return out;
+}
+
 /** Sessions that had something happen in a day, per local day: the day it was held or made, and each day it was written in. */
 function activeDays(list: SessionList, reads: ReadonlyMap<string, SessionRead>, from: number, now: number): { days: Map<number, Set<string>>; marks: Map<number, number>; times: number[] } {
   const days = new Map<number, Set<string>>();
@@ -271,7 +281,8 @@ export function rhythmOf(times: readonly number[]): Rhythm | null {
 }
 
 /** Everything the team space shows, from the session list, what the quiet reads found and who is here now. */
-export function teamView({ list, reads, here, now, self, locale }: TeamInput): TeamView {
+export function teamView({ list, reads: found, here, now, self, locale }: TeamInput): TeamView {
+  const reads = madeThere(list, found);
   const today = startOfDay(now);
 
   // Going now: on by the schedule, or with something landing in it lately.

@@ -78,16 +78,18 @@ export function remixFrom(info: unknown): RemixFrom | null {
   return { id, title: f.title, makers };
 }
 
-/** What one person did in one room's entries: counts, the times they did it at, and who else did something there. */
+/** What one person did in one room's entries: counts, the times they did it at, and who else did something there. Cards from before
+ *  `since` were brought along by a remix, so they are not work done here. */
 export interface Tally { cards: number; votes: number; reactions: number; stacks: number; times: number[]; others: Map<string, { person: Person; n: number }> }
 
-export function tally(entries: readonly { id: string; value: unknown }[], person: string): Tally {
+export function tally(entries: readonly { id: string; value: unknown }[], person: string, since = Number.NEGATIVE_INFINITY): Tally {
   const out: Tally = { cards: 0, votes: 0, reactions: 0, stacks: 0, times: [], others: new Map() };
   for (const { value } of entries) {
     if (!isRecord(value)) continue;
     const by = personOf(value.by);
     if (!by) continue;
     const at = typeof value.at === "number" && Number.isFinite(value.at) ? value.at : undefined;
+    if (value.t === "card" && at !== undefined && at < since) continue;
     if (by.id !== person) {
       const o = out.others.get(by.id);
       if (o) o.n++; else out.others.set(by.id, { person: by, n: 1 });
@@ -143,7 +145,7 @@ export function buildProfile(person: Person, list: readonly Entry<SessionInfo>[]
   for (const r of rows) {
     const started = r.by.id === person.id;
     const entries = rooms.get(r.session);
-    const t = entries ? tally(entries, person.id) : null;
+    const t = entries ? tally(entries, person.id, remixFrom(raw.get(r.session)) ? r.at : undefined) : null;
     const did = t ? t.cards + t.votes + t.reactions + t.stacks : 0;
     if (!started && did === 0) continue;
     const others = t ? [...t.others.values()].sort((a, b) => b.n - a.n || a.person.name.localeCompare(b.person.name)) : [];
