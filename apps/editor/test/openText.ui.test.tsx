@@ -213,3 +213,17 @@ it("a tab closes once the save under way is over, and an answer given meanwhile 
   release(); await flush();
   expect([...root.querySelectorAll(".tabs li")].map((t) => t.getAttribute("data-tab"))).toEqual(["notes.txt"]);
 });
+
+it("goes along when Files renames a file that is open, edits and all", async () => {
+  const { kinMoves } = await import("../src/kinMoves");
+  await open("notes.txt"); await type("mine");
+  host.disk["plan.txt"] = host.disk["notes.txt"] ?? ""; delete host.disk["notes.txt"]; host.mtime["plan.txt"] = 9;
+  await back();
+  expect(root.textContent).toContain(GONE);
+  await act(async () => { kinMoves.push({ workspace: "ws-auto", from: "notes.txt", to: "plan.txt" }); }); await flush();
+  expect([...root.querySelectorAll(".tabs li")].map((t) => t.getAttribute("data-tab"))).toEqual(["plan.txt"]);
+  expect(root.textContent).not.toContain("was moved or deleted");
+  expect(root.textContent).not.toContain("changed on disk");
+  await press("Save");
+  expect(host.disk).toEqual({ "plan.txt": "one\nmine", "other.txt": "two\n" });
+});

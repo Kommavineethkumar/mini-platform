@@ -2122,6 +2122,15 @@ export function App() {
   // ------------------------------------------------------------------ pins as places (place.ts)
   // A pinned file is a sidebar row with the place actions; its spot stays in the Editor's own storage on this device and is
   // written only here, on the person's press. No action reads or writes it, and nothing of it goes into the entry.
+  const opened = (at: string) => desks.every().filter((t) => !t.draft && inside(t.path, at));
+  /** A file or folder that is open here was renamed in Files: its tabs, edits and Undo go along, as they do with the Editor's own Rename. */
+  const followOpen = async ({ from, to }: KinMove, seq: number): Promise<void> => {
+    const there = async (p: string) => { try { return (await fsx.stat(p)).exists !== false; } catch (e) { if ((e as { code?: unknown } | null)?.code === "not_found") return false; throw e; } };
+    const free = () => !renameBusy.current && !opened(to).length && !opened(from).some((t) => saves.current.has(t.path));
+    if (folderTaken() || !free() || await there(from) || !await there(to) || !live(seq) || !free()) return;
+    moveOpen(from, to);
+    void checkExternal(true);
+  };
   const inTurn = <T,>(fn: () => Promise<T>): Promise<T> => { const run = placeTurn.current.then(fn, fn); placeTurn.current = run.catch(() => {}); return run; };
 
   /** Where the person is in the open file `path`: the caret or selection, else (scrolled, never clicked) the line at the top of the view. */
@@ -2166,6 +2175,11 @@ export function App() {
    * Only for this workspace. Round ninety: the pins move too, with their spots (`placesMoved`). Never fails.
    */
   const followMove = (move: KinMove): Promise<void> => {
+    const seq = contextSeq.current, ws = wsRef.current;
+    if (move.workspace === ws && opened(move.from).length) { const mine = opened(move.from); return followOpen(move, seq).catch(() => {}).then(() => (opened(move.from).length === mine.length ? followRecords(move) : undefined)); }
+    return followRecords(move);
+  };
+  const followRecords = (move: KinMove): Promise<void> => {
     const kv = mini.kv, seq = contextSeq.current, ws = wsRef.current;
     if (move.workspace === ws) { taskCode.moved(move.from, move.to); codeTodos.moved(move.from, move.to); way.renamed(move.from, move.to); }
     if (move.workspace === ws) trail.renamed((p) => (tabsRef.current.some((t) => t.path === p) ? p : movedPath(p, move.from, move.to) ?? p));
