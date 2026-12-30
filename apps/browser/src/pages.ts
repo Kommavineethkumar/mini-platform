@@ -83,6 +83,8 @@ export interface PageInfo {
   canForward?: boolean;
   /** A load of a new address that the site has not answered yet: no address, title or document has come back. */
   unanswered?: boolean;
+  /** Where the tab was before the address that has not answered yet; what a file's address gives back (see `fileInstead`). */
+  before?: string;
   /** The person stopped an address before its site answered, so nothing of it is open. */
   stopped?: boolean;
   /** When the current load began (ms) and the host's own progress 0..1 when it reports one. */
@@ -101,6 +103,8 @@ export interface PageInfo {
   /** The engine that could not open this page (`failed` says why): the card then offers Built-in for this tab. */
   failedEngine?: string;
 }
+
+const NEW_TAB = "mini://newtab";
 
 export const mode = signal<Mode>(standalone ? "iframe" : "unknown");
 export const pages = signal<Record<string, PageInfo>>({});
@@ -235,7 +239,7 @@ const writePage = (tabId: string, patch: Partial<PageInfo>) => {
   // A load starting drops the old page's colour with it, so it never shows on the next site (brief D3).
   if (patch.loading === true && !pages.value[tabId]?.loading) { loads.begin(tabId); patch = { ...patch, color: undefined }; }
   // The end of a load settles whether its address answered, unless Stop ended it (control says so itself); a new load drops a stop.
-  if (patch.loading === false && !("unanswered" in patch) && pages.value[tabId]?.unanswered) patch = { ...patch, unanswered: undefined };
+  if (patch.loading === false && !("unanswered" in patch) && pages.value[tabId]?.unanswered) patch = { ...patch, unanswered: undefined, before: undefined };
   if (patch.loading === true && pages.value[tabId]?.stopped) patch = { ...patch, stopped: undefined };
   const prev = pages.value[tabId];
   const next: PageInfo = { ...prev, loading: prev?.loading ?? false, ...patch };
@@ -250,7 +254,7 @@ const writePage = (tabId: string, patch: Partial<PageInfo>) => {
 /** The site sent something for the address it was asked for. */
 function answered(tabId: string) {
   const p = pages.value[tabId];
-  if (p?.unanswered || p?.stopped) setPage(tabId, { unanswered: undefined, stopped: undefined });
+  if (p?.unanswered || p?.stopped) setPage(tabId, { unanswered: undefined, before: undefined, stopped: undefined });
 }
 
 /** Host progress ticks are quantised and written at most once per frame per tab; see progressGate.ts. */
@@ -2161,6 +2165,7 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void pages.value; untracked(armLoading); }),
+    effect(() => { void downloads.value; if (fileTabs.size) queueMicrotask(closeFileTabs); }),
     // Icons that pages change while they are open, such as an unread count (tabIcons.ts).
     startTabIcons(evalIn),
     effect(() => {
@@ -2344,7 +2349,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     bumpLoad(info.wvId);
     const version = loadVersion.get(info.wvId);
     // The address already open stays open while it is asked for again, so only another one waits for an answer.
-    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, loadStart: Date.now(), progress: undefined });
+    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, before: info.before ?? (url !== tab.url ? tab.url : undefined), loadStart: Date.now(), progress: undefined });
     const loadVer = loads.begin(tabId);
     const pending = beginLoad(info.wvId);
     try {
@@ -2993,6 +2998,56 @@ function followDownload(e: WebviewEvent, tab: Tab) {
 export function addSidePage(wvId: string, tab: Tab): void { wv.onEvent(onEvent); sidePages.set(wvId, tab); }
 export const dropSidePage = (wvId: string): void => { sidePages.delete(wvId); };
 
+/**
+ * An address that turned out to be a file opened no page: the tab gets back the address it was at, or is a new tab when it was
+ * opened just for that. Chromium puts the address back itself, and of a page that was never anywhere it says "about:blank"; the
+ * built-in engine says so only on Linux (`broughtNothing`), so on a Mac the page would load for ever under the file's address.
+ */
+function fileInstead(tabId: string) {
+  const p = pages.value[tabId];
+  if (p?.wvId) { bumpLoad(p.wvId); pendingLoads.delete(p.wvId); }
+  void dispatch({ type: "update", id: tabId, patch: { url: p?.before ?? NEW_TAB, ...(p?.before ? {} : { title: "" }) } });
+  loads.finish(tabId, false);
+  setPage(tabId, { loading: false, progress: undefined });
+}
+
+const sameAddress = (a: string, b: string) => { try { return new URL(a).href === new URL(b).href; } catch { return a === b; } };
+/**
+ * WebKitGTK ends a load that brought nothing (a file, an empty answer) as if it had finished, at the address the page still has, or
+ * at none in a page that was never anywhere. One that brought a document said "loading" when that began to arrive.
+ */
+function broughtNothing(e: WebviewEvent, tab: Tab): boolean {
+  const p = pages.value[tab.id];
+  return !!p?.unanswered && p.adapter === "native" && !hostGoverned(p) && typeof e.url === "string" && isWebUrl(tab.url)
+    && (!e.url || (e.event === "loaded" && !sameAddress(e.url, tab.url)));
+}
+
+/**
+ * A download starts in this tab. When it is what the address it was asked for turned out to be, the address goes back
+ * (`fileInstead`); and a tab that a page opened just for the file has nothing to show, so the page that opened it is in front
+ * again and the tab closes. The built-in engine may lose a download with its page, so there the tab waits until the file is in.
+ */
+function leaveFileTab(tabId: string) {
+  const page = pages.value[tabId];
+  if (page?.unanswered && page.adapter === "native") fileInstead(tabId);
+  const tab = findTab(tabs.value.tabs, tabId);
+  if (!page || page.loadCompletion || tab?.url !== NEW_TAB || tab.agent) return;
+  const opener = findTab(tabs.value.tabs, tab.parentId);
+  if (!opener) return;
+  if (tabs.value.activeId === tabId) void dispatch({ type: "activate", id: opener.id, now: Date.now() });
+  fileTabs.add(tabId);
+  queueMicrotask(closeFileTabs);
+}
+const fileTabs = new Set<string>();
+function closeFileTabs() {
+  for (const id of [...fileTabs]) {
+    if (downloads.peek().some((d) => d.state === "started" && d.tabId === id && !d.downloadId)) continue;
+    fileTabs.delete(id);
+    // Only while it is still the empty page behind the others.
+    if (tabs.peek().activeId !== id && findTab(tabs.peek().tabs, id)?.url === NEW_TAB) void dispatch({ type: "close", id });
+  }
+}
+
 function onDownload(e: WebviewEvent, tab: Tab) {
   followDownload(e, tab);
   if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) return;
@@ -3057,6 +3112,7 @@ function onEvent(e: WebviewEvent) {
   if (askWhereOn.peek()) followPopupEvent(tabId, e);
   switch (e.event) {
     case "navigated":
+      if ((e.url === "about:blank" && e.loading === false && isWebUrl(tab.url)) || broughtNothing(e, tab)) { fileInstead(tabId); break; }
       answered(tabId);
       // The page came after all, by itself: Chromium asks again when the network is back. So the note over it goes.
       if (e.opened && e.url && isWebUrl(e.url) && pages.value[tabId]?.failed) setPage(tabId, { failed: undefined, failedEngine: undefined });
@@ -3078,6 +3134,8 @@ function onEvent(e: WebviewEvent) {
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;
+      // The built-in engine says so once the document has begun to arrive; Chromium as soon as it is asked for.
+      if (on && pages.value[tabId]?.adapter === "native" && !hostGoverned(pages.value[tabId])) answered(tabId);
       if (on && e.url && isWebUrl(e.url) && !isOff(pages.value[tabId])) noteFirstVisit(tab, e.id, e.url);
       // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
       // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).
@@ -3090,6 +3148,8 @@ function onEvent(e: WebviewEvent) {
     }
     case "progress": if (typeof e.progress === "number") progressGate.offer(tabId, Math.max(0, Math.min(1, e.progress)), pages.value[tabId]?.progress); break;
     case "loaded": {
+      if (broughtNothing(e, tab)) { fileInstead(tabId); break; }
+      if (e.url === "") break; // told already: that page has no document
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       fire(tabId);
@@ -3122,7 +3182,10 @@ function onEvent(e: WebviewEvent) {
         else quietToast(plain, action);
       }
       break;
-    case "download": onDownload(e, tab); break;
+    case "download":
+      if (e.state === "started") leaveFileTab(tabId);
+      onDownload(e, findTab(tabs.value.tabs, tabId) ?? tab);
+      break;
     case "permission": case "authRequest": case "dialog": case "fileChooser": {
       const parsed = parsePrompt(e as unknown as Record<string, unknown>, { wvId: e.id, tabId, now: Date.now() });
       if (!parsed) break;

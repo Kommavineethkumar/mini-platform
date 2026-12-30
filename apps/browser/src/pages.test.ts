@@ -1204,6 +1204,7 @@ describe("pop-ups, downloads, prompts", () => {
     try {
       await open("a", "https://a.example/");
       await vi.waitFor(() => expect(handler).toBeTruthy());
+      emit({ type: "webview.event", id: "wv1", event: "loading", url: "https://a.example/" });
       emit({ type: "webview.event", id: "wv1", event: "download", state: "started", url: "https://a.example/r.pdf", filename: "r.pdf", path: "/dl/r.pdf" });
       // The row is there at once, exactly as before; only the note waits for the look.
       expect(live.downloads.value[0]).toMatchObject({ name: "r.pdf", state: "started" });
@@ -1286,10 +1287,97 @@ describe("pop-ups, downloads, prompts", () => {
     expect(saidText(live)).toContain("film.mp4 downloaded");
   });
 
+  describe("an address that turns out to be a file", () => {
+    const file = "https://a.example/film.zip";
+    const started = { type: "webview.event", event: "download", state: "started", url: file };
+    beforeEach(async () => { const live = await L(); hush(live); live.downloads.value = []; });
+
+    it("gives the tab back the page it was on, and stops loading, though the built-in engine says nothing", async () => {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      emit({ type: "webview.event", id: "wv1", event: "loaded" });
+      await P.navigate("a", file);
+      expect(P.pages.value.a).toMatchObject({ loading: true, unanswered: true });
+      emit({ ...started, id: "wv1", path: "/dl/film.zip", filename: "film.zip" });
+      expect(P.pages.value.a).toMatchObject({ wvId: "wv1", loading: false });
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "https://a.example/" }]);
+      // The next address counts from there again.
+      await P.navigate("a", "https://a.example/next");
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "https://a.example/next" }]);
+      expect(P.pages.value.a?.loading).toBe(true);
+    });
+
+    it("gives the tab back the page it was on when WebKitGTK says that page finished", async () => {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/" });
+      const loads = P.pages.value.a?.loadCompletion;
+      await P.navigate("a", file);
+      emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/", title: "A" });
+      expect(P.pages.value.a).toMatchObject({ loading: false, loadCompletion: loads });
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "https://a.example/" }]);
+      emit({ ...started, id: "wv1", path: "/dl/film.zip", filename: "film.zip" });
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "https://a.example/" }]);
+    });
+
+    it("leaves a new tab where the tab was opened at the file, never one called about:blank", async () => {
+      await open("a", file);
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      emit({ type: "webview.event", id: "wv1", event: "navigated", url: "about:blank", title: "", loading: false });
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "mini://newtab" }]);
+      expect(P.pages.value.a).toMatchObject({ loading: false });
+      emit({ ...started, id: "wv1", downloadId: "g1", suggestedFilename: "film.zip" });
+      await flush();
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "mini://newtab" }]);
+    });
+
+    it.each(["Chromium", "Built-in on a Mac", "Built-in on Linux"])("closes the empty tab a page opened for it and shows that page again (%s)", async (engine) => {
+      const live = await L();
+      await open("page", "https://a.example/");
+      await vi.waitFor(() => expect(P.pages.value.page?.wvId).toBe("wv1"));
+      emit({ type: "webview.event", id: "wv1", event: "loaded" });
+      emit({ type: "webview.event", id: "wv1", event: "newWindow", url: file });
+      const made = S.tabs.value.tabs.find((t) => t.id !== "page");
+      if (!made) throw new Error("no tab for the file");
+      await vi.waitFor(() => expect(P.pages.value[made.id]?.wvId).toBe("wv2"));
+      expect(S.tabs.value.activeId).toBe(made.id);
+      if (engine === "Chromium") {
+        emit({ type: "webview.event", id: "wv2", event: "navigated", url: "about:blank", title: "", loading: false });
+        emit({ ...started, id: "wv2", downloadId: "g2", suggestedFilename: "film.zip" });
+      } else {
+        if (engine === "Built-in on Linux") {
+          emit({ type: "webview.event", id: "wv2", event: "navigated", url: "" });
+          emit({ type: "webview.event", id: "wv2", event: "loaded", url: "", title: "" });
+        }
+        emit({ ...started, id: "wv2", path: "/dl/film.zip", filename: "film.zip" });
+        expect(S.tabs.value.activeId).toBe("page");
+        await flush();
+        expect(wv.close).not.toHaveBeenCalledWith("wv2");
+        emit({ ...started, id: "wv2", state: "completed", path: "/dl/film.zip" });
+      }
+      await vi.waitFor(() => expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["page"]));
+      expect(S.tabs.value.activeId).toBe("page");
+      expect(live.downloads.value).toMatchObject([{ name: "film.zip", state: engine === "Chromium" ? "started" : "completed" }]);
+    });
+
+    it("keeps a tab the person has gone on with", async () => {
+      await open("page", "https://a.example/");
+      await open("file", file, { parentId: "page" });
+      await vi.waitFor(() => expect(P.pages.value.file?.wvId).toBeTruthy());
+      const id = P.pages.value.file?.wvId;
+      emit({ ...started, id, path: "/dl/film.zip", filename: "film.zip" });
+      await S.dispatch({ type: "activate", id: "file", now: Date.now() });
+      await P.navigate("file", "https://b.example/");
+      emit({ ...started, id, state: "completed", path: "/dl/film.zip" });
+      await flush();
+      expect(S.tabs.value.tabs.map((t) => t.id)).toContain("file");
+    });
+  });
+
   it("a tab behind the others keeps its page while a file is coming from it", async () => {
     const live = await L();
     live.downloads.value = [];
-    wv.eval.mockResolvedValue(false);
+    wv.eval.mockResolvedValue(false); wv.close.mockClear();
     try {
       await open("a", "https://a.example/");
       await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
