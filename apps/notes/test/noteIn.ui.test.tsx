@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { LISTED } from "../src/core";
-import { fakeCtx } from "./fake-ctx";
+import { asHost, fakeCtx } from "./fake-ctx";
 
 const at = vi.hoisted(() => ({ ctx: undefined as unknown, after: undefined as (() => Promise<unknown>) | undefined }));
 vi.mock("@mini/sdk", async (actual) => ({
@@ -14,7 +14,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { id: "beside", params: {}, slot: "pane" }, on: () => () => {}, ui: {},
     typed: () => ({ call: async (action: keyof typeof worker, input: unknown) => {
-      const out = structuredClone(await (worker[action] as (i: unknown, c: unknown) => unknown)(input, at.ctx)), after = at.after;
+      const out = structuredClone(await asHost(() => (worker[action] as (i: unknown, c: unknown) => unknown)(input, at.ctx))), after = at.after;
       if (action === "notes.get.v1" && after) { at.after = undefined; await after(); }
       return out;
     } }),

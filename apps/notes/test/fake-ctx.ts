@@ -44,3 +44,11 @@ export function fakeCtx(settings: Record<string, unknown> = {}) {
   };
   return { ctx, store, calls, logs };
 }
+
+/** What a worker throws, as the host hands it to the caller: the worker's own `detail` stands inside the host's. */
+export async function asHost<T>(run: () => T | Promise<T>): Promise<T> {
+  try { return await run(); } catch (e) {
+    const { code = "worker_error", message, detail, stack, name } = e as Error & { code?: string; detail?: unknown };
+    throw Object.assign(new Error(message), { code, detail: { stack, name, ...(detail === undefined ? {} : { detail }) } });
+  }
+}

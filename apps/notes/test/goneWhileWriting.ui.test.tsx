@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import worker from "../src/worker";
-import { fakeCtx } from "./fake-ctx";
+import { asHost, fakeCtx } from "./fake-ctx";
 
 const at = vi.hoisted(() => ({ ctx: undefined as unknown, noteId: "", saves: 0, gate: undefined as Promise<void> | undefined, fail: undefined as number | undefined, lose: false, listeners: new Map<string, Set<(v: unknown) => void>>() }));
 const lost = () => Object.assign(new Error("Can't reach Mini"), { code: "network_error" });
@@ -22,7 +22,7 @@ vi.mock("@mini/sdk", async (actual) => ({
         at.saves++; await at.gate;
         if (at.fail !== undefined && at.fail-- <= 0) throw lost();
       }
-      const out = structuredClone(await (worker[action] as (i: unknown, c: unknown) => unknown)(input, ctx()));
+      const out = structuredClone(await asHost(() => (worker[action] as (i: unknown, c: unknown) => unknown)(input, ctx())));
       if (action === "notes.update.v1" && at.lose) throw lost();
       return out;
     } }),

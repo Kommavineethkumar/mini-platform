@@ -3,13 +3,10 @@
 import { api } from "./api";
 import type { NotesStore } from "./collab";
 import type { NoteView } from "./core";
+import { wentMeanwhile } from "./saveFailure";
 
 /** Undefined when the note is gone or in Trash; any other trouble with reading it rejects. */
 export async function noteIn(store: NotesStore, id: string, workspace: string | undefined): Promise<NoteView | undefined> {
   if (store !== api) return (await store.list()).find((n) => n.id === id);
-  try { return await api.get(id, workspace); } catch (e) {
-    const { code, detail } = (e ?? {}) as { code?: unknown; detail?: { reason?: unknown } };
-    if (code === "not_found" || (code === "conflict" && detail?.reason === "in_trash")) return undefined;
-    throw e;
-  }
+  try { return await api.get(id, workspace); } catch (e) { if (wentMeanwhile(e)) return undefined; throw e; }
 }
