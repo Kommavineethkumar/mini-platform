@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { newDraft } from "../src/form";
 import { readStretch, readTyped } from "../src/stretch";
-import { opensAs, typedDraft } from "../src/typeEvent";
+import { chipsOf, opensAs, typedDraft } from "../src/typeEvent";
 import { barsOf, isWholeDays, movedDays, wholeSaid, wholeSpan } from "../src/wholeDays";
 import { atMinute, dayKey, eventProblem, type Occurrence, type ScheduleEvent } from "../src/model";
 
@@ -46,6 +46,23 @@ it("a typed line with several days opens the form as those days", () => {
   expect(d).toMatchObject({ title: "Trip to Porto", date: "2027-01-05", lastDay: "2027-01-09" });
   expect(opensAs(d, NOW, true)).toBe("Opens as Tue, Jan 5, 2027 to Sat, Jan 9, 2027, all day.");
   expect(readTyped("Lunch Jan 5 1pm", { now: NOW, weekStart: 1, names: [] }).last).toBeUndefined();
+});
+
+it.each([
+  ["Dentist tomorrow all day", "Dentist", "2026-12-25", "2026-12-25", "Opens as Fri, Dec 25, all day."],
+  ["Hall booked all-day Jan 2", "Hall booked", "2027-01-02", "2027-01-02", "Opens as Sat, Jan 2, 2027, all day."],
+  ["All day: stock count, Mon", "stock count", "2026-12-28", "2026-12-28", "Opens as Mon, Dec 28, all day."],
+  ["Working from home the whole day", "Working from home", "2026-12-24", "2026-12-24", "Opens as Thu, Dec 24, all day."],
+  ["Fair, Mon to Wed, all day", "Fair", "2026-12-28", "2026-12-30", "Opens as Mon, Dec 28 to Wed, Dec 30, all day."],
+])("“%s” is a whole day", (line, title, date, lastDay, says) => {
+  const t = readTyped(line, { now: NOW, weekStart: 1, names: [] }), d = typedDraft(newDraft(NOW), t);
+  expect(d).toMatchObject({ title, date, lastDay });
+  expect(opensAs(d, NOW, true)).toBe(says);
+  expect(chipsOf(t, NOW, true)[0]?.text).toBe(says.slice("Opens as ".length, -1).replace(", all day", lastDay > date ? "" : ", all day"));
+});
+
+it.each(["Market 9am to 5pm all day Friday", "Workshop Fri 2 hours, not all day", "All-day-breakfast place Fri", "All day"])("“%s” is not", (line) => {
+  expect(readTyped(line, { now: NOW, weekStart: 1, names: [] }).last).toBeUndefined();
 });
 
 describe("whole days", () => {

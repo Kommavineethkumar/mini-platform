@@ -49,7 +49,7 @@ export function TypeEventLine({ base, names, now, weekStart, hour12, asOpened, o
     </>}>
       <div class="type-line">
         <Field label="Type an event" value={line} onInput={setLine} onEnter={open} placeholder="Design review Tue 3pm 45 min"
-          hint="In English: a day, a time, how long, “with” someone on this schedule, “every weekday”. Nothing is saved until you save the form." />
+          hint="In English: a day, a time or “all day”, how long, “with” someone on this schedule, “every weekday”. Nothing is saved until you save the form." />
         {chips.length > 0 && <ul class="type-chips" aria-label="Understood">
           {chips.map((c, i) => <li key={i}><Pill icon={c.icon}>{c.text}</Pill></li>)}
         </ul>}

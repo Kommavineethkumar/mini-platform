@@ -1,4 +1,5 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
@@ -6,6 +7,7 @@ import type { HistoryActions } from "@mini/sdk/history";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { allFields, findByName, fromStore, MAX, newCountdown, problem, restarted, rowOf, rowsOf, stepTicked, tooOld, withFields, type Countdown, type Fields, type Row } from "./core";
 import { dateText, localDay } from "./days";
+import { countdownDates } from "./forSchedule";
 import { GONE, HERE, past, type Deleted } from "./past";
 import { choicesOf, findScreen, nextWidget, oneWidget } from "./glances";
 
@@ -25,6 +27,7 @@ export type Actions = {
   "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo; version?: string } };
   "countdowns.deleted.v1": { input: Record<string, never>; output: { deleted: Gone[] } };
   "countdowns.restore.v1": { input: Which; output: Changed };
+  "countdowns.dates.list.v1": { input: DatesInput; output: DatesList };
   "countdowns.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "countdowns.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "countdowns.widget.one.v1": { input: { countdown?: string }; output: WidgetData };
@@ -133,6 +136,11 @@ export default defineWorker<Actions & OffersData>({
     room((await readAll(ctx)).length);
     const version = await put(ctx, null, c);
     return { countdown: rowOf(c, Date.now()), version, undo: remove(c) };
+  },
+  async "countdowns.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), now = Date.now();
+    return { icon: "clock", dates: datesInRange(countdownDates(rowsOf(await readAll(ctx), now), localDay(now), range.to), range) };
   },
   async "countdowns.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);

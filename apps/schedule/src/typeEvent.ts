@@ -38,7 +38,7 @@ export interface Typed {
   remind?: string | undefined;
   /** What the person should know about how the line was read, in sentences. */
   notes: string[];
-  /** The last of several whole days, when the line names them (stretch.ts `readTyped`). */
+  /** The last of several whole days, when the line names them, or the one day it says is whole (stretch.ts `readTyped`). */
   last?: number | undefined;
 }
 
@@ -659,7 +659,7 @@ export function chipsOf(t: Typed, now: number, hour12: boolean): Chip[] {
   const chips: Chip[] = [];
   // Any ordinary day tells a clock time: the real one may be a day on which clocks change.
   const at = (minute: number) => new Date(2001, 0, 1, 0, minute).getTime();
-  if (t.day !== null && t.dayNamed) chips.push({ icon: "cal", text: `${daySaid(t.day, now)}${t.last === undefined ? "" : ` to ${daySaid(t.last, now)}`}` });
+  if (t.day !== null && (t.dayNamed || t.last !== undefined)) chips.push({ icon: "cal", text: `${daySaid(t.day, now)}${t.last === undefined ? "" : t.last > t.day ? ` to ${daySaid(t.last, now)}` : ", all day"}` });
   if (t.start !== null) chips.push({ icon: "clock", text: t.ends && t.length !== null ? rangeLabel(at(t.start), at(t.start + t.length), hour12) : clock(at(t.start), hour12) });
   if (t.length !== null && !t.ends) chips.push({ icon: "clock", text: lengthSaid(t.length) });
   if (t.people.length) chips.push({ icon: "users", text: `With ${listed(t.people)}` });

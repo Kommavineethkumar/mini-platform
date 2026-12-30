@@ -50,7 +50,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Builder: under the current change, and in What changed",
   },
   appdates: {
-    sentence: "Trips, the days bills are paid, chores, birthdays and planned dinners show beside your events, from the apps you pick, and when you ask the command bar about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
+    sentence: "Trips, the days bills are paid, chores, birthdays, countdowns and planned dinners show beside your events, from the apps you pick, and when you ask the command bar about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
     where: "Schedule, More menu: Dates from your apps…; the command bar: \"friday\", \"next week\"",
   },
   appnotes: {
@@ -187,7 +187,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   catchUp: {
     sentence: "What came of your meetings in the last two weeks, as one list to read: what was decided and who does what next. It marks what is new since you last looked, and the meetings you could not come to.",
-    where: "Schedule, More, \"Catch up on meetings…\"",
+    where: "A shared schedule, More, \"Catch up on meetings…\"",
   },
   catchmeup: {
     sentence: "It says who started, what was added and decided, and where everyone is now, also after you look away for a few minutes. Replay plays the missed minutes again. Worked out on this device; nobody else sees you were away.",
@@ -419,11 +419,11 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   during: {
     sentence: "While one of your meetings is on, its card in Up next says which point you are at, about how long each open one has, and what comes next. Tick it off, write down what came of it or add a next step right there. Near the end it says what is still open.",
-    where: "Schedule, on the card of the meeting that is on, in Up next",
+    where: "A shared schedule, on the card of the meeting that is on, in Up next",
   },
   earliertimes: {
     sentence: "A repeating meeting, or a follow-up, keeps its thread: what was decided at earlier times, what was to happen next and what nobody got to. One press talks about something again this time.",
-    where: "Schedule, in a repeating event or a follow-up: \"Earlier\"",
+    where: "A shared schedule, in a repeating event or a follow-up: \"Earlier\"",
   },
   edgemarks: {
     sentence: "A teammate out of your view shows as a tab in their colour on the edge of the board; press it to glide to them.",
@@ -571,7 +571,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   findSaid: {
     sentence: "Searching your schedule also finds what was written down in its meetings: decisions, next steps and what there was to talk about. Each line says which meeting it is from, and a press opens it.",
-    where: "Schedule, type in the search at the top",
+    where: "A shared schedule, type in the search at the top",
   },
   findnames: {
     get sentence() { return `Press F12, or ${keyClick("Mod")} a name, to go to where it is defined; Back in the status bar returns you. You can also give a name a new one, and find any function or heading in the folder. Code help turns this on too, and makes its answers exact.`; },
@@ -943,7 +943,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   nextSteps: {
     sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
-    where: "Schedule, More, \"Your next steps…\"",
+    where: "A shared schedule, More, \"Your next steps…\"",
   },
   nextstep: {
     sentence: "When a focus block ends, one optional line asks what comes next, and that step is offered the next time you open Focus or set up the same thing.",
@@ -1215,7 +1215,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   pointSets: {
     sentence: "Start from… under what to talk about in an event offers a short agenda for that kind of meeting, and the sets of points you kept from other ones. What you pick goes into the box, for you to change before you add it. Your sets stay on this device.",
-    where: "Schedule, in an event, under what to talk about",
+    where: "A shared schedule, in an event, under what to talk about",
   },
   pointat: {
     sentence: "Choose a button, a list or a heading in the preview and say what to change; hold Shift to add more. Each part comes with a few one-press changes, and clicks while you point never press your app's own buttons.",
@@ -1782,7 +1782,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Browser, beside the address when you come back to a page; Browser menu: \"Things you typed…\"; Site information, for one site",
   },
   typeevent: {
-    sentence: "New event first shows one line that turns plain English, such as “Design review Tue 3pm 45 min with Asha”, into a filled event form to look at before you save.",
+    sentence: "New event first shows one line that turns plain English, such as “Design review Tue 3pm 45 min with Asha” or “Dentist Friday all day”, into a filled event form to look at before you save.",
     where: "Schedule, press New event",
   },
   typeset: {

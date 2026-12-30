@@ -51,7 +51,7 @@ try {
   const fit = frame.locator(".fit-panel");
 
   await check("one line says what has no time, and opens the panel", async () => {
-    await frame.getByText("3 tasks due this week have no time set aside.").waitFor();
+    await frame.getByText("4 tasks due this week or earlier have no time set aside.").waitFor();
     await snap(page, "line-light");
     await frame.locator(".fit-line button").click();
     await fit.waitFor();

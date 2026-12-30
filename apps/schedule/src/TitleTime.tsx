@@ -19,7 +19,7 @@ function timeIn(draft: Draft, line: string, now: number, weekStart: WeekStart, h
   if (draft.lastDay !== undefined) return null;
   const found = readTyped(line, { now, weekStart, names: [], dayFirst: localeDayFirst(), several: true }), on = dayFromKey(draft.date);
   // A time alone is on the day the form is for, which was pressed in the week. Only from today does it go on to the next time it comes round.
-  const read = found.day !== null && !found.dayNamed && found.repeat === "none" && on !== null && on !== startOfDay(now) ? { ...found, day: on } : found;
+  const read = found.day !== null && !found.dayNamed && found.repeat === "none" && on !== null && on !== startOfDay(now) ? { ...found, day: on, ...(found.last === undefined ? {} : { last: on }) } : found;
   if (read.day === null || !read.title.trim() || read.title.trim() === line || read.notes.length) return null;
   const to = typedDraft(draft, read), often = repeatSaid(read, now);
   // "Friday plan" on a Friday that was picked already says nothing new, and the time that was picked stays.

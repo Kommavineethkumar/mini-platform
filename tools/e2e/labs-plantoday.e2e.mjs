@@ -76,7 +76,8 @@ try {
     assert.deepEqual((await heads(frame)).map((x) => x.trim()), ["Slipped 4", "Due today 2", "Under way 1", "Due in the next 7 days 1"]);
     assert.equal(await frame.locator(".pt-row .pt-t").first().textContent(), LONG);
     assert.equal(await frame.getByText("Clean up the shared drive").count(), await frame.locator(".tb-view").getByText("Clean up the shared drive").count()); // Everything else is closed
-    await frame.locator(".pt-fit").filter({ hasText: weekend ? /^$/ : /free|working time/ }).waitFor({ state: "attached" });
+    // Outside the working day there is no free time to speak of until something is picked.
+    await frame.locator(".pt-fit").filter({ hasText: weekend || new Date().getHours() >= 18 ? /^$/ : /free|working time/ }).waitFor({ state: "attached" });
     assert.equal(await frame.getByText("Private lunch").count(), 0);
     await snap(page, "plan-empty-light");
   });

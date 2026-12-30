@@ -35,6 +35,11 @@ it("keeps the day the form is for when the title names only a time, and the next
   expect(read("Swim at 7am", { date: "2024-02-05" })?.fields.date).toBe("2024-02-06");
 });
 
+it("reads a whole day, on the day the form is for when the title names none", () => {
+  expect(read("Stock count all day", { date: "2024-02-08" })).toMatchObject({ label: "Set to Thu, Feb 8, all day", fields: { title: "Stock count", date: "2024-02-08", lastDay: "2024-02-08" } });
+  expect(read("Dentist Friday, all day")).toMatchObject({ label: "Set to Fri, Feb 9, all day", fields: { title: "Dentist", date: "2024-02-09", lastDay: "2024-02-09" } });
+});
+
 it("offers nothing for a title that only looks like a time, or says what was picked", () => {
   for (const title of ["", "Lunch with Asha", "Q3 planning", "Room 12 tour", "Sprint 5-9", "1:1 with Sam", "Friday's plan", "Tomorrow", "24/7 on call"]) expect(read(title), title).toBeNull();
   expect(read("Friday plan", { date: "2024-02-09", start: "15:00", end: "16:00" })).toBeNull();

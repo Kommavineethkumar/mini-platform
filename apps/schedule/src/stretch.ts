@@ -94,8 +94,18 @@ function datesIn(line: string, r: Reading): { m: RegExpExecArray; first: number 
 /** "Jan 5 – 9", with the weekdays: "Tue, Jan 5 to Sat, Jan 9". */
 export const stretchSaid = (first: number, last: number, now: number): string => (last > first ? `${daySaid(first, now)} to ${daySaid(last, now)}` : daySaid(first, now));
 
-/** A line a person types: read as ever, and as its whole days when it names several. */
+/** "Dentist tomorrow, all day": a whole day, said in words. Beside a clock time or a length they stay in the name. */
+const ALL_DAY = /(?<![\w-])(?:for\s+)?(?:all[\s-]day|the\s+(?:whole|entire)\s+day)(?:\s+long)?(?![\w'’-])/i;
+
+/** A line a person types: read as ever, and as its whole days when it names several or says "all day". Without a day it is today. */
 export function readTyped(line: string, r: Reading): Typed {
-  const several = readStretch(line, r);
-  return several ? { ...several.typed, last: several.last } : readSeries(line, r);
+  const m = line.length <= 500 && !CLOCK.test(line) ? ALL_DAY.exec(line) : null;
+  const rest = m ? `${line.slice(0, m.index).replace(/[\s,;:–—-]+$/, "")} ${line.slice(m.index + m[0].length).replace(/^[\s,;:–—-]+/, "")}`.trim() : line;
+  const several = readStretch(rest, r);
+  if (several) return { ...several.typed, last: several.last };
+  if (m) {
+    const t = readSeries(rest, r), day = t.day ?? startOfDay(r.now);
+    if (t.start === null && t.length === null && t.title) return { ...t, day, last: day };
+  }
+  return readSeries(line, r);
 }

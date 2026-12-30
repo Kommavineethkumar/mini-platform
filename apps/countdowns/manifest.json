@@ -30,6 +30,10 @@
   ],
   "provides": [
     {
+      "id": "dates.items",
+      "version": "1.0.0"
+    },
+    {
       "id": "linked.items",
       "version": "1.0.0"
     }
@@ -1824,6 +1828,85 @@
       },
       "output": {
         "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "countdowns.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the days they count down to, by name, and the steps on the way that have a day. Never a note. Schedule asks only when the person picked Countdowns there; other apps and assistants are refused. To answer a question, use countdowns.list.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                },
+                "done": {
+                  "type": "object"
+                },
+                "move": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
