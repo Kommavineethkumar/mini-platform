@@ -25,5 +25,9 @@ sha2 = { workspace = true }
 # (Windows has none). `tz-system` only names the host's default zone for resolvedOptions().
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 
+[target.'cfg(unix)'.dependencies]
+# The processor time of one thread, for what a worker call used (already in the tree via mini-caps).
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = { workspace = true }

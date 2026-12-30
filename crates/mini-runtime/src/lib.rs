@@ -2158,11 +2158,12 @@ async fn execute(
                 // in this process (never read from disk or the network).
                 Code::Bytecode(bc) => unsafe { Module::load(ctx.clone(), &bc)? },
                 Code::Source(src, sink) => {
-                    let t = Instant::now();
+                    let t = budget::thread_cpu();
                     let m = Module::declare(ctx.clone(), name.as_str(), src)?;
                     // Cached now, before the module runs: a worker whose evaluation or action throws still compiles once.
                     sink.store(m.write(cached_form())?);
-                    compiling.fetch_add(t.elapsed().as_micros() as u64, Ordering::Relaxed);
+                    let took = budget::thread_cpu().saturating_sub(t);
+                    compiling.fetch_add(took.as_micros() as u64, Ordering::Relaxed);
                     m
                 }
             };

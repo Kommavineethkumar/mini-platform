@@ -1129,7 +1129,7 @@ async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host()
     let a = app(
         r#"export default {
             async "calc.fast.v1"() { return { kind: "metric", value: 1 }; },
-            async "calc.spin.v1"() { const t = Date.now(); while (Date.now() - t < 120) {} return { kind: "metric", value: 2 }; },
+            async "calc.spin.v1"() { const t = Date.now(); while (Date.now() - t < 400) {} return { kind: "metric", value: 2 }; },
             async "calc.wait.v1"(i, ctx) { await ctx.cap("storage.kv", "get", { key: "a" }); await new Promise((r) => setTimeout(r, 150)); return { kind: "metric", value: 3 }; },
             async "calc.push.v1"(i, ctx) { return await ctx.widgets.update("live", { kind: "metric", value: 9 }); },
         };"#,
@@ -1168,7 +1168,7 @@ async fn run_measured_reports_cpu_not_waiting_and_widget_push_reaches_the_host()
     );
     assert!(
         spin.cpu_micros >= 100_000,
-        "a 120 ms spin is counted: {spin:?}"
+        "a 400 ms spin is counted, also when the test shares the processor: {spin:?}"
     );
     assert!(
         wait.cpu_micros < 40_000,

@@ -1,9 +1,10 @@
 //! Measuring what a worker call costs (docs/design/app-kinds.md § 7.6; change request AK19).
 //!
-//! `Timed` wraps the future that runs the worker's JavaScript and adds up how long its polls take. Awaiting the host (a
+//! `Timed` wraps the future that runs the worker's JavaScript and adds up the processor time of its polls. Awaiting the host (a
 //! capability, an action, a timer) happens between polls, so it is not counted: the sum is the CPU the call used, which is
-//! what the widget runtime budgets. One pool thread runs many calls, so the thread's own CPU clock would blame a call for its
-//! neighbours; the polls of one future cannot overlap, so their sum is exact for it. The first call of a worker version also
+//! what the widget runtime budgets. One pool thread runs many calls, but the polls of one future cannot overlap, so what the
+//! thread's CPU clock moved during them is this call's alone. The clock on the wall would also count the time the thread
+//! waited for a processor: on a busy computer every widget would then be over its budget. The first call of a worker version also
 //! compiles it, inside a poll: `execute` takes that part off again, since no refresh of a widget could do anything about it.
 //!
 //! A poll is also the only time the thread runs JavaScript, so `Timed` keeps the thread's "in JS" count while it polls:
@@ -15,7 +16,31 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
-use std::time::Instant;
+use std::time::Duration;
+
+/// How long this thread has run on a processor so far. Only the difference of two readings on one thread means anything.
+#[cfg(unix)]
+pub(crate) fn thread_cpu() -> Duration {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the call writes one timespec, and `t` is one that lives through it.
+    let ok = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } == 0;
+    if ok {
+        Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+    } else {
+        Duration::ZERO
+    }
+}
+
+/// Windows counts a thread's processor time in steps of about 16 ms, too coarse for a budget of 50, so there it is the clock
+/// on the wall.
+#[cfg(not(unix))]
+pub(crate) fn thread_cpu() -> Duration {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
 
 pub(crate) struct Timed<F> {
     inner: Pin<Box<F>>,
@@ -71,12 +96,12 @@ impl<F: Future> Future for Timed<F> {
     type Output = F::Output;
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
         let this = self.get_mut();
-        let t = Instant::now();
+        let t = thread_cpu();
         let r = {
             let _in_js = InJs::enter(&this.in_js);
             this.inner.as_mut().poll(cx)
         };
-        let micros = t.elapsed().as_micros() as u64;
+        let micros = thread_cpu().saturating_sub(t).as_micros() as u64;
         this.local_micros = this.local_micros.saturating_add(micros);
         if r.is_ready() {
             this.flush_stats();
@@ -94,9 +119,9 @@ mod tests {
         let stats = Arc::new(Mutex::new(RunStats::default()));
         let work = async {
             // 30 ms of waiting (not counted), then 20 ms of spinning (counted)
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-            let t = Instant::now();
-            while t.elapsed() < std::time::Duration::from_millis(20) {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            let t = thread_cpu();
+            while thread_cpu().saturating_sub(t) < Duration::from_millis(20) {
                 std::hint::spin_loop();
             }
         };
@@ -108,6 +133,17 @@ mod tests {
             "counted {us} us: the wait must not be in it"
         );
         assert_eq!(in_js.load(Ordering::SeqCst), 0);
+    }
+
+    /// A thread that stands still inside a poll is what a busy computer looks like from here: other programs have the processors.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn waiting_for_a_processor_is_not_the_calls_doing() {
+        let stats = Arc::new(Mutex::new(RunStats::default()));
+        let work = async { std::thread::sleep(Duration::from_millis(60)) };
+        Timed::new(work, stats.clone(), Arc::new(AtomicUsize::new(0))).await;
+        let us = stats.lock().unwrap().cpu_micros;
+        assert!(us < 20_000, "counted {us} us of 60 ms in which nothing ran");
     }
 
     #[tokio::test]
