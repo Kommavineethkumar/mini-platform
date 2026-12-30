@@ -46,4 +46,35 @@ describe("a press that does not get through", () => {
     expect((await press(t.source)).error).toEqual({ code: "forbidden", message: "This phone may only read." });
     t.stop();
   });
+
+  it("stops saying Live when the press shows the computer cannot be reached", async () => {
+    const states: string[] = [];
+    const streams: { readyState: number; onopen: (() => void) | null }[] = [];
+    class Stream { onopen = null; onmessage = null; onerror = null; readyState = 1; constructor() { streams.push(this); } addEventListener() {} close() { this.readyState = 2; } }
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => answer(200, { snapshot: snapshot() }));
+    const source = createLinkSource({ sessionId: "rs_1", apiBase: "/s/rs_1", via: "direct" }, {
+      fetch, EventSource: Stream as unknown as LinkEnv["EventSource"], location: { pathname: "/remote/rs_1", search: "", hash: "" },
+      storage: [{ getItem: () => JSON.stringify({ clientToken: "held", deviceId: "d1" }), setItem: () => {}, removeItem: () => {} }],
+    });
+    const stop = source.start({ snapshot: () => {}, state: (s) => { states.push(s); } });
+    await settle();
+    expect(states.at(-1)).toBe("live");
+    fetch.mockRejectedValue(new TypeError("Failed to fetch")); // asleep: the stream has not noticed yet
+    await press(source);
+    await settle();
+    expect(states.at(-1)).toBe("reconnecting");
+    expect(streams[0]!.readyState).toBe(2);
+    stop();
+  });
+
+  it("a press the computer refused leaves the connection as it is", async () => {
+    const t = phone();
+    await settle();
+    const before = t.fetch.mock.calls.length;
+    t.fetch.mockResolvedValueOnce(answer(403, { error: { code: "forbidden", message: "This phone may only read." } }));
+    await press(t.source);
+    await settle();
+    expect(t.fetch.mock.calls.length).toBe(before + 1);
+    t.stop();
+  });
 });

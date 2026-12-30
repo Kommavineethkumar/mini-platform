@@ -714,6 +714,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       } catch (e) {
         if (stale()) return priorLink();
         if (e instanceof HttpError && e.status === 401) unpaired(e.message);
+        else if (!(e instanceof HttpError)) void resync(); // the stream may not have noticed yet that the computer is gone
         return notSent(e);
       } finally {activeCommands.delete(commandId);}
     },
