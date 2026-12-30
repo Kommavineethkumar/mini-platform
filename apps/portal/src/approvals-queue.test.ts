@@ -7,6 +7,7 @@ import { clearPortalGetCache } from "./portal";
 import { Approvals } from "./sections/Approvals";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { GUARD_MS } from "@mini/kit";
+import { lookAgain } from "./reach";
 import { SessionProvider, useBoot } from "./session";
 import { defaultKind, jointToDecide, listingSub, listingTitle, pendingDevices, reasonError, totalWaiting, waitingLine } from "./approvalsQueue";
 import type { Device } from "./types";
@@ -21,14 +22,14 @@ const state = vi.hoisted(() => ({
   checkAgent: undefined as (() => Promise<object>) | undefined,
   readProject: undefined as (() => unknown) | undefined,
   projectReads: 0,
-  heard: new Map<string, (e: unknown) => void>(), island: vi.fn(),
+  heard: new Map<string, (e: unknown) => void>(), island: vi.fn(), portal: "online",
 }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
   const host = {
     ...real,
-    hostStatus: async () => ({ portals: [] }),
+    hostStatus: async () => ({ portals: [{ id: "acct", url: "https://portal.acme.test", status: state.portal }] }),
     mini: {
       on: (type: string, f: (e: unknown) => void) => { state.heard.set(type, f); return () => state.heard.delete(type); },
       visible: true,
@@ -89,7 +90,7 @@ beforeEach(() => {
   state.listings = [listing("l1", "Focus timer"), listing("l2", "Notes")];
   state.devices = [{ id: "d1", name: "Linux box", userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt: 1 }, { id: "d2", name: "Old mac", userId: "u_k", status: "approved", createdAt: 1 }];
   state.agent = [{ id: "ar1", userId: "u_p", summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
-  state.project = [];
+  state.project = []; state.portal = "online";
   state.posts.length = 0; state.failListings = false; state.versions = []; state.heldAgentDecision = undefined; state.checkAgent = undefined;
   document.body.append(root);
 });
@@ -148,6 +149,16 @@ describe("Approvals queue", () => {
     await vi.waitFor(() => expect(state.island).toHaveBeenLastCalledWith("admin", "4 approvals"));
     state.agent = [...state.agent, { ...(state.agent[0] as object), id: "ar2" }];
     act(() => state.heard.get("portal.invalidate")?.({ account: "acct", orgId: "acme", scopes: ["members"] }));
+    await vi.waitFor(() => expect(state.island).toHaveBeenLastCalledWith("admin", "5 approvals"));
+  });
+
+  it("counts a request made while there was no connection as soon as the connection is back", async () => {
+    act(() => render(h(Harness, { active: false }), root));
+    await vi.waitFor(() => expect(state.island).toHaveBeenLastCalledWith("admin", "4 approvals"));
+    const look = (portal: string) => act(async () => { state.portal = portal; lookAgain(); await new Promise((r) => setTimeout(r, 5)); });
+    await look("offline");
+    state.agent = [...state.agent, { ...(state.agent[0] as object), id: "ar2" }];
+    await look("online");
     await vi.waitFor(() => expect(state.island).toHaveBeenLastCalledWith("admin", "5 approvals"));
   });
 

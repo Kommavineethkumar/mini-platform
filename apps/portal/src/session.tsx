@@ -217,6 +217,7 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   const offline = useOffline(account), wasOffline = useRef(false);
   useEffect(() => {
     if (wasOffline.current && !offline && me) {
+      api.clearPortalGetCache(account);
       void reloadMe().catch(() => { /* the next change reads it again */ });
       void reloadOrg();
       void refreshBadges();
