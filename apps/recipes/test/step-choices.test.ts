@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { OWN_ACTIONS, TEXT_LIST } from "../src/core";
+import { BUILTIN, OWN_ACTIONS, TEXT_LIST } from "../src/core";
 import { type ListedChoice, type NewStep, canBeStep, choicesOf, grouped, itemFields, nextAfter, searchChoices, startInput } from "../src/stepChoices";
 import { fieldProblem, fieldsOf, offersFor } from "../src/stepFields";
 import { listsBefore } from "../src/stepEach";
@@ -83,6 +83,17 @@ describe("fields nobody could fill in", () => {
     const items = fieldsOf(of(TEXT_LIST).input)?.find((f) => f.key === "items");
     expect(items).toMatchObject({ kind: "found", label: "What to list" });
     expect(items?.hint).toBeUndefined();
+  });
+  it("nothing in a ready-made recipe is said to need a look, so a copy of it opens clean", () => {
+    const wrong = BUILTIN.flatMap((r) => (r.steps ?? []).flatMap((s) => {
+      const a = LISTED.find((x) => x.id === s.action), why = a && fieldProblem(fieldsOf(a.input) ?? [], s.input ?? {});
+      return why ? [`${r.id}, ${s.action}: ${why.text}`] : [];
+    }));
+    expect(wrong).toEqual([]);
+    const parts = fieldsOf(of("recipes.text.join.v1").input) ?? [], labels = fieldsOf(of("teamboard.task.create.v1").input)?.filter((f) => f.key === "labels") ?? [];
+    expect(fieldProblem(parts, { parts: [] })?.text).toBe("choose something for “Parts”.");
+    expect(fieldProblem(labels, { labels: "{{steps.0.output.labels}}" })).toBeNull();
+    expect(fieldProblem(labels, { labels: "{{name}}" })?.text).toBe("“Labels” needs a list. Change or add one of its texts.");
   });
   it("Insert offers a list as text and never as code, and a thing's own details where there is one", () => {
     const steps = [{ action: "notes.todos.ticked.v1" }], w = { inputs: [], steps: ["Find the to-dos I finished"] };

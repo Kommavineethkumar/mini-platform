@@ -6,7 +6,7 @@
 import type { RecipeInput } from "./core";
 import { keyLabel } from "./readable";
 import { isMoment, thingsOf } from "./stepChoices";
-import { type FoundList, wholePath } from "./stepEach";
+import { type FoundList, stepOfPath, wholePath } from "./stepEach";
 import { DATES, type WordsFor, pathProblem, pathWords, pathsIn, valueWords } from "./stepWords";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -158,8 +158,11 @@ export function fieldProblem(fields: readonly StepField[], input: Record<string,
       if (f.required || LEFT_TO_FILL(v, f.key)) return say(f.kind === "choice" || f.kind === "yesno" || f.kind === "moment" || f.kind === "found" ? `choose something for “${f.label}”.` : `fill in “${f.label}”.`);
       continue;
     }
-    if (typeof v === "string" && f.kind !== "choice" && f.kind !== "list" && wholePath(v) !== undefined) continue;
-    if (f.kind === "found") return say(`choose something for “${f.label}”.`);
+    const path = typeof v === "string" ? wholePath(v) : undefined;
+    // What the person is asked is words, and no list; what a step before found can be one.
+    if (path !== undefined && f.kind !== "choice" && (f.kind !== "list" || stepOfPath(path) !== undefined)) continue;
+    // A list written out in the step (the parts "Put texts together" puts under headings) is as good as one that was found.
+    if (f.kind === "found") { if (Array.isArray(v) && v.length) continue; return say(`choose something for “${f.label}”.`); }
     if (f.kind === "moment" && typeof v !== "number") return say(`choose something for “${f.label}”.`);
     if (f.kind === "number") {
       if (typeof v !== "number") return say(`“${f.label}” must be a number.`);
