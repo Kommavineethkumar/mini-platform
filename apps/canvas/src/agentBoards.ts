@@ -19,6 +19,7 @@ import {
   buildTree,
   edgePos,
   FILLS,
+  isAgentShape,
   isBox,
   isConnector,
   validShape,
@@ -47,7 +48,6 @@ export const SHARED =
 const MAIN_ID = "main";
 const MAIN_TITLE = "Personal canvas";
 const MOST = { boards: 30, frames: 20, notes: 100, links: 50, addNotes: 20, noteLen: 500, frameLen: 80 } as const;
-const AGENT_SHAPE = /^ag[a-z0-9]{4,14}:\d{1,9}$/;
 const NOTE_FILLS: ReadonlySet<string> = new Set(FILLS.filter((f) => f !== "none"));
 
 const fail = (code: string, message: string) => Object.assign(new Error(message), { code });
@@ -206,9 +206,9 @@ export async function listAgentBoards(ctx: WorkerCtx, input: unknown) {
     const read = await readRoomEntries(ctx, ref.prefix);
     const summary = summarizeBoard("personal", read.values, read.ids.length, read.ids);
     const doc = docOf(read.ids, read.values);
-    const visibleCount = [...doc.entries()].filter(([id]) => !offBoard(doc, buildTree(doc)).has(id)).length;
+    const off = offBoard(doc, buildTree(doc));
     // Skip an empty main board so a clean workspace reports no boards until something is placed on it.
-    if (ref.id === MAIN_ID && visibleCount === 0) continue;
+    if (ref.id === MAIN_ID && [...doc.keys()].every((id) => off.has(id))) continue;
     const { frames, texts } = visibleSnippets(doc);
     const allWords = [ref.title, ...frames, ...texts];
     if (words.length > 0) {
@@ -358,13 +358,21 @@ function parseNotes(raw: unknown): NewNote[] {
   });
 }
 
+/** How often a change is made again on the board as it is now, when something else was written there meanwhile. */
+const TRIES = 8;
+
+/** Where the board is up to. Read before the board itself: a change is written only while this is what it was. */
+const metaOf = (ctx: WorkerCtx, prefix: string): Promise<unknown> => kvGet(ctx, `${prefix}/meta`);
+
+/** Writes the shapes, unless the board has changed since `oldMeta` was read: false then, and nothing is written. `anyway` writes them all the same. */
 async function writeRoomShapes(
   ctx: WorkerCtx,
   prefix: string,
   writes: { id: ShapeId; shape: Shape | null }[],
   now: number,
-): Promise<void> {
-  const oldMeta = await kvGet(ctx, `${prefix}/meta`);
+  oldMeta: unknown,
+  anyway = false,
+): Promise<boolean> {
   const meta = isRecord(oldMeta) ? oldMeta : { v: 1 };
   let head = typeof meta.head === "number" && Number.isFinite(meta.head) ? meta.head : 0;
   const entries: Record<string, unknown> = {};
@@ -376,7 +384,9 @@ async function writeRoomShapes(
     entries[`${prefix}/e/${w.id}`] = w.shape ? { value: w.shape, ...mark } : { tomb: true, ...mark };
   }
   entries[`${prefix}/meta`] = { ...meta, head };
-  await ctx.cap("storage.kv", "setMany", { entries });
+  if (anyway) { await ctx.cap("storage.kv", "setMany", { entries }); return true; }
+  const checks = { [`${prefix}/meta`]: oldMeta === null ? { present: false } : { present: true, value: oldMeta } };
+  return (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys: [] }))?.swapped === true;
 }
 
 /** `canvas.notes.add.v1`: add sticky notes (optionally grouped in a frame) to a personal board with conflict-safe undo. */
@@ -385,8 +395,24 @@ export async function addBoardNotes(ctx: WorkerCtx, input: unknown, now: number,
   const notes = parseNotes(rawNotes);
   const frameTitle = typeof frame === "string" ? cut(line(frame), MOST.frameLen) : "";
   const ref = await resolveBoard(ctx, board);
-  const read = await readRoomEntries(ctx, ref.prefix);
-  const doc = docOf(read.ids, read.values);
+  // Two runs that add notes at the same moment would both find the same free place, and one's would lie under the other's.
+  for (let n = 1; ; n++) {
+    const meta = await metaOf(ctx, ref.prefix), read = await readRoomEntries(ctx, ref.prefix), made = notesBeside(docOf(read.ids, read.values), notes, frameTitle, now, random);
+    if (await writeRoomShapes(ctx, ref.prefix, made.writes, now, meta, n === TRIES)) return addedNotesReply(ref, frameTitle, made);
+  }
+}
+
+interface MadeNotes {
+  writes: { id: ShapeId; shape: BoxShape }[];
+  frameId: ShapeId | null;
+  addedNotes: { id: ShapeId; text: string }[];
+}
+
+/** The notes, and the frame round them, to the right of what is on the board. */
+function notesBeside(doc: Doc, notes: readonly NewNote[], frameTitle: string, now: number, random: () => number): MadeNotes {
+  if (doc.size + notes.length + (frameTitle ? 1 : 0) > COLLAB_LIMITS.roomEntries) {
+    throw fail("conflict", `This board is full: it holds at most ${COLLAB_LIMITS.roomEntries} shapes. Use another board, or take something off this one first.`);
+  }
   const tree = buildTree(doc);
 
   const existing = boardBoxBounds(doc);
@@ -468,8 +494,10 @@ export async function addBoardNotes(ctx: WorkerCtx, input: unknown, now: number,
     ry += rh + GAP;
   });
 
-  await writeRoomShapes(ctx, ref.prefix, writes, now);
+  return { writes, frameId, addedNotes };
+}
 
+function addedNotesReply(ref: BoardRef, frameTitle: string, { writes, frameId, addedNotes }: MadeNotes) {
   const shapeDigests = leftAs(Object.fromEntries(writes.map((w) => [w.id, w.shape.text ?? ""])));
   const countWord = addedNotes.length === 1 ? "1 note" : `${addedNotes.length} notes`;
   const goIds = (frameId ? [frameId] : addedNotes.map((n) => n.id)).slice(0, 12).join(",");
@@ -496,15 +524,21 @@ export async function undoBoardNotes(ctx: WorkerCtx, input: unknown, now: number
   const { board, shapes } = given(input);
   const expected = given(shapes);
   const ids = Object.keys(expected);
-  if (typeof board !== "string" || !board.trim() || !ids.length || !ids.every((id) => AGENT_SHAPE.test(id))) {
+  if (typeof board !== "string" || !board.trim() || !ids.length || !ids.every(isAgentShape)) {
     throw invalid("These board notes cannot be taken back from here.");
   }
   const ref = await resolveBoard(ctx, board);
-  const read = await readRoomEntries(ctx, ref.prefix);
-  const doc = docOf(read.ids, read.values);
+  for (let n = 1; n <= TRIES; n++) {
+    const meta = await metaOf(ctx, ref.prefix), read = await readRoomEntries(ctx, ref.prefix), mine = toTakeBack(docOf(read.ids, read.values), ids, expected);
+    if (!mine.length) return { removed: false };
+    if (await writeRoomShapes(ctx, ref.prefix, mine.map((id) => ({ id, shape: null })), now, meta)) return { removed: true };
+  }
+  throw fail("conflict", "The board is being changed right now, so nothing was removed. Try again.");
+}
 
+/** Those of the added shapes that are still on the board. Refused when one of them says something else now, or holds something of the person's. */
+function toTakeBack(doc: Doc, ids: readonly string[], expected: Record<string, unknown>): ShapeId[] {
   const mine = ids.filter((id): id is ShapeId => doc.has(id as ShapeId));
-  if (!mine.length) return { removed: false };
 
   const mineSet = new Set<ShapeId>(mine);
   for (const id of mine) {
@@ -522,11 +556,5 @@ export async function undoBoardNotes(ctx: WorkerCtx, input: unknown, now: number
     }
   }
 
-  await writeRoomShapes(
-    ctx,
-    ref.prefix,
-    mine.map((id) => ({ id, shape: null })),
-    now,
-  );
-  return { removed: true };
+  return mine;
 }

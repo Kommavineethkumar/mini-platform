@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTestHost } from "@mini/sdk/testing";
 import worker, { type CanvasActions } from "../src/worker";
 import { AGENT_KEY } from "../src/agentBoards";
+import { offBoard } from "../src/layerFlags";
+import type { BoxShape } from "../src/model";
 import { ownBoardsKey } from "../src/widgets";
+
+vi.mock("../src/layerFlags", async (load) => { const real = await load<typeof import("../src/layerFlags")>(); return { ...real, offBoard: vi.fn(real.offBoard) }; });
 
 type Out<K extends keyof CanvasActions> = CanvasActions[K]["output"];
 
@@ -109,6 +113,29 @@ describe("Canvas opt-in headless Agent board actions", () => {
     const summary = await host.run<Out<"canvas.board.summary.v1">>(worker, "canvas.board.summary.v1", { board: "main" }, agentOpts);
     expect(summary.frames[0]?.notes[0]?.text).toBe("Person edited this");
   });
+
+  it("keeps the notes of two runs that add them at the same moment beside each other, and all of them can be taken back", async () => {
+    const host = createTestHost(), agentOpts = { actor: { kind: "agent" as const, appId: "dev.mini.agent", runId: "r1" }, settings: { [AGENT_KEY]: true } };
+    const add = (n: number) => host.run<Out<"canvas.notes.add.v1">>(worker, "canvas.notes.add.v1", { frame: `Run ${n}`, notes: ["One", "Two"] }, agentOpts);
+    const added = await Promise.all([1, 2, 3].map(add));
+    const frames = added.map((a) => (host.kv.get(`collab/v1/p/canvas/e/${a.frame?.id}`) as { value: BoxShape; seq: number }));
+    const at = frames.map((f) => f.value).sort((a, b) => a.x - b.x);
+    for (let i = 1; i < at.length; i++) expect(at[i]?.x).toBeGreaterThanOrEqual((at[i - 1]?.x ?? 0) + (at[i - 1]?.w ?? 0));
+    expect(new Set(frames.map((f) => f.seq)).size).toBe(3);
+    const back = await Promise.all(added.map((a) => host.run<Out<"canvas.notes.undo.v1">>(worker, "canvas.notes.undo.v1", a.undo.input, agentOpts)));
+    expect(back).toEqual([{ removed: true }, { removed: true }, { removed: true }]);
+  });
+
+  it("looks over a large board once to list it, and adds nothing to a full one", async () => {
+    const host = createTestHost(), agentOpts = { actor: { kind: "agent" as const, appId: "dev.mini.agent", runId: "r1" }, settings: { [AGENT_KEY]: true } };
+    for (let i = 1; i <= 1999; i++) host.kv.set(`collab/v1/p/canvas/e/u:${i}`, { value: { kind: "rect", parent: { id: "root", pos: "V" }, x: i * 10, y: 0, w: 8, h: 8, rot: 0, fill: "neutral", stroke: "none" }, seq: i, by: "me", at: 1000 });
+    vi.mocked(offBoard).mockClear();
+    const listed = await host.run<Out<"canvas.boards.list.v1">>(worker, "canvas.boards.list.v1", {}, agentOpts);
+    expect(listed.boards).toMatchObject([{ id: "main", shapes: 1999 }]);
+    expect(vi.mocked(offBoard).mock.calls.length).toBeLessThan(5);
+    await expect(host.run(worker, "canvas.notes.add.v1", { frame: "More", notes: ["One"] }, agentOpts)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("full") });
+    await expect(host.run(worker, "canvas.notes.add.v1", { notes: ["The last one"] }, agentOpts)).resolves.toMatchObject({ notes: [{ text: "The last one" }] });
+  }, 30_000);
 
   it("hides hidden shapes and reads flowchart links on named personal boards", async () => {
     const host = createTestHost();

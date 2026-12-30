@@ -359,6 +359,8 @@ export interface Rect { x: number; y: number; w: number; h: number }
 export const MAX_TEXT = 4000;
 const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
+/** A shape the Agent put on the board through the worker (agentBoards.ts), which only its own ids tell from a person's. */
+export const isAgentShape = (id: string): boolean => /^ag[a-z0-9]{4,14}:\d{1,9}$/.test(id);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
 const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "curve", "fromMark", "toMark", "weight", "dash", "piece"]);
