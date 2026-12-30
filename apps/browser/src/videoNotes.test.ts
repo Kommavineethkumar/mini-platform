@@ -204,6 +204,12 @@ describe("Put in Notes", () => {
     expect(invoke.mock.calls.map((c) => c[0])).toEqual(["notes.create.v1", "notes.append.v1", "notes.create.v1"]);
     expect((invoke.mock.calls[2][1] as { text: string }).text).toMatch(/one[\s\S]*two/);
   });
+  it("puts the words in Notes when the pictures have no place, and says so", async () => {
+    await look(); picture(); await V.addPicture("t"); await write("one");
+    keep.mockImplementationOnce(async () => { throw { code: "worker_error", detail: { reason: "no_workspace_folder" } }; }); await V.putInNotes(view().k);
+    expect((invoke.mock.calls[0][1] as { text: string }).text).toContain("one"); expect(toastError).not.toHaveBeenCalled();
+    expect(toasts.at(-1)?.text).toMatch(/^In Notes now, without the pictures\. .*folder/); expect(notes()[0]).toMatchObject({ sent: true, picture: true });
+  });
   it("says why it didn't work and keeps the notes as they were", async () => {
     await look(); await write("one"); invoke.mockImplementationOnce(async () => { throw { code: "request_denied" }; }); await V.putInNotes(view().k);
     expect(toastError.mock.calls[0][0]).toBe("Couldn't put this in Notes. You said no to it. Your notes are still here."); expect(notes()[0].sent).toBeUndefined();

@@ -475,11 +475,15 @@ export async function putInNotes(k: string): Promise<void> {
   videoSending.value = k;
   try {
     const paths = new Map<string, string>();
+    // The words are what was asked for: with no place for the pictures they go without them, and that is said.
+    let left = "";
     for (const n of fresh) {
       if (!n.picture || n.path) continue;
       const src = await loadPicture(n.id);
       if (!src) continue;
-      const file = readKept(await keepInFiles({ name: `${fileWords(noteTitle(page))} ${clock(n.at).replace(/:/g, ".")}.jpg`, mediaType: "image/jpeg", data: src.slice(src.indexOf(",") + 1) }).catch((e) => { throw { app: "Files", e }; }));
+      let file: ReturnType<typeof readKept>;
+      try { file = readKept(await keepInFiles({ name: `${fileWords(noteTitle(page))} ${clock(n.at).replace(/:/g, ".")}.jpg`, mediaType: "image/jpeg", data: src.slice(src.indexOf(",") + 1) })); }
+      catch (e) { if (here() !== at) return; left = keepProblem(e, "Files"); break; }
       if (here() !== at) return;
       if (file) paths.set(n.id, file.path);
     }
@@ -497,10 +501,11 @@ export async function putInNotes(k: string): Promise<void> {
     const sent = new Set(page.notes.map((n) => n.id));
     await edit(k, (p) => ({ ...p, ...(noteId ? { noteId } : {}), notes: p.notes.map((n) => (sent.has(n.id) ? { ...withPaths(n), sent: true } : n)) }));
     const id = noteId;
-    quietToast(page.noteId === noteId ? `Added ${fresh.length} to your note` : "In Notes now", id ? { label: "Open", run: () => openNote(id) } : undefined);
+    const done = page.noteId === noteId ? `Added ${fresh.length} to your note` : "In Notes now";
+    quietToast(left ? `${done}, without the pictures. ${left}` : done, id ? { label: "Open", run: () => openNote(id) } : undefined);
   } catch (x) {
-    const { app, e } = (x ?? {}) as { app?: "Files" | "Notes"; e?: unknown };
-    mini.ui.toastError(`${app === "Files" ? "Couldn't keep the pictures in Files" : "Couldn't put this in Notes"}. ${keepProblem(e, app ?? "Notes")} Your notes are still here.`);
+    const { e } = (x ?? {}) as { e?: unknown };
+    mini.ui.toastError(`Couldn't put this in Notes. ${keepProblem(e, "Notes")} Your notes are still here.`);
   } finally { videoSending.value = null; }
 }
 // biome-ignore lint/suspicious/noControlCharactersInRegex: characters a file name cannot hold
