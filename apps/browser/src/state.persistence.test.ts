@@ -1,5 +1,5 @@
 import { effect } from "@preact/signals";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_SAVED_TABS_BYTES } from "./core/tabs";
 import { KV, type Tab, type TabsState } from "./core/types";
 import { asHostRead } from "./test-support/hostJson";
@@ -65,6 +65,8 @@ type View = Awaited<ReturnType<typeof frame>>;
 const ids = (view: View) => view.tabs.value.tabs.map((t) => t.id).sort();
 const open = (view: View, id: string, now: number, isPrivate = false) => view.dispatch({ type: "open", id, url: `https://${id}.example/`, private: isPrivate, now });
 
+// The first import reads and compiles all that state.ts uses, which on a busy computer takes longer than one test may.
+beforeAll(async () => { await frame("first"); vi.doUnmock("./mini"); vi.resetModules(); }, 60_000);
 beforeEach(() => { storage.clear(); listeners.clear(); beforeWrite = undefined; failGet = false; failSet = false; setCalls = []; });
 afterEach(() => { vi.doUnmock("./mini"); vi.restoreAllMocks(); });
 
