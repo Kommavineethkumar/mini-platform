@@ -188,6 +188,12 @@ async function main() {
       } catch (e) { await shot(page, name); throw new Error(`${String(e.message ?? e).split("\n")[0]} | the page says: ${await section(f)}`); }
     } finally { await browser.close().catch(() => {}); }
   };
+  /// The Repository panel's "More options" (branch, sign-in, Disconnect), open. It stays as the person left it.
+  const options = async (f) => {
+    const fold = f.getByRole("button", { name: /^More options/ });
+    if ((await fold.getAttribute("aria-expanded")) !== "true") await fold.click();
+    await f.getByRole("radiogroup", { name: "Sign-in" }).waitFor({ timeout: 5000 });
+  };
   const view = (who, slug, title, fn) => check(title, () => withView(who, slug, fn));
   const shows = (f, text, ms = 10000) => f.getByText(text).first().waitFor({ timeout: ms });
 
@@ -198,18 +204,20 @@ async function main() {
     await shows(f, "No repository connected.");
     must(await f.getByText(NOT_CONNECTED).count() === 0, "an owner is shown the member's empty page instead of the panel");
     must(await f.getByText("Repository", { exact: true }).count() > 0, "no Repository panel");
-    must(await f.getByRole("button", { name: "Sync now" }).isDisabled(), "Sync now is offered with nothing connected");
+    must(await f.getByRole("button", { name: "Add a source", exact: true }).isDisabled(), "Add a source is offered with no address typed");
+    must(await f.getByRole("button", { name: "Sync now" }).count() === 0, "Sync now is offered with nothing connected");
   });
   if (failed) return;
 
   await view(owner, "connect", "owner: connecting from the page indexes the repository and shows its folders", async ({ page, f }) => {
     await f.getByPlaceholder("https://example.com/team/knowledge.git").fill("local:notes");
-    await f.getByRole("tab", { name: "None", exact: true }).click();
+    await options(f);
+    await f.getByRole("radio", { name: "None", exact: true }).click();
     const t0 = Date.now();
-    await f.getByRole("button", { name: "Save", exact: true }).click();
+    await f.getByRole("button", { name: "Add a source", exact: true }).click();
     await row(f, "Folders", "Organisation").waitFor({ timeout: 15000 });
     must(await row(f, "Folders", "Workspaces").count() === 1, "no Workspaces folder");
-    must(count(/\/knowledge\/repo$/, "PUT", t0) === 1, `Save sent ${count(/\/knowledge\/repo$/, "PUT", t0)} writes`);
+    must(count(/\/knowledge\/repo$/, "PUT", t0) === 1, `Add a source sent ${count(/\/knowledge\/repo$/, "PUT", t0)} writes`);
     await shows(f, /Last recorded sync/);
     await shot(page, "connected");
   });
@@ -355,7 +363,8 @@ async function main() {
     const put = { status: 400, bodies: [] };
     fake.put = put;
     try {
-      await f.getByRole("tab", { name: "Token", exact: true }).click();
+      await options(f);
+      await f.getByRole("radio", { name: "Token", exact: true }).click();
       const field = f.locator('input[type="password"]');
       await field.fill(TOKEN);
       const save = f.getByRole("button", { name: "Save", exact: true });
@@ -385,7 +394,7 @@ async function main() {
       await f.getByRole("button", { name: "Refresh", exact: true }).click();
       await shows(f, REASON);
       must(await address.isDisabled(), "the address can be edited while the repository is not available");
-      must(await f.getByRole("tab", { name: "None", exact: true }).isDisabled(), "the sign-in choice can be changed while the repository is not available");
+      must(await f.getByRole("radio", { name: "None", exact: true }).isDisabled(), "the sign-in choice can be changed while the repository is not available");
       must(await f.getByRole("button", { name: "Save", exact: true }).isDisabled(), "Save is offered while the repository is not available");
       must(await f.getByRole("button", { name: "Sync now" }).isDisabled(), "Sync now is offered while the repository is not available");
       must(await row(f, "Folders", "Organisation").count() === 1, "the folders already indexed are hidden");
@@ -424,6 +433,7 @@ async function main() {
   await view(owner, "disconnect", "owner: Disconnect asks first, then the page is not connected again", async ({ page, f }) => {
     await row(f, "Folders", "Workspaces").click({ timeout: 15000 });
     await row(f, "Folders", "Engineering").waitFor({ timeout: 10000 });
+    await options(f);
     await f.getByRole("button", { name: "Disconnect", exact: true }).click();
     await shows(f, "Disconnect the repository?");
     must(await f.getByText("No repository connected.").count() === 0, "the repository went before the question was answered");
