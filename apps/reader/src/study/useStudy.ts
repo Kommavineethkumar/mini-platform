@@ -106,6 +106,24 @@ export interface StudyApi {
   scroller: ScrollerStudy | null;
 }
 
+/** A change that is not in storage yet, and where it belongs. */
+interface Waiting { at: string; ws: string; pages: number; title: string; fn: (s: Study) => Study }
+const TRIES = 6;
+/** Puts these changes of one PDF on top of what is stored now: another pane's stay, also one that lands meanwhile. */
+async function store(k: NonNullable<ReturnType<typeof kvApi>>, [first, ...more]: readonly [Waiting, ...Waiting[]]): Promise<Study> {
+  const { at, ws, pages, title } = first;
+  for (let i = 0; i < TRIES; i++) {
+    const raw = await k.get(at, ws), stored = readStudy(raw, pages), next = [first, ...more].reduce((s, w) => w.fn(s), stored);
+    if (next === stored) return next;
+    const value = writeStudyOver(raw, stored, next, title), swapped = await k.compareExchange?.(at, raw ?? undefined, value, ws);
+    if (swapped === undefined) await k.set(at, value, ws); // a host from before swaps
+    if (swapped !== false) return next;
+  }
+  throw new Error("busy");
+}
+
+export const NOT_SAVED = "Couldn't save this change to the study. It is still here, and is saved with your next one.";
+
 /** How long a card keeps its arrival motion. */
 const FRESH_MS = 900;
 
@@ -123,7 +141,7 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   const keyRef = useRef(key);
   keyRef.current = key;
   const arrival = useRef<{ path: string; id: string } | null>(null);
-  const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const writes = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef<Waiting[]>([]);
   const study = loaded && loaded.key === key ? loaded.study : EMPTY_STUDY;
   const studyRef = useRef(study);
   studyRef.current = study;
@@ -157,7 +175,7 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     const k = kvApi();
     if (!k) return;
     void k.get(key, workspace).then((raw) => {
-      if (live && keyRef.current === key) setLoaded({ key, study: readStudy(raw, sRef.current.pages) });
+      if (live && keyRef.current === key) setLoaded({ key, study: waiting.current.filter((w) => w.at === key).reduce((s, w) => w.fn(s), readStudy(raw, sRef.current.pages)) });
     }).catch(() => { if (live) depsRef.current.tell("Couldn't read this PDF's study. Try opening it again."); });
     return () => { live = false; };
   }, [key, workspace, s.generation, moves]);
@@ -179,18 +197,30 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   useEffect(() => { setFocus(null); endPlaceLight(true); }, [s.generation]);
 
   const change = useCallback((fn: (st: Study) => Study) => {
-    const k = kvApi(), at = keyRef.current, ws = workspaceNow();
-    if (!k || !at || !ws) return;
-    const title = sRef.current.title || sRef.current.name;
+    const k = kvApi();
+    if (!k || !key || !workspace) return;
+    // Of the PDF this was drawn for: a card that goes with it hands in its last words when another one is open already.
+    const now = keyRef.current === key ? sRef.current : s;
     // Show it at once; write it on top of what is stored now, one write after another.
-    setLoaded((l) => (l && l.key === at ? { key: at, study: fn(l.study) } : l));
+    setLoaded((l) => (l && l.key === key ? { key, study: fn(l.study) } : l));
+    waiting.current.push({ at: key, ws: workspace, pages: now.pages, title: now.title || now.name, fn });
     writes.current = writes.current.then(async () => {
-      const raw = await k.get(at, ws), stored = readStudy(raw, sRef.current.pages);
-      const next = fn(stored);
-      if (next !== stored) await k.set(at, writeStudyOver(raw, stored, next, title), ws);
-      if (keyRef.current === at) setLoaded({ key: at, study: next });
-    }).catch((e: unknown) => { depsRef.current.tell(isUnread(e) ? UNREAD : "Couldn't save this change to the study. Try again."); });
-  }, []);
+      // What storage refused before goes along with this one.
+      for (const at of new Set(waiting.current.map((w) => w.at))) {
+        const mine = waiting.current.filter((w) => w.at === at), settle = () => { waiting.current = waiting.current.filter((w) => !mine.includes(w)); }, [first, ...more] = mine;
+        if (!first) continue;
+        try {
+          const next = await store(k, [first, ...more]);
+          settle();
+          if (keyRef.current === at) setLoaded({ key: at, study: waiting.current.filter((w) => w.at === at).reduce((s, w) => w.fn(s), next) });
+        } catch (e) {
+          // Never to be written there: it is not shown as kept either.
+          if (isUnread(e)) { settle(); if (keyRef.current === at) setLoaded({ key: at, study: EMPTY_STUDY }); }
+          if (at === key) depsRef.current.tell(isUnread(e) ? UNREAD : NOT_SAVED);
+        }
+      }
+    });
+  }, [key, workspace]);
 
   const excerpt = useCallback(async () => {
     const d = depsRef.current, st = sRef.current;
