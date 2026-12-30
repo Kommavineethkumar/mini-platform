@@ -29,7 +29,8 @@ export const api = {
   toTrash: (id: string, expectedWorkspace: string | undefined, expectedUpdatedAt: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, expectedUpdatedAt }).then((r) => ({ deleted: r.deleted, trashedAt: r.undo?.input.expectedTrashedAt })),
   fromTrash: (id: string, expectedWorkspace: string | undefined, expectedTrashedAt: number) => notes.call("notes.restore.v1", { id, expectedWorkspace, expectedTrashedAt }).then((r) => r.note),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
-  trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
+  /** `limit`: more than the 200 deleted last (at most 2,000). */
+  trash: (kind?: NoteKind, limit?: number) => notes.call("notes.trash.list.v1", { ...(kind ? { kind } : {}), ...(limit ? { limit } : {}) }).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
   /** Notes from other tools (bring/): which are here already and what the last import was, add some, take the last import back. */
   importCheck: (marks: string[], expectedWorkspace?: string) => notes.call("notes.import.check.v1", { marks, expectedWorkspace }),

@@ -127,6 +127,8 @@ export function useTrashActions(
         lastTrashed.current = lastTrashed.current.filter((x) => !gone.includes(x.id));
         const s = selRef.current;
         if (s.kind === "trash" && gone.includes(s.id)) { selRef.current = { kind: "none" }; setSel({ kind: "none" }); }
+        // Trash can hold more than its list did: what was behind these comes up now, so that it never reads as empty while it is not.
+        if (target.kind === "all" && gone.length === reviewed.length) void loadTrash();
       }
     }
   };

@@ -1244,7 +1244,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
   }),
 
   async "notes.trash.list.v1"(input, ctx) {
-    return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500), false, optionalKind(input?.kind))).map(view) };
+    return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, LISTED, LISTED_MOST), false, optionalKind(input?.kind))).map(view) };
   },
 
   // A note as a file (portable.ts). Reads the note and answers the file's name and text; whoever asked saves it. A note in

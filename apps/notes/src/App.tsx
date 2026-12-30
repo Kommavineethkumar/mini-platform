@@ -14,7 +14,7 @@ import { usePageDrop } from "./sources/usePageDrop";
 import { useFileDrop } from "./files/useFileDrop";
 import { withoutFilePlaces } from "./files/model";
 import { folded, searchTerms } from "./accents";
-import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine, withAccents, wordCount } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine, withAccents, wordCount } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
 import { createNoteSync, type NoteSync } from "./noteSync";
@@ -498,20 +498,27 @@ export function App() {
 
   loadNow.current = load;
 
+  /** How many of the deleted notes Trash holds here, the ones deleted last. Fewer than there are when it is as long as this. */
+  const [trashMost, paintTrashMost] = useState(LISTED), trashLimit = useRef(LISTED);
   /** Read Trash separately from notes; a failed read is not an empty list. */
   const loadTrash = useCallback(async () => {
     if (roomRef.current || connecting.current || typeof api.trash !== "function") return;
     const request = ++trashRequest.current;
     const ws = workspace.current;
     try {
-      const list = await api.trash();
+      const list = await (trashLimit.current === LISTED ? api.trash() : api.trash(undefined, trashLimit.current));
       if (request !== trashRequest.current || ws !== workspace.current || ws !== mini.context?.workspace || roomRef.current) return;
       if (!Array.isArray(list)) throw new Error("Trash could not be read.");
       setTrash(list); setTrashError(null);
     } catch (e) {
+      // Too much text for one answer, most often: the next try asks for the usual number.
+      trashLimit.current = LISTED; paintTrashMost(LISTED);
       if (request === trashRequest.current && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current) setTrashError(explain(e));
     }
   }, []);
+
+  /** Undefined when all that was deleted is in the list, or no more fit in it. */
+  const olderTrash = trash && trash.length >= trashMost && trashMost < LISTED_MOST ? () => { trashLimit.current = LISTED_MOST; paintTrashMost(LISTED_MOST); return loadTrash(); } : undefined;
 
   /** The app is back in front: read the list and Trash, once however many signals announce it. A later return reads again (nothing is cached). */
   const refreshOnReturn = useCallback(() => {
@@ -1839,7 +1846,7 @@ export function App() {
     moreNotes, through: lists.through,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, tagsOn, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, showDeleted: notePast.showDeleted, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, toNote, trashQuery, setTrashQuery, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
+    sortBy, toggleSort, startNew: lists.startNew ?? startNew, startNamed: (title) => startFrom(`${title}\n`), importNotes: files.pick, closeTrash, openTrash, olderTrash, trashFull: trash !== null && trash.length >= trashMost, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, toNote, trashQuery, setTrashQuery, railOn: railOn || offersApps, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list, backChip: bringBack.chip, backDays: bringBack.marks, cards: cards.head,
     listName: lists.head(shown?.length, !railOn), looks: lists.looks(shown, noneShown.current), nothing: lists.nothing, newLabel: lists.newLabel,
   };
 

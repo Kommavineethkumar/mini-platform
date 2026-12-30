@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting, formatShortcut, useMakesRoom } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, Spinner, type CollabRoomState, Waiting, formatShortcut, useMakesRoom } from "@mini/kit";
 import { BY_KEY } from "@mini/kit/src/rowStops";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
@@ -49,6 +49,8 @@ export interface NoteListProps {
   startNamed: (title: string) => Promise<boolean>;
   /** What Trash is looked through for. */
   trashQuery: string; setTrashQuery: (query: string) => void;
+  /** Trash may hold more than the list does; `olderTrash` brings the rest in, where it can. */
+  trashFull: boolean; olderTrash?: () => Promise<void>;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   /** The shared notes a teammate changed since this person last read them (since/). */
   changedSince: ReadonlySet<string>;
@@ -242,7 +244,7 @@ function NoMatches({ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind,
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashQuery, setTrashQuery, trashError, shown, hits, query, setQuery, startNamed, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, toNote, lastRow, sortBy, pick, moreNotes, through, backDays, ask }: NoteListProps) {
+export function NoteListItems({ inTrash, trash, trashFull, olderTrash, trashQuery, setTrashQuery, trashError, shown, hits, query, setQuery, startNamed, notes, listError, error, room, readOnly, compact, firstNote, tag, tagsOn, setTag, nothing, kind, setKind, quick, setQuick, sections, sel, peerByNote, changedSince, askedToRead, pickRow, toNote, lastRow, sortBy, pick, moreNotes, through, backDays, ask }: NoteListProps) {
   // Most recent first is what a list of notes is expected to be; the other order says so over the rows.
   const tagged = tagsOn.map((t) => `#${t}`).join(" and ");
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
@@ -314,12 +316,24 @@ export function NoteListItems({ inTrash, trashQuery, setTrashQuery, trashError, 
         ))
       )}
       {!inTrash && notes && !query.trim() && quick !== "pinned" && <MoreNotesLine here={notes.length} more={moreNotes} filtered={!!(tag || kind || quick)} through={through} />}
+      {inTrash && trashFull && trash && <OlderTrash here={trash.length} older={olderTrash} />}
     </>
   );
 }
 
+/** Under the last row of Trash when it may hold more: the notes deleted long ago can be reached too. */
+function OlderTrash({ here, older }: { here: number; older?: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div class="list-more">
+      <p>These are the {here.toLocaleString("en-US")} notes deleted last. {older ? "" : "Older ones come up here when you empty Trash."}</p>
+      {older && <Button size="sm" onClick={() => { if (busy) return; setBusy(true); void older().finally(() => setBusy(false)); }}>{busy ? <><Spinner /> Getting older notes…</> : "Show older notes"}</Button>}
+    </div>
+  );
+}
+
 /** Under the rows of a personal workspace: the way into Trash. */
-export function NoteListFoot({ inTrash, room, openTrash, trash, showDeleted }: NoteListProps) {
+export function NoteListFoot({ inTrash, room, openTrash, trash, trashFull, showDeleted }: NoteListProps) {
   const trashCount = trash?.length ?? 0;
   if (room && showDeleted) return (
       <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
@@ -330,7 +344,7 @@ export function NoteListFoot({ inTrash, room, openTrash, trash, showDeleted }: N
   return (
       <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
         <button type="button" class="btn sm ghost trash-open" onClick={() => void openTrash()}>
-          <Icon name="trash" size={13} />Trash{trashCount > 0 && <Badge>{trashCount}</Badge>}
+          <Icon name="trash" size={13} />Trash{trashCount > 0 && <Badge>{trashCount}{trashFull && "+"}</Badge>}
         </button>
       </div>
   );
