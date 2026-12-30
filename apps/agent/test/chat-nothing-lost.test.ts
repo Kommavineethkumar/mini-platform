@@ -2,7 +2,9 @@
 // double presses, a message that did not go through, two windows on one chat. Real Controller, sessions and stores over a
 // stub host that keeps the host's rules for storage (compare-and-swap, 1 MiB a value).
 import { afterEach, expect, it } from "vitest";
-import type { CompleteRequest } from "../src/core/types";
+import { AgentStore, MemoryKv } from "../src/core/store";
+import { parseGraph, saveGraph } from "../src/core/task-graph";
+import type { CompleteRequest, Conversation, Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { UNSENT_KEY } from "../src/ui/unsent";
 import type { RecoveredDraft } from "../src/ui/uiState";
@@ -201,4 +203,23 @@ it("a window still open on a chat deleted in another one leaves nothing of it be
   expect(b.requests).toHaveLength(0);
   // (Which chat was last in front is only a pointer, and the next start forgets one that leads nowhere.)
   expect([...a.kv].filter(([key]) => !key.startsWith("ui:lastConversation")).filter(([key, v]) => `${key} ${JSON.stringify(v)}`.includes(a.id) || JSON.stringify(v)?.includes("typed after it was gone")).map(([key]) => key)).toEqual([]);
+});
+
+it("deleting a chat takes its helpers' reports and its task graphs with it, and leaves another chat's", async () => {
+  const kv = new MemoryKv(), store = new AgentStore(kv);
+  for (const [chat, words] of [["c1", "gift for Ana"], ["c2", "kept"]] as const) {
+    const parsed = parseGraph({ title: words, nodes: [{ id: "n1", title: words, kind: "read", task: words }] }, { now: 1, newId: (p) => `${p}_${chat}`, fromRunId: `run_${chat}` });
+    if ("error" in parsed) throw new Error(parsed.error);
+    await saveGraph(kv, parsed.graph, 1);
+    await kv.set(`child-result:${chat}`, `Report: ${words}`);
+    await store.saveConversation({ id: chat, title: words, createdAt: 1, updatedAt: 1, items: [{ kind: "user", id: "u1", text: words, at: 1 }, { kind: "run", id: "i1", runId: `run_${chat}`, at: 1 }], history: [], activeGraphId: parsed.graph.id } as Conversation);
+    await store.saveRun({
+      id: `run_${chat}`, conversationId: chat, title: words, prompt: words, status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 9, segments: [], tokens: { inputTokens: 0, outputTokens: 0 }, grantsUsed: [], sources: [], origin: "ui",
+      steps: [{ id: "s1", kind: "tool", action: "agent.task_graph.submit.v1", title: "Task graph", status: "ok", startedAt: 1, output: parsed.graph }],
+      childJobs: [{ id: chat, parentRunId: `run_${chat}`, runId: "", state: "done", startedAt: 1, delivered: true, resultRef: `child-result:${chat}` }],
+    } as unknown as Run);
+  }
+  await store.deleteConversation("c1");
+  expect([...kv.data].filter(([, v]) => JSON.stringify(v)?.includes("gift for Ana")).map(([key]) => key)).toEqual([]);
+  expect([...kv.data.keys()].filter((k) => k.startsWith("task-graph:") || k.startsWith("child-result:"))).toHaveLength(2);
 });

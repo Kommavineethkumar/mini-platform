@@ -510,10 +510,20 @@ export const convKeys = (convId: string) => [
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId), K.harness(convId), K.answerCompares(convId),
 ];
 
-/** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
-export function runRefs(run: Pick<Run, "steps"> | undefined): string[] {
-  return (run?.steps ?? []).flatMap((s) => [s.outputRef, s.keptRef]).filter((r): r is string => typeof r === "string" && r.startsWith("out:"));
+/** Out-of-band keys a run holds: its steps' (`out:<runId>:<stepId>` spilled outputs) and its helpers' reports (`child-result:<job>`). */
+export function runRefs(run: Pick<Run, "steps" | "childJobs"> | undefined): string[] {
+  return [
+    ...(run?.steps ?? []).flatMap((s) => [s.outputRef, s.keptRef]).filter((r) => typeof r === "string" && r.startsWith("out:")),
+    ...(run?.childJobs ?? []).map((j) => j.resultRef).filter((r) => typeof r === "string" && r.startsWith("child-result:")),
+  ] as string[];
 }
+
+/** The task graphs a run proposed (`K_GRAPH`, core/task-graph.ts): each says what was asked and what its helpers found. */
+const graphRefs = (run: Pick<Run, "steps">): string[] =>
+  run.steps.flatMap((s) => {
+    const id = s.action === "agent.task_graph.submit.v1" ? (s.output as { id?: unknown } | undefined)?.id : undefined;
+    return typeof id === "string" && id ? [`task-graph:${id}`] : [];
+  });
 
 /** Out-of-band keys a chat's checkpoints hold (`snap:<runId>:<n>:before|after`). */
 export function checkpointRefs(checkpoints: readonly RunCheckpoint[] | undefined): string[] {
@@ -2334,11 +2344,11 @@ export class AgentStore {
     return runs;
   }
 
-  /** The files the runs `runs` and the chat's checkpoints keep (snapshots, images) go, before the run records that name them do. */
+  /** What the runs `runs` and the chat's checkpoints keep (snapshots, images, helpers' reports, task graphs) goes, before the run records that name it do. */
   private async deleteRunRefs(c: Pick<Conversation, "checkpoints"> | undefined, runs: Set<string>): Promise<void> {
     const recs: Run[] = [];
     for (const rid of runs) { const r = await this.getRun(rid); if (r) recs.push(r); }
-    await deleteRefs(this.kv, [...recs.flatMap(runRefs), ...checkpointRefs(c?.checkpoints)]);
+    await deleteRefs(this.kv, [...recs.flatMap(runRefs), ...recs.flatMap(graphRefs), ...checkpointRefs(c?.checkpoints)]);
   }
 
   /** The runs `runs` go (traces, stop and pause flags), and only then the run index entries of them and of chat `id`. */

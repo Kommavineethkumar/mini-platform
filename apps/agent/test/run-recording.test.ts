@@ -94,9 +94,9 @@ describe("deleting a run's details", () => {
   const seeded = async () => {
     const kv = new MemoryKv(), store = new AgentStore(kv);
     const helper = run({ id: "r2", parentRunId: "r1", steps: [step({ id: "h1", outputRef: "out:r2:h1" })] });
-    await store.saveRun(run({ steps: [model("m1", 1), step({ outputRef: "out:r1:s1", input: { text: "private" }, subRunId: "r2" })], cost: { usd: 0.4, unpriced: false }, segments: [{ type: "text", text: "Looking at the private file." }, { type: "step", stepId: "s1" }, { type: "text", text: "Written." }] }));
+    await store.saveRun(run({ steps: [model("m1", 1), step({ outputRef: "out:r1:s1", input: { text: "private" }, subRunId: "r2" })], childJobs: [{ id: "j1", parentRunId: "r1", runId: "r2", state: "done", startedAt: 1, delivered: true, resultRef: "child-result:j1" }], cost: { usd: 0.4, unpriced: false }, segments: [{ type: "text", text: "Looking at the private file." }, { type: "step", stepId: "s1" }, { type: "text", text: "Written." }] }));
     await store.saveRun(helper);
-    for (const k of ["out:r1:s1", "out:r2:h1", "out:r3:x"]) await kv.set(k, { text: "private" });
+    for (const k of ["out:r1:s1", "out:r2:h1", "out:r3:x", "child-result:j1"]) await kv.set(k, { text: "private" });
     const entry = (id: string, runId: string): HookLogEntry => ({ id, at: 1, hook: "h", source: "own", event: "PreToolUse", outcome: "asked", runId, conversationId: "c1" } as unknown as HookLogEntry);
     await kv.set(HOOK_LOG_KEY, [entry("a", "r1"), entry("b", "r2"), entry("c", "r3")]);
     return { kv, store };
@@ -107,7 +107,7 @@ describe("deleting a run's details", () => {
     const next = await store.clearRunRecord("r1", 50);
     expect(next).toMatchObject({ steps: [], segments: [{ type: "text", text: "Written." }], cleared: 50, cost: { usd: 0.4 }, startedAt: 1, endedAt: 9 });
     expect((await store.getRun("r2"))?.steps).toEqual([]);
-    expect([await kv.get("out:r1:s1"), await kv.get("out:r2:h1")]).toEqual([undefined, undefined]);
+    expect([await kv.get("out:r1:s1"), await kv.get("out:r2:h1"), await kv.get("child-result:j1")]).toEqual([undefined, undefined, undefined]);
     expect(await kv.get("out:r3:x")).toBeDefined();
     expect(JSON.stringify([await store.getRun("r1"), await store.getRun("r2")])).not.toContain("private");
     expect((await kv.get<HookLogEntry[]>(HOOK_LOG_KEY))?.map((e) => e.runId)).toEqual(["r3"]);
