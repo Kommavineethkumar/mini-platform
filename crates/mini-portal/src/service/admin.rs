@@ -696,7 +696,9 @@ pub fn list_agent_requests(tx: &mut Tx<'_>, user: &User, org_key: &str, status: 
 pub fn get_agent_request(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     let r = tx.agent_request_by_id(id)?.ok_or_else(|| MiniError::not_found("Request not found."))?;
     let r = expire(tx, r)?;
-    if r.user_id != user.id && !perm::can(tx, user, decider_perm(&r), &Target::Org(r.org_id.clone()))? {
+    // Who asked reads it while they are here, like its event.
+    let own = r.user_id == user.id && perm::can(tx, user, Perm::ReadOrg, &Target::Org(r.org_id.clone()))?;
+    if !own && !perm::can(tx, user, decider_perm(&r), &Target::Org(r.org_id.clone()))? {
         return Err(MiniError::not_found("Request not found."));
     }
     Ok(json!({"request": r}))

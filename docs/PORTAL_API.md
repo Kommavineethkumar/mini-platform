@@ -1322,7 +1322,7 @@ The recipient's portal reports what happened to the recipient:
 
 * Policy area `publishing`: `{approverCanApproveOrg: bool, publishRequires: "member"|"developer", reviewOwnPublish: bool, memberShare: bool}`; policy area `devices`: `{approval: "auto"|"if_compliant"|"manual", minVersion?, …}` (migration 6 rewrites `requireApproval`; PL-4).
 * `POST /packages/{id}/versions/{v}/listings {scopeKind, scopeId?, availability?, people?}` — list an existing version in another scope (publisher only).
-* `GET /agent-requests/{id}` — requester or deciders (hosts poll it). `GET /health` — open.
+* `GET /agent-requests/{id}` — requester (while in the org) or deciders (hosts poll it). `GET /health` — open.
 * Env `MINI_PORTAL_CLOSED=1` disables self-service registration and org creation (invites only).
 * Extra columns: `package_versions.blocked_at`, `package_versions.blocked_by` (operator-wide block), `org_members.offboard_at`, `org_members.transfer_to`, `invites.accepted_by`, `packages.updated_at`, `listings.org_id` (owning org for queues and counts).
 * `require` returns `not_found` (not `forbidden`) when the caller cannot see the org/workspace/project at all.

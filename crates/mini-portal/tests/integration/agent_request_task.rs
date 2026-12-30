@@ -73,3 +73,16 @@ fn allow_once_always_and_deny_keep_their_meaning() {
     let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", c.w.org), &c.w.op));
     assert!(audit["audit"].as_array().unwrap().iter().any(|a| a["action"] == "agent_request.decide" && a["detail"]["allowedFor"] == "once"), "{audit}");
 }
+
+#[test]
+fn a_request_to_the_admins_is_not_read_by_who_asked_once_they_left() {
+    let p = start();
+    let w = world(&p);
+    let (rahul, rahul_id) = p.join(&w.op, &w.org, "rahul@acme.test", "member", &[]);
+    let asked = p.ok(p.post(&format!("/orgs/{}/agent-requests", w.org), &rahul, json!({"summary": "Push to main"})));
+    let path = format!("/agent-requests/{}", asked["request"]["id"].as_str().unwrap());
+    p.ok(p.get(&path, &rahul));
+    p.ok(p.delete(&format!("/orgs/{}/members/{rahul_id}", w.org), &w.op));
+    p.ok(p.post(&format!("{path}/decide"), &w.op, json!({"decision": "deny", "note": "For the admins"})));
+    assert_eq!(p.get(&path, &p.login("rahul@acme.test")).0, 404);
+}
