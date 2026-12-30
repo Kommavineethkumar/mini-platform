@@ -121,6 +121,13 @@ const place = <T,>(list: readonly T[], at: number | undefined, item: T): T[] => 
   const i = Math.max(0, Math.min(at ?? list.length, list.length));
   return [...list.slice(0, i), item, ...list.slice(i)];
 };
+const GONE_PAGE = "That page is not there any more.", GONE_BUTTON = "That button is not there any more. It was deleted somewhere else.";
+/** What a form changes was deleted in another Remote while it was open: said, so that the form stays with what was typed. */
+const needs = (d: PagesDoc, pageId: string, buttonId?: string): void => {
+  const page = d.pages.find((p) => p.id === pageId);
+  if (!page) full(GONE_PAGE);
+  else if (buttonId !== undefined && !page.buttons.some((b) => b.id === buttonId)) full(GONE_BUTTON);
+};
 const onPage = (id: string, fn: (p: ButtonPage) => ButtonPage): Change => (d) => ({ ...d, pages: d.pages.map((p) => (p.id === id ? fn(p) : p)) });
 
 /** Adds a page, or puts a deleted one back. Its app then brings up this page and no other. */
@@ -133,9 +140,12 @@ export const addPage = (page: ButtonPage, at?: number): Change => (d) => {
 const untie = (page: Pick<ButtonPage, "id" | "appId">): Change => (d) => (page.appId ? {
   ...d, pages: d.pages.map((p) => { if (p.id === page.id || p.appId !== page.appId) return p; const { appId: _a, appName: _n, ...rest } = p; return rest; }),
 } : d);
-export const editPage = (id: string, to: Pick<ButtonPage, "name" | "icon" | "tone" | "appId" | "appName">): Change => (d) => untie({ id, appId: to.appId })(onPage(id, (p) => ({
-  id: p.id, name: text(to.name, NAME_MAX) || p.name, icon: to.icon, tone: to.tone, ...(to.appId ? { appId: to.appId, appName: to.appName ?? to.appId } : {}), buttons: p.buttons,
-}))(d));
+export const editPage = (id: string, to: Pick<ButtonPage, "name" | "icon" | "tone" | "appId" | "appName">): Change => (d) => {
+  needs(d, id);
+  return untie({ id, appId: to.appId })(onPage(id, (p) => ({
+    id: p.id, name: text(to.name, NAME_MAX) || p.name, icon: to.icon, tone: to.tone, ...(to.appId ? { appId: to.appId, appName: to.appName ?? to.appId } : {}), buttons: p.buttons,
+  }))(d));
+};
 export const removePage = (id: string): Change => (d) => ({ ...d, pages: d.pages.filter((p) => p.id !== id) });
 export const movePage = (id: string, to: number): Change => (d) => {
   const page = d.pages.find((p) => p.id === id);
@@ -144,12 +154,15 @@ export const movePage = (id: string, to: number): Change => (d) => {
 
 export const addButton = (pageId: string, button: PageButton, at?: number): Change => (d) => {
   const page = d.pages.find((p) => p.id === pageId);
-  if (!page) full("That page is not there any more.");
+  if (!page) full(GONE_PAGE);
   if (page!.buttons.some((b) => b.id === button.id)) return d;
   if (page!.buttons.length >= MAX_BUTTONS) full(`A page holds ${MAX_BUTTONS} buttons. Put this one on another page.`);
   return onPage(pageId, (p) => ({ ...p, buttons: place(p.buttons, at, button) }))(d);
 };
-export const editButton = (pageId: string, button: PageButton): Change => onPage(pageId, (p) => ({ ...p, buttons: p.buttons.map((b) => (b.id === button.id ? button : b)) }));
+export const editButton = (pageId: string, button: PageButton): Change => (d) => {
+  needs(d, pageId, button.id);
+  return onPage(pageId, (p) => ({ ...p, buttons: p.buttons.map((b) => (b.id === button.id ? button : b)) }))(d);
+};
 export const removeButton = (pageId: string, id: string): Change => onPage(pageId, (p) => ({ ...p, buttons: p.buttons.filter((b) => b.id !== id) }));
 export const moveButton = (pageId: string, id: string, to: number): Change => onPage(pageId, (p) => {
   const b = p.buttons.find((x) => x.id === id);
