@@ -9,7 +9,8 @@ import { refusal } from "./refusal";
 import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
-import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
+import { CommandHistory, HistoryFeed } from "./history";
+import { KeptHistory } from "./keptHistory";
 import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
 import { callLineIn, openInBar, openedNote, useCopyCall, watchCopyCall, type OpenLine } from "./callOpen";
 import { watchDpr } from "./dpr";
@@ -167,7 +168,6 @@ const readTranscript = async (id: string): Promise<string | null> => {
   const got = await ask.call(mini.pty, id);
   return got && typeof got.lines === "string" ? got.lines : null;
 };
-const kvDelete = async (key: string) => { try { await mini.kv.delete(key); } catch { /* nothing kept */ } };
 
 /** Goes to where a session's last command started. */
 function showStart(l: LiveSession | undefined): void {
@@ -414,7 +414,9 @@ export function App() {
     runs.current = keepRuns(runs.current, keep, (id) => live.current.get(id)?.last?.entry, settingsRef.current.persistHistory);
     void kvSet(LAYOUT_KEY, { tabs: tabsRef.current, ...desk.kept(tabsRef.current, activeTabRef.current), schemes: sch, places: where, runs: runs.current });
   }, 300, 1200)).current;
-  const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); } }, 1000, 5000)).current;
+  const [keptHistory] = useState(() => new KeptHistory({ get: (key) => mini.kv.get<unknown>(key), set: (key, v) => mini.kv.set(key, v), delete: (key) => mini.kv.delete(key) }, history, () => settingsRef.current.persistHistory));
+  const leaving = useRef(false);
+  const saveHistory = useRef(debounce(() => { if (settingsRef.current.persistHistory) { void keptHistory.save(leaving.current); past.save(); } }, 1000, 5000)).current;
 
   const setTabs = useCallback((next: Tab[], active?: string | null) => {
     tabsRef.current = next;
@@ -1628,7 +1630,7 @@ export function App() {
       void snippetStore.read();
       void startedNow.then((read) => { if (!dead) loadStarted(read); });
       if (settingsRef.current.persistHistory) {
-        void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) { history.restore(hist); past.linesRead(); } });
+        void keptHistory.read().then(() => { if (!dead) past.linesRead(); });
       } else past.linesRead();
       const [saved, prof] = await Promise.all([
         kvGet<{ tabs?: unknown; active?: unknown; fronts?: unknown; schemes?: Record<string, unknown>; places?: unknown; runs?: unknown }>(LAYOUT_KEY),
@@ -1693,10 +1695,10 @@ export function App() {
       runCard.current?.refresh();
       sessionNote.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
-      if (prev.persistHistory && !next.persistHistory) { void kvDelete(HISTORY_KEY); past.drop(); }
+      if (prev.persistHistory && !next.persistHistory) { keptHistory.drop(); past.drop(); }
       insightsRef.current?.refresh(); // it too: gone from storage, or kept from now on
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
-      if (!prev.persistHistory && next.persistHistory) { void kvSet(HISTORY_KEY, history.toJSON()); past.save(); }
+      if (!prev.persistHistory && next.persistHistory) { void keptHistory.save(); past.save(); }
       if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
       if (prev.agentDetect !== next.agentDetect) { agentEvents.current.clear(); void refresh(); }
@@ -1853,7 +1855,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offThemes(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
+      dead = true; asks.close(); lastRuns.current?.close(); values.current?.close(); checks.current?.close(); checks.current = null; offTheme(); packWatch?.disconnect(); offSettings(); offAgent(); offCommand(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); leaving.current = true; saveHistory.flush(); offVis(); offStart(); offThemes(); offClear(); offView(); offOut(); offType(); offAgain(); offAsk(); offShow();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();

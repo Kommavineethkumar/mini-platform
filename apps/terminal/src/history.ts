@@ -38,6 +38,10 @@ export function isSecretPrompt(line: string): boolean {
 /** Recent commands, newest first, without secrets or duplicates. */
 export class CommandHistory {
   private items: string[] = []; // oldest → newest
+  /** Taken out by the person: what is stored may still have them, from before or from another Terminal. */
+  private readonly out = new Set<string>();
+  /** Run since the list was stored last, in order. */
+  private added = new Set<string>();
 
   /** Keep a line (trimmed); false when it was left out (empty, too long, several lines, looks like a secret). */
   add(line: string): boolean {
@@ -47,13 +51,15 @@ export class CommandHistory {
     if (i >= 0) this.items.splice(i, 1);
     this.items.push(t);
     if (this.items.length > HISTORY_LIMIT) this.items.splice(0, this.items.length - HISTORY_LIMIT);
+    this.out.delete(t);
+    this.added.delete(t); this.added.add(t);
     return true;
   }
 
   /** Take a line out. The shell's own history is not touched. */
   remove(line: string): boolean {
     const i = this.items.indexOf(line);
-    if (i >= 0) this.items.splice(i, 1);
+    if (i >= 0) { this.items.splice(i, 1); this.out.add(line); this.added.delete(line); }
     return i >= 0;
   }
 
@@ -66,7 +72,27 @@ export class CommandHistory {
     return this.list().filter((l) => { const x = l.toLowerCase(); return terms.every((t) => x.includes(t)); });
   }
 
-  clear(): void { this.items = []; }
+  clear(): void { this.items = []; this.added.clear(); }
+
+  /**
+   * The stored list as it is now, with what was run here since on top. A line that was stored and is no more was taken out in another
+   * Terminal, or is too old.
+   */
+  merge(stored: unknown): void {
+    const mine = this.items.filter((l) => this.added.has(l));
+    this.items = [];
+    if (Array.isArray(stored)) for (const l of stored.slice(-HISTORY_LIMIT)) if (typeof l === "string" && !this.out.has(l.trim())) this.add(l);
+    for (const l of mine) this.add(l);
+    this.added = new Set(mine);
+  }
+  /** The list to store; from here on it counts as stored, until `back` says that it was not. */
+  store(): { lines: string[]; back(): void } {
+    const had = this.added;
+    this.added = new Set();
+    return { lines: this.toJSON(), back: () => { this.added = new Set([...had, ...this.added]); } };
+  }
+  /** Nothing of it is stored any more. */
+  unstored(): void { this.added = new Set(this.items); }
 
   /** Oldest first, for storage. */
   toJSON(): string[] { return [...this.items]; }
@@ -76,7 +102,7 @@ export class CommandHistory {
     if (!Array.isArray(stored)) return;
     const now = this.items;
     this.items = [];
-    for (const l of stored.slice(-HISTORY_LIMIT)) if (typeof l === "string") this.add(l);
+    for (const l of stored.slice(-HISTORY_LIMIT)) if (typeof l === "string" && !this.out.has(l.trim())) this.add(l);
     for (const l of now) this.add(l);
   }
 }
