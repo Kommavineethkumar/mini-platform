@@ -111,6 +111,8 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   useEffect(() => {
     let live = true;
     api.setAccount(account);
+    // Asked again by the person: from the portal, not the answer from before the sign-in ended or somebody added them.
+    if (attempt) api.clearPortalGetCache(account);
     setBoot({ state: "loading" });
     setMe(null);
     api.me().then((m) => { if (live) { setMe(m); keepMe(account, m); keepOnlyOf(account, m); } }, async (e) => {

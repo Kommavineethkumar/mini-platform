@@ -150,7 +150,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
   if (boot.state === "empty") {
     return (
       <div style={{ height: "100%", display: "grid", placeItems: "center" }}>
-        <Empty icon="org" title="No organisation on this portal" sub="You are signed in, but you have not been added to an organisation here. Ask an admin for an invitation." />
+        <Empty icon="org" title="No organisation on this portal" sub="You are signed in, but you have not been added to an organisation here. Ask an admin for an invitation." action={<Button onClick={reload}>Check again</Button>} />
       </div>
     );
   }

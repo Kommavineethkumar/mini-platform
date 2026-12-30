@@ -26,7 +26,8 @@ const root = document.createElement("div");
 let boot: Boot;
 const go = () => {};
 let section: "home" | "projects" = "home";
-const Probe = () => { boot = useBoot("acct", undefined, { section, params: {} }, go).boot; return null; };
+let again = () => {};
+const Probe = () => { const b = useBoot("acct", undefined, { section, params: {} }, go); boot = b.boot; again = b.reload; return null; };
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 1)); }); };
 const start = async () => { await act(async () => { render(h(Probe, {}), root); }); await settle(); };
 const session = () => { if (boot.state !== "ready") throw new Error(`boot is ${boot.state}`); return boot.session; };
@@ -36,9 +37,10 @@ const changed = async (...scopes: string[]) => {
 };
 const refused = () => { throw Object.assign(new Error("The portal is restarting"), { code: "internal", status: 503 }); };
 
-let role = "admin", down = false, waits = 1;
+let role = "admin", down = false, waits = 1, signedIn = true;
 const org = (id: string, name: string) => ({ id, name, role, workspaces: [] });
 const portal: Answer = (path) => {
+  if (!signedIn) throw Object.assign(new Error("Sign in again: your session is missing or expired."), { code: "unauthenticated", status: 401 });
   if (path === "/me") return { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [org("org1", "Acme"), org("org2", "Birch")] };
   if (down) return refused();
   if (/^\/orgs\/org1(\?|$)/.test(path)) return { org: { id: "org1", name: "Acme", color: "#111111" } };
@@ -48,7 +50,7 @@ const portal: Answer = (path) => {
   if (/overview/.test(path)) return { members: { active: 3 }, invited: 0 };
   return {};
 };
-beforeEach(() => { role = "admin"; down = false; waits = 1; world.status = "online"; section = "home"; world.answer = portal; world.on.clear(); clearPortalGetCache(); });
+beforeEach(() => { role = "admin"; down = false; waits = 1; signedIn = true; world.status = "online"; section = "home"; world.answer = portal; world.on.clear(); clearPortalGetCache(); });
 afterEach(() => { act(() => render(null, root)); });
 
 it("a role that was changed while the page is open counts at once", async () => {
@@ -113,4 +115,18 @@ it("a part of the page that could not be read without a connection is read when 
   await act(async () => lookAgain());
   await settle();
   expect(got).toMatchObject({ data: "read", error: null });
+});
+
+it("Try again after the sign-in ended asks the portal, and does not open the app from before", async () => {
+  await start();
+  signedIn = false;
+  await changed("tree");
+  expect(boot).toMatchObject({ state: "error", signedOut: true });
+  await act(async () => again());
+  await settle();
+  expect(boot).toMatchObject({ state: "error", signedOut: true });
+  signedIn = true;
+  await act(async () => again());
+  await settle();
+  expect(session().org.name).toBe("Acme");
 });
