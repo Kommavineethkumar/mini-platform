@@ -9,7 +9,8 @@ import type { HostModel } from "../src/core/app/model";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { type KvLike, Store } from "../src/core/persist";
-import { accentOf, pictureDoc, pictureOf, picturesOn } from "../src/core/pictures";
+import { accentOf } from "../src/core/accent";
+import { pictureDoc, pictureOf, picturesOn } from "../src/core/pictures";
 import { App, type Host } from "../src/ui/App";
 import { StartScreen } from "../src/ui/StartScreen";
 

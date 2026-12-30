@@ -5,6 +5,7 @@
 // forms, no navigation, no same origin), and a content policy stops it from loading anything from the network. So a picture
 // shows the markup and styles the app starts with, never what its scripts would draw later. Pure: no I/O, no DOM.
 
+import { accentOf } from "./accent";
 import { APP_KIT_ATTR } from "./app/kit";
 import { pageLook } from "./preview";
 
@@ -23,12 +24,6 @@ export interface AppPicture {
 
 /** Nothing leaves the picture: inline styles and data: pictures only. */
 const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
-
-/** The app's `--accent` when it sets one to a plain colour (#rgb, #rrggbb or #rrggbbaa). */
-export function accentOf(html: string): string | undefined {
-  const m = /--accent\s*:\s*(#[0-9a-f]{3}(?:[0-9a-f]{3}(?:[0-9a-f]{2})?)?)\b/i.exec(html);
-  return m ? m[1].toLowerCase() : undefined;
-}
 
 /**
  * The document a picture draws: the app with its scripts, frames, embeds and event attributes taken out, its base and refresh

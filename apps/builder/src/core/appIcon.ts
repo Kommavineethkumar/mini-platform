@@ -10,7 +10,7 @@ import { APP_GLYPHS } from "./app/appGlyphs";
 import { ACCENT_COLOURS, isHex, onAccent, readStyle } from "./app/look";
 import { type IconArt, iconFiles, readIcon } from "@mini/draw";
 import { ACCENTS } from "./look";
-import { accentOf } from "./pictures";
+import { accentOf } from "./accent";
 
 /** What the person chose for the app's icon. Whatever is left out follows the app. */
 export interface IconChoice {
