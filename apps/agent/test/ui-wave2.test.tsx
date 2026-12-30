@@ -14,6 +14,8 @@ import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
 import { bindViewLifecycle } from "../src/ui/lifecycle";
 import { looksLikeSecret } from "../src/ui/AskCard";
 import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botActivity, botExtras, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
+import { previewScheduleRuns } from "../src/core/bot-engine";
+import { nextRuns, parseSchedulePreset, scheduleFromArgs } from "../../recipes/src/core";
 import { TRIAGE_HINT } from "../src/ui/bots/options";
 import { Chat } from "../src/ui/Chat";
 import { displayModelName } from "../src/ui/Composer";
@@ -507,6 +509,33 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     for (const bad of ["9", "at", "at noon"]) expect(scheduleArgsFromHint(bad)).toBeUndefined();
     // Every blueprint's check-in can be turned on in one click.
     for (const b of BLUEPRINTS) if (b.checkIn) expect(scheduleArgsFromHint(b.checkIn.when)).toBeDefined();
+  });
+
+  it("reads what comes round less often for a routine, which then runs on the days the bot itself would", () => {
+    const now = new Date(2026, 11, 30, 12).getTime(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(scheduleArgsFromHint("First Monday of the month at 9:00", now)).toEqual({ monthly: "first monday", at: "09:00" });
+    expect(scheduleArgsFromHint("Quarterly", now)).toEqual({ monthly: "1", months: 3, from: "2026-01-01", at: "09:00" });
+    expect(scheduleArgsFromHint("Every 2 weeks on Monday", now)).toEqual({ weeks: 2, from: "2027-01-04", at: "09:00" });
+    const hints = ["First Monday of the month at 9:00", "the 1st Monday of every month at 07:15", "monthly on the 15th", "On the 1st of every month at 6pm", "last Friday of every month at 16:00", "Last day of the month at 18:00", "Monthly", "every second Tuesday of the month at 10:00",
+      "Quarterly", "quarterly on the 15th", "First Monday of the quarter at 09:00", "Every other month on the 5th at 18:00", "every 3 months", "every 6 months at 08:00", "every 12 months",
+      "every 2 weeks on Monday", "Biweekly on Friday at 10:00", "every other Wed at 8am", "every second Sunday at 20:30", "fortnightly", "every three weeks on Thursday at 09:00", "every 5 weeks", "Weekly on Friday at 16:00", "Weekly", "each week"];
+    for (const at of [now, new Date(2027, 0, 4, 12).getTime(), new Date(2027, 1, 28, 6).getTime()]) for (const hint of hints) {
+      const args = scheduleArgsFromHint(hint, at);
+      expect(args, hint).toBeDefined();
+      const form = scheduleFromArgs(args as Record<string, unknown>);
+      const bots = previewScheduleRuns(hint, zone, at, 6); // it looks a little over two years ahead
+      expect(bots.length, hint).toBeGreaterThan(1);
+      expect(nextRuns({ ...form, timeZone: zone }, 0, at, bots.length), hint).toEqual(bots);
+      // Recipes reads the same words into its own sheet.
+      expect(parseSchedulePreset(hint, at), hint).toEqual(form);
+    }
+    for (const bad of ["the 1st and 15th of each month", "every 2 weeks on Monday and Thursday", "every 4 months", "every 0 weeks", "monthly on the 31st", "monthly on Friday", "monthly on 15", "last day of the quarter", "every full moon"]) {
+      expect(scheduleArgsFromHint(bad, now), bad).toBeUndefined();
+      expect(parseSchedulePreset(bad, now), bad).toBeUndefined();
+    }
+    // The row of a bot's own schedule is five cron fields, which can't say these: read for that, they stay unread.
+    for (const hint of ["Every 2 weeks on Monday", "First Monday of the month at 9:00", "Quarterly"]) expect(scheduleArgsFromHint(hint)).toBeUndefined();
+    expect(scheduleSuggestion({ id: "c1", botRole: "Assistant", botInstructions: "", botScheduleHint: "Last Friday of the month at 16:00" })?.args).toEqual({ monthly: "last friday", at: "16:00" });
   });
 
   it("scheduleSuggestion: the blueprint's at creation, then the bot's own hint, then its unchanged blueprint", () => {

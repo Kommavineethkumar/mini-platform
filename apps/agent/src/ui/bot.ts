@@ -558,8 +558,9 @@ export function accessLine(cfg: Pick<BotConfig, "mode" | "scopes">): string {
 
 // ---------------------------------------------------------------- suggested schedules (blueprint check-ins, the bot's own hint)
 
-/** The schedule arguments `recipes.routine.create.v1` takes: exactly one of `every` or `daily` (with `weekdays` or `days`). */
-export type ScheduleArgs = { every: string | number } | { daily: string; weekdays?: true; days?: number[] };
+/** The schedule arguments `recipes.routine.create.v1` takes: exactly one of `every`, `daily` (with `weekdays` or `days`), `weeks` or `monthly`. */
+export type ScheduleArgs = { every: string | number } | { daily: string; weekdays?: true; days?: number[] } | RareArgs;
+type RareArgs = { weeks: number; from: string; at: string } | { monthly: string; months?: number; from?: string; at: string };
 
 const DAY_NAMES: [RegExp, number][] = [[/^sun(day)?s?$/, 0], [/^mon(day)?s?$/, 1], [/^tue(s(day)?)?s?$/, 2], [/^wed(nesday)?s?$/, 3], [/^thu(r(s(day)?)?)?s?$/, 4], [/^fri(day)?s?$/, 5], [/^sat(urday)?s?$/, 6]];
 
@@ -579,15 +580,52 @@ function clockOf(raw: string, bareHour: boolean): string | undefined {
   return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
+const COUNTS: Record<string, number> = { other: 2, second: 2, two: 2, three: 3, four: 4, five: 5, six: 6 };
+const NTH_SAID: Record<string, string> = { "1st": "first", "2nd": "second", "3rd": "third", "4th": "fourth" };
+const FULL_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+/**
+ * What comes round less often than every week, without its time, on the days a bot keeps itself (`parseScheduleHint`,
+ * core/bot-engine.ts): weeks counted from one fixed Monday, months from January. Recipes has the same (`hintDays`,
+ * apps/recipes/src/calendar.ts).
+ */
+function rareArgs(words: string, at: string, now: number): RareArgs | { daily: string; days: number[] } | undefined {
+  const weekday = (w: string) => DAY_NAMES.find(([re]) => re.test(w))?.[1];
+  const countOf = (w: string | undefined) => (w === undefined ? 1 : (COUNTS[w] ?? Number(w)));
+  const today = new Date(now);
+  const other = /^(?:every|each) (?:other|second) ([a-z]+)$/.exec(words), named = other ? weekday(other[1]) : undefined;
+  const week = /^(?:(weekly)|(bi-?weekly|fortnightly)|(?:every|each) (?:(other|second|two|three|four|five|six|\d{1,2}) )?weeks?)(?:(?: on)? ([a-z]+))?$/.exec(words);
+  if (week || named !== undefined) {
+    const wd = named ?? (week?.[4] ? weekday(week[4]) : 1), n = named !== undefined || week?.[2] ? 2 : countOf(week?.[3]);
+    if (wd === undefined || n < 1 || n > 52) return undefined;
+    if (n === 1) return { daily: at, days: [wd] };
+    const day = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 86_400_000;
+    const week0 = Math.ceil(Math.floor((day - 4) / 7) / n) * n, first = 4 + week0 * 7 + ((wd + 6) % 7);
+    return { weeks: n, from: new Date((first < day ? first + n * 7 : first) * 86_400_000).toISOString().slice(0, 10), at };
+  }
+  const every = /^(?:(monthly)|(quarterly|(?:every|each) quarter)|(?:every|each) (?:(other|second|two|three|four|five|six|\d{1,2}) )?months?)(?: on)?(?: the)?(?: (.+))?$/.exec(words);
+  const of = every ? null : /^(?:on )?(?:the |every |each )?(.+?) (?:of )?(?:the|each|every) (month|quarter)$/.exec(words);
+  if (!every && !of) return undefined;
+  const months = every?.[2] || of?.[2] === "quarter" ? 3 : countOf(every?.[3]), said = (every ? every[4] : of?.[1]) ?? "1st";
+  if (![1, 2, 3, 6, 12].includes(months)) return undefined;
+  const nth = /^(1st|2nd|3rd|4th|first|second|third|fourth|last) ([a-z]+)$/.exec(said), wd = nth ? weekday(nth[2]) : undefined, date = Number(/^(\d{1,2})(?:st|nd|rd|th)$/.exec(said)?.[1] ?? (said === "first day" ? 1 : 0));
+  // A bot leaves out the months without a 31st and Recipes takes their last day, so nobody is given one for the other.
+  const on = nth && wd !== undefined ? `${NTH_SAID[nth[1]] ?? nth[1]} ${FULL_DAYS[wd]}` : date >= 1 && date <= 28 ? String(date) : said === "last day" && months === 1 ? said : undefined;
+  return on ? { monthly: on, ...(months > 1 ? { months, from: `${today.getFullYear()}-01-01` } : {}), at } : undefined;
+}
+
 /**
  * A schedule in words, as blueprints and bots suggest it, to the arguments Recipes takes. Undefined when it is not one of
  * the plain forms (the person can still set it up in Recipes):
  * "Weekdays 09:00" / "Weekdays at 8:30am" → `{daily, weekdays}`; "Daily 08:30", "Every day at 18:00", "8:30am" → `{daily}`;
  * "Mon 09:00", "Mon, Wed and Fri at 9", "Weekends 10:00" → `{daily, days}`; "Every 30m" → `{every: "30m"}`;
  * "Every 2 hours", "Hourly" → `{every: "2h"}` / `{every: "1h"}`; "Every 15 minutes" → `{every: 15}`.
+ * With `now`, for a routine, also "Every 2 weeks on Monday" → `{weeks, from}` and "First Monday of the month at 9:00", "Quarterly"
+ * → `{monthly, months, from}`, at 09:00 when they say no time. Without it these stay unread: the row that shows a bot's own schedule
+ * is written as five cron fields, which cannot say them.
  * Recipes reads the same words into its sheet (`parseSchedulePreset`, apps/recipes/src/core.ts): keep the two in step.
  */
-export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | undefined {
+export function scheduleArgsFromHint(when: string | undefined, now?: number): ScheduleArgs | undefined {
   if (typeof when !== "string") return undefined;
   const s = when.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.;]$/, "");
   if (!s || s.length > 80) return undefined;
@@ -603,8 +641,12 @@ export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | u
   }
   // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
   m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
+  const at = m ? clockOf(m[3], !!m[2]) : undefined;
+  if (now !== undefined && (!m || at)) {
+    const rare = rareArgs((m ? m[1] ?? "" : s).replace(/,$/, ""), at ?? "09:00", now);
+    if (rare) return rare;
+  }
   if (!m) return undefined;
-  const at = clockOf(m[3], !!m[2]);
   const head = (m[1] ?? "").trim();
   if (!at) return undefined;
   if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return { daily: at };
@@ -710,7 +752,7 @@ export function scheduleSuggestion(conv: Pick<Conversation, "id" | "botRole" | "
     : typeof conv.botScheduleHint === "string" && conv.botScheduleHint.trim() ? { when: conv.botScheduleHint.trim().slice(0, 80), prompt: blueprintOf(conv)?.checkIn?.prompt ?? DEFAULT_CHECKIN_PROMPT }
       : blueprintOf(conv)?.checkIn;
   if (!pick) return undefined;
-  const args = scheduleArgsFromHint(pick.when);
+  const args = scheduleArgsFromHint(pick.when, Date.now());
   return { when: pick.when, prompt: pick.prompt, ...(args ? { args } : {}) };
 }
 
@@ -733,13 +775,16 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : u
 
 function scheduleWords(f: unknown): string | undefined {
   if (!f || typeof f !== "object") return undefined;
-  const s = f as { kind?: string; every?: number; at?: string; cron?: string };
+  const s = f as { kind?: string; every?: number; at?: string; cron?: string; date?: string };
   if (s.kind === "minutes") return Number(s.every) === 1 ? "Every minute" : `Every ${s.every} minutes`;
   if (s.kind === "hours") return Number(s.every) === 1 ? "Every hour" : `Every ${s.every} hours`;
   if (s.kind === "daily" && s.at) return `Daily ${s.at}`;
   if (s.kind === "weekdays" && s.at) return `Weekdays ${s.at}`;
   if (s.kind === "cron" && s.cron) return `Cron ${s.cron}`;
   if (s.kind === "days" && s.at) return `Some days ${s.at}`;
+  if (s.kind === "weeks" && s.at) return `${Number(s.every) === 1 ? "Every week" : `Every ${s.every} weeks`} ${s.at}`;
+  if (s.kind === "monthly" && s.at) return `${(s.every ?? 1) === 1 ? "Every month" : Number(s.every) === 12 ? "Every year" : `Every ${s.every} months`} ${s.at}`;
+  if (s.kind === "once" && s.at) return `Once ${s.at}`;
   return undefined;
 }
 
