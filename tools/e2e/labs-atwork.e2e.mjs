@@ -57,7 +57,8 @@ const rows = (f) => f.locator(".side .srow").evaluateAll((els) => els.map((e) =>
 const said = (f) => f.locator(".side .srow").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
 const row = (f, re) => until(`a row that reads ${re}`, async () => { const r = await rows(f); return r.some((x) => re.test(x)) || r; });
 const tabs = (f) => f.locator('.tabs [role="tab"]').evaluateAll((els) => els.map((e) => e.querySelector(".tlabel")?.textContent));
-const closeAll = async ({ page, frame }) => { for (let i = 0; i < 80 && await frame.locator('.tabs [role="tab"]').count(); i++) { await frame.locator('.tabs [role="tab"]').first().click({ button: "middle" }); await page.waitForTimeout(60); } };
+/** Each press waits for its tab to go: a press on a tab that is on its way out waits for a tab that never comes. */
+const closeAll = async ({ frame }) => { const all = frame.locator('.tabs [role="tab"]'); for (let n = await all.count(); n > 0; n = await all.count()) { await all.first().click({ button: "middle" }); await until("the tab is gone", async () => (await all.count()) < n); } };
 
 try {
   await t.host.install(APP);
