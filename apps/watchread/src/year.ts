@@ -67,9 +67,9 @@ export function yearReview(rows: readonly Row[], year: number, goals: YearGoals 
   };
 }
 
-/** The years there is something to say about, the latest first. This one is always among them. */
+/** The years there is something to say about, the latest first. This one is always among them, and the next one once it has a goal. */
 export const reviewYears = (rows: readonly Row[], goals: Record<string, YearGoals>, today: string): number[] =>
-  [...new Set([yearOf(today), ...yearsOf(rows).map((y) => y.year), ...Object.keys(goals).map(Number)])].filter((y) => y <= yearOf(today)).sort((a, b) => b - a);
+  [...new Set([yearOf(today), ...yearsOf(rows).map((y) => y.year), ...Object.keys(goals).map(Number)])].filter((y) => y <= yearOf(today) + (goals[y] ? 1 : 0)).sort((a, b) => b - a);
 
 /** The year as text to send to someone. Who told of a title, and what is in the notes, stays here. */
 export function yearText(r: YearReview): string {

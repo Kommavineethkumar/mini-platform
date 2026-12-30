@@ -4,6 +4,7 @@ import { type KeptForm, TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
+import { yearOf } from "./days";
 import { doneIn, GOAL_KINDS, GOAL_MAX, type GoalKind, goalName, type YearGoals } from "./goals";
 import type { Row } from "./rows";
 import { KINDS } from "./title";
@@ -13,7 +14,7 @@ type Typed = Record<GoalKind, number | null>;
 /** Shown to somebody with no titles yet, or only of other kinds. */
 const USUAL: GoalKind[] = ["book", "film"];
 
-export function GoalDialog({ year, goals, rows, onSave, onClose }: { year: number; goals: YearGoals; rows: readonly Row[]; onSave: (given: YearGoals) => Promise<void>; onClose: () => void }) {
+export function GoalDialog({ year, today, goals, rows, onSave, onClose }: { year: number; today: string; goals: YearGoals; rows: readonly Row[]; onSave: (given: YearGoals) => Promise<void>; onClose: () => void }) {
   const [typed, setTyped] = useState<Typed>(() => Object.fromEntries(GOAL_KINDS.map((k) => [k, goals[k] ?? null])) as Typed);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const kept: KeptForm = useKeptForm(mini, `goals:${year}`, `your goals for ${year}`, typed, setTyped);
@@ -29,7 +30,7 @@ export function GoalDialog({ year, goals, rows, onSave, onClose }: { year: numbe
   const line = (k: GoalKind) => (
     <div key={k} class="wr-goal-line">
       {k === "all" ? <span class="wr-goal-all" aria-hidden="true">{so(k)}</span> : <Tile row={{ name: goalName(k), kind: k }} />}
-      <span class="wr-line-words"><b>{goalName(k)}</b><span class="muted">{[`${so(k)} so far`, before(k) && `${before(k)} in ${year - 1}`].filter(Boolean).join(", ")}</span></span>
+      <span class="wr-line-words"><b>{goalName(k)}</b><span class="muted">{[year <= yearOf(today) && `${so(k)} so far`, before(k) && `${before(k)} in ${year - 1}`].filter(Boolean).join(", ")}</span></span>
       <NumberField ariaLabel={`Goal for ${goalName(k).toLowerCase()}`} value={typed[k]} min={1} max={GOAL_MAX} steppers placeholder="No goal" onInput={(n) => { setTyped((t) => ({ ...t, [k]: n })); setError(""); }} />
     </div>
   );

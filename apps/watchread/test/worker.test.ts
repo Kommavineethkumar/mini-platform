@@ -243,6 +243,7 @@ describe("the year and its goals", () => {
     expect((await run("watchread.goal.set.v1", { book: 4 })).undo).toBeNull();
     const more = await run("watchread.goal.set.v1", { book: 6, film: 10 }); await expect(undo(set.undo)).rejects.toThrow("changed again since"); await undo(more.undo); await undo(set.undo);
     expect((await run("watchread.list.v1", {})).goals).toEqual({});
+    expect(await run("watchread.goal.set.v1", { year: 2027, book: 9 })).toMatchObject({ year: 2027, goals: [{ target: 9, done: 0, line: "Starts on the first day of the year" }] }); expect(await run("watchread.year.v1", { year: 2027 })).toMatchObject({ count: 0, goals: [{ target: 9 }], years: [2027, 2026] }); await run("watchread.goal.set.v1", { year: 2027, book: 0 });
     await expect(run("watchread.goal.set.v1", {})).rejects.toThrow("Say how many"); await expect(run("watchread.goal.set.v1", { year: 2030, book: 1 })).rejects.toThrow("up to 2026"); await expect(run("watchread.year.v1", { year: 3000 })).rejects.toThrow("up to 2026");
   });
   it("shows the goals in a widget: none, one as a bar, several as a list", async () => {

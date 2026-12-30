@@ -275,7 +275,7 @@ export function App() {
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
             {(tab !== "open" || count("finished") > 0 || goals[yearOf(today)]) && <Segmented label="Which titles" value={tab} onChange={setTab} items={[...([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value: value as Tab, label: <>{label}<RollingTally class="wr-count num" value={count(value)} /></> })), { value: "year" as Tab, label: "Your year" }]} />}
-            {review ? <YearPage review={review} years={pastYears} today={today} openId={wide ? openId : null} onYear={setYear} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onGoal={() => setDialog({ kind: "goals", year })} onCopy={copyYear} /> : <>
+            {review ? <YearPage review={review} years={pastYears} today={today} openId={wide ? openId : null} onYear={setYear} onOpen={(r, keyboard) => openTitle(r.id, keyboard)} onGoal={(of) => setDialog({ kind: "goals", year: of })} onCopy={copyYear} /> : <>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: Down only moves from the search box into the list */}
             {(searching || (choosing && (kinds.length > 1 || filters.length > 0))) && <div class="wr-filters" onKeyDown={intoList}>
               {searching && <SearchField label="Search your titles" placeholder="Search" value={query} onInput={setQuery} onEnter={openFirst} />}
@@ -319,7 +319,7 @@ export function App() {
         : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} brought={dialog.brought} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
         : dialog.kind === "export" ? <ExportDialog rows={rows} today={today} onSay={say} onClose={close} />
         : dialog.kind === "rename" ? <RenameDialog list={dialog.list} onRename={(to) => changeList(dialog.list, to)} onClose={close} />
-        : dialog.kind === "goals" ? <GoalDialog year={dialog.year} goals={goals[dialog.year] ?? {}} rows={rows} onSave={(given) => setGoals(dialog.year, given)} onClose={close} />
+        : dialog.kind === "goals" ? <GoalDialog year={dialog.year} today={today} goals={goals[dialog.year] ?? {}} rows={rows} onSave={(given) => setGoals(dialog.year, given)} onClose={close} />
         : <DeletedDialog onRestore={async (id) => { await watchread.call("watchread.restore.v1", { ids: [id] }); setToasts([]); await reload(); }} onClose={close} />
       )}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />

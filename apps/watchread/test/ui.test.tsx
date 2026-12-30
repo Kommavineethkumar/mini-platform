@@ -379,6 +379,18 @@ describe("going on and looking back", () => {
     await type("Goal for books", "2"); await press("Save goals"); expect(top()).toBeNull(); expect(root.querySelector(".wr-goal")?.textContent).toContain("1 of 2 books"); expect(buttons().filter((b) => /goal/i.test(nameOf(b)))).toHaveLength(0);
     await press("Your list"); await press("Start Emma"); await run("watchread.goal.set.v1", { film: 3 }); await press("Emma"); await press("Finished", top() ?? undefined); expect(text()).toContain("Finished: Emma. Goal reached, 2 books");
   });
+  it("offers a goal for the year to come in December, and shows it by itself", async () => {
+    await seed("Dune book"); await finish("dune", "2026-03-20"); await mount(); await press("Your year");
+    await press("Plan for 2027"); expect(top()?.textContent).toContain("Goals for 2027"); expect(top()?.textContent).toContain("1 in 2026"); expect(top()?.textContent).not.toContain("so far");
+    await type("Goal for books", "12"); await press("Save goals");
+    expect(root.querySelector(".wr-year-name")?.textContent).toBe("2027"); expect(root.querySelector(".wr-goal")?.textContent).toBe("0 of 12 booksStarts on the first day of the year"); expect(text()).toContain("This year has not begun.");
+    await press("Change"); expect(top()?.textContent).toContain("Goals for 2027"); await press("Cancel");
+    await press("Go back to 2026"); expect(buttons().some((b) => nameOf(b) === "Plan for 2027")).toBe(false); expect(nameOf(button("Go on to 2027"))).toBe("Go on to 2027");
+    expect((await run<{ goals: unknown }>("watchread.list.v1", {})).goals).toEqual({ 2027: { book: 12 } });
+  });
+  it("offers no goal for the year to come before December", async () => {
+    host.clock.set(new Date(2026, 10, 30, 12)); await seed("Dune book"); await finish("dune", "2026-03-20"); await mount(); await press("Your year"); expect(text()).not.toContain("2027");
+  });
   it("keeps the goals that are being written for the year they were begun in, also past midnight on New Year's Eve", async () => {
     host.clock.set(new Date(2026, 11, 31, 23, 59)); await seed("Dune book"); await finish("dune", "2026-03-20"); await run("watchread.goal.set.v1", { book: 2, film: 5 });
     await mount(); await press("Your year"); await press("Change"); await type("Goal for books", "3");

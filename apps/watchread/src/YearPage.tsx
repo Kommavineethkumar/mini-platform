@@ -50,13 +50,15 @@ function Months({ months, kinds, today, year, open, onOpen }: { months: readonly
   );
 }
 
-export interface YearPageProps { review: YearReview; years: readonly number[]; today: string; openId: string | null; onYear: (year: number) => void; onOpen: (row: Row, keyboard: boolean) => void; onGoal: () => void; onCopy: () => void }
+export interface YearPageProps { review: YearReview; years: readonly number[]; today: string; openId: string | null; onYear: (year: number) => void; onOpen: (row: Row, keyboard: boolean) => void; /** Set or change the goals of this year. */ onGoal: (year: number) => void; onCopy: () => void }
 
 export function YearPage({ review, years, today, openId, onYear, onOpen, onGoal, onCopy }: YearPageProps) {
   const [month, setMonth] = useState<{ year: number; index: number } | null>(null), [allLoved, setAllLoved] = useState(false);
   const page = useRef<HTMLDivElement>(null), under = useRef<HTMLDivElement>(null), rows = useRef<HTMLUListElement>(null);
-  const { year } = review, thisYear = year === yearOf(today), at = years.indexOf(year), older = years[at + 1], newer = years[at - 1];
+  const { year } = review, thisYear = year === yearOf(today), ahead = year > yearOf(today), at = years.indexOf(year), older = years[at + 1], newer = years[at - 1];
   const chosen = month?.year === year ? review.months[month.index] : undefined, open = chosen?.endings.length ? chosen : undefined;
+  // In December people plan the next one.
+  const plan = thisYear && today.slice(5, 7) === "12" && !years.includes(year + 1) ? year + 1 : undefined;
   useKeepFocus(page);
   useSettle(page, String(year), SETTLE_SM);
   useMakesRoom(under, open ? open.name : "");
@@ -78,11 +80,12 @@ export function YearPage({ review, years, today, openId, onYear, onOpen, onGoal,
         </section>}
 
         {(review.goals.length > 0 || thisYear) && <section class="mini-home-card wr-part" aria-labelledby="wr-goals">
-          <div class="wr-part-head"><h3 id="wr-goals" class="mini-home-label">{review.goals.length === 1 ? "Your goal" : "Your goals"}</h3>{thisYear && review.goals.length > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={onGoal}>Change</Button>}</div>
+          <div class="wr-part-head"><h3 id="wr-goals" class="mini-home-label">{review.goals.length === 1 ? "Your goal" : "Your goals"}</h3>{(thisYear || ahead) && review.goals.length > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => onGoal(year)}>Change</Button>}</div>
           {review.goals.length > 0 ? (
             // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
             <ul role="list" class="wr-goals">{review.goals.map((g) => <Goal key={g.kind} goal={g} />)}</ul>
-          ) : <div class="wr-ask"><Icon name="flag" size={22} /><p>{`How many books or films would you like to finish in ${year}? What you finish counts by itself.`}</p><Button haspopup="dialog" onClick={onGoal}>Set a goal</Button></div>}
+          ) : <div class="wr-ask"><Icon name="flag" size={22} /><p>{`How many books or films would you like to finish in ${year}? What you finish counts by itself.`}</p><Button haspopup="dialog" onClick={() => onGoal(year)}>Set a goal</Button></div>}
+          {plan && <div><Button size="sm" kind="ghost" haspopup="dialog" onClick={() => onGoal(plan)}>{`Plan for ${plan}`}</Button></div>}
         </section>}
 
         {review.count > 0 ? <section class="mini-home-card wr-part" aria-labelledby="wr-months">
@@ -94,7 +97,7 @@ export function YearPage({ review, years, today, openId, onYear, onOpen, onGoal,
             <ul role="list" ref={rows}>{open.endings.map(({ row, day }) => <li key={`${row.id} ${day}`} data-id={row.id}><ListRow size="lg" wrap selected={row.id === openId} data-col="open" lead={<Tile row={row} />} title={row.name} sub={<Dots text={[KIND_WORD[row.kind].one, shortDate(day), row.ended === day && row.verdict && VERDICT_WORD[row.verdict]].filter(Boolean).join(" · ")} />} onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} /></li>)}</ul>
           </div>}</div>
         </section>
-          : <p class="muted wr-none">{thisYear ? "What you finish this year shows up here, month by month." : `Nothing was finished in ${year}.`}</p>}
+          : <p class="muted wr-none">{thisYear ? "What you finish this year shows up here, month by month." : ahead ? "This year has not begun." : `Nothing was finished in ${year}.`}</p>}
 
         {loved.length > 0 && <section class="mini-home-card wr-part" aria-labelledby="wr-loved">
           <h3 id="wr-loved" class="mini-home-label">What you loved</h3>

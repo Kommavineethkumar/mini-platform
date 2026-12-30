@@ -2882,7 +2882,7 @@
         "properties": {
           "year": {
             "type": "integer",
-            "description": "The year, like 2026. This year without it",
+            "description": "The year, like 2026: a past one, this one or the next one. This year without it",
             "minimum": 0
           },
           "all": {

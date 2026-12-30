@@ -203,11 +203,11 @@ async function titleOf(ctx: WorkerCtx, i: Which | undefined): Promise<Title> {
 const ofTitle = (t: Thought, title: Title): ThoughtOf => ({ ...t, title: title.id, name: title.name });
 const notKept = () => problem("That is not kept any more.", "not_found");
 const goalsNow = async (ctx: WorkerCtx): Promise<Goals> => readGoals(await get(ctx, GOALS));
-/** The year asked for: this one when none is said, and none that has not come. */
+/** The year asked for: this one when none is said, and none after the next, which can have a goal already. */
 function yearAsked(v: unknown): number {
   const now = yearOf(today());
   if (v === undefined || v === null || v === 0) return now;
-  if (!Number.isInteger(v) || (v as number) < 1900 || (v as number) > now) throw problem(`Give the year as a number up to ${now}.`);
+  if (!Number.isInteger(v) || (v as number) < 1900 || (v as number) > now + 1) throw problem(`Give the year as a number up to ${now}, or ${now + 1} for the goals of the next one.`);
   return v as number;
 }
 const titles = (n: number): string => `${n} ${n === 1 ? "title" : "titles"}`;
