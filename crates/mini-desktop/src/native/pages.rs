@@ -1,5 +1,6 @@
 //! Owned browser commands, child page lifetime, layout and downloads.
 use super::*;
+use super::page_maker::{PageMaker, Start};
 use crate::geometry::PageCorners;
 
 impl Native {
@@ -183,10 +184,17 @@ impl Native {
         }
     }
 
-    fn exec_sync(&mut self, cmd: NativeCmd) -> MiniResult<Value> {
+    pub(super) fn exec_sync(&mut self, cmd: NativeCmd) -> MiniResult<Value> {
         match cmd {
-            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out, page_menu } => {
-                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold, stay_out, way_out, page_menu)?;
+            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out, page_menu, popups, popup } => {
+                #[cfg(target_os = "linux")]
+                if popup {
+                    return self.take_popup(&id, &app_id, &window, bounds, store, visible);
+                }
+                if popup {
+                    return Err(MiniError::not_found("That window has closed."));
+                }
+                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold, stay_out, way_out, page_menu, popups)?;
                 Ok(json!({ "id": id }))
             }
             NativeCmd::Adopt { id, app_id, view_instance, fence } => {
@@ -478,17 +486,12 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String], stay_out: Option<StayOut>, way_out: Option<u16>, page_menu: bool) -> MiniResult<()> {
+    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String], stay_out: Option<StayOut>, way_out: Option<u16>, page_menu: bool, popups: bool) -> MiniResult<()> {
         // The capability removes the registry entry when it gave up waiting; then there is nothing to build.
         if !self.registry.contains(id) {
             return Err(MiniError::new(ErrorCode::Conflict, "The page was cancelled before it opened."));
         }
         store_supported(store)?;
-        let em = Emitter { sink: self.sink.clone(), app_id: app_id.to_string(), id: id.to_string() };
-        let reg = self.registry.clone();
-        let shared = self.shared.clone();
-        let active = self.active.clone();
-        let downloads = self.downloads.clone();
         // The window the page goes into (it may have closed since the capability routed the call).
         let Some(w) = self.windows.get(win) else {
             return Err(MiniError::not_found("That window was closed."));
@@ -501,12 +504,24 @@ impl Native {
             return Err(MiniError::forbidden("Desktop rehearsals can open only fixture pages."));
         }
 
-        // The person's own Browser pages listen for the run keys they moved; the agent's pages never hand Mini a key.
-        let keys = shared.page_keys(win);
-        let keys_event = (app_id == mini_contract::app_ids::BROWSER && store != Store::Agent).then(|| format!("mini-keys-{}", &crate::ipc::new_nonce()[..16]));
+        let maker = PageMaker {
+            app_id: app_id.to_string(),
+            win: win.to_string(),
+            store,
+            registry: self.registry.clone(),
+            shared: self.shared.clone(),
+            active: self.active.clone(),
+            notify: self.notify.clone(),
+            sink: self.sink.clone(),
+            fixture_origin,
+            page_menu,
+            developer_mode: self.developer_mode,
+            #[cfg(target_os = "linux")]
+            popups: (popups && stay_out.is_none()).then(|| (self.newborns.clone(), layer.clone())),
+        };
+        let (em, shared, keys_event) = (maker.emitter(id), self.shared.clone(), maker.keys_event());
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let perf_t0 = page_perf_enabled().then(Instant::now);
-        let load_t0 = Arc::new(Mutex::new(Instant::now()));
         let shown = visible && !w.occlusion.hiding();
         let first = geometry::snap(w.viewport.to_window(bounds), window.scale_factor());
         #[cfg(target_os = "macos")]
@@ -514,10 +529,6 @@ impl Native {
             .ok_or_else(|| MiniError::internal("Could not find the native page container."))?;
         #[cfg(target_os = "macos")]
         let first = Bounds { x: 0.0, y: 0.0, ..first };
-        // WebKitGTK says "finished" for a load that another one replaced, with the new one's address: only the view knows that the new
-        // one is still on its way.
-        #[cfg(target_os = "linux")]
-        let made: Rc<std::cell::OnceCell<gtk::glib::WeakRef<webkit2gtk::WebView>>> = Rc::default();
         // The builder borrows `self.contexts` (Linux); everything else is a clone or a disjoint field.
         // Do NOT pass `.with_url(url)` here: load the URL only after Desktop mode, exact bounds,
         // WebKitGTK cache/DNS/GPU settings, delegates, and content rules are installed.
@@ -526,80 +537,7 @@ impl Native {
             .with_visible(shown)
             .with_focused(false)
             .with_accept_first_mouse(true)
-            .with_back_forward_navigation_gestures(true)
-            .with_navigation_handler({
-                let (reg, id) = (reg.clone(), id.to_string());
-                move |url| {
-                    // Asked before a redirect and a frame's address too. The page stays on the document it has.
-                    if let Some(rule) = &stay_out {
-                        let why = rule.refuses(&url);
-                        reg.note_set_out(&id, crate::ops::host_of(&url), why);
-                        if why.is_some() {
-                            return false;
-                        }
-                    }
-                    fixture_origin.as_deref().map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url))
-                }
-            })
-            .with_on_page_load_handler({
-                let (em, reg, active, id, load_t0) = (em.clone(), reg.clone(), active.clone(), id.to_string(), load_t0.clone());
-                let (keys, shared, window, notify) = (keys_event.is_some().then(|| keys.clone()), shared.clone(), win.to_string(), self.notify.clone());
-                #[cfg(target_os = "linux")]
-                let made = made.clone();
-                move |event, url| match event {
-                    PageLoadEvent::Started => {
-                        if page_perf_enabled() {
-                            let mut t = load_t0.lock().unwrap_or_else(|e| e.into_inner());
-                            let since_prev = t.elapsed().as_millis();
-                            *t = Instant::now();
-                            eprintln!("[MINI_PAGE_PERF] load_started id={id} since_create_or_prev={since_prev}ms url={url}");
-                        }
-                        active.lock().unwrap_or_else(|e| e.into_inner()).insert(store, id.clone());
-                        reg.set_loading(&id, true);
-                        // X-ray: requests from here on belong to the new document.
-                        reg.with_logs(&id, |l| l.page_started(&url));
-                        if reg.set_url(&id, &url) {
-                            em.emit("navigated", json!({ "url": url }));
-                        }
-                        em.emit("loading", json!({ "url": url }));
-                    }
-                    #[cfg(target_os = "linux")]
-                    PageLoadEvent::Finished if made.get().and_then(|w| w.upgrade()).is_some_and(|w| webkit2gtk::WebViewExt::is_loading(&w)) => {}
-                    PageLoadEvent::Finished => {
-                        if page_perf_enabled() {
-                            let dt = load_t0.lock().unwrap_or_else(|e| e.into_inner()).elapsed().as_millis();
-                            eprintln!("[MINI_PAGE_PERF] load_finished id={id} elapsed={dt}ms url={url}");
-                        }
-                        reg.set_loading(&id, false);
-                        if reg.set_url(&id, &url) {
-                            em.emit("navigated", json!({ "url": url }));
-                        }
-                        let title = reg.get(&id).map(|e| e.title).unwrap_or_default();
-                        em.emit("loaded", json!({ "url": url, "title": title }));
-                        if keys.as_ref().is_some_and(|made_with| shared.page_keys(&window) != *made_with) {
-                            notify(NativeNote::PageKeysStale { page: id.clone() });
-                        }
-                    }
-                }
-            })
-            .with_document_title_changed_handler({
-                let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
-                move |title| {
-                    if reg.set_title(&id, &title) {
-                        em.emit("title", json!({ "title": title }));
-                    }
-                }
-            })
-            .with_new_window_req_handler({
-                let em = em.clone();
-                move |url, _features| {
-                    // A popup becomes a new tab in the Browser app; never a stray native window.
-                    if matches!(scheme_of(&url).as_deref(), Some("http") | Some("https")) {
-                        em.emit("newWindow", json!({ "url": url }));
-                    }
-                    NewWindowResponse::Deny
-                }
-            });
+            .with_back_forward_navigation_gestures(true);
 
         // A hidden page's private context is its own, so its way out is no other page's (`way_out.rs`).
         #[cfg(target_os = "linux")]
@@ -610,143 +548,35 @@ impl Native {
         #[cfg(not(target_os = "linux"))]
         let _ = way_out;
 
-        // macOS ends a background page's web content process to take its memory back (and one can crash, everywhere). Without a
-        // word the page stays a blank rectangle, or a picture that answers nothing; `loadError` lets the Browser show its note with a
-        // way to reload.
-        let ended = {
-            let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
-            move || {
-                reg.set_loading(&id, false);
-                em.emit("loadError", json!({ "crashed": true, "reason": "crashed", "error": "This page stopped. Reload to bring it back." }));
-            }
-        };
-        #[cfg(target_os = "macos")]
-        let builder = builder.with_on_web_content_process_terminate_handler(ended);
-
-        // Whole pages the person reads and uses, in the Browser and on a board in Canvas: they get what a browser's page gets.
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        let whole_page = app_id == mini_contract::app_ids::BROWSER || app_id == mini_contract::app_ids::CANVAS;
-        #[cfg(target_os = "macos")]
-        let builder = if whole_page {
-            builder.with_user_agent(SAFARI_USER_AGENT).with_initialization_script_for_main_only(SAFARI_NAVIGATOR, false)
-        } else {
-            builder
-        };
-
-        let builder = match downloads {
-            Some(dir) => with_download_hooks(builder, store, &em, dir, &mut self.download_hook_stores, &reg, &self.sink, &active),
+        let builder = match self.downloads.clone() {
+            Some(dir) => with_download_hooks(builder, store, &em, dir, &mut self.download_hook_stores, &self.registry, &self.sink, &self.active),
             None => builder,
         };
 
-        // Console (and, where the engine has no network feed of its own, network) hooks run only in the main
-        // frame; subframes get only the ~350-byte press forwarder (plus page-peek in Browser tabs) so WebKit
-        // never parses 14.5 KB of dead JS per iframe.
-        let nonce = crate::ipc::new_nonce();
-        let mut main_hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
-        if page_perf_enabled() {
-            main_hooks.push_str(&page_perf_script(&nonce));
-        }
-        if let Some(ground) = start_ground {
-            main_hooks.push_str(&crate::scripts::dark_start_script(ground));
-        }
-        if !start_hold.is_empty() {
-            main_hooks.push_str(&crate::scripts::hold_start_script(start_hold));
-        }
-        let mut frame_hooks = automation::subframe_press_script(&nonce);
-        if let Some(event) = &keys_event {
-            let peek = include_str!("../../../../assets/automation/page-peek.js");
-            let peek = peek.replace("__MINI_BROWSER_KEYS__", if cfg!(target_os = "macos") { "false" } else { "true" });
-            let peek = peek.replace("__MINI_NONCE__", &nonce).replace("__MINI_PAGE_KEYS__", &crate::scripts::page_keys_json(&keys));
-            frame_hooks.push_str(&peek.replace("'__MINI_PAGE_KEYS_EVENT__'", &crate::scripts::js_string(event)));
-        }
-        let on_hook = {
-            let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
-            let shared = shared.clone();
-            move |body: &str| {
-                if page_perf_enabled() && body.contains(r#","perf":{"#) {
-                    if let Ok(v) = serde_json::from_str::<Value>(body) {
-                        if v.get("n").and_then(Value::as_str) == Some(nonce.as_str()) {
-                            eprintln!("[MINI_PAGE_PERF] browser_timing id={page} {}", v["perf"]);
-                            return;
-                        }
-                    }
+        let start = Start { stay_out, ground: start_ground, hold: start_hold };
+        let (view, auto) = maker.build(builder, id, &keys_event, start, |builder| {
+            #[cfg(target_os = "macos")]
+            {
+                let view = builder.build_as_child(&container)?;
+                if app_id == mini_contract::app_ids::BROWSER || app_id == mini_contract::app_ids::CANVAS {
+                    crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
                 }
-                let outcome = shared.hook_outcome(&page, body, &nonce);
-                if outcome.pressed {
-                    if let Some(owner) = registry.get(&page).filter(|e| e.visible) {
-                        notify(NativeNote::PagePress { page: page.clone(), owner_gen: owner.owner_gen });
-                    }
-                }
-                // A shell shortcut, a recent-tabs step or a run key pressed in the page: the shell of its window acts on it.
-                let key = outcome.shell_key.map(|k| crate::autoshared::ShellCall { window: k.window, script: crate::scripts::shell_key_script(k.combo) });
-                if let Some(call) = key.or(outcome.shell_call) {
-                    notify(NativeNote::PageShell { window: call.window, script: call.script });
-                }
+                container.fit(&view.webview());
+                Ok(view)
             }
-        };
-        #[cfg(windows)]
-        let frame_hook = Rc::new(on_hook.clone());
-        let builder = builder
-            .with_initialization_script_for_main_only(main_hooks, true)
-            .with_initialization_script_for_main_only(frame_hooks, false)
-            .with_ipc_handler(move |req| on_hook(req.body()));
-
-        #[cfg(target_os = "macos")]
-        let view = builder.build_as_child(&container);
-        #[cfg(windows)]
-        let view = builder.build_as_child(&*window);
-        #[cfg(target_os = "linux")]
-        let view = build_overlay_child(builder, &layer, id, first, shown);
+            #[cfg(windows)]
+            return builder.build_as_child(&*window);
+            #[cfg(target_os = "linux")]
+            return build_overlay_child(builder, &layer, id, first, shown);
+        })?;
         #[cfg(target_os = "linux")]
         let _ = &window;
-        #[cfg(not(target_os = "linux"))]
-        let _ = page_menu;
-        let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
-        #[cfg(target_os = "linux")]
-        let _ = made.set(gtk::glib::clone::Downgrade::downgrade(&view.webview()));
-        #[cfg(target_os = "linux")]
-        crate::auto_gtk::on_process_ended(&view, ended);
-        #[cfg(windows)]
-        crate::auto_win::on_process_ended(&view, ended);
-        #[cfg(target_os = "linux")]
-        if store == Store::Agent {
-            crate::gtk_window::full_screen_key(&view);
-        }
-        #[cfg(target_os = "linux")]
-        crate::gtk_window::page_menu(&view, page_menu.then(|| {
-            let (shared, page) = (shared.clone(), id.to_string());
-            Box::new(move |asked: Value| if let Some(em) = shared.emitter(&page) { em.emit("contextMenu", asked) }) as Box<dyn Fn(Value)>
-        }));
         let perf_after_build = perf_t0.map(|_| Instant::now());
-        #[cfg(windows)]
-        if let Err(error) = observe_frame_messages(&view, frame_hook) {
-            tracing::warn!(%error, "Could not observe presses in embedded frames");
-        }
-        #[cfg(target_os = "macos")]
-        if whole_page {
-            crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
-        }
-        #[cfg(target_os = "macos")]
-        container.fit(&view.webview());
-        // A page that did not open (no internet, no such address): the Browser and Canvas say so in their own words, with Try again, over
-        // WebKit's own error text. Another app's page keeps WebKit's, since that app may not say anything itself.
-        #[cfg(target_os = "linux")]
-        if whole_page {
-            let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
-            crate::auto_gtk::on_not_opened(&view, move |url, error| {
-                reg.set_loading(&id, false);
-                em.emit("loadError", json!({ "url": url, "error": error }));
-            });
-        }
-        // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
-        #[allow(clippy::let_unit_value)]
-        let auto = attach_automation(&view, &shared, id);
         if let Some(p) = third_party {
             if store != Store::Private {
                 shared.set_policy(store, p);
             }
         }
-        set_view_devtools(&view, self.developer_mode);
         let child = Child {
             view,
             #[cfg(target_os = "macos")]
@@ -789,12 +619,12 @@ impl Native {
     }
 }
 
-fn page_perf_enabled() -> bool {
+pub(super) fn page_perf_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("MINI_PAGE_PERF").is_ok_and(|v| v == "1"))
 }
 
-fn page_perf_script(nonce: &str) -> String {
+pub(super) fn page_perf_script(nonce: &str) -> String {
     const JS: &str = r#"
 (()=>{if(window!==window.top||!window.ipc||typeof window.ipc.postMessage!=='function')return;
 var post=window.ipc.postMessage.bind(window.ipc);
@@ -834,7 +664,7 @@ post(JSON.stringify({n:'__MINI_NONCE__',perf:out}));
 
 /// WebView2 delivers iframe IPC to the individual frame, separately from wry's main-frame handler.
 #[cfg(windows)]
-fn observe_frame_messages(view: &WebView, on_message: Rc<dyn Fn(&str)>) -> windows::core::Result<()> {
+pub(super) fn observe_frame_messages(view: &WebView, on_message: Rc<dyn Fn(&str)>) -> windows::core::Result<()> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2FrameCreatedEventArgs, ICoreWebView2_4};
     use webview2_com::{FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler, FrameWebMessageReceivedEventHandler};
     use windows::core::Interface;
@@ -940,7 +770,7 @@ fn with_download_hooks<'a>(
 /// wry puts a GtkFixed child at a size request; we want an overlay child, so build into a scratch box
 /// and move the widget over.
 #[cfg(target_os = "linux")]
-fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bounds: Bounds, visible: bool) -> wry::Result<WebView> {
+pub(super) fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bounds: Bounds, visible: bool) -> wry::Result<WebView> {
     let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let view = builder.build_gtk(&scratch)?;
     crate::gtk_compositing::guard(&view);

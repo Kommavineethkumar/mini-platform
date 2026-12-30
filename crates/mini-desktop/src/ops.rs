@@ -170,7 +170,7 @@ impl Bounds {
 /// A validated `host.webview` call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
-    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String>, stay_out: Option<StayOut>, page_menu: bool },
+    Create { url: String, bounds: Bounds, store: Store, view_instance: String, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String>, stay_out: Option<StayOut>, page_menu: bool, popups: bool, popup: Option<String> },
     /// `fence`: the caller's fencing token for this adoption (see `Registry::adopt`).
     Adopt { id: String, fence: Option<u64> },
     SetMuted { id: String, muted: bool },
@@ -284,7 +284,9 @@ impl Op {
                 }
                 let stay_out = StayOut::parse(args)?;
                 let page_menu = opt_bool(args, "pageMenu")?.unwrap_or(false);
-                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold, stay_out, page_menu })
+                let popups = opt_bool(args, "popups")?.unwrap_or(false);
+                let popup = opt_str(args, "popup")?.map(|id| validate_label("popup", id).map(|()| id.to_string())).transpose()?;
+                Ok(Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold, stay_out, page_menu, popups, popup })
             }
             "clearStore" | "clearStore.check" => match Store::parse_name(req_str(args, "store")?)? {
                 store @ Store::Project(_) => Ok(Op::ClearStore { store, check_only: op == "clearStore.check" }),
@@ -772,7 +774,9 @@ mod tests {
                 start_ground: None,
                 start_hold: vec![],
                 stay_out: None,
-                page_menu: false
+                page_menu: false,
+                popups: false,
+                popup: None
             }
         );
     }
@@ -994,6 +998,16 @@ mod tests {
         assert!(matches!(with(json!(true)).unwrap(), Op::Create { page_menu: true, .. }));
         assert!(matches!(with(json!(null)).unwrap(), Op::Create { page_menu: false, .. }));
         assert_eq!(with(json!("yes")).unwrap_err().code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn create_takes_the_page_of_a_window_that_another_page_opened() {
+        let with = |v: Value| Op::parse("create", &json!({"bounds": {"x": 0, "y": 0, "w": 1, "h": 1}, "viewInstance": "v", "popups": true, "popup": v}));
+        assert!(matches!(with(json!("wv_9")).unwrap(), Op::Create { popups: true, popup: Some(id), .. } if id == "wv_9"));
+        assert!(matches!(with(json!(null)).unwrap(), Op::Create { popup: None, .. }));
+        for bad in [json!(9), json!("")] {
+            assert_eq!(with(bad.clone()).unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+        }
     }
 
     #[test]

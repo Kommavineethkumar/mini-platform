@@ -153,6 +153,8 @@ const pageEpoch = new Map<string, number>();
 let epochSeq = 0;
 const bumpEpoch = (tabId: string) => { pageEpoch.set(tabId, ++epochSeq); };
 const epochOf = (tabId: string) => { let e = pageEpoch.get(tabId); if (e === undefined) { e = ++epochSeq; pageEpoch.set(tabId, e); } return e; };
+/** The page waiting for a tab that another page opened: the tab takes it instead of making one (`newWindow` with `popup`). */
+const openedPages = new Map<string, string>();
 const earlyEvents = new Map<string, WebviewEvent[]>();
 let pendingCreates = 0;
 export const inspectedTabs = new Set<string>();
@@ -981,7 +983,7 @@ export function perTabStateForTests(): Record<string, number> {
   return {
     pages: Object.keys(pages.peek()).length, iframeSrc: Object.keys(iframeSrc.peek()).length,
     wvToTab: wvToTab.size, loadVersion: loadVersion.size, pendingLoads: pendingLoads.size, creating: creating.size, closing: closing.size,
-    frames: frames.size, pageEpoch: pageEpoch.size, earlyEvents: earlyEvents.size, inspectedTabs: inspectedTabs.size,
+    frames: frames.size, pageEpoch: pageEpoch.size, earlyEvents: earlyEvents.size, openedPages: openedPages.size, inspectedTabs: inspectedTabs.size,
     scrollRestore: scrollRestore.size, sleptAt: sleptAt.size, waking: waking.size, sentBounds: sentBounds.size, sentVis: sentVis.size,
     keptAlive: keptAlive.size, formDirtyTabs: formDirtyTabs.peek().size, trails: trails.size, uncommitted: uncommitted.size,
     recordGen: recordGen.size, liveAdoptions: liveAdoptions.size, pendingCommits: pendingCommits.size,
@@ -1359,9 +1361,12 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   wv.onEvent(onEvent);
   pendingCreates++;
+  // Only the built-in engine can carry on with a page of its own.
+  const popup = replacing || target.id === "cef" || off ? undefined : openedPages.get(tab.id);
+  openedPages.delete(tab.id);
   try {
     wv.onEvent(onEvent);
-    const create = () => wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab), ...holdStart(tab) });
+    const create = () => wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab), ...holdStart(tab), ...(popup ? { popup } : {}) });
     // An engine keeps only so many pages open. When it is full, the page used longest ago makes room, as with fewer tabs kept in memory.
     const made = await create().catch(async (e) => {
       for (let full: unknown = e; ;) {
@@ -1445,6 +1450,11 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);
     const moved = sentTo !== tab.url && isWebUrl(sentTo);
+    if (popup && !moved) {
+      // What it did before it had a tab to tell.
+      if (made.url && made.url !== tab.url) onEvent({ type: "webview.event", id, event: "navigated", url: String(made.url) });
+      if (made.title) onEvent({ type: "webview.event", id, event: "title", title: String(made.title) });
+    }
     if (!moved) for (const event of earlyEvents.get(id) ?? []) onEvent(event);
     earlyEvents.delete(id);
     if (moved) void navigate(tab.id, sentTo, { record: false }).catch(() => {});
@@ -1467,6 +1477,8 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   } catch (e) {
     if (replacing) { setPage(tab.id, { starting: undefined }); throw e; }
     const code = (e as MiniApiError).code;
+    // It was done before its tab was there, as a sign-in is that has nothing to ask.
+    if (popup && code === "not_found") { setPage(tab.id, { loading: false, starting: undefined }); closeItself?.(tab.id); return "failed"; }
     // The engine cannot keep this project's profile apart (macOS before 14): say so and never fall back to a shared store.
     if (tab.profile && (e as MiniApiError & { detail?: { reason?: string } }).detail?.reason === "store_unavailable") {
       projectsSupported.value = false;
@@ -1612,6 +1624,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   scrollRestore.delete(tabId);
   recordGen.delete(tabId);
   progressGate.cancel(tabId);
+  openedPages.delete(tabId);
   forgetTab(tabId);
   forgetNotes(tabId);
   dropTabPrompts(tabId);
@@ -3283,7 +3296,10 @@ function onEvent(e: WebviewEvent) {
         // when the person is looking at the opener (they most likely clicked it); agent and background pages stay quiet.
         const id = uid("t");
         const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
-        void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) });
+        if (e.popup) openedPages.set(id, e.popup);
+        void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) })
+          // Its page is at work already, also behind: it waits a minute at most for its tab to take it.
+          .then(() => { const opened = e.popup && findTab(tabs.value.tabs, id); return opened ? ensurePage(opened) : undefined; }).catch(() => {});
         const host = hostOf(e.url) || "a page";
         const plain = front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`;
         const action = front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } };

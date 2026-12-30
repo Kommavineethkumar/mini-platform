@@ -61,6 +61,10 @@ export interface WebviewCreateOptions {
   startHold?: string[];
   /** The app draws the right-click menu of this page itself, from the page's `contextMenu` event (CONTRACT § 3.1; the built-in engine on Linux). Omitted: the system's menu. */
   pageMenu?: boolean;
+  /** A window that this page opens by script stays in touch with it: `newWindow` then names its page (`popup`) for a `create` of its own (CONTRACT § 3.1; the built-in engine on Linux). Omitted: `newWindow` gives the address alone. */
+  popups?: boolean;
+  /** Take the page of a window that another page opened (`popup` of its `newWindow` event), instead of making one. `not_found`: it has closed again. */
+  popup?: string;
 }
 
 /** What the host answered to `host.webview/create`, beyond the id (CONTRACT § 3.1.1). Older hosts send only `id`. */
@@ -157,7 +161,7 @@ export function makeWebview(d: WebviewDeps) {
         url: opts.url, bounds: await boundsOf(opts.container, opts.bounds),
         ...(opts.visible !== undefined ? { visible: !!opts.visible } : {}),
         ...(opts.private !== undefined ? { private: !!opts.private } : {}), ...(opts.agent !== undefined ? { agent: !!opts.agent } : {}),
-        ...(viewInstance ? { viewInstance } : {}), ...(opts.project ? { project: opts.project } : {}), ...(opts.holdDownloads !== undefined ? { holdDownloads: !!opts.holdDownloads } : {}), ...(opts.startGround ? { startGround: opts.startGround } : {}), ...(opts.startHold?.length ? { startHold: opts.startHold } : {}), ...(opts.pageMenu !== undefined ? { pageMenu: !!opts.pageMenu } : {}),
+        ...(viewInstance ? { viewInstance } : {}), ...(opts.project ? { project: opts.project } : {}), ...(opts.holdDownloads !== undefined ? { holdDownloads: !!opts.holdDownloads } : {}), ...(opts.startGround ? { startGround: opts.startGround } : {}), ...(opts.startHold?.length ? { startHold: opts.startHold } : {}), ...(opts.pageMenu !== undefined ? { pageMenu: !!opts.pageMenu } : {}), ...(opts.popups !== undefined ? { popups: !!opts.popups } : {}), ...(opts.popup ? { popup: opts.popup } : {}),
         ...(opts.engine ? { engine: opts.engine } : {}), ...(opts.scale ? { scale: opts.scale } : {}), ...(opts.thirdPartyCookies ? { thirdPartyCookies: opts.thirdPartyCookies } : {}),
       });
       created = { ...r, id: String(r.id) };

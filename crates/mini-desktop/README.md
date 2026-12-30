@@ -178,7 +178,7 @@ which equal logical pixels because the shell fills the window.
 
 | op | args | result | notes |
 | --- | --- | --- | --- |
-| `create` | `{url?, bounds:{x,y,w,h}, private?, agent?, viewInstance, visible?}` | `{id}` | `url` defaults to `about:blank`; `private` and `agent` are exclusive |
+| `create` | `{url?, bounds:{x,y,w,h}, private?, agent?, popups?, popup?, viewInstance, visible?}` | `{id}` | `url` defaults to `about:blank`; `private` and `agent` are exclusive; `popups` and `popup`: `src/native/popups.rs` (Linux) |
 | `navigate` | `{id, url}` | `{}` | |
 | `setBounds` | `{id, bounds}` | `{}` | |
 | `show` / `hide` | `{id}` | `{}` | |
@@ -248,7 +248,7 @@ Delivered as host events `{type:"webview.event", appId, id, event, …}` to the 
 | `loading` | `url` (a load committed) |
 | `loaded` | `url`, `title` |
 | `loadError` | `url`, `error` (the page did not open; Linux), or `crashed: true` (the process that draws the page ended) |
-| `newWindow` | `url` (a `window.open` or `target=_blank`; no native window is opened, the Browser app opens a tab) |
+| `newWindow` | `url` (a `window.open` or `target=_blank`; no native window is opened, the Browser app opens a tab), `popup` (Linux, `create {popups: true}`: the page made for it, which `create {popup}` takes) |
 | `download` | `state` (`started`, `completed`, `failed`), `url`, `path`, `filename` (saved to `~/Downloads`) |
 | `closesItself` | (the page called `window.close()` and the engine let it: the app closes the tab; the page stays until then) |
 | `closed` | |

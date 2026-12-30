@@ -18,7 +18,10 @@ mod browser;
 mod inspector;
 mod live_card;
 mod overlays;
+mod page_maker;
 mod pages;
+#[cfg(target_os = "linux")]
+mod popups;
 mod piece;
 mod shell;
 mod stores;
@@ -864,6 +867,9 @@ pub struct Native {
     /// Stores that already have a download hook (Linux shares one hook per store; unused on macOS).
     download_hook_stores: HashSet<Store>,
     registry: Registry,
+    /// Windows that pages opened and no tab has taken yet.
+    #[cfg(target_os = "linux")]
+    newborns: popups::Newborns,
     sink: Arc<dyn EventSink>,
     /// Prompts waiting for an answer, remembered permissions and cookie policies (automation).
     shared: Rc<Shared>,
@@ -1183,6 +1189,8 @@ impl Native {
             next_window: 1,
             download_hook_stores: HashSet::new(),
             registry,
+            #[cfg(target_os = "linux")]
+            newborns: Default::default(),
             sink,
             shared,
             active: Arc::new(Mutex::new(HashMap::new())),
@@ -2918,7 +2926,7 @@ mod tests {
     #[test]
     fn every_native_page_reports_its_process_ending() {
         // A page whose web content process ends must say so, or it stays a blank rectangle with no way to reload.
-        let pages = include_str!("native/pages.rs");
+        let pages = include_str!("native/page_maker.rs");
         for each in ["terminate_handler(ended)", "auto_gtk::on_process_ended(&view, ended)", "auto_win::on_process_ended(&view, ended)"] {
             assert_eq!(pages.matches(each).count(), 1, "{each}");
         }

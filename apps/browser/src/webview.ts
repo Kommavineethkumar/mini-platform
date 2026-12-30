@@ -18,6 +18,8 @@ export interface WebviewEvent {
     /** The host's memory governor closed a hidden page to free RAM (CEF): the tab now sleeps and reloads when shown. */
     | "hibernated";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
+  /** `newWindow`: the page of that window, made already and in touch with this one; a tab takes it with `create {popup}`. */
+  popup?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too; `nameCleaned` says hidden characters were taken out of the name it saves). */
   downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number;
   /**
@@ -138,7 +140,7 @@ export const wv = {
   /** `engine` is `"system"` or an engine pack's id (CONTRACT § 3.6); without it the host uses `browser.engine`. `scale` is the display's pixel ratio for off-screen engines. */
   // Through the SDK's `mini.webview.create` (no container, so no iframe fallback: `unsupported_role` reaches pages.ts).
   // The page is then driven by id; the SDK handle is dropped, which leaves nothing behind (it listens only when subscribed).
-  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string; startHold?: string[] }): Promise<WebviewCreated> => {
+  create: async (a: { url: string; bounds: Bounds; visible?: boolean; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block"; startGround?: string; startHold?: string[]; popup?: string }): Promise<WebviewCreated> => {
     const made = await mini.webview.create({
       url: a.url, bounds: toBounds(a.bounds), visible: !!a.visible, private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
       // Every download of a Browser page waits for its answer where the engine can (pages.ts answers at once, by the
@@ -146,6 +148,8 @@ export const wv = {
       holdDownloads: true,
       // The Browser draws the right-click menu of the person's own pages (nativePageMenu.ts).
       pageMenu: !a.agent,
+      // "Sign in with …" opens a window that has to tell this page how it went.
+      popups: true, ...(a.popup ? { popup: a.popup } : {}),
       ...(a.project ? { project: a.project } : {}),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}), ...(a.startGround ? { startGround: a.startGround } : {}), ...(a.startHold ? { startHold: a.startHold } : {}),
     });

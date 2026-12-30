@@ -1085,6 +1085,34 @@ describe("several Browser views never place the same page twice", () => {
 
 describe("pop-ups, downloads, prompts", () => {
   const L = async () => await import("./live");
+  it("a pop-up that a page's script opened comes with its page, so the two can talk; and says what it did meanwhile", async () => {
+    hush(await L());
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    wv.create.mockImplementationOnce(async () => ({ id: "pop1", loading: false, url: "https://signin.example/ask", title: "Sign in" }));
+    emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://signin.example/", popup: "pop1" });
+    await vi.waitFor(() => expect(S.tabs.value.tabs.find((t) => t.parentId === "a")).toMatchObject({ url: "https://signin.example/ask", title: "Sign in" }));
+    expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ popup: "pop1" }));
+    // The page is taken once: opened again, the tab has one of its own.
+    const id = S.tabs.value.activeId ?? "";
+    await P.reopenTab(id);
+    expect(wv.create.mock.calls.at(-1)?.[0]).not.toHaveProperty("popup");
+  });
+  it("a pop-up behind the page takes its page too, and one that was done at once leaves no tab", async () => {
+    hush(await L());
+    const { startSelfClose } = await import("./selfClose");
+    const close = vi.fn(async (_id: string) => true), end = startSelfClose({ close });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+    wv.create.mockImplementationOnce(async () => { throw new MiniApiError("not_found", "That window has closed."); });
+    emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://signin.example/", popup: "pop1" });
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ popup: "pop1" }));
+    expect(P.pages.value[close.mock.calls[0]?.[0] ?? ""]?.failed).toBeUndefined();
+    end();
+  });
   it("a pop-up opens a tab next to its opener (parentId), with a quiet toast, and takes the front when the opener is on screen", async () => {
     const live = await L();
     hush(live);
