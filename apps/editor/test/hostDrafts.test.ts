@@ -207,3 +207,16 @@ it("never cuts a letter in two between the parts", async () => {
   expect(await a.confirmed("one", "x", long)).toBe(true);
   for (const [k, v] of h.data) if (k.includes("draftPart")) expect(new TextDecoder().decode(new TextEncoder().encode(v as string)) === v).toBe(true);
 });
+
+it("sends only the newest text after a slow write, and a draft let go of last stays gone", async () => {
+  const h = host(), a = h.view(), swap = h.kv.compareExchange, sent: unknown[] = [];
+  h.kv.compareExchange = async (k, old, next, ws) => { sent.push((next as { text?: string } | undefined)?.text); await new Promise((r) => setTimeout(r, 5)); return swap(k, old, next, ws); };
+  await a.load("one", "x");
+  for (const t of ["1", "2", "3", "4"]) a.save("one", "x", t, 1);
+  expect(await a.confirmed("one", "x", "4")).toBe(true);
+  expect(sent).toEqual(["1", "4"]);
+  a.save("one", "x", "5", 1); a.save("one", "x", "6", 1); a.clear("one", "x");
+  await a.settled("one", "x");
+  expect(sent).toEqual(["1", "4", "5", undefined]);
+  expect(h.data.size).toBe(0);
+});

@@ -49,6 +49,8 @@ export class HostDraftStore {
   /** As Mini keeps it, and the text of it. */
   private base = new Map<string, { kept: Kept; text: string } | undefined>();
   private pending = new Map<string, Promise<void>>();
+  /** What goes next once the write under way is over: the newest only, so that typing never runs ahead of a slow connection. */
+  private newest = new Map<string, FileDraft | undefined>();
   private failed = new Set<string>();
   /** Drafts that did not reach Mini, by file: kept again once it answers. The newest text only. */
   private owed = new Map<string, () => void>();
@@ -167,11 +169,18 @@ export class HostDraftStore {
     while (this.pending.has(id)) await this.pending.get(id);
   }
 
-  private enqueue(ws: string, path: string, value: FileDraft | undefined) {
+  private enqueue(ws: string, path: string, draft: FileDraft | undefined) {
     if (!this.kv && path.startsWith(SNIPPET)) return; // only Mini can give one back: it has no file to open again
     this.owed.delete(entry(ws, path));
     const id = entry(ws, path), key = fileDraftKey(path), kv = this.kv;
+    let value = draft;
+    if (this.pending.has(id)) {
+      const queued = this.newest.has(id);
+      this.newest.set(id, draft);
+      if (queued) return;
+    }
     const write = async () => {
+      if (this.newest.has(id)) { value = this.newest.get(id); this.newest.delete(id); }
       if (!kv) {
         if (!value) this.legacy.clear(ws, path);
         else if (!this.legacy.save(ws, path, value.text, value.mtime)) throw new Error("Storage unavailable.");
@@ -205,7 +214,8 @@ export class HostDraftStore {
     }, (error: unknown) => {
       this.failed.add(id);
       // Unless a newer text is on its way already.
-      if (value && notReached(error) && this.pending.get(id) === next) this.owe(id, () => { if (!this.pending.has(id)) this.enqueue(ws, path, { ...value, at: Date.now() }); });
+      const lost = value;
+      if (lost && notReached(error) && this.pending.get(id) === next) this.owe(id, () => { if (!this.pending.has(id)) this.enqueue(ws, path, { ...lost, at: Date.now() }); });
       this.report(ws, path, value
         ? "Could not save a recovery draft. Save the file or a copy before closing this view."
         : "Could not clear the recovery draft. Check both versions when reopening this file.");
