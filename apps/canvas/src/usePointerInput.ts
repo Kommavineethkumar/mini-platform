@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { measure, measureWords } from "./measure";
 import { liveOf, type CanvasRoom, type LiveCell, type LiveDrag } from "./collab";
-import { type BoxShape, holdsWords, isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
+import { type BoxShape, holdsWords, isBox, isConnector, isKnown, MAX_TEXT, removeOps, sameEnd, textOf, topLevel, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
 import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
 import { isLocked } from "./layerFlags";
@@ -130,7 +130,7 @@ export interface PointerHost {
   editCard?(id: ShapeId): boolean;
   /** A card of another app's thing (useThings.tsx): a double-click opens it there, on a board I can only read too. False for any other shape. */
   openThing?(id: ShapeId): boolean;
-  keepConflictingText?(text: string, reason: "changed" | "removed"): void;
+  keepConflictingText?(text: string, reason: "changed" | "removed" | "long"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
   commitText?(id: ShapeId, patch: { text: string; textMarks?: BoxShape["textMarks"]; y?: number; h?: number; labelAt?: number | undefined }, extend: boolean): void;
@@ -561,6 +561,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // The looks chosen while typing go in with the words (wordDraft.ts).
     const marks = isBox(s) ? typedMarks(id, typed, text, s) : null, look = isBox(s) ? wordLook({ ...s, ...marks } as BoxShape, text) : null;
     if (isKnown(s) && text !== was && latest !== was && latest !== text) { keepConflictingText?.(text, "changed"); return; }
+    // More than a shape holds: all of it is handed back, never a part of it kept. A new text box is its words, so it goes.
+    if (isKnown(s) && text !== was && text.length > MAX_TEXT) {
+      keepConflictingText?.(text, "long");
+      if (fresh.current === id && s.kind === "text" && !s.text) commit(removeOps(store.current.doc, store.current.tree, [id]), true);
+      return;
+    }
     // Only looks were changed here while a teammate changed the words: the looks go on theirs (wordStyle.ts `carryLooks`).
     if (marks && text === was && latest !== was) { commit([{ op: "update", id, patch: marks as Partial<BoxShape> }]); return; }
     // With no local edit, preserve any teammate wording received while this editor was open.

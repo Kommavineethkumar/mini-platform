@@ -322,7 +322,7 @@ export function App() {
   /** The session board card whose fields are open (CardEditor.tsx). */
   const [cardEdit, setCardEdit] = useState<{ id: ShapeId; card: CardFace; room: CanvasRoom } | null>(null);
   const [draft, setDraft] = useState("");
-  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" | "offline" }[]>([]);
+  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline" }[]>([]);
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -1602,7 +1602,7 @@ export function App() {
     say: (text, ok) => sayDone(text, ok),
   });
 
-  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "unconfirmed" | "offline") => {
+  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "long" | "unconfirmed" | "offline") => {
     const id = ++conflictId.current;
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);

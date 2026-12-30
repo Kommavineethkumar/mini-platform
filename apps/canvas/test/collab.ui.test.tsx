@@ -1068,6 +1068,23 @@ describe("Canvas in a team workspace", () => {
     expect(net.log).toHaveLength(writes + 1);
   });
 
+  it.each([["a rectangle", {}], ["a mind map node", { mind: {} }]] as const)("hands back words longer than %s holds, all of them, and says why", async (_what, extra) => {
+    const asha = await teammate(), id = "asha1:1", original = rect({ text: "Short", ...extra });
+    await asha.update(id, original);
+    mocks.collab = fakeCollab(teamScope("member"), net).collab;
+    await act(() => { render(<App />, host); });
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 90, clientY: 90, bubbles: true })); });
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "on-canvas Text editor"), long = "word ".repeat(900).trim();
+    await act(() => { field.value = long; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { leave(field); });
+    await tick(50);
+    const note = must(host.querySelector('section[aria-label="Unsaved shape edit"]'), "the unsaved text note");
+    expect(note.textContent).toContain("at most 4000 characters");
+    expect(note.querySelector("textarea")?.value).toBe(long);
+    expect(asha.get(id)?.value).toMatchObject({ text: "Short" });
+  });
+
   it.each(["dismiss", "replace board"] as const)("keeps a conflicting on-canvas label draft private through %s", async exit => {
     const asha = await teammate();
     const id = "asha1:1";

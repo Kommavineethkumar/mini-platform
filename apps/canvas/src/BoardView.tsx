@@ -39,7 +39,7 @@ import { CAPTION_H, CAPTION_SIZE, pictureOf as pictureOn } from "./pictures";
 import { frameTitle, layerName, layerRowName, layerWhere, shapeName, threadsAt } from "./review";
 import { fullMessage, type CanvasRoom, type Coords } from "./collab";
 import {
-  descendants, isBox, isConnector, isDrawn, isKnown, type Rect, type Shape, type ShapeId, type Tree,
+  descendants, isBox, isConnector, isDrawn, isKnown, MAX_TEXT, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { InkTray } from "./ink/InkTray";
 import type { InkChoices } from "./ink/choices";
@@ -392,7 +392,7 @@ export interface BoardViewProps {
   tagBots: BoardBotsView;
   team: boolean;
   tidy: (a: TidyAction) => void;
-  textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "unconfirmed" | "offline"; dismiss(): void }[];
+  textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "long" | "unconfirmed" | "offline"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
   /** The name of a board (BoardName.tsx); absent on the first shared board. */
@@ -870,6 +870,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         ? "Someone removed this shape while you were editing. Your text was not added to the board."
         : copy.reason === "offline" ? "You wrote this without a connection, and it could not be added to the board. Your copy is kept here."
         : copy.reason === "unconfirmed" ? "Mini could not confirm that this text was added to the board. Your copy is kept here."
+        : copy.reason === "long" ? `A shape holds at most ${MAX_TEXT} characters, so this text was not added to the board. Your copy is kept here.`
           : "Someone changed this shape’s text while you were editing. Your text was not added to the board."}</p>
       <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={copy.text} readOnly />
       <Button size="sm" kind="ghost" onClick={copy.dismiss}>Dismiss unsaved text</Button>
