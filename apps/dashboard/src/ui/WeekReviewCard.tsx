@@ -59,9 +59,9 @@ export function WeekReviewCard({ store, waits }: { store: Store; waits: boolean 
   const write = () => { if (r) { pressed.current = true; setAgain(false); void state.write(reviewText(r, { off, whole, markdown: true })); } };
   if (folded) return (
     <div ref={box} class="setup-wrap wu-folded" data-testid="weekreview-done"><Icon name="check" size={13} /><span>Your week is written up in Notes.</span>
-      <span class="wu-again"><Button size="sm" kind="ghost" busy={state.writing.value} onClick={() => void state.reopen()}>Open the note</Button><Button size="sm" kind="ghost" label="Show Your week in review again" onClick={() => { setAside(false); setAgain(true); }}>Show again</Button></span></div>
+      <span class="wu-again"><Button size="sm" kind="ghost" busy={state.writing.value} onClick={() => void state.reopen()}>Open the note</Button><Button size="sm" kind="ghost" label="Show your week in review again" onClick={() => { setAside(false); setAgain(true); }}>Show again</Button></span></div>
   );
-  if (!open) return <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => { setAside(false); setAnyway(true); }}>Show Your week in review</Button></div>;
+  if (!open) return <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => { setAside(false); setAnyway(true); }}>Show your week in review</Button></div>;
   const off = new Set(kept.off);
   if (empty) return <p class="setup-wrap wu-none" data-testid="weekreview-none">{r.bare ? "Your week in review shows here once you have Board, Notes, Schedule, Focus or Capital." : ["Your week in review: nothing is recorded for this week yet.", ...r.missing].join(" ")}</p>;
   // What is opened from here may change what stands here, so it is read again on the way back.

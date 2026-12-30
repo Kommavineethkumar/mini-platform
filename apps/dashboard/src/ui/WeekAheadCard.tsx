@@ -47,7 +47,7 @@ export function WeekAheadCard({ store, waits, onAsk }: { store: Store; waits: bo
   const input = week.input.value;
   const w = useMemo(() => (input && open ? buildWeek(veiled(input), now) : null), [input, open, now, audience.value]);
   if (!here) return null;
-  if (!open) return <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => { setAnyway(true); onAsk?.(); }}>Show The week ahead</Button></div>;
+  if (!open) return <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => { setAnyway(true); onAsk?.(); }}>Show the week ahead</Button></div>;
   // What is opened from here may change what stands here, so it is read again on the way back.
   const go: Go = (t) => { week.stale(); store.open(t); };
   const hide = () => { week.hide(monday); store.say("Hidden until next week.", "check", undefined, () => week.hide("")); toBar(); };

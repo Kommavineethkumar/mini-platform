@@ -85,7 +85,8 @@ function Ghost({ writer, p }: { writer: DashWriter; p: Proposal }) {
         </div>
         <span class="dw-from" title="From how you use Mini on this device"><Icon name={icon} size={12} /></span>
       </div>
-      {p.kind === "add" && <div class="dw-pv" aria-hidden="true"><CatalogPreview e={ghostEntry(p)} size={p.decl.defaultSize === "s" ? "s" : "m"} width={240} /></div>}
+      {/* What it draws is made up, and "8 min to go" at the top of the page would be believed. */}
+      {p.kind === "add" && <figure class="dw-fig"><div class="dw-pv" aria-hidden="true"><CatalogPreview e={ghostEntry(p)} size={p.decl.defaultSize === "s" ? "s" : "m"} width={240} /></div><figcaption>An example, not your own</figcaption></figure>}
       <p key={p.because} class={`dw-because${changed ? " dw-changed" : ""}`}><span class="dw-bc">Because</span> {p.because}</p>
       {open && <Why writer={writer} p={p} />}
       <div class="dw-actions">

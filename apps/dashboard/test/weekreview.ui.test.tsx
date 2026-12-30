@@ -132,7 +132,7 @@ it("makes one note of the ticked lines in sight, opens it, and a second press op
   expect(card()).toBeNull();
   expect(root.querySelector('[data-testid="weekreview-done"]')?.textContent).toContain("Your week is written up in Notes.");
   await press("Open the note");
-  await press("Show Your week in review again");
+  await press("Show your week in review again");
   await press("Open the note");
   expect(h.made).toHaveLength(1);
   expect(h.opened).toHaveLength(3);
@@ -211,7 +211,7 @@ it("hides until the next week, with Undo, and comes back from the menu", async (
   await press("Hide until next week");
   await press("Edit");
   await press("More");
-  await press("Show Your week in review");
+  await press("Show your week in review");
   await press("Done");
   expect(card()).not.toBeNull();
   await press("Hide until next week");
@@ -226,7 +226,7 @@ it("is the one big card: the others wait behind a button each, and asking for on
   expect(big()).toEqual(["weekreview"]);
   await press("Wrap up the day");
   expect(big()).toEqual(["wrapup"]);
-  await press("Show Your week in review");
+  await press("Show your week in review");
   expect(big()).toEqual(["weekreview"]);
   await press("Write it up in Notes");
   expect(big()).toEqual(["wrapup"]);
@@ -234,10 +234,10 @@ it("is the one big card: the others wait behind a button each, and asking for on
 
 it("leads to The week ahead, and gives way to it once hidden", async () => {
   await mount(host(), { ...ON, labsWeekahead: true });
-  await press("Show The week ahead");
+  await press("Show the week ahead");
   expect(card()).toBeNull();
   expect(root.querySelector('[data-testid="weekahead"]')).not.toBeNull();
-  await press("Show Your week in review");
+  await press("Show your week in review");
   expect(root.querySelector('[data-testid="weekahead"]')).toBeNull();
   await press(/^Hide until next week$/);
   expect(root.querySelector('[data-testid="weekahead"]')).not.toBeNull();

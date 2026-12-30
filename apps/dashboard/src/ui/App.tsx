@@ -163,8 +163,8 @@ function EditMore({ store }: { store: Store }) {
         <MenuItem icon="wand" onClick={pick(open({ t: "builder" }))}>Build widget…</MenuItem>
         <MenuItem icon="layers" onClick={pick(open({ t: "presets" }))}>Layouts…</MenuItem>
         <MenuItem icon="download" onClick={pick(open({ t: "io" }))}>Export or import…</MenuItem>
-        {weekAhead.value?.hidden && <MenuItem icon="cal" onClick={pick(() => { weekAhead.peek()?.show(); store.say("The week ahead is back at the top of your Dashboard."); })}>Show The week ahead</MenuItem>}
-        {weekReview.value?.hidden && <MenuItem icon="note" onClick={pick(() => { weekReview.peek()?.show(); store.say("Your week in review is back at the top of your Dashboard."); })}>Show Your week in review</MenuItem>}
+        {weekAhead.value?.hidden && <MenuItem icon="cal" onClick={pick(() => { weekAhead.peek()?.show(); store.say("The week ahead is back at the top of your Dashboard."); })}>Show the week ahead</MenuItem>}
+        {weekReview.value?.hidden && <MenuItem icon="note" onClick={pick(() => { weekReview.peek()?.show(); store.say("Your week in review is back at the top of your Dashboard."); })}>Show your week in review</MenuItem>}
         {teamHere(store) && store.teamHidden.value && <MenuItem icon="users" onClick={pick(() => { store.showTeam(true); store.say("Team today is back at the top of your Dashboard."); })}>Show Team today</MenuItem>}
         {teamHere(store) && <ShowHidden store={store} pick={pick} />}
         {/* Their place is Team today's own menu; while that is hidden, here. */}

@@ -725,6 +725,8 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .dw-t { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .dw-s { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dw-from { color: var(--muted); display: inline-flex; flex: none; }
+.dw-fig { margin: 0; }
+.dw-fig figcaption { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); text-align: center; }
 .dw-pv { opacity: 0.55; pointer-events: none; filter: saturate(0.6); display: flex; justify-content: center; overflow: hidden; }
 .dw-because { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
 .dw-bc { color: var(--muted); font-weight: var(--fw-semibold); }

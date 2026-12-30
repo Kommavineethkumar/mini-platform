@@ -78,6 +78,7 @@ describe("Written for you", () => {
     expect(ghost?.textContent).toContain("Add Up next?");
     expect(ghost?.textContent).toContain("Because You open Schedule most mornings");
     expect(ghost?.querySelector(".dw-pv")?.getAttribute("aria-hidden")).toBe("true");
+    expect(ghost?.querySelector("figcaption")?.textContent).toBe("An example, not your own");
     expect([...must(ghost, "ghost widget").querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Add", "Not now", "Why?"]);
     expect(tiles(s)).toEqual(["clock"]);
   });

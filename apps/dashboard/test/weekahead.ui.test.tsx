@@ -112,7 +112,7 @@ it("hides until the next week with one press, with Undo, and comes back from the
   await press("Hide until next week");
   await press("Edit");
   await press("More");
-  await press("Show The week ahead");
+  await press("Show the week ahead");
   await press("Done");
   expect(card()).not.toBeNull();
   await press("Hide until next week");
@@ -171,10 +171,10 @@ it("waits behind one button while Wrap up the day is open, and says nothing whil
   vi.setSystemTime(at(12, 17));
   store = (await mount(host(), { ...ON, labsWrapup: true })).store;
   expect(card()).toBeNull();
-  await press("Show The week ahead");
+  await press("Show the week ahead");
   expect(card()).not.toBeNull();
   await act(async () => { aud = { presenting: true }; audience.value = { presenting: true }; });
   await settle();
   expect(card()).toBeNull();
-  expect(button("Show The week ahead")).toBeUndefined();
+  expect(button("Show the week ahead")).toBeUndefined();
 });
