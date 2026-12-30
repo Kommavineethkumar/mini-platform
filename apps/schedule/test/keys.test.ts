@@ -33,3 +33,10 @@ it("undoes with Mod+Z on the page, and leaves a text field its own undo", () => 
   expect(shortcutFor(key("z", { ctrlKey: true, target: inside("input") }))).toBeNull();
   expect(shortcutFor(key("z", { ctrlKey: true, target: inside('[role="dialog"]') }))).toBeNull();
 });
+
+it("undoes with Mod+Z on a tick box too, which has no text to undo, but not in a dialog", () => {
+  const box = (sel: string) => ({ ...inside(sel), type: "checkbox" });
+  expect(shortcutFor(key("z", { ctrlKey: true, target: box("input") }))).toBe("undo");
+  expect(shortcutFor(key("z", { ctrlKey: true, target: box('[role="dialog"]') }))).toBeNull();
+  expect(shortcutFor(key("t", { target: box("input") }))).toBeNull();
+});

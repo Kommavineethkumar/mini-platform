@@ -14,6 +14,12 @@ const typing = (target: EventTarget | null): boolean => {
   return !!el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="menu"], [role="listbox"]');
 };
 
+/** A tick box is no text field: it has no undo of its own to leave Mod+Z to. "Fit my tasks" puts the keyboard on one once its blocks are added. */
+const ticking = (target: EventTarget | null): boolean => {
+  const el = target as HTMLInputElement | null;
+  return (el?.type === "checkbox" || el?.type === "radio") && !el.closest('[role="dialog"], [role="menu"], [role="listbox"]');
+};
+
 // Arrows belong to whatever has focus (a view switch, a button row, an event card), so they only move the schedule
 // when focus rests on the page itself.
 const resting = (target: EventTarget | null): boolean => {
@@ -23,7 +29,7 @@ const resting = (target: EventTarget | null): boolean => {
 };
 
 export function shortcutFor(e: KeyLike): Shortcut | null {
-  if (e.defaultPrevented || e.isComposing || e.altKey || typing(e.target)) return null;
+  if (e.defaultPrevented || e.isComposing || e.altKey || (typing(e.target) && !((e.ctrlKey || e.metaKey) && ticking(e.target)))) return null;
   if (e.ctrlKey || e.metaKey) return e.ctrlKey !== e.metaKey && !e.shiftKey && e.key.toLowerCase() === "z" ? "undo" : null;
   if (e.key === "/") return "search";
   const letter = LETTERS[e.key.toLowerCase()];
