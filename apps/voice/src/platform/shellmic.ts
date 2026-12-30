@@ -129,6 +129,9 @@ export async function startShellParts(o: PartsOptions): Promise<PartsRecording> 
   };
 }
 
+/** Mini says that there is no microphone at all. No answer, or a refusal, says nothing about that. */
+export const noShellInput = (): Promise<boolean> => ask("mic.devices", `mic${++seq}`, {}, 1200, 5000, ["mic.devices"]).then((m) => Array.isArray(m.devices) && m.devices.length === 0, () => false);
+
 export async function listShellInputs(): Promise<InputDevice[]> {
   try {
     const m = await ask("mic.devices", `mic${++seq}`, {}, 1200, 5000, ["mic.devices"]);

@@ -36,6 +36,8 @@ export interface Platform {
   /** `onRaw` gets the unsmoothed RMS (0..1) of every reading, for the noise gate. */
   startRecording(o: { deviceId: string; onLevel: (v: number) => void; onRaw?: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording>;
   startMeter(deviceId: string, onLevel: (v: number) => void, onRaw?: (v: number) => void): Promise<Meter | null>;
+  /** True when this computer is known to have no microphone. */
+  noMicrophone?(): Promise<boolean>;
   startWebSpeech(ctor: RecognitionCtor, o: { lang: string; onInterim: (t: string) => void }): WebSession;
   transcribe(clip: Clip, o: { language?: string; provider?: string; wav?: boolean }): Promise<string>;
   /** The Agent's recent runs (`agent.runs.list.v1`). Throws when that is not available. */
@@ -509,6 +511,8 @@ export class VoiceController {
         const web = p.startWebSpeech(p.webSpeech!, { lang: effectiveLanguage(settings, p.navigatorLanguage()), onInterim: (t) => { if (mine === this.session) { this.lastLoud = p.now(); this.speechHeard(); this.sample(t); this.dispatch({ type: "interim", text: t }); } } });
         this.web = web;
         void web.done.then((r) => this.onWebDone(mine, r));
+        // Not every browser's recogniser says that it has nothing to hear with: some stay silent, and Voice would go on "listening".
+        void p.noMicrophone?.().then((none) => { if (none && mine === this.session && this.web === web) this.fail(explainMic({ name: "NotFoundError" })); });
       }
       if (this.s.call && !this.s.call.since) this.dispatch({ type: "picked", at: p.now() });
       this.dispatch({ type: "listening", engine: this.choice.engine, mode });

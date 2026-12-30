@@ -5,7 +5,7 @@ import type { Platform } from "../controller";
 import type { BotTarget, RunInfo } from "../core/handoff";
 import { ON_DEVICE, speakers, speechProviders, type ModelEntry, type ProviderRow, type Speaker, type SpeechProvider } from "../core/providers";
 import type { VoiceSettings } from "../core/types";
-import { canRecord, startMeterOnly, startRecording } from "./mic";
+import { canRecord, noMicrophone, startMeterOnly, startRecording } from "./mic";
 import { createPlayer, createRoutedTts } from "./servertts";
 import { createTts } from "./tts";
 import { toWav } from "./wav";
@@ -106,6 +106,7 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
     canRecord,
     startRecording,
     startMeter: startMeterOnly,
+    noMicrophone,
     startWebSpeech,
     async transcribe(clip, o) {
       const recorded = await clip.audio();
