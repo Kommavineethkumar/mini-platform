@@ -171,6 +171,10 @@ describe("local check-in history", () => {
     d.store.set(`${key}-past:2026`, all.slice(200));
     await deleteOwn(d.client, ctx, all[3] as Update);
     expect(d.ids()).toEqual(all.slice(0, 201).filter((_, i) => i !== 3).map(u => u.id));
+    // The oldest of the list stands there too once it came back from there, and goes from both.
+    await deleteOwn(d.client, ctx, all[200] as Update);
+    expect(d.ids().slice(-2)).toEqual([all[199]?.id, all[201]?.id]);
+    expect((await earlierThan(d.client, ctx, all[199] as Update))?.map(u => u.id)).toEqual(all.slice(201).map(u => u.id));
     const few = device(old(3));
     await deleteOwn(few.client, ctx, old(3)[2] as Update);
     expect(few.ids()).toHaveLength(2);

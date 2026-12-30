@@ -28,3 +28,11 @@ export async function pastOwn(client: Client, c: Context, before: Pick<Update, "
   return keys.flatMap(k => readable(values[k])).filter(u => u.createdAt < before.createdAt || (u.createdAt === before.createdAt && u.id < before.id))
     .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
 }
+
+/** Takes the copy of one that was deleted from there as well: one that came back into the list stands in both. */
+export async function forget(client: Client, c: Context, u: Pick<Update, "id" | "createdAt">): Promise<void> {
+  if (!client.history || !c.workspace) return;
+  const name = nameOf(yearOf(u.createdAt)), k = key(c, name), isIt = (x: unknown): boolean => (x as Partial<Update> | null)?.id === u.id;
+  const value = (await client.history("getMany", { keys: [k], expectedWorkspace: c.workspace }))?.values?.[k];
+  if (Array.isArray(value) && value.some(isIt)) await keep(client, c, name, v => Array.isArray(v) ? v.filter(x => !isIt(x)) : v);
+}
