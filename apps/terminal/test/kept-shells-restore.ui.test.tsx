@@ -16,6 +16,11 @@ const fixture = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   spawn: vi.fn(async (_: unknown) => { fixture.sessions = [{ id: "new", status: "running", shell: "/bin/zsh" }]; return { id: "new" }; }),
   pasted: [] as string[],
+  /** What tells the view that it is on screen (again), when it reads the host's list. */
+  look: undefined as ((on: boolean) => void) | undefined,
+  /** Panes whose link to the shell is down. */
+  away: new Set<string>(),
+  kill: vi.fn(async (_id: string) => {}),
 }));
 
 vi.mock("@mini/sdk", () => ({
@@ -24,8 +29,8 @@ vi.mock("@mini/sdk", () => ({
     wsUrl: () => "ws://127.0.0.1:1",
     on: () => () => {},
     handle: () => () => {},
-    onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
-    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: async () => fixture.sessions.map((s) => ({ ...s })), kill: vi.fn(), keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
+    onActive: (notify: (value: boolean) => void) => { fixture.look = notify; notify(true); return () => {}; },
+    pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: async () => fixture.sessions.map((s) => ({ ...s })), kill: fixture.kill, keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (key: string) => { if (key !== "layout/v1") return undefined; if (fixture.unread-- > 0) throw new Error("storage is busy"); return fixture.layout; }, set: async (key: string, value: unknown) => { if (key === "layout/v1") fixture.wrote.push(value); }, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: vi.fn(), toastError: vi.fn() },
     updateSettings: vi.fn(async () => {}),
@@ -37,7 +42,10 @@ vi.mock("../src/live", async (actual) => {
     ended = false;
     accepting = true;
     term = { getSelection: () => "", cols: 80, rows: 24 };
-    bind(id: string) { fixture.bound.push(id); }
+    id = "";
+    bind(id: string) { this.id = id; fixture.bound.push(id); }
+    get away() { return fixture.away.has(this.id); }
+    overWhileAway() { this.ended = true; }
     fullText() { return ""; }
     insert() {}
     type() {}
@@ -69,6 +77,8 @@ afterEach(async () => {
   fixture.bound = [];
   fixture.unread = 0;
   fixture.wrote = [];
+  fixture.away.clear();
+  fixture.kill.mockClear();
 });
 
 const running = (id: string) => ({ id, customName: `Kept ${id}`, status: "running", shell: "/bin/zsh" });
@@ -133,4 +143,29 @@ it("writes nothing over an arrangement it could not read", async () => {
   await act(async () => { await new Promise((r) => setTimeout(r, 1500)); });
   await act(async () => { render(null, root); });
   expect(fixture.wrote).toEqual([]);
+});
+
+it("a shell that ended with the Mini it ran in keeps its pane and what it printed; one closed elsewhere goes", async () => {
+  fixture.layout = { tabs: [{ key: "t1", name: "", layout: { kind: "pane", id: "kept" }, focus: "kept" }, { key: "t2", name: "", layout: { kind: "pane", id: "other" }, focus: "other" }, { key: "t3", name: "Unseen", layout: { kind: "pane", id: "third" }, focus: "third" }], active: "t1", schemes: {}, places: {} };
+  fixture.sessions = [running("kept"), running("other"), running("third")];
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.bound).toContain("kept"));
+  const tabs = () => [...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+  const lookAgain = () => act(async () => { fixture.look?.(false); fixture.look?.(true); await new Promise((r) => setTimeout(r, 50)); });
+  expect(tabs()).toHaveLength(3);
+  // Closed in another window: its link is up, and it is only not listed any more.
+  fixture.sessions = [running("kept"), running("third")];
+  await lookAgain();
+  expect(tabs()).toHaveLength(2);
+  // Mini started again.
+  fixture.away.add("kept"); fixture.sessions = [];
+  await lookAgain(); await lookAgain();
+  expect(tabs()).toHaveLength(2);
+  expect(root.querySelector('[aria-label="Session ended"]')).toBeTruthy();
+  expect(root.textContent).not.toContain("No terminal sessions");
+  // There is no shell left to stop, so closing it asks the host for nothing.
+  await act(async () => { [...root.querySelectorAll("button")].find((b) => /^Close/.test(b.getAttribute("aria-label") ?? ""))?.click(); await new Promise((r) => setTimeout(r, 50)); });
+  expect(tabs()).toHaveLength(1);
+  expect(fixture.kill).not.toHaveBeenCalled();
 });

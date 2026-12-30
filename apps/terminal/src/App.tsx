@@ -767,14 +767,23 @@ export function App() {
         if (!s) closedIds.current.delete(id);
         else if (s.status !== "running") void mini.pty.kill(id).catch(() => {});
       }
+      // Mini started again while the view was open: its shells are over, and nobody closed them. What they printed is only on this
+      // screen, so an attached one stays as a session that ended; one never looked at keeps its place, as after opening Terminal again.
+      const listed = new Set((list as PtySession[]).map((s) => s.id));
+      const lost = sessionsRef.current.filter((v) => !listed.has(v.id) && live.current.get(v.id)?.away).map((v): SessionView => {
+        live.current.get(v.id)?.overWhileAway();
+        return v.ended ? v : { ...v, ended: true, running: false, fg: undefined, agent: undefined };
+      });
+      const unseen = lost.length ? sessionsRef.current.filter((v) => !listed.has(v.id) && !live.current.has(v.id)).map((v) => v.id) : [];
+      if (unseen.length) setEnded(new Set([...endedRef.current, ...unseen]));
       const agentsEnabled = settingsRef.current.agentDetect;
       atWork.current.listed(list as PtySession[]);
-      const ordered = orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: agentsEnabled })
+      const ordered = [...orderSessions((list as PtySession[]).filter((s) => !closedIds.current.has(s.id)), { agents: agentsEnabled })
         .map((session) => {
           const event = agentEvents.current.get(session.id);
           // An event that arrived during this request is newer than its snapshot, only for that session's agent.
           return agentsEnabled && event && event.asked >= asked ? withAgent(session, event.agent) : session;
-        });
+        }), ...lost];
       const currentIds = new Set(ordered.filter((s) => !s.ended).map((s) => s.id));
       for (const [id, event] of agentEvents.current) {
         if (!currentIds.has(id) || event.asked < asked) agentEvents.current.delete(id);
@@ -951,7 +960,9 @@ export function App() {
       if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
       else if (ptyTaken()) { setHeld("close"); return false; } // the shell can't be hung up, so its pane and scrollback stay
       else {
-        try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
+        // One that ended while Mini was away is gone from the host already.
+        const over = live.current.get(id);
+        if (!(over?.away && over.ended)) try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
         closedIds.current.add(id);
       }
       live.current.get(id)?.dispose(); live.current.delete(id); historyFeed.forget(id); lastFinds.current.delete(id);

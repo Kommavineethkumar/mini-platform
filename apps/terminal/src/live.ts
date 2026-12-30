@@ -382,6 +382,12 @@ export class LiveSession {
   private connOffs: (() => void)[] = [];
   private reconnector: Reconnector | null = null;
   private offline = false;
+  /** The host lost this session while the link to it was down (Mini started again): the screen is all that is left of it. */
+  private lostAway = false;
+  /** No link to the session now, or none ever again. */
+  get away(): boolean { return this.offline || this.lostAway; }
+  /** The host does not know the session any more. What it printed stays on screen. */
+  overWhileAway(): void { this.lostAway = true; this.finish(null, "This session ended while disconnected."); }
   /** The reattached link whose replay is still being waited for; the only link that may end the offline state. */
   private settling: { link: PtyLink; grace: ReturnType<typeof setTimeout> | null } | null = null;
   private notice: HTMLDivElement | null = null;
@@ -1114,7 +1120,7 @@ export class LiveSession {
         exists: recover.exists,
         lost: () => { this.cancelSettling(); this.offline = true; this.copilotUi?.clear(); this.showNotice("Reconnecting…"); },
         attach: (link) => this.reattach(link),
-        gone: () => this.finish(null, "This session ended while disconnected."),
+        gone: () => this.overWhileAway(),
       });
       this.reconnector.watch(conn);
     }
