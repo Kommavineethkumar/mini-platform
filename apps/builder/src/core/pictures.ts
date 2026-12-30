@@ -5,6 +5,9 @@
 // forms, no navigation, no same origin), and a content policy stops it from loading anything from the network. So a picture
 // shows the markup and styles the app starts with, never what its scripts would draw later. Pure: no I/O, no DOM.
 
+import { APP_KIT_ATTR } from "./app/kit";
+import { pageLook } from "./preview";
+
 export const PICTURES_SETTING = "labsAppPictures";
 
 export const picturesOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[PICTURES_SETTING] === true;
@@ -29,7 +32,8 @@ export function accentOf(html: string): string | undefined {
 
 /**
  * The document a picture draws: the app with its scripts, frames, embeds and event attributes taken out, its base and refresh
- * tags dropped, and the content policy first in its head.
+ * tags dropped, and the content policy first in its head. An app's file leaves Mini's look out, since the preview and the
+ * installed page add it, so the picture adds it too; a screen the preview drew (readyPictures.ts) already has it.
  */
 export function pictureDoc(html: string): string {
   const quiet = html
@@ -39,8 +43,9 @@ export function pictureDoc(html: string): string {
     .replace(/<(base|link)\b[^>]*>/gi, "")
     .replace(/<meta\b[^>]*http-equiv[^>]*>/gi, "")
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-  if (/<head\b[^>]*>/i.test(quiet)) return quiet.replace(/<head\b[^>]*>/i, (head) => `${head}${POLICY}`);
-  return `${POLICY}${quiet}`;
+  const first = quiet.includes(`<style ${APP_KIT_ATTR}`) ? POLICY : `${POLICY}${pageLook(html)}`;
+  if (/<head\b[^>]*>/i.test(quiet)) return quiet.replace(/<head\b[^>]*>/i, (head) => `${head}${first}`);
+  return `${first}${quiet}`;
 }
 
 /** A picture of an app from its html, or undefined when there is nothing to draw. */

@@ -36,6 +36,15 @@ describe("the picture of an app", () => {
     expect(pictureDoc("<h1>Hi</h1>").startsWith('<meta http-equiv="Content-Security-Policy"')).toBe(true);
   });
 
+  it("is drawn in Mini's look, as the preview is, with the app's own styles after it", () => {
+    const doc = pictureDoc(SHOP);
+    expect(doc.match(/<style data-mini-app-kit/g)).toHaveLength(1);
+    expect(doc).toContain("var(--card)");
+    expect(doc.indexOf("<style data-mini-app-kit")).toBeLessThan(doc.indexOf("--accent: #E4572E"));
+    // A screen the preview already drew brings its look with it.
+    expect(pictureDoc(doc).match(/<style data-mini-app-kit/g)).toHaveLength(1);
+  });
+
   it("reads the app's own accent colour when it names a plain one", () => {
     expect(accentOf(SHOP)).toBe("#e4572e");
     expect(accentOf(":root { --accent: var(--brand); }")).toBeUndefined();
