@@ -250,12 +250,13 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
-    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, Notes asks Terminal if it can run steps, and
+    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, Notes asks Terminal if it can run steps,
+    // Testing asks the Browser for the checks kept there, and
     // each goes on without them when they are not installed, as in most scripts. Builder asks which website data the person saved in the
     // Browser, and has none without one. Chrome writes each such refusal to the console by itself; these are the only messages left out,
     // before or after the answer is seen here.
     const left = {}, refused = (status, said) => `[${app}] error: Failed to load resource: the server responded with a status of ${status} (${said})`;
-    const optional = /"(dashboard\.widgets\.read|recipes\.events\.wanted|terminal\.steps\.ready)\.v1"/;
+    const optional = /"(browser\.checks\.list|dashboard\.widgets\.read|recipes\.events\.wanted|terminal\.steps\.ready)\.v1"/;
     page.on("response", (r) => {
       const missing = r.status() === 404 && r.url().endsWith("/api/v1/actions/invoke") && optional.test(r.request().postData() ?? "") ? refused(404, "Not Found")
         : r.status() === 422 && /\/api\/v1\/cap\/web\.(data|api)\/list$/.test(r.url()) ? refused(422, "Unprocessable Entity") : "";

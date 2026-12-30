@@ -700,7 +700,9 @@ if (withUi) {
       await until("the toast says Sal is back as Admin", async () => /Sal is back as Admin/.test(await bodyText(f)), 10000, 200);
       await rowOf(sal).waitFor({ state: "detached", timeout: 15000 }).catch(() => { throw new Error("Sal is still on the Removed tab after the restore"); });
       must(await rowOf(rue).count() === 1, "Rue left the Removed tab although nobody restored them");
-      ageRemoval(uli, 31); // the window ends while the tab is open
+      // The rows have closed up after Sal left, and the list is read again: only then does the window end, with the tab open.
+      await rowOf(uli).getByRole("button", { name: "Restore" }).click({ trial: true });
+      ageRemoval(uli, 31);
       await rowOf(uli).getByRole("button", { name: "Restore" }).click();
       const text = await until("a plain sentence about the 30 days", async () => { const t = await bodyText(f); return /more than 30 days ago/.test(t) ? t : null; }, 10000, 200);
       must(!/restore_window_passed|409|\{"|!/.test(text.replace(/\s+/g, " ").match(/[^.]*more than 30 days ago[^.]*\./)?.[0] ?? ""), "the refusal shows a code, a status or an exclamation mark");
