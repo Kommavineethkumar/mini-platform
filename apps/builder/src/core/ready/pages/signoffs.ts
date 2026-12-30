@@ -22,6 +22,7 @@ FEATURES:
 RULES:
 - Mini sends nothing to the client. The text is copied, and the app keeps that it went out and when the answer is due.
 - A round has a picture, a file or a link. The newest round says how far the piece is.
+- What a client answered is about what they saw: once a round went out its file and link stay, and anything else is the next round. One exchanged before that is looked at again.
 - An answer that is late reads No answer yet and stands under To do for whoever looks after the client.
 - A round counts once it was sent. With more than are in the price, the piece says how many more.
 - The one who made a round is not the one who looks at it first, where the team is bigger than one: To do gives it to somebody else.

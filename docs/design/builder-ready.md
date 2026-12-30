@@ -351,7 +351,8 @@ with what is still to enter) and **Branch shifts** (who works where and when, wh
 - **A client is not somebody in the app.** Sign-offs keeps what the team shows to a client and what the client said, in rounds: somebody looks
   first, it is sent the way the team always sends things, and the answer is written down in the client's own words with who gave it and when. Mini
   sends nothing. The page says that whoever can open the app sees every client in it and each round before it is sent, so it stays with the team, and
-  "Copy where it stands" gives one client's work without a word about another. Each change
+  "Copy where it stands" gives one client's work without a word about another. A sign-off is for the file or link the client saw, so
+  a round that went out keeps both, and anything else is the next round. Each change
   the client wants is a record of its own, so two people can tick them off at once. Removing a client takes the pieces, their rounds and their changes along, and Undo brings all of it back.
 - **A yes is for one draft.** In Contract desk who has to say yes is asked for a draft and not for the contract, so nobody agrees to words they have
   not seen: a new draft waits for new answers, and the same people are asked again with one press. How far a contract is, is worked out from its

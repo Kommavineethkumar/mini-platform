@@ -104,8 +104,11 @@ const QUIET = { rounds: ["piece", "state", "checked", "sentBy", "sentOn", "answe
 const same = (a, b) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 const CHECK = {
   clients: (v) => (rows("clients").some((c) => c.id !== editing.id && !c.demo && same(c.client, v.client)) ? `${v.client.trim()} is already here.` : v.rounds === null || (Number.isInteger(v.rounds) && v.rounds > 0) ? "" : "Give the rounds as a whole number, 1 or more."),
-  rounds: (v) => (v.file || v.page ? "" : "Add the picture, the file or a link, so that everybody sees what this round is."),
+  // What a client answered is about what they saw. Something that was left out may still be added.
+  rounds: (v) => (!v.file && !v.page ? "Add the picture, the file or a link, so that everybody sees what this round is." : editing.id && TABLES.rounds.get(editing.id)?.sentOn && isOther(v, editing.opened) ? "The client has seen this one. Show the next round instead." : ""),
 };
+/** Whether a round shows another file or link than before. */
+const isOther = (now, was) => (!!was.file && now.file?.id !== was.file.id) || (!!was.page && now.page !== was.page);
 
 //together
 
@@ -194,15 +197,15 @@ function drawOne(p) {
   $("one-shot").replaceChildren(...(r?.file ? [shot(r, all, "")] : []));
   const act = (label, name, press) => changer(label, name, "rounds", r.id, press, label);
   const next = adder(all.length ? "Show the next round" : "Show the first round", !r || (stage === "Changes to make" && !left.length) ? "primary" : "", "rounds", () => newRound(p), "round");
-  const says = c?.says || clientName(p);
+  const says = c?.says || clientName(p), again = r && act("Open it again", "quiet", () => change(r, { state: "With the client", said: "", saidBy: "", saidOn: "" }, "Open again"));
   const [title, why, acts] = {
     "To make": ["Nothing to look at yet", "Add the first round when there is something to see.", () => [next]],
     "To look at first": ["Somebody looks at it first", `${r?.addedBy || p.who || "Whoever made it"} waits for a second pair of eyes before ${clientName(p)} sees it.`, () => [act("Fine to send", "primary", () => change(r, { state: "Fine to send", checked: me() }, "Fine to send")), ...talk("rounds", r)]],
     "Ready to send": ["Ready for the client", line(r?.checked && `${r.checked} looked at it`, "Mini sends nothing: send it the way you always do, then say so here."), () => [act("It is sent", "primary", () => ask(p, r, "sent")), button("Copy a mail", "", () => copyText(`${p.piece}, round ${all.length}`, mail(p, r)), "mail")]],
     "With the client": [`${says} has it`, line(r?.sentOn && `Sent ${nearly(r.sentOn)}`, r?.answer && `Answer by ${nearly(r.answer)}`), () => [act("They signed it off", "primary", () => ask(p, r, "yes")), act("They want changes", "", () => ask(p, r, "changes"))]],
     "No answer yet": [`No answer from ${says}`, line(r?.sentOn && `Sent ${nearly(r.sentOn)}`, r?.answer && `The answer was due ${nearly(r.answer)}`), () => [act("They signed it off", "primary", () => ask(p, r, "yes")), act("They want changes", "", () => ask(p, r, "changes")), button("Copy a reminder", "", () => copyText(`${p.piece}, round ${all.length}`, mail(p, r, true)), "mail"), act("Another day", "quiet", () => ask(p, r, "sent"))]],
-    "Changes to make": [left.length ? `${count(left.length, "change")} to make` : "Every change is made", line(r?.saidBy && `${r.saidBy} answered ${nearly(r.saidOn)}`, !left.length && "Show the next round."), () => [next]],
-    "Signed off": [`Signed off by ${r?.saidBy || says}`, line(dateWords(r?.saidOn), `Round ${all.length}`), () => [button("Copy the sign-off", "", () => copyText(p.piece, proof(p)), "proof"), act("Open it again", "quiet", () => change(r, { state: "With the client", said: "", saidBy: "", saidOn: "" }, "Open again"))]],
+    "Changes to make": [left.length ? `${count(left.length, "change")} to make` : "Every change is made", line(r?.saidBy && `${r.saidBy} answered ${nearly(r.saidOn)}`, !left.length && "Show the next round."), () => [next, again]],
+    "Signed off": [`Signed off by ${r?.saidBy || says}`, line(dateWords(r?.saidOn), `Round ${all.length}`), () => [button("Copy the sign-off", "", () => copyText(p.piece, proof(p)), "proof"), again]],
   }[stage];
   $("verdict").className = `verdict ${stage === "Signed off" ? "good" : ""}`;
   $("verdict").replaceChildren(make("div", "", make("h3", "", title), r?.said && stage === "Signed off" && make("div", "words", mini.long(r.said)), why && make("p", "sub", why)), make("div", "toolbar", acts(), r && pageLink(r)));
@@ -211,16 +214,18 @@ function drawOne(p) {
   $("one-wishes").replaceChildren(make("div", "head", make("h3", "grow", stage === "Signed off" ? "What they wanted changed" : "What they want changed"), adder("Add a change", "quiet", "wishes", () => edit("wishes", { given: { piece: p.id, who: p.who } }), "wish")), make("ul", "wishes", wants.map((w) => make("li", "", ticker("wishes", w, w.wish), make("span", `grow ${w.done ? "was" : ""}`, nameOf("wishes", w, w.wish)), taker("wishes", w.id, w.who, w.wish, () => changeAll("wishes", [[w.id, { who: me() }]], `Yours: ${short(w.wish)}`))))));
 
   $("rounds-name").hidden = !r;
-  $("rounds").replaceChildren(...all.map((x, i) => make("li", "", x.file && shot(x, all, "small"), make("div", "grow", make("span", "", nameOf("rounds", x, `Round ${i + 1}: ${x.what}`)),
+  $("rounds").replaceChildren(...all.map((x, i) => make("li", "", x.file && shot(x, all, "small"), make("div", "grow", make("span", "", nameOf("rounds", x, `Round ${i + 1}: ${x.what}`, lookAgain)),
     make("span", "sub", line(x.checked && `${x.checked} looked first`, x.sentOn && `Sent ${nearly(x.sentOn)}`, x.saidOn ? `${x.saidBy || says} ${x.state === "Signed off" ? "signed it off" : "wanted changes"} ${nearly(x.saidOn)}` : x !== r && x.sentOn && "A newer round went out", !x.sentOn && x !== r && "Never sent")),
     x.said && make("span", "words", x.said)))).reverse());
 }
-const change = (r, values, words) => { changeAll("rounds", [[r.id, values]], `${words}: ${short(TABLES.pieces.get(r.piece)?.piece || r.what)}`); };
+const change = (r, values, words, opened) => { changeAll("rounds", [[r.id, values]], `${words}: ${short(TABLES.pieces.get(r.piece)?.piece || r.what)}`, opened); };
+/** Somebody looked at what was there. With another file or link it is to look at again. */
+const lookAgain = (now, was) => { if (now.state === "Fine to send" && isOther(now, was)) change(now, { state: "To look at", checked: "" }, "To look at again"); };
 const newRound = (p) => edit("rounds", { given: { piece: p.id, what: wishesOf(p).length ? "With the changes" : roundsOf(p).length ? "" : "First ideas" }, title: `Round ${roundsOf(p).length + 1}: ${p.piece}` });
 
 // ---- As text, to send ----
 function mail(p, r, again) {
-  const c = clientOf(p), who = (c?.says || "").split(" ")[0], n = roundsOf(p).length, left = c?.rounds ? c.rounds - n : null;
+  const c = clientOf(p), who = (c?.says || "").split(" ")[0], n = roundsOf(p).length, left = c?.rounds ? c.rounds - shownTo(p) - (r.sentOn ? 0 : 1) : null;
   return [`Hello${who ? ` ${who}` : ""},`, "", again ? `Did you have a moment for ${p.piece}, round ${n}?` : `Here is round ${n} of ${p.piece}: ${r.what}.`, r.page || (r.file && !again ? "The file is attached." : ""), "",
     `Please tell us${r.answer ? ` by ${dateWords(r.answer)}` : ""}: do you sign it off as it is, or what should change?`, !again && left > 0 ? `After this one there ${left === 1 ? "is one more round" : `are ${left} more rounds`} in the price.` : "", "", me()].filter((x, i, all) => x || all[i - 1]).join("\n").trim();
 }
@@ -259,12 +264,12 @@ $("say-form").addEventListener("submit", (e) => {
   const now = TABLES.rounds.get(r.id);
   if (now?.state !== r.state) return sayError(now ? `Somebody wrote it down first: ${now.state}${now.saidBy ? `, ${now.saidBy}` : ""}.` : "This round was removed in the meantime.");
   try {
-    if (what === "sent") { TABLES.rounds.update(r.id, { state: "With the client", answer: $("say-day").value || null, sentOn: r.sentOn || today(), sentBy: r.sentBy || me() }, r); redraw(); }
+    if (what === "sent") change(r, { state: "With the client", answer: $("say-day").value || null, sentOn: r.sentOn || today(), sentBy: r.sentBy || me() }, r.sentOn ? "Another day" : "Sent", r);
     else if (what === "yes") change(r, { state: "Signed off", said: text, saidBy, saidOn: today() }, "Signed off");
     else {
-      TABLES.rounds.update(r.id, { state: "Changes", saidBy, saidOn: today() }, r);
-      for (const wish of wants) add("wishes", { piece: p.id, wish: wish.slice(0, 300), who: p.who });
+      const done = [["rounds", now, TABLES.rounds.update(r.id, { state: "Changes", saidBy, saidOn: today() }, r)]], made = wants.map((wish) => add("wishes", { piece: p.id, wish: wish.slice(0, 300), who: p.who }));
       redraw();
+      undoToast(`${count(made.length, "change")} to make: ${short(p.piece)}`, () => { takeBack(done); for (const w of made) if (TABLES.wishes.get(w.id)) TABLES.wishes.remove(w.id); });
     }
     $("say").close();
   } catch (err) { sayError(err.message); }
