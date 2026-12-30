@@ -84,8 +84,11 @@ export const dropExpired = (q: Prompt[], now: number): Prompt[] => (q.some((p) =
 /** True for prompts that pause the page's JavaScript until answered (alert, confirm, prompt, leave-page). */
 export const isBlocking = (p: Pick<Prompt, "kind">): boolean => p.kind === "dialog";
 export const dropPrompt = (q: Prompt[], requestId: string): Prompt[] => q.filter((p) => p.requestId !== requestId);
-/** A tab that closed or moved to another site takes its questions with it. */
-export const dropForTab = (q: Prompt[], tabId: string): Prompt[] => q.filter((p) => p.tabId !== tabId);
+/** A tab that closed or moved to another site takes its questions with it: all of them, or those that `over` says nobody waits for. */
+export const dropForTab = (q: Prompt[], tabId: string, over: (p: Prompt) => boolean = () => true): Prompt[] => {
+  const left = q.filter((p) => p.tabId !== tabId || !over(p));
+  return left.length === q.length ? q : left;
+};
 
 const PHRASES: Record<string, string> = {
   geolocation: "know your location",

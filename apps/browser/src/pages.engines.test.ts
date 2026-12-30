@@ -376,6 +376,53 @@ describe("a page in Chromium that did not open", () => {
   });
 });
 
+describe("a question a page asks as its address changes", () => {
+  const maps = "https://maps.example/";
+  const showing = async (engine: string) => {
+    L.prompts.value = [];
+    useEngines(engine);
+    await open("a", maps);
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    return (e: object) => evHandler?.({ type: "webview.event", id: "wv1", ...e });
+  };
+  const location = { event: "permission", requestId: "p1", permission: "geolocation", origin: "https://maps.example" };
+  const asked = () => L.prompts.value.map((p) => p.requestId);
+  const later = () => new Promise((r) => setTimeout(r, 5));
+
+  it.each([sys.id, chr.id])("stays while the page moves its own address on (%s)", async (engine) => {
+    const emit = await showing(engine);
+    emit(location);
+    emit({ event: "navigated", url: `${maps}@48.8,2.3,12z` });
+    expect(asked()).toEqual(["p1"]);
+    expect(tab("a").url).toBe(`${maps}@48.8,2.3,12z`);
+  });
+
+  it.each([sys.id, chr.id])("goes when the page is left for another of the same site, and when it is loaded again (%s)", async (engine) => {
+    const emit = await showing(engine);
+    // The built-in engine says "loading" when the new document is there, Chromium when it is asked for.
+    const goTo = (url: string) => {
+      const loading = { event: "loading", url };
+      const there = url === tab("a").url && engine === sys.id ? [loading] : [{ event: "navigated", url }];
+      for (const e of engine === sys.id ? [...new Set([...there, loading])] : [loading, ...there]) emit(e);
+      emit({ event: "loaded", url });
+    };
+    for (const url of [`${maps}help`, `${maps}help`]) {
+      emit(location);
+      await later();
+      goTo(url);
+      expect(asked()).toEqual([]);
+    }
+  });
+
+  it("stays when Chromium tells of an alert before the address of the page that shows it", async () => {
+    const emit = await showing(chr.id);
+    emit({ event: "loading", url: maps });
+    emit({ event: "dialog", requestId: "d1", kind: "alert", message: "Welcome" });
+    emit({ event: "navigated", url: `${maps}welcome` });
+    expect(asked()).toEqual(["d1"]);
+  });
+});
+
 describe("an engine that cannot start", () => {
   const macRefusal = Object.assign(new Error("macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in."), { code: "upstream_error", detail: { reason: "engine_start", cause: "blocked_by_os" } });
 

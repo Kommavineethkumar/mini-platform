@@ -143,6 +143,8 @@ const createdIn = new WeakMap<Promise<void>, number>();
 const closing = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
 const loads = new PageLoads();
+/** When each tab was last sent somewhere, or its page said it was loading: what was asked before that is the old document's. */
+const loadBegan = new Map<string, number>();
 // A tab's page generation: bumped when its page is closed or detached, so a create still in flight knows it is stale. Every value
 // comes from one rising counter and a tab's first is taken when read, so dropping a closed tab's entry can never make an old one match.
 const pageEpoch = new Map<string, number>();
@@ -983,7 +985,7 @@ export function perTabStateForTests(): Record<string, number> {
     recordGen: recordGen.size, liveAdoptions: liveAdoptions.size, pendingCommits: pendingCommits.size,
     pendingTransferOwners: pendingTransferOwners.size, commitWaiters: commitWaiters.size, reclaiming: reclaiming.size,
     reclaimBackoff: reclaimBackoff.size, settling: settling.size, taking: taking.size, pendingNativeHides: pendingNativeHides.size,
-    reopening: reopening.size, firstVisit: firstVisit.size, thumbTimers: thumbTimers.size, audible: audible.peek().size,
+    reopening: reopening.size, firstVisit: firstVisit.size, loadBegan: loadBegan.size, thumbTimers: thumbTimers.size, audible: audible.peek().size,
   };
 }
 
@@ -1590,6 +1592,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   loads.drop(tabId);
   forgetFrame(tabId);
   firstVisit.delete(tabId);
+  loadBegan.delete(tabId);
   scrollRestore.delete(tabId);
   recordGen.delete(tabId);
   progressGate.cancel(tabId);
@@ -1939,6 +1942,9 @@ export const BOUNDS_BACKSTOP_MS = 30_000;
 export const OWNERSHIP_BEAT_MS = 3500;
 /** Sound check for engines without `audible` events, while the indicator can be seen. */
 export const AUDIO_POLL_MS = 5000;
+
+/** A page the system's own web view shows (WebKit, WebView2), not Chromium. */
+const isBuiltIn = (p: PageInfo | undefined): boolean => p?.adapter === "native" && !hostGoverned(p);
 
 /** Does the host's memory governor own this page's life (hibernate when hidden and short of RAM, revive when shown)? */
 export const hostGoverned = (p: PageInfo | undefined): boolean => p?.engine === "cef" && !!p.wvId;
@@ -2350,6 +2356,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     const version = loadVersion.get(info.wvId);
     // The address already open stays open while it is asked for again, so only another one waits for an answer.
     setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, before: info.before ?? (url !== tab.url ? tab.url : undefined), loadStart: Date.now(), progress: undefined });
+    loadBegan.set(tabId, Date.now());
     const loadVer = loads.begin(tabId);
     const pending = beginLoad(info.wvId);
     try {
@@ -2696,6 +2703,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     // The note of a page that did not open goes with that page, and comes back when there is nowhere to go.
     const { failed, failedEngine } = info;
     setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined, failed: undefined, failedEngine: undefined });
+    loadBegan.set(tabId, Date.now());
     const loadVer = loads.begin(tabId);
     let result: NavigationResult | undefined;
     try { result = await wv[op](info.wvId); }
@@ -3018,7 +3026,7 @@ const sameAddress = (a: string, b: string) => { try { return new URL(a).href ===
  */
 function broughtNothing(e: WebviewEvent, tab: Tab): boolean {
   const p = pages.value[tab.id];
-  return !!p?.unanswered && p.adapter === "native" && !hostGoverned(p) && typeof e.url === "string" && isWebUrl(tab.url)
+  return !!p?.unanswered && isBuiltIn(p) && typeof e.url === "string" && isWebUrl(tab.url)
     && (!e.url || (e.event === "loaded" && !sameAddress(e.url, tab.url)));
 }
 
@@ -3083,6 +3091,20 @@ function onDownload(e: WebviewEvent, tab: Tab) {
   else if (e.state === "started") quietToast(`Downloading ${row.name}`);
 }
 
+/**
+ * The tab has a new address: the questions of the document it left go, the others stay. A page often changes its own address with
+ * no new document (a map as it moves), and then it still waits for its answer. In Chromium a question can also come before the
+ * address of the document that asks it. The built-in engine says "loading" when a new document takes over, right after the address.
+ */
+function leaveQuestions(tabId: string, from: string, to: string) {
+  const page = pages.value[tabId];
+  if (!isBuiltIn(page)) { if (page?.loading) dropTabPrompts(tabId, (p) => p.at < (loadBegan.get(tabId) ?? 0)); return; }
+  if (from === to) return;
+  let same = false;
+  try { same = new URL(from).origin === new URL(to).origin; } catch { /* not an address */ }
+  dropTabPrompts(tabId, (p) => !same || p.kind === "auth" || p.kind === "dialog");
+}
+
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
   if (!tabId) {
@@ -3123,8 +3145,8 @@ function onEvent(e: WebviewEvent) {
         // A redirect or a followed link can land somewhere the organization blocks: the page goes and the card takes its place.
         if (isWebUrl(e.url) && stopTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
-        dropTabPrompts(tabId);
-      } else if (e.url && isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
+        leaveQuestions(tabId, tab.url, e.url);
+      } else if (e.url && isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); leaveQuestions(tabId, tab.url, e.url); }
       break;
     case "title":
       answered(tabId);
@@ -3135,7 +3157,8 @@ function onEvent(e: WebviewEvent) {
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;
       // The built-in engine says so once the document has begun to arrive; Chromium as soon as it is asked for.
-      if (on && pages.value[tabId]?.adapter === "native" && !hostGoverned(pages.value[tabId])) answered(tabId);
+      if (on && isBuiltIn(pages.value[tabId])) { answered(tabId); dropTabPrompts(tabId); }
+      if (on) loadBegan.set(tabId, Date.now());
       if (on && e.url && isWebUrl(e.url) && !isOff(pages.value[tabId])) noteFirstVisit(tab, e.id, e.url);
       // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
       // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).

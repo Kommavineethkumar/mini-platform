@@ -369,7 +369,7 @@ export const permitFor = (tabId: string, origin: string, permission: string) => 
 export const grantFor = (tabId: string, origin: string, permission: string) => { permits.value = grantPermit(permits.value, permitKey(tabId, origin, permission), Date.now()); };
 export const clearPermits = () => { permits.value = {}; };
 export const dropExpiredPrompts = (now = Date.now()) => { const next = dropExpired(prompts.value, now); if (next !== prompts.value) prompts.value = next; };
-export const dropTabPrompts = (tabId: string) => { if (prompts.value.some((p) => p.tabId === tabId)) prompts.value = dropForTab(prompts.value, tabId); };
+export const dropTabPrompts = (tabId: string, over?: (p: Prompt) => boolean) => { const next = dropForTab(prompts.value, tabId, over); if (next !== prompts.value) prompts.value = next; };
 // Personal entries use the origin. Project entries use an unambiguous (profile, origin) pair.
 export const permissionSiteKey = (origin: string, profile?: string) => profile ? JSON.stringify([profile, origin]) : origin;
 export const rememberedAnswer = (origin: string, permission: string, profile?: string) => remembered(sitePerms.value, permissionSiteKey(origin, profile), permission);
