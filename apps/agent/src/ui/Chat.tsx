@@ -381,6 +381,7 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
   // Where the thread stood when it was last seen or put at its end: only a person goes up from there.
   const top = useRef(0);
   const toEnd = (node: HTMLElement) => { node.scrollTop = node.scrollHeight; top.current = node.scrollTop; };
+  const handsOff = useRef<() => boolean>(() => false);
   const detach = useRef<(() => void) | undefined>(undefined);
   // A callback ref, not a mount effect: the thread element unmounts whenever the person visits Tasks, Mail or a branch compare and
   // returns as a new node, so the listener and observer must follow whichever element is live.
@@ -395,6 +396,7 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     const look = () => { high = node.scrollHeight; box = node.clientHeight; };
     // When the person last touched anything here, whether they hold on (a scroll bar), and when a move of the browser's own was let go by.
     let touched = Number.NEGATIVE_INFINITY, held = false, excused = Number.NEGATIVE_INFINITY;
+    handsOff.current = () => !held && performance.now() - touched > HANDS_OFF_MS;
     const pinNow = () => {
       raf = 0;
       if (pinned.current) toEnd(node);
@@ -465,12 +467,19 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     pinned.current = true;
     toEnd(node);
   }, [chatId]);
+  // What came in this very drawing moved the thread up from its end (a live answer gives way to the finished one): back down before
+  // the scroll is told. Two such moves can follow each other within a second, as when a run goes on after a yes and ends at once.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (node && pinned.current && node.scrollTop < top.current && handsOff.current()) toEnd(node);
+  }, [dep]);
   const said = useRef({ chatId, sent });
   useEffect(() => {
-    if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
+    if (said.current.chatId === chatId && sent === said.current.sent + 1) { pinned.current = true; top.current = 0; }
     said.current = { chatId, sent };
     const node = el.current;
-    if (node && pinned.current) toEnd(node);
+    // Up from its end under the person's own hand: their scroll is about to be told, and it stands.
+    if (node && pinned.current && (node.scrollTop >= top.current || handsOff.current())) toEnd(node);
   }, [dep]);
   return { attach, el };
 }
