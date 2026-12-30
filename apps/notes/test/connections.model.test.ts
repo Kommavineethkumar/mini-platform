@@ -142,6 +142,20 @@ function manyNotes(count = 500): Note[] {
   });
 }
 
+describe("a page pasted as one line", () => {
+  const said = (i: number) => `${"Some words of a sentence with (marks) and `code`. ".repeat(10)}Then it goes with [[Note ${i}]] for now. `;
+  const line = Array.from({ length: 600 }, (_, i) => said(i)).join("");
+  it("has each of its links read with its own sentence, in good time", () => {
+    const text = `# Page\n\n${line}\n\nAlso [[Last]].`, t0 = performance.now(), links = linksIn(text), took = performance.now() - t0;
+    expect(line.length).toBeGreaterThan(300_000);
+    expect(links).toHaveLength(601);
+    expect(links[300]).toMatchObject({ title: "Note 300", before: "Then it goes with ", after: " for now." });
+    expect(text.slice(links[300]?.start, links[300]?.end)).toBe("[[Note 300]]");
+    // Each link had the whole line read for it: 3.5 s for this page.
+    expect(took).toBeLessThan(1_000);
+  });
+});
+
 describe("500 notes", () => {
   it("are read and tied in good time", () => {
     const notes = manyNotes(), t0 = performance.now(), reads = notes.map(readNote), t1 = performance.now(), l = buildLibrary(reads), t2 = performance.now();

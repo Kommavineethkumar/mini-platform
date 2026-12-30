@@ -45,6 +45,8 @@ export const canMake = (title: string): boolean => keyOf(titleOf(title)) === key
 const LINK = new RegExp(WIKI_LINK, "g");
 const OPEN = "\uE000", SHUT = "\uE001";
 const BEFORE = 90, AFTER = 120;
+/** What is looked at on either side of a link for its sentence. A page pasted as one line is not read whole for each of its links. */
+const NEAR = 1_500;
 
 /** The part of `text` next to the link that belongs to its sentence, cut at a word when it is long. */
 const headOf = (text: string): string => {
@@ -78,7 +80,8 @@ export function linksIn(text: string): Link[] {
       const title = (m[1] ?? "").trim(), label = m[2]?.trim(), words = label || title;
       const link = { title, key: keyOf(title), ...(label ? { label } : {}), line, start: start + m.index, end: start + m.index + m[0].length, words };
       if (alone) { out.push({ ...link, before: "", after: "", alone: heading === titled ? "" : heading }); continue; }
-      const said = plainLine(`${raw.slice(0, m.index)}${OPEN}${words}${SHUT}${raw.slice(m.index + m[0].length)}`.replace(LINK, (_m, t: string, l?: string) => (l ?? t).trim()));
+      const end = m.index + m[0].length;
+      const said = plainLine(`${raw.slice(Math.max(0, m.index - NEAR), m.index)}${OPEN}${words}${SHUT}${raw.slice(end, end + NEAR)}`.replace(LINK, (_m, t: string, l?: string) => (l ?? t).trim()));
       const from = said.indexOf(OPEN), to = said.indexOf(SHUT);
       out.push({ ...link, before: from < 0 ? "" : headOf(said.slice(0, from)), after: to < 0 ? "" : tailOf(said.slice(to + 1)) });
     }
