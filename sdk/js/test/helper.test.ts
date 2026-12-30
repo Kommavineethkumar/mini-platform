@@ -71,6 +71,39 @@ describe("createHelper", () => {
     expect((h.state() as { message: string }).message).toMatch(/no port/);
   });
 
+  it("starts a helper that Mini stopped in the meantime again, once for all requests, and sends them again", async () => {
+    const f = fakeHost(() => RUNNING);
+    let up = false;
+    const gone = () => new Response(JSON.stringify({ error: { code: "not_found", message: "That service is not running.", detail: { reason: "not_running" } } }), { status: 404 });
+    f.host.hostFetch = async (path) => { f.fetched.push(path); return up ? new Response("ok") : gone(); };
+    const h = createHelper(f.host, OPTIONS);
+    await h.start();
+    const seen: string[] = [];
+    h.subscribe((s) => seen.push(s.phase));
+    f.host.cap = (async (_c: string, op: string) => { f.calls.push({ capability: "host.service", op, args: undefined }); up = true; return RUNNING; }) as HelperHost["cap"];
+    const both = await Promise.all([h.fetch("/items", { method: "POST", body: "{}" }), h.fetch("/count")]);
+    expect(await Promise.all(both.map((r) => r.text()))).toEqual(["ok", "ok"]);
+    expect(f.calls.map((c) => c.op)).toEqual(["start", "start"]);
+    expect(seen, "the view never leaves what it shows").not.toContain("starting");
+  });
+
+  it("says why when it cannot be started again, and leaves the program's own 404 alone", async () => {
+    let answer = new Response(JSON.stringify({ error: { detail: { reason: "not_running" } } }), { status: 404 });
+    let refuse = false;
+    const f = fakeHost(() => { if (refuse) throw new MiniApiError("conflict", "Background work is paused.", 409, { reason: "background_paused" }); return RUNNING; });
+    f.host.hostFetch = async () => answer;
+    const h = createHelper(f.host, OPTIONS);
+    await h.start();
+    refuse = true;
+    await expect(h.fetch("/items")).rejects.toThrow("Background work is paused.");
+    expect(h.state()).toMatchObject({ phase: "failed", message: "Background work is paused." });
+    refuse = false;
+    await h.start();
+    answer = new Response(JSON.stringify({ error: "There is no such page." }), { status: 404 });
+    expect(await (await h.fetch("/nowhere")).json()).toEqual({ error: "There is no such page." });
+    expect(f.calls.map((c) => c.op)).toEqual(["start", "start", "start"]);
+  });
+
   it("restart stops then starts, and two clicks queue instead of racing", async () => {
     const f = fakeHost(() => RUNNING);
     const h = createHelper(f.host, OPTIONS);

@@ -838,6 +838,47 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_foreve
     panic!("the app's data is still there");
 }
 
+/// What the app hears when its server falls over half way through an answer, answers too much, or was stopped by Mini: never half an
+/// answer as if it were the whole.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_is_not_whole_is_an_error() {
+    const SERVER: &str = r#"
+import http.server, os, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        if self.path == "/chunks": self.send_header("Transfer-Encoding", "chunked"); self.end_headers(); self.wfile.write(b"5\r\n[1,2,\r\n"); self.wfile.flush(); os._exit(3)
+        self.send_header("Content-Length", str(40 << 20) if self.path == "/large" else "1000" if self.path == "/half" else "2"); self.end_headers(); self.wfile.write(b"[]")
+        if self.path == "/half": self.wfile.flush(); os._exit(3)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"#;
+    let t = start().await;
+    t.install(A, &["python3"]).await;
+    let script = t.dir.join("answers.py");
+    std::fs::write(&script, SERVER).unwrap();
+    let tok = t.app_token(A).await;
+    for (path, status, said) in [("/", 200, ""), ("/large", 502, "larger than 32 MB"), ("/half", 502, "in the middle of its answer"), ("/chunks", 502, "in the middle of its answer")] {
+        let r = t.svc(&tok, "start", json!({ "id": "s", "command": "python3", "args": [script, "${port}"] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let proxy = format!("{}{path}", r.body["service"]["proxy"].as_str().unwrap());
+        let r = t.get(proxy.trim_end_matches('/'), Some(&tok)).await;
+        assert_eq!(r.status, status, "{path}: {}", r.body);
+        assert!(r.body.to_string().contains(said), "{path}: {}", r.body);
+        for _ in 0..100 {
+            if !t.running(&tok, "s").await || !path.contains("half") && path != "/chunks" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    let _ = t.svc(&tok, "stop", json!({ "id": "s" })).await;
+    let r = t.get(&format!("/api/v1/service/{A}/s/items"), Some(&tok)).await;
+    assert_eq!((r.status, r.body["error"]["detail"]["reason"].as_str()), (404, Some("not_running")), "{}", r.body);
+    let r = t.svc(&tok, "request", json!({ "id": "s", "path": "/items" })).await;
+    assert_eq!((r.status, r.body["error"]["detail"]["reason"].as_str()), (404, Some("not_running")), "{}", r.body);
+}
+
 /// An app's own server gets a share of the computer: too much memory or too many programs end it, with the reason in what the app
 /// is told, and data at its limit can be read and deleted but not added to.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

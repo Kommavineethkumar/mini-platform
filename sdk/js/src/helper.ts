@@ -51,7 +51,8 @@ export interface Helper {
   restart(): Promise<void>;
   /** Stops the helper. Its state goes back to `idle`. */
   stop(): Promise<void>;
-  /** `fetch` through the proxy. `path` starts with "/". Rejects with a plain sentence while the helper is not ready. */
+  /** `fetch` through the proxy. `path` starts with "/". Rejects with a plain sentence while the helper is not ready. A helper that Mini
+   *  stopped meanwhile (Mini started again, background work was paused) is started again first. */
   fetch(path: string, init?: RequestInit): Promise<Response>;
   /** A `ws://` URL for a WebSocket the helper serves, carrying the app token. */
   wsUrl(path: string, query?: Record<string, string | number | undefined>): string;
@@ -119,6 +120,13 @@ function checkProxyPath(path: string, allowQuery: boolean): void {
   let decoded = plain;
   try { decoded = decodeURIComponent(plain); } catch { throw bad("is not a valid path."); }
   if (decoded.includes("\\") || decoded.split("/").includes("..")) throw bad('must not climb out of the helper with "..".');
+}
+
+/** Mini's own 404 for a helper that no longer runs, never one of the program's: the request did nothing and may be sent again. */
+async function reachedNothing(answer: Response): Promise<boolean> {
+  const said: unknown = await answer.clone().json().catch(() => undefined);
+  const error = isRecord(said) && isRecord(said.error) ? said.error : {};
+  return isRecord(error.detail) && error.detail.reason === "not_running";
 }
 
 /** The host routes `/service/{app}/{id}` and `/service/{app}/{id}/{path}` but not the empty path behind a trailing slash,
@@ -213,10 +221,18 @@ export function createHelper(host: HelperHost, options: HelperOptions): Helper {
       await halt();
       set({ phase: "idle" });
     }),
-    fetch(path, init) {
-      if (current.phase !== "ready") return Promise.reject(new MiniApiError("not_ready", `${command} is not running yet.`));
-      try { checkProxyPath(path, true); } catch (e) { return Promise.reject(e); }
-      return host.hostFetch(underProxy(current.proxy, path), init);
+    async fetch(path, init) {
+      const was = current;
+      if (was.phase !== "ready") throw new MiniApiError("not_ready", `${command} is not running yet.`);
+      checkProxyPath(path, true);
+      const answer = await host.hostFetch(underProxy(was.proxy, path), init);
+      if (answer.status !== 404 || !(await reachedNothing(answer))) return answer;
+      await enqueue(async () => {
+        // Quietly: what the view shows stays. The first of several requests starts it for all.
+        if (current === was && (await attempt())) await launch();
+      });
+      if (current.phase === "ready") return host.hostFetch(underProxy(current.proxy, path), init);
+      throw new MiniApiError("not_ready", current.phase === "failed" ? current.message : `${command} is not running yet.`);
     },
     wsUrl(path, query) {
       if (current.phase !== "ready") throw new MiniApiError("not_ready", `${command} is not running yet.`);

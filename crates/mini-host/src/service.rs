@@ -735,6 +735,11 @@ fn service_id(args: &Value) -> MiniResult<String> {
     Ok(id.to_string())
 }
 
+/// `not_running` tells the app that this request reached nothing, so it may start its helper and send it again (sdk/js helper.ts).
+fn not_running() -> MiniError {
+    MiniError::not_found("That service is not running.").with_detail(json!({ "reason": "not_running" }))
+}
+
 fn updating() -> MiniError {
     MiniError::new(ErrorCode::Conflict, "The app is being updated. Try again in a moment.").with_detail(json!({ "reason": "updating" }))
 }
@@ -909,13 +914,13 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, ctx: &mini_contr
         let (status, ctype, bytes) = crate::team_server::ask(&state, app_id, ctx, method, path, Some((body, "application/json".into()))).await.map_err(|e| e.0)?;
         (status, ctype, Bytes::from(bytes))
     } else {
-        let svc = running.ok_or_else(|| MiniError::not_found("That service is not running."))?;
+        let svc = running.ok_or_else(not_running)?;
         has_room(&svc, method)?;
         let port = svc.port.ok_or_else(|| MiniError::invalid("That service has no port."))?;
         tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, method, path, (!body.is_empty()).then_some("application/json"), &body))
             .await
             .map_err(|_| MiniError::new(ErrorCode::Timeout, "The service did not answer in time."))?
-            .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?
+            .map_err(no_answer)?
     };
     let is_json = ctype.as_deref().is_some_and(|c| c.contains("json"));
     let text = String::from_utf8_lossy(&bytes).into_owned();
@@ -1644,7 +1649,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
         let (status, ctype, bytes) = crate::team_server::ask(&s, &app, &ctx, &method, &target, Some((body.to_vec(), kind))).await?;
         return Ok(proxied(status, ctype, bytes.into()));
     }
-    let svc = local.ok_or_else(|| err(ErrorCode::NotFound, "That service is not running."))?;
+    let svc = local.ok_or_else(|| ApiError::from(not_running()))?;
     // A view belongs to one workspace: it does not reach the server that holds another one's data.
     if let Some(view) = caller.view_authority.as_ref().filter(|_| svc.key != svc.id) {
         if crate::service_data::slot(&svcs, &app, &svc.id, &view.context, true).key != svc.key {
@@ -1695,7 +1700,7 @@ async fn proxy(s: S, svcs: Arc<Services>, app: String, id: String, path: String,
     let (status, ctype, bytes) = tokio::time::timeout(PROXY_TIMEOUT, http_forward(port, &method, &target, content_type.as_deref(), &body))
         .await
         .map_err(|_| err(ErrorCode::Timeout, "The service did not answer in time."))?
-        .map_err(|e| err(ErrorCode::UpstreamError, format!("The service did not answer: {e}")))?;
+        .map_err(|e| ApiError::from(no_answer(e)))?;
     Ok(proxied(status, ctype, bytes))
 }
 
@@ -1725,6 +1730,16 @@ fn proxied(status: u16, ctype: Option<String>, bytes: Bytes) -> Response {
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert(axum::http::header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox"));
     resp
+}
+
+/// What the person reads when [`http_forward`] fails: an answer that is too large, or that ended half way, is not "no answer".
+fn no_answer(e: std::io::Error) -> MiniError {
+    let say = match e.kind() {
+        std::io::ErrorKind::FileTooLarge => "The service's answer is larger than 32 MB. Ask for less at a time.".to_string(),
+        std::io::ErrorKind::UnexpectedEof => "The service stopped in the middle of its answer.".to_string(),
+        _ => format!("The service did not answer: {e}"),
+    };
+    MiniError::new(ErrorCode::UpstreamError, say)
 }
 
 /// Minimal HTTP/1.1 client for loopback helpers (no proxy env, no TLS). Returns status, content type, body.
@@ -1785,20 +1800,24 @@ pub async fn http_forward(port: u16, method: &str, target: &str, content_type: O
                     break;
                 }
             }
+            if rest.len().max(length.unwrap_or(0)) > MAX_PROXY_RESPONSE {
+                return Err(std::io::ErrorKind::FileTooLarge.into());
+            }
             let n = sock.read(&mut chunk).await?;
             if n == 0 {
+                // It said how long the answer is and closed before that (a crash): half of it must not pass for the whole.
+                if length.is_some() && !chunked {
+                    return Err(std::io::ErrorKind::UnexpectedEof.into());
+                }
                 break;
             }
             rest.extend_from_slice(&chunk[..n]);
-            if rest.len() > MAX_PROXY_RESPONSE {
-                return Err(bad("response too large"));
-            }
         }
     } else {
         rest.clear();
     }
     if chunked {
-        rest = dechunk(&rest).ok_or_else(|| bad("bad chunked body"))?;
+        rest = dechunk(&rest).ok_or(std::io::ErrorKind::UnexpectedEof)?;
     }
     Ok((status, ctype, Bytes::from(rest)))
 }
