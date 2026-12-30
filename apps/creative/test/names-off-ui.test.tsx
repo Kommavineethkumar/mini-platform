@@ -158,6 +158,16 @@ describe("names off", () => {
     expect(JSON.parse(localStorage.getItem(mineKey("x1")) ?? "[]")).toEqual([sent[0]]);
   });
 
+  it.each([[true, false], [false, true]])("shares that this person is writing, and offers a sketch with their name on it, only while names are on (off: %s)", async (off, shared) => {
+    const room = await open({ labsActivity: true, labsDraw: true }, [namesRow(off)]);
+    const f = field();
+    f.focus();
+    await act(() => { f.value = "Our standup"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+    await settle();
+    expect((room.setPresence.mock.calls as unknown as [{ editing?: string | null }][]).some(([p]) => typeof p.editing === "string")).toBe(shared);
+    expect(lane("Shortlist").querySelector(".ink-sketch-btn") !== null).toBe(shared);
+  });
+
   it.each([[true, []], [false, ["added cards"]]])("tells the team's What changed list about a new card only while names are on (off: %s)", async (off, told) => {
     const room = await open({}, [namesRow(off)]);
     const f = field();

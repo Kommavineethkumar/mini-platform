@@ -1757,7 +1757,8 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
           />
           {/* In the page before its words are: the offer under the field came without a sound. */}
           <span class="sr-only lane-add-said" role="status">{offer ? `This is a list. Press Tab for “${pasteOffer(offer.lines.length, !!offer.more)}”.` : leftWords && text !== "" ? DRAFT_KEPT : ""}</span>
-          {text.trim() !== "" ? <IconButton icon="plus" label={lane.add} onClick={add} /> : <SketchButton lane={lane.id} title={lane.title} />}
+          {/* A sketch keeps who drew it, so with names off there is none to start here. */}
+          {text.trim() !== "" ? <IconButton icon="plus" label={lane.add} onClick={add} /> : !namesOff && <SketchButton lane={lane.id} title={lane.title} />}
         </form>
       )}
       {lock && !viewOnly && <LaneLockLine lock={lock} />}
@@ -5037,10 +5038,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [activityOn, setActivityOn] = useState(() => { try { return activityLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   useEffect(() => { try { return mini.on("settings", (s) => setActivityOn(activityLab(s))); } catch { return undefined; } }, []);
   const activity = useActivity({ on: activityOn, ready, entries, board, peers, live, me: me.id, mine: mineAnon, veiled });
-  const writers = useMemo(() => (activityOn ? writersOf(rs.peers, me.id) : NO_WRITERS), [activityOn, rs.peers, me.id]);
+  const writers = useMemo(() => (activityOn && !namesOff ? writersOf(rs.peers, me.id) : NO_WRITERS), [activityOn, namesOff, rs.peers, me.id]);
   const doingLaneTitle = useCallback((id: string) => lanes.find((l) => l.id === id)?.title, [lanes]);
   const tellDoing = useCallback((at: WritingAt | null) => onDoing?.(doingOf(at, doingLaneTitle) ?? null), [onDoing, doingLaneTitle]);
-  useWritingPresence(activityOn && !rs.readOnly, room, lanesRef, tellDoing);
+  // Names off: "Ben is writing" a moment before a card lands would say who wrote it, so it is neither shared nor shown.
+  useWritingPresence(activityOn && !rs.readOnly && !namesOff, room, lanesRef, tellDoing);
   const boardCards = activityOn && ready ? cardIdsOf(board).size : null;
   useEffect(() => { if (boardCards !== null) onCards?.(boardCards); }, [boardCards, onCards]);
   useCardWriters(lanesRef, writers.cards);
