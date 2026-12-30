@@ -8,7 +8,8 @@ export interface Around { before: string; hit: string; after: string }
 
 /** `snippet` in three parts, the middle one what was searched for. Without a match to point at, all of it is `after`. */
 export function around(snippet: string, query: string): Around {
-  const text = snippet.trim(), wanted = fold(query.trim()), folded = fold(text);
+  const text = snippet.trim(), folded = fold(text), ways = [query.normalize("NFC"), query.normalize("NFD")].map((way) => fold(way.trim()));
+  const wanted = ways.find((way) => folded.includes(way)) ?? "";
   const at = wanted && folded.length === text.length ? folded.indexOf(wanted) : -1;
   if (at < 0) return { before: "", hit: "", after: text };
   let from = 0;

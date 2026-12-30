@@ -23,8 +23,8 @@ export async function folderFor(ctx: WorkerCtx, input: unknown, d: FolderDeps): 
   const parts = requireSafePath(input).split("/").filter(Boolean);
   let at = "", made = 0;
   for (const [i, part] of parts.entries()) {
-    const here = await d.list(ctx, at), low = part.toLowerCase();
-    const found = here.find((e) => e.name === part) ?? here.find((e) => e.kind === "dir" && e.name.toLowerCase() === low);
+    const here = await d.list(ctx, at), low = part.normalize("NFC").toLowerCase();
+    const found = here.find((e) => e.name === part) ?? here.find((e) => e.kind === "dir" && e.name.normalize("NFC").toLowerCase() === low);
     if (found && found.kind !== "dir") throw coded("invalid_input", `${joinPath(at, part)} is not a folder.`);
     at = joinPath(at, found?.name ?? requireLeafName(part));
     if (found) continue;

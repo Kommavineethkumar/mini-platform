@@ -110,8 +110,8 @@ export function TwoView({ workspace, narrow, jobs, available, compareTwo, keys, 
     let there: FileEntry[];
     try { there = (await api.list(folder, true)).entries; } catch (error) { mini.ui.toastError(explain(error)); return; }
     if (!live.current) return;
-    const names = new Map(there.map((entry) => [entry.name.toLowerCase(), entry]));
-    const clashes = items.flatMap((item): Clash[] => { const old = names.get(leafName(item.path).toLowerCase()); return old ? [{ path: item.path, kind: item.kind, size: item.size, mtime: item.mtime, there: old, ...(old.kind !== item.kind || old.blocked || item.path.startsWith(`${old.path}/`) ? { noReplace: true as const } : {}) }] : []; });
+    const names = new Map(there.map((entry) => [entry.name.normalize("NFC").toLowerCase(), entry]));
+    const clashes = items.flatMap((item): Clash[] => { const old = names.get(leafName(item.path).normalize("NFC").toLowerCase()); return old ? [{ path: item.path, kind: item.kind, size: item.size, mtime: item.mtime, there: old, ...(old.kind !== item.kind || old.blocked || item.path.startsWith(`${old.path}/`) ? { noReplace: true as const } : {}) }] : []; });
     if (clashes.length) setAsking({ verb, from, items, folder, clashes }); else go(verb, from, items, folder, new Map());
   };
   const sendAcross = (verb: Verb) => void send(verb, side, pane.chosen(), across.path);

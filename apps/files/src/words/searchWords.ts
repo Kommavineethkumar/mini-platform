@@ -92,8 +92,8 @@ export function insideActions(d: InsideDeps) {
         if (!got?.text) { missed.push({ path: doc.path, why: got?.note ?? "It could not be opened." }); continue; }
         read++;
         if (got.truncated) missed.push({ path: doc.path, why: got.note ?? "Only the start of it was read." });
-        const folded = d.fold(got.text), has = words.filter((w) => folded.includes(w));
-        if (has.length) results.push({ path: doc.path, size: doc.size, ...(doc.mtime === undefined ? {} : { mtime: doc.mtime }), words: has, snippet: bestPart(got.text, folded, has) });
+        const text = got.text.normalize("NFC"), folded = d.fold(text), has = words.filter((w) => folded.includes(w));
+        if (has.length) results.push({ path: doc.path, size: doc.size, ...(doc.mtime === undefined ? {} : { mtime: doc.mtime }), words: has, snippet: bestPart(text, folded, has) });
       }
       const all = [...missed, ...late];
       return {

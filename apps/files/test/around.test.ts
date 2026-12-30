@@ -3,6 +3,7 @@ import { around } from "../src/find/around";
 
 it("starts a found line close to the match, at the start of a word", () => {
   expect(around("ago is this week.md Call the plumber. Book the hotel in Lisbon before Friday.", "lisbon")).toEqual({ before: "…in ", hit: "Lisbon", after: " before Friday." });
+  expect(around("bis M\u00fcnchen".normalize("NFD"), "m\u00fcnchen").hit).toBe("M\u00fcnchen".normalize("NFD"));
   expect(around(" the kickoff is on Monday ", "kickoff")).toEqual({ before: "the ", hit: "kickoff", after: " is on Monday" });
 });
 

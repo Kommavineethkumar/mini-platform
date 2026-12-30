@@ -49,10 +49,10 @@ export function treeOf(layout: Layout): Tree {
 }
 
 export function rowsOf(root: Tree, open: ReadonlySet<string>, words: string, layout: Layout): Row[] {
-  const rows: Row[] = [], wanted = words.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows: Row[] = [], wanted = words.trim().normalize("NFC").toLowerCase().split(/\s+/).filter(Boolean);
   if (wanted.length) {
     for (const [i, item] of layout.items.entries()) {
-      const inner = innerPath(item.path, layout.top), low = inner.toLowerCase();
+      const inner = innerPath(item.path, layout.top), low = inner.normalize("NFC").toLowerCase();
       if (!wanted.every((word) => low.includes(word))) continue;
       const cut = inner.lastIndexOf("/");
       rows.push({ path: item.path, name: inner.slice(cut + 1), ...(cut > 0 ? { sub: inner.slice(0, cut) } : {}), depth: 0, folder: false, item: i, under: [], size: item.entry.size, at: 0, of: 0 });

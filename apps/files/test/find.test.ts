@@ -8,6 +8,7 @@ const said = (text: string, query: string, limit?: number) => findSpans(text, qu
 describe("where the words are", () => {
   it("does not mind capitals, never overlaps, and stops at the limit", () => {
     expect(said("Launch the launch LAUNCH", "launch")).toEqual(["Launch", "launch", "LAUNCH"]);
+    expect(said(`caf\u00e9, ${"caf\u00e9".normalize("NFD")}, cafe`, "caf\u00e9")).toEqual(["caf\u00e9", "caf\u00e9".normalize("NFD")]);
     expect(findSpans("aaaa", "aa")).toEqual([[0, 2], [2, 4]]);
     expect(findSpans("aaaa", "a", 3)).toHaveLength(3);
     expect(findSpans("a b", "  ")).toEqual([]);

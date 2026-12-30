@@ -150,6 +150,19 @@ describe("Files actions", () => {
     expect(byText).toMatchObject({ results: [], truncated: true });
   });
 
+  it("finds a name and words whichever way their accents are written", async () => {
+    // From an older Mac or its zip: é is an e and a mark after it.
+    const { ctx } = fakeCtx({ ["R\u00e9sum\u00e9.pdf".normalize("NFD")]: "x", "mail.txt": `Gr\u00fc\u00dfe aus ${"M\u00fcnchen".normalize("NFD")}, bald`, ["B\u00fccher/notes.txt".normalize("NFD")]: "x", "In/scan.pdf": "x" });
+    for (const query of ["r\u00e9sum\u00e9", "r\u00e9sum\u00e9".normalize("NFD")]) {
+      expect((await worker["files.search.v1"]({ query }, ctx)).results.map((r) => r.match)).toEqual(["name"]);
+      expect(JSON.stringify(await worker["files.launcher.search.v1"]({ query }, ctx)).normalize("NFC")).toContain("R\u00e9sum\u00e9.pdf");
+    }
+    const [text] = (await worker["files.search.v1"]({ query: "m\u00fcnchen" }, ctx)).results;
+    expect(text).toMatchObject({ path: "mail.txt", match: "text" }); expect(text?.snippet?.normalize("NFC")).toContain("aus M\u00fcnchen, bald");
+    // A folder asked for by the same name is the same folder.
+    expect((await worker["files.move.v1"]({ path: "In/scan.pdf", to: "B\u00fccher", makeFolder: true }, ctx)).path).toBe("B\u00fccher/scan.pdf".normalize("NFD"));
+  });
+
   it("searches file names and bounded text recursively", async () => {
     const { ctx } = fakeCtx({ "src/needle.ts": "text", "src/app.ts": "safe keyword appears", "other.txt": "unrelated" });
     const found = await worker["files.search.v1"]({ query: "needle" }, ctx);

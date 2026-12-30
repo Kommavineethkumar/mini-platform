@@ -7,6 +7,11 @@ const fold = (text: string): string => text.toLowerCase().replace(/ς/g, "σ");
 
 /** Where `query` stands in `text`, first to last and never overlapping, as [start, end) in `text` itself. One more than `limit` is never returned. */
 export function findSpans(text: string, query: string, limit = MAX_FOUND): [number, number][] {
+  // An é can stand there as one letter or as two; what is typed is one.
+  const ways = [...new Set([query, query.normalize("NFC"), query.normalize("NFD")])];
+  return ways.length === 1 ? spansOf(text, query, limit) : ways.flatMap((way) => spansOf(text, way, limit)).sort((a, b) => a[0] - b[0]).slice(0, limit);
+}
+function spansOf(text: string, query: string, limit: number): [number, number][] {
   const wanted = fold(query);
   if (!wanted.trim()) return [];
   const folded = fold(text), spans: [number, number][] = [];

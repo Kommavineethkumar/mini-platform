@@ -81,6 +81,10 @@ const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint. The 1 MiB s
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
 const encoder = new TextEncoder();
 const foldSearchCase = (text: string): string => text.toLowerCase().replace(/ς/g, "σ");
+/** A name to search in, or the words for one. A Mac's older disks, its zips and git keep é as two letters; typed, it is one. */
+const foldSearchName = (name: string): string => foldSearchCase(name.normalize("NFC"));
+/** The words to look for in a text, in each way its accents can be written there. */
+const waysWritten = (words: string): string[] => [...new Set([words, words.normalize("NFC"), words.normalize("NFD")].map(foldSearchCase))];
 function originalMatchSpan(text: string, foldedLength: number, start: number, length: number): [number, number] {
   const end = start + length;
   if (text.length === foldedLength) return [start, end];
@@ -118,7 +122,7 @@ const SKIPPED_FOLDERS = new Set(["node_modules", "target", "dist"]);
 
 /** Files whose name (or, for a query with a slash, path) has every word, the nearest folders first. Hidden, blocked and trashed ones are left out. */
 async function findByName(ctx: WorkerCtx, query: string, limit: number): Promise<FoundFile[]> {
-  const words = foldSearchCase(query).split(/\s+/).filter(Boolean), whole = query.includes("/");
+  const words = foldSearchName(query).split(/\s+/).filter(Boolean), whole = query.includes("/");
   const found: FoundFile[] = [], until = Date.now() + NAME_SEARCH_MS;
   let queue = [""], folders = 0;
   while (queue.length && found.length < limit && folders < MAX_NAME_FOLDERS && Date.now() < until) {
@@ -132,7 +136,7 @@ async function findByName(ctx: WorkerCtx, query: string, limit: number): Promise
         const path = joinPath(dir, e.name);
         if (e.name.startsWith(".") || e.name.includes("\\") || pathSafety(path).blocked || inTrash(path)) continue;
         if (e.kind === "dir") { if (!SKIPPED_FOLDERS.has(e.name)) queue.push(path); }
-        else if (e.kind === "file" && words.every((w) => foldSearchCase(whole ? path : e.name).includes(w))) found.push({ path, size: e.size });
+        else if (e.kind === "file" && words.every((w) => foldSearchName(whole ? path : e.name).includes(w))) found.push({ path, size: e.size });
       }
     }
   }
@@ -527,7 +531,7 @@ const onDisk = <I, O>(undo: (input: I, ctx: WorkerCtx) => Promise<O>) => async (
 };
 const collections = collectionActions({ stat, list: listWire, itemPath: (input) => requireItemPath(input, "The workspace folder itself cannot go into a collection.") });
 const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
-const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchCase, read: words.read });
+const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchName, read: words.read });
 
 /** Writes a kept file into a folder at the top of the workspace under a free name. It never replaces one. */
 async function keepIn(ctx: WorkerCtx, at: string, what: string, name: string, data: string, source: unknown, damaged: () => Error): Promise<{ path: string; name: string; bytes: number }> {
@@ -589,7 +593,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     // With `since` or `until`, only files last changed in that time count, and no words are needed: all of them are listed.
     const since = changeTime(input?.since, "since"), until = changeTime(input?.until, "until"), timed = since !== undefined || until !== undefined;
     if (typeof input?.query !== "string" || (!input.query.trim() && !timed)) throw Object.assign(new Error('Enter a file name or text to search for.'), { code: "invalid_input" });
-    const query = foldSearchCase(input.query.trim());
+    const query = foldSearchName(input.query.trim()), ways = waysWritten(input.query.trim());
     const start = requireSafePath(input.path ?? "");
     const depthLimit = limitNumber(input.maxDepth, 5, MAX_SEARCH_DEPTH);
     const budget = limitNumber(input.byteBudget, 1_000_000, 5_000_000);
@@ -615,7 +619,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git" || inTrash(rel)) continue;
         if (entry.name.includes("\\")) { stopped = true; continue; }
         if (entry.kind === "dir") {
-          if (input.folders === true && !timed && foldSearchCase(entry.name).includes(query)) results.push({ path: rel, kind: "dir", size: 0, ...when(entry), match: "name" });
+          if (input.folders === true && !timed && foldSearchName(entry.name).includes(query)) results.push({ path: rel, kind: "dir", size: 0, ...when(entry), match: "name" });
           if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
           else stopped = true;
           continue;
@@ -623,7 +627,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
         if (entry.kind !== "file") continue;
         filesScanned++;
         if (timed && !(typeof entry.mtime === "number" && entry.mtime >= (since ?? 0) && entry.mtime <= (until ?? Number.POSITIVE_INFINITY))) continue;
-        const nameHit = foldSearchCase(entry.name).includes(query);
+        const nameHit = foldSearchName(entry.name).includes(query);
         if (nameHit) {
           results.push({ path: rel, kind: entry.kind, size: entry.size, ...when(entry), match: "name" });
           if (results.length >= 200) { stopped = true; break; }
@@ -660,9 +664,9 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
           bytesScanned += encoder.encode(read.content).byteLength;
           if (!read.content.includes("\0")) {
             const folded = foldSearchCase(read.content);
-            const at = folded.indexOf(query);
-            if (at >= 0) {
-              const [start, end] = originalMatchSpan(read.content, folded.length, at, query.length);
+            const hit = ways.map((way) => ({ at: folded.indexOf(way), way })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at)[0];
+            if (hit) {
+              const [start, end] = originalMatchSpan(read.content, folded.length, hit.at, hit.way.length);
               const snippet = read.content.slice(Math.max(0, start - 50), Math.min(read.content.length, end + 90)).replace(/\s+/g, " ");
               results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, ...when(read.item.entry), snippet, match: "text" });
               if (results.length >= 200) { stopped = true; break; }
