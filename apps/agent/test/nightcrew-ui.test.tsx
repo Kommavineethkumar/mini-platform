@@ -363,3 +363,114 @@ describe("Labs: the night crew's styles", () => {
     expect(rule).not.toMatch(/font-size|padding|margin-left/);
   });
 });
+
+describe("the board, when it is read or changed at a bad moment", () => {
+  const stored = async (p: FakePlatform) => readBoard(await p.store.get(BOARD_KEY)).cards.map((c) => c.title);
+  async function seeded(...titles: string[]) {
+    const { NightCrewDesk } = await import("../src/ui/nightCrewDesk");
+    const p = new FakePlatform({ actions: CATALOG });
+    const desk = () => new NightCrewDesk(hostFor(p));
+    const first = desk();
+    await first.load();
+    for (const t of titles) first.add(t);
+    await first.settled();
+    first.dispose();
+    return { p, desk };
+  }
+
+  it("never takes a board that could not be read for an empty one", async () => {
+    const { p, desk } = await seeded("Compare venues", "Write the invite");
+    const d = desk();
+    const get = p.store.get.bind(p.store);
+    const broken = vi.spyOn(p.store, "get").mockRejectedValue(new Error("storage went away"));
+    await d.load();
+    expect(d.loaded).toBe(false);
+    expect(d.error).toContain("could not be read");
+    expect(d.add("One more")).toContain("could not be read");
+    broken.mockImplementation(get as never);
+    await d.settled();
+    expect(await stored(p)).toEqual(["Compare venues", "Write the invite"]);
+    await d.load();
+    expect(d.error).toBeUndefined();
+    expect(d.board.cards).toHaveLength(2);
+    // the same when it was read before, and the press of Run the night reads it again
+    broken.mockRejectedValue(new Error("storage went away"));
+    await d.run();
+    broken.mockRestore();
+    expect(d.board.night).toBeUndefined();
+    expect(await stored(p)).toEqual(["Compare venues", "Write the invite"]);
+    d.dispose();
+  });
+
+  it("says that it could not be read, with a way to try again", async () => {
+    const { p } = await seeded("Compare venues");
+    const broken = vi.spyOn(p.store, "get").mockRejectedValue(new Error("storage went away"));
+    await act(() => render(<NightCrew host={hostFor(p)} view={view} />, root));
+    await until(() => !!root.querySelector("[role=alert]"), "the reason");
+    broken.mockRestore();
+    await act(() => button("Try again")!.click());
+    await until(() => root.textContent!.includes("Compare venues"), "the board");
+    expect(root.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("keeps what two open windows each change", async () => {
+    const { p, desk } = await seeded("Compare venues", "Write the invite");
+    const a = desk(), b = desk();
+    await Promise.all([a.load(), b.load()]);
+    a.add("From the first window");
+    await a.settled();
+    b.add("From the second window");
+    b.remove(b.board.cards[0].id);
+    await b.settled();
+    expect(await stored(p)).toEqual(["Write the invite", "From the first window", "From the second window"]);
+    expect(b.board.cards.map((c) => c.title)).toEqual(await stored(p));
+    a.setOnDuty("ode", false);
+    await a.settled();
+    expect(await stored(p)).toHaveLength(3);
+    a.dispose(); b.dispose();
+  });
+
+  it("changes nothing under a night another window started since, and sees it end", async () => {
+    const { p, desk } = await seeded("Compare venues");
+    const b = desk();
+    await b.load();
+    const running = readBoard(await p.store.get(BOARD_KEY));
+    running.night = { n: 1, startedAt: Date.now(), beatAt: Date.now(), budget: 300_000, share: 100_000, spent: {}, on: ["wren"] };
+    running.cards[0].state = "working";
+    await p.store.set(BOARD_KEY, running);
+    b.add("Too late");
+    await b.settled();
+    expect(b.elsewhere).toBe(true);
+    expect(b.error).toContain("another Agent window");
+    expect(readBoard(await p.store.get(BOARD_KEY))).toMatchObject({ night: { n: 1 }, cards: [{ title: "Compare venues", state: "working" }] });
+    b.dispose();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const c = desk();
+      await c.load();
+      expect(c.elsewhere).toBe(true);
+      await p.store.set(BOARD_KEY, { ...running, night: { ...running.night, endedAt: Date.now() }, cards: [{ ...running.cards[0], state: "done" }] });
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(c.elsewhere).toBe(false);
+      expect(c.board.cards[0].state).toBe("done");
+      c.dispose();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps a change that could not be saved, and saves it with the next one", async () => {
+    const { p, desk } = await seeded("Compare venues");
+    const d = desk();
+    await d.load();
+    const full = vi.spyOn(p.store, "compareExchange").mockRejectedValue(new Error("disk full"));
+    d.add("Second");
+    await d.settled();
+    expect(d.error).toContain("could not be saved");
+    expect(d.board.cards).toHaveLength(2);
+    full.mockRestore();
+    d.add("Third");
+    await d.settled();
+    expect(await stored(p)).toEqual(["Compare venues", "Second", "Third"]);
+    expect(d.error).toBeUndefined();
+    d.dispose();
+  });
+});

@@ -1,9 +1,9 @@
 // Labs · The night crew: the board on this device, and the one place a night starts and stops. A night starts only from
 // `run()`, which only the person's press of "Run the night" calls; the only timer here is the heartbeat that says a running
-// night's view is still alive, and it starts nothing. Stop aborts every colleague's run at once (one signal).
+// night's view is still alive (and a look at the board while another window runs one), and it starts nothing. Stop aborts every colleague's run at once (one signal).
 import {
   BEAT_MS, BOARD_KEY, addCard, clampBudget, clearDone, nightRunning, readBoard, reassign, removeCard, requeue, runNight, setOnDuty,
-  settleInterrupted, stopNight, type CrewBase, type CrewBoard, type CrewId,
+  settleInterrupted, stopNight, type CrewBase, type CrewCard, type CrewBoard, type CrewId,
 } from "../core/nightcrew";
 import type { TurnInput, TurnResult } from "../core/loop";
 import type { ActionInfo, AgentPlatform } from "../core/types";
@@ -23,6 +23,10 @@ export interface NightCrewHost {
   watch?: (fn: () => void) => () => void;
 }
 
+type Change = (b: CrewBoard) => unknown;
+
+const ELSEWHERE = "The night is running in another Agent window.";
+const UNREAD = "The board could not be read";
 const OFF = "Overnight tasks are off. Turn it on in Settings › Advanced › Labs › Overnight tasks for helpers.";
 
 export class NightCrewDesk {
@@ -40,6 +44,10 @@ export class NightCrewDesk {
   /** Between the press and the night starting (the board is read again first): a second press does nothing. */
   private starting = false;
   private disposed = false;
+  /** Changes made here that are not on the stored board yet, in order. */
+  private unsaved: Change[] = [];
+  /** While another window runs the night: when this one looks again. */
+  private look?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly host: NightCrewHost) {}
 
@@ -66,47 +74,112 @@ export class NightCrewDesk {
 
   private changed() { for (const fn of this.listeners) fn(); }
 
-  /** Writes are kept in order; a failed one is said on screen and the next one tries again. */
+  private notSaved(e: unknown) { this.error = `The board could not be saved on this device: ${e instanceof Error ? e.message : String(e)}`; this.changed(); }
+
+  /** The running night's board, whole: this view's is the truth while it runs. Writes are kept in order. */
   private save(): Promise<void> {
     const snapshot = structuredClone(this.board);
     this.saving = this.saving.then(async () => {
       try { await this.host.platform.store.set(BOARD_KEY, snapshot); }
-      catch (e) { this.error = `The board could not be saved on this device: ${e instanceof Error ? e.message : String(e)}`; this.changed(); }
+      catch (e) { this.notSaved(e); }
     });
     return this.saving;
   }
 
+  /** Write what `make` makes of the stored board, unless it returns undefined; read again when another window wrote meanwhile. */
+  private async swap(make: (raw: unknown) => CrewBoard | undefined): Promise<void> {
+    const { store } = this.host.platform;
+    for (let i = 0; i < 8; i++) {
+      const raw = await store.get<unknown>(BOARD_KEY), next = make(raw);
+      if (!next) return;
+      if (!store.compareExchange) return void (await store.set(BOARD_KEY, next));
+      if (await store.compareExchange(BOARD_KEY, raw, next)) return;
+    }
+    throw new Error("another window kept changing it");
+  }
+
+  /**
+   * Make the changes of this window on the board as it is stored now, never this window's copy over another's. One that could
+   * not be written waits for the next; none is made under a night another window started.
+   */
+  private saveChanges(): void {
+    this.saving = this.saving.then(async () => {
+      const mine = this.unsaved.slice();
+      if (!mine.length || this.running) return;
+      let board: CrewBoard | undefined;
+      try {
+        await this.swap((raw) => {
+          board = settleInterrupted(readBoard(raw), this.now());
+          if (nightRunning(board)) return undefined;
+          for (const fn of mine) fn(board);
+          return board;
+        });
+      } catch (e) { return this.notSaved(e); }
+      this.unsaved = this.unsaved.slice(mine.length);
+      if (!board || this.disposed || this.running) return;
+      if (nightRunning(board)) { this.error = ELSEWHERE; this.unsaved = []; }
+      if (!this.unsaved.length) this.show(board);
+      this.changed();
+    });
+  }
+
+  private show(board: CrewBoard) {
+    this.board = board;
+    this.elsewhere = nightRunning(board);
+    clearTimeout(this.look);
+    if (this.elsewhere && !this.disposed) this.look = setTimeout(() => void this.load(), BEAT_MS);
+  }
+
   settled(): Promise<void> { return this.saving; }
 
-  async load(): Promise<void> {
+  /** Read the board. One that cannot be read is never taken for an empty one: what is on screen stays, and it says why. */
+  async load(): Promise<boolean> {
     let raw: unknown;
     // A change still being written lands first: this read must not bring back the board from before it.
     await this.saving;
-    if (this.disposed) return;
+    if (this.disposed) return false;
     try { raw = await this.host.platform.store.get<unknown>(BOARD_KEY); }
-    catch (e) { this.error = `The board could not be read: ${e instanceof Error ? e.message : String(e)}`; }
-    if (this.disposed || this.running) return; // a night started here while this read: this view's board is the truth
-    const board = settleInterrupted(readBoard(raw), this.now());
-    this.board = board;
-    this.elsewhere = nightRunning(board);
+    catch (e) {
+      this.error = `${UNREAD}: ${e instanceof Error ? e.message : String(e)}`;
+      if (this.elsewhere && !this.disposed) this.show(this.board);
+      this.changed();
+      return false;
+    }
+    if (this.disposed || this.running) return false; // a night started here while this read: this view's board is the truth
+    const found = JSON.stringify(readBoard(raw)), board = settleInterrupted(readBoard(raw), this.now());
+    this.show(board);
     this.loaded = true;
-    if (raw !== undefined) await this.save();
+    if (this.error?.startsWith(UNREAD)) this.error = undefined;
+    // A night that was cut short is settled where it is kept too, unless its own window is back and wrote meanwhile.
+    if (JSON.stringify(board) !== found) await this.swap((now) => (JSON.stringify(readBoard(now)) === found ? board : undefined)).catch((e) => this.notSaved(e));
     this.changed();
+    return true;
   }
 
   /** Change the board (not while another window runs the night) and save it. Returns why not, or undefined. */
-  private edit(fn: (b: CrewBoard) => unknown): string | undefined {
+  private edit(fn: Change): string | undefined {
     if (this.off) return OFF;
-    if (this.elsewhere) return "The night is running in another Agent window.";
+    if (!this.loaded) return this.error ?? UNREAD;
+    if (this.elsewhere) return ELSEWHERE;
     const r = fn(this.board);
     if (typeof r === "string") return r;
     this.error = undefined;
-    void this.save();
+    if (this.running) void this.save();
+    else { this.unsaved.push(fn); this.saveChanges(); }
     this.changed();
     return undefined;
   }
 
-  add(text: string, member?: CrewId): string | undefined { return this.edit((b) => addCard(b, text, this.now(), member)); }
+  add(text: string, member?: CrewId): string | undefined {
+    let card: CrewCard | undefined; // the same card wherever it is added, so a later press on it finds it
+    return this.edit((b) => {
+      const why = addCard(b, text, this.now(), member);
+      if (why) return why;
+      card = structuredClone(card ?? b.cards[b.cards.length - 1]);
+      b.cards[b.cards.length - 1] = card;
+      return undefined;
+    });
+  }
   remove(id: string): void { this.edit((b) => removeCard(b, id)); }
   assign(id: string, member: CrewId): void { this.edit((b) => reassign(b, id, member)); }
   again(id: string): void { this.edit((b) => requeue(b, id)); }
@@ -120,11 +193,12 @@ export class NightCrewDesk {
     if (this.off) { this.error = OFF; this.changed(); return; }
     // Read again first: another window may have started a night since this one looked.
     this.starting = true;
-    try { await this.load(); } finally { this.starting = false; }
-    // The view may have closed or the lab may have gone off while the board was read.
-    if (this.disposed) return;
+    let read = false;
+    try { read = await this.load(); } finally { this.starting = false; }
+    // The view may have closed or the lab may have gone off while the board was read; one not read is not run.
+    if (this.disposed || !read) return;
     if (this.off) { this.error = OFF; this.changed(); return; }
-    if (this.elsewhere) { this.error = "The night is already running in another Agent window."; this.changed(); return; }
+    if (this.elsewhere) { this.error = ELSEWHERE; this.changed(); return; }
     this.running = true;
     this.error = undefined;
     const abort = new AbortController();
@@ -168,6 +242,7 @@ export class NightCrewDesk {
     this.disposed = true;
     this.stop();
     clearInterval(this.beat);
+    clearTimeout(this.look);
     this.listeners.clear();
   }
 }

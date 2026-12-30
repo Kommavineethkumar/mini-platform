@@ -287,6 +287,36 @@ describe("night crew: running the night through the real loop", () => {
     expect(must(b.night).n).toBe(2);
   });
 
+  it("counts what a run used although it broke, so a colleague's share cannot be passed", async () => {
+    const p = new FakePlatform({ actions: CATALOG });
+    const b = emptyBoard();
+    b.budget = 60_000;
+    for (let i = 1; i <= 4; i++) addCard(b, `Compare venues ${i}`, i);
+    let ran = 0;
+    const h = host(p, { runTurn: (async (_p: unknown, input: { onRun?: (run: Run) => void }) => {
+      ran++;
+      const run = { id: `run_${ran}`, tokens: { inputTokens: 0, outputTokens: 0 } } as unknown as Run;
+      input.onRun?.(run);
+      run.tokens = { inputTokens: 15_000, outputTokens: 1_000 };
+      throw new Error("the chat could not be saved");
+    }) as unknown as NightHost["runTurn"] });
+    await runNight(h, b);
+    expect(ran).toBe(2); // a share of 20k: the first left 4k, the second used it up
+    expect(must(b.night).spent.wren).toBe(32_000);
+    expect(b.cards.filter((c) => c.capped)).toHaveLength(2);
+  });
+
+  it("keeps a colleague's questions on its card when the board has no room for them", async () => {
+    const p = new FakePlatform({ actions: CATALOG });
+    p.script = [[text("Venue A is cheapest.\nQuestion: Hold A for the 12th?"), done()]];
+    const b = emptyBoard();
+    addCard(b, "Compare three venues", 1);
+    for (let i = 1; i < MAX_CARDS; i++) b.cards.push({ id: `d${i}`, title: `Done ${i}`, member: "ode", state: "done", kind: "task", createdAt: 0 });
+    await runNight(host(p), b);
+    expect(b.cards).toHaveLength(MAX_CARDS);
+    expect(b.cards[0]).toMatchObject({ state: "need", result: expect.stringContaining("Hold A for the 12th?") });
+  });
+
   it("a card whose colleague is off duty waits for you; nobody runs with nobody on duty", async () => {
     const p = new FakePlatform({ actions: CATALOG, script: [] });
     const b = emptyBoard();

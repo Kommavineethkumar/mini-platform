@@ -573,6 +573,7 @@ async function runMember(host: NightHost, board: CrewBoard, night: NightRecord, 
     delete card.result;
     host.onChange(board);
     let result: TurnResult | undefined;
+    let going: Run | undefined;
     let failure: string | undefined;
     try {
       const withheld = () => held.push({ action: "", question: `${member.name} reached a step on "${line(card.title, 60)}" that needed your yes. It was not done.` });
@@ -581,12 +582,12 @@ async function runMember(host: NightHost, board: CrewBoard, night: NightRecord, 
         conversationId: card.chatId,
         options: crewRunOptions(member, host.base, allowed, left, (h) => held.push(h)),
         signal: host.signal,
-        onRun: (run) => { card.runId = run.id; host.onChange(board); },
+        onRun: (run) => { going = run; card.runId = run.id; host.onChange(board); },
       });
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
     }
-    const used = usedOf(result?.run);
+    const used = usedOf(result?.run ?? going); // a run that broke used what it used
     night.spent[member.id] = spent + used;
     card.tokens = used;
     if (result?.conversation.id) card.chatId = result.conversation.id;
@@ -611,7 +612,13 @@ async function runMember(host: NightHost, board: CrewBoard, night: NightRecord, 
     // Anything that needed the person's yes was not done: it waits at the top of the standup.
     const asks = [...held.map((h) => h.question), ...questions];
     for (const q of [...new Set(asks)].slice(0, MAX_QUESTIONS)) {
-      if (board.cards.length >= MAX_CARDS) break;
+      if (board.cards.length >= MAX_CARDS) {
+        // no room for a card of its own: it stays on this one, which then needs them
+        card.state = "need";
+        card.result = `Question: ${q}\n${card.result ?? ""}`.trim().slice(0, MAX_RESULT);
+        card.why = `${member.name} has a question for you, on this card: the board is full.`;
+        continue;
+      }
       board.cards.push({ id: cardId(host.now()), title: q, member: member.id, state: "need", kind: "question", createdAt: host.now(), from: card.id, night: n, chatId: card.chatId,
         why: `${member.name} needs your answer on "${line(card.title, 60)}". Nothing was done about it.` });
     }

@@ -68,9 +68,10 @@ async function mount() {
   await act(() => render(<NightCrew host={host} view={{ openChat }} />, root));
   await vi.waitFor(() => expect(card("review-a")).not.toBeNull());
   expect(card("review-b")).not.toBeNull();
-  return () => {
-    expect(get).toHaveBeenCalledExactlyOnceWith(BOARD_KEY);
-    expect(set).toHaveBeenCalledTimes(2); // initial snapshot and the one deliberate local dismissal
+  return async () => {
+    await vi.waitFor(() => expect(set).toHaveBeenCalled());
+    expect(get.mock.calls).toEqual([[BOARD_KEY], [BOARD_KEY]]); // as it opens, and as it is now before the dismissal is made on it
+    expect(set).toHaveBeenCalledTimes(1); // the one deliberate local dismissal
     expect(board.cards.map((c) => c.id)).toEqual(["task-a", "task-b", "review-b"]);
     expect(openChat).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
@@ -92,7 +93,7 @@ describe("Night Crew draft disclosure belongs to the review card", () => {
     expect(result("review-b")).toBeUndefined();
     await act(() => button("review-b", ".nc-more").click());
     expect(result("review-b")).toBe("Second fictional result.");
-    verify();
+    await verify();
   });
 
   it("keeps a draft open when a different review ahead of it is dismissed", async () => {
@@ -104,6 +105,6 @@ describe("Night Crew draft disclosure belongs to the review card", () => {
     expect(card("review-a")).toBeNull();
     expect(button("review-b", ".nc-more").getAttribute("aria-expanded")).toBe("true");
     expect(result("review-b")).toBe("Second fictional result.");
-    verify();
+    await verify();
   });
 });
