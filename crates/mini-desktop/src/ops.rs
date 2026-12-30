@@ -53,6 +53,9 @@ pub const OPS: &[&str] = &[
     "stored",
     "docCache",
     "setStorePolicy",
+    // CONTRACT § 3.1.1: only where the engine can stop one download (`native/downloads_gtk.rs`)
+    #[cfg(target_os = "linux")]
+    "cancelDownload",
     // Prompt 33: delete every bit of site data of one project profile (the Browser, for the person)
     "clearStore",
     "clearStore.check",
@@ -186,6 +189,7 @@ pub enum Op {
     Forward { id: String },
     Reload { id: String },
     Stop { id: String },
+    CancelDownload { id: String, download: String },
     Close { id: String },
     CloseAll { view_instance: Option<String> },
     Eval { id: String, script: String },
@@ -305,6 +309,10 @@ impl Op {
             "forward" => Ok(Op::Forward { id: id_of(args)? }),
             "reload" => Ok(Op::Reload { id: id_of(args)? }),
             "stop" => Ok(Op::Stop { id: id_of(args)? }),
+            "cancelDownload" => {
+                let download = args.get("downloadId").and_then(Value::as_str).filter(|d| mini_contract::webview_download::valid_download_id(d));
+                Ok(Op::CancelDownload { id: id_of(args)?, download: download.ok_or_else(|| MiniError::invalid("downloadId is required."))?.to_string() })
+            }
             "close" => Ok(Op::Close { id: id_of(args)? }),
             "closeAll" => {
                 let view_instance = opt_str(args, "viewInstance")?.map(String::from);
@@ -398,7 +406,7 @@ impl Op {
         }
     }
 
-    /// The webview this op targets, if it targets one.
+    /// The webview this op targets, if it targets one. Not `cancelDownload`: its page may be closed, and it answers to the app that opened it.
     pub fn target_id(&self) -> Option<&str> {
         match self {
             Op::Adopt { id, .. }
@@ -420,7 +428,7 @@ impl Op {
             | Op::Capture { id, .. }
             | Op::Print { id, .. } => Some(id),
             Op::Auto(a) => a.target_id(),
-            Op::Create { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::ClearStore { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
+            Op::Create { .. } | Op::CancelDownload { .. } | Op::CloseAll { .. } | Op::List | Op::CookiesExport { .. } | Op::ClearStore { .. } | Op::CookiesImport { .. } | Op::DevtoolsWindow { .. } | Op::DevtoolsTitle { .. } | Op::DevtoolsClose { .. } | Op::DevtoolsMode { .. } | Op::PickFiles { .. } => None,
         }
     }
 }
@@ -1094,6 +1102,17 @@ mod tests {
         ] {
             assert!(Op::parse("print", &bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_download_is_cancelled_by_its_own_id_whether_or_not_its_page_is_open() {
+        let op = Op::parse("cancelDownload", &json!({"id": "wv_2", "downloadId": "dl_1"})).unwrap();
+        assert_eq!(op, Op::CancelDownload { id: "wv_2".into(), download: "dl_1".into() });
+        assert_eq!(op.target_id(), None, "a closed page would be refused");
+        for wrong in [json!({"id": "wv_2"}), json!({"id": "wv_2", "downloadId": ""}), json!({"id": "wv_2", "downloadId": "a b"}), json!({"downloadId": "dl_1"})] {
+            assert_eq!(code(Op::parse("cancelDownload", &wrong)), ErrorCode::InvalidInput, "{wrong}");
+        }
+        assert_eq!(OPS.contains(&"cancelDownload"), cfg!(target_os = "linux"), "an engine that can't stop one says so");
     }
 
     #[test]

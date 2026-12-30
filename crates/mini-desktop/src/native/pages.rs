@@ -280,6 +280,13 @@ impl Native {
                 stop_loading(&self.child(&id)?.view)?;
                 Ok(json!({}))
             }
+            NativeCmd::CancelDownload { id, app, download } => {
+                #[cfg(target_os = "linux")]
+                self.gtk_downloads.cancel(&app, &id, &download)?;
+                #[cfg(not(target_os = "linux"))]
+                let _ = (id, app, download);
+                Ok(json!({ "ok": true }))
+            }
             NativeCmd::Close { id } => {
                 self.close(&id)?;
                 Ok(json!({}))
@@ -528,7 +535,7 @@ impl Native {
             #[cfg(target_os = "linux")]
             popups: (popups && stay_out.is_none()).then(|| (self.newborns.clone(), layer.clone())),
         };
-        let (em, shared, keys_event) = (maker.emitter(id), self.shared.clone(), maker.keys_event());
+        let (shared, keys_event) = (self.shared.clone(), maker.keys_event());
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let perf_t0 = page_perf_enabled().then(Instant::now);
         let shown = visible && !w.occlusion.hiding();
@@ -557,8 +564,14 @@ impl Native {
         #[cfg(not(target_os = "linux"))]
         let _ = way_out;
 
+        #[cfg(not(target_os = "linux"))]
         let builder = match self.downloads.clone() {
-            Some(dir) => with_download_hooks(builder, store, &em, dir, &mut self.download_hook_stores, &self.registry, &self.sink, &self.active),
+            Some(dir) => with_download_hooks(builder, store, maker.emitter(id), dir),
+            None => builder,
+        };
+        #[cfg(target_os = "linux")]
+        let builder = match self.downloads.clone() {
+            Some(dir) => self.gtk_downloads.placed(builder, dir),
             None => builder,
         };
 
@@ -580,6 +593,13 @@ impl Native {
         })?;
         #[cfg(target_os = "linux")]
         let _ = &window;
+        // Pages of a store share its context, so one hook hears them all; a private page has a context of its own.
+        #[cfg(target_os = "linux")]
+        if let Some(context) = webkit2gtk::WebViewExt::context(&view.webview()).filter(|_| self.downloads.is_some()) {
+            if store == Store::Private || self.download_hook_stores.insert(store) {
+                self.gtk_downloads.watch(&context, store, self.registry.clone(), self.sink.clone(), self.active.clone());
+            }
+        }
         let perf_after_build = perf_t0.map(|_| Instant::now());
         if let Some(p) = third_party {
             if store != Store::Private {
@@ -718,61 +738,30 @@ fn place_gtk(layer: &Layer, id: &str, widget: &impl IsA<gtk::Widget>, b: Bounds)
     layer.overlay.queue_resize();
 }
 
-/// Download handling. macOS: one delegate per webview, so the page is known. Linux: WebKit connects
-/// the hook to the shared context, so a second hook would double every event; register one per store
-/// and attribute the download to the page that was active last. Private pages have their own context.
+/// Download handling on macOS and Windows: one delegate per webview, so the page is known. Linux: `downloads_gtk.rs`.
 /// `store` in an event is for the host alone (`mini_host::engines::kept_downloads`), which takes it out.
-#[allow(clippy::too_many_arguments, unused_variables)]
-fn with_download_hooks<'a>(
-    builder: WebViewBuilder<'a>,
-    store: Store,
-    own: &Emitter,
-    downloads: PathBuf,
-    registered: &mut HashSet<Store>,
-    registry: &Registry,
-    sink: &Arc<dyn EventSink>,
-    active: &ActiveMap,
-) -> WebViewBuilder<'a> {
-    // Who gets the event: this page, or (shared Linux context) whichever page of the store was active last.
-    let shared = Os::current().is_linux() && store != Store::Private;
-    if shared && !registered.insert(store) {
-        return builder;
-    }
-    let target = {
-        let (own, registry, sink, active) = (own.clone(), registry.clone(), sink.clone(), active.clone());
-        Arc::new(move || -> Option<Emitter> {
-            if !shared {
-                return Some(own.clone());
-            }
-            let id = active.lock().unwrap_or_else(|e| e.into_inner()).get(&store).cloned()?;
-            let entry = registry.get(&id)?;
-            Some(Emitter { sink: sink.clone(), app_id: entry.app_id, id })
-        })
-    };
+#[cfg(not(target_os = "linux"))]
+fn with_download_hooks<'a>(builder: WebViewBuilder<'a>, store: Store, em: Emitter, downloads: PathBuf) -> WebViewBuilder<'a> {
     let on_start = {
-        let target = target.clone();
+        let em = em.clone();
         move |url: String, path: &mut PathBuf| {
             let cleaned = hides_characters(path);
             *path = download_path(&downloads, path);
-            if let Some(em) = target() {
-                let filename = path.file_name().map(|n| n.to_string_lossy().to_string());
-                let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename, "store": store.as_str() });
-                // The name saved has no hidden characters; the row says the page's suggestion had some.
-                if cleaned {
-                    event["nameCleaned"] = json!(true);
-                }
-                em.emit("download", event);
+            let filename = path.file_name().map(|n| n.to_string_lossy().to_string());
+            let mut event = json!({ "state": "started", "url": url, "path": path.to_string_lossy(), "filename": filename, "store": store.as_str() });
+            // The name saved has no hidden characters; the row says the page's suggestion had some.
+            if cleaned {
+                event["nameCleaned"] = json!(true);
             }
+            em.emit("download", event);
             true
         }
     };
     builder.with_download_started_handler(on_start).with_download_completed_handler(move |url, path, ok| {
-        if let Some(em) = target() {
-            em.emit(
-                "download",
-                json!({ "state": if ok { "completed" } else { "failed" }, "url": url, "path": path.map(|p| p.to_string_lossy().to_string()), "store": store.as_str() }),
-            );
-        }
+        em.emit(
+            "download",
+            json!({ "state": if ok { "completed" } else { "failed" }, "url": url, "path": path.map(|p| p.to_string_lossy().to_string()), "store": store.as_str() }),
+        );
     })
 }
 

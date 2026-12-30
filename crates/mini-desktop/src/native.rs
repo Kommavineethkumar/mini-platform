@@ -15,6 +15,8 @@ mod appearance;
 mod auxiliary;
 pub use auxiliary::MenubarAsk;
 mod browser;
+#[cfg(target_os = "linux")]
+mod downloads_gtk;
 mod inspector;
 mod live_card;
 mod overlays;
@@ -864,8 +866,11 @@ pub struct Native {
     /// tao's window ids to ours.
     by_tao: HashMap<WindowId, String>,
     next_window: u64,
-    /// Stores that already have a download hook (Linux shares one hook per store; unused on macOS).
+    /// Stores whose shared context already has its download hook (`downloads_gtk.rs`).
+    #[cfg(target_os = "linux")]
     download_hook_stores: HashSet<Store>,
+    #[cfg(target_os = "linux")]
+    gtk_downloads: downloads_gtk::Downloads,
     registry: Registry,
     /// Windows that pages opened and no tab has taken yet.
     #[cfg(target_os = "linux")]
@@ -1187,7 +1192,10 @@ impl Native {
             contexts,
             by_tao,
             next_window: 1,
+            #[cfg(target_os = "linux")]
             download_hook_stores: HashSet::new(),
+            #[cfg(target_os = "linux")]
+            gtk_downloads: Default::default(),
             registry,
             #[cfg(target_os = "linux")]
             newborns: Default::default(),

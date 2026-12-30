@@ -40,6 +40,8 @@ pub enum NativeCmd {
     Forward { id: String },
     Reload { id: String },
     Stop { id: String },
+    /// By the download's own record, not the page's: it goes on after its page is closed.
+    CancelDownload { id: String, app: String, download: String },
     Close { id: String },
     Eval { id: String, script: String },
     Find { id: String, text: String, backwards: bool },
@@ -357,6 +359,7 @@ impl Core {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Stop { id: id.clone() }).await?;
                 Ok(json!({}))
             }
+            Op::CancelDownload { id, download } => self.send(NativeCmd::CancelDownload { id, app: app.clone(), download }, native).await,
             Op::Close { id } => {
                 self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::Close { id: id.clone() }).await?;
                 Ok(json!({}))
@@ -614,6 +617,7 @@ mod tests {
                     NativeCmd::Forward { id } => format!("forward {id}"),
                     NativeCmd::Reload { id } => format!("reload {id}"),
                     NativeCmd::Stop { id } => format!("stop {id}"),
+                    NativeCmd::CancelDownload { id, app, download } => format!("cancelDownload {id} {app} {download}"),
                     NativeCmd::Close { id } => format!("close {id}"),
                     NativeCmd::Eval { id, script } => format!("eval {id} {script}"),
                     NativeCmd::Find { id, text, backwards } => format!("find {id} {text} {backwards}"),
