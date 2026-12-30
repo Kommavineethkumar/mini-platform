@@ -378,8 +378,9 @@ export const SKIP_REASON: Record<Exclude<SkipCode, "duplicate">, string> = {
 const MD_NAME = /\.(md|markdown)$/i;
 /** A header of `key: value` lines between two `---` lines at the top of a file (YAML front matter). */
 const FRONT_MATTER = /^---\n([\s\S]*?)\n---[ \t]*(?:\n\n?|$)/;
-const HEADER_KEY = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/;
-const HEADER_ITEM = /^[ \t]*-[ \t]+(.*)$/;
+// A title pasted from a web page can hold a line separator (U+2028), which `.` and `$` take for a line's end.
+const HEADER_KEY = /^([A-Za-z_][\w-]*):[ \t]*([^\n]*)$/;
+const HEADER_ITEM = /^[ \t]*-[ \t]+([^\n]*)$/;
 const NOTE_TAG = new RegExp(`^${TAG_BODY}$`, "u");
 
 /** A tag as another tool wrote it (`work`, `"#tax"`, `Home Office`) as a Notes tag, or null when it cannot be one. */
@@ -445,7 +446,7 @@ const OPENING_HEADING = /^\s{0,3}#{1,6}\s+\S/;
 const baseName = (name: string): string => name.split(/[\\/]/).pop()?.trim() ?? "";
 
 function headerTitle(header: string): string {
-  const raw = header.match(/^title:[ \t]*(.*)$/m)?.[1]?.trim() ?? "";
+  const raw = header.match(/^title:[ \t]*([^\n]*)$/)?.[1]?.trim() ?? "";
   if (raw.startsWith('"')) { try { const v: unknown = JSON.parse(raw); if (typeof v === "string") return v.trim(); } catch { /* not ours: read as written */ } }
   return raw.replace(/^'(.*)'$/, "$1").trim();
 }
@@ -474,8 +475,8 @@ export function readMarkdownFile(file: unknown): ReadFile {
   body = body.trimEnd();
   if (!body.trim()) return skip("empty");
   if (!OPENING_HEADING.test(body.replace(/^\s*\n/, ""))) {
-    const wanted = titleOf(own?.title || name.replace(MD_NAME, "").trim() || "Untitled");
-    if (titleOf(body) !== wanted) body = `# ${wanted}\n\n${body}`;
+    const wanted = titleOf(own?.title || name.replace(MD_NAME, "").trim() || "Untitled").trim();
+    if (titleOf(body).trim() !== wanted) body = `# ${wanted}\n\n${body}`;
   }
   if (header?.tags.length) {
     const have = new Set(extractTags(body));

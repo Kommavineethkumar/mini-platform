@@ -126,7 +126,7 @@ describe("reading a .md file as a note", () => {
   });
 
   it("reads a file Notes exported back to the note's own text", () => {
-    for (const text of ["# Trip plan\n\nBook flights #travel", "Groceries\nmilk and eggs", "- [ ] first line is a task\nmore", 'Plan: the "big" one\nbody']) {
+    for (const text of ["# Trip plan\n\nBook flights #travel", "Groceries\nmilk and eggs", "- [ ] first line is a task\nmore", 'Plan: the "big" one\nbody', "Pasted\u2028from a page\nbody", "\u2028 Pasted\nbody"]) {
       const out = exportNote(note(text), "markdown");
       expect(ok(out.fileName, out.text)).toMatchObject({ text, title: titleOf(text) });
     }
