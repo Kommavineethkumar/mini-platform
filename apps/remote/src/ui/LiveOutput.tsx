@@ -7,6 +7,7 @@ import { isLong } from "@mini/sdk/write-down";
 import { keepsIn } from "../keep";
 import { KeepRow, KeepSaid, KeepSlot, useKeep } from "./KeepAs";
 import { PhotoButton, PhotoSaid, usePhotoSend } from "./SendPhoto";
+import { useHoldFocus } from "./bits";
 import { useNoFiles } from "./fileDrop";
 import type { RemoteCtl } from "./state";
 import { useKept } from "./kept";
@@ -72,6 +73,9 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const blank = !text.trim();
   const box = useRef<HTMLTextAreaElement>(null);
   useNoFiles(box, setStatus, terminal);
+  // "Note" goes with the words it kept, and "Undo" with its press: the keyboard stays in this section.
+  const section = useRef<HTMLElement>(null);
+  useHoldFocus(section);
   // The box is one line until there is more in it.
   useLayoutEffect(() => { const el = box.current; if (!el || !keeps) return; el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; }, [text, keeps]);
   const write = (v: string, whole = false) => {
@@ -159,7 +163,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const mayPaste = !!globalThis.navigator?.clipboard?.readText;
   const off = busy || ctl.snapshot.hostOnline === false;
   return (
-    <section class="deck-sec" aria-labelledby="send-h">
+    <section ref={section} class="deck-sec" aria-labelledby="send-h">
       <header class="sec-head"><Icon name={keeps ? "edit" : "send"} size={14} /><h2 id="send-h">{keeps ? "Write it down" : !here ? "Send to your desktop" : hasChoice ? "Send to the Agent or a terminal" : "Ask the Agent"}</h2></header>
       {!keeps && picker}
       {chosen?.preview && (

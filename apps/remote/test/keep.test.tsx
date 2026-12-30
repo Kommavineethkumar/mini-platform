@@ -94,6 +94,17 @@ describe("the box on the phone", () => {
     expect(p.said()).toBe("Taken back.");
   });
 
+  it("leaves the keyboard in the box's own section after a press whose button goes with the words", async () => {
+    const p = phone((c) => (c.action === "notes.create.v1" ? { ok: true, output: { id: "n1", undo: { action: "notes.delete.v1", input: { id: "n1" } } } } : { ok: true, output: { deleted: true } }));
+    await p.type("The door code changed");
+    p.button("Note")!.focus();
+    await p.press("Note");
+    expect(document.activeElement).toBe(p.root.querySelector("section"));
+    p.button("Undo")!.focus();
+    await p.press("Undo");
+    expect(document.activeElement).toBe(p.root.querySelector("section"));
+  });
+
   it("pastes beside what is typed already, and never in its place", async () => {
     const reads = vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ readText: async () => "https://example.com/menu" } as Clipboard);
     try {
