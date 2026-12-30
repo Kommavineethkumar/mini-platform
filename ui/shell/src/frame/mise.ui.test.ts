@@ -142,6 +142,18 @@ describe("with the lab on", () => {
     expect(canPutBack.value).toBe(false);
   });
 
+  it("a desk set up from the home page, where the offer mostly is, is put back to the home page", () => {
+    layoutHistory.value = { past: [start] };
+    layout.value = { mode: 1, items: [] };
+    miseEvents.value = [review];
+    act(() => render(h(MiseCard, {}), root));
+    click(byText("Set it up"));
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Desk set for Design review.", action: "Put it back" });
+    act(() => { toasts.value.at(-1)?.onAction?.(); });
+    expect(layout.value.items).toEqual([]);
+    expect(layoutHistory.value.past).toEqual([start]);
+  });
+
   it("Set it up and Put it back only arrange panes: one undo step each way, nothing sent", () => {
     const fetched = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network expected"));
     const calls = ["widgetRead", "coreSettings", "relayDevices"] as const;

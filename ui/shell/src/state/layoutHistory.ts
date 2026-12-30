@@ -11,9 +11,12 @@ export const emptyHistory: LayoutHistory = { past: [] };
 /** Structural equality of two arrangements (ids, slots, sizes, params), so a no-op change leaves no undo step. */
 export const sameLayout = (a: ShellLayout, b: ShellLayout) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-/** Remember `l` as the state to return to. An empty layout and a repeat of the newest entry are not worth a step. */
+/**
+ * Remember `l` as the state to return to. A repeat of the newest entry is not worth a step. No panes at all is the home page
+ * (docs/design/home.md), a place to go back to like any other: without its step, Undo after a desk was set up from there
+ * went to an older desk, or was not offered.
+ */
 export function pushLayout(h: LayoutHistory, l: ShellLayout): LayoutHistory {
-  if (!l.items.length) return h;
   const top = h.past[h.past.length - 1];
   if (top && sameLayout(top, l)) return h;
   return { past: [...h.past, l].slice(-HISTORY_LIMIT) };

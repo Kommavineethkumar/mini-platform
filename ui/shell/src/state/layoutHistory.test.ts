@@ -20,9 +20,14 @@ describe("layout history", () => {
     expect(popLayout(popLayout(r1.history)!.history)).toBeNull();
   });
 
-  it("ignores an empty layout and a repeat of the newest entry", () => {
+  it("goes back to the home page, which is a layout with no panes", () => {
+    const home = lay(1), r = popLayout(pushLayout(pushLayout(emptyHistory, lay(1, item("older"))), home));
+    expect(r?.layout).toBe(home);
+    expect(r?.history.past).toHaveLength(1);
+  });
+
+  it("ignores a repeat of the newest entry", () => {
     const a = lay(1, item("a"));
-    expect(pushLayout(emptyHistory, lay(1))).toBe(emptyHistory);
     const h = pushLayout(emptyHistory, a);
     expect(pushLayout(h, JSON.parse(JSON.stringify(a)))).toBe(h);
     expect(sameLayout(a, lay(1, item("a", "pane", { size: 2 })))).toBe(false);
