@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import { afterTurn } from "../src/core/afterTurn";
 import { commit, undo, withApp } from "../src/core/app/history";
+import { draftOf } from "../src/core/blueprints";
 import { renameBuilderApp } from "../src/core/builderActions";
 import { Store, type KvLike } from "../src/core/persist";
 import { sentEntry, withSent } from "../src/core/published";
@@ -108,5 +109,14 @@ describe("in the open view", () => {
     await type(root.querySelector("textarea.code") as HTMLTextAreaElement, "// typed more");
     await wait(500);
     expect(await store.project(id)).toMatchObject({ name: "Counter", files: { view: "// typed more" } });
+  });
+
+  it("keeps the last words typed when Builder closes right after them", async () => {
+    const kv = memoryKv();
+    const store = await show(kv, draftOf("focus")), box = await code();
+    await type(box, "// the last line");
+    act(() => render(null, root));
+    await wait(20);
+    expect((await store.load("focus")).files.view).toBe("// the last line");
   });
 });

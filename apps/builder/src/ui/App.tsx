@@ -913,6 +913,21 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setDraft(next);
   }, [host.store]);
 
+  // Builder can go in the pause below (its pane is closed right after the last key): what waits is kept at once then. Before that
+  // effect, so that this one goes first when both end.
+  useEffect(() => {
+    const flush = () => {
+      const d = currentDraft.current;
+      if (saveTimer.current === null || !d) return;
+      cancelPendingSave();
+      void keepNow(d);
+    };
+    const hidden = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => { window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); flush(); };
+  }, [keepNow, cancelPendingSave]);
+
   // Keep the draft: after a pause in typing, never on every keystroke.
   useEffect(() => {
     if (!edited.current) return;
