@@ -411,7 +411,7 @@ describe("Always allow in site information", () => {
     await act(async () => { (root.querySelector('[aria-label="Always allow camera and microphone for meet.example.com"]') as HTMLButtonElement).click(); });
     expect(Live.sitePerms.value).toEqual({ "https://meet.example.com": { camera: "allow", microphone: "allow" } });
     expect(A.taskAnswers.value.map((x) => x.permission)).toEqual(["geolocation"]);
-    expect(store.size).toBe(1);
+    await vi.waitFor(() => expect(store.size).toBe(1)); // saved after a look at what other windows stored
   });
 
   it("Always block covers each permission of the answer too", async () => {
