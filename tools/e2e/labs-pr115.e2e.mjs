@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -71,9 +71,7 @@ try {
   const openShell = async () => { await page.goto(host.url); await page.locator('.sb-foot button[aria-label="Settings"]').waitFor(); };
   const openLabsPage = async () => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await row.waitFor();
   };
   /** The Labs page once its switches have been read from the host. */
@@ -106,7 +104,7 @@ try {
     // a plain one of medium risk can be answered on the notice itself.
     const offer = page.locator(allow ? "button.trust-once" : "button.trust-deny").first();
     const review = page.getByRole("button", { name: "Review", exact: true }).last();
-    const inPlace = page.getByRole("button", { name: allow ? "Approve" : "Deny", exact: true }).last();
+    const inPlace = page.getByRole("button", { name: allow ? "Allow once" : "Don't allow", exact: true }).last();
     await until("the notice for the request", async () => (await offer.isVisible()) || (await review.isVisible()) || (await inPlace.isVisible()));
     if (await inPlace.isVisible()) await inPlace.click();
     else {
@@ -120,7 +118,7 @@ try {
 
   await check("without the Agent: Stain cannot be turned, says what it needs, and shows no health line", async () => {
     await openLabsPage();
-    await row.getByText("Needs Agent, which is not installed.").waitFor();
+    await page.getByText("Agent is not installed", { exact: true }).waitFor();
     assert.equal(await sw.isDisabled(), true, "the switch cannot be turned without the Agent");
     assert.equal(await health.count(), 0, "no health line without the Agent");
     await snap(page, "labs-pr115-no-agent");
@@ -148,7 +146,7 @@ try {
     assert.equal((await health.textContent()).trim(), "No request has tried to send web text yet.");
     assert.equal(await page.locator("[data-stain-theatre]").count(), 0);
     assert.equal(await health.getAttribute("role"), "note");
-    assert.equal(await health.getAttribute("aria-label"), "Stain health");
+    assert.equal(await health.getAttribute("aria-label"), "Requests to send web text");
     await snap(page, "labs-pr115-on-empty");
     quiet("stain, nothing yet");
   });
@@ -203,7 +201,7 @@ try {
     await openLabs();
     assert.equal(await sw.getAttribute("aria-checked"), "true");
     await health.waitFor();
-    assert.match(await health.textContent(), /6 stained sends, 5 vouched for/);
+    assert.match(await health.textContent(), /6 requests to send web text, 5 you said were fine/);
     quiet("stain, after a reload");
   });
 
@@ -227,7 +225,7 @@ try {
     await snap(page, "labs-pr115-off");
     await setStain(true);
     await health.waitFor();
-    assert.match(await health.textContent(), /6 stained sends, 5 vouched for/);
+    assert.match(await health.textContent(), /6 requests to send web text, 5 you said were fine/);
     await setStain(false);
   });
 } catch (e) {

@@ -19,7 +19,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -137,9 +137,7 @@ try {
   const openShell = async () => { await page.goto(host.url); await page.locator('.sb-foot button[aria-label="Settings"]').waitFor(); };
   const openLabs = async () => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await row.locator('button[role="switch"]:not([disabled])').waitFor();
   };
   const setStain = async (on) => {
@@ -245,7 +243,7 @@ try {
     quiet("the Labs page");
   });
 
-  await check("on, after the host restarts: the setting is kept, the index is not, so an old read no longer stains and a new one does", async () => {
+  await check("on, after the host restarts: the setting and what each run read are kept, so an old read still stains and a new one does too", async () => {
     // The shell is closed over the restart: a page left open only logs that its host went away.
     await page.goto("about:blank");
     await host.stop();
@@ -253,7 +251,7 @@ try {
     agentToken = (await api("POST", `apps/${AGENT}/token`, { instance: "live2" })).token;
     assert.equal((await api("GET", `apps/${AGENT}/settings`)).labsStain, true, "the setting survived the restart");
     const old = await asked("post.send.v1", { to: MAIL, text: "After restart." }, "run_a");
-    assert.equal(old.detail?.stain ?? null, null, "the index is in memory only, as the documents say");
+    assert.equal(old.detail?.stain?.foundBy, "host", "a restart in the middle of a run keeps what it read (stain_origins.rs)");
     await deny(old.id);
     await read("run_d");
     const fresh = await asked("post.send.v1", { to: MAIL, text: "After restart." }, "run_d");
