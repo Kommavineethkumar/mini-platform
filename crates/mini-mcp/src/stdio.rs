@@ -1,6 +1,7 @@
 //! stdio transport: newline-delimited JSON-RPC on stdin/stdout. Logs never go to stdout.
 
-use crate::McpServer;
+use crate::{rpc_error, McpServer, RpcError, PARSE_ERROR};
+use futures_util::future::poll_immediate;
 use mini_contract::{ActionGateway, Actor};
 use serde_json::json;
 use std::sync::Arc;
@@ -92,23 +93,35 @@ where
         })
     });
 
-    let mut lines = BufReader::new(reader).lines();
+    let mut reader = BufReader::new(reader);
     let mut inflight = JoinSet::new();
     let read_result = loop {
-        let line = match lines.next_line().await {
-            Ok(Some(l)) => l,
-            Ok(None) => break Ok(()),
+        let mut line = Vec::new();
+        match reader.read_until(b'\n', &mut line).await {
+            Ok(0) => break Ok(()),
+            Ok(_) => {}
             Err(e) => break Err(e),
+        }
+        // A line that is not text is one bad request, answered as one; the connection goes on.
+        let Ok(line) = String::from_utf8(line) else {
+            let e = rpc_error(serde_json::Value::Null, RpcError::new(PARSE_ERROR, "Parse error: the line is not UTF-8"));
+            let _ = tx.send(e.to_string());
+            continue;
         };
         if line.trim().is_empty() {
             continue;
         }
         let (server, actor, tx, session) = (server.clone(), actor.clone(), tx.clone(), session.clone());
-        inflight.spawn(async move {
+        let mut answer = Box::pin(async move {
             if let Some(resp) = server.handle_text(&actor, Some(&session), &line).await {
                 let _ = tx.send(resp);
             }
         });
+        // Each line starts here, in the order it was written, and only then goes on beside the others: a cancel right
+        // behind its call finds the call registered.
+        if poll_immediate(&mut answer).await.is_none() {
+            inflight.spawn(answer);
+        }
         // Reap finished tasks so the set does not grow without bound.
         while inflight.try_join_next().is_some() {}
     };

@@ -874,3 +874,55 @@ async fn stdio_cancel_reaches_the_call_in_flight() {
     tokio::time::timeout(std::time::Duration::from_secs(5), task).await.expect("the loop ends").unwrap().unwrap();
     assert!(r.next_line().await.unwrap().is_none(), "no late response for the cancelled call");
 }
+
+/// One line that is not text (a cut multi-byte character, a paste gone wrong) is one bad request. It must not end the
+/// connection: the client would lose every Mini tool for the rest of its session.
+#[tokio::test]
+async fn stdio_goes_on_after_a_line_that_is_not_utf8() {
+    let (_, s) = server();
+    let (mut w, server_in) = tokio::io::duplex(64 * 1024);
+    let (server_out, client_out) = tokio::io::duplex(64 * 1024);
+    let task = tokio::spawn(mini_mcp::serve_io(Arc::new(s), agent(), server_in, server_out, None));
+    w.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"\xff\xfe\"}\n").await.unwrap();
+    w.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n").await.unwrap();
+
+    let mut r = BufReader::new(client_out).lines();
+    let mut by_id = HashMap::new();
+    for _ in 0..2 {
+        let line = r.next_line().await.unwrap().expect("the connection is still open");
+        let v: Value = serde_json::from_str(&line).unwrap();
+        by_id.insert(v["id"].to_string(), v);
+    }
+    assert_eq!(by_id["null"]["error"]["code"], -32700);
+    assert_eq!(by_id["2"]["result"], json!({}));
+    drop(w);
+    task.await.unwrap().unwrap();
+}
+
+/// A client may write a call and its cancel in one go. Lines are answered side by side, but a cancel must find the call
+/// that was written before it, or the call goes on and its approval card stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stdio_cancel_right_behind_its_call_is_not_lost() {
+    const CALLS: usize = 300;
+    let gw = Arc::new(StuckGateway::default());
+    let s = Arc::new(McpServer::new(gw.clone()));
+    let (mut w, server_in) = tokio::io::duplex(1024 * 1024);
+    let (server_out, client_out) = tokio::io::duplex(64 * 1024);
+    let task = tokio::spawn(mini_mcp::serve_io(s.clone(), agent(), server_in, server_out, None));
+    let both: String = (0..CALLS).map(|i| format!("{}\n{}\n", stuck_call(json!(i)), cancel(json!(i)))).collect();
+    w.write_all(both.as_bytes()).await.unwrap();
+    w.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":\"last\",\"method\":\"ping\"}\n").await.unwrap();
+
+    let mut r = BufReader::new(client_out).lines();
+    let v: Value = serde_json::from_str(&r.next_line().await.unwrap().unwrap()).unwrap();
+    assert_eq!(v["id"], "last", "{v}");
+    for _ in 0..100 {
+        if s.in_flight() == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(s.in_flight(), 0, "calls that were cancelled still wait");
+    drop(w);
+    task.await.unwrap().unwrap();
+}
