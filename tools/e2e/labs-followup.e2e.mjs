@@ -78,12 +78,12 @@ try {
     assert.equal((await message(frame)).includes("Label the shelves"), false);
     await frame.locator(".mini-sheet textarea").evaluate((ta) => { ta.focus(); ta.setSelectionRange(0, 0); });
     await page.keyboard.type("Thanks for coming today. ");
-    await frame.getByRole("tab", { name: "Markdown" }).click();
+    await frame.getByRole("radio", { name: "Markdown" }).click();
     const text = await message(frame);
     assert.ok(text.startsWith("Thanks for coming today. Follow-up from Spring open studio"), text);
     assert.ok(text.includes("## What we decided\n\n- Open on **Saturday 6 March**, 10 to 4"));
     await snap(page, "wide-light-markdown");
-    await frame.getByRole("tab", { name: "Plain text" }).click();
+    await frame.getByRole("radio", { name: "Plain text" }).click();
   });
   await check("Copy says so, and the clipboard has the message", async () => {
     await frame.getByRole("button", { name: "Copy", exact: true }).click();

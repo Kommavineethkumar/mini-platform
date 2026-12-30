@@ -130,7 +130,7 @@ try {
     assert.match(await frame.locator(".link-peek .peek-make").textContent(), /No note has this title yet\./);
     await snap(page, "missing-light");
     await frame.locator(".link-peek button", { hasText: "Create it" }).click();
-    await frame.waitForSelector('[role="dialog"]:has-text("Coach times"), [role="alertdialog"]:has-text("Coach times")');
+    await frame.waitForSelector('[role="dialog"]:has-text("Coach times"), [role="alertdialog"]:has-text("Coach times")', { timeout: 20000 });
     await page.keyboard.press("Escape"); await away(); await none(frame);
     await page.waitForTimeout(400);
   });

@@ -72,7 +72,10 @@ const said = (f) => f.locator(".arr-say [role=status]").textContent();
 const btn = (f, name, exact = true) => f.getByRole("button", { name, exact });
 const arrange = async (f) => {
   await btn(f, "More").click();
-  const all = f.getByRole("menuitem", { name: "Arrange the parts…" });
+  const all = f.getByRole("menuitem", { name: "Arrange the parts…" }), rest = f.getByRole("menuitem", { name: "More…", exact: true });
+  // With words chosen the menu has a row for them, and this one may stand behind its fold.
+  await all.or(rest).first().waitFor();
+  if (!(await all.count())) await rest.click();
   await all.click();
   await f.locator(".arr-tree").waitFor();
   await f.waitForTimeout(350);
