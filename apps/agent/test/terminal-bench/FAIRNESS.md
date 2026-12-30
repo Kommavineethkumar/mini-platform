@@ -21,3 +21,15 @@ Written before the first baseline was read. A change to the harness counts only 
 
 Only when the model could not be reached or paid for. A garbled reply the model's server refuses is part of the attempt: Mini
 has to recover from it, and it counts whichever way it ends. A void attempt is run again on every version of that task.
+
+## Results
+
+31 December 2026, Muse Glimmer 1.5, 22 held-back tasks, the agent before these changes (`09d8633d00`) against `d3859638cc`:
+
+- One attempt each: 17 passed before, 16 after. They disagreed on three tasks.
+- Those three, five attempts each with the first counted: 8 of 15 before, 6 of 15 after. No measurable difference.
+- `kv-store-grpc` looked worse (5 of 5 against 2 of 5): the model named a field `val` where the task says `value`. Eight more
+  attempts each gave 7 of 8 before and 8 of 8 after, with the same slip on the old version, so it was chance.
+- Tried and left out: a prompt rule to keep the request's exact names and values. It passed 8 of 8, no better than without it.
+
+`kv-store-grpc` has been read, so it no longer counts as held back.
