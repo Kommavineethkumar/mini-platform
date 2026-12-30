@@ -15,9 +15,9 @@ const kv = {
   set: vi.fn(async (k: string, v: unknown) => { store[k] = structuredClone(v); }),
   compareExchange: vi.fn(async (k: string, was: unknown, next: unknown) => { if (!same(store[k] ?? null, was)) return false; store[k] = structuredClone(next); return true; }),
 };
-let onContext: (() => void) | null = null;
+let onContext: (() => void) | null = null, onStored: ((e: unknown) => void) | null = null;
 const context = { workspace: "w1" };
-vi.mock("./mini", () => ({ mini: { kv, context, on: (_: string, fn: () => void) => { onContext = fn; return () => { onContext = null; }; } }, viewInstance: () => "me" }));
+vi.mock("./mini", () => ({ mini: { kv, context, app: { id: "dev.mini.browser" }, on: (what: string, fn: () => void) => { if (what === "context") onContext = fn; else onStored = fn; return () => { if (what === "context") onContext = null; else onStored = null; }; } }, viewInstance: () => "me" }));
 vi.mock("./state", () => ({ tabs }));
 vi.mock("./pages", () => ({ evalIn, pages, owners }));
 vi.mock("./core/ownership", () => ({ ownerOf: (o: Record<string, unknown>, id: string) => o[id] ?? null }));
@@ -49,6 +49,29 @@ describe("the switch", () => {
     say({ name: "labs.other", args: { on: true } }); expect(m.siteCardsOn.value).toBe(false);
     say({ name: m.SITE_CARDS_COMMAND, args: { on: "yes" } }); expect(m.siteCardsOn.value).toBe(false);
     say({ name: m.SITE_CARDS_COMMAND, args: { on: true } }); expect(m.siteCardsOn.value).toBe(true);
+  });
+});
+
+describe("a card made or removed in another window", () => {
+  const changed = { appId: "dev.mini.browser", workspace: "w1", key: "browser.siteCards" };
+  it("counts here at once, for a tab that is open in this one", async () => {
+    store = {};
+    const stop = m.startSiteCards();
+    expect(await m.siteCardAnswer("t")).toBeNull();
+    store = { "browser.siteCards": { v: 1, cards: [card], off: [] } };
+    onStored?.(changed); await vi.waitFor(async () => expect(await m.siteCardAnswer("t")).toMatchObject({ state: "live", name: "Order" }));
+    store = { "browser.siteCards": { v: 1, cards: [], off: [] } };
+    onStored?.(changed); await vi.waitFor(async () => expect(await m.siteCardAnswer("t")).toBeNull());
+    stop();
+  });
+  it("takes nothing away when what is kept can't be read then", async () => {
+    const stop = m.startSiteCards();
+    await m.loadSiteCards();
+    kv.get.mockRejectedValueOnce(new Error("not now"));
+    onStored?.(changed); await vi.waitFor(() => expect(kv.get).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(m.siteCards.value.cards).toHaveLength(1);
+    stop();
   });
 });
 

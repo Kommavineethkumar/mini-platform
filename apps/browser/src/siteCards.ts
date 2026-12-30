@@ -67,6 +67,8 @@ export async function loadSiteCards(again = false): Promise<void> {
     let next = NO_CARDS, ok = true;
     try { next = parseSiteCards(await mini.kv.get<unknown>(KV.siteCards)); } catch { ok = false; }
     if (workspace !== workspaceNow()) return;
+    // Read once already: what can't be read again now changes nothing.
+    if (!ok && loadedFor && loadedFor.workspace === workspace) return;
     siteCards.value = next;
     loadedFor = ok ? { workspace } : null;
   })();
@@ -201,6 +203,8 @@ export function startSiteCards(): () => void {
       if (activeId) cardTabShown(activeId);
       if (left && left !== activeId && ids.has(left)) void siteCardAnswer(left).catch(() => {});
     }),
+    // A card made, changed or removed in another window counts for the tabs of this one.
+    mini.on("storage.changed", (e: { appId?: string; workspace?: string; key?: string } | undefined) => { if (siteCardsOn.peek() && e?.appId === mini.app?.id && e?.workspace === workspaceNow() && e?.key === KV.siteCards) void loadSiteCards(true); }),
     mini.on("context", () => { if (siteCardsOn.peek() && loadedFor?.workspace !== workspaceNow()) { kept.clear(); siteCards.value = NO_CARDS; void loadSiteCards(true); } }),
   ];
   return () => { for (const s of stops) s(); };
