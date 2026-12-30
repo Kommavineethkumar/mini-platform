@@ -10,6 +10,8 @@ import type { FileSnapshot, KvStore } from "./types";
 export const SNAPSHOT_MAX_BYTES = 256 * 1024;
 /** Texts up to this many characters are also kept inline on the snapshot (a preview the chat can show). */
 export const SNAPSHOT_INLINE_CHARS = 4_000;
+/** Most copies one run's checkpoint keeps (`boundSnapshots`). */
+export const MAX_SNAPSHOT_FILES = 40;
 /** The suffix older versions appended when they capped inline snapshot text (`…[N more characters]`). */
 const LEGACY_TRUNCATION = /…\[\d[\d,]* more characters\]$/;
 

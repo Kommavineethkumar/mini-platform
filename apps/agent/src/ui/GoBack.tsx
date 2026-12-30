@@ -35,9 +35,9 @@ export const named = (names: readonly string[], most = NAMED): string => {
 export const planName = (s: Pick<RewindPlanStep, "path" | "title">): string => (s.title ? `“${s.title}”` : /^notes\//.test(s.path) ? "A note" : s.path);
 
 /** What happens to it, in a few words. */
-export function planWords(s: Pick<RewindPlanStep, "op" | "action">): string {
-  if (s.op === "restore") return "Goes back to how it was";
-  return /^(notes\.delete|files\.trash)\./.test(s.action) ? "Made after this message, so it goes to Trash" : "Made after this message, so it is removed";
+export function planWords(s: Pick<RewindPlanStep, "op" | "action" | "between" | "reason">): string {
+  const what = s.op === "restore" ? "Goes back to how it was" : /^(notes\.delete|files\.trash)\./.test(s.action) ? "Made after this message, so it goes to Trash" : "Made after this message, so it is removed";
+  return s.between && s.reason ? `${what}. ${s.reason}` : what;
 }
 
 /** A step its app takes back: the app's own words for what its undo does, and where. */

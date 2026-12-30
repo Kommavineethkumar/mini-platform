@@ -1898,6 +1898,8 @@ export interface RewindPlanStep {
   title?: string;
   /** Left as it is because it is already as it was before the run, so there is nothing to put back. */
   already?: boolean;
+  /** Somebody else changed it between two of the changes that go back, so that change goes with them (`reason` says so). */
+  between?: true;
 }
 
 export interface RewindReviewedFile {

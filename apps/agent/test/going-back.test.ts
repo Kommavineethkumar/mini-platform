@@ -5,7 +5,8 @@ import { canCutBefore } from "../src/core/branch";
 import { byThePerson, staysDone } from "../src/core/going-back";
 import { reapplyScopeFiles } from "../src/core/replay";
 import { mayTouchSame, runAppTakeBacks, type AppTakeBack } from "../src/core/replay-to-step-apps";
-import { allUndone, noteMine, restoreSnapshots } from "../src/core/rewind-files";
+import { BETWEEN, allUndone, noteMine, restoreSnapshots } from "../src/core/rewind-files";
+import { MAX_SNAPSHOT_FILES } from "../src/core/snapshots";
 import { boundSnapshots, fileTextOf } from "../src/core/snapshots";
 import type { AgentPlatform, Conversation, FileSnapshot, InvokeResponse, Run, Step, WaitResult } from "../src/core/types";
 
@@ -161,6 +162,28 @@ describe("putting files back", () => {
     noteMine(c, r.mine);
     expect((await reapplyScopeFiles(h.p, c, files, r.changed, "cp", ["a.md"])).changed).toEqual(["a.md"]);
     expect(h.files.get("a.md")).toBe("my edit");
+  });
+
+  it("says that what somebody else wrote in between goes too, and undoing brings it back", async () => {
+    // v1, the agent's v2, the person's own words, and the agent's next change on top of them.
+    const h = host({ "a.md": "v2, my words, v3" }, EDITOR);
+    const files = [snap("a.md", "v1", "v2", 1), snap("a.md", "v2, my words", "v2, my words, v3", 2)];
+    const look = await restoreSnapshots(h.p, "cp", files, undefined, { dryRun: true });
+    expect(look.plan).toMatchObject([{ op: "restore", between: true, reason: BETWEEN }]);
+    const r = await restoreSnapshots(h.p, "cp", files, undefined);
+    expect(h.files.get("a.md")).toBe("v1");
+    await reapplyScopeFiles(h.p, conv(), files, r.changed, "cp");
+    expect(h.files.get("a.md")).toBe("v2, my words, v3");
+  });
+
+  it("does not say so of the agent's own changes one after the other, nor of one that was undone and made anew", async () => {
+    const plan = async (now: string, files: FileSnapshot[]) => (await restoreSnapshots(host({ "a.md": now }, EDITOR).p, "cp", files, undefined, { dryRun: true })).plan[0];
+    expect((await plan("v3", [snap("a.md", "v1", "v2", 1), snap("a.md", "v2", "v3", 2)]))?.between).toBeUndefined();
+    expect((await plan("v3", [snap("a.md", "v1", "v2", 1), snap("a.md", "v1", "v3", 2)]))?.between).toBeUndefined();
+    // Too many changes to keep a copy of each: the ones in the middle are gone, and nobody can tell.
+    const many = Array.from({ length: MAX_SNAPSHOT_FILES }, (_, i) => snap(`${i}.md`, "x", "y", 10 + i, { contentRef: `snap:r1:${i}:before` }));
+    const kept = [snap("a.md", "v1", "v2", 1, { contentRef: "snap:r1:90:before", sha256: undefined }), snap("a.md", "v8", "v9", 2, { contentRef: "snap:r1:91:before" })];
+    expect((await plan("v9", [...kept, ...many].map((f) => (f.path === "a.md" ? { ...f, contentRef: f.contentRef } : f)))) ?.between).toBeUndefined();
   });
 
   it("leaves the person's version alone when no copy of it can be kept", async () => {

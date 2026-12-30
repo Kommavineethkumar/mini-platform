@@ -3,7 +3,7 @@
 // it with what the run left behind; a file changed since then is reported as a conflict unless its exact current state was reviewed.
 import { diffLines, splitLines } from "./diff";
 import { PATH_WRITERS } from "./files";
-import { SNAPSHOT_MAX_BYTES, byteSize, contentHash, fileTextOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore, snapshotName } from "./snapshots";
+import { MAX_SNAPSHOT_FILES, SNAPSHOT_MAX_BYTES, byteSize, contentHash, fileTextOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore, snapshotName } from "./snapshots";
 import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RewindReviewedFile, RunContext } from "./types";
 
 type RewindTarget = Pick<RewindPlanStep, "path" | "action">;
@@ -42,18 +42,44 @@ interface FileGroup {
   first: FileSnapshot;
   /** The last one: what the run left behind. */
   last: FileSnapshot;
+  /** Before one of the later changes it held words that none of these changes wrote. */
+  between?: true;
+}
+
+/** Said of a file that goes back past somebody else's change to it. The copy the last change left has that change in it, so Redo brings it back. */
+export const BETWEEN = "You or something else changed it in between too, and that goes as well.";
+/** The run whose copy this is, from where the copy is kept. */
+const runOf = (f: FileSnapshot) => /^snap:(.+):\d+:(?:before|after)$/.exec(f.contentRef ?? f.afterRef ?? "")?.[1] ?? "";
+/** The same text, as far as the copies tell; undefined when they don't. */
+const sameText = (a: { sha?: string; text?: string }, b: { sha?: string; text?: string }): boolean | undefined =>
+  a.sha && b.sha ? a.sha === b.sha : a.text !== undefined && b.text !== undefined ? a.text === b.text : undefined;
+
+/** Whether a file held something new to these copies before one of its later changes: a person's edit, a command, another app. */
+function changedBetween(copies: readonly FileSnapshot[], full: ReadonlySet<string>): boolean {
+  const known: { sha?: string; text?: string }[] = [];
+  return copies.some((f, i) => {
+    const before = { sha: f.sha256, text: f.truncated ? undefined : f.beforeContent };
+    const same = known.map((k) => sameText(k, before));
+    known.push(before, { sha: f.afterSha256, text: f.afterContent });
+    // A run that changed very much lets go of the copies in the middle: there nobody can tell.
+    return i > 0 && f.existed && same.length > 0 && same.every((x) => x === false) && !(full.has(runOf(f)) && runOf(copies[i - 1] as FileSnapshot) === runOf(f));
+  });
 }
 
 /** One group per file, newest change first. */
 function groupFiles(files: readonly FileSnapshot[]): FileGroup[] {
-  const groups = new Map<string, FileGroup>();
+  const groups = new Map<string, FileSnapshot[]>();
+  const perRun = new Map<string, number>();
   for (const f of [...files].sort((a, b) => a.at - b.at)) {
+    perRun.set(runOf(f), (perRun.get(runOf(f)) ?? 0) + 1);
     if (!f.id && !f.path) continue;
     const g = groups.get(fileKey(f));
-    if (g) g.last = f;
-    else groups.set(fileKey(f), { first: f, last: f });
+    if (g) g.push(f);
+    else groups.set(fileKey(f), [f]);
   }
-  return [...groups.values()].sort((a, b) => b.last.at - a.last.at);
+  const full = new Set([...perRun].filter(([, n]) => n >= MAX_SNAPSHOT_FILES).map(([r]) => r));
+  return [...groups.values()].map((g): FileGroup => ({ first: g[0] as FileSnapshot, last: g[g.length - 1] as FileSnapshot, ...(changedBetween(g, full) ? { between: true as const } : {}) }))
+    .sort((a, b) => b.last.at - a.last.at);
 }
 
 /** Whether Undo under the reply put back every file the run changed (`RunCheckpoint.undone`), so only Redo is left to offer. */
@@ -171,7 +197,7 @@ export async function restoreSnapshots(
     result.skipped++;
   };
 
-  for (const [n, { first, last }] of groupFiles(files).entries()) {
+  for (const [n, { first, last, between }] of groupFiles(files).entries()) {
     const path = label(first);
     const title = first.path ? undefined : last.title ?? first.title;
     if (wanted && !wanted.has(path) && !(first.path && wanted.has(first.path)) && !(first.id && wanted.has(first.id))) continue;
@@ -238,6 +264,7 @@ export async function restoreSnapshots(
       conflict(step, "modified_since_run", sha256 === null ? "It was removed later." : "It was changed later.");
       continue;
     }
+    if (between) step = { ...step, between, reason: BETWEEN };
     result.plan.push(step);
     if (opts.dryRun) continue;
     // Their own later version goes only once a copy of it is kept, so this too can be undone.

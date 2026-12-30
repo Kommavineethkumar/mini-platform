@@ -105,7 +105,7 @@ import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkil
 import { parseGraph, saveGraph } from "./task-graph";
 import { RECEIPT_REVIEW, receiptInputSafe } from "./receipt";
 import { takeFileNotes } from "./rewind-files";
-import { SNAPSHOT_SINKS, SnapshotRecorder, boundSnapshots, contentOf, fileTextOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
+import { MAX_SNAPSHOT_FILES, SNAPSHOT_SINKS, SnapshotRecorder, boundSnapshots, contentOf, fileTextOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { THRESHOLDS } from "./run-health";
 import { REPORT_KINDS, REPORT_KIND_WORDS, cleanNote, isReportKind, reportsOf } from "./run-health-reports";
 import { stampRun } from "./run-health-store";
@@ -440,9 +440,8 @@ const SEQUENTIAL_TOOLS = new Set([
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
-/** Checkpoints kept per chat, file copies per checkpoint (`boundSnapshots`), and characters of inline file previews over all of a chat's checkpoints. */
+/** Checkpoints kept per chat, and characters of inline file previews over all of a chat's checkpoints. */
 const MAX_CHECKPOINTS = 20;
-const MAX_SNAPSHOT_FILES = 40;
 /** How many of a chat's last runs are searched for the surface a `show_ui` call changes. */
 const SURFACE_LOOKBACK = 20;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;

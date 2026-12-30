@@ -10,7 +10,8 @@ import type { Conversation, ConvItem, FileSnapshot, ModelMessage, RewindConflict
 import { Chat } from "../src/ui/Chat";
 import { CheckpointPicker } from "../src/ui/Checkpoints";
 import { Rewind } from "../src/ui/RunReceipt";
-import { GoBackDialog } from "../src/ui/GoBack";
+import { GoBackDialog, planWords } from "../src/ui/GoBack";
+import { BETWEEN } from "../src/core/rewind-files";
 import { undoable, type ReplayPreview } from "../src/ui/replayModel";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller, type RestoreFilesResult } from "../src/ui/controller";
@@ -139,6 +140,24 @@ it("names a run's notes as notes in the receipt, its Undo question and its label
     expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this reply's changes to 1 file and 1 note: Notes fixture");
     await act(() => button("Undo")?.click());
     await vi.waitFor(() => expect(el.textContent).toContain("Undo what this reply changed?"));
+  } finally {
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
+it("says before the yes, and in the go-back window, that somebody else's change in between goes too", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const step = { op: "restore" as const, path: "plan.md", action: receiptAction, between: true as const, reason: BETWEEN };
+  const c = { restoreCheckpointFiles: vi.fn(async () => ({ restored: 0, errors: [], steps: [step] })) } as unknown as Controller;
+  const cp = { id: "receipt-between", runId: "fixture", label: "Between", itemCount: 0, historyLength: 0, createdAt: 0, files: [{ action: receiptAction, app: "editor", path: "plan.md", existed: true, beforeContent: "", afterContent: "x", at: 1 }] };
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, el));
+    await act(() => must([...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Undo"), "Undo").click());
+    await vi.waitFor(() => expect(el.textContent).toContain("Undo what this reply changed? You or something else changed plan.md in between too, and that goes as well."));
+    expect(planWords(step)).toBe(`Goes back to how it was. ${BETWEEN}`);
+    expect(planWords({ ...step, between: undefined, reason: undefined })).toBe("Goes back to how it was");
   } finally {
     await act(() => render(null, el));
     el.remove();

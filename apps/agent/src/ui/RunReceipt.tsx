@@ -281,9 +281,12 @@ export function Rewind({ c, cp, locked, listed, see, after }: { c: Controller; c
   const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
   const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
   const leftAlone = edited ? ` ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.` : "";
+  // What somebody else wrote between two of its changes goes with them: said before the yes, and Redo has it.
+  const between = (plan?.steps ?? []).filter((x) => x.op !== "skip" && x.between);
+  const mixed = between.length ? ` ${between.length === 1 ? `You or something else changed ${planName(between[0] as (typeof between)[number])} in between too` : `${between.length} of them were changed in between too, by you or something else`}, and that goes as well.` : "";
   const question = !doable ? `Nothing can be put back.${leftAlone}`
-    : edited ? `Put back ${doable} of ${words.counted(n)}?${leftAlone}`
-      : "Undo what this reply changed?";
+    : edited ? `Put back ${doable} of ${words.counted(n)}?${leftAlone}${mixed}`
+      : `Undo what this reply changed?${mixed}`;
   return <>
     <div class="ag-rewind-row" ref={row} data-listed={listed && !receipt.lines ? "" : undefined}>
       <span class="ag-receipt">
@@ -293,7 +296,7 @@ export function Rewind({ c, cp, locked, listed, see, after }: { c: Controller; c
       {some.length > 0 && <><span class="ag-receipt-dot" aria-hidden="true">·</span><span title={shownMasked(some.join(", "))}>{some.length === 1 ? shownMasked(pathName(some[0] ?? "")) : some.length} put back</span></>}
       {undone ? <><span class="ag-receipt-dot" aria-hidden="true">·</span><span>Undone</span></> : armed ? (
         <span class="ag-receipt-confirm" ref={confirmation}>
-          {checkError ? <span role="alert">{checkError}</span> : plan ? <span role={!doable ? "status" : undefined}>{question}</span> : <span role="status">Checking the files…</span>}
+          {checkError ? <span role="alert">{checkError}</span> : plan ? <span role={!doable ? "status" : undefined}>{shownMasked(question)}</span> : <span role="status">Checking the files…</span>}
           {checkError && review && <Button size="sm" onClick={(event) => void checkFiles(review, event.currentTarget)}>Retry file check</Button>}
           <Button size="sm" kind="primary" disabled={busy || locked || !doable} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
           <Button class="ag-quick-undo-keep" size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
