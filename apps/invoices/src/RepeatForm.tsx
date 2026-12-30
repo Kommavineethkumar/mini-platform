@@ -10,7 +10,7 @@ import type { Content } from "./content";
 import { dayOf, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
 import { LINES_MAX, NAME_MAX, WHAT_MAX } from "./invoice";
-import { inField, readAmount, readQuantity, readRate, type Said, toDecimal } from "./money";
+import { inField, readAmount, readQuantity, readRate, sameIn, type Said, toDecimal } from "./money";
 import { filled, hasWords, type Period, periodOf, type Word, wordFor, WORDS } from "./repeat";
 import type { RepeatDid, RepeatInput, RepeatOut } from "./repeatActions";
 import { endsIn, rhythmOf, RhythmFields, type RhythmText, wrongIn } from "./RhythmFields";
@@ -57,6 +57,13 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
     ...(cut ? { discount: off === "percent" ? { percent: cut } : { amount: cut } } : {}), taxes: rates.map((x) => ({ name: x.name, rate: partsIn(readRate(x.rate)) })), inclusive,
   });
 
+  /** Another currency for the same numbers: what was typed is still what it was. */
+  function switchTo(next: string): void {
+    setCode(next);
+    setLines(lines.map((l) => ({ ...l, price: sameIn(l.price, code, next) })));
+    if (off === "amount") setDiscount(sameIn(discount, code, next));
+  }
+
   // ---------------------------------------------------------------- the client
   const words = client.trim().toLowerCase(), known = setup.clients[keptAt(setup.clients, client)];
   /** A name typed in full brings the details that are kept along, unless some were typed. */
@@ -65,7 +72,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
   function take(c: ClientOut): void {
     put(setClient)(c.name);
     setAddress(c.address); setTaxNumber(c.taxNumber);
-    if (!of) { if (c.currency) setCode(c.currency); setRates(ratesIn(c.taxes)); setInclusive(c.pricesIncludeTax); }
+    if (!of) { if (c.currency) switchTo(c.currency); setRates(ratesIn(c.taxes)); setInclusive(c.pricesIncludeTax); }
     requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[name="what"]')?.focus());
   }
 
@@ -227,7 +234,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
               <Field label="Discount on everything" value={discount} onInput={put(setDiscount)} placeholder="None" error={err("discount")} hint={sums.discount ? `${money(sums.discount)} off` : undefined} />
               <Segmented kind="choice" label="Discount as" value={off} onChange={put(setOff)} items={[{ value: "percent", label: "%" }, { value: "amount", label: symbol }]} />
             </div>
-            <Select label="Currency" value={code} onChange={put(setCode)} options={currencyOptions} />
+            <Select label="Currency" value={code} onChange={put(switchTo)} options={currencyOptions} />
           </div>
         </Disclosure>
 

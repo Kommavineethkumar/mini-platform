@@ -11,7 +11,7 @@ import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOf, daysBetween, isDay, shortDay } from "./days";
 import { currencyOptions } from "./dialogs";
 import { LINES_MAX, NAME_MAX, type Party, WHAT_MAX } from "./invoice";
-import { inField, readAmount, readQuantity, readRate, type Said, toDecimal } from "./money";
+import { inField, readAmount, readQuantity, readRate, type Said, sameIn, toDecimal } from "./money";
 import { isSeveral, type PastedLine, readPasted } from "./pasted";
 import { api, messageOf, w } from "./shared";
 import { sumsOf } from "./sums";
@@ -99,6 +99,16 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
     });
   }, [typed]);
 
+  /** Another currency for the same numbers: what was typed is still what it was, also in a line that can be put back. */
+  function switchTo(next: string): void {
+    const again = (l: LineText): LineText => ({ ...l, price: sameIn(l.price, code, next) });
+    setCode(next);
+    setLines(lines.map(again));
+    if (off === "amount") setDiscount(sameIn(discount, code, next));
+    if (removed) setRemoved({ ...removed, line: again(removed.line) });
+    if (before) setBefore({ ...before, lines: before.lines.map(again) });
+  }
+
   // ---------------------------------------------------------------- the client
   const words = client.trim().toLowerCase(), known = setup.clients[keptAt(setup.clients, client)];
   const offered = known ? [] : setup.clients.filter((c) => c.name.toLowerCase().includes(words)).slice(0, OFFERED);
@@ -106,7 +116,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
     put(setClient)(c.name);
     setAddress(c.address); setTaxNumber(c.taxNumber);
     if (!of) {
-      if (c.currency) setCode(c.currency);
+      if (c.currency) switchTo(c.currency);
       setTaxes(c.taxes.length > 1 ? "two" : c.taxes.length ? "one" : "none");
       if (c.taxes[0]) setFirst(rateText(c.taxes[0]));
       if (c.taxes[1]) setSecond(rateText(c.taxes[1]));
@@ -334,7 +344,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
               <Field label="Discount on everything" value={discount} onInput={put(setDiscount)} placeholder="None" error={err("discount")} hint={sums.discount ? `${money(sums.discount)} off` : undefined} />
               <Segmented kind="choice" label="Discount as" value={off} onChange={put(setOff)} items={[{ value: "percent", label: "%" }, { value: "amount", label: symbol }]} />
             </div>
-            <Select label="Currency" value={code} onChange={put(setCode)} options={currencyOptions} />
+            <Select label="Currency" value={code} onChange={put(switchTo)} options={currencyOptions} />
           </div>
         </Disclosure>
 

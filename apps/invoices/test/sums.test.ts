@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inField, plainMoney, readAmount, readQuantity, readRate, share, wholeParts } from "../src/money";
+import { inField, plainMoney, readAmount, readQuantity, readRate, sameIn, share, wholeParts } from "../src/money";
 import { type Priced, sumsOf } from "../src/sums";
 import { writerIn } from "../src/viewMoney";
 
@@ -65,4 +65,11 @@ describe("amounts typed and written", () => {
     expect(writerIn("de-DE").bare(123_450, "EUR")).toBe("1.234,50");
   });
   it("does not lose a cent to how a computer writes 0.1 + 0.2", () => { expect([wholeParts(0.1 + 0.2, 2), wholeParts(1.005, 2), wholeParts(8.29, 2)]).toEqual([30, null, 829]); });
+  it("writes an amount again only where another currency would read it as another number", () => {
+    const all = [["12.500", "KWD", "EUR", "12.50"], ["1.250", "EUR", "KWD", "1250"], ["1,250", "EUR", "KWD", "1,250"], ["12.500", "KWD", "JPY", "12.5000"], ["12.345", "KWD", "EUR", "12.3450"], ["80", "EUR", "KWD", "80"], ["12.50", "EUR", "USD", "12.50"], ["", "EUR", "KWD", ""], ["about 5", "EUR", "KWD", "about 5"], ["€80", "EUR", "USD", "€80"]] as const;
+    for (const [text, from, to, now] of all) expect(sameIn(text, from, to), `${text} ${from} ${to}`).toBe(now);
+    // What has more decimals than euros have is asked for, and is what it was in dinars.
+    expect(readAmount("12.3450", "EUR")).toHaveProperty("help");
+    expect(sameIn("12.3450", "EUR", "KWD")).toBe("12.3450"); expect(readAmount("12.3450", "KWD")).toEqual({ value: 12345 });
+  });
 });

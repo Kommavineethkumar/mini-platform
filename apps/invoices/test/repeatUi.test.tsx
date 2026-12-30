@@ -94,6 +94,14 @@ it("is written in one go, with a button for the month and what the next one says
   expect(await run("invoices.list.v1", {})).toMatchObject({ count: 0 });
 });
 
+it("keeps an amount as it was typed when the currency changes", async () => {
+  await open({ place: "repeating" });
+  await press("New repeating invoice");
+  await type("Client", "Lindgren"); await type("Line 1, description", "Rent"); await type("Line 1, price of one in euros", "1.250");
+  await press(/^Tax, discount and currency/); await type("Currency", "KWD");
+  expect((control(/^Line 1, price of one/) as HTMLInputElement).value).toBe("1250");
+});
+
 it("makes what was missed as the app opens, once, and says that it waits to be checked", async () => {
   await run("invoices.repeat.save.v1", RENT);
   host.clock.set(new Date(2027, 1, 2, 9));

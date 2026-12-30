@@ -174,6 +174,19 @@ describe("the form", () => {
     await type("Line 1, description", "b"); await type("Line 1, price of one in US dollars", "100");
     expect(document.querySelector(".total")?.textContent).toBe("Total with $8.88 tax$108.88");
   });
+  it("keeps the amounts as they were typed when the currency changes, however its numbers are written", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Gulf", currency: "KWD", lines: [{ what: "a", price: 12.5 }, { what: "b", price: 3 }], discountAmount: 1.25 });
+    await open({ invoice: invoice.id });
+    await press("Edit");
+    expect((control("Line 1, price of one in Kuwaiti dinars") as HTMLInputElement).value).toBe("12.500");
+    await press(/^Remove line 1/);
+    await type("Currency", "EUR");
+    await press(/^Put .*back/);
+    expect((control("Line 1, price of one in euros") as HTMLInputElement).value).toBe("12.50");
+    expect(document.querySelector(".total b")?.textContent).toBe("€14.25");
+    await type("Currency", "KWD");
+    expect(document.querySelector(".total b")?.textContent).toMatch(/14\.250/);
+  });
   it("takes two taxes of the person's own names, and opens what is folded when one is missing", async () => {
     await open({ new: true });
     await type("Client", "A"); await type("Line 1, description", "x"); await type("Line 1, price of one in euros", "100");

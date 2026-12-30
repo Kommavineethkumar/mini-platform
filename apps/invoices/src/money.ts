@@ -103,6 +103,18 @@ export function readAmount(text: string, code: string): Said {
   return { help: `Type the amount as a number, like ${digits === 0 ? "1200" : digits === 3 ? "12.500" : "12.50"}.` };
 }
 
+/**
+ * What was typed as an amount in one currency, for a field that is now read in another: "12.500" is twelve and a half in Kuwaiti
+ * dinars and twelve thousand five hundred in euros, so it is written again where it would become another number. One with more
+ * decimals than the new currency has gets a nought behind them: then it is asked for, and never read as thousands.
+ */
+export function sameIn(text: string, from: string, to: string): string {
+  const was = readAmount(text, from), is = readAmount(text, to);
+  if ("help" in was || "help" in is || was.value * 10 ** digitsOf(to) === is.value * 10 ** digitsOf(from)) return text;
+  const amount = toDecimal(was.value, from), minor = wholeParts(amount, digitsOf(to));
+  return minor === null ? amount.toFixed(PART_DIGITS + 1) : inField(minor, to);
+}
+
 /** How many of something: "2", "1.5", "0,75", "1:30" is refused. */
 export function readQuantity(text: string): Said {
   const read = readDigits(text, PART_DIGITS);
