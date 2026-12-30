@@ -319,7 +319,7 @@ const CASES = {
     async create({ frame, host }) {
       const name = token("Persisted preset");
       await frame.getByText("Add or remove a length", { exact: true }).click();
-      await frame.getByLabel("Name", { exact: true }).fill(name);
+      await frame.getByLabel("Name (optional)", { exact: true }).fill(name);
       await frame.getByLabel("Minutes", { exact: true }).fill("35");
       await frame.getByRole("button", { name: "Save", exact: true }).click();
       await frame.locator(`[title="${name}"]`).waitFor();
