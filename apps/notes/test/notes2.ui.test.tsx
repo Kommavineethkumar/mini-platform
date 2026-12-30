@@ -483,7 +483,7 @@ describe("Trash", () => {
     expect(apiMocks.restore.mock.calls).toEqual([[created.id, "local:ws_1"]]);
     expect(sdk.toast).not.toHaveBeenCalledWith("Note restored");
     expect((await worker["notes.trash.list.v1"](undefined, ctx)).notes).toEqual([]);
-    const writes = calls.slice(start).filter(call => call.op === "setGuarded" && call.args.key === `note:${created.id}`);
+    const writes = calls.slice(start).filter(call => call.op === "compareExchangeMany" && call.args.expectedWorkspace === "local:ws_1" && `note:${created.id}` in call.args.entries);
     expect(writes).toHaveLength(1);
     const { notes } = await worker["notes.list.v1"](undefined, ctx);
     expect(notes).toEqual([created.note]);

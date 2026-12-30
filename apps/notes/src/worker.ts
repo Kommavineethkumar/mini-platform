@@ -7,7 +7,7 @@ import { liveRoomHere } from "@mini/sdk/teamCopy";
 import { NOTES_ROOM, validNote } from "./collab";
 import { searchTerms, unquoted } from "./accents";
 import { type MoveActions, moveActions } from "./move/steps";
-import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type UndoHint, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, onlyAdds, stampWriter, type NoteSource, type UndoHint, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
@@ -743,6 +743,67 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
   return found;
 }
 
+/** Thrown by a change that named no version, when the note was written between the reading and the writing: `again` makes it on what is there now. */
+const BUSY = Symbol("busy");
+/** Runs a change that reads a note and writes it back, again whenever somebody else wrote the note in between, so that neither is lost. */
+async function again<T>(change: (attempt: number) => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await change(attempt); } catch (e) { if (e !== BUSY) throw e; if (attempt === APPEND_ATTEMPTS) throw changedSince(); }
+  }
+}
+
+async function updateNote(input: NotesActions["notes.update.v1"]["input"], ctx: WorkerCtx): Promise<NotesActions["notes.update.v1"]["output"]> {
+  if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
+  const id = requireId(input?.id);
+  const kind = optionalKind(input?.kind);
+  const access = askedAccess(input?.agentAccess, ctx), look = lookPatch(input?.look);
+  const cur = await kv.get(ctx, id, input.expectedWorkspace);
+  if (!cur) throw noNote(id);
+  mayChange(cur, ctx);
+  if (isTrashed(cur)) throw inTrash(IN_TRASH);
+  // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
+  if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
+  const asWas = lookPatch(input.expectedLook);
+  if (asWas && !stillLooks(lookOf(cur), asWas)) throw changedSince();
+  let next: Note = { ...cur };
+  if (input.text !== undefined) next.text = requireText(input.text);
+  if (input.pinned !== undefined) next.pinned = input.pinned === true;
+  // Reclassifying: only when the kind asked for is not what the note already is, so a stored note is not rewritten for nothing.
+  const rekind = kind !== undefined && kind !== kindOf(cur);
+  if (rekind) next = withKind(next, kind);
+  // Marking is not an edit: a call that does nothing else keeps the time the note was last changed, and its place in the list.
+  const remark = access !== undefined && (access === "read") !== agentsOnlyRead(cur);
+  if (remark) next = withAgentAccess(next, access);
+  // So is another icon or cover.
+  const relook = look !== undefined && !sameLook(lookOf(cur), patched(lookOf(cur), look));
+  if (relook) next = withLook(next, patched(lookOf(cur), look));
+  if (relook && !remark && next.text === cur.text && next.pinned === cur.pinned && !rekind) { const now = await relooked(ctx, cur, look, input.expectedWorkspace); return { note: view(now), undo: undoCover(cur, now) }; }
+  if ((remark || relook) && next.text === cur.text && next.pinned === cur.pinned && !rekind) {
+    if (!await swapNote(ctx, cur, next, input.expectedWorkspace)) throw input.expectedUpdatedAt === undefined ? BUSY : changedSince();
+    return { note: view(next) };
+  }
+  if (next.text !== cur.text || next.pinned !== cur.pinned || rekind) {
+    // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
+    // else writes over is always kept in History, so an edit a pane held and never took is not lost. So are the person's words an agent
+    // takes out or changes, however short ago they were written.
+    const agent = byAgent(ctx.actor);
+    const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, (cur.editedBy === "agent" ? !agent : agent && !onlyAdds(cur.text, next.text)) || input.keepVersion === true) : null;
+    // Always later than before, so that whoever read the note in this same millisecond sees that it changed.
+    next.updatedAt = Math.max(Date.now(), cur.updatedAt + 1);
+    next = stampWriter(cur, next, agent);
+    if (!await swapNote(ctx, cur, next, input.expectedWorkspace)) throw input.expectedUpdatedAt === undefined ? BUSY : changedSince();
+    // A pin is a place: unpinning ends it, so the kept spot goes with it.
+    if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
+    await publishSidebar(ctx);
+    // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
+    // So can a pin or another kind alone.
+    if (next.text === cur.text && !remark) return { note: view(next), undo: undoLook(cur, next) };
+    const undo = kept && next.pinned === cur.pinned && !rekind && !remark ? undoText(kept, cur.text, next) : null;
+    if (undo) return { note: view(next), undo };
+  }
+  return { note: view(next) };
+}
+
 /** Said when a note is made while a team's place is open. */
 export const OWN_NOTE = "Saved to your own notes, on this device. Only you see it.";
 
@@ -932,57 +993,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     await eachWindow(manyReader(ctx), await opening(ctx), (rows) => { all.push(...unchangedIn(liveIn(rows), ask)); });
     return unchangedAnswer(all, ask);
   },
-  async "notes.update.v1"(input, ctx) {
-    if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
-    const id = requireId(input?.id);
-    const kind = optionalKind(input?.kind);
-    const access = askedAccess(input?.agentAccess, ctx), look = lookPatch(input?.look);
-    const cur = await kv.get(ctx, id, input.expectedWorkspace);
-    if (!cur) throw noNote(id);
-    mayChange(cur, ctx);
-    if (isTrashed(cur)) throw inTrash(IN_TRASH);
-    // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
-    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
-    const asWas = lookPatch(input.expectedLook);
-    if (asWas && !stillLooks(lookOf(cur), asWas)) throw changedSince();
-    let next: Note = { ...cur };
-    if (input.text !== undefined) next.text = requireText(input.text);
-    if (input.pinned !== undefined) next.pinned = input.pinned === true;
-    // Reclassifying: only when the kind asked for is not what the note already is, so a stored note is not rewritten for nothing.
-    const rekind = kind !== undefined && kind !== kindOf(cur);
-    if (rekind) next = withKind(next, kind);
-    // Marking is not an edit: a call that does nothing else keeps the time the note was last changed, and its place in the list.
-    const remark = access !== undefined && (access === "read") !== agentsOnlyRead(cur);
-    if (remark) next = withAgentAccess(next, access);
-    // So is another icon or cover.
-    const relook = look !== undefined && !sameLook(lookOf(cur), patched(lookOf(cur), look));
-    if (relook) next = withLook(next, patched(lookOf(cur), look));
-    if (relook && !remark && next.text === cur.text && next.pinned === cur.pinned && !rekind) { const now = await relooked(ctx, cur, look, input.expectedWorkspace); return { note: view(now), undo: undoCover(cur, now) }; }
-    if ((remark || relook) && next.text === cur.text && next.pinned === cur.pinned && !rekind) {
-      await kv.set(ctx, next, input.expectedWorkspace);
-      return { note: view(next) };
-    }
-    if (next.text !== cur.text || next.pinned !== cur.pinned || rekind) {
-      // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
-      // else writes over is always kept in History, so an edit a pane held and never took is not lost.
-      const agent = byAgent(ctx.actor);
-      const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, (cur.editedBy === "agent" && !agent) || input.keepVersion === true) : null;
-      // Always later than before, so that whoever read the note in this same millisecond sees that it changed.
-      next.updatedAt = Math.max(Date.now(), cur.updatedAt + 1);
-      next = stampWriter(cur, next, agent);
-      if (input.expectedUpdatedAt === undefined) await kv.set(ctx, next, input.expectedWorkspace);
-      else if (!await swapNote(ctx, cur, next, input.expectedWorkspace)) throw changedSince();
-      // A pin is a place: unpinning ends it, so the kept spot goes with it.
-      if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
-      await publishSidebar(ctx);
-      // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
-      // So can a pin or another kind alone.
-      if (next.text === cur.text && !remark) return { note: view(next), undo: undoLook(cur, next) };
-      const undo = kept && next.pinned === cur.pinned && !rekind && !remark ? undoText(kept, cur.text, next) : null;
-      if (undo) return { note: view(next), undo };
-    }
-    return { note: view(next) };
-  },
+  "notes.update.v1": (input, ctx) => again((attempt) => updateNote(attempt === 1 ? input : { ...input, keepVersion: true }, ctx)),
 
   async "notes.widget.pinned.v1"(input, ctx) {
     const limit = clampLimit(input?.limit, 5, 20);
@@ -1135,7 +1146,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     return { revisions: (await revs.get(ctx, id)).slice().reverse().map(revisionView) };
   },
 
-  async "notes.revisions.restore.v1"(input, ctx) {
+  "notes.revisions.restore.v1": (input, ctx) => again(async () => {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const revisionId = requireRevisionId(input?.revisionId);
@@ -1149,15 +1160,15 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     if (rev.text === cur.text) return { note: view(cur), restored: false };
     // the text being replaced becomes a revision too, so a restore can itself be undone
     const kept = await revs.keep(ctx, cur, rev.text, input.expectedWorkspace, true);
-    const next: Note = stampWriter(cur, { ...cur, text: rev.text, updatedAt: Date.now() }, byAgent(ctx.actor));
-    await kv.set(ctx, next, input.expectedWorkspace);
+    const next: Note = stampWriter(cur, { ...cur, text: rev.text, updatedAt: Math.max(Date.now(), cur.updatedAt + 1) }, byAgent(ctx.actor));
+    if (!await swapNote(ctx, cur, next, input.expectedWorkspace)) throw input.expectedUpdatedAt === undefined ? BUSY : changedSince();
     ctx.log("restored revision", id, revisionId);
     await publishSidebar(ctx);
     const undo = kept ? undoText(kept, cur.text, next) : null;
     return undo ? { note: view(next), restored: true, undo } : { note: view(next), restored: true };
-  },
+  }),
 
-  async "notes.delete.v1"(input, ctx) {
+  "notes.delete.v1": (input, ctx) => again(async () => {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
@@ -1186,7 +1197,7 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
       // Deleting moves the note to Trash. A note already there is not deleted again: only `permanent` removes it for good.
       if (isTrashed(cur)) return { deleted: false };
       const trashedAt = Date.now();
-      await kv.set(ctx, { ...cur, trashedAt }, input.expectedWorkspace);
+      if (!await swapNote(ctx, cur, { ...cur, trashedAt }, input.expectedWorkspace)) throw BUSY;
       ctx.log("trashed", id);
       await publishSidebar(ctx);
       return { deleted: true, undo: undoTrash(cur, trashedAt) };
@@ -1199,9 +1210,9 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
     ctx.log("deleted", id);
     if (!isTrashed(cur)) await publishSidebar(ctx);
     return { deleted: true };
-  },
+  }),
 
-  async "notes.restore.v1"(input, ctx) {
+  "notes.restore.v1": (input, ctx) => again(async () => {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
     const id = requireId(input?.id);
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
@@ -1225,12 +1236,12 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
       });
       if (result?.swapped !== true) throw changed();
     } else {
-      await kv.set(ctx, next, input.expectedWorkspace);
+      if (!await swapNote(ctx, cur, next, input.expectedWorkspace)) throw BUSY;
     }
     ctx.log("restored", id);
     await publishSidebar(ctx);
     return { note: view(next), restored: true, undo: undoRestore(next) };
-  },
+  }),
 
   async "notes.trash.list.v1"(input, ctx) {
     return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500), false, optionalKind(input?.kind))).map(view) };

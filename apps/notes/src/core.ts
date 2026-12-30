@@ -1154,6 +1154,14 @@ export function recordRevision(list: Revision[] | null | undefined, prev: Pick<N
   return fitting(next);
 }
 
+/** Whether `after` is `before` with something put in at one place: then all that was written is still in it. */
+export function onlyAdds(before: string, after: string): boolean {
+  if (after.length < before.length) return false;
+  let same = 0;
+  while (same < before.length && before.charCodeAt(same) === after.charCodeAt(same)) same++;
+  return after.endsWith(before.slice(same));
+}
+
 export const revisionView = (r: Revision): RevisionView => ({ ...r, title: titleOf(r.text), words: wordCount(r.text) });
 
 /** How a revision compares with the text now, in words a person reads at a glance. */

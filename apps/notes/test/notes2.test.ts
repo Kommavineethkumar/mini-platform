@@ -156,7 +156,7 @@ describe("trash", () => {
     const expectedTrashedAt = review.trashedAt!;
     const input = { id, permanent: true, expectedWorkspace: ws, expectedTrashedAt };
     expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: expectedTrashedAt + 1 }, ctx)).toEqual({ deleted: false });
-    expect(calls.some(call => call.op === "compareExchangeMany")).toBe(false);
+    expect(calls.some(call => call.op === "compareExchangeMany" && call.args.deleteKeys)).toBe(false);
     const cap = ctx.cap;
     ctx.cap = async (capability, op, args) => {
       if (op === "compareExchangeMany") {
