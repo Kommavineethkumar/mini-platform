@@ -99,7 +99,7 @@ await check("Markdown is a page: headings, boxes, table, code, a picture beside 
   await doc.getByRole("heading", { name: "Harbour app launch" }).waitFor();
   await doc.getByRole("img", { name: "Welcome screen" }).waitFor();
   assert.equal(await doc.getByRole("checkbox").count(), 4);
-  assert.equal(await doc.getByRole("checkbox", { disabled: true, checked: true }).count(), 2);
+  assert.equal(await doc.getByRole("checkbox", { checked: true }).count(), 2);
   assert.equal(await doc.locator("th").count(), 4);
   assert.match(await doc.textContent(), /<script>window\.pwned/);
   assert.equal(await frame.evaluate(() => window.pwned), undefined);

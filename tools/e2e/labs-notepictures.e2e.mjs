@@ -7,6 +7,7 @@ import { check, done, setup, snap } from "./lib.mjs";
 
 const APP = "dev.mini.notes", on = { labsPictures: true };
 const t = await setup();
+let taken = Infinity; // the errors that stood before the picture was taken away
 const act = async (action, input) => {
   const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) });
   const body = await r.json();
@@ -79,7 +80,7 @@ try {
   await page.close();
 
   await check("a file that is gone is said so in its place, dark and narrow too", async () => {
-    rmSync(kept("Before.png"));
+    rmSync(kept("Before.png")); taken = t.errors.length;
     const n = await t.open(APP, { params: { noteId: id }, settings: on, theme: "dark", w: 360, h: 700 });
     await n.frame.locator('[aria-label="Editor mode"]').getByText("Preview").click();
     await n.frame.getByText("This picture is not on this device").waitFor();
@@ -87,6 +88,4 @@ try {
   });
 } finally { await t.close(); }
 // The last check takes a picture away under the note: the host's answer (404) is what it is about.
-const gone = t.errors.findIndex((e) => e.includes("404 (Not Found)"));
-if (gone >= 0) t.errors.splice(gone, 1);
-done(t.errors);
+done(t.errors.filter((e, i) => i < taken || !e.includes("404 (Not Found)")));

@@ -30,8 +30,9 @@ try {
     await v.frame.waitForSelector(".file-row", { timeout: 20000 });
     return v;
   };
-  const row = (f, name) => f.locator(".file-list .file-row", { has: f.locator(".file-name", { hasText: new RegExp(`^${name}$`) }) });
-  const picked = (f) => f.locator('.file-row[aria-selected="true"] .file-name').allInnerTexts();
+  // A long name is cut in its middle on screen, so a row goes by its title, which has it whole.
+  const row = (f, name) => f.locator(`.file-list .file-row[title="${name}"]`);
+  const picked = (f) => f.locator('.file-row[aria-selected="true"]').evaluateAll((all) => all.map((r) => r.title));
   const bar = (f) => f.getByRole("group", { name: "Picked items" });
   const line = (f) => f.locator('[data-mini-region="file-column/job-result"]');
   const mod = { modifiers: ["Control"] };
@@ -131,7 +132,7 @@ try {
       await snap(v.page, `pick-bar-${name}`);
       await bar(v.frame).getByRole("button", { name: "Rename…" }).click();
       const sheet = v.frame.getByRole("dialog", { name: "Rename 4 items" });
-      await sheet.getByRole("tab", { name: "Number them" }).click();
+      await sheet.getByRole("radio", { name: "Number them" }).click();
       await sheet.getByLabel("Name for all of them").fill("Spring review");
       await sheet.getByText("All 4 new names are free to use.").waitFor();
       await snap(v.page, `pick-rename-${name}`);

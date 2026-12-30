@@ -52,10 +52,10 @@ try {
     assert.equal(existsSync(join(folder, "Kept photos")), false);
     await snap(page, "photos-finish");
     await frame.getByRole("button", { name: "Copy 5 photos" }).click();
-    await frame.getByText("Copied 5 photos to “Kept photos”.").waitFor();
+    await frame.locator(".pick-grow", { hasText: "Copied 5 photos to “Kept photos”." }).waitFor();
     assert.equal(readdirSync(join(folder, "Kept photos")).length, 5);
     await frame.getByRole("button", { name: "Undo" }).click();
-    await frame.getByText(/Moved the 5 copies to Trash/).waitFor();
+    await frame.locator(".pick-grow", { hasText: "Moved the 5 copies to Trash" }).waitFor();
     assert.equal(existsSync(join(folder, "Kept photos")), false);
     assert.equal(readdirSync(folder).length, 13);
     await page.close();

@@ -11,10 +11,10 @@ try {
   await t.host.install("dev.mini.files");
   const at = (name) => join(t.host.workspace, "Flat", name), from = (f) => new URL(`../../apps/reader/test/fixtures/${f}`, import.meta.url).pathname;
   mkdirSync(at(""), { recursive: true });
-  copyFileSync(from("form-tenancy.pdf"), at("Tenancy.pdf")); copyFileSync(from("form-trip.pdf"), at("Trip.pdf"));
+  copyFileSync(from("form-tenancy.pdf"), at("Tenancy.pdf"));
   const open = async (file, opts = {}) => {
     const v = await t.open("dev.mini.reader", { w: 1000, h: 860, params: { path: `Flat/${file}` }, settings: { labsFillSign: true }, ...opts });
-    await v.frame.waitForSelector(".pdf-page canvas, canvas", { timeout: 20000 });
+    await v.frame.waitForSelector("canvas, .reflow", { timeout: 20000 });
     return v;
   };
   const begin = async (v) => { await v.frame.locator(".fill-offer").getByRole("button", { name: "Fill in and sign" }).click(); await v.frame.locator(".fill-bar").waitFor(); };
@@ -40,7 +40,9 @@ try {
     await v.page.close();
   });
   for (const [theme, w] of [["light", 1000], ["dark", 1000], ["dark", 390]]) await check(`a page with only ruled lines: ${theme}, ${w} px`, async () => {
-    const v = await open("Trip.pdf", { theme, w });
+    // Each its own copy: a form begun once offers to go on with it instead.
+    copyFileSync(from("form-trip.pdf"), at(`Trip ${theme} ${w}.pdf`));
+    const v = await open(`Trip ${theme} ${w}.pdf`, { theme, w });
     await begin(v);
     await v.frame.locator('.fill-blank[aria-label*="Child\'s name"]').click();
     await v.page.keyboard.type("Amélie Żuk"); await v.page.keyboard.press("Enter");

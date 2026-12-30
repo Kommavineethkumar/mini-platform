@@ -98,6 +98,9 @@ try {
   await fetch(`${t.host.url}/api/v1/apps/${FILES}/settings`, { method: "PUT", headers: { Authorization: `Bearer ${t.host.shellToken}`, "Content-Type": "application/json" }, body: JSON.stringify(allOn("files")) });
   const files = async (opts = {}) => {
     const v = await t.open(FILES, { w: 1200, h: 800, settings: allOn("files"), ...opts });
+    // With everything on, Files opens on its start page: on to the top folder.
+    await v.frame.getByRole("button", { name: "Go to folder" }).click();
+    await v.frame.getByRole("option", { name: /^Workspace/ }).click();
     await v.frame.locator(".file-row", { hasText: "Studio" }).first().waitFor();
     return v;
   };

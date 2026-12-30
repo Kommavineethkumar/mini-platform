@@ -85,7 +85,7 @@ const heard = (frame) => frame.locator("audio, video").evaluate((el) => ({ at: e
 
 await check("off: the preview says what it always did", async () => {
   const { page, frame } = await view({}, "Studio lease.docx");
-  await frame.getByText("Other file", { exact: false }).first().waitFor();
+  await frame.getByText("Binary or unreadable file", { exact: false }).first().waitFor();
   assert.equal(await frame.locator(".kd").count(), 0);
   await page.close();
 });
