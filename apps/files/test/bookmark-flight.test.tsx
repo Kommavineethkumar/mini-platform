@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { moreRow, press } from "./menus";
+import { menuItem, moreRow, openMore, press } from "./menus";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(async (path: string) => ({ path, entries: path ? [] : [{ path: "research", name: "research", kind: "dir", size: 0 }] })),
@@ -281,6 +281,32 @@ it.each(["read", "add", "remove"] as const)("keeps Files bookmarks unconfirmed a
     expect(api.removeBookmark.mock.calls).toEqual(route === "remove" ? [[""]] : []);
   } finally {
     await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("offers to remove the bookmark of a folder that is gone, which no menu can reach any more", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (words: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === words);
+  api.list.mockReset().mockImplementation(async (path: string) => {
+    if (path) throw Object.assign(new Error(`${path} is not an accessible folder.`), { code: path === "old" ? "not_found" : "internal" });
+    return { path, entries: [{ path: "research", name: "research", kind: "dir", size: 0 }] };
+  });
+  api.bookmarks.mockReset().mockResolvedValue({ bookmarks: ["old", "research"] });
+  api.removeBookmark.mockReset().mockResolvedValue({ bookmarks: ["research"] });
+  try {
+    await act(async () => { render(<App />, root); });
+    await vi.waitFor(() => expect(root.querySelector('[role="option"]')).not.toBeNull());
+    await openMore(root);
+    await act(async () => { required(menuItem("old")).click(); });
+    await vi.waitFor(() => expect(button("Remove bookmark")).toBeTruthy());
+    await act(async () => { button("Remove bookmark")?.click(); });
+    expect(api.removeBookmark).toHaveBeenCalledExactlyOnceWith("old");
+    expect(button("Retry folder")).toBeUndefined();
+    await openMore(root);
+    expect([menuItem("old"), !!menuItem("research")]).toEqual([null, true]);
+  } finally {
+    act(() => render(null, root));
     root.remove();
   }
 });

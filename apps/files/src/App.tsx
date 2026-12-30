@@ -452,7 +452,7 @@ export function App() {
   const placesNow = useRef<Pick<ReturnType<typeof useOpenPlaces>, "keep">>({ keep: () => {} });
   const resumeLinkedDraft = useRef<(file: string) => boolean>(() => false);
   const folderRequest = useRef(0);
-  type FolderFailure = { folder: string; workspace?: string; message: string };
+  type FolderFailure = { folder: string; workspace?: string; message: string; /** There is no such folder now. */ gone?: boolean };
   const [folderFailure, paintFolderFailure] = useState<FolderFailure>();
   const folderFailureNow = useRef<FolderFailure>();
   const setFolderFailure = useCallback((failure?: FolderFailure) => {
@@ -561,7 +561,7 @@ export function App() {
     } catch (e) {
       if (!current()) return [];
       const reason = noFolderReason(e);
-      if (reason) void showNoFolder(reason, { folder, request }); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e) });
+      if (reason) void showNoFolder(reason, { folder, request }); else if (!quiet) setFolderFailure({ folder, workspace, message: explain(e), ...(isGone(e) ? { gone: true } : {}) });
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
@@ -2105,6 +2105,22 @@ export function App() {
     return { opened: true };
   }), [openCheckpoints]);
   const canToggleFolderBookmark = !!renderedListing && !renderedListing.partial && renderedListing.workspace === folderActionWorkspace && !busy;
+  /** A bookmark of a folder that is gone: it can't be opened, so the menu of the open folder never offers to remove it. */
+  const dropBookmark = async (folder: string) => {
+    const workspace = mini.context?.workspace;
+    if (bookmarkFlight.current) return;
+    bookmarkFlight.current = true;
+    setBookmarkPending(true);
+    try {
+      const result = await api.removeBookmark(folder);
+      if (!mounted.current || workspace !== mini.context?.workspace) return;
+      if (!readableBookmarks(result?.bookmarks) || result.bookmarks.includes(folder)) throw new Error("Files could not confirm this bookmark change.");
+      setBookmarks(result.bookmarks);
+      if (folderFailureNow.current?.folder === folder) setFolderFailure();
+      filterRef.current?.focus({ preventScroll: true });
+    } catch (e) { if (mounted.current && workspace === mini.context?.workspace) setError(explain(e)); }
+    finally { bookmarkFlight.current = false; setBookmarkPending(false); }
+  };
   const toggleBookmark = async () => {
     const current = bookmarkReadNow.current;
     if (!mounted.current || !canToggleFolderBookmark || folderListing.current || renderedListing !== settledListing.current
@@ -2632,7 +2648,7 @@ export function App() {
   const banners = ([
     { key: "taken", said: takenView && `${takenView.title}. ${takenView.body}`, node: takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner> },
     { key: "unreadable", said: unreadableFolder?.message, node: unreadableFolder && <Banner class="error-note" tone="danger"
-          action={<Button size="sm" onClick={(event) => {
+          action={<>{unreadableFolder.gone && bookmarkReady && bookmarks.includes(unreadableFolder.folder) && <Button size="sm" onClick={() => void dropBookmark(unreadableFolder.folder)}>Remove bookmark</Button>}<Button size="sm" onClick={(event) => {
             if (!mounted.current || folderFailureNow.current !== unreadableFolder
                 || unreadableFolder.workspace !== mini.context?.workspace || folderListing.current) return;
             const sameFolder = unreadableFolder.folder === pathRef.current;
@@ -2641,7 +2657,7 @@ export function App() {
             if (sameFolder && field?.ownerDocument.activeElement === event.currentTarget) field.focus({ preventScroll: true });
             // Re-reading the folder already on screen does not leave the current editor.
             void loadFolder(unreadableFolder.folder, sameFolder);
-          }}>Retry folder</Button>}>{unreadableFolder.message}</Banner> },
+          }}>Retry folder</Button></>}>{unreadableFolder.message}</Banner> },
     { key: "error", said: error, node: error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner> },
     { key: "storage", said: storageLine, node: storageLine && <Banner class="access-taken" tone="warn" role="status" icon="lock" attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner> },
     { key: "bookmarks", said: bookmarkWords, node: bookmarkRead.kind === "error" && bookmarkRead.workspace === mini.context?.workspace && <Banner tone="warn">
