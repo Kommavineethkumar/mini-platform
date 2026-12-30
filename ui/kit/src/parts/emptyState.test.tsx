@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render, type ComponentChild } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EmptyPanel, type EmptySize } from "./emptyState";
@@ -257,6 +258,15 @@ describe("EmptyPanel: focus and keys", () => {
     show(<EmptyPanel kind="error" title="Couldn't load" action={retry} />);
     expect(document.activeElement).toBe(buttons()[0]);
     expect(q(".mini-empty-panel-title")!.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("leaves the keyboard with a dialog that took it in the same render", () => {
+    const Form = () => { const el = useRef<HTMLInputElement>(null); useLayoutEffect(() => { el.current?.focus(); }, []); return <input class="form" ref={el} />; };
+    const page = (open: boolean) => <>{open && <Form />}<EmptyPanel title="T" action={{ label: "New", onClick: () => {} }} /></>;
+    show(page(false));
+    act(() => { buttons()[0].focus(); });
+    show(page(true));
+    expect(document.activeElement).toBe(q(".form"));
   });
 
   it("focuses the action once loading turns into an error", () => {

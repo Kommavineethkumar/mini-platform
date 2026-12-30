@@ -86,11 +86,11 @@ export function EmptyPanel<N extends string>(p: EmptyPanelProps<N>) {
   const textEl = useRef<HTMLDivElement>(null);
 
   // Read before this render commits: is focus inside the panel? If the element holding it unmounts in this render,
-  // park focus on the title rather than let it fall to <body>.
+  // park focus on the title rather than let it fall to <body>. A dialog that took it in the same render keeps it.
   const holdsFocus = !!box.current && box.current.contains(document.activeElement);
   useLayoutEffect(() => {
     const t = titleEl.current;
-    if (!holdsFocus || !t || box.current?.contains(document.activeElement)) return;
+    if (!holdsFocus || !t || (document.activeElement && document.activeElement !== document.body)) return;
     t.tabIndex = -1;
     t.addEventListener("blur", () => t.removeAttribute("tabindex"), { once: true });
     t.focus();
