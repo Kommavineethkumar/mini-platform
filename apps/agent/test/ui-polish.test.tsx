@@ -2,6 +2,7 @@
 // Bot Studio and the polished Agent UI in a real DOM: blueprints, the settings sheet, the recovery banner that shows only
 // when something is stuck, responsibilities, quiet checks, Ensemble, reachable row actions, and a controller that does no
 // work at all while idle.
+import { Responsibilities } from "../src/ui/BotStudio";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
@@ -379,6 +380,21 @@ describe("Responsibilities and quiet checks", () => {
     expect(invoked).toContainEqual({ action: "recipes.routine.resume.v1", input: { id: "rt_2" } });
     await act(() => { btn("Add responsibility")!.click(); });
     expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", params: expect.objectContaining({ tab: "routines", conversationId: id, bot: true }) }));
+  });
+
+  it("counts the bot's own schedules with the ones in Recipes, and says when one has a time that cannot be kept", async () => {
+    let id = "";
+    const { c } = await setup({ invoke: (action) => (action === "recipes.routine.list.v1" ? { status: "ok", output: routines(id) } : { status: "ok", output: {} }) });
+    await act(async () => { await c.createBot("Scout"); });
+    id = c.state.conv!.id;
+    const own = (tid: string, scheduleHint: string) => ({ id: tid, kind: "schedule" as const, label: tid, enabled: true, scheduleHint });
+    await act(async () => { await c.loadRoutines(id); });
+    const conv = { ...c.state.conv!, botTriggers: [own("Standup", "Every weekday at 09:30"), own("Yearly", "Every year at 09:00")] };
+    await act(() => { render(<Responsibilities c={c} s={{ ...c.state, conv }} conv={conv} />, root); });
+    const strip = root.querySelector<HTMLElement>(".bot-duties")!, rows = [...strip.querySelectorAll(".bd-row")].map((r) => r.textContent);
+    expect(strip.textContent).toContain("3 of 4 on");
+    expect(rows[0]).toMatch(/Every weekday at 09:30 · next /);
+    expect(rows[1]).toContain("Every year at 09:00 · Mini can't keep this time, so it does not run. Change it");
   });
 
   it("without Recipes and with nothing set, the chat shows no strip; the bot's sheet still offers a schedule", async () => {

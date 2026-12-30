@@ -1530,17 +1530,17 @@ export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiSt
   const customize = () => suggestion && openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { ...base, label: conv.title, prompt: suggestion.prompt, schedule: suggestion.when } });
   const manage = () => openView(c, { app: "dev.mini.recipes", view: "main", slot: "full-page", params: { tab: "routines" } });
   const shown = list.slice(0, 3);
-  const active = list.filter((x) => x.enabled).length;
   const keyboard = useOnToChat();
   // The bot's own schedules, which Mini runs itself, beside the ones Recipes keeps: a bot with one is never "None yet".
   const own = (conv.botTriggers ?? []).filter((t) => t.kind === "schedule");
+  const all = [...own, ...list], active = all.filter((x) => x.enabled).length;
   if (quiet && !list.length && !own.length && !suggestion && !r?.notice && !r?.error) return null;
   return (
     <section ref={keyboard} class="bot-duties" aria-label="Responsibilities">
       <div class="bd-head">
         <Icon name="clock" size={14} />
         <b>Responsibilities</b>
-        {list.length > 0 && <span class="muted">{active} of {list.length} on</span>}
+        {all.length > 0 && <span class="muted">{active} of {all.length} on</span>}
         {r?.loading && <Spinner size={10} />}
         <span style={{ flex: 1 }} />
         {list.length > 0 && <LinkButton onClick={manage}>Manage</LinkButton>}
@@ -1553,7 +1553,7 @@ export function Responsibilities({ c, s, conv, quiet }: { c: Controller; s: UiSt
             <span class={`bd-dot${t.enabled ? " on" : ""}`} aria-hidden="true" />
             <span class="bd-text">
               <span class="bd-t">{t.prompt?.trim() || t.label}</span>
-              <span class="bd-s">{t.enabled ? [t.scheduleHint, next ? `next ${whenText(next)}` : ""].filter(Boolean).join(" · ") || "On" : "Off"}</span>
+              <span class="bd-s">{t.enabled ? [t.scheduleHint, next ? `next ${whenText(next)}` : t.scheduleHint ? "Mini can't keep this time, so it does not run. Change it" : ""].filter(Boolean).join(" · ") || "On" : "Off"}</span>
             </span>
             <Button size="sm" kind="ghost" label={`Change: ${t.label}`} onClick={() => c.openBotStudio(conv.id, "triggers")}>Change</Button>
           </div>
