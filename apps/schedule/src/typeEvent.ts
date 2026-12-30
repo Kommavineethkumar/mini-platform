@@ -219,6 +219,15 @@ function nextDate(date: number, from: number): number | null {
   }
   return null;
 }
+/** The next day that is the `n`-th of its weekday in its month; the last one for 0. */
+function nthWeekday(n: number, weekday: number, from: number): number {
+  const f = new Date(from), dayIn = (month: number): number => {
+    const last = new Date(f.getFullYear(), f.getMonth() + month + 1, 0);
+    return n === 0 ? addDays(last.getTime(), -((last.getDay() - weekday + 7) % 7)) : addDays(weekdayFrom(weekday, new Date(f.getFullYear(), f.getMonth() + month, 1).getTime()), (n - 1) * 7);
+  };
+  const here = dayIn(0);
+  return here >= from ? here : dayIn(1);
+}
 /** The same day `n` months on, or the last day of a month that has no such day. */
 const addMonths = (day: number, n: number): number => { const d = new Date(day), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())).getTime(); };
 /** A date in the line that is none, is over or can be read two ways. */
@@ -365,6 +374,15 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
     return keep(m[0]);
   })) { /* each of them */ }
 
+  // "The last Friday of the month" is a day. Schedule repeats on a date of the month and on no such day, so with "every" it is the next one.
+  let soFar: number | null = null;
+  cut(`\\b(?:(every|each|on)\\s+)?(?:the\\s+)?(first|second|third|fourth|last|1st|2nd|3rd|4th)\\s+(${WEEKDAY})\\s+(?:of|in)\\s+(the|this|each|every)\\s+month${WORD_END}`, ([before, which = "", weekday = "", of], m) => {
+    const n = /^l/i.test(which) ? 0 : ["1", "2", "3", "4"].indexOf(which[0] ?? "") + 1 || ["first", "second", "third", "fourth"].indexOf(which.toLowerCase()) + 1;
+    soFar = nthWeekday(n, weekdayOf(weekday), today);
+    if (/^e/i.test(before ?? "") || /^e/i.test(of ?? "")) notes.push(`Schedule repeats on a date, not on “${spaced(m[0].replace(/^(?:every|each|on)\s+/i, ""))}”, so this is the next one only.`);
+    return DAY;
+  });
+
   // Repeats. A weekday in one ("every Tuesday") is put back for the day to be read from.
   const often = repeat !== "none";
   /** The weekday of "every Tuesday": where the line says when it starts too, the first of them from there on is its day. */
@@ -453,8 +471,18 @@ export function readLine(line: string, { now, weekStart, names, dayFirst, severa
   }
   let soon: number | null = null;
   const setDay = (r: DayRef) => { ref = r; };
+  // "Every month on the last day" begins on a 31st: from there it is on the last day of every shorter month too.
+  const lastOne = (monthly: boolean): boolean => cut(`\\b(?:on\\s+)?(?:the\\s+)?last\\s+day(${ofMonth})?${WORD_END}`, ([of]) => {
+    if (!of && !monthly) return null;
+    const t = new Date(today), end = new Date(t.getFullYear(), t.getMonth() + 1, 0).getTime();
+    soFar = monthly ? nextDate(31, today) : end;
+    if (soFar !== null && soFar !== end) notes.push(`An event on the last day of every month begins in a month of 31 days, so the first one is ${daySaid(soFar, now)}.`);
+    return DAY;
+  });
+  if (soFar === null) lastOne((repeat as Repeat) === "monthly" || /\bmonthly\b/i.test(text));
+  if (soFar !== null) setDay({ on: "day", at: soFar });
   // Beside the weekdays it repeats on, another one is the day only where the line says that it starts then.
-  if (cutDay(ON, DAY, setDay)) {
+  if (soFar !== null) { /* it is that day */ } else if (cutDay(ON, DAY, setDay)) {
     if (comesOn !== null) cut(`\\b(?:on\\s+)?(${WEEKDAY})${WORD_END}`, ([word = ""]) => (weekdayOf(word) === comesOn ? CUT : null));
   } else if (!cutWeekday(often ? "(?:\\b(?:starting|beginning|from)\\s+(?:on\\s+)?)" : ON, DAY, setDay) && !often) {
     // "In 1h30", "in 1 hour 30 min" and "in an hour and a half" are one length.

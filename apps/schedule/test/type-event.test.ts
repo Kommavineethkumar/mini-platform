@@ -375,3 +375,29 @@ describe("a weekday that comes back, and the day it starts", () => {
     expect(read("Bake sale 5/2", false)[1]).toBe("2027-05-02");
   });
 });
+
+describe("the last day of a month, and a weekday of it", () => {
+  const at = (line: string, now = NOW) => { const t = read(line, now); return [t.title, t.day === null ? "" : dayKey(t.day), t.repeat, t.notes.length]; };
+  const january = new Date(2027, 0, 30, 10).getTime(), april = new Date(2027, 3, 12, 10).getTime();
+
+  it("is the date it names, not today with the words left in the title", () => {
+    expect(at("Rent on the last day of the month")).toEqual(["Rent", "2024-02-29", "none", 0]);
+    expect(at("Demo last Friday of the month 4pm")).toEqual(["Demo", "2024-02-23", "none", 0]);
+    expect(at("Lunch third Thursday of this month", january)).toEqual(["Lunch", "2027-02-18", "none", 0]);
+    expect(at("Last day of term")).toEqual(["Last day of term", "", "none", 0]);
+  });
+
+  it("comes back on the last day of every month, long or short, from the first 31st on", () => {
+    for (const line of ["Rent every month on the last day", "Rent monthly on the last day", "Rent on the last day of every month"]) {
+      expect(at(line, january), line).toEqual(["Rent", "2027-01-31", "monthly", 0]);
+      expect(read(line, april).notes, line).toEqual([expect.stringMatching(/^An event on the last day of every month begins in a month of 31 days, so the first one is .*31/)]);
+    }
+  });
+
+  it("says that a weekday of the month does not come back by itself", () => {
+    expect(at("Sync every first Monday of the month at 10", january)).toEqual(["Sync", "2027-02-01", "none", 1]);
+    expect(read("Sync on the second Tuesday of every month", january)).toMatchObject({ title: "Sync", notes: ["Schedule repeats on a date, not on “the second Tuesday of every month”, so this is the next one only."] });
+    // Every other Friday is another thing.
+    expect(at("Every second Friday review", january)).toEqual(["review", "2027-02-05", "weekly", 0]);
+  });
+});
