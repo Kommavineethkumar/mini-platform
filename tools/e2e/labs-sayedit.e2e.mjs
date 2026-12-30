@@ -327,6 +327,8 @@ try {
     await usual();
     const before = await usual();
     await caret(o, 60_002);
+    // Until the colours have been worked out down to here, every key spends up to 20 ms on them, with or without a proposal.
+    await until("the colours have reached the end", async () => (await usual()) < before * 1.5 + 5);
     await page.keyboard.press(SAY);
     model.answer("export function last() {\n  return 2;\n}");
     await page.keyboard.type("return 2"); await page.keyboard.press("Enter");
