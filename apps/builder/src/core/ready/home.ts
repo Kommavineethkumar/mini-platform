@@ -43,7 +43,7 @@ function aisleFor(item) {
   const words = item.toLowerCase();
   // Where the same thing was put the last time comes first.
   const before = rows("items").filter((r) => !r.demo).reverse().find((r) => r.item.toLowerCase() === words);
-  return before?.aisle || AISLES.find((a) => (AISLE_WORDS[a] || "").split(" ").some((w) => w && words.split(/[^\\p{L}]+/u).some((x) => x.startsWith(w)))) || "Other";
+  return before?.aisle || AISLES.find((a) => (AISLE_WORDS[a] || "").split(" ").some((w) => w && words.split(/[^\\p{L}]+/u).some((x) => x.startsWith(w)))) || (AISLES.includes("Other") ? "Other" : AISLES[0]);
 }
 /** "2 lemons" is two of them; "500 g flour" is an amount and a thing. */
 function fromWords(text) {
@@ -123,7 +123,7 @@ const budget: ReadySpec = {
   headline: js("() => `${money(sum(spentIn(today().slice(0, 7))))} spent in ${monthWords(today().slice(0, 7))}`"),
   helpers: js(`/** The month the overview is about: "2026-03". */
 let shownMonth = today().slice(0, 7);
-const sum = (records) => records.reduce((n, r) => n + r.amount, 0);
+const sum = (records) => Math.round(records.reduce((n, r) => n + r.amount, 0) * 100) / 100;
 const unpaid = (r) => r.paid === "To pay";
 const spentIn = (m) => rows("spending").filter((r) => !unpaid(r) && r.date.startsWith(m));
 const toPayIn = (m) => rows("spending").filter((r) => unpaid(r) && r.date.startsWith(m));

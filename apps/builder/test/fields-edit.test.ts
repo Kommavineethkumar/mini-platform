@@ -14,6 +14,7 @@ import { composeApp } from "../src/core/ready/compose";
 import { HOME } from "../src/core/ready/home";
 import { WORK } from "../src/core/ready/work";
 import script from "../src/core/ready/app.txt?raw";
+import { openApp } from "./smokeRun";
 
 const spec = (id: string) => { const s = [...WORK, ...HOME].find((x) => x.id === id); if (!s) throw new Error(id); return s; };
 const pageOf = (id: string) => composeApp(spec(id)).html;
@@ -244,5 +245,28 @@ describe("a field that has another name than before", () => {
     const back = done(more, edit(read(more), t.name, (rows) => [...rows, gone]));
     expect(field(back, "extraWords")?.moved).toBeUndefined();
     expect(field(back, gone.id)).toBeDefined();
+  });
+});
+
+describe("what a list needs to be ticked off", () => {
+  it("the field that a tick sets stays, and so does a word that the app sets by itself, under any name", () => {
+    expect(read(pageOf("equipment")).find((t) => t.name === "loans")?.rows.find((r) => r.id === "returned")?.stays).toBe("Ticking one off sets it");
+    expect(read(pageOf("equipment")).find((t) => t.name === "loans")?.rows.find((r) => r.id === "since")?.stays).toBeUndefined();
+    const budget = pageOf("budget"), without = (one: string) => edit(read(budget), "spending", (rows) => rows.map((r) => (r.id === "paid" ? { ...r, options: [...(r.options ?? []).filter((o) => o.word !== one), newWord("Owed")] } : r)));
+    expect(problem(budget, without("To pay"))).toBe("“To pay” has to stay: the app sets it by itself. It can have another word.");
+    expect(problem(budget, edit(read(budget), "spending", word("paid", "To pay", "Open")))).toBeNull();
+    // Words that only sort or colour may go.
+    const shop = pageOf("shopping");
+    expect(problem(shop, edit(read(shop), "items", (rows) => rows.map((r) => (r.id === "aisle" ? { ...r, options: r.options?.slice(0, 3) } : r))))).toBeNull();
+  });
+  it("a shopping list without Other still takes what fits no aisle", async () => {
+    const shop = pageOf("shopping"), html = done(shop, edit(read(shop), "items", (rows) => rows.map((r) => (r.id === "aisle" ? { ...r, options: r.options?.filter((o) => o.word !== "Other") } : r))));
+    const { win, close } = await openApp(html, {});
+    try {
+      (win.document.getElementById("quick-text") as unknown as HTMLInputElement).value = "Dog food";
+      (win.document.getElementById("quick-form") as unknown as HTMLElement).dispatchEvent(new win.Event("submit", { cancelable: true }) as unknown as Event);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(win.document.querySelector("main")?.textContent).toContain("Dog food");
+    } finally { await close(); }
   });
 });

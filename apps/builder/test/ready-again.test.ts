@@ -73,6 +73,14 @@ describe("what comes back in the ready-made apps", { timeout: 30_000 }, () => {
     await wait(() => expect(own(items).map((r) => [r.item, r.got])).toEqual(expect.arrayContaining([["Milk", false], ["Batteries", false]])));
     expect(own(items)).toHaveLength(2);
   });
+  it("budget: a category that is spent to the cent is not over", async () => {
+    const h = await alone("budget"), { categories, spending } = h.kept as Record<string, Table>;
+    const home = categories.add({ name: "Home", monthlyLimit: 107 });
+    for (const [what, amount] of [["Paint", 35.7], ["Lamp", 35.6], ["Screws", 35.7]] as const) spending.add({ what, amount, category: home.id, date: day(0), paid: "Paid" });
+    await h.press("Overview");
+    await wait(() => expect(h.text()).toContain("$107 of $107"));
+    expect(h.text()).toContain("$0 left");
+  });
   it("shopping: Undo takes the next one back", async () => {
     const h = await alone("shopping"), items = h.kept.items as Table;
     const milk = items.add({ item: "Milk", aisle: "Milk and eggs", repeats: "Every week" });

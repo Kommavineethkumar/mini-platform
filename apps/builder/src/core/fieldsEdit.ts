@@ -69,6 +69,8 @@ function staysFor(html: string, tables: readonly TableSpec[], t: TableSpec, f: T
   if (f.name === t.title) return `It names each ${t.one}`;
   if (f.type === "link") return `It joins ${t.many} to ${tables.find((x) => x.name === f.table)?.many ?? "another list"}`;
   if (new RegExp(`\\b(?:by|date|end|sum): "${f.name}"`).test(html)) return "A screen goes by it";
+  // Without it the box in front of each row would be there and do nothing.
+  if (new RegExp(`\\btick: \\(r?\\) => \\(\\{[^\\n]*?\\b${f.name}: `).test(html)) return "Ticking one off sets it";
   if (f.name === t.repeats?.date || f.name === t.repeats?.status) return `It says when the next ${t.one} comes`;
   // The app's own script was written for a value that is always there.
   if (f.required && !added) return "The app needs it";
@@ -216,6 +218,12 @@ export function followWord(html: string, tables: readonly TableSpec[], field: Ta
   return head + own(parts[1]) + rest(parts[2]) + own(parts[3]) + rest(parts[4]);
 }
 
+/** Whether the app's script gives a field this word: a tick, or a button for what comes next. Its examples do not count. */
+function setsWord(html: string, field: string, word: string): boolean {
+  const start = html.indexOf("// ---- What this app keeps"), script = html.slice(start).replace(/\n\/\/ ---- Examples [\s\S]*?(?=\n\/\/ ---- Views )/, "");
+  return start >= 0 && new RegExp(`\\b${field}: [^\\n,}]*"${esc(word)}"`).test(script);
+}
+
 /**
  * The page with its fields as `next` has them. `taken`: names of fields that earlier versions had with another kind (`${table}.${name}
  * ${kind}`), so that a new field never reads what one of those left in the records. Says what is wrong instead when a row does not work.
@@ -250,6 +258,8 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
       if (label && label !== plainName(key)) labels[key] = label; else delete labels[key];
       const choice = r.type === "choice" && !old?.repeat ? wordChange(old, r) : undefined;
       if (choice?.problem) return { problem: choice.problem };
+      const needed = choice && old?.options?.find((w) => !(r.options ?? []).some((o) => o.id === `${old.name}|${w}` && tidy(o.word)) && setsWord(html, old.name, w));
+      if (needed) return { problem: `“${needed}” has to stay: the app sets it by itself. It can have another word.` };
       if (choice && Object.keys(choice.before).length) was[key] = choice.before; else delete was[key];
       const kind = typeText(r, choice?.words ?? [], old, keyOf);
       fields[key] = old && (old.repeat || kind === typeText(rowOf(html, tables, t, old, false), old.options ?? [], old, (id) => id)) ? (def.fields[key] as string) : kind;

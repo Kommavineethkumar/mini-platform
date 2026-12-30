@@ -16,7 +16,8 @@ a list of one's own.
   **Cancel** puts the app back. Another tool waits until one of the two is pressed.
 - A field the app's own script reads keeps its kind, or one that reads the same (text to long text). One that was added by hand can be any kind.
 - A new field can be **worked out** from others: "Price times Amount" ([builder-worked-out](builder-worked-out.md)).
-- What names a record, joins two lists, has a screen go by it, or must always be there for the app stays, and the menu says so.
+- What names a record, joins two lists, has a screen go by it, is set by a tick, or must always be there for the app stays, and the menu says so.
+  So does a word that the app sets by itself ("To check", once something is fixed). It can have another word.
 
 - **Your other apps can use these**: a switch under the fields of a list, with what another app would get of it. It is in the declaration alone
   (`"shareData": false`), so it also works in an app whose script draws its fields itself ([made-app-records](made-app-records.md)).
