@@ -133,10 +133,11 @@ export function stopped(h: Habit, on: boolean, today: number): Habit {
   if (since === undefined) return h;
   // Taken up again on the same day: as if it was never stopped, still paused if it was.
   if (since === today) return rest;
-  const open = h.pauses.find((p) => p.to === undefined);
+  // One that was planned for a day still to come has not begun, and stays planned.
+  const open = h.pauses.find((p) => p.to === undefined && p.from <= today);
   const from = Math.min(open?.from ?? since, since);
   const ended = h.pauses.filter((p) => p !== open);
-  return { ...rest, pauses: [...ended, { from, to: today }] };
+  return { ...rest, pauses: [...ended, { from, to: today }].sort((a, b) => a.from - b.from) };
 }
 
 /** The one habit meant. An exact name wins over a part of one; when several fit, the answer names them. */

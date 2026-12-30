@@ -126,6 +126,17 @@ describe("runs", () => {
     for (const [from, until] of [["2026-12-23", "2027-01-04"], ["2027-01-04", "2027-01-04"], ["2027-01-04", "2026-12-28"], ["soon", undefined]]) expect(() => pausedFrom(habit(), from, until, TODAY)).toThrow();
     expect(() => pausedFrom(paused(habit(), true, TODAY), "2027-01-04", undefined, TODAY)).toThrow("paused then already"); expect(() => pausedFrom(stopped(habit(), true, TODAY), "2027-01-04", undefined, TODAY)).toThrow("is stopped");
   });
+  it("says since when it is paused when Start again was taken back", () => {
+    const back = paused(paused(paused(habit(), true, D("2026-12-20")), false, TODAY), true, TODAY);
+    expect(habitView(back, marks(), TODAY).note).toBe("Paused since Sunday 20 December");
+  });
+  it("a pause planned for later is still planned when the habit was stopped and is tracked again", () => {
+    const planned = pausedFrom(habit(), "2027-01-10", undefined, TODAY), on = stopped(stopped(planned, true, TODAY), false, D("2026-12-28"));
+    expect(on.pauses).toEqual([{ from: TODAY, to: D("2026-12-28") }, { from: D("2027-01-10") }]);
+    expect(habitView(on, marks(), D("2026-12-28"))).toMatchObject({ status: "active", nextPause: { from: "2027-01-10" } });
+    // Begun while it was stopped, it is over: tracking it again is what the person asked for.
+    expect(habitView(stopped(stopped(planned, true, TODAY), false, D("2027-01-12")), marks(), D("2027-01-12"))).toMatchObject({ status: "active" });
+  });
   it("counts weeks for a number of times a week; the week that is on does not end it, and a week with a day off is not held against it", () => {
     const h = habit({ times: 2 });
     const three = ["2026-11-30", "2026-12-06", "2026-12-08", "2026-12-09", "2026-12-14", "2026-12-20"];

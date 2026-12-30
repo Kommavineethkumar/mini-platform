@@ -158,6 +158,12 @@ export const pauseOn = (h: Habit, day: number): Pause | undefined => h.pauses.fi
 /** The pause that has not begun yet. */
 export const plannedPause = (h: Habit, today: number): Pause | undefined => h.pauses.find((p) => p.from > today);
 export const pausedOn = (h: Habit, day: number): boolean => pauseOn(h, day) !== undefined;
+/** The first day of the break that is on. Two that follow on each other, as after Start again was taken back, are one. */
+function pausedSince(h: Habit, day: number): number | undefined {
+  let since: number | undefined;
+  for (let p = pauseOn(h, day); p; p = pauseOn(h, p.from - 1)) since = p.from;
+  return since;
+}
 /** Started and not stopped, whether or not the day was off. */
 const keptOn = (h: Habit, day: number): boolean => day >= h.from && (h.stopped === undefined || day < h.stopped);
 /** Asked for on that day at all: started, not stopped, not paused, and not a day off. */
@@ -393,7 +399,7 @@ function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number
   const on = (words: string, day: number | undefined) => (day === undefined || day === today ? `${words.split(" ")[0]} today` : `${words} ${longDate(day, today)}`);
   if (v.status === "stopped") return on("Stopped on", h.stopped);
   if (v.status === "paused" && v.pausedUntil) return `Paused until ${longDate(parseDate(v.pausedUntil) ?? today, today)}`;
-  if (v.status === "paused") return on("Paused since", h.pauses.find((p) => p.to === undefined || today < p.to)?.from);
+  if (v.status === "paused") return on("Paused since", pausedSince(h, today));
   if (v.status === "later") return on("Starts on", h.from);
   if (v.today.state === "unread") return `The ticks of ${yearOf(today)} could not be read`;
   const now = v.today.state === "skipped" ? "Skipped today" : v.today.state === "dayoff" ? "Day off today"
