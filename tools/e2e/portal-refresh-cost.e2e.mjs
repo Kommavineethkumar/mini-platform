@@ -17,7 +17,8 @@
 // Scenarios, each run `--runs` times (default 3): one change (a task assigned to Alice), and 10 such changes in 2 s
 // (one every 200 ms). Each run reports every GET by path, so a resource fetched twice shows by name.
 //
-// Upper bounds (Step 4 of the task): the per-run portal GET count may not exceed MAX_ONE / MAX_BURST. A bound of
+// Upper bounds (Step 4 of the task): the per-run count of GETs from the Portal app may not exceed MAX_ONE / MAX_BURST, and
+// Mini's own inbox around it (ui/shell/src/state/inbox.ts) has MAX_SHELL_ONE / MAX_SHELL_BURST of its own. A bound of
 // null only records. Exit code 0 when every check passed. Results: <out>/report.json.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -31,6 +32,9 @@ import { fileURLToPath } from "node:url";
 // The burst bound is the highest of those runs, since where the 400 ms coalescer splits a 2 s burst varies.
 const MAX_ONE = 4;
 const MAX_BURST = 16;
+// The shell reads the person's notifications once for what comes together, and at least every 2 s while changes keep coming.
+const MAX_SHELL_ONE = 1;
+const MAX_SHELL_BURST = 2;
 const QUIET_MS = 2000, WINDOW_MS = 3000, LATE_MS = 2000, BURST = 10, BURST_SPACING_MS = 200;
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -162,10 +166,11 @@ const between = (a, b) => gets.filter((g) => g.t >= a && g.t < b);
 const quiet = () => until(`${QUIET_MS} ms without a Portal GET`, async () => Date.now() - (gets.filter((g) => isPortalApi(g.path)).at(-1)?.t ?? 0) >= QUIET_MS, 30000, 100);
 const tally = (list) => { const m = new Map(); for (const g of list) m.set(g.path, (m.get(g.path) ?? 0) + 1); return Object.fromEntries([...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))); };
 function summarise(t0, tEnd) {
-  const inWindow = between(t0, tEnd), late = between(tEnd, tEnd + LATE_MS).filter((g) => isPortalApi(g.path));
-  const portal = inWindow.filter((g) => isPortalApi(g.path)), other = inWindow.filter((g) => !isPortalApi(g.path));
+  const inWindow = between(t0, tEnd), fromShell = (g) => isPortalApi(g.path) && g.from === "/";
+  const late = between(tEnd, tEnd + LATE_MS).filter((g) => isPortalApi(g.path));
+  const portal = inWindow.filter((g) => isPortalApi(g.path) && !fromShell(g)), shell = inWindow.filter(fromShell), other = inWindow.filter((g) => !isPortalApi(g.path));
   const byPath = tally(portal);
-  return { portalGets: portal.length, distinctPaths: Object.keys(byPath).length, fetchedMoreThanOnce: Object.entries(byPath).filter(([, n]) => n > 1).map(([p, n]) => `${p} x${n}`), byPath, otherGets: tally(other), lateGets: tally(late), timeline: portal.map((g) => `+${g.t - t0} ms ${g.path} (frame ${g.from})`) };
+  return { portalGets: portal.length, shellGets: shell.length, shellByPath: tally(shell), distinctPaths: Object.keys(byPath).length, fetchedMoreThanOnce: Object.entries(byPath).filter(([, n]) => n > 1).map(([p, n]) => `${p} x${n}`), byPath, otherGets: tally(other), lateGets: tally(late), timeline: portal.map((g) => `+${g.t - t0} ms ${g.path} (frame ${g.from})`) };
 }
 
 async function main() {
@@ -216,9 +221,10 @@ async function main() {
       await sleep(WINDOW_MS + LATE_MS - (Date.now() - t0));
       const s = summarise(t0, t0 + WINDOW_MS);
       results.one.push(s);
-      say(`  one change run ${i}: ${s.portalGets} portal GETs, ${s.distinctPaths} distinct; twice or more: ${s.fetchedMoreThanOnce.join(", ") || "none"}`);
+      say(`  one change run ${i}: ${s.portalGets} portal GETs, ${s.distinctPaths} distinct, and ${s.shellGets} from the shell; twice or more: ${s.fetchedMoreThanOnce.join(", ") || "none"}`);
       must(await frame.getByText(title).count(), "the new task should be on the open Home screen (live refresh)", s);
       must(!Object.keys(s.lateGets).length, `Portal GETs arrived after the ${WINDOW_MS} ms window; the window is too short`, s);
+      must(s.shellGets <= MAX_SHELL_ONE, `one change caused ${s.shellGets} GETs from Mini's own inbox, above the bound ${MAX_SHELL_ONE}`, s);
       if (MAX_ONE !== null) must(s.portalGets <= MAX_ONE, `one change caused ${s.portalGets} portal GETs, above the bound ${MAX_ONE}`, s);
       return s;
     });
@@ -235,9 +241,10 @@ async function main() {
       await sleep(WINDOW_MS + LATE_MS);
       const s = { ...summarise(t0, tLast + WINDOW_MS), spreadMs: tLast - t0 };
       results.burst.push(s);
-      say(`  burst run ${i}: ${s.portalGets} portal GETs over ${s.spreadMs} ms of changes, ${s.distinctPaths} distinct; twice or more: ${s.fetchedMoreThanOnce.join(", ") || "none"}`);
+      say(`  burst run ${i}: ${s.portalGets} portal GETs over ${s.spreadMs} ms of changes, ${s.distinctPaths} distinct, and ${s.shellGets} from the shell; twice or more: ${s.fetchedMoreThanOnce.join(", ") || "none"}`);
       must(await frame.getByText(`Cost burst ${run}-${i}-${BURST - 1}`).count(), "the last task of the burst should be on the open Home screen", s);
       must(!Object.keys(s.lateGets).length, `Portal GETs arrived after the ${WINDOW_MS} ms window; the window is too short`, s);
+      must(s.shellGets <= MAX_SHELL_BURST, `${BURST} changes caused ${s.shellGets} GETs from Mini's own inbox, above the bound ${MAX_SHELL_BURST}`, s);
       if (MAX_BURST !== null) must(s.portalGets <= MAX_BURST, `${BURST} changes caused ${s.portalGets} portal GETs, above the bound ${MAX_BURST}`, s);
       return s;
     });
@@ -253,7 +260,7 @@ finally {
   await result.browser?.close().catch(() => {});
   await stopAll();
   const failed = checks.filter((c) => c.status !== "ok");
-  writeFileSync(join(out, "report.json"), JSON.stringify({ run, bounds: { one: MAX_ONE, burst: MAX_BURST }, window: { QUIET_MS, WINDOW_MS, LATE_MS, BURST, BURST_SPACING_MS }, homeLoad: result.homeLoad ?? null, counts: result.counts ?? null, checks }, null, 2));
+  writeFileSync(join(out, "report.json"), JSON.stringify({ run, bounds: { one: MAX_ONE, burst: MAX_BURST, shellOne: MAX_SHELL_ONE, shellBurst: MAX_SHELL_BURST }, window: { QUIET_MS, WINDOW_MS, LATE_MS, BURST, BURST_SPACING_MS }, homeLoad: result.homeLoad ?? null, counts: result.counts ?? null, checks }, null, 2));
   if (failed.length) for (const p of procs) writeFileSync(join(out, `${p.label}.log`), redact(p.log));
   say(`${checks.length - failed.length}/${checks.length} checks ok; report in ${out}`);
   rmSync(tmpRoot, { recursive: true, force: true });
