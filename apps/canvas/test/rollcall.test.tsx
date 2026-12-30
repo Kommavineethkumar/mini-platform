@@ -228,6 +228,18 @@ describe("the Roll call list", () => {
     expect(host.querySelector("button")).toBeNull();
   });
 
+  it("closes with Escape while the keyboard is still on the board, which keeps it", () => {
+    act(() => { render(<><button type="button" id="board">Board</button><RollCall rows={rows} go={() => {}} /></>, host); });
+    const board = host.querySelector<HTMLButtonElement>("#board"), opener = host.querySelector<HTMLButtonElement>(".rollcall-open"), told = vi.fn();
+    act(() => opener?.click());
+    board?.focus();
+    board?.addEventListener("keydown", told);
+    act(() => { board?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(opener?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(board);
+    expect(told).not.toHaveBeenCalled(); // the board does not let go of its selection as well
+  });
+
   it("draws nothing with nobody here", () => {
     act(() => { render(<RollCall rows={[]} go={() => {}} />, host); });
     expect(host.innerHTML).toBe("");

@@ -59,11 +59,16 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); button.current?.focus(); } };
+    // From the board too: a press on the faces leaves the keyboard there (keymap.ts keepBoardKeys).
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.stopPropagation(); setOpen(false);
+      const has = document.activeElement;
+      if (!has || has === document.body || wrap.current?.contains(has)) button.current?.focus();
+    };
     document.addEventListener("pointerdown", away, true);
-    wrap.current?.addEventListener("keydown", key);
-    const el = wrap.current;
-    return () => { document.removeEventListener("pointerdown", away, true); el?.removeEventListener("keydown", key); };
+    document.addEventListener("keydown", key, true);
+    return () => { document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", key, true); };
   }, [open]);
   if (!p.rows.length) return p.door ? <div class="rollcall">{p.door(() => {})}</div> : null;
   const who = peopleOf(p.rows), n = who.length, faces = p.faces ?? 3;
