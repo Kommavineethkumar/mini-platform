@@ -134,6 +134,14 @@ describe("Limits", () => {
     await press("Clear the record");
     expect(kept()).toMatchObject({ on: true, episodes: [], limits: { mem: { at: GB } } });
   });
+  it("saves only the limits that were changed, and leaves what the Agent set meanwhile", async () => {
+    const { kept, kv } = await mount({ alerts: on });
+    await press("Change limits…");
+    kv.set(ALERTS_KEY, packAlerts({ ...on, limits: { ...on.limits, disk: { at: 20 * GB, since: NOW } } })); kv.set(ALERTS_TURN_KEY, 2);
+    await act(async () => { const s = must(card().querySelector<HTMLInputElement>("input[type=range]")); s.value = String(2 * GB); s.dispatchEvent(new Event("input", { bubbles: true })); await settle(); });
+    await press("Save"); await later();
+    expect(kept().limits).toEqual({ mem: { at: 2 * GB, since: NOW }, cpu: null, disk: { at: 20 * GB, since: NOW } });
+  });
   it("moves nothing by itself", () => {
     expect(readFileSync(`${import.meta.dirname}/../src/alerts/alerts.css`, "utf8")).not.toMatch(/\b(transition|animation)\s*:/);
   });

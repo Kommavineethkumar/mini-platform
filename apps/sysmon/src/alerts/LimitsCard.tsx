@@ -21,7 +21,7 @@ const short = (v: number, what: What) => (what === "cpu" ? pct(v) : bytes(v));
 type Draft = Record<What, { on: boolean; at: number }>;
 
 /** Choosing the limits: one row for each, with what is usual drawn under the slider. */
-function Form({ alerts, live, first, busy, onSave, onCancel }: { alerts: Alerts; live: LimitsProps["live"]; first: boolean; busy: boolean; onSave: (at: Record<What, number | null>) => void; onCancel: () => void }) {
+function Form({ alerts, live, first, busy, onSave, onCancel }: { alerts: Alerts; live: LimitsProps["live"]; first: boolean; busy: boolean; /** Of limits that are on, only the ones that were changed. */ onSave: (at: Partial<Record<What, number | null>>) => void; onCancel: () => void }) {
   const record = alerts.feed.record, snap = live.snap, now = nowOf(live, alerts.feed) ?? { mem: 0, cpu: 0, disk: null };
   const computer = { memory: snap?.host.totalMemoryBytes ?? 8 * 1024 ** 3, cores: snap?.host.cores ?? 1 };
   // Where it starts, and how far each slider goes, are settled when the choosing opens: neither moves under a person's hand.
@@ -36,6 +36,10 @@ function Form({ alerts, live, first, busy, onSave, onCancel }: { alerts: Alerts;
   useLayoutEffect(() => { form.current?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true }); form.current?.closest("section")?.scrollIntoView?.({ block: "nearest" }); }, []);
   const set = (w: What, next: Partial<Draft[What]>) => setDraft((d) => ({ ...d, [w]: { ...d[w], ...next } }));
   const none = WHATS.every((w) => !draft[w].on), differs = WHATS.some((w) => draft[w].on && draft[w].at !== start.suggested.at[w]);
+  const save = () => {
+    const of = (d: Draft, w: What) => (d[w].on ? d[w].at : null);
+    onSave(Object.fromEntries(WHATS.filter((w) => first || of(draft, w) !== of(start.draft, w)).map((w) => [w, of(draft, w)])));
+  };
   const since = record?.slots[0]?.from, days = since ? Math.round((alerts.now() - since) / DAY) : 0;
   const about = (w: What): string => {
     const u = usual[w];
@@ -44,7 +48,7 @@ function Form({ alerts, live, first, busy, onSave, onCancel }: { alerts: Alerts;
     return w === "mem" ? `${often}This limit is ${share(draft.mem.at, computer.memory)} of this computer's memory.` : `${often}100% is one processor core kept fully busy; this computer has ${plural(computer.cores, "core")}.`;
   };
   return (
-    <form ref={form} class="lim-form" aria-label={first ? "Set limits" : "Change limits"} onSubmit={(e) => { e.preventDefault(); if (!none && !busy) onSave({ mem: draft.mem.on ? draft.mem.at : null, cpu: draft.cpu.on ? draft.cpu.at : null, disk: draft.disk.on ? draft.disk.at : null }); }}
+    <form ref={form} class="lim-form" aria-label={first ? "Set limits" : "Change limits"} onSubmit={(e) => { e.preventDefault(); if (!none && !busy) save(); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <p class="muted lim-small">{start.own ? (first ? "These are the limits you had." : "What you change counts from when you save it.")
         : start.suggested.learned ? `These start well above what is usual for Mini here, going by ${days > 1 ? `the last ${plural(Math.min(7, days), "day")}` : "the last hours"}.`

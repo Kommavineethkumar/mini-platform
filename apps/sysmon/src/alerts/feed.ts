@@ -49,7 +49,11 @@ export class Alerts {
     this.failed = false;
     this.notify();
   }
-  setLimits(at: Record<What, number | null>): Promise<void> { const now = this.now(); return this.change((s) => withLimits(s, at, now)); }
+  /** One that is not named stays as it is kept, which may be newer than what this page shows. */
+  setLimits(at: Partial<Record<What, number | null>>): Promise<void> {
+    const now = this.now(), of = (s: AlertState, w: What) => { const v = at[w]; return v === undefined ? s.limits[w]?.at ?? null : v; };
+    return this.change((s) => withLimits(s, { mem: of(s, "mem"), cpu: of(s, "cpu"), disk: of(s, "disk") }, now));
+  }
   turnOff(): Promise<void> { const now = this.now(); return this.change((s) => turnedOff(s, now)); }
   /** 0 ends it. It ends by itself too: the look compares it with the time. */
   quiet(until: number): Promise<void> { return this.change((s) => ({ ...s, quietUntil: until })); }
