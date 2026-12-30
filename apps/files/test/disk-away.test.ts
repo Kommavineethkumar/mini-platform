@@ -30,3 +30,21 @@ it.each([
   await expect(call(f, undo)).resolves.toMatchObject({ leftCount: 0 });
   await expect(call(f, undo)).rejects.toMatchObject({ code: "not_found" });
 });
+
+it("keeps what Trash knows when it is emptied while the disk is away, and clears it when only the Trash folder was deleted", async () => {
+  const f = fakeCtx({ "a.md": "a", "b.md": "b" });
+  await worker["files.trash.v1"]({ path: "a.md" }, f.ctx);
+  const back = away(f), held = async () => (await worker["files.trash.list.v1"](undefined, f.ctx)).items.map((i) => i.from);
+  await expect(worker["files.trash.empty.v1"](undefined, f.ctx)).rejects.toMatchObject({ code: "not_found", message: "The workspace folder is empty right now, so Trash was not emptied. If it is on another disk, connect it and try again." });
+  expect(await held()).toEqual(["a.md"]);
+  back();
+  const [item] = (await worker["files.trash.list.v1"](undefined, f.ctx)).items;
+  await worker["files.trash.restore.v1"]({ id: item!.id }, f.ctx);
+  expect(f.files.get("a.md")?.content).toBe("a");
+  // Somebody deleted the Trash folder itself: what it held is gone, and the list can be cleared.
+  await worker["files.trash.v1"]({ path: "a.md" }, f.ctx);
+  for (const path of [...f.files.keys()]) if (path !== "b.md") f.files.delete(path);
+  f.dirs.clear();
+  await expect(worker["files.trash.empty.v1"](undefined, f.ctx)).resolves.toEqual({ removed: 0 });
+  expect(await held()).toEqual([]);
+});

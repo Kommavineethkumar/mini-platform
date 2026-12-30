@@ -886,6 +886,8 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   async "files.trash.empty.v1"(_input, ctx) {
     let slots: EntryWire[] = [];
     if ((await stat(ctx, TRASH_DIR)).exists) slots = (await listWire(ctx, TRASH_DIR)).filter((entry) => entry.name !== ".gitignore");
+    // With the disk away its place is there and empty: what Files knows of Trash is needed when it is back.
+    else if ((await kv.keys(ctx, TRASH_PREFIX)).length && !(await listWire(ctx, "")).length) throw coded("not_found", "The workspace folder is empty right now, so Trash was not emptied. If it is on another disk, connect it and try again.");
     const left = new Set<string>();
     let removed = 0;
     for (const slot of slots) {
