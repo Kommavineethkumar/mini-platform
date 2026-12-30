@@ -207,3 +207,27 @@ it("is tried first on a page the person watches, or on one made up", () => {
   expect(watchesIn({})).toBeNull();
   expect(madeUp(routine, recipe() as never, now)).toMatchObject({ madeUp: true, starts: [{ event: { facts: { url: "https://example.com/" } } }] });
 });
+
+it("does not lose a change that came during a run which Mini closing cut off: the next look starts for it", async () => {
+  let going = true;
+  const t = await set({}, {}, { schedule: { onRun: () => (going ? { started: false, skipped: true, reason: "already_running" } : { started: true }) } });
+  await t.send();
+  going = false; // Mini closed, and is open again
+  expect(t.sched.get("when:apps")).toMatchObject({ enabled: true, action: "recipes.routine.arm.v1" });
+  await worker["recipes.routine.arm.v1"]({}, t.ctx);
+  expect(await t.fire()).toMatchObject({ status: "ok", why: "Because a page you watch changed: Flights to Goa" });
+  expect(t.invoked).toHaveLength(1);
+  await worker["recipes.routine.arm.v1"]({}, t.ctx);
+  expect(t.sched.has("when:apps")).toBe(false); // nothing waits, so nothing looks
+  // Nor for one that is paused or gone by then.
+  for (const then of [{ ...t.routine, enabled: false, pausedReason: "Why" }, undefined]) {
+    going = true;
+    await t.send();
+    going = false;
+    if (then) t.store.set(`routine:${t.routine.id}`, then); else t.store.delete(`routine:${t.routine.id}`);
+    await worker["recipes.routine.arm.v1"]({}, t.ctx);
+    if (then) { expect(t.history()[0]).toMatchObject({ missed: { why: "paused" } }); t.store.set(`routine:${t.routine.id}`, t.routine); }
+    expect([t.sched.has("when:apps"), [...t.store.keys()].some((k) => k.startsWith("event-next:"))]).toEqual([false, false]);
+  }
+  expect(t.invoked).toHaveLength(1);
+});

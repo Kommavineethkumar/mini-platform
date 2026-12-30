@@ -741,6 +741,7 @@ async function offerPage(ctx: WorkerCtx, routine: Routine, watchId: string, sent
   // Several pages are looked at one after the other, so another one often changed while a run is going, or waits for the person: it
   // waits for its turn. Of one page that changed twice meanwhile, the later news is kept.
   await kv.set(ctx, pageKey(HELD_KEY, routine.id, watchId), sent);
+  await looking.tick(ctx).catch((e: unknown) => ctx.log("hourly look not set", errText(e))); // should that run never come to its end
   return "started";
 }
 
@@ -771,9 +772,14 @@ async function nextPage(ctx: WorkerCtx, routine: Routine): Promise<SentEvent | u
 /** Start a routine for the first thing that waits, when no run of it is going or waits. */
 async function goOnWith(ctx: WorkerCtx, id: string): Promise<void> {
   const routine = await kv.get<Routine>(ctx, KEY.routine + id);
-  if (!routine) { await kv.del(ctx, KEY.next + id); return; }
+  const page = routine?.triggerOnEvent === PAGE_EVENT;
+  if (!routine) await kv.del(ctx, KEY.next + id);
+  if (!page && (await kv.keys(ctx, pageKey(HELD_KEY, id))).length) await forgetPages(ctx, id);
+  if (!routine) return;
+  // Paused while a page's change waited: it does not come late, as after a run (fireHeld).
+  if (page && !routine.enabled) { for (let sent = await nextPage(ctx, routine); sent; sent = await nextPage(ctx, routine)) if (routine.pausedReason) await noteMissed(ctx, id, "paused", happenedOf(sent).facts); }
   if (!routine.enabled || isPaused(await pauseAll(ctx), Date.now()) || await routineWaits(store(ctx), id, Date.now(), () => findRecipe(ctx, routine.recipeId))) return;
-  const page = routine.triggerOnEvent === PAGE_EVENT, next = page ? await nextPage(ctx, routine) : await nextFor(ctx, routine);
+  const next = page ? await nextPage(ctx, routine) : await nextFor(ctx, routine);
   if (!next) return;
   const did = await startForEvent(ctx, id, { ...next, at: Date.now() }).catch((e: unknown) => { ctx.log("event held", errText(e)); return "busy" as const; });
   if (did === "busy" && page) await kv.set(ctx, pageKey(HELD_KEY, id, readPageChange(next.payload)?.watchId), next);

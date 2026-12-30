@@ -6,6 +6,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { KEY, type Routine } from "./core";
 import { type Told, dayAt, isLookedFor, isTime, lookFor, newTo } from "./appLooks";
 import { eventWhen, knownEvent } from "./events";
+import { HELD_KEY } from "./pageChange";
 import type { SentEvent } from "./eventStart";
 import { LOOK_EVERY, readRecordStart } from "./recordStart";
 import { beginRecord, isRecordRoutine, lookForRecord, sentRecord } from "./recordWork";
@@ -40,6 +41,11 @@ export interface LookDeps {
 const codeOf = (e: unknown): string => (e as { code?: string } | null)?.code ?? "";
 
 export function lookHost(d: LookDeps) {
+  /** The routines something waits for: an app's event, or a page that changed while a run was going (`event-next:<routine>:<page>`). */
+  const waiting = async (ctx: WorkerCtx): Promise<string[]> => [...new Set([
+    ...(await d.keys(ctx, KEY.next)).map((k) => k.slice(KEY.next.length)), ...(await d.keys(ctx, HELD_KEY)).map((k) => k.slice(HELD_KEY.length).split(":")[0] ?? ""),
+  ])];
+
   /** Keep each look while a routine needs it, the hourly one also while something still waits its turn, and only then. */
   async function tick(ctx: WorkerCtx, routines?: Routine[]): Promise<void> {
     const on = (routines ?? (await d.routines(ctx))).filter((r) => r.enabled && isLookedFor(r)), made = on.filter(isRecordRoutine);
@@ -49,7 +55,7 @@ export function lookHost(d: LookDeps) {
       if (wanted && !has) await ctx.cap("schedule", "set", { id, every, catchUp: true, action: ARM_ACTION, input, label, enabled: true, pauseAfterFailures: 0 });
       else if (!wanted && has) await ctx.cap("schedule", "remove", { id }).catch((e: unknown) => { if (codeOf(e) !== "not_found") throw e; });
     };
-    await keep(LOOK, on.length > made.length || (await d.keys(ctx, KEY.next)).length > 0, LOOK_MINUTES, {}, "Look for what routines wait for in your apps");
+    await keep(LOOK, on.length > made.length || (await waiting(ctx)).length > 0, LOOK_MINUTES, {}, "Look for what routines wait for in your apps");
     await keep(LOOK_MADE, made.length > 0, LOOK_EVERY, { id: LOOK_MADE }, "Look for what routines wait for in the apps you made");
   }
 
@@ -85,9 +91,9 @@ export function lookHost(d: LookDeps) {
     await d.pause(ctx, r, why);
   }
 
-  /** What waits its turn goes on, when nothing else did. */
+  /** What waits its turn goes on, when nothing else did: the run it waited for was cut off by Mini closing, say. */
   const goOnAll = async (ctx: WorkerCtx) => {
-    for (const key of await d.keys(ctx, KEY.next)) await Promise.resolve(d.goOn(ctx, key.slice(KEY.next.length))).catch((e: unknown) => ctx.log("next one not started", codeOf(e)));
+    for (const id of await waiting(ctx)) await Promise.resolve(d.goOn(ctx, id)).catch((e: unknown) => ctx.log("next one not started", codeOf(e)));
   };
 
   /** The look at the apps the person made. Returns how many routines it looked for. */

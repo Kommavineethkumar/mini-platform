@@ -119,7 +119,7 @@ Even its name is. `KnownEvent.outside` marks such an event:
 | The recipe does something on the watched page (a click, a form), and that is the next change | That one change is left out, and the history says so (`actedOn`) |
 | The agent's part does it, or two recipes do it to each other's pages | At most 24 starts a day for one page. One more pauses the routine, and it says why |
 | A page changes every few minutes | The watcher looks every 15 minutes at most. A routine starts at most once every 10 minutes for each page (`cooldownSec`), and the same limit for a day holds |
-| Several pages have news in one go | Runs do not overlap. A page that comes while a run is going, or waits for the person's yes, waits for its end: one for each page, the latest, for a day at most. After the person's answer the next one starts |
+| Several pages have news in one go | Runs do not overlap. A page that comes while a run is going, or waits for the person's yes, waits for its end: one for each page, the latest, for a day at most. After the person's answer the next one starts. Was that run cut off by Mini closing, the hourly look (`lookHost.ts`) starts it |
 | Mini was closed | Nothing ran. The watcher finds what changed at its next look, and that is one start, however often the page changed |
 | A run failed | Five in a row pause the routine, as always. "Run again on Flights to Goa" runs it once more for the same page |
 
