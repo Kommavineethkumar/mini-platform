@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, openLabsTab, snap, startRealHost } from "./lib.mjs";
+import { check, done, openLabsTab, pressApp, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -103,7 +103,7 @@ try {
     const skip = page.getByRole("button", { name: "Skip for now" });
     if (await skip.count()) { await skip.click(); await settle(); }
   };
-  const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
+  const openApp = async (name) => { await pressApp(page, name); await settle(1500); };
   const openLabs = async () => {
     await openLabsTab(page);
     await page.waitForSelector('[data-setting="lab-customs"] [role=switch]:not([disabled])');

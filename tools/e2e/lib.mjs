@@ -192,6 +192,14 @@ export async function setPanes(page, count) {
 /** An app's button in All apps, which is open: its name may stand beside a shortcut and a line about the app. */
 export const appInAllApps = (page, name) => page.getByRole("dialog").locator("button").filter({ hasText: new RegExp(`^\\s*(Ctrl\\+\\d)?\\s*${name}`) }).last();
 
+/** Press an app's button by its `name`, as a person finds it: in the sidebar when it is pinned there, and in All apps when it is not. */
+export async function pressApp(page, name) {
+  const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
+  if (await pinned.count()) return pinned.first().click();
+  await page.getByRole("button", { name: /All apps/ }).first().click();
+  await appInAllApps(page, name).click();
+}
+
 /** The frame of `app` that shows a button called `name`. An app can have two, a bar in the dock and a pane, and a press in the bar opens its dialog in the pane. */
 export async function frameWithButton(page, app, name, ms = 15000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {

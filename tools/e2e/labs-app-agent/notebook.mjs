@@ -59,7 +59,7 @@ export default async function notebook(t) {
     await agent.getByText("Noted, saved.").nth(1).waitFor();
     await idle();
     await openMemory();
-    await sheet().getByRole("tab", { name: /^Items/ }).click();
+    await sheet().getByRole("tab", { name: /^Notes/ }).click();
     await sheet().getByLabel("Add something").fill(YOU);
     await sheet().getByLabel("Add something").press("Enter");
     await sheet().getByText(YOU).first().waitFor();
@@ -121,7 +121,7 @@ export default async function notebook(t) {
     await snap(page, "labs-app-agent-notebook-used");
 
     // Keep it: now it is sent.
-    await sheet().locator('section[aria-label="Waiting for you"] li.nb-line', { hasText: WAITING }).getByRole("button", { name: "Keep", exact: true }).click();
+    await sheet().locator('section[aria-label="Waiting for you"] li.nb-line', { hasText: WAITING }).getByRole("button", { name: `Keep: ${WAITING}`, exact: true }).click();
     await line(WAITING).waitFor();
     await until("the line to leave the waiting list", async () => (await sheet().locator('section[aria-label="Waiting for you"]').count()) === 0);
     await closeMemory();
@@ -172,8 +172,8 @@ export default async function notebook(t) {
     for (const l of harnessListeners) page.off("console", l);
     let writes = 0;
     const alert = () => sheet().locator('[role="alert"]');
-    const WRITE = /\/cap\/storage\.(kv|person)\/set/;
-    const refused = /^500 POST \/api\/v1\/cap\/storage\.(kv|person)\/set/;
+    const WRITE = /\/cap\/storage\.(kv|person)\/(?!get|list|keys|changes)/;
+    const refused = /^500 POST \/api\/v1\/cap\/storage\.(kv|person)\//;
     t.planned.push(refused);
     try {
       await page.route(WRITE, (route) => {
@@ -231,7 +231,7 @@ export default async function notebook(t) {
     await setLab("notebook", "labsNotebook", false);
     await openAgent();
     await openMemory();
-    await sheet().getByRole("tab", { name: /^Items/ }).waitFor();
+    await sheet().getByRole("tab", { name: /^Notes/ }).waitFor();
     assert.equal(await nbTab().count(), 0, "off again: Memory has no Notebook tab");
     assert.equal((await agentSettings()).labsNotebook, false);
     await closeMemory();

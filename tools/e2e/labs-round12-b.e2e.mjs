@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { appInAllApps, frameWithButton, check, done, snap, startRealHost, openLabsTab } from "./lib.mjs";
+import { appInAllApps, frameWithButton, check, done, snap, startRealHost, openLabsTab, pressApp } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -143,12 +143,7 @@ try {
   const appFrame = (appId, view, p = page) => p.frames().find((x) => !x.isDetached() && x.url().includes(`/apps/${appId}/`) && (!view || new URL(x.url()).searchParams.get("view") === view));
   /** An app's pane in Mini's own shell, opened from the sidebar as a person does. */
   const openApp = async (appId, name, view) => {
-    const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
-    if (await pinned.count()) await pinned.first().click();
-    else {
-      await page.getByRole("button", { name: /All apps/ }).first().click();
-      await appInAllApps(page, name).click();
-    }
+    await pressApp(page, name);
     return until(`the ${name} pane`, async () => {
       const f = appFrame(appId, view);
       if (!f) return undefined;

@@ -31,7 +31,8 @@ export default async function stream(t) {
       await t.delay(300);
       return box;
     };
-    const entryInPalette = () => agent.getByRole("option", { name: /Open Stream/ }).or(agent.getByText("Open Stream", { exact: true }));
+    // Not the last row, which offers to look for the typed words in every chat.
+    const entryInPalette = () => agent.getByRole("option", { name: /^Open Stream/ });
     const frameSel = 'iframe[src*="view=stream"]';
     const view = page.frameLocator(`${frameSel} >> visible=true`).first();
 
@@ -42,8 +43,6 @@ export default async function stream(t) {
 
     // On: the palette opens it.
     watch();
-    // Hovering the sidebar icon prefetches the off value. Opening Stream must see the subsequent change.
-    await page.locator('button.app-btn[aria-label="Agent"]:visible').first().hover();
     await setLab("stream", "labsStream", true);
     const box = await palette();
     await entryInPalette().first().waitFor();
@@ -91,7 +90,9 @@ export default async function stream(t) {
     await page.keyboard.press("Enter");
     await until("All to show every entry again", async () => (await entries.count()) >= 2);
 
-    // The box posts to Notes itself.
+    // The box posts to Notes itself. The notice of the switch lies over its button until it goes.
+    await page.locator(".mini-toast").getByRole("button", { name: /^(Dismiss|Close)/ }).first().click({ timeout: 2000 }).catch(() => undefined);
+    await page.locator(".mini-toast").first().waitFor({ state: "detached" }).catch(() => undefined);
     const input = view.getByPlaceholder("What are you thinking?");
     await input.fill(POSTED);
     await view.getByRole("button", { name: "Post", exact: true }).click();

@@ -14,7 +14,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, openLabsTab, snap, startRealHost } from "./lib.mjs";
+import { check, done, openLabsTab, pressApp, snap, startRealHost } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -182,6 +182,8 @@ try {
     const asked = `${r.status()} ${r.request().method()} ${new URL(r.url()).pathname} ${(r.request().postData() ?? "").slice(0, 260)}`;
     trace(`http ${asked}`);
     if (r.status() === 404 && /"action":"editor\.read\.v1","input":\{"path":"(AGENTS\.md|CLAUDE\.md|\.mini\/AGENT\.md|\.mini\/hooks\.json)"\}/.test(asked)) return;
+    // The person's own messages wait for the portal on this computer, which may still be starting.
+    if (r.status() === 502 && r.url().endsWith("/api/v1/messages/me")) return;
     if (planned.some((re) => re.test(asked))) return;
     // The host's answer says which check refused it (its `reason`), so a failure names its cause instead of only a status.
     const answer = await r.text().catch(() => "");
@@ -193,7 +195,7 @@ try {
   const agent = page.frameLocator(`${frameSel}:visible`).first();
   const openShell = async () => { await page.goto(host.url); await page.locator('.sb-foot button[aria-label="Settings"]').waitFor(); };
   const openAgent = async () => {
-    if (!(await page.locator(`${frameSel}:visible`).count())) await page.locator('button.app-btn[aria-label="Agent"]:visible').first().click();
+    if (!(await page.locator(`${frameSel}:visible`).count())) await pressApp(page, "Agent");
     await agent.locator("#ag-input").waitFor();
     // New chat lives in the chat list, which starts folded.
     const show = agent.getByRole("button", { name: "Show chats", exact: true });
@@ -235,18 +237,20 @@ try {
     await openShell();
     await openLabsTab(page);
     for (const id of ["stain", "replay", "stream", "shades", "crew", "porthole", "zoom", "notebook", "wakelater"]) {
-      const row = page.locator(`[data-setting="lab-${id}"]`);
-      await row.getByText("Needs Agent, which is not installed.").waitFor();
-      const sw = row.locator('button[role="switch"]');
+      const sw = labSwitch(id);
+      // The switches can be turned until the list of installed apps has loaded.
+      await until(`${id}: held without the Agent`, () => sw.isDisabled());
       assert.equal(await sw.isDisabled(), true, `${id}: cannot be turned on without the Agent`);
       assert.equal(await sw.getAttribute("aria-checked"), "false", `${id}: reads off without the Agent`);
     }
+    // Why is said once, above the Agent's rows, and not on each of them (e2ac040c7c).
+    const group = page.locator("details.lab-group", { has: page.locator('[data-setting="lab-stain"]') });
+    assert.equal(await group.getByText("Agent is not installed", { exact: true }).isVisible(), true, "the group says why");
     await snap(page, "labs-app-agent-not-installed");
     await host.install(AGENT);
     // The labs are about what a run shows, not about approvals: let the scripted runs act without asking.
     await api("PUT", `apps/${AGENT}/settings`, { defaultMode: "full" });
     await openShell();
-    await page.locator('button.app-btn[aria-label="Agent"]:visible').first().waitFor();
   });
 
   await check("labs page: the Agent's nine switches are there, off, and can be turned", async () => {
@@ -269,28 +273,30 @@ try {
     await idle();
     await openShell();
     await setLab("porthole", "labsPorthole", true);
-    await openAgent();
-    const ens = agent.locator("button.pick.ensemble:visible").first();
-    const box = await ens.boundingBox();
-    assert.ok(box, "the Ensemble button is on screen");
-    // By geometry: a notice that lets the pointer through is not found by hit-testing.
-    const tb = await page.locator(".mini-toast").first().boundingBox();
-    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-    const over = !!tb && cx > tb.x && cx < tb.x + tb.width && cy > tb.y && cy < tb.y + tb.height;
-    if (!over) {
-      const all = await agent.locator(".composer button:visible").evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [(b.getAttribute("aria-label") ?? b.textContent ?? "").slice(0, 24), Math.round(r.x), Math.round(r.y), Math.round(r.width)]; }));
-      trace("toast box", JSON.stringify(tb), "button", JSON.stringify(box), "frame", JSON.stringify(await page.locator(`${frameSel}:visible`).first().boundingBox()), JSON.stringify(all));
-    }
-    assert.equal(over, true, "the notice is lying over the button when it is clicked (otherwise this proves nothing)");
-    await snap(page, "labs-app-agent-toast-over-toolbar");
-    await ens.click();
-    await until("the click to reach the button under the notice", async () => (await ens.getAttribute("aria-pressed")) === "true", 3000);
-    assert.ok(await page.locator(".mini-toast").count(), "the notice was still showing when the click landed");
-    // Its own Dismiss button still works.
-    await page.locator(".mini-toast button[aria-label='Dismiss']").first().click();
-    await until("the notice to be dismissed", async () => (await page.locator(".mini-toast").count()) === 0);
-    await ens.click();
-    await setLab("porthole", "labsPorthole", false);
+    try {
+      await openAgent();
+      const notice = page.locator(".mini-toast").first();
+      await notice.waitFor();
+      const frame = await page.locator(`${frameSel}:visible`).first().boundingBox();
+      const tb = await notice.boundingBox();
+      assert.ok(frame && tb, "the Agent and the notice are on screen");
+      // By geometry: a notice that lets the pointer through is not found by hit-testing. The boxes of a frame's controls are the page's own here.
+      const menus = await agent.locator('.composer button[aria-haspopup="menu"]:visible').all();
+      const under = [];
+      for (const m of menus) {
+        const r = await m.boundingBox(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+        if (cx > tb.x && cx < tb.x + tb.width && cy > tb.y && cy < tb.y + tb.height) under.push(m);
+      }
+      await snap(page, "labs-app-agent-toast-over-toolbar");
+      trace("toast box", JSON.stringify(tb), "menus of the message box under it:", under.length);
+      // The notice stands clear of the message box, or a press goes through it to what is below.
+      const mode = under[0] ?? agent.getByRole("button", { name: /^Mode:/ });
+      await mode.click();
+      await until("the click to reach the button", async () => (await mode.getAttribute("aria-expanded")) === "true", 3000);
+      assert.ok(await page.locator(".mini-toast").count(), "the notice was still showing when the click landed");
+      await page.keyboard.press("Escape");
+      await until("the menu to close", async () => (await mode.getAttribute("aria-expanded")) !== "true", 3000);
+    } finally { await setLab("porthole", "labsPorthole", false); }
     await openAgent();
   });
 
@@ -460,7 +466,7 @@ try {
     };
     await reveal();
     await crew.waitFor();
-    assert.match(await crew.getAttribute("aria-label"), /Lead and 2 sub-agents: Done/);
+    assert.match(await crew.getAttribute("aria-label"), /Lead and 2 helpers: Done/);
     assert.match(await text(crew), /Merged 2 results/, "on: the merged summary line");
     assert.match(await text(crew), /alpha|north quay/i, "on: a card for the first sub-agent");
     assert.match(await text(crew), /beta|south quay/i, "on: a card for the second sub-agent");

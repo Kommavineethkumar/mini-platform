@@ -24,7 +24,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab, pressApp } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -89,9 +89,7 @@ try {
   const sw = (id) => row(id).locator('button[role="switch"]');
   const openLabs = async (id) => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await row(id).locator('button[role="switch"]:not([disabled])').waitFor();
   };
   const isOn = async (id) => (await sw(id).getAttribute("aria-checked")) === "true";
@@ -217,7 +215,7 @@ try {
     const card = page.locator('[data-testid="frame-stopped"]');
     const openNotes = async () => {
       await openShell();
-      await page.locator('button.app-btn[aria-label="Notes"]:visible').first().click();
+      await pressApp(page, "Notes");
       await page.locator("iframe[data-item]").first().waitFor();
       await delay(2500);
     };

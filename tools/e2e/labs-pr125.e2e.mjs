@@ -20,10 +20,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab, pressApp } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -142,8 +143,9 @@ try {
   await host.stop();
   const now = Date.now();
   const user = JSON.stringify({ id: "u_live", email: OWN, name: "Me" }), me = JSON.stringify({ orgs: [] });
-  execFileSync("sqlite3", [join(dirname(host.workspace), "profile", "mini.db"),
-    `INSERT INTO accounts (id, portal_url, user_json, me_json, status, token_item, created_at, updated_at) VALUES ('acct_live', 'http://127.0.0.1:9', '${user}', '${me}', 'online', NULL, ${now}, ${now});`]);
+  const db = new DatabaseSync(join(dirname(host.workspace), "profile", "mini.db"));
+  db.prepare("INSERT INTO accounts (id, portal_url, user_json, me_json, status, token_item, created_at, updated_at) VALUES ('acct_live', 'http://127.0.0.1:9', ?, ?, 'online', NULL, ?, ?)").run(user, me, now, now);
+  db.close();
   await host.restart();
 
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
@@ -171,9 +173,7 @@ try {
   const openShell = async () => { await page.goto(host.url); await page.locator('.sb-foot button[aria-label="Settings"]').waitFor(); };
   const openLabs = async () => {
     await openShell();
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await row.locator('button[role="switch"]:not([disabled])').waitFor();
   };
   const setStain = async (on) => {
@@ -186,12 +186,7 @@ try {
   /** The Agent's main view in Mini's own shell, opened from the sidebar as a person does. */
   const openAgent = async () => {
     await openShell();
-    const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Agent", exact: true });
-    if (await pinned.count()) await pinned.first().click();
-    else {
-      await page.getByRole("button", { name: /All apps/ }).first().click();
-      await page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first().click();
-    }
+    await pressApp(page, "Agent");
     return until("the Agent's view", async () => {
       const f = page.frames().find((x) => !x.isDetached() && x.url().includes(`/apps/${AGENT}/`) && new URL(x.url()).searchParams.get("view") === "main");
       if (!f) return undefined;

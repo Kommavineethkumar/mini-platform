@@ -35,13 +35,17 @@ export default async function (t) {
 
   const goBack = async (what) => {
     const row = agent.locator("[data-item]").filter({ hasText: what }).last();
-    await row.hover();
-    await row.getByRole("button", { name: "More actions for this message" }).click();
+    // By keyboard: the row of buttons shows for the focus as it does for the pointer.
+    await row.getByRole("button", { name: "More actions for this message" }).focus();
+    await page.keyboard.press("Enter");
     await agent.getByRole("menuitem", { name: /^Go back to before this/ }).click();
   };
   const mine = (what) => agent.getByText(what, { exact: false });
-  const approve = () => page.getByRole("button", { name: "Approve", exact: true }).first().click({ timeout: 30000 });
-  const toastGone =() => page.locator(".mini-toast").first().waitFor({ state: "detached" }).catch(() => undefined);
+  const approve = async () => {
+    await agent.getByRole("button", { name: "Review to allow or deny", exact: true }).first().click({ timeout: 30000 });
+    await page.getByRole("button", { name: "Allow once", exact: true }).click();
+  };
+  const toastGone = () => page.locator(".mini-toast").first().waitFor({ state: "detached" }).catch(() => undefined);
 
   await t.check("replay: Go back takes the chat and the later file changes back, and Undo brings both back", async () => {
     await host.install("dev.mini.editor");
@@ -78,7 +82,7 @@ export default async function (t) {
 
     // Confirming: the later messages go, the file is back as it was.
     // (The toast quotes the message, so look for the message's own text exactly.)
-    const bubble = (what) => agent.getByText(what, { exact: true });
+    const bubble = (what) => agent.locator(".msg-user-row").getByText(what, { exact: true }); // not the line of directions over the chat
     await until("the second message to be gone", async () => (await bubble("REPLAYTWO change the file").count()) === 0);
     assert.equal(await mine(REPLY_TWO).count(), 0, "the later reply is gone from the chat");
     assert.ok(await bubble("REPLAYONE first message").count() >= 1, "the earlier message stays");

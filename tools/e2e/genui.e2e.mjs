@@ -17,7 +17,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { check, done, snap, startRealHost, openLabsMore } from "./lib.mjs";
+import { check, done, snap, startRealHost, openLabsTab, pressApp } from "./lib.mjs";
 
 const opt = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const binary = opt("binary") ?? process.env.MINI_E2E_BINARY;
@@ -198,6 +198,8 @@ try {
     const sent = `${r.status()} ${r.request().method()} ${new URL(r.url()).pathname} ${(r.request().postData() ?? "").slice(0, 260)}`;
     trace(`http ${sent}`);
     if (r.status() === 404 && /"action":"editor\.read\.v1","input":\{"path":"(AGENTS\.md|CLAUDE\.md|\.mini\/AGENT\.md|\.mini\/hooks\.json)"\}/.test(sent)) return;
+    // The person's own messages wait for the portal on this computer, which may still be starting.
+    if (r.status() === 502 && r.url().endsWith("/api/v1/messages/me")) return;
     const answer = await r.text().catch(() => "");
     // Builder's start page asks which websites a new app could read from. This Mini has no Browser, and says so.
     if (r.status() === 422 && /^422 POST \/api\/v1\/cap\/web\.data\/list /.test(sent) && /"no_browser"/.test(answer)) return;
@@ -210,7 +212,7 @@ try {
   const openShell = async () => { await page.goto(host.url); await page.locator('.sb-foot button[aria-label="Settings"]').waitFor(); };
   /** Open an app the way a person does: its button in the sidebar. */
   const openApp = async (name) => {
-    if (!(await page.locator(`iframe[data-item][title="${name}"]:visible`).count())) await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click();
+    if (!(await page.locator(`iframe[data-item][title="${name}"]:visible`).count())) await pressApp(page, name);
     await frameOf(name).locator("#app > *").first().waitFor();
     return frameOf(name);
   };
@@ -221,9 +223,7 @@ try {
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] button[role="switch"]`);
   /** Turn a lab on or off the way a person does: its switch in Settings > Labs. Waits for the host to have stored it. */
   async function setLab(id, app, key, on) {
-    await page.locator('.sb-foot button[aria-label="Settings"]').click();
-    await page.getByRole("button", { name: "Labs", exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     const sw = labSwitch(id);
     await page.locator(`[data-setting="lab-${id}"] button[role="switch"]:not([disabled])`).waitFor();
     assert.equal(await sw.getAttribute("aria-checked"), String(!on), `${id}: the switch already reads ${on}`);
@@ -402,12 +402,13 @@ try {
     const draftsBefore = await builderDrafts();
     await say("DRAFTCUE please");
     // The host asks the person first: the action writes to another app, so the Agent's own approval mode does not cover it.
-    const approve = page.getByRole("button", { name: "Approve", exact: true }).first();
+    const approve = page.getByRole("button", { name: /^(Approve|Review to allow or deny)$/ }).first();
     await approve.waitFor();
     await page.getByText(/wants to start an app draft \(Builder\)/).first().waitFor();
     assert.equal((await builderDrafts()).length, draftsBefore.length, "nothing is written before the person approves");
     await snap(page, "genui-draft-approval");
     await approve.click();
+    await page.getByRole("button", { name: "Allow once", exact: true }).click();
     await until("the model to get the tool's result", () => asked(/DRAFTCUE please/).length > 1);
     await idle();
     const [first] = asked(/DRAFTCUE please/);

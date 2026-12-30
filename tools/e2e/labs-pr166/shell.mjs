@@ -12,7 +12,7 @@ import { chromium } from "playwright-core";
 import { chromePath } from "../../chrome-path.mjs";
 
 process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= process.env.CHROME || chromePath();
-const { check, done, snap, startRealHost, openLabsMore } = await import("../lib.mjs");
+const { check, done, snap, startRealHost, openLabsTab, pressApp } = await import("../lib.mjs");
 
 const arg = (flag, fallback) => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : fallback; };
 const only = (process.env.LABS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -73,11 +73,9 @@ try {
     const skip = page.getByRole("button", { name: "Skip for now" });
     if (await skip.count()) { await skip.click(); await settle(); }
   };
-  const openApp = async (name) => { await page.locator(`button.app-btn[aria-label="${name}"]:visible`).first().click(); await settle(1500); };
+  const openApp = async (name) => { await pressApp(page, name); await settle(1500); };
   const openLabs = async () => {
-    await page.getByRole("button", { name: "Settings", exact: true }).first().click();
-    await page.getByText("Labs", { exact: true }).first().click();
-    await openLabsMore(page);
+    await openLabsTab(page);
     await page.waitForSelector('[data-setting="lab-kin"] [role=switch]:not([disabled])');
   };
   const labSwitch = (id) => page.locator(`[data-setting="lab-${id}"] [role=switch]`);

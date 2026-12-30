@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { chromePath } from "../chrome-path.mjs";
-import { startRealHost } from "./lib.mjs";
+import { pressApp, startRealHost } from "./lib.mjs";
 
 const CHROME = chromePath();
 
@@ -28,7 +28,8 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.message)));
   await page.goto(host.url);
-  await page.locator('button.app-btn[aria-label="Notes"]:visible').first().click({ timeout: 30000 });
+  await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+  await pressApp(page, "Notes");
   const frameEl = page.locator('iframe[src*="/apps/dev.mini.notes/"]').first();
   await frameEl.waitFor({ timeout: 30000 });
   const frame = await (await frameEl.elementHandle()).contentFrame();

@@ -30,6 +30,8 @@ export default async function wakelater(t) {
     };
     const offered = () => (model.calls[model.calls.length - 1].tools ?? []).map((x) => x.function?.name).filter((n) => /^bot_wake_/.test(n));
 
+    // What a check before this one left open (the Memory sheet of a failed notebook check) would cover the bot's menu.
+    await t.openShell();
     const openBot = async () => {
       await openAgent();
       const show = agent.getByRole("button", { name: "Show chats", exact: true });
@@ -41,7 +43,7 @@ export default async function wakelater(t) {
     const card = () => agent.locator('section[aria-label="Wake-ups it set"]');
     const openAutomation = async () => {
       await agent.getByRole("button", { name: "More for Waker" }).first().click();
-      await agent.getByRole("menuitem", { name: "Open Bot Studio" }).click();
+      await agent.getByRole("menuitem", { name: "Open bot settings" }).click();
       await agent.getByRole("tab", { name: "Automation", exact: true }).click();
       await agent.locator(".bot-studio:visible .bs-grid").first().waitFor();
     };
