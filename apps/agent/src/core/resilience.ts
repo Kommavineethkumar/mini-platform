@@ -175,7 +175,8 @@ export function shouldRetryError(cls: ErrorClass, attempt: number, maxAttempts =
 export function patientDelayMs(cls: ErrorClass, err: unknown, o: { tried: number; waitedMs: number; wait?: number }): number | undefined {
   if (cls !== "transient" && cls !== "rate_limit") return undefined;
   const { message, code } = factsOf(err);
-  if (cls === "rate_limit" && SPENT.test(`${code} ${message}`)) return undefined;
+  // A service that says when to come back means a limit by the minute, though its words speak of quota and billing.
+  if (cls === "rate_limit" && (outOfCredit(err) || (o.wait === undefined && SPENT.test(`${code} ${message}`)))) return undefined;
   const delay = Math.max(o.wait ?? 0, Math.min(PATIENT_BASE_MS * 2 ** Math.max(0, o.tried), PATIENT_MAX_MS));
   return o.waitedMs + delay <= PATIENCE_MS ? delay : undefined;
 }

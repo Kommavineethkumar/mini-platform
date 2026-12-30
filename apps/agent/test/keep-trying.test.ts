@@ -53,6 +53,15 @@ describe("a model that does not answer", () => {
     expect(ms).toBeLessThan(5_000);
   });
 
+  it("waits out a limit by the minute whose words speak of quota and billing, when work would be lost", async () => {
+    const words = "You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: requests per minute, limit: 10. Please retry in 32s.";
+    const p = platform(readOnce, (n) => (n <= 2 ? down(words, { code: "upstream_error", detail: { status: 429, retryAfterMs: 32_000 } }) : [text("Went on"), done()]));
+    const { r, ms } = await play(p);
+    expect(r.text).toBe("Went on");
+    expect(ms).toBeGreaterThan(60_000);
+    expect(ms).toBeLessThan(70_000);
+  });
+
   it("asks an account with no credit once, and says so at once", async () => {
     for (const first of [readOnce, undefined]) {
       const p = platform(first, () => down("You exceeded your current quota, please check your plan and billing details.", { status: 429 }));
