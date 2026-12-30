@@ -330,3 +330,15 @@ fn an_open_invite_stands_while_whoever_sent_it_may_send_one() {
     p.ok(p.post(&format!("/orgs/{}/members/{lee_id}/offboard", w.org), &w.op, json!({"at": later})));
     assert_eq!((status("two@acme.test").as_str(), status("kept@acme.test").as_str()), ("revoked", "pending"));
 }
+
+#[test]
+fn an_offboarding_dated_in_the_past_is_a_removal_today() {
+    let p = start();
+    let w = world(&p);
+    let (_, rahul) = p.join(&w.op, &w.org, "rahul@acme.test", "member", &[]);
+    let before = mini_portal::mini_contract::now_ms();
+    let gone = p.ok(p.post(&format!("/orgs/{}/members/{rahul}/offboard", w.org), &w.op, json!({"at": 0})));
+    assert_eq!(gone["member"]["status"], "removed");
+    assert!(gone["member"]["offboardAt"].as_i64().unwrap() >= before, "{gone}");
+    assert_eq!(p.ok(p.post(&restore_path(&w.org, &rahul), &w.op, json!({})))["member"]["status"], "active");
+}

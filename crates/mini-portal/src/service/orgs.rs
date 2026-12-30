@@ -434,7 +434,8 @@ pub fn offboard(
         }
     }
     let now = now_ms();
-    let at = at.unwrap_or(now);
+    // A time that has passed means now: the days to bring them back count from when they were removed.
+    let at = at.unwrap_or(now).max(now);
     m.status = MemberStatus::Offboarding;
     m.offboard_at = Some(at);
     m.transfer_to = transfer_to.map(String::from);
