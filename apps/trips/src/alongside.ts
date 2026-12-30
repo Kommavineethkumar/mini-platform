@@ -26,11 +26,12 @@ interface OnSchedule extends Days { id: string; /** Not said of an event that is
 type Dated = Pick<Trip, "id" | "name" | "from" | "to">;
 export interface CostsGroup { id: string; name: string; costs: number; payments: number; archived?: boolean; trip?: string; settleBy?: string; shared?: unknown }
 
-/** Undefined when the other app is not here, does not know the call, or takes too long: nothing of a trip waits for that. `onLate`: it took too long. */
-async function ask<T>(invoke: Invoke | undefined, action: string, input: unknown, ms = LOOK_MS, onLate?: () => void): Promise<T | undefined> {
+/** Undefined when the other app is not here, does not know the call, or takes too long: nothing of a trip waits for that. `onLate`: it took too long. `onNo`: it did not take the input, and says why. */
+async function ask<T>(invoke: Invoke | undefined, action: string, input: unknown, ms = LOOK_MS, onLate?: () => void, onNo?: (why: string) => void): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => { onLate?.(); resolve(undefined); }, ms); });
-  try { return (await Promise.race([invoke?.<T>(action, input), late])) ?? undefined; } catch { return undefined; } finally { clearTimeout(timer); }
+  try { return (await Promise.race([invoke?.<T>(action, input), late])) ?? undefined; }
+  catch (e) { const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown }; if (code === "invalid_input" && typeof message === "string") onNo?.(message); return undefined; } finally { clearTimeout(timer); }
 }
 
 /** The days of a trip, as many events as they need. None without dates, or once it is over. */
@@ -69,11 +70,11 @@ function stepsTo(there: readonly OnSchedule[], trip: Dated, renamed: boolean, to
     ...wanted.slice(there.length).map((w): Step => ({ action: ADD, input: addInput(trip, w) })),
   ];
 }
-async function run(invoke: Invoke | undefined, steps: readonly Step[]): Promise<boolean> {
+async function run(invoke: Invoke | undefined, steps: readonly Step[], onNo?: (why: string) => void): Promise<boolean> {
   for (const { action, input } of steps) {
-    const r = await ask<{ created?: boolean; changed?: boolean; removed?: boolean; id?: string }>(invoke, action, input, WRITE_MS);
+    const r = await ask<{ created?: boolean; changed?: boolean; removed?: boolean; id?: string; message?: unknown }>(invoke, action, input, WRITE_MS, undefined, onNo);
     // "It is there already" is as good as done.
-    if (!(r?.created || r?.changed || r?.removed || (action !== REMOVE && r?.id))) return false;
+    if (!(r?.created || r?.changed || r?.removed || (action !== REMOVE && r?.id))) { if (typeof r?.message === "string" && r.message.trim()) onNo?.(r.message.trim().slice(0, 200)); return false; }
   }
   return true;
 }
@@ -105,10 +106,10 @@ export async function takeOff(invoke: Invoke | undefined, trip: string): Promise
   const there = (await onSchedule(invoke, trip)) ?? [];
   return { were: there.length > 0, off: there.length > 0 && await run(invoke, there.map(({ id }) => ({ action: REMOVE, input: { id } }))) };
 }
-/** Puts a trip's days on the person's Schedule, or gives the ones that are there its days and its name. */
-export async function putOn(invoke: Invoke | undefined, trip: Dated, today: string): Promise<boolean> {
+/** Puts a trip's days on the person's Schedule, or gives the ones that are there its days and its name. `onNo`: Schedule's own words for why it did not take them, as for a trip more than a year ahead. */
+export async function putOn(invoke: Invoke | undefined, trip: Dated, today: string, onNo?: (why: string) => void): Promise<boolean> {
   const there = (await onSchedule(invoke, trip.id)) ?? [];
-  return run(invoke, stepsTo(there, trip, there.some((e) => e.title !== trip.name), today));
+  return run(invoke, stepsTo(there, trip, there.some((e) => e.title !== trip.name), today), onNo);
 }
 /** The days that stand there for the trip `was` are for `trip` from now on: a shared trip ended, and what the person put in it is a trip of their own.
  *  Each event stays the one it is, with the days, the name and the notes that they gave it. False when one still leads to the trip that is gone,

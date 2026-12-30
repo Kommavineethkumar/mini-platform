@@ -70,7 +70,8 @@ export function useOnSchedule(trip: TripRow, today: string): { label: string | u
   const press = async (): Promise<Pressed | undefined> => {
     try {
       if (at === "same") { if (!(await takeOff(call, id)).off) throw new Error("Its days could not be taken off your Schedule."); return { text: "Taken off your Schedule" }; }
-      if (!await putOn(call, { id, name, ...(from && to ? { from, to } : {}) }, today)) throw new Error("Its days could not be put on your Schedule.");
+      let why = "";
+      if (!await putOn(call, { id, name, ...(from && to ? { from, to } : {}) }, today, (words) => { why = ` It says: ${words}`; })) throw new Error(`Its days could not be put on your Schedule.${why}`);
       const [first] = (await onSchedule(call, id)) ?? [];
       return { text: at === "other" ? "Updated on your Schedule" : "On your Schedule", see: seeOnSchedule(first?.id, first?.date ?? "") };
     } finally { look(); }

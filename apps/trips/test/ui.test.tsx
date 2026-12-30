@@ -643,6 +643,21 @@ describe("Schedule", () => {
     expect(asked).toEqual([{ title: "Train to Florence", date: "2027-05-14", time: "10:15", minutes: 145 }]);
     expect(dialog()?.textContent).toContain("That is already on your schedule.");
   });
+  it("says why in Schedule's own words when it does not take the days, as for a trip more than a year ahead", async () => {
+    const calendar = schedule(), own = shell.call;
+    let refuse = (): unknown => ({ created: false, message: "Pick a day within the next year." });
+    shell.apps = [{ id: "dev.mini.schedule" }];
+    shell.call = async (action, input) => (action === "schedule.event.create.v1" ? refuse() : Object.hasOwn(calendar.actions, action) ? calendar.actions[action as keyof typeof calendar.actions](input) : own(action, input));
+    await mount({ trip: id }); await press("More"); await press("Add to Schedule");
+    expect(text()).toContain("Its days could not be put on your Schedule. It says: Pick a day within the next year.");
+    refuse = () => { throw Object.assign(new Error("Pick a day within the next year."), { code: "invalid_input" }); };
+    await press("More"); await press("Add to Schedule");
+    expect(text()).toContain("It says: Pick a day within the next year.");
+    // Any other failure is not Schedule's word on the trip.
+    refuse = () => { throw Object.assign(new Error("worker crashed at line 3"), { code: "worker_error" }); };
+    await press("More"); await press("Add to Schedule");
+    expect(text()).toContain("Its days could not be put on your Schedule."); expect(text()).not.toContain("line 3");
+  });
   it("puts the whole trip there from the menu, says when its days are other ones, and takes it off", async () => {
     const calendar = schedule(), own = shell.call;
     shell.apps = [{ id: "dev.mini.schedule" }];
