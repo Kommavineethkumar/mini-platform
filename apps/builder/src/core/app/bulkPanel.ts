@@ -92,6 +92,8 @@ export interface PanelUi {
   act(words: string, moves: Move[], small?: boolean): Promise<void>;
   /** The note about the last act with its Undo, or false. `back` hears in words how taking it back went. */
   note(back: (words: string, bad?: boolean) => void): Child;
+  /** Takes the last act back, as the note's Undo does. Nothing to take back, nothing done. */
+  undo(back: (words: string, bad?: boolean) => void): void;
   /** The groups of likely doubles that this person said are different ones. Kept on this computer. */
   left: Set<string>;
   /** Keeps them. */
@@ -150,6 +152,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
   let picked: { ids: string[]; all: boolean; /** The screen of this window that asked for them. */ back?: () => void } | null = null;
   /** What the line under the numbers says: 0 adds them up. */
   let how = 0;
+  /** The record the keyboard was on when an act was taken back: the table opens there again. */
+  let stand = "";
   /** The archived ones are on the screen, not the ones in use (docs/design/builder-app-archive.md). */
   let old = false;
   const isOld = (r: AppRecord) => !!tools.old(r);
@@ -588,7 +592,8 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       else if (e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey)) {
         for (const r of shown) ticked.add(r.id);
         ticks();
-      } else return;
+      } else if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey) ui.undo(undone);
+      else return;
       e.preventDefault();
     });
 
@@ -780,11 +785,13 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
 
     // ---- the screen
 
+    const undone = (words: string, bad?: boolean) => {
+      stand = shown[at]?.id ?? "";
+      bulk.changed();
+      table(words, bad);
+    };
     const say = (word = "", bad = false) => {
-      const last = ui.note((words, bad) => {
-        bulk.changed();
-        table(words, bad);
-      });
+      const last = ui.note(undone);
       note.replaceChildren(...[word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word), last].filter((c): c is Node => !!c));
       note.hidden = note.childNodes.length === 0;
     };
@@ -811,6 +818,12 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       ui.home();
     })], true);
     fresh();
+    const back = stand ? shown.findIndex((r) => r.id === stand) : -1;
+    if (back >= 0) {
+      go(back, false);
+      sheet.focus({ preventScroll: true });
+    }
+    stand = "";
     onChange = () => {
       if (!sheet.isConnected) return;
       bulk.changed();

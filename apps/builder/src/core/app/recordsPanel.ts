@@ -432,7 +432,10 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   };
 
   /** The last thing done here, which can be taken back until the app is closed. */
-  let last: { words: string; at: string; moves: Move[]; shared: boolean } | null = null;
+  type Done = { words: string; at: string; moves: Move[]; shared: boolean };
+  let last: Done | null = null;
+  /** What was done before that, the newest last: once the last is taken back, the one before it is what can be. */
+  let before: Done[] = [];
   const sharedNow = () => io.sharing() !== null;
   const alike = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
   const same = (t: TableSpec, a: AppRecord | null, b: AppRecord | null) => a === b || (!!a && !!b && !!tools.old(a) === !!tools.old(b) && t.fields.every((f) => alike(a[f.name], b[f.name])));
@@ -492,12 +495,15 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       kept += got.stay;
       const needs = [...all.needed.map((n) => n.t), ...got.needed.map((m) => io.tables.find((t) => t.name === m.table) as TableSpec)];
       for (const t of needs) stay.add(count(needs.filter((o) => o === t).length, t));
-      last = null;
+      last = before.pop() ?? null;
       return () => back(`It is as it was before.${kept > 0 ? ` ${num(kept)} ${are(kept, "record was", "records were")} changed since, so ${are(kept, "it stays", "they stay")}${stay.size > 0 ? `, with the ${[...stay].join(" and ")} ${are(kept, "it needs", "they need")}` : ""}.` : ""}`);
     }, (message) => back(message, true));
   };
   const note = (back: (words: string, bad?: boolean) => void) => {
-    if (last && last.shared !== sharedNow()) last = null;
+    if (last && last.shared !== sharedNow()) {
+      last = null;
+      before = [];
+    }
     return last && el("div", { class: "note" }, el("p", { role: "status" }, `${last.at}: ${last.words}`), button("Undo", () => undo(back)));
   };
 
@@ -995,6 +1001,10 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   /** Undo goes over what was done and nothing else: what somebody else was first with is theirs. */
   const move = (words: string, got: Awaited<ReturnType<RecordsIo["apply"]>>) => {
     const stay = got.stay > 0 ? ` ${num(got.stay)} ${are(got.stay, "record was", "records were")} changed at the same moment by someone else and ${are(got.stay, "stays", "stay")} as they have it.` : "";
+    if (last && last.shared === sharedNow()) before.push(last);
+    else before = [];
+    // As much as twenty acts, or one large one.
+    while (before.length > 20 || before.reduce((n, d) => n + d.moves.length, 0) > 20_000) before.shift();
     last = { words: words + stay, at: new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), moves: got.done, shared: sharedNow() };
   };
   const finish = (j: Job, seen: Plan) =>
@@ -1090,7 +1100,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     }, (message) => home(message, true));
 
   const lent = {
-    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, during, save, fileName, today, left, leave: remember,
+    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, undo: (back: (words: string, bad?: boolean) => void) => { if (!busy && note(back)) undo(back); }, during, save, fileName, today, left, leave: remember,
     act: async (words: string, moves: Move[], one = false) => {
       busy = true;
       small = one;

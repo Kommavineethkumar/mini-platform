@@ -509,6 +509,33 @@ describe("one value, changed where it stands", () => {
     await wait(() => expect(c.box()).toBeNull());
   });
 
+  it("takes back one change after the other, with the button or by keyboard, and stays on the row", async () => {
+    const { h } = await alone(FOUR);
+    const c = boxOf(h), values = () => h.api().deals.all().map((d) => d.value);
+    const put = async (row: string, v: string) => { c.twice(row, "Value"); c.type(v); c.key("Enter"); await h.says(`Value of ${row} is now ${v}.`); };
+    await put("Acme", "10"); await put("Birch", "20"); await put("Cedar", "30");
+    h.tick("Dune");
+    await h.press("Archive");
+    await h.says("1 deal was archived.");
+    await h.press("Undo");
+    await h.says("Value of Cedar is now 30.");
+    expect(h.names()).toBe("Acme,Birch,Cedar,Dune");
+    for (let i = 0; i < 3; i++) h.key("ArrowDown");
+    h.key("z", { metaKey: true });
+    await h.says("Value of Birch is now 20.");
+    expect(values()).toEqual([10, 20, null, 2]);
+    expect(h.dialog().querySelector(".sheet")?.getAttribute("aria-activedescendant")).toBe("r2");
+    // One that was changed again since stays as it is, and the one before it can still be taken back.
+    h.api().deals.update("b", { value: 99 });
+    h.key("z", { ctrlKey: true });
+    await h.says("1 record was changed since, so it stays.");
+    await h.press("Undo");
+    await wait(() => expect(values()).toEqual([3, 99, null, 2]));
+    await wait(() => expect(h.text()).not.toContain("Undo"));
+    h.key("z", { ctrlKey: true });
+    expect(values()).toEqual([3, 99, null, 2]);
+  });
+
   it("keeps the lines of a long text, and saves what was typed when the person goes elsewhere", async () => {
     const { p, h } = await alone([deal("a", "Acme", { notes: "One\nTwo" }), deal("b", "Birch")]);
     const c = boxOf(h);

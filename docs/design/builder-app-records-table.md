@@ -62,7 +62,8 @@ these is written over, so Undo reaches them too. What Mini keeps beside the fiel
 what says where one record stands (its place, its number, that it was put away) goes with that record.
 The task it had on the Board is found from the one that stays, where that has none itself.
 
-Every act is one Undo in the note at the top, until the app is closed or another act takes its place.
+Every act is one Undo in the note at the top, until the app is closed. Once it is taken back, the one before it stands there, up to 20 acts
+or 20,000 records back. ⌘Z (Ctrl+Z) in the table does the same, and the keyboard stays on its row.
 
 **Print or save** (`builder-app-take-out.md`) takes what the table shows: the ticked records, those that match the search, or all, in the
 order they stand in.
