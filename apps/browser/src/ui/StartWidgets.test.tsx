@@ -8,6 +8,7 @@ import { signal } from "@preact/signals";
 
 const call = vi.fn();
 const openView = vi.fn();
+let dashboard = true;
 const toastError = vi.fn();
 let interactive = false;
 const context = { workspace: "w1" };
@@ -17,6 +18,7 @@ vi.mock("../state", () => ({ settings }));
 vi.mock("../mini", () => ({
   mini: {
     call: (...a: unknown[]) => call(...a),
+    actions: { list: async () => (dashboard ? [{ id: "dashboard.widgets.read.v1", appId: "dev.mini.dashboard" }] : []) },
     on: (event: string, fn: (v?: unknown) => void) => { handlers[event] = fn; return () => {}; },
     context,
     audience: {},
@@ -35,7 +37,7 @@ let root: HTMLElement;
 const mount = async (privateTab = false) => { await act(() => { render(<StartWidgets privateTab={privateTab} />, root); }); await flush(); };
 
 beforeEach(() => {
-  call.mockReset(); openView.mockReset(); toastError.mockReset(); interactive = false; context.workspace = "w1"; resetStartWidgets(); settings.value = { startWidgets: true };
+  call.mockReset(); openView.mockReset(); toastError.mockReset(); interactive = false; dashboard = true; context.workspace = "w1"; resetStartWidgets(); settings.value = { startWidgets: true };
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
@@ -77,6 +79,13 @@ describe("readStartWidgets", () => {
 });
 
 describe("StartWidgets", () => {
+  it("calls nothing when there is no Dashboard here", async () => {
+    dashboard = false;
+    await mount();
+    expect(call).not.toHaveBeenCalled();
+    expect(root.querySelector(".start-widgets")).toBeNull();
+  });
+
   it("asks the Dashboard's one action for at most four, and draws one card each", async () => {
     call.mockResolvedValue({ v: 1, widgets: [card("a"), card("b"), card("c")] });
     await mount();

@@ -12,6 +12,7 @@ vi.mock("../state", () => ({ settings: signal({ startWidgets: true }) }));
 vi.mock("../mini", () => ({
   mini: {
     call: async () => ({ widgets: [{ id: "f", title: "Focus", data: data(), at: Date.now() }] }),
+    actions: { list: async () => [{ id: "dashboard.widgets.read.v1" }] },
     on: () => () => {}, context: { workspace: "w1" }, audience: {}, ui: {},
     redactWidget: (d: { glance: unknown }) => (level === "glance" ? { level, glance: d.glance, interactive: false } : { level, data: d, interactive: false }),
   },

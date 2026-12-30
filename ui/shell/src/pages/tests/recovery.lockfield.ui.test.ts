@@ -58,7 +58,7 @@ describe("locked panel errors", () => {
     await click(toggle);
     expect(erase).not.toHaveBeenCalled();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(document.body.textContent).toMatch(/deletes your chats, agent memory, terminal text, history/);
+    expect(document.body.textContent).toMatch(/deletes your chats, saved passwords .*, agent memory, terminal text, history/);
     // The confirm has its own name, is described by the warning, and the warning takes focus first.
     const confirm = button("Erase for good");
     const warning = document.getElementById(confirm.getAttribute("aria-describedby") ?? "none");

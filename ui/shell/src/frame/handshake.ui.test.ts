@@ -117,7 +117,7 @@ describe("delayed frame work", () => {
     act(() => render(null, el));
     resume();
     await settle();
-    expect(spyOn(win)).toHaveLength(0);
+    expect(spyOn(win).map((p) => p.type)).toEqual(["hello.wait"]); // said at once, while it was still there
     expect(ctx.ready).toBe(false);
     expect(m.bridge.frameById(item.id)).toBeUndefined();
   });

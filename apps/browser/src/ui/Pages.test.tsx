@@ -19,6 +19,7 @@ vi.mock("../mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     context,
+    actions: { list: async () => [{ id: "dashboard.widgets.read.v1" }] },
     call: (...a: unknown[]) => startCall(...a), audience: {}, redactWidget: (data: unknown) => ({ level: "full", data, interactive: false }),
     on: (event: string, receive: () => void) => {
       if (event === "context") frameContextListeners.add(receive);

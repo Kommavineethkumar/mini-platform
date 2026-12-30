@@ -89,9 +89,13 @@ export async function loadStartWidgets(): Promise<void> {
   let widgets: StartWidgetCard[] = [];
   let stale = false;
   try {
-    const answer = await mini.call(START_WIDGETS_ACTION, { limit: START_WIDGETS_MAX });
-    widgets = readStartWidgets(answer);
-    stale = !widgets.length && readStartStale(answer);
+    // Many people have no Dashboard: a call that can only be refused would stand as an error in the log at every new tab.
+    const there = await mini.actions.list({ ids: [START_WIDGETS_ACTION] });
+    if (mine === token && there.some((a) => a?.id === START_WIDGETS_ACTION)) {
+      const answer = await mini.call(START_WIDGETS_ACTION, { limit: START_WIDGETS_MAX });
+      widgets = readStartWidgets(answer);
+      stale = !widgets.length && readStartStale(answer);
+    }
   } catch { /* the Dashboard is not there, or not ready: no row */ }
   if (mine !== token) return;
   asking = false;

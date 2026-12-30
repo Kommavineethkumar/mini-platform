@@ -1131,6 +1131,8 @@ export type BridgeMessage =
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
+  // The shell heard `hello` and `init` is on its way: the app waits longer than for a shell that is not there.
+  | { mini: 1; type: "hello.wait" }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
   | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; team?: TeamLook; theme: "light" | "dark"; appKeys?: AppKeyMove[]; settings: Record<string, unknown>; eventMux?: boolean; liveOverlays?: boolean; /** This Mini tells people of due shared records of made apps itself. An older one says nothing here. */ remindsDue?: boolean; re?: string }

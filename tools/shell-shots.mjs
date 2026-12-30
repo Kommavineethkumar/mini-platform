@@ -20,7 +20,7 @@ const words = (place, options) => place.innerText(options);
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // fflate is a devDependency of @mini/sdk: resolve it from there (as tools/pack-apps.mjs does).
-const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
+const { zipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
 const BIN = resolve(process.argv[2] ?? join(root, "target/debug/mini"));
 const SHOTS = process.env.SHOTS ?? "/tmp/mini-shell-shots";
 const CHROME = chromePath();
@@ -28,26 +28,21 @@ mkdirSync(SHOTS, { recursive: true });
 
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Presenting and Do Not Disturb live in the top band's Controls menu while they are off; once on, a chip in the band turns them off.
-// These open Controls first, so a script never clicks a button that is not on screen.
-const controlsMenu = async (page) => {
+// Presenting and Do Not Disturb live in the top band's Controls menu. While one is on, the Controls button carries a dot and its name
+// says which ("Controls: Presenting on"); that name is what these read. They open the menu, so a script never clicks a button that is
+// not on screen.
+const controlsSay = async (page) => (await page.locator('[data-testid="topbar-controls"]').getAttribute("aria-label")) ?? "";
+const controlsRow = async (page, name) => {
   await page.click('[data-testid="topbar-controls"]');
-  await page.getByRole("menu", { name: "Controls" }).waitFor({ timeout: 4000 }).catch(() => {});
+  await page.getByRole("menu", { name: "Controls" }).getByRole("menuitem", { name }).click();
 };
 const setPresentingUi = async (page, on) => {
-  const chip = page.locator(".tb-pres-chip");
-  if ((await chip.count()) > 0 === on) return;
-  if (!on) { await chip.first().click(); return; }
-  await controlsMenu(page);
-  await page.getByRole("menuitem", { name: /^Presenting/ }).click();
+  if ((await controlsSay(page)).includes("Presenting") !== on) await controlsRow(page, /^Presenting/);
 };
 const setDndUi = async (page, on, durationLabel = "Until I turn it off") => {
-  const chip = page.locator('[data-testid="dnd-switch"]');
-  if ((await chip.count()) > 0 === on) return;
-  if (!on) { await chip.first().click(); return; }
-  await controlsMenu(page);
-  await page.getByRole("menuitem", { name: /^Do Not Disturb/ }).click();
-  await page.getByRole("menuitem", { name: durationLabel }).click();
+  if ((await controlsSay(page)).includes("Do Not Disturb") === on) return;
+  await controlsRow(page, /^Do Not Disturb/);
+  if (on) await page.getByRole("menuitem", { name: durationLabel }).click();
 };
 let failures = 0;
 const check = (cond, what, detail) => { console.log(`${cond ? "ok  " : "FAIL"}  ${what}`); if (!cond) { failures++; if (detail) console.log("      " + JSON.stringify(detail).slice(0, 600)); } };
@@ -170,7 +165,8 @@ try {
     const labels = () => strip.locator("button.tb-act:not(.tb-more)").evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
     await page.click('button.app-btn[aria-label="Terminal"]');
     await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.terminal"]', { timeout: 8000 }).catch(() => {});
-    check(JSON.stringify(await labels()) === JSON.stringify(["New tab", "Clear"]), "focusing Terminal shows its default actions: New tab, Clear", await labels());
+    // One action: the Terminal's own tab row has the button for a new tab, so the strip does not draw a second one.
+    check(JSON.stringify(await labels()) === JSON.stringify(["Clear"]), "focusing Terminal shows its default action: Clear", await labels());
     await snap("30-topbar-strip-terminal");
     await page.click('button.app-btn[aria-label="Notes"]');
     await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
@@ -205,13 +201,14 @@ try {
     await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
     check(await labelsAre(["New note"]), "a hidden action stays hidden after a restart of the shell", await labels());
     // Notes is open while it is removed here, behind the shell's back. A call its page makes before the shell takes the pane
-    // away is refused ("This app is not installed."), which is the host doing its job: drop that one refusal, and only here.
+    // away is refused ("This app is not installed."; a read of its settings finds none), which is the host doing its job: drop those
+    // two answers, and only here.
     const beforeRemoval = errors.length;
     const un = await api("DELETE", "/api/v1/apps/dev.mini.notes");
     const re = await install("dev.mini.notes");
     check(un.status < 300 && re.body?.status === "installed", "Notes can be uninstalled and installed again", { un: un.status, re: re.body });
     await reloadShell();
-    for (let i = errors.length - 1; i >= beforeRemoval; i--) if (/status of 403 .*\/api\/v1\/actions\/invoke/.test(errors[i])) errors.splice(i, 1);
+    for (let i = errors.length - 1; i >= beforeRemoval; i--) if (/status of 403 .*\/api\/v1\/actions\/invoke|status of 404 .*\/api\/v1\/apps\/dev\.mini\.notes\/settings$/.test(errors[i])) errors.splice(i, 1);
     await page.click('button.app-btn[aria-label="Notes"]');
     await page.waitForSelector('[data-testid="topbar-actions"][data-app="dev.mini.notes"]', { timeout: 8000 }).catch(() => {});
     check(await labelsAre(["New note"]), "and it is still hidden after a reinstall", await labels());
@@ -229,8 +226,10 @@ try {
   check((await page.locator(".palette input").first().inputValue().catch(() => "")) === "note", "text typed after opening the palette lands in its search field");
   await snap("04-palette");
   await page.keyboard.press("Escape");
+  check((await page.locator(".palette input").first().inputValue().catch(() => null)) === "", "Escape clears what was typed");
+  await page.keyboard.press("Escape");
   await page.waitForSelector(".palette", { state: "detached", timeout: 5000 }).catch(() => {});
-  check(await page.locator(".palette").count() === 0, "Escape closes the palette");
+  check(await page.locator(".palette").count() === 0, "and a second one closes the palette");
 
   await openCore("library");
   await snap("05-library");
@@ -240,22 +239,26 @@ try {
     const installed = (await api("GET", "/api/v1/apps")).body.filter((a) => a.enabled && a.manifest?.entry?.ui).length;
     const allApps = page.locator("button.sb-allapps");
     check(await allApps.count() === 1, "the sidebar has an All apps button below the pinned apps");
-    check(/not pinned/.test((await allApps.getAttribute("aria-label")) ?? "") === false, "with every app pinned the button carries no count");
-    await snap("05a-sidebar-all-pinned");
+    // The sidebar shows one row of four until the person arranges it (docs/dev/SIMPLE_FIRST.md).
+    check(((await allApps.getAttribute("aria-label")) ?? "").includes(`${installed - 4} not pinned`), "the button counts the apps that do not fit the one row", await allApps.getAttribute("aria-label"));
+    await snap("05a-sidebar-one-row");
     await allApps.click();
     await page.waitForSelector('[role="dialog"][aria-label="All apps"]');
-    const names = () => page.locator('.lc-panel section[aria-labelledby="lc-all"] .lc-n').allInnerTexts();
-    const listed = await names();
-    check(listed.length === installed, `the launcher lists every installed app (${installed})`, listed);
-    check(await page.locator('.lc-panel section[aria-labelledby="lc-pinned"] .lc-row').count() > 0, "the launcher groups the pinned apps");
-    // Pinned tiles are icon and name only (launcher.css hides their badges), so the origin is read off the All apps rows.
-    const allRows = page.locator('.lc-panel section[aria-labelledby="lc-all"] .lc-row');
-    const badged = await allRows.evaluateAll((els) => els.filter((el) => { const b = el.querySelector(".lc-badges .mini-chip"); return !!b && b.getClientRects().length > 0 && !!b.textContent?.trim(); }).length);
-    check(badged === installed, "each app shows whether it is personal or from an organisation", `${badged} of ${installed}`);
+    // Pinned, Recent and All apps together hold every app, and each app is drawn once: All apps leaves out what is above it.
+    const listed = await page.locator(".lc-panel .lc-row").evaluateAll((els) => els.map((el) => el.getAttribute("data-app")));
+    check(listed.length === installed && new Set(listed).size === installed, `the launcher lists every installed app once (${installed})`, listed);
+    const pinnedRows = page.locator('.lc-panel section[aria-labelledby="lc-pinned"] .lc-row');
+    const onSidebar = await page.locator("aside.sidebar button.app-btn").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    const pinnedNames = await pinnedRows.locator(".lc-n").allInnerTexts();
+    check(pinnedNames.length === 4 && pinnedNames.every((n) => onSidebar.includes(n)), "the launcher groups the pinned apps, the ones on the sidebar", { pinnedNames, onSidebar });
+    // While every app comes from the same place the rows draw no badge for it, and each app's title still names the place.
+    // The badges themselves are checked further down, where apps from two places are installed.
+    const places = await page.locator(".lc-panel .lc-row .lc-open").evaluateAll((els) => els.map((el) => (el.getAttribute("title") ?? "").split("\n")[1]));
+    check(places.length === installed && places.every((p) => p === "Personal") && await page.locator(".lc-panel .lc-badge").count() === 0, "with every app personal, each says so in its title and no row repeats it as a badge", places);
     // Unpin two apps from the launcher: they leave the sidebar and are counted on the All apps button.
-    for (const n of ["Editor", "Portal"]) await page.locator(`.lc-panel section[aria-labelledby="lc-all"] .lc-row`, { hasText: n }).locator(".lc-pin").click();
+    for (const n of ["Editor", "Terminal"]) await pinnedRows.filter({ hasText: n }).locator('.lc-pin[aria-pressed="true"]').click();
     await page.waitForTimeout(200);
-    check(await page.locator('.lc-panel .lc-pin[aria-pressed="false"]').count() >= 2, "unpinned apps show an unpinned toggle");
+    check(await page.locator('.lc-panel .lc-pin[aria-pressed="false"]').count() === 3, "the unpinned apps show an unpinned toggle, beside Portal, which was not pinned");
     await snap("17-launcher");
     // Search is fuzzy and covers every app.
     await page.fill('.lc-panel input[aria-label="Search apps"]', "trml");
@@ -265,8 +268,8 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".lc-panel", { state: "detached" });
     check(true, "Escape closes the launcher");
-    check(await page.locator('button.app-btn[aria-label="Editor"]').count() === 0 && await page.locator('button.app-btn[aria-label="Portal"]').count() === 0, "unpinned apps are gone from the sidebar");
-    check(/2 not pinned/.test((await allApps.getAttribute("aria-label")) ?? ""), "the All apps button counts the apps the sidebar does not show", await allApps.getAttribute("aria-label"));
+    check(await page.locator('button.app-btn[aria-label="Editor"]').count() === 0 && await page.locator('button.app-btn[aria-label="Terminal"]').count() === 0, "unpinned apps are gone from the sidebar");
+    check(/3 not pinned/.test((await allApps.getAttribute("aria-label")) ?? ""), "the All apps button counts the apps the sidebar does not show", await allApps.getAttribute("aria-label"));
     await snap("17a-sidebar-two-unpinned");
     // An unpinned app can still be opened from the launcher, and the shortcut opens it.
     await page.keyboard.press("ControlOrMeta+Shift+A");
@@ -290,35 +293,47 @@ try {
     await page.waitForTimeout(200);
     check((await words(page.locator('.palette [role="option"] .a').first())) === "Editor", "and its fuzzy search finds an unpinned app");
     await page.keyboard.press("Escape");
-    // Pin one back so the rest of the run looks as before.
+    // Pin two of the three, Portal in the place Editor had: the rest of the run opens Portal and Terminal from the sidebar.
     await page.keyboard.press("ControlOrMeta+Shift+A");
     await page.waitForSelector(".lc-panel");
-    for (const n of ["Editor", "Portal"]) await page.locator(`.lc-panel section[aria-labelledby="lc-all"] .lc-row`, { hasText: n }).locator(".lc-pin").click();
+    // A row shows its pin once the pointer is on it, in the place of its number key.
+    for (const n of ["Terminal", "Portal"]) {
+      const row = page.locator(".lc-panel .lc-row", { has: page.locator(".lc-n", { hasText: n }) });
+      await row.hover();
+      await row.locator('.lc-pin[aria-pressed="false"]').click();
+    }
     await page.keyboard.press("Escape");
     await page.waitForSelector(".lc-panel", { state: "detached" });
-    check(await page.locator('button.app-btn[aria-label="Portal"]').count() === 1, "pinning again puts the app back in the sidebar");
+    check(await page.locator('button.app-btn[aria-label="Terminal"]').count() === 1 && await page.locator('button.app-btn[aria-label="Portal"]').count() === 1, "pinning puts an app in the sidebar, whether it was there before or not");
   }
   await openCore("library");
 
   // Install an app that needs a permission review, through the Library UI (the review comes from the host as
   // {id, appId, name, …}; the shell must confirm with that id).
   check(!(await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"), "Agent is not installed yet");
-  await page.fill('input[placeholder="Search library"]', "Agent");
+  const searchLibrary = page.getByRole("searchbox", { name: "Search library" }).or(page.locator('input[aria-label="Search library"]'));
+  await searchLibrary.fill("Agent");
   await page.waitForTimeout(500);
   // Other packages mention agents too: each card's Install button is named after its app ("Install Agent").
   await page.getByRole("button", { name: "Install Agent", exact: true }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByText("Review install").waitFor({ timeout: 8000 });
-  const reviewText = await words(page.locator('[role="dialog"]')).catch(() => "");
-  check(/Agent/.test(reviewText) && /permissions/i.test(reviewText), "the install review names the app and lists its permissions", reviewText.slice(0, 300));
+  // With one workspace, the person's own, nothing asks who it is for: the review is the first and only dialog.
+  const review = page.getByRole("dialog", { name: "Install Agent?" });
+  await review.waitFor({ timeout: 8000 });
+  const reviewText = await words(review).catch(() => "");
+  // The access it asks for is drawn as "What it can touch"; the count it states is held against what the host grants below.
+  // Those marked Automatic are every app's own (its storage, its place in the sidebar): shown, and not kept as grants.
+  const automatic = (reviewText.match(/\. Automatic\. Why:/g) ?? []).length;
+  const areasSaid = Number(reviewText.match(/(\d+) areas/)?.[1] ?? 0);
+  check(/Install Agent\?/.test(reviewText) && /What it can touch/.test(reviewText) && /Run programs on this computer/.test(reviewText) && areasSaid > 1, "the install review names the app and lists what it can reach", { areasSaid, text: reviewText.slice(0, 300) });
   await snap("05b-install-review");
-  await page.getByRole("button", { name: /^Install( and allow)?$/ }).click();
+  await review.getByRole("button", { name: "Install", exact: true }).click();
   let agentInstalled = false;
   for (let i = 0; i < 30 && !agentInstalled; i++) { await sleep(300); agentInstalled = (await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.agent"); }
   check(agentInstalled, "confirming the review in the Library installs the app");
   const agentGrants = (await api("GET", "/api/v1/grants?app=dev.mini.agent")).body ?? [];
-  check(agentGrants.length > 1, "the permissions shown were granted", agentGrants.map((g) => g.capability));
-  await page.fill('input[placeholder="Search library"]', "");
+  const granted = new Set(agentGrants.map((g) => g.capability));
+  check(granted.size > 1 && granted.size === areasSaid - automatic, "the permissions shown were granted, and no others", { areasSaid, automatic, granted: [...granted] });
+  await searchLibrary.fill("");
 
   // Connect the portal account, then switch to the org workspace through the switcher
   const acct = await api("POST", "/api/v1/accounts", { portalUrl: P, email: "admin@acme.test", password: pw("admin") });
@@ -335,6 +350,17 @@ try {
   await api("PUT", "/api/v1/contexts/active", { account: accountId, org: org.id, workspace: ws.id, ...(ws.projects?.length ? { project: ws.projects[0].id } : {}) });
   await sleep(2000);
   await snap("07-org-workspace");
+  // Now apps come from two places, the person's own and the organisation's: every row says which (pinned tiles are icon and name only).
+  {
+    const from = new Map((await api("GET", "/api/v1/apps")).body.map((a) => [a.id, a.scope?.kind === "user" ? "Personal" : "Organisation"]));
+    await page.click('button.sb-allapps[aria-label^="All apps"]'); // over the Browser the sidebar's New tab has the same class
+    await page.waitForSelector(".lc-panel");
+    const rows = await page.locator('.lc-panel .lc-grid:not([data-group="pinned"]) .lc-row').evaluateAll((els) => els.map((el) => ({ app: el.dataset.app, says: [...el.querySelectorAll(".lc-badge")].filter((b) => b.getClientRects().length > 0).map((b) => b.textContent.trim()).join(" · ") })));
+    check(new Set(rows.map((x) => from.get(x.app))).size === 2 && rows.every((x) => x.says && x.says.startsWith("Personal") === (from.get(x.app) === "Personal")), "each app shows whether it is personal or from an organisation", { rows, from: [...from] });
+    await snap("07a-launcher-two-places");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".lc-panel", { state: "detached" });
+  }
 
   await page.click("button.acct-btn").catch(() => {});
   await page.waitForTimeout(500);
@@ -365,15 +391,17 @@ try {
     check(r.body?.status === "installed", "install dev.mini.sysmon", r.body);
     // Open its status view (the sidebar panel) and its Diagnostics page; the app publishes its sidebar rows while a view is open.
     await api("POST", "/api/v1/views/open", { appId: "dev.mini.sysmon", viewId: "diagnostics" });
-    // Its "System use" widget lands on the sidebar's widget shelf on install, with a usage line such as
-    // "Mini: 12% CPU · 214 MB memory", looked at by the shell through the host. (It used to be a status at the sidebar footer.)
-    await page.waitForFunction(() => /System use/i.test(document.querySelector("aside.sidebar")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
-    const own = await words(page.locator("aside.sidebar"));
-    check(/System use/i.test(own), "System Monitor's widget is on the sidebar's widget shelf", own.slice(0, 400));
-    const usage = /\d+(\.\d+)?% CPU · [\d.]+ (MB|GB) memory/;
-    await page.waitForFunction((src) => new RegExp(src).test(document.querySelector("aside.sidebar")?.textContent ?? ""), usage.source, { timeout: 15000 }).catch(() => {});
-    const rows = await words(page.locator("aside.sidebar"));
-    check(usage.test(rows), "System Monitor's sidebar widget shows processor and memory use", rows.slice(0, 400));
+    // Its "System use" widget lands on the sidebar's widget shelf on install, drawn by the shell through the host. (It used to be a
+    // status at the sidebar footer.) At rest it is one row that says how Mini is doing; opened, it has the figures behind that.
+    const sys = page.locator('aside.sidebar .sw[data-widget="dev.mini.sysmon/summary"]');
+    const sysSays = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('aside.sidebar .sw[data-widget="dev.mini.sysmon/summary"]')?.innerText ?? ""), re.source, { timeout: 15000 }).catch(() => {});
+    await sysSays(/Running smoothly|Busy/);
+    const own = await words(sys).catch(() => "");
+    check(/System use/.test(own) && /Running smoothly|Busy/.test(own), "System Monitor's widget is on the sidebar's widget shelf and says how Mini is doing", own.slice(0, 400));
+    await sys.locator('.sw-title[aria-expanded="false"]').click({ timeout: 5000 }).catch(() => {});
+    await sysSays(/[\d.]+ (MB|GB) memory/);
+    const rows = await words(sys).catch(() => "");
+    check(/\d+(\.\d+)?\s*%/.test(rows) && /[\d.]+ (MB|GB) memory/.test(rows), "opened, it shows processor and memory use", rows.slice(0, 400));
     await snap("12f-sidebar-system-monitor");
     await openCore("settings", { section: "diagnostics" });
     await page.getByText(/Diagnostics/).first().waitFor({ timeout: 8000 });
@@ -407,7 +435,10 @@ try {
   {
     await page.click('button.app-btn[aria-label="Browser"]').catch(() => {});
     await page.waitForTimeout(800);
-    const menus = () => page.locator('[role="menu"]').count();
+    // A closing menu leaves a short fading picture of itself (data-exit: inert, hidden from assistive tech, no pointer events). That is
+    // no menu any more, so it is not counted; that the pictures go too is checked at the end of this part.
+    const MENU = '[role="menu"]:not([data-exit])';
+    const menus = () => page.locator(MENU).count();
     const top = (x, y) => page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return { inMenu: !!el?.closest('[role="menu"]'), tag: el?.tagName, cls: String(el?.className ?? "").slice(0, 60) }; }, [x, y]);
     const focusIs = (sel) => page.evaluate((sel) => document.activeElement?.matches(sel) ?? false, sel);
 
@@ -449,7 +480,7 @@ try {
     await page.waitForSelector('[role="menu"]');
     await page.evaluate(() => document.querySelector("button.acct-btn").click()); // another menu opens (programmatically: the backdrop blocks the pointer)
     await page.waitForTimeout(200);
-    const labels = await page.locator('[role="menu"]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+    const labels = await page.locator(MENU).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
     check(labels.length === 1 && /Account/.test(labels[0]), "opening another menu closes the first", labels);
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await page.waitForTimeout(100);
@@ -486,6 +517,8 @@ try {
     await snap("19-menu-over-native-page");
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.__MINI_SHELL__.occlusion({ seq: 7, pages: [], done: true }));
+    await page.waitForTimeout(600);
+    check(await page.locator('[role="menu"]').count() === 0, "and no picture of a closed menu stays behind");
   }
 
 
@@ -511,7 +544,8 @@ try {
   {
     const FIXTURE = "com.example.stopwatch";
     const NAME = "Stopwatch";
-    const notesPkg = unzipSync(new Uint8Array(readFileSync(join(root, "packages/.local/dev.mini.notes.minipkg"))));
+    // Its pictures are borrowed from the source of Notes, so the run needs only the binary, not packages packed beside it.
+    const notesFile = (path) => new Uint8Array(readFileSync(join(root, "apps/notes", path)));
     const fixture = (version) => zipSync({
       "manifest.json": new TextEncoder().encode(JSON.stringify({
         schema: "mini.app/v1", id: FIXTURE, name: NAME, version, publisher: { id: "example", name: "Example Co" },
@@ -520,12 +554,12 @@ try {
         roles: ["desktop", "server"], minHost: "0.1.0",
       })),
       "ui/index.html": new TextEncoder().encode('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Stopwatch</title></head><body><p>Stopwatch</p></body></html>'),
-      "icon.svg": notesPkg["icon.svg"],
+      "icon.svg": notesFile("icon.svg"),
       "listing/listing.json": new TextEncoder().encode(JSON.stringify({
         summary: "A tiny stopwatch.", keywords: ["time"],
         screenshots: [{ file: "screenshots/home.png", alt: "The stopwatch app.", surface: "view" }],
       })),
-      "listing/screenshots/home.png": notesPkg["listing/screenshots/home.png"],
+      "listing/screenshots/home.png": notesFile("listing/screenshots/home.png"),
     });
     const login = await (await fetch(P + "/portal/v1/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "admin@acme.test", password: pw("admin") }) })).json();
     const publish = async (version) => {
@@ -548,11 +582,13 @@ try {
 
     // The sidebar shows the first few apps; pin the fixture so its entry is there (the pin is removed again at the end of this section).
     const installed = ((await api("GET", "/api/v1/apps")).body ?? []).map((a) => a.id);
+    const pinsBefore = (await api("GET", "/api/v1/settings")).body?.["sidebar.pinnedApps"];
     await api("PUT", "/api/v1/settings", { "sidebar.pinnedApps": [FIXTURE, ...installed.filter((i) => i !== FIXTURE)] });
     await page.reload();
     await page.waitForSelector("aside.sidebar");
     await sleep(1500);
     const icon = page.locator(`.app-wrap .upd-btn[data-app="${FIXTURE}"]`);
+    await icon.waitFor({ timeout: 10000 }).catch(() => {});
     check((await icon.count()) === 1, "the sidebar entry of an app with an update has the update icon");
     check((await icon.getAttribute("aria-label"))?.startsWith("Update available - click to update"), "the update icon is named with the tip", await icon.getAttribute("aria-label"));
     await icon.focus();
@@ -560,7 +596,7 @@ try {
     await snap("20-update-icon-sidebar");
     await page.keyboard.press("Tab");
 
-    await page.click('button.sb-allapps, button[aria-label^="All apps"]');
+    await page.click('button.sb-allapps[aria-label^="All apps"]');
     await page.waitForSelector(".lc-panel");
     check((await page.locator(`.lc-row[data-app="${FIXTURE}"] .upd-btn`).count()) >= 1, "the launcher tile has the update icon");
     await snap("21-update-icon-launcher");
@@ -568,12 +604,22 @@ try {
 
     await openCore("library");
     await page.waitForSelector(".lib-card");
-    // Kind chips show only for kinds that have apps (the row hides when there is just one kind); the order stays.
-    const kindChips = (await page.locator(".kind-chip").allTextContents()).map((t) => t.replace(/\s*\d+$/, ""));
-    const KIND_ORDER = ["All", "Apps", "Add-ons", "Services", "Packs", "Extensions"];
-    check(kindChips.length === 0 || (kindChips[0] === "All" && kindChips.every((t, i) => KIND_ORDER.indexOf(t) > (i === 0 ? -1 : KIND_ORDER.indexOf(kindChips[i - 1])))), "the Library kind chips are in order and only for kinds it has");
+    // The chips say what the apps are for; the kinds other than apps wait behind "More kinds". Both rows keep their order, and a chip
+    // stands only for what the catalogue has.
+    const chipTexts = async () => (await page.locator(".kind-chip:not(.lib-more-kinds)").allTextContents()).map((t) => t.trim());
+    const inOrder = (all, texts) => texts.length > 1 && texts.every((t, i) => /[^\d]\s*[1-9]\d*$/.test(t) && all.indexOf(t.replace(/\s*\d+$/, "")) > (i === 0 ? -1 : all.indexOf(texts[i - 1].replace(/\s*\d+$/, ""))));
+    const PURPOSES = ["All", "Home and life", "Money", "Work", "Building", "Agent and Mini"], KINDS = ["Add-ons", "Services", "Packs", "Themes", "Extensions"];
+    const forChips = await chipTexts();
+    check(/^All\s*\d/.test(forChips[0] ?? "") && inOrder(PURPOSES, forChips), "the Library chips say what apps are for, in order and only where there are some", forChips);
+    await page.locator(".lib-more-kinds").click();
+    const withKinds = await chipTexts();
+    check(withKinds.length > forChips.length && inOrder([...PURPOSES, ...KINDS], withKinds), "More kinds adds the kinds it has, in order", withKinds);
+    await page.locator(".lib-more-kinds").click();
     // The card offers one update control: the "Update" button (review flow); the one-click icon stays on the launcher tile.
-    check((await page.locator(`.lib-card:has(.upd-btn[data-app="${FIXTURE}"]), .lib-card:has(button[aria-label^="Update "])`).count()) >= 1, "the Library card offers the update");
+    const updCard = page.locator(".lib-card", { has: page.locator(`button[aria-label="Update ${NAME}"]`) });
+    await updCard.first().waitFor({ timeout: 10000 }).catch(() => {});
+    check((await updCard.count()) === 1 && (await updCard.locator(".upd-btn").count()) === 0, "the Library card offers the update, once", await updCard.count());
+    check(new RegExp(`1 update ready:\\s*${NAME}`).test(await words(page.locator(".lib-ready")).catch(() => "")), "and the line above the cards names it", await words(page.locator(".lib-ready"), { timeout: 1000 }).catch(() => "none"));
     await snap("22-library-kinds-and-update-card");
 
     await openCore("library", { appId: FIXTURE });
@@ -586,6 +632,7 @@ try {
     await page.waitForSelector(".lightbox");
     await snap("24-screenshot-lightbox");
     await page.keyboard.press("Escape");
+    await page.waitForSelector(".lightbox", { state: "detached", timeout: 5000 }).catch(() => {}); // it fades out
     check((await page.locator(".lightbox").count()) === 0, "Escape closes the lightbox");
 
     await page.locator(`.app-wrap .upd-btn[data-app="${FIXTURE}"]`).click();
@@ -594,7 +641,8 @@ try {
     check(now === current, "one click on the update icon installs the update", now);
     await sleep(800);
     check((await page.locator(`.upd-btn[data-app="${FIXTURE}"]`).count()) === 0, "the icon goes away once the app is up to date");
-    await api("PUT", "/api/v1/settings", { "sidebar.pinnedApps": null });
+    check(Array.isArray(pinsBefore) && pinsBefore.length === 4, "the pins chosen in the launcher are kept in the settings", pinsBefore);
+    await api("PUT", "/api/v1/settings", { "sidebar.pinnedApps": pinsBefore });
   }
 
   // ---- AK8 / AK19: the Widget Gallery, the sidebar widget block, and a pinned action on the Dashboard
@@ -620,7 +668,7 @@ try {
     check(prevText.trim().length > 0 && !/No preview/.test(prevText), "the preview of the uninstalled app's widget is drawn", prevText);
     check((await page.locator('.wg-card iframe').count()) === 0, "the gallery opens no iframe");
     await snap("34-widget-gallery");
-    // Add Recent notes and Running sessions to the sidebar.
+    // Add Recent notes and Terminals to the sidebar.
     await addWidgetTo("dev.mini.notes/recent", "Add to sidebar");
     await addWidgetTo("dev.mini.terminal/sessions", "Add to sidebar");
     await page.waitForSelector('.sb-widgets .sw[data-widget="dev.mini.notes/recent"]', { timeout: 8000 }).catch(() => {});
@@ -652,7 +700,7 @@ try {
       await df2.locator('button[aria-label="Refresh all widgets"]').click().catch(() => {});
       await df2.waitForSelector('.act-tile', { timeout: 10000 }).catch(() => {});
       const t = await words(df2.locator("body")).catch(() => "");
-      check(/Quick note/.test(t) && /Delete first note/.test(t) && /Running sessions/.test(t), "the Dashboard shows the queued action tiles and the widget", t.slice(0, 400));
+      check(/Quick note/.test(t) && /Delete first note/.test(t) && /Terminals/.test(t), "the Dashboard shows the queued action tiles and the widget", t.slice(-600));
       const count = async () => { const r = (await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {} })).body?.output; return (r?.notes ?? r ?? []).length; };
       const before = await count();
       await df2.locator('section[data-kind="action"]', { hasText: "Quick note" }).getByRole("button", { name: "Quick note", exact: true }).click();
@@ -710,7 +758,8 @@ try {
   {
     // A pinned note in the current workspace, so the Notes widgets have something private to show.
     await api("POST", "/api/v1/actions/invoke", { action: "notes.create.v1", input: { text: "Launch checklist for presenting\n- private details", pinned: true } });
-    await install("dev.mini.dashboard");
+    // Installing it again would replace the page that is open, so only when it is not there.
+    if (!(await api("GET", "/api/v1/apps")).body.some((a) => a.id === "dev.mini.dashboard")) await install("dev.mini.dashboard");
     await api("POST", "/api/v1/views/open", { appId: "dev.mini.dashboard", viewId: "main" });
     let dp;
     for (let i = 0; i < 40 && !dp; i++) { await sleep(250); dp = page.frames().filter((f) => f.url().includes("/apps/dev.mini.dashboard/")).pop(); }
@@ -738,7 +787,7 @@ try {
       check(!notes.test(shown), "Presenting mode: no note text is left in the Dashboard", shown.slice(0, 300));
       check(await dp.locator(".wv-rd-bar").count() > 0, "the redacted widget shows bars, not text");
       check(await dp.locator(".wv-rd button, .wv-rd a").count() === 0, "a redacted widget has no buttons or links");
-      check(await page.locator(".tb-pres-chip").count() === 1, "the top band says Presenting");
+      check((await controlsSay(page)) === "Controls: Presenting on" && await page.locator(".tb-ctl-dot").count() === 1, "the top band's Controls say Presenting is on, with a dot", await controlsSay(page));
       await dp.locator(".wv-rd").first().scrollIntoViewIfNeeded().catch(() => {});
       await snap("33-dashboard-presenting");
       await setPresentingUi(page, false);
@@ -762,7 +811,8 @@ try {
     })) : null;
     check(answer?.accepted === true, "an app's widgets.suggest is accepted and answered", answer);
     // Mini's own suggestions: counts only. The Dashboard opened often, and a read-only action pressed repeatedly.
-    for (let i = 0; i < 9; i++) await api("POST", "/api/v1/usage/record", { app: "dev.mini.dashboard" });
+    // Portal is opened as often: the Dashboard is everyone's first page, so its own opens suggest nothing.
+    for (let i = 0; i < 9; i++) for (const app of ["dev.mini.dashboard", "dev.mini.portal"]) await api("POST", "/api/v1/usage/record", { app });
     for (let i = 0; i < 6; i++) await api("POST", "/api/v1/usage/record", { app: "dev.mini.browser", action: "browser.read.v1" });
     const u = (await api("GET", "/api/v1/usage")).body;
     check(u?.enabled === true && u?.proactive === true && (u?.apps ?? []).some((a) => a.app === "dev.mini.dashboard" && a.opens >= 9), "the host holds only counts for usage suggestions", u);
@@ -774,6 +824,11 @@ try {
     for (let i = 0; i < 40 && !dsh; i++) { await sleep(250); dsh = page.frames().filter((f) => f.url().includes("/apps/dev.mini.dashboard/")).pop(); }
     check(!!dsh, "the Dashboard is open for the Suggested shelf");
     if (dsh) {
+      // While "What do you want to do?" is on the page, one press shows the suggestions; they do not stand under it by themselves.
+      const showThem = dsh.getByRole("button", { name: /^Show \d+ suggestions?$/ });
+      await showThem.waitFor({ timeout: 20000 }).catch(() => {});
+      check((await showThem.count()) === 1 && (await dsh.locator('[data-testid="suggested-shelf"]').count()) === 0, "on a new Dashboard the suggestions wait behind one button");
+      await showThem.click({ timeout: 2000 }).catch(() => {});
       await dsh.waitForSelector('[data-testid="suggested-shelf"]', { timeout: 20000 }).catch(() => {});
       const dtxt = await words(dsh.locator('[data-testid="suggested-shelf"]')).catch(() => "");
       check(/Suggested/.test(dtxt) && /Build a widget for this\?/.test(dtxt), "the Dashboard has a Suggested shelf", dtxt.slice(0, 300));
@@ -788,7 +843,8 @@ try {
     await openCore("widgets");
     await page.waitForSelector('[data-testid="suggested-shelf"]', { timeout: 15000 }).catch(() => {});
     const cards = await page.locator('[data-testid="suggested-shelf"] [data-suggestion]').evaluateAll((cs) => cs.map((c) => c.getAttribute("data-suggestion")));
-    check(cards.includes("app:dev.mini.notes/pinned") && cards.some((c) => c.startsWith("usage:add:dev.mini.dashboard/")) && cards.some((c) => c.startsWith("usage:build:dev.mini.browser/browser.read.v1")), "the Widget Gallery has the same Suggested shelf", cards);
+    check(cards.includes("app:dev.mini.notes/pinned") && cards.some((c) => c.startsWith("usage:add:dev.mini.portal/")) && cards.some((c) => c.startsWith("usage:build:dev.mini.browser/browser.read.v1")), "the Widget Gallery has the same Suggested shelf", cards);
+    check(!cards.some((c) => c.includes("dev.mini.dashboard")), "and none for the Dashboard, however often it is opened", cards);
     check((await page.locator('[data-testid="suggested-shelf"] iframe').count()) === 0, "the shelf opens no frame");
     await snap("39-gallery-suggested");
     // Nothing is added by looking: the Notes widget is not on the sidebar yet.
@@ -802,12 +858,17 @@ try {
     await page.keyboard.press("Escape");
     await sleep(300);
     // Not now takes a card away for good (for now); Don't suggest this stops that app.
-    await page.locator('[data-suggestion^="usage:add:dev.mini.dashboard"] button', { hasText: "Not now" }).click();
+    await page.locator('[data-suggestion^="usage:add:dev.mini.portal"] button', { hasText: "Not now" }).click();
     await sleep(500);
-    check((await page.locator('[data-suggestion^="usage:add:dev.mini.dashboard"]').count()) === 0, "Not now takes the card off the shelf");
+    check((await page.locator('[data-suggestion^="usage:add:dev.mini.portal"]').count()) === 0, "Not now takes the card off the shelf");
 
     // Presenting: the shelf goes away, and so do the words in the sidebar rows.
     const side = () => words(page.locator("aside.sidebar"));
+    // The day's notes stand folded into one card ("Notes, 5 items"): open it, so there are words to hide.
+    const day = page.locator('aside.sidebar button.th-card[aria-label^="Notes,"]');
+    if ((await day.getAttribute("aria-expanded", { timeout: 5000 }).catch(() => null)) === "false") await day.click();
+    await page.waitForFunction((src) => new RegExp(src).test(document.querySelector("aside.sidebar")?.innerText ?? ""), NOTE.source, { timeout: 5000 }).catch(() => {});
+    check(NOTE.test(await side()), "the sidebar names the pinned note while nobody else is watching", (await side()).slice(0, 400));
     await setPresentingUi(page, true);
     await sleep(900);
     check((await page.locator('[data-testid="suggested-shelf"]').count()) === 0, "no suggestion shows while Presenting");
@@ -818,7 +879,7 @@ try {
     await snap("41-sidebar-presenting");
     await setPresentingUi(page, false);
     await sleep(900);
-    check(NOTE.test(await side()) || /Launch checklist/.test(await side()), "switching Presenting off shows the pinned note again", (await side()).slice(0, 300));
+    check(NOTE.test(await side()), "switching Presenting off shows the pinned note again", (await side()).slice(0, 300));
     check((await page.locator('[data-testid="suggested-shelf"]').count()) === 1, "and the shelf comes back");
     // Add is the only thing that adds.
     await page.locator('[data-suggestion="app:dev.mini.notes/pinned"] button', { hasText: "Add" }).first().click();
@@ -835,7 +896,9 @@ try {
     const overview = async () => (await api("GET", "/api/v1/proactive")).body;
     const terminalRow = async () => (await overview())?.apps?.find((a) => a.appId === "dev.mini.terminal");
     const row0 = await terminalRow();
-    check(row0?.consent === true && row0?.activities?.length === 2, "the host lists Terminal's two alerts and Mini's own app needs no consent line", row0);
+    const declared = ((await api("GET", "/api/v1/apps")).body.find((a) => a.id === "dev.mini.terminal")?.manifest?.topbar?.activities ?? []).map((a) => a.id);
+    const listedAlerts = (row0?.activities ?? []).map((a) => a.id);
+    check(row0?.consent === true && declared.includes("session-failed") && declared.includes("session-ended") && JSON.stringify(listedAlerts) === JSON.stringify(declared), "the host lists every alert Terminal declares and Mini's own app needs no consent line", { listedAlerts, declared, consent: row0?.consent });
 
     check(await sendEnded({ title: "zsh · work", exit: 1, ran: 95 }) === 200, "Terminal reports a shell that ended with an error");
     await page.waitForFunction(() => /ended/.test(document.querySelector("button.island")?.getAttribute("aria-label") ?? ""), null, { timeout: 8000 }).catch(() => {});
@@ -863,12 +926,12 @@ try {
     await page.keyboard.press("Escape");
     await sleep(300);
 
-    // Do Not Disturb: the bell in the top band; while on, a high alert is held back and counted; off again, nothing is stuck.
-    const dnd = page.locator('[data-testid="dnd-switch"]');
-    check((await dnd.count()) === 0 && (await page.locator('[data-testid="topbar-controls"]').count()) === 1, "Do Not Disturb is in the top band's Controls menu and off");
+    // Do Not Disturb, from the Controls menu: while on, a high alert is held back and counted; off again, nothing is stuck.
+    const saysDnd = (on) => page.waitForFunction((on) => /Do Not Disturb/.test(document.querySelector('[data-testid="topbar-controls"]')?.getAttribute("aria-label") ?? "") === on, on, { timeout: 5000 }).catch(() => {});
+    check((await controlsSay(page)) === "Controls" && (await page.locator(".tb-ctl-dot").count()) === 0 && (await overview())?.dnd === false, "nothing in the top band's Controls is on, Do Not Disturb included", await controlsSay(page));
     await setDndUi(page, true);
-    await page.waitForFunction(() => document.querySelector('[data-testid="dnd-switch"]')?.getAttribute("aria-pressed") === "true", null, { timeout: 5000 }).catch(() => {});
-    check((await dnd.getAttribute("aria-pressed")) === "true" && (await page.locator(".tb-dnd-chip").count()) === 1, "Do Not Disturb turns on and the top band says so");
+    await saysDnd(true);
+    check((await controlsSay(page)) === "Controls: Do Not Disturb on" && (await page.locator(".tb-ctl-dot").count()) === 1, "Do Not Disturb turns on and the top band says so", await controlsSay(page));
     const before = (await terminalRow())?.dropped?.dnd ?? 0;
     await sendEnded({ title: "zsh · other", exit: 2, ran: 120 });
     await sleep(600);
@@ -877,8 +940,9 @@ try {
     check((await overview())?.dnd === true, "the host reports Do Not Disturb on");
     await snap("52-proactive-dnd");
     await setDndUi(page, false);
-    await page.waitForFunction(() => !document.querySelector('[data-testid="dnd-switch"]'), null, { timeout: 5000 }).catch(() => {});
-    check((await overview())?.dnd === false, "turning it off from the band chip clears it");
+    await saysDnd(false);
+    await page.waitForSelector(".tb-ctl-dot", { state: "detached", timeout: 5000 }).catch(() => {});
+    check((await overview())?.dnd === false && (await controlsSay(page)) === "Controls" && (await page.locator(".tb-ctl-dot").count()) === 0, "turning it off from Controls clears it", await controlsSay(page));
 
     // Mute from Settings > Notifications: the person's choice is written as a setting the host reads at every event.
     await api("PUT", "/api/v1/settings", { "topbar.alerts": { "dev.mini.terminal": { muted: true } } });

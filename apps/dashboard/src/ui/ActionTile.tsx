@@ -41,7 +41,7 @@ export function ConfirmTile() {
     return true;
   };
   return (
-    <Dialog title={`${c.label}?`} sub="This cannot be undone." width={440} onClose={retire}
+    <Dialog title={`${c.label}?`} width={440} onClose={retire}
       footer={<><Button onClick={retire}>Cancel</Button><Button kind="danger" onClick={() => { if (store.confirming.value === c) void store.runTile(c); }}>{c.label}</Button></>}>
       <p class="muted">{c.body}</p>
     </Dialog>
