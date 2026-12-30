@@ -109,6 +109,9 @@ it("the window menu shows main, merges into it, attaches and closes", async () =
   expect(isOff(menuItem("Move all to main window")!)).toBe(false);
   await act(async () => { menuItem("Move all to main window")!.click(); });
   expect(posted.find((p) => p.type === "runtime.send")).toMatchObject({ to: "main", edge: "auto", views: [{ appId: "dev.test.app", viewId: "main" }] });
+  // The main window has no room: the view stays, and may be sent again.
+  const { receiveRuntimeSent } = await import("../state/runtimeBus");
+  await act(async () => { receiveRuntimeSent({ nonce: posted.find((p) => p.type === "runtime.send")?.nonce, accepted: [] }); });
 
   act(() => el.querySelector<HTMLElement>('[aria-label="Window options"]')!.click());
   act(() => menuItem("Attach to window")!.click());

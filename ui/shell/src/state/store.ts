@@ -1639,13 +1639,17 @@ export function absorbViews(m: AbsorbMsg): number[] {
   return r.accepted.map((a) => ok[a].k);
 }
 
+/** The views another window was asked to take and has not answered for: asked again, it would show them twice. */
+const underway = new Set<string>();
+const UNDERWAY = "This view is on its way to the other window.";
 /**
  * Send views to another window and remove the ones it took. A view is never in zero windows: it leaves here only
  * after the other window said it has it. `closeSource` (a merge) closes this runtime window once nothing is left.
  */
 export async function sendViews(ids: readonly string[], to: string, edge: AbsorbEdge = "auto", o: { closeSource?: boolean; quiet?: boolean } = {}): Promise<SendResult> {
-  const items = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i).slice(0, MAX_TRANSFER_VIEWS);
-  if (!items.length) return { accepted: [] };
+  const open = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i);
+  const items = open.filter((i) => !underway.has(i.id)).slice(0, MAX_TRANSFER_VIEWS);
+  if (!items.length) return { accepted: [], ...(open.length ? { reason: UNDERWAY } : {}) };
   const stays = staysForUnsaved(items, o.quiet);
   if (stays) return { accepted: [], reason: stays };
   const views = items.map((i) => toTransfer(i, titles.value[i.id]));
@@ -1656,7 +1660,9 @@ export async function sendViews(ids: readonly string[], to: string, edge: Absorb
   }
   const whole = isRuntimeWindow && o.closeSource === true && items.length === layout.value.items.length;
   const bus = runtimeBus();
-  const r = await bus.send({ to, edge, views });
+  for (const i of items) underway.add(i.id);
+  let r: SendResult;
+  try { r = await bus.send({ to, edge, views }); } finally { for (const i of items) underway.delete(i.id); }
   const moved = r.accepted.map((k) => items[k]).filter((i): i is ViewItem => !!i);
   letGo(moved);
   if (!o.quiet) {
