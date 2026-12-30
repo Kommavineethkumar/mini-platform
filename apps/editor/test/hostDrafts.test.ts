@@ -138,3 +138,22 @@ it("takes a draft that landed though its answer was lost as its own, and never a
   await v.settled("one", "a");
   expect(h.problems.at(-1)).toContain("Could not save a recovery draft");
 });
+
+it("goes on keeping a draft after another view of the file let its own go, and says nothing is wrong when both let go", async () => {
+  const h = host(), a = h.view(), b = h.view();
+  await a.load("one", "x");
+  a.save("one", "x", "mine", 1);
+  await a.settled("one", "x");
+  await b.load("one", "x");
+  b.clear("one", "x"); // it closed the file without saving, or saved it
+  await b.settled("one", "x");
+  a.save("one", "x", "mine, longer", 1);
+  await a.settled("one", "x");
+  expect(h.problems.at(-1)).toBe(null);
+  expect((await h.view().load("one", "x"))?.text).toBe("mine, longer");
+  await b.load("one", "x");
+  b.clear("one", "x");
+  a.clear("one", "x");
+  await Promise.all([a.settled("one", "x"), b.settled("one", "x")]);
+  expect(h.problems.filter(Boolean)).toEqual([]);
+});

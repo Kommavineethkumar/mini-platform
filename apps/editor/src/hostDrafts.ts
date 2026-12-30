@@ -121,8 +121,10 @@ export class HostDraftStore {
         if (kv.compareExchange) {
           const swapped = await kv.compareExchange(key, previous, value, ws);
           // The answer to an earlier try may have been lost on the way: then what is there is this view's own.
-          const own = swapped !== true && value ? await kv.get(key, ws) : undefined;
-          if (swapped !== true && !(valid(own) && own.text === value?.text)) throw new Error("Could not confirm draft revision.");
+          const now = swapped === true ? undefined : await kv.get(key, ws);
+          // Another view let the draft go (it saved the file, or gave the text up): there is nothing of anybody's to write over.
+          const free = swapped !== true && previous !== undefined && now == null;
+          if (free ? value && await kv.compareExchange(key, undefined, value, ws) !== true : swapped !== true && !(value && valid(now) && now.text === value.text)) throw new Error("Could not confirm draft revision.");
         } else if (value) await kv.set(key, value, ws);
         else await kv.delete(key, ws);
       }
