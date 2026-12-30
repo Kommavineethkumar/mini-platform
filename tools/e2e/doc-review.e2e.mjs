@@ -119,6 +119,13 @@ async function person(key, name, invite, wsId, org) {
   return h;
 }
 
+/** Every request a page made that was refused (403), as "METHOD path". Reader looks for PDFs in the workspace's folder, which a
+ *  Portal workspace does not have on this computer until one is chosen: that one refusal is expected. */
+const denied = [];
+const watch = (p) => p.on("response", (r) => { if (r.status() === 403) denied.push(`${r.request().method()} ${new URL(r.url()).pathname}`); });
+const NO_FOLDER = "POST /api/v1/cap/host.fs/list";
+/** What the browser itself says of the shell's stylesheet preload, and of a refused request (those are counted in `denied`). */
+const consoleOk = (e) => /warning: (A preload for '[^']+' is found, but is not used|The resource [^ ]+ was preloaded using link preload but not used)|error: Failed to load resource: the server responded with a status of 403/.test(e);
 let ORG, WS, PROJ, A, B, dana;
 const REVISE_REFUSED = 403, DELETE_REFUSED = 403; // pinned from the first real run; the Portal's own tests hold the reasons
 const stopAll = async () => {
@@ -152,7 +159,7 @@ try {
   const has = (f, needle, sel) => async () => (await text(f, sel)).includes(needle);
   let ra, rb, pb, reviewId;
   await check("A opens the PDF in Reader and shares it for review: the panel shows the thread, not an error", async () => {
-    ra = await A.t.open("dev.mini.reader", { shell: "Reader", w: 1100, h: 700 });
+    ra = await A.t.open("dev.mini.reader", { shell: "Reader", w: 1100, h: 700, onPage: watch });
     await ra.frame.locator("input[type=file]").setInputFiles({ name: "vendor-plan.pdf", mimeType: "application/pdf", buffer: PDF1 });
     await until("the PDF to show", has(ra.frame, "Launch plan"));
     await ra.frame.getByRole("button", { name: "More" }).click({ force: true });
@@ -168,38 +175,38 @@ try {
     must(!/could not be opened|Open a PDF to share it/.test(await text(ra.frame)), "the panel or the page still shows an error or the empty state after a successful share");
   });
   const openPortalReview = async (title) => {
-    pb = await B.t.open("dev.mini.portal", { shell: "Portal", w: 1100, h: 700 });
+    pb = await B.t.open("dev.mini.portal", { shell: "Portal", w: 1100, h: 700, onPage: watch });
     await pb.frame.getByRole("button", { name: "Projects", exact: true }).first().click();
     await until("the project list", has(pb.frame, "Vendor deal"), 15000);
     await pb.frame.getByText("Vendor deal").first().click();
     await until("the review listed", has(pb.frame, title), 15000);
-    await pb.frame.getByText(title).first().click();
+    // The title and its revision are two pieces of the row's one button.
+    await pb.frame.getByRole("list", { name: "Document reviews" }).getByRole("button", { name: title }).click();
   };
-  /** The shell asks which app receives the open.review intent (it is not ticked "always use this"): the person picks Reader and sends. */
+  /** Only Reader takes the open.review intent here, so the shell opens it there without asking. */
   const sendToReader = async (needle) => {
-    await pb.page.getByRole("button", { name: "Send", exact: true }).click({ timeout: 15000 });
     await until("Reader on B at the review", async () => {
       for (const f of pb.page.frames()) if (f.url().includes("/apps/dev.mini.reader/") && (await has(f, needle, "aside.review")().catch(() => false))) { rb = { page: pb.page, frame: f }; return true; }
       return false;
     }, 30000);
   };
   await check("B sees the review (no notes yet) in the project on the Portal and opens it in Reader", async () => {
-    await openPortalReview("vendor-plan · rev 1");
-    await until("the review's open button", async () => (await pb.frame.getByRole("button", { name: "Open in Reader" }).first().count()) === 1, 15000);
+    await openPortalReview("vendor-plan · Revision 1");
+    await until("the review's open button", async () => (await pb.frame.getByRole("button", { name: "Open in Reader", exact: true }).count()) === 1, 15000);
     must((await text(pb.frame)).includes("No notes yet."), "the Portal does not say the review has no notes yet");
     // Reader is not installed on B yet: the Portal shows the page's text instead (the missing-Reader case).
-    await pb.frame.getByRole("button", { name: "Open in Reader" }).first().click();
-    await until("the text fallback", has(pb.frame, "Reader is not installed"), 15000);
+    await pb.frame.getByRole("button", { name: "Open in Reader", exact: true }).click();
+    await until("the text fallback", has(pb.frame, "Reader isn’t available here."), 15000);
     must((await text(pb.frame)).includes(V1_P1), "the fallback does not show the page text");
     must(!pb.page.frames().some((f) => f.url().includes("dev.mini.reader")), "a Reader frame exists although Reader is not installed");
     // B installs Reader (opening it from the app list does that), then comes back to the Portal and opens the same review.
-    await B.t.open("dev.mini.reader", { shell: "Reader", w: 1100, h: 700 });
-    await openPortalReview("vendor-plan · rev 1");
-    await pb.frame.getByRole("button", { name: "Open in Reader" }).first().click();
+    await B.t.open("dev.mini.reader", { shell: "Reader", w: 1100, h: 700, onPage: watch });
+    await openPortalReview("vendor-plan · Revision 1");
+    await pb.frame.getByRole("button", { name: "Open in Reader", exact: true }).click();
     await sendToReader("Revision 1 of 1");
     const panel = await text(rb.frame, "aside.review");
     must(panel.includes("Revision 1 of 1 · vendor-plan.pdf") && panel.includes("No comments yet."), `B's panel is not the review, without notes: ${panel.slice(0, 300)}`);
-    must((await text(rb.frame)).includes(V1_P1), "B's Reader does not show page 1 of the shared copy");
+    await until("page 1 of the shared copy in B's Reader", has(rb.frame, V1_P1));
   });
   await check("A leaves the first note on page 1", async () => {
     await ra.frame.locator("#note-body").fill("Please check the budget figure on this page.");
@@ -264,15 +271,15 @@ try {
     must(panel.includes("A newer revision exists"), `B is not told a newer revision exists: ${panel.slice(0, 500)}`);
   });
   await check("B sees version 2 on the Portal, and the notes still point to version 1, not moved", async () => {
-    await openPortalReview("vendor-plan · rev 2");
-    await until("B's notes", has(pb.frame, "Points to rev 1, p. 2"), 15000);
+    await openPortalReview("vendor-plan · Revision 2");
+    await until("B's notes", has(pb.frame, "Page 2 of revision 1"), 15000);
     const portalText = await text(pb.frame);
-    must(portalText.includes("Points to rev 1, p. 2 · now on p. 3 in rev 2"), `the Portal does not say the note stays on revision 1 and where its page went: ${portalText.slice(-700)}`);
-    must(portalText.includes("Points to rev 1, p. 1 · not in rev 2"), `the Portal does not say the page-1 notes stay on revision 1: ${portalText.slice(-700)}`);
-    must(portalText.includes("3 on an older revision"), "the Portal does not count the notes on an older revision");
+    must(portalText.includes("Page 2 of revision 1, now on page 3"), `the Portal does not say the note stays on revision 1 and where its page went: ${portalText.slice(-700)}`);
+    must(portalText.split("Page 1 of revision 1, no longer in revision 2").length === 3, `the Portal does not say the page-1 notes stay on revision 1: ${portalText.slice(-700)}`);
+    must(portalText.split(" of revision 1, ").length === 4, "the Portal does not say of each of the three notes that it is on the older revision");
   });
   await check("B opens revision 2 in Reader from the old note: the newer-revision line, then the new copy's text", async () => {
-    await pb.frame.getByRole("button", { name: "Open in Reader" }).last().click();
+    await pb.frame.getByRole("button", { name: /^Open in Reader: note \d+, revision 1, page 2$/ }).click();
     await sendToReader("A newer revision exists");
     // Reader may still be redrawing the panel for the note just sent (the earlier check left the same line on screen), so wait for the line rather than read once.
     await until("the newer-revision line to say notes stay put", has(rb.frame, "Notes stay on the revision they were written on.", "aside.review"), 15000);
@@ -341,10 +348,7 @@ try {
       await rb.frame.getByRole("button", { name: "Share for review" }).click();
       await until("the refusal on B's screen", async () => /Only the person who shared|cannot add|not allowed|can't/i.test(await text(rb.frame, "aside.review")), 10000);
       console.log("  note: B's Reader offers the upload; the refusal is said on B's screen");
-      // The browser logs the refused request itself as a console error: it is the one expected here (and only the 403), so it is taken out.
-      const refusedLogs = B.t.errors.filter((e) => /status of 403/.test(e));
-      must(refusedLogs.length >= 1, "the refused upload left no 403 in B's browser console, so the request was not made");
-      for (const e of refusedLogs) B.t.errors.splice(B.t.errors.indexOf(e), 1);
+      must(denied.filter((x) => /\/document-reviews\/[^/]+\/revisions$/.test(x)).length === 1, `the refused upload was not asked of the Portal once: ${denied.join(", ")}`);
       const afterB = await A.api("GET", `/document-reviews/${reviewId}`);
       must(afterB.json.revisions.length === 2, "B's offered upload changed the review");
     }
@@ -371,9 +375,13 @@ try {
     const sm = await pcall("POST", `/document-reviews/${reviewId}/comments`, reg.json.token, { revision: 1, contentHash: sha(PDF1), page: 1, body: "hello" });
     must(sm.status === 404, `the stranger adding a note answered ${sm.status}`);
   });
+  await check("nothing else was refused", async () => {
+    const other = denied.filter((x) => x !== NO_FOLDER && !/^POST .*\/document-reviews\/[^/]+\/revisions$/.test(x));
+    must(!other.length, other.join(", "));
+  });
 } finally {
   await stopAll();
   const leaked = hosts.filter(hostRunning).length + procs.filter((q) => q.proc.exitCode === null && q.proc.signalCode === null).length;
   console.log(`  leaked hosts and Portals after stopAll: ${leaked} (of ${hosts.length} hosts and ${procs.length} Portal processes)`);
 }
-done(hosts.flatMap((t) => t.errors));
+done(hosts.flatMap((t) => t.errors).filter((e) => !consoleOk(e)));
