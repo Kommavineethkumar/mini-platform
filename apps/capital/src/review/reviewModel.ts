@@ -189,7 +189,7 @@ export function plannedThere(hours: readonly Row[], h: Row, target: string): Row
 
 export interface Step { action: string; input: object }
 /** Every change that finishing makes, in order. The review comes last, so it is only finished once the hours are where it says. */
-export function carrySteps(open: readonly Row[], picks: ReadonlyMap<string, Pick>, places: ReadonlyMap<string, Place | null>, /** The project an hour is in, which goes with it to the backlog. */ projectOf: (h: Row) => string | undefined = () => undefined): { steps: Step[]; carried: Carried[] } {
+export function carrySteps(open: readonly Row[], picks: ReadonlyMap<string, Pick>, places: ReadonlyMap<string, Place | null>, /** The project an hour is in, which goes with it to the backlog. */ projectOf: (h: Row) => string | undefined = () => undefined, /** Whether the backlog item an hour was planned from still waits there. */ waits: (h: Row) => boolean = () => false): { steps: Step[]; carried: Carried[] } {
   const steps: Step[] = [], carried: Carried[] = [];
   for (const h of open) {
     const pick = picks.get(h.id) ?? "leave", title = text(h.intention).trim() || "Untitled", stamp = typeof h.updatedAt === "string" ? { expectedUpdatedAt: h.updatedAt } : {};
@@ -199,7 +199,8 @@ export function carrySteps(open: readonly Row[], picks: ReadonlyMap<string, Pick
       carried.push({ title, to: "week", ...place });
     } else if (pick === "backlog") {
       steps.push(
-        { action: "backlog.add", input: { title, category: (categories as readonly unknown[]).includes(h.category) ? h.category : USUAL_CATEGORY, energy: "Medium", minutes: 60, expectedOutput: text(h.expectedOutput), ...(project ? { project } : {}) } },
+        // One planned from an item that is still open only leaves the plan: the item then has that hour to plan again.
+        ...(waits(h) ? [] : [{ action: "backlog.add", input: { title, category: (categories as readonly unknown[]).includes(h.category) ? h.category : USUAL_CATEGORY, energy: "Medium", minutes: 60, expectedOutput: text(h.expectedOutput), ...(project ? { project } : {}) } }]),
         { action: "hour.delete", input: { id: h.id, ...stamp } },
       );
       carried.push({ title, to: "backlog" });

@@ -185,3 +185,15 @@ it("lights the hours of a category, and closes one that happened after all", asy
   expect(row("Draft")).toBeUndefined();
   expect(said()).toContain("3 hours closed so far, 1 still open");
 });
+
+it("an hour of a backlog item goes back to it, and the item is there once", async () => {
+  const item = { id: "b1", title: "Call", category: "Learning", energy: "High", minutes: 60, status: "open", due: "2027-01-08", updatedAt: "2026-12-01T08:00:00.000Z" };
+  store.set("capital.backlog.b1", item); store.set("capital.backlog.b2", { ...item, id: "b2", title: "Draft", status: "completed" });
+  keep("Call", "2026-12-24", { backlogId: "b1" }); keep("Draft", "2026-12-23", { backlogId: "b2" });
+  await open(); await press("Review the week"); await pick("Call", "Backlog"); await pick("Draft", "Backlog");
+  await press("Finish review and move 2 hours");
+  expect([store.has("capital.hours.Call"), store.has("capital.hours.Draft")]).toEqual([false, false]);
+  // The item of the other is done, so that hour gets a new one.
+  expect([...store].filter(([k]) => k.startsWith("capital.backlog.")).map(([, v]) => { const b = v as { title: string; status: string }; return `${b.title} ${b.status}`; }).sort()).toEqual(["Call open", "Draft completed", "Draft open"]);
+  expect(store.get(REVIEW)).toMatchObject({ carried: [{ title: "Draft", to: "backlog" }, { title: "Call", to: "backlog" }] });
+});

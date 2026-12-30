@@ -34,7 +34,7 @@ const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 
 interface PageProps {
   /** The first day of the week on show. */ from: string; onWeek: (from: string) => void;
-  loaded: boolean; hours: Row[]; held: Reviews; keep: ReviewKeep; workspace: string | undefined; now: Date;
+  loaded: boolean; hours: Row[]; /** Its items, to know whether an hour came from one that still waits. */ backlog?: readonly Row[]; held: Reviews; keep: ReviewKeep; workspace: string | undefined; now: Date;
   /** The section it was opened from, which Back goes to. */ backTo: string; onBack: () => void;
   act: Act; actAll: ActAll;
 }
@@ -68,7 +68,7 @@ export function ReviewPage(props: PageProps) {
   </div>;
 }
 
-function Week({ from, hours, held, keep, workspace, now, today, nav, act, actAll }: Omit<PageProps, "loaded" | "onWeek" | "onBack" | "backTo"> & { today: string; nav: ComponentChildren }) {
+function Week({ from, hours, backlog = [], held, keep, workspace, now, today, nav, act, actAll }: Omit<PageProps, "loaded" | "onWeek" | "onBack" | "backTo"> & { today: string; nav: ComponentChildren }) {
   const review = held.reviews.find(r => r.id === from), finished = !!review?.finishedAt;
   const facts = useMemo(() => weekFacts(hours, from), [hours, from]), { open } = facts;
   const { words, write, flush, saving, problem } = useReviewWords({ from, review, workspace, unsaved: keep.unsaved, read: held.read });
@@ -79,7 +79,7 @@ function Week({ from, hours, held, keep, workspace, now, today, nav, act, actAll
   const events = useDayEvents(target > today ? target : today, addDays(target, 6), useLookedAt()), minute = Math.floor(now.getTime() / 60000);
   const places = useMemo(() => placesIn(hours, open.filter(h => picks.get(h.id) === "week" && typeof h.updatedAt === "string"), target, now, homeWeek().off, events), [hours, open, picks, target, minute, events]);
   const { of } = useProjects(), byProject = useShares(hours, from);
-  const { steps, carried } = carrySteps(open, picks, places, h => of(h)?.id);
+  const { steps, carried } = carrySteps(open, picks, places, h => of(h)?.id, h => !!h.backlogId && backlog.some(b => b.id === h.backlogId && b.status === "open"));
   const [busy, setBusy] = useState(false), working = useRef(false), body = useRef<HTMLDivElement>(null);
   const toTop = () => focusSoon(() => body.current?.querySelector<HTMLElement>(".rv-edit"));
 
