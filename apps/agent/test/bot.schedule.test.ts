@@ -872,6 +872,25 @@ describe("Bot · schedules", () => {
       expect(f.host.has(late.id)).toBe(false);
     });
 
+    it("leaves alone the schedules and wake-ups of a bot it could not read just now, and says so", async () => {
+      const f = fakeCtx();
+      f.ctx.settings.labsWakeLater = true;
+      const broken = await makeBot(f.ctx, { triggers: [sched("t", "Every day at 07:00")] });
+      const fine = await makeBot(f.ctx, { triggers: [sched("t", "Every day at 08:00")] });
+      await addBotWake(f.store, broken, { at: Date.now() + 3_600_000, note: "Look again" }, Date.now(), (p) => `${p}_1`);
+      await work(f.ctx, { op: "schedules" });
+      const before = [...f.host.keys()].sort();
+      expect(before.filter((k) => k.startsWith("bt."))).toHaveLength(3);
+      failStorageOnce(f.ctx, "get", `conv:${broken}`);
+      expect(await work(f.ctx, { op: "schedules" })).toMatchObject({ removed: 0, kept: 1, unread: 1 });
+      expect([...f.host.keys()].sort()).toEqual(before);
+      // read again: nothing was lost, and nothing is written
+      const again = await work(f.ctx, { op: "schedules" });
+      expect(again).toMatchObject({ set: 0, removed: 0, kept: 3 });
+      expect(again.unread).toBeUndefined();
+      expect(fine).not.toBe(broken);
+    });
+
     it("keeps an unchanged entry, and sets a changed one again", () => {
       const bot = { id: "b", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [], botTriggers: [sched("t", "every 90 minutes") as never] } as Conversation;
       const [want] = desiredSchedules([bot], 0);

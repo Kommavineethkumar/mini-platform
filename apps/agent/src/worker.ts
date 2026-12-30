@@ -1726,10 +1726,10 @@ async function botLook(input: BotTriggerInput, ctx: WorkerCtx): ReturnType<typeo
   return { ...base, fired: !!r.runId, reason: r.outcome, ...(r.runId ? { runId: r.runId } : {}), ...(last ? { status: last.turn.run.status } : {}) };
 }
 
-/** The bots on this device, read in full. */
-async function allBots(store: AgentStore): Promise<Conversation[]> {
+/** The bots on this device, read in full. One that cannot be read just now is left out, and named in `unread`. */
+async function allBots(store: AgentStore, unread?: Set<string>): Promise<Conversation[]> {
   const list = (await store.listConversations()).filter((s) => s.bot);
-  return (await Promise.all(list.map((s) => store.getConversation(s.id).catch(() => undefined)))).filter((c): c is Conversation => !!c?.bot);
+  return (await Promise.all(list.map((s) => store.getConversation(s.id).catch(() => void unread?.add(s.id))))).filter((c): c is Conversation => !!c?.bot);
 }
 
 /**
@@ -1746,12 +1746,16 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
   // the bots set themselves are kept beside their schedules (turned off, they leave the host)
   const wakes = readSettings(ctx.settings).labsWakeLater;
   let bots: Conversation[] = [];
-  const r = await syncBotSchedules(cap, async () => (bots = await allBots(store)), offset, Date.now(), {
+  const unread = new Set<string>();
+  const r = await syncBotSchedules(cap, async () => (bots = await allBots(store, unread)), offset, Date.now(), {
+    unread: () => unread,
     // and the looks of the bots their person started (core/bot-looks.ts)
     extra: async (list) => [...desiredLookSchedules(list, offset), ...(wakes ? desiredWakeSchedules(list, await readAllWakes(kv, list), offset) : [])],
   });
   // Stream's sweep: one entry of the Agent's own, while the lab is on and a companion is awake (core/stream/wake.ts)
-  const stream = await syncSweepSchedule(cap, sweepWanted(streamOn(ctx.settings as Record<string, unknown> | undefined), bots)).catch((e) => {
+  const streams = streamOn(ctx.settings as Record<string, unknown> | undefined), sweep = sweepWanted(streams, bots);
+  // a bot that could not be read may be a companion: its sweep is left as it is
+  const stream = streams && !sweep && unread.size ? "kept" as const : await syncSweepSchedule(cap, sweep).catch((e) => {
     ctx.log("stream sweep not registered with the host", errMessage(e));
     return "failed" as const;
   });
@@ -1762,7 +1766,7 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
     ctx.log("run health sweep not registered with the host", errMessage(e));
     return "failed" as const;
   });
-  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, healthSweep: health, ...(r.failed.length ? { failed: r.failed } : {}) };
+  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, healthSweep: health, ...(r.failed.length ? { failed: r.failed } : {}), ...(unread.size ? { unread: unread.size } : {}) };
 }
 
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */

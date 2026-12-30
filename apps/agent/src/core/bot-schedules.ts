@@ -150,9 +150,10 @@ export interface SyncResult { set: string[]; removed: string[]; kept: number; en
  * leave the rest untouched (the host keeps an unchanged entry's next run and what it has queued either way). Idempotent: a
  * second run with nothing changed writes nothing. The host's entries are listed before the bots are read (`bots` may be a
  * function, called after the list): an entry another reconcile set for a bot made meanwhile is not in the list, so it is
- * never taken for one no bot asks for.
+ * never taken for one no bot asks for. `unread` (asked after the bots were read): bots that are here but could not be read just
+ * now, whose entries are left as they are.
  */
-export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversation[] | (() => Promise<readonly Conversation[]>), deviceOffset: number, now = Date.now(), o: { extra?: (bots: readonly Conversation[]) => Promise<HostScheduleArgs[]> } = {}): Promise<SyncResult> {
+export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversation[] | (() => Promise<readonly Conversation[]>), deviceOffset: number, now = Date.now(), o: { extra?: (bots: readonly Conversation[]) => Promise<HostScheduleArgs[]>; unread?: () => ReadonlySet<string> } = {}): Promise<SyncResult> {
   const listed = (await cap("list", {})) as { schedules?: HostEntry[] } | undefined;
   const have = new Map((listed?.schedules ?? []).filter((e) => typeof e?.id === "string" && e.id.startsWith(BOT_SCHEDULE_PREFIX)).map((e) => [e.id, e]));
   const list = typeof bots === "function" ? await bots() : bots;
@@ -161,8 +162,12 @@ export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversa
   const out: SyncResult = { set: [], removed: [], kept: 0, entries: [], failed: [] };
   const fail = (id: string, e: unknown) => out.failed.push({ id, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
   // what no bot asks for goes first, so it makes room (the host keeps at most 50 per app and workspace)
-  const wanted = new Set(want.map((w) => w.id));
-  for (const id of [...have.keys()].filter((id) => !wanted.has(id))) {
+  const wanted = new Set(want.map((w) => w.id)), unread = o.unread?.();
+  for (const [id, entry] of [...have].filter(([id]) => !wanted.has(id))) {
+    if (unread?.has(entry.input?.conversationId ?? "")) {
+      out.entries.push(entry);
+      continue;
+    }
     try {
       await cap("remove", { id });
       out.removed.push(id);
