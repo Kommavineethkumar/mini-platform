@@ -192,7 +192,7 @@
     {
       "id": "terminal.run.v1",
       "title": "Run a command in a terminal session",
-      "description": "Runs one command in a terminal session the person can see, and answers its exit code and the last lines it printed. Use this for a command they want in their own terminal; for one result on your own, use platform.command.run.v1, and for one that takes long, terminal.task.run.v1. It waits up to waitSeconds (default 30, at most 55) for the shell to report that it finished. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.",
+      "description": "Runs one command in a terminal session the person can see, and answers its exit code and the last lines it printed. Use this for a command they want in their own terminal; for one result on your own, use platform.command.run.v1, and for one that takes long, terminal.task.run.v1. It waits up to waitSeconds (default 30, at most 55) for the shell to report that it finished. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Tabs and other control characters are refused.",
       "input": {
         "type": "object",
         "properties": {
@@ -243,7 +243,7 @@
     {
       "id": "terminal.task.follow.v1",
       "title": "Follow a project command",
-      "description": "Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. state is running (with the latest it printed), finished (with its exit code and the end of what it printed) or closed (the session is gone).",
+      "description": "Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. state is running (with the latest it printed), finished (with its exit code and the end of what it printed) or closed (the shell ended, with its exit code and last output while Mini still has them).",
       "input": {
         "type": "object",
         "properties": {

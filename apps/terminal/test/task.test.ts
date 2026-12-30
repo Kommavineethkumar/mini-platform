@@ -95,7 +95,7 @@ describe("terminal.task.run.v1", () => {
     expect(h.of("write")).toEqual([]);
   });
   it("refuses what is not one plain line", async () => {
-    for (const bad of [null, {}, { command: " " }, { command: "a\nb" }, { command: "a\x03" }, { command: "a", cwd: "" }, { command: "a", other: 1 }, { command: "a", sessionId: 3 }]) expect(parseTask(bad).ok).toBe(false);
+    for (const bad of [null, {}, { command: " " }, { command: "a\nb" }, { command: "a\x03" }, { command: "rm impor\t" }, { command: "a", cwd: "" }, { command: "a", other: 1 }, { command: "a", sessionId: 3 }]) expect(parseTask(bad).ok).toBe(false);
   });
 });
 
@@ -168,6 +168,14 @@ describe("terminal.task.follow.v1", () => {
   it("says the session is closed", async () => {
     expect(await follow({ sessionId: "pty_1", mark: "3:100" }, host([]).ctx)).toMatchObject({ state: "closed" });
     expect(await follow({ sessionId: "pty_1", mark: "3:100" }, host([{ ...free, status: "exited" }]).ctx)).toMatchObject({ state: "closed" });
+  });
+  it("hands over what a command that ended its shell printed, and the code the shell ended with", async () => {
+    const h = host([{ ...free, status: "exited", exitCode: 1 }]);
+    h.text = "$ npm test || exit 1\nboom\n"; h.bytes = 160;
+    expect(await follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx)).toEqual({ state: "closed", exitCode: 1, output: "$ npm test || exit 1\nboom", truncated: false });
+    // Closed after it had finished: it finished.
+    h.sessions = [{ ...free, status: "exited", exitCode: 129, commandsEnded: 4, lastExitCode: 0 }];
+    expect(await follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx)).toMatchObject({ state: "finished", exitCode: 0 });
   });
   it("does not pass off a later command's exit code", async () => {
     expect(await follow({ sessionId: "pty_1", mark: "1:100" }, host([{ ...free, lastExitCode: 0 }]).ctx)).toMatchObject({ state: "finished", exitCode: null });

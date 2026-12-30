@@ -13,9 +13,9 @@ describe("parseRun", () => {
     expect(parseRun({ sessionId: "a", command: "ls", waitSeconds: 999 })).toMatchObject({ value: { waitSeconds: RUN_WAIT_MAX } });
     expect(parseRun({ sessionId: "a", command: "ls", waitSeconds: 0 })).toMatchObject({ value: { waitSeconds: 1 } });
   });
-  it("rejects control characters such as Ctrl-C, Ctrl-D, escape and DEL, but allows a tab", () => {
-    for (const c of ["\x03", "\x04", "\x1b[A", "\x15", "\x7f"]) expect(parseRun({ sessionId: "a", command: `ls${c}` }).ok).toBe(false);
-    expect(parseRun({ sessionId: "a", command: "echo a\tb" }).ok).toBe(true);
+  it("rejects control characters such as Ctrl-C, Ctrl-D, escape and DEL, and a tab, which would complete a name at the prompt", () => {
+    for (const c of ["\t", "\x03", "\x04", "\x1b[A", "\x15", "\x7f"]) expect(parseRun({ sessionId: "a", command: `ls${c}` }).ok).toBe(false);
+    expect(parseRun({ sessionId: "a", command: "rm impor\t" })).toEqual({ ok: false, error: "command must be a single line of plain text, without newlines, tabs or control characters." });
   });
   it("rejects multi-line, empty and unknown input", () => {
     for (const bad of [null, {}, { sessionId: "a", command: "" }, { sessionId: "a", command: "a\nb" }, { sessionId: "a", command: "x", extra: 1 }, { sessionId: "", command: "x" }, { sessionId: "a", command: "x", waitSeconds: "5" }]) {
@@ -67,7 +67,27 @@ describe("terminal.run.v1", () => {
     const p = run({ sessionId: "pty_1", command: "npm test" }, f.ctx);
     await vi.advanceTimersByTimeAsync(1000);
     expect(await p).toEqual({ ok: true, sessionId: "pty_1", finished: true, exitCode: 2, output: "out\nmore", truncated: false, shellIntegration: true });
-    expect(f.calls.find((c) => c.method === "write")?.args).toEqual({ id: "pty_1", data: "npm test\r" });
+    expect(f.calls.find((c) => c.method === "write")?.args).toEqual({ id: "pty_1", data: "\x05 \x15npm test\r" });
+  });
+  it("hands over what this command printed and not what stood there before", async () => {
+    vi.useFakeTimers();
+    const f = fake([{ ...on, commandRunning: false, commandsEnded: 1 }, { ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 2 }]), cap = f.ctx.cap;
+    // The host keeps the end of all that was printed; `maxBytes` is how much of it is asked for.
+    let kept = "$ cat .env\nTOKEN=abc\n$ ";
+    f.ctx.cap = (async (c: string, method: string, args: { maxBytes?: number }) => {
+      if (method === "write") kept += "true\n$ ";
+      return method === "snapshot" ? { text: kept.slice(-(args.maxBytes ?? 0)), bytes: kept.length } : (cap as (...a: unknown[]) => unknown)(c, method, args);
+    }) as typeof cap;
+    const p = run({ sessionId: "pty_1", command: "true" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).toMatchObject({ finished: true, exitCode: 0, output: "true\n$" });
+  });
+  it("answers for a command that ended the shell, instead of failing as if it had not run", async () => {
+    vi.useFakeTimers();
+    const f = fake([{ ...on, commandRunning: false, commandsEnded: 1 }, { ...on, status: "exited", exitCode: 3, commandsEnded: 1 }]);
+    const p = run({ sessionId: "pty_1", command: "npm test || exit 3" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await p).toMatchObject({ ok: true, finished: true, exitCode: 3, note: "The command ended the shell, so this session is closed." });
   });
   it("sees a command that started and ended between two looks, and does not take the earlier exit code for it", async () => {
     vi.useFakeTimers();
@@ -107,6 +127,9 @@ describe("terminal.run.v1", () => {
       await expect(run({ sessionId: id, command: "ls" }, f.ctx)).rejects.toMatchObject({ message: expect.stringMatching(re), code });
       expect(f.calls.some((c) => c.method === "write")).toBe(false);
     }
+  });
+  it("says that wrong input is wrong input, not a broken Terminal", async () => {
+    await expect(run({ sessionId: "pty_1", command: "a\nb" }, fake([{}]).ctx)).rejects.toMatchObject({ code: "invalid_input" });
   });
   it("is declared as an external worker action", () => {
     expect(manifest.actions.find((a) => a.id === "terminal.run.v1")).toMatchObject({ sideEffect: "external", handler: "worker" });

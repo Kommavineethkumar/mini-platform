@@ -32,6 +32,8 @@ export interface TaskStart { started: boolean; why?: "busy" | "closed"; sessionI
 /** How one command stands: still `running`, `finished` with its exit code and what it printed, or its session is gone (`closed`). */
 export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean }
 
+/** What the caller has wrong, by its own code: a plain error reads as a broken Terminal (docs/dev/CONVENTIONS.md, Error codes). */
+
 const listed = async (ctx: Pick<WorkerCtx, "cap">): Promise<RunLook[]> => {
   const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
   return Array.isArray(r) ? r : r?.sessions ?? [];
@@ -45,6 +47,8 @@ const printed = async (ctx: Pick<WorkerCtx, "cap">, id: string): Promise<number>
 };
 /** A shell that has just started says it is ready with its first prompt; one with no shell integration never does. */
 const READY_MS = 5_000;
+/** The host says that a shell is over a moment before it has read the last of what was printed. */
+const DRAIN_MS = 300;
 
 /** Whether to report coding agents: on unless the person turned recognition off. A host that hands over no settings counts as on. */
 const detects = (ctx: { settings?: Record<string, unknown> }) => ctx.settings?.agentDetect !== false;
@@ -65,24 +69,31 @@ function stands(s: RunLook, ended: boolean): { busy?: boolean; lastExitCode?: nu
   return { busy: s.commandRunning === true, lastExitCode: typeof s.lastExitCode === "number" ? s.lastExitCode : null };
 }
 
+/** What a session printed since the mark: the last `most` bytes of it, from the line that says `command` where that can be found. */
+async function printedSince(ctx: Pick<WorkerCtx, "cap">, id: string, mark: Mark, most: number, command: string): Promise<{ text: string; truncated: boolean }> {
+  const bytes = await printed(ctx, id), full = bytes >= SCROLLBACK_MAX;
+  const fresh = full ? most : Math.max(1, bytes - mark.bytes);
+  const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id, maxBytes: Math.min(most, fresh) });
+  return afterCommand(String(snap?.text ?? ""), command, full || fresh > most);
+}
+
 /** Waits for the first command after `mark` in a session to end, at most `waitSeconds`. */
 async function followed(ctx: Pick<WorkerCtx, "cap">, sessionId: string, mark: Mark, waitSeconds: number): Promise<TaskLook> {
   const start = Date.now();
-  // What the session printed since the mark: the last `most` bytes of it.
-  const since = async (s: RunLook, most: number) => {
-    const bytes = await printed(ctx, sessionId), full = bytes >= SCROLLBACK_MAX;
-    const fresh = full ? most : Math.max(1, bytes - mark.bytes);
-    const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id: sessionId, maxBytes: Math.min(most, fresh) });
-    const cut = afterCommand(String(snap?.text ?? ""), toView(s).title, full || fresh > most);
-    return { output: cut.text, truncated: cut.truncated };
-  };
+  const since = async (s: RunLook, most: number) => { const { text, truncated } = await printedSince(ctx, sessionId, mark, most, toView(s).title); return { output: text, truncated }; };
   for (;;) {
     const s = (await listed(ctx)).find((x) => String(x.id) === sessionId);
-    if (!s || toView(s).ended) return { state: "closed", exitCode: null, output: "", truncated: false };
+    if (!s) return { state: "closed", exitCode: null, output: "", truncated: false };
     if (endedCount(s) > mark.ended) {
       // Only the first command after the mark is this one; when more have run since, the exit code is no longer its own.
       const exitCode = endedCount(s) === mark.ended + 1 && typeof s.lastExitCode === "number" ? s.lastExitCode : null;
       return { state: "finished", exitCode, ...(await since(s, TASK_OUTPUT_BYTES)) };
+    }
+    // The shell is over before it could say that the command is, as after `npm test || exit 1`: its last words and code are the command's.
+    const view = toView(s);
+    if (view.ended) {
+      await pause(DRAIN_MS);
+      return { state: "closed", exitCode: view.exitCode, ...(await since(s, TASK_OUTPUT_BYTES)) };
     }
     const spent = Date.now() - start, left = waitSeconds * 1000 - spent;
     // Its latest words, so a question it waits on or a step it is stuck at can be seen.
@@ -142,41 +153,52 @@ export default defineWorker<TerminalActions>({
       const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
       const list: RunLook[] = Array.isArray(r) ? r : r?.sessions ?? [];
       const s = list.find((x) => x?.id === sessionId);
-      if (!s) throw refusal("not_found", `Session ${sessionId} does not exist`);
-      if (toView(s).ended) throw refusal("conflict", `Session ${sessionId} has ended`);
       return s;
     };
     const ended = (s: RunLook) => (typeof s?.commandsEnded === "number" ? s.commandsEnded : 0);
     // The look and the write are two host calls, so a command the person starts between them gets this text typed into it.
     // That window is a few milliseconds; the host has no atomic "write if idle".
     const before = await look();
+    if (!before) throw refusal("not_found", `Session ${sessionId} does not exist`);
+    if (toView(before).ended) throw refusal("conflict", `Session ${sessionId} has ended`);
     if (before.commandRunning === true) throw refusal("conflict", `Session ${sessionId} is already running a command; wait for it or use another session`);
     const integrated = before.shellIntegration === true;
+    const mark: Mark = { ended: ended(before), bytes: await printed(ctx, sessionId) };
     ctx.log(`terminal.run session=${sessionId} bytes=${utf8Bytes(command)}`);
-    await ctx.cap("host.pty", "write", { id: sessionId, data: `${command}\r` });
+    // What the person has half typed at the prompt goes first (the shell keeps it, Ctrl+Y brings it back): with it in front, another
+    // line would run than the one that was allowed. Only a shell that says it is at its prompt is known to take these keys.
+    await ctx.cap("host.pty", "write", { id: sessionId, data: `${integrated ? CLEAR_LINE : ""}${command}\r` });
     // Finished means the shell itself said so: it reported one more command end than before the write (a command that
     // started and ended between two looks still counts), or a running command stopped. Output alone proves nothing: the
     // echo of the typed line already changes it. Without shell integration the shell never says, so there is nothing to wait for.
     const start = Date.now();
-    let sawRunning = false, finished = false, last = before;
+    let sawRunning = false, finished = false, over = false, last = before;
     while (integrated && Date.now() - start < waitSeconds * 1000) {
       await new Promise((r) => setTimeout(r, 250));
-      last = await look();
+      const now = await look();
+      over = !now || toView(now).ended;
+      if (now) last = now;
       if (ended(last) > ended(before)) { finished = true; break; }
       if (last.commandRunning === true) sawRunning = true;
       else if (sawRunning) { finished = true; break; }
+      // It ran: calling that a failure would have it run a second time.
+      if (over) { finished = true; break; }
     }
     if (!integrated) await new Promise((r) => setTimeout(r, 1_000));
-    const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id: sessionId, maxBytes: 32_768 });
-    const tail = runTail(String(snap?.text ?? ""));
+    // Only what came since: a command that prints nothing must not hand over what the one before it printed.
+    if (over) await pause(DRAIN_MS);
+    const fresh = await printedSince(ctx, sessionId, mark, 32_768, command).catch(() => ({ text: "", truncated: false }));
+    const tail = runTail(fresh.text);
     // The exit code is the one the shell reported for a command that ended after the write, never the previous command's.
-    const exitCode = finished && ended(last) > ended(before) && typeof last.lastExitCode === "number" ? last.lastExitCode : null;
-    const note = !integrated
+    const exitCode = finished && ended(last) > ended(before) && typeof last.lastExitCode === "number" ? last.lastExitCode : over ? toView(last).exitCode : null;
+    const note = over
+      ? "The command ended the shell, so this session is closed."
+      : !integrated
       ? "This session has no shell integration, so Mini cannot tell when the command ends. It was typed and may still be running; read the output again with terminal.output.v1."
       : !finished
         ? "The wait ran out. The command was not cancelled and is still running in the session."
         : undefined;
-    return { ok: true, sessionId, finished, exitCode, output: tail.text, truncated: tail.truncated, shellIntegration: integrated, ...(note ? { note } : {}) };
+    return { ok: true, sessionId, finished, exitCode, output: tail.text, truncated: tail.truncated || fresh.truncated, shellIntegration: integrated, ...(note ? { note } : {}) };
   },
 
   // Labs "Run and fix" (the Editor): one project command in a session of its own, named after it. The next run says which session

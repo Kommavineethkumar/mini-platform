@@ -2,7 +2,7 @@
 // the host calls. A command runs in a session of its own, named after it, so the person can look at it any time; whoever started
 // it follows it with a mark: how many commands that session had finished, and how much it had printed, just before.
 import { MAX_INPUT_CHARS, MAX_SESSION_ID_CHARS } from "./input";
-import { hasControl, RUN_WAIT, RUN_WAIT_MAX } from "./run";
+import { CLEAR_LINE, hasControl, RUN_WAIT, RUN_WAIT_MAX } from "./run";
 
 /** What the host keeps of a session's output (crates/mini-caps/src/pty.rs SCROLLBACK_BYTES): at this much, older output is gone. */
 export const SCROLLBACK_MAX = 1024 * 1024;
@@ -10,8 +10,7 @@ export const SCROLLBACK_MAX = 1024 * 1024;
 export const TASK_OUTPUT_BYTES = 256 * 1024;
 /** The end of what a command still running has printed: enough to see where it is, small enough to ask for again. */
 export const RUNNING_OUTPUT_BYTES = 4 * 1024;
-/** Ctrl+E, a space, Ctrl+U: the whole line at the prompt goes, wherever the caret is, without a bell on an empty one. */
-export const CLEAR_LINE = "\x05 \x15";
+export { CLEAR_LINE };
 const NAME_MAX = 80;
 
 export interface Mark { ended: number; bytes: number }
@@ -37,7 +36,7 @@ export function parseTask(raw: unknown, unsaid = 0): Parsed<{ command: string; c
   const no = extra(o, ["command", "cwd", "sessionId", "earlier", "onlyThere", "waitSeconds"]);
   if (no) return { ok: false, error: no };
   if (typeof o.command !== "string" || !o.command.trim()) return { ok: false, error: "command must be a non-empty string." };
-  if (hasControl(o.command)) return { ok: false, error: "command must be a single line of plain text, without newlines or control characters." };
+  if (hasControl(o.command)) return { ok: false, error: "command must be a single line of plain text, without newlines, tabs or control characters." };
   if (o.command.length > MAX_INPUT_CHARS) return { ok: false, error: `command is too long (at most ${MAX_INPUT_CHARS} characters).` };
   if (o.cwd !== undefined && (typeof o.cwd !== "string" || !o.cwd || o.cwd.length > 4096 || hasControl(o.cwd))) return { ok: false, error: "cwd must be a folder's path." };
   if (o.sessionId !== undefined && (typeof o.sessionId !== "string" || o.sessionId.length > MAX_SESSION_ID_CHARS)) return { ok: false, error: "sessionId must be a session id from an earlier terminal.task.run.v1." };
