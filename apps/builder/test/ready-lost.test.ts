@@ -220,7 +220,7 @@ it("Quiz maker: taking out the right answer asks for another one, and makes none
 }, { "app:quizzes": [{ id: "z", name: "Oceans", about: "", used: 1, questions: [{ id: "q", q: "Which is the largest?", answers: ["Atlantic", "Pacific", "Indian", "Arctic"], right: 1, why: "" }] }] }));
 
 it("Score keeper: Undo of a removed round leaves the points that are being typed, and a round added since", () => use(score, async (by) => {
-  const round = async (...points: string[]) => { points.forEach((v, i) => by.type(`#entry-rows .entry-row:nth-child(${i + 1}) input`, v)); await by.send("#entry"); };
+  const round = async (...points: string[]) => { for (const [i, v] of points.entries()) by.type(`#entry-rows .entry-row:nth-child(${i + 1}) input`, v); await by.send("#entry"); };
   await round("5", "1");
   await round("2", "9");
   by.type("#entry-rows .entry-row:nth-child(1) input", "7");
