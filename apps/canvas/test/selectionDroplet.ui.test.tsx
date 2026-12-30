@@ -21,6 +21,8 @@ vi.mock("@mini/sdk", async (actual) => {
 });
 import { commands, createRegistry, needsSelection, type Command, type CommandContext } from "../src/commands";
 import { dropletLab, pickQuick, selectionCommands, selectionTitle, SelectionDroplet, type SelectionDropletProps } from "../src/SelectionDroplet";
+import { DROP } from "@mini/kit";
+import { pageShape } from "../src/pages/page";
 import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 
 const rect = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -130,6 +132,19 @@ describe("the bar over a selection", () => {
     const done = [...stage.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')].find((b) => b.textContent === "Done");
     act(() => { done?.click(); });
     expect(props.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("stands above the bar of a web page large enough to read, and of a small one above its name", () => {
+    const foot = (w: number) => {
+      const page = pageShape({ url: "https://example.com/" }, { x: 100, y: 200 }, { id: "root", pos: "V" }, { w, h: 300 });
+      if (!page) throw new Error("no page");
+      const d = docOf(["p", page]), { stage } = mount({ doc: d, bounds: () => page, selection: ["p" as ShapeId] });
+      const at = /translate\([^,]+, ([\d.]+)px\)/.exec(stage.querySelector<HTMLElement>(".canvas-droplet")?.style.transform ?? "");
+      return 200 - Number(at?.[1] ?? Number.NaN) - DROP.size;
+    };
+    // The page's bar is 34 high and 6 over the page (pages/pages.css, useBoardPages.tsx).
+    expect(foot(500)).toBeGreaterThan(40);
+    expect(foot(200)).toBeLessThan(40);
   });
 
   it("leaves a locked shape its colour", () => {

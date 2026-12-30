@@ -67,7 +67,7 @@ export const EDGE = { top: 44, side: 4, bottom: 4 } as const;
 const LEAST = 360;
 
 export const onScreen = (b: Rect, v: Viewport): Rect => ({ x: (b.x - v.x) * v.zoom, y: (b.y - v.y) * v.zoom, w: b.w * v.zoom, h: b.h * v.zoom });
-const big = (on: Rect, stage: Stage): boolean => on.w >= Math.max(LEAST, Math.min(stage.w * 0.42, 560));
+export const big = (on: Rect, stage: Stage): boolean => on.w >= Math.max(LEAST, Math.min(stage.w * 0.42, 560));
 export const wholly = (on: Rect, stage: Stage): boolean => on.x > EDGE.side - 1 && on.y > EDGE.top - 1 && on.x + on.w < stage.w - EDGE.side + 1 && on.y + on.h < stage.h - EDGE.bottom + 1;
 
 export interface Near { id: ShapeId; on: Rect; /** All of it is in the view, so it can be the working page. */ whole: boolean }

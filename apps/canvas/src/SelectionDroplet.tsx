@@ -22,6 +22,7 @@ import { rememberStickyColour } from "./stickyColour";
 import { useBoardMoving } from "./ColourBar";
 import { BAR_FILLS, BAR_MARGIN, colourOps, colourable, currentColour, dockRoom, fingerSized, inSight, placeBar, roomRound, screenBounds, type BarFill, type ScreenRect } from "./recolour";
 import { FRAME_LABEL, LINE } from "./textLayout";
+import { EDGE, big, pageOf } from "./pages/page";
 
 /** The Canvas's own `labsDroplet` setting. */
 export const dropletLab = (settings: unknown): boolean =>
@@ -113,14 +114,16 @@ export interface SelectionDropletProps {
   focusBoard?(): void;
 }
 
-/** The selection's box with the name over a frame at its top, so the drops stand above the name and not across it. */
-function overNames(sel: ScreenRect, ids: readonly ShapeId[], p: Pick<SelectionDropletProps, "doc" | "bounds" | "vp">): ScreenRect {
-  const tall = FRAME_LABEL.size * LINE + FRAME_LABEL.gap;
-  const named = ids.some((id) => {
-    const r = p.doc.get(id)?.kind === "frame" ? p.bounds(id) : undefined, box = r && screenBounds([r], p.vp);
-    return !!box && box.y - tall < sel.y;
-  });
-  return named ? { ...sel, y: sel.y - tall, h: sel.h + tall } : sel;
+/** The selection's box with what stands over a shape at its top (a frame's name, a web page's bar), so the drops are above that and not across it. */
+function overNames(sel: ScreenRect, ids: readonly ShapeId[], p: Pick<SelectionDropletProps, "doc" | "bounds" | "vp">, stage: { w: number; h: number }): ScreenRect {
+  const name = FRAME_LABEL.size * LINE + FRAME_LABEL.gap;
+  let top = sel.y;
+  for (const id of ids) {
+    const s = p.doc.get(id), page = pageOf(s), r = page || s?.kind === "frame" ? p.bounds(id) : undefined, box = r && screenBounds([r], p.vp);
+    // A page large enough to read has its bar over it; a smaller one its name, as a frame has.
+    if (box) top = Math.min(top, box.y - (page && big(box, stage) ? EDGE.top : name));
+  }
+  return { ...sel, y: top, h: sel.y + sel.h - top };
 }
 
 export function SelectionDroplet(p: SelectionDropletProps) {
@@ -166,7 +169,7 @@ export function SelectionDroplet(p: SelectionDropletProps) {
 
   const touch = fingerSized();
   const w = stage.clientWidth, h = stage.clientHeight - dockRoom(stage);
-  const at = placeBar(roomRound(overNames(sel, ids, p), p.round ?? 0), rowSize(items, touch ? DROP.touch : DROP.size), { w, h });
+  const at = placeBar(roomRound(overNames(sel, ids, p, { w, h: stage.clientHeight }), p.round ?? 0), rowSize(items, touch ? DROP.touch : DROP.size), { w, h });
   return (
     <Droplet class="canvas-droplet" label={ids.length === 1 ? "Selection" : `Selection of ${ids.length} shapes`} title={selectionTitle(p.doc, ids)}
       items={items} at={{ x: at.x, y: at.y }} below={at.below} gathered={moving} touch={touch}
