@@ -3,6 +3,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { publishLive } from "./live";
 import type { RunHandoff } from "./runHandoffs";
 
 const w = vi.hoisted(() => ({
@@ -111,6 +112,15 @@ it("offers a run with its place and opens the review at that offer, and drops it
   expect(go).toHaveBeenCalledWith("requests", { tab: "handoffs", handoff: "h1" });
   await act(async () => { await new Promise(r => setTimeout(r, 800)); });
   expect([rows(), counts()]).toEqual([[], "0/0"]);
+});
+
+it("reads the offers again when the people or the organisation change, not for every task that does", async () => {
+  await open();
+  await vi.waitFor(() => expect(w.offerReads).toBe(1));
+  await act(async () => { publishLive(new Set(["tasks"])); });
+  expect(w.offerReads).toBe(1);
+  await act(async () => { publishLive(new Set(["members"])); });
+  expect(w.offerReads).toBe(2);
 });
 
 it("tells the sender the answer once: read on this device, it does not come back", async () => {

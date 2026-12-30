@@ -128,7 +128,8 @@ function useOffers(s: Session): Pick<Waiting, "offers" | "sawAnswer" | "lookAtOf
     return () => { live = false; turn.current++; };
   }, []);
   useReturn(() => void load(false));
-  useLive(["tasks", "members", "tree"], () => load());
+  // Not on "tasks": a task that changes never changes an offer, and tasks change all day.
+  useLive(["members", "tree"], () => load());
   const now = Date.now();
   const waiting = offersWaiting(inbox, now), next = nextExpiry(waiting);
   useEffect(() => {
