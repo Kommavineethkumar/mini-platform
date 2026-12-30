@@ -11,6 +11,7 @@
 //
 // This file imports nothing from the store or the kit (the store imports it, and the store's tests run without a DOM):
 // everything here is a pure function or a small bridge.
+import { PIECES_VIEW } from "./pieces";
 import { postWindowOp } from "./windowOps";
 
 /** The largest `params` (JSON text) that travels in a new window's address. The desktop enforces the same limit. */
@@ -491,13 +492,17 @@ export function receiveWindows(raw: unknown, rawMeta?: unknown): boolean {
   return true;
 }
 
+/** A window that holds only a part of a web page (frame/PieceWindow.tsx): no view opens in it, and it answers for no app. */
+const holdsPiece = (p: PopInfo): boolean => p.appId === "dev.mini.browser" && p.viewId === PIECES_VIEW;
+
 /**
  * Does this shell act on a host `view.open`? Every shell hears the event; exactly one opens the view: the app window
  * that had the keyboard last (`primary`), else the main window (which asks to be shown when it is hidden). `self` is
  * this shell's window id; a browser popup (`browser:…`) never answers, its opener does.
  */
-export function isPrimary(self: string | undefined, info: WindowsMeta = meta): boolean {
-  return info.primary ? self === info.primary : !self || self === "main";
+export function isPrimary(self: string | undefined, info: WindowsMeta = meta, list: readonly PopInfo[] = getState().pops): boolean {
+  const primary = list.some((p) => p.id === info.primary && holdsPiece(p)) ? null : info.primary;
+  return primary ? self === primary : !self || self === "main";
 }
 
 /** The pop-out ids in the order they were opened (`win_2` before `win_10`). */
@@ -510,7 +515,7 @@ const order = (a: string, b: string) => (Number(a.replace(/\D+/g, "")) || 0) - (
  */
 export function shouldAnswerUi(appId: string | undefined, self: string | undefined, isPop: boolean, list: readonly PopInfo[] = getState().pops): boolean {
   if (isPop && (!self || self === "main")) return false; // a browser popup: the opener's shell answers
-  const owner = appId ? list.filter((p) => p.appId === appId).map((p) => p.id).sort(order)[0] : undefined;
+  const owner = appId ? list.filter((p) => p.appId === appId && !holdsPiece(p)).map((p) => p.id).sort(order)[0] : undefined;
   if (isPop) return !!owner && owner === self;
   return !owner;
 }

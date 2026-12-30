@@ -134,6 +134,12 @@ describe("which window answers an app's UI actions", () => {
     }
   });
 
+  it("passes over a window that only holds a part of a web page", () => {
+    const piece = { id: "win_2", appId: "dev.mini.browser", viewId: "pieces" };
+    expect(shouldAnswerUi("dev.mini.browser", "win_2", true, [piece])).toBe(false);
+    expect(shouldAnswerUi("dev.mini.browser", "main", false, [piece])).toBe(true);
+  });
+
   it("never lets a browser popup answer (the opener does)", () => {
     expect(shouldAnswerUi("dev.mini.notes", undefined, true, list)).toBe(false);
     expect(shouldAnswerUi("dev.mini.notes", "main", true, list)).toBe(false);
@@ -198,6 +204,12 @@ describe("the windows push", () => {
     expect(isPrimary("win_2", {})).toBe(false);
     expect(isPrimary("win_2", { primary: "win_2" })).toBe(true);
     expect(isPrimary("main", { primary: "win_2" })).toBe(false);
+  });
+  it("a window with a part of a web page takes no view, though the person typed in it last: main opens the results", () => {
+    const list = [{ id: "win_2", appId: "dev.mini.browser", viewId: "pieces" }, { id: "win_3", appId: "dev.mini.browser", viewId: "main" }];
+    expect(isPrimary("win_2", { primary: "win_2" }, list)).toBe(false);
+    expect(isPrimary("main", { primary: "win_2" }, list)).toBe(true);
+    expect(isPrimary("win_3", { primary: "win_3" }, list)).toBe(true);
   });
   it("tells listeners, and stops when they unsubscribe", () => {
     const seen: unknown[] = [];
