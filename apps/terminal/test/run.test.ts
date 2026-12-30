@@ -66,8 +66,16 @@ describe("terminal.run.v1", () => {
     const f = fake([{ ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 4 }, { ...on, commandRunning: true, commandsEnded: 4 }, { ...on, commandRunning: false, lastExitCode: 2, commandsEnded: 5 }]);
     const p = run({ sessionId: "pty_1", command: "npm test" }, f.ctx);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(await p).toEqual({ ok: true, sessionId: "pty_1", finished: true, exitCode: 2, output: "out\nmore", truncated: false, shellIntegration: true });
+    expect(await p).toEqual({ ok: true, sessionId: "pty_1", finished: true, exitCode: 2, output: "out\nmore", truncated: false, covered: false, shellIntegration: true });
     expect(f.calls.find((c) => c.method === "write")?.args).toEqual({ id: "pty_1", data: "\x05 \x15npm test\r" });
+  });
+  it("covers a long key before the output is cut, so no end of it is left without its name", async () => {
+    vi.useFakeTimers();
+    const f = fake([{ ...on, commandsEnded: 4 }, { ...on, commandsEnded: 5, lastExitCode: 0 }]), cap = f.ctx.cap as unknown as (c: string, m: string, a: unknown) => Promise<unknown>;
+    const ctx = { ...f.ctx, cap: async (c: string, m: string, a: unknown) => (m === "snapshot" ? { text: `SECRET_TOKEN=${"k9".repeat(RUN_TAIL_CHARS)}\nend` } : cap(c, m, a)) } as unknown as WorkerCtx;
+    const p = run({ sessionId: "pty_1", command: "env" }, ctx);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).toMatchObject({ output: "SECRET_TOKEN=[covered]\nend", covered: true, truncated: false });
   });
   it("hands over what this command printed and not what stood there before", async () => {
     vi.useFakeTimers();

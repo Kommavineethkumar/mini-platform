@@ -4,6 +4,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { parseInput, utf8Bytes } from "./input";
 import { refusal } from "./refusal";
 import { parseRun, RUN_WAIT, runTail } from "./run";
+import { coverText } from "./sendTo";
 import { agentSummary } from "./agents";
 import { afterCommand, CLEAR_LINE, type Mark, markOf, parseFollow, parseMark, parseTask, reusable, RUNNING_OUTPUT_BYTES, SCROLLBACK_MAX, TASK_OUTPUT_BYTES, taskName } from "./task";
 import { sessionsWidget, toView } from "./sessions";
@@ -18,7 +19,7 @@ type RunLook = PtySession & { commandRunning?: boolean; shellIntegration?: boole
 export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; lastExitCode?: number | null; busy?: boolean; agent?: ReturnType<typeof agentSummary> }[] } };
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
-  "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
+  "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; covered: boolean; shellIntegration: boolean; note?: string } };
   "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere?: boolean; waitSeconds?: number }; output: TaskStart & Partial<TaskLook> };
   "terminal.task.follow.v1": { input: { sessionId: string; mark: string; waitSeconds?: number }; output: TaskLook };
   "terminal.session.open.v1": { input: { sessionId: string }; output: { shown: boolean } };
@@ -30,7 +31,7 @@ export type TerminalActions = {
 /** Where a command was started; or, asked to run only in its own session, that it was not: that one is busy or closed. */
 export interface TaskStart { started: boolean; why?: "busy" | "closed"; sessionId: string; mark: string; cwd: string; shellIntegration: boolean; reused: boolean }
 /** How one command stands: still `running`, `finished` with its exit code and what it printed, or its session is gone (`closed`). */
-export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean }
+export interface TaskLook { state: "running" | "finished" | "closed"; exitCode: number | null; output: string; truncated: boolean; /** Something in `output` looked like a password, token or key, and is not in it. */ covered: boolean }
 
 const listed = async (ctx: Pick<WorkerCtx, "cap">): Promise<RunLook[]> => {
   const r = await ctx.cap<RunLook[] | { sessions?: RunLook[] } | null>("host.pty", "list", {});
@@ -75,13 +76,23 @@ async function printedSince(ctx: Pick<WorkerCtx, "cap">, id: string, mark: Mark,
   return afterCommand(String(snap?.text ?? ""), command, full || fresh > most);
 }
 
+/**
+ * What a command printed, for the one who asked: what looks like a password, token or key is covered, as terminal.output.v1 covers it.
+ * The Editor gets the words as they are: it shows the person the errors of a run they began there ("Unexpected token: '}'" would
+ * read as a secret), in the app beside the terminal that says the same, and covers what goes on from there to a model (failedNow).
+ */
+const handed = (ctx: Pick<WorkerCtx, "actor">, text: string): { text: string; covered: boolean } => {
+  const a = ctx.actor as { kind?: unknown; appId?: unknown } | null | undefined;
+  return a?.kind === "app" && a.appId === "dev.mini.editor" ? { text, covered: false } : coverText(text);
+};
+
 /** Waits for the first command after `mark` in a session to end, at most `waitSeconds`. */
-async function followed(ctx: Pick<WorkerCtx, "cap">, sessionId: string, mark: Mark, waitSeconds: number): Promise<TaskLook> {
+async function followed(ctx: Pick<WorkerCtx, "cap" | "actor">, sessionId: string, mark: Mark, waitSeconds: number): Promise<TaskLook> {
   const start = Date.now();
-  const since = async (s: RunLook, most: number) => { const { text, truncated } = await printedSince(ctx, sessionId, mark, most, toView(s).title); return { output: text, truncated }; };
+  const since = async (s: RunLook, most: number) => { const { text, truncated } = await printedSince(ctx, sessionId, mark, most, toView(s).title), said = handed(ctx, text); return { output: said.text, truncated, covered: said.covered }; };
   for (;;) {
     const s = (await listed(ctx)).find((x) => String(x.id) === sessionId);
-    if (!s) return { state: "closed", exitCode: null, output: "", truncated: false };
+    if (!s) return { state: "closed", exitCode: null, output: "", truncated: false, covered: false };
     if (endedCount(s) > mark.ended) {
       // Only the first command after the mark is this one; when more have run since, the exit code is no longer its own.
       const exitCode = endedCount(s) === mark.ended + 1 && typeof s.lastExitCode === "number" ? s.lastExitCode : null;
@@ -186,7 +197,8 @@ export default defineWorker<TerminalActions>({
     // Only what came since: a command that prints nothing must not hand over what the one before it printed.
     if (over) await pause(DRAIN_MS);
     const fresh = await printedSince(ctx, sessionId, mark, 32_768, command).catch(() => ({ text: "", truncated: false }));
-    const tail = runTail(fresh.text);
+    // Covered before it is cut: a cut inside a value would leave the rest of it without the name that tells what it is.
+    const { text, covered } = handed(ctx, fresh.text), tail = runTail(text);
     // The exit code is the one the shell reported for a command that ended after the write, never the previous command's.
     const exitCode = finished && ended(last) > ended(before) && typeof last.lastExitCode === "number" ? last.lastExitCode : over ? toView(last).exitCode : null;
     const note = over
@@ -196,7 +208,7 @@ export default defineWorker<TerminalActions>({
       : !finished
         ? "The wait ran out. The command was not cancelled and is still running in the session."
         : undefined;
-    return { ok: true, sessionId, finished, exitCode, output: tail.text, truncated: tail.truncated || fresh.truncated, shellIntegration: integrated, ...(note ? { note } : {}) };
+    return { ok: true, sessionId, finished, exitCode, output: tail.text, truncated: tail.truncated || fresh.truncated, covered, shellIntegration: integrated, ...(note ? { note } : {}) };
   },
 
   // Labs "Run and fix" (the Editor): one project command in a session of its own, named after it. The next run says which session

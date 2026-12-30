@@ -192,7 +192,7 @@
     {
       "id": "terminal.run.v1",
       "title": "Run a command in a terminal session",
-      "description": "Runs one command in a terminal session the person can see, and answers its exit code and the last lines it printed. Use this for a command they want in their own terminal; for one result on your own, use platform.command.run.v1, and for one that takes long, terminal.task.run.v1. It waits up to waitSeconds (default 30, at most 55) for the shell to report that it finished. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Tabs and other control characters are refused.",
+      "description": "Runs one command in a terminal session the person can see, and answers its exit code and the last lines it printed. Use this for a command they want in their own terminal; for one result on your own, use platform.command.run.v1, and for one that takes long, terminal.task.run.v1. It waits up to waitSeconds (default 30, at most 55) for the shell to report that it finished. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Tabs and other control characters are refused. What looks like a password, token or key reads [covered] in output, and covered is true then.",
       "input": {
         "type": "object",
         "properties": {
@@ -205,7 +205,7 @@
       },
       "output": {
         "type": "object",
-        "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "finished": { "type": "boolean" }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" }, "shellIntegration": { "type": "boolean" }, "note": { "type": "string" } },
+        "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "finished": { "type": "boolean" }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" }, "covered": { "type": "boolean" }, "shellIntegration": { "type": "boolean" }, "note": { "type": "string" } },
         "required": ["ok", "sessionId", "finished", "exitCode", "output", "truncated", "shellIntegration"]
       },
       "sideEffect": "external",
@@ -216,7 +216,7 @@
     {
       "id": "terminal.task.run.v1",
       "title": "Run a shell command",
-      "description": "Use this for anything a shell does: pipes, &&, redirects, several steps on one line, a build, a test run or a server. Runs one line in a terminal session of its own that is named after it. The answer has the exit code and the output when the command ends in time (state finished); when it says running, output is the latest it printed: follow it with terminal.task.follow.v1 and the mark returned here. For a server, set waitSeconds to 0. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
+      "description": "Use this for anything a shell does: pipes, &&, redirects, several steps on one line, a build, a test run or a server. Runs one line in a terminal session of its own that is named after it. The answer has the exit code and the output when the command ends in time (state finished); when it says running, output is the latest it printed: follow it with terminal.task.follow.v1 and the mark returned here. For a server, set waitSeconds to 0. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends. What looks like a password, token or key reads [covered] in output, and covered is true then.",
       "input": {
         "type": "object",
         "properties": {
@@ -232,7 +232,7 @@
       },
       "output": {
         "type": "object",
-        "properties": { "started": { "type": "boolean" }, "why": { "type": "string", "enum": ["busy", "closed"] }, "sessionId": { "type": "string" }, "mark": { "type": "string" }, "cwd": { "type": "string" }, "shellIntegration": { "type": "boolean" }, "reused": { "type": "boolean" }, "state": { "type": "string", "enum": ["running", "finished", "closed"] }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" } },
+        "properties": { "started": { "type": "boolean" }, "why": { "type": "string", "enum": ["busy", "closed"] }, "sessionId": { "type": "string" }, "mark": { "type": "string" }, "cwd": { "type": "string" }, "shellIntegration": { "type": "boolean" }, "reused": { "type": "boolean" }, "state": { "type": "string", "enum": ["running", "finished", "closed"] }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" }, "covered": { "type": "boolean" } },
         "required": ["started", "sessionId", "mark", "cwd", "shellIntegration", "reused"]
       },
       "sideEffect": "external",
@@ -243,7 +243,7 @@
     {
       "id": "terminal.task.follow.v1",
       "title": "Follow a project command",
-      "description": "Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. state is running (with the latest it printed), finished (with its exit code and the end of what it printed) or closed (the shell ended, with its exit code and last output while Mini still has them).",
+      "description": "Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. state is running (with the latest it printed), finished (with its exit code and the end of what it printed) or closed (the shell ended, with its exit code and last output while Mini still has them). What looks like a password, token or key reads [covered] in output, and covered is true then.",
       "input": {
         "type": "object",
         "properties": {
@@ -256,7 +256,7 @@
       },
       "output": {
         "type": "object",
-        "properties": { "state": { "type": "string", "enum": ["running", "finished", "closed"] }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" } },
+        "properties": { "state": { "type": "string", "enum": ["running", "finished", "closed"] }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" }, "covered": { "type": "boolean" } },
         "required": ["state", "exitCode", "output", "truncated"]
       },
       "sideEffect": "none",

@@ -141,6 +141,24 @@ describe("terminal.task.run.v1 with waitSeconds", () => {
   });
 });
 
+it("covers what looks like a password or a key in what it hands over, for everyone but the Editor that shows the person their own run", async () => {
+  const text = `$ npm test\nAPI_TOKEN=abc123def456\nUnexpected token: '}'\n-----BEGIN PRIVATE KEY-----\n${"MIIEvQIBADANBgkqhkiG9w0BAQEFAASC".repeat(2)}\n-----END PRIVATE KEY-----`;
+  const h = host([{ ...free, commandsEnded: 4, lastExitCode: 1 }]);
+  h.text = text; h.bytes = 100 + text.length;
+  const as = (actor: unknown) => ({ ...h.ctx, actor }) as WorkerCtx, at = { sessionId: "pty_1", mark: "3:100" };
+  for (const actor of [undefined, { kind: "agent" }, { kind: "external" }, { kind: "user" }, { kind: "app", appId: "dev.mini.recipes" }]) {
+    const said = await follow(at, as(actor));
+    expect(said).toMatchObject({ covered: true, exitCode: 1 });
+    expect(said.output).toContain("API_TOKEN=[covered]");
+    expect(said.output).not.toMatch(/abc123|MIIEv/);
+  }
+  expect(await follow(at, as({ kind: "app", appId: "dev.mini.editor" }))).toMatchObject({ covered: false, output: text });
+  for (const id of ["terminal.run.v1", "terminal.task.run.v1", "terminal.task.follow.v1", "terminal.output.v1"]) {
+    const a = manifest.actions.find((x) => x.id === id) as { description: string; output: { properties: Record<string, unknown> } };
+    expect([id, a.output.properties.covered, a.description.includes("reads [covered]")]).toEqual([id, { type: "boolean" }, true]);
+  }
+});
+
 describe("terminal.task.follow.v1", () => {
   it("waits for the end and hands over this command's output and exit code only", async () => {
     vi.useFakeTimers();
@@ -149,7 +167,7 @@ describe("terminal.task.follow.v1", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     h.sessions = [{ ...free, commandsEnded: 4, lastExitCode: 2 }]; h.text = "$ npm test\nboom\n"; h.bytes = 160;
     await vi.advanceTimersByTimeAsync(300);
-    expect(await p).toEqual({ state: "finished", exitCode: 2, output: "$ npm test\nboom", truncated: false });
+    expect(await p).toEqual({ state: "finished", exitCode: 2, output: "$ npm test\nboom", truncated: false, covered: false });
     expect(h.of("snapshot").at(-1)).toEqual({ id: "pty_1", maxBytes: 60 });
   });
   it("says it still runs when the wait is over, having looked less and less often", async () => {
@@ -159,7 +177,7 @@ describe("terminal.task.follow.v1", () => {
     await vi.advanceTimersByTimeAsync(56_000);
     expect(await p).toMatchObject({ state: "running", exitCode: null });
     h.text = "$ npm test\nOverwrite? (y/n)"; h.bytes = 160;
-    expect(await follow({ sessionId: "pty_1", mark: "3:100", waitSeconds: 0 }, h.ctx)).toEqual({ state: "running", exitCode: null, output: "$ npm test\nOverwrite? (y/n)", truncated: false });
+    expect(await follow({ sessionId: "pty_1", mark: "3:100", waitSeconds: 0 }, h.ctx)).toEqual({ state: "running", exitCode: null, output: "$ npm test\nOverwrite? (y/n)", truncated: false, covered: false });
     h.bytes = 100_000;
     expect(await follow({ sessionId: "pty_1", mark: "3:100", waitSeconds: 0 }, h.ctx)).toMatchObject({ state: "running", output: "Overwrite? (y/n)" });
     expect(h.of("snapshot").at(-1)).toEqual({ id: "pty_1", maxBytes: 4096 });
@@ -172,7 +190,7 @@ describe("terminal.task.follow.v1", () => {
   it("hands over what a command that ended its shell printed, and the code the shell ended with", async () => {
     const h = host([{ ...free, status: "exited", exitCode: 1 }]);
     h.text = "$ npm test || exit 1\nboom\n"; h.bytes = 160;
-    expect(await follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx)).toEqual({ state: "closed", exitCode: 1, output: "$ npm test || exit 1\nboom", truncated: false });
+    expect(await follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx)).toEqual({ state: "closed", exitCode: 1, output: "$ npm test || exit 1\nboom", truncated: false, covered: false });
     // Closed after it had finished: it finished.
     h.sessions = [{ ...free, status: "exited", exitCode: 129, commandsEnded: 4, lastExitCode: 0 }];
     expect(await follow({ sessionId: "pty_1", mark: "3:100" }, h.ctx)).toMatchObject({ state: "finished", exitCode: 0 });
