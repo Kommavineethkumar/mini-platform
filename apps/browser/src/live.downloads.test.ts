@@ -5,7 +5,7 @@ vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.f
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
 import { mini } from "./mini";
-import { DOWNLOAD_QUIET_MS, downloads, downloadsUnseen, failDownloadsFor, letDownloadsGo, noteDownload } from "./live";
+import { DOWNLOAD_QUIET_MS, downloads, downloadsUnseen, failDownloadsFor, followSavedDownloads, letDownloadsGo, loadDownloads, noteDownload } from "./live";
 import type { Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
@@ -28,6 +28,31 @@ describe("failDownloadsFor", () => {
     downloads.value = before;
     failDownloadsFor("wv1");
     expect(downloads.value).toBe(before);
+  });
+});
+
+describe("the list in two windows", () => {
+  it("lets go of a row removed in the other one, so that the next download does not bring it back", async () => {
+    vi.useFakeTimers();
+    let saved: unknown = [row("a", "", "completed"), row("b", "", "completed")];
+    vi.mocked(mini.kv.get).mockImplementation(async () => saved);
+    vi.mocked(mini.kv.set).mockImplementation(async (_k, v) => { saved = v; });
+    downloads.value = [];
+    await loadDownloads();
+    downloads.value = [...downloads.value, { ...row("p", "", "completed"), private: true }, row("run", "wv1", "started")];
+    saved = [row("b", "", "completed")];
+    await followSavedDownloads();
+    expect(downloads.value.map((d) => d.id)).toEqual(["b", "p", "run"]);
+    noteDownload({ downloadId: "n", state: "completed", filename: "n.bin", url: "https://a.example/n" }, { wvId: "wv1" });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((saved as Download[]).some((d) => d.id === "a")).toBe(false);
+    // A list that can't be read says nothing about what was removed.
+    vi.mocked(mini.kv.get).mockRejectedValueOnce(new Error("busy"));
+    const before = downloads.value;
+    await followSavedDownloads();
+    expect(downloads.value).toBe(before);
+    vi.mocked(mini.kv.get).mockImplementation(async () => null); vi.mocked(mini.kv.set).mockImplementation(async () => undefined);
+    vi.useRealTimers();
   });
 });
 

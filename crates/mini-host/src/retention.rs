@@ -74,6 +74,9 @@ pub fn declared_days(class_eff: &Value, app_days: Option<u32>) -> i64 {
 
 const BROWSER_APP: &str = "dev.mini.browser";
 const BROWSER_HISTORY_KEY: &str = "browser.history";
+/// Pages the person closed, with their addresses: the ones that "Reopen closed tab" brings back, and the ones kept for a project
+/// (`KV.closed` and `KV.projectTabs` in apps/browser/src/core/types.ts). The Browser's own Clear history takes them along too.
+const BROWSER_CLOSED_KEYS: [&str; 2] = ["browser.closed", "browser.projectTabs"];
 /// What the Browser keeps for agents, one key per web site: this prefix and then the site's origin. It must match
 /// `KV.agentStoragePrefix` in apps/browser/src/core/types.ts.
 const BROWSER_AGENT_STORAGE_PREFIX: &str = "browser.agentStorage.";
@@ -325,28 +328,39 @@ const BROWSER_HISTORY_ATTEMPTS: usize = 3;
 fn rewrite_browser_history(state: &HostState, hit: impl Fn(&Value) -> bool) -> MiniResult<usize> {
     let mut removed = 0;
     for ns in state.store.kv_namespaces_with_key(BROWSER_APP, BROWSER_HISTORY_KEY)? {
-        removed += rewrite_browser_list(state, &ns, &hit, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
+        removed += rewrite_browser_list(state, &ns, BROWSER_HISTORY_KEY, &hit, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
     }
     Ok(removed)
 }
 
-/// One workspace's list (`ns`) of [`rewrite_browser_history`]. `read` reads the list; only the pass whose swap lands counts.
-fn rewrite_browser_list(state: &HostState, ns: &str, hit: impl Fn(&Value) -> bool, mut read: impl FnMut() -> MiniResult<Option<Value>>) -> MiniResult<usize> {
+/// The pages closed since `since` go from what one workspace's Browser (`ns`) keeps of closed pages.
+fn forget_closed_pages(state: &HostState, ns: &str, since: Option<i64>) -> MiniResult<()> {
+    let hit = |e: &Value| since.is_none_or(|s| e["closedAt"].as_i64().unwrap_or(0) >= s);
+    for key in BROWSER_CLOSED_KEYS {
+        rewrite_browser_list(state, ns, key, hit, || state.store.kv_get(ns, key))?;
+    }
+    Ok(())
+}
+
+/// One list of one workspace (`ns`), as [`rewrite_browser_history`] has it: rows, or `{tabs: rows}`. `read` reads the list; only the
+/// pass whose swap lands counts.
+fn rewrite_browser_list(state: &HostState, ns: &str, key: &str, hit: impl Fn(&Value) -> bool, mut read: impl FnMut() -> MiniResult<Option<Value>>) -> MiniResult<usize> {
     for _ in 0..BROWSER_HISTORY_ATTEMPTS {
         let Some(old) = read()? else { return Ok(0) };
-        let Value::Array(list) = &old else { return Ok(0) };
+        let Some(list) = old.as_array().or_else(|| old["tabs"].as_array()) else { return Ok(0) };
         let keep: Vec<Value> = list.iter().filter(|e| !hit(e)).cloned().collect();
         let gone = list.len() - keep.len();
         if gone == 0 {
             return Ok(0);
         }
-        let new = Value::Array(keep);
-        let swap = || state.store.kv_compare_exchange(ns, BROWSER_HISTORY_KEY, Some(&old), Some(&new));
+        let mut new = old.clone();
+        if new.is_array() { new = Value::Array(keep) } else { new["tabs"] = Value::Array(keep) }
+        let swap = || state.store.kv_compare_exchange(ns, key, Some(&old), Some(&new));
         match crate::apps::migrate::app_write(state, BROWSER_APP, swap) {
             Ok(true) => {
                 // The same word the kv capability sends after a write, so a Browser view watching the list reads it again.
                 let workspace = ns.strip_prefix(&format!("app:{BROWSER_APP}:")).unwrap_or_default();
-                state.emit(Event::new("storage.changed", json!({ "workspace": workspace, "key": BROWSER_HISTORY_KEY })).for_app(BROWSER_APP));
+                state.emit(Event::new("storage.changed", json!({ "workspace": workspace, "key": key })).for_app(BROWSER_APP));
                 return Ok(gone);
             }
             Ok(false) => {}
@@ -407,7 +421,8 @@ pub fn clear_history_workspace(state: &HostState, workspace: &str, since: Option
         .collect();
     let mut host = state.store.history_delete_unplaced(&own)?;
     host += state.store.history_delete_workspace(workspace, since)?;
-    let app = rewrite_browser_list(state, &ns, in_range, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
+    let app = rewrite_browser_list(state, &ns, BROWSER_HISTORY_KEY, in_range, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
+    forget_closed_pages(state, &ns, since)?;
     let left = state.store.history_count_unplaced(since)?;
     forget_run_names(state);
     let _ = state.store.checkpoint();
@@ -469,6 +484,14 @@ fn clear_history_now(state: &HostState, since: Option<i64>, agent_only: bool, ru
         let in_run = run.is_some_and(|r| e["actor"]["run"] == r);
         if run.is_some() { in_run } else if agent_only { agent } else { since.is_none_or(|s| at >= s) }
     })?;
+    if !agent_only && run.is_none() {
+        // An agent's tabs are never kept once closed, so the rest is the person's.
+        for key in BROWSER_CLOSED_KEYS {
+            for ns in state.store.kv_namespaces_with_key(BROWSER_APP, key)? {
+                forget_closed_pages(state, &ns, since)?;
+            }
+        }
+    }
     // An agent's visits hold nothing the person typed. A text typed in since `since` was last written in that time.
     if !agent_only && run.is_none() {
         let n = skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_delete_since(BROWSER_APP, BROWSER_TYPED_PREFIX, since.unwrap_or(i64::MIN))))?;
@@ -823,6 +846,32 @@ mod tests {
 
     /// What the person typed on pages goes with their history, all of it or from the time chosen, and never with an agent's visits.
     #[test]
+    fn clearing_history_takes_the_closed_pages_of_that_time_with_it() {
+        let (_dir, state) = host();
+        let ns = "app:dev.mini.browser:local:ws_1";
+        let row = |n: i64| json!({ "url": format!("https://{n}.example/"), "title": "x", "closedAt": n });
+        let fill = || {
+            state.store.kv_set(ns, "browser.closed", &json!([row(30), row(10)])).unwrap();
+            state.store.kv_set(ns, "browser.projectTabs", &json!({ "v": 1, "tabs": [row(30), row(10)] })).unwrap();
+        };
+        let left = |key: &str| state.store.kv_get(ns, key).unwrap().unwrap();
+        fill();
+        super::clear_history(&state, None, true, None).unwrap();
+        super::clear_history(&state, None, false, Some("run_1")).unwrap();
+        assert_eq!(left("browser.closed").as_array().unwrap().len(), 2, "an agent's visits are not the person's closed pages");
+        let mut rx = state.events.subscribe();
+        super::clear_history(&state, Some(20), false, None).unwrap();
+        assert_eq!(left("browser.closed"), json!([row(10)]));
+        assert_eq!(left("browser.projectTabs"), json!({ "v": 1, "tabs": [row(10)] }));
+        assert_eq!(storage_changed(&mut rx).iter().filter(|e| e["key"] == "browser.closed").count(), 1, "an open Browser reads it again");
+        super::clear_history(&state, None, false, None).unwrap();
+        assert_eq!(left("browser.closed"), json!([]));
+        fill();
+        super::clear_history_workspace(&state, "local:ws_1", None).unwrap();
+        assert_eq!(left("browser.projectTabs"), json!({ "v": 1, "tabs": [] }));
+    }
+
+    #[test]
     fn clearing_history_takes_what_was_typed_with_it() {
         let (_dir, state) = host();
         let ns = "app:dev.mini.browser:local:ws_1";
@@ -951,7 +1000,7 @@ mod tests {
             }
             state.store.kv_get(ns, super::BROWSER_HISTORY_KEY)
         };
-        assert_eq!(super::rewrite_browser_list(&state, ns, agent, read).unwrap(), 1, "counted once, from the pass that landed");
+        assert_eq!(super::rewrite_browser_list(&state, ns, super::BROWSER_HISTORY_KEY, agent, read).unwrap(), 1, "counted once, from the pass that landed");
         assert_eq!(reads, 2, "the stale read was dropped and the list read again");
         assert_eq!(
             state.store.kv_get(ns, super::BROWSER_HISTORY_KEY).unwrap().unwrap(),

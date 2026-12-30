@@ -56,7 +56,7 @@ import { signedAsk, startSigned } from "../signedWatch";
 import { APIS_LABEL, MAKE_API_LABEL, canMakeApi, hasApis, listening, openApis, startApi, startApis } from "../websiteApi";
 import { DATA_LABEL, USE_DATA_LABEL, canUseData, dataAsk, hasData, openData, startSaved } from "../websiteData";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
-import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
+import { cancelDownload, downloads, downloadsUnseen, dismissToast, followSavedDownloads, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, backByThisView, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
@@ -926,6 +926,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.profiles) void refreshProfiles();
       // Another view closed or reopened a tab, or cleared history: what this one offers to reopen follows.
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.closed) void loadClosed().catch(() => {});
+      if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.downloads) void followSavedDownloads();
     });
     const offHello = mini.on("hello", () => live.invalidate());
     const offLag = mini.on("events.lagged", () => live.invalidate());

@@ -21,6 +21,8 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRevision = 0;
 let dismissalWrite: Promise<boolean> | undefined;
 let historyWrite: Promise<boolean> | undefined;
+/** The rows this view has seen in the saved list: one of them that is not there any more was taken out in another window. */
+const wereSaved = new Set<string>();
 
 function saveDownloadHistory(mode: "append" | "dismiss" = "append"): Promise<boolean> {
   const snapshot = storable(downloads.value);
@@ -36,6 +38,7 @@ function saveDownloadHistory(mode: "append" | "dismiss" = "append"): Promise<boo
         rows = storable([...snapshot, ...missingSavedDownloads(saved, snapshot)]);
       }
       await mini.kv.set(KV.downloads, rows);
+      for (const d of rows) wereSaved.add(d.id);
       return true;
     } catch { return false; }
   };
@@ -327,11 +330,24 @@ export async function loadDownloads(): Promise<boolean> {
     if (revision !== historyRevision) return false;
     // An incomplete snapshot is not an empty history. Keep live rows intact and let the UI offer a read-only retry.
     if (!saved) return false;
+    for (const d of saved) wereSaved.add(d.id);
     if (!saved.length) return true;
     const live = downloads.value;
     downloads.value = retainDownloads([...live, ...missingSavedDownloads(saved, live)]);
     return true;
   } catch { return false; }
+}
+
+/** Another window saved the list: what was removed there goes here too, or this view would put it back with its next download. */
+export async function followSavedDownloads(): Promise<void> {
+  // What this view is about to save comes first; saving it brings this here again.
+  if (saveTimer || historyWrite) return;
+  const revision = historyRevision;
+  const saved = readSavedDownloadRows(await mini.kv.get<unknown>(KV.downloads).catch(() => "unread"));
+  if (!saved || saveTimer || historyWrite || revision !== historyRevision) return;
+  const there = new Set(saved.map((d) => d.id));
+  const gone = (d: Download) => !d.private && d.state !== "started" && wereSaved.has(d.id) && !there.has(d.id);
+  if (downloads.peek().some(gone)) downloads.value = downloads.peek().filter((d) => !gone(d));
 }
 
 // ---------------------------------------------------------------- prompts
