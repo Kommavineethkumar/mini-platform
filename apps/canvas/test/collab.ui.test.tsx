@@ -743,6 +743,22 @@ describe("Canvas in a team workspace", () => {
     expect(board.entries()).toMatchObject([{ id, value }]);
   });
 
+  it("a mind map pasted without a connection is on the board, and is not said to be unconfirmed", async () => {
+    const asha = await teammate();
+    await asha.arrange({ coords: { relativeAfter: 0 } });
+    const { screen, connection } = away();
+    await screen();
+    await connection(false);
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { getData: (t: string) => (t === "text/plain" ? "- Launch\n  - Venue\n  - Food" : "") } });
+    await act(() => { document.body.dispatchEvent(paste); });
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("Canvas with 5 shapes"));
+    await waitFor(() => expect(vi.mocked(mini.ui.toast)).toHaveBeenCalledWith("Added a mind map of 3 nodes. The others see it when you are back online."));
+    expect(host.querySelector('.toast-wrap:not([data-leaving]) [data-mini-region="mind-paste-status"]')).toBeNull();
+    await connection(true);
+    await waitFor(() => expect(asha.entries()).toHaveLength(5));
+  });
+
   it("words written without a connection are kept without a warning, and handed back when a teammate wrote there first", async () => {
     const asha = await teammate(), id = "asha1:1";
     await asha.batch([{ op: "arr", key: "coords", value: { relativeAfter: 0 } }, { op: "set", id, value: rect({ kind: "sticky", text: "Venue" }), ifSeq: 0 }]);

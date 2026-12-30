@@ -70,6 +70,18 @@ it("does not post an old shape comment after closing Inspect", async () => {
     expect.objectContaining({ frame: F, shape: R, text: "Reviewed after reopening" }));
 });
 
+it("takes a size and a text written without a connection as written, with nothing to try again", async () => {
+  const onWriteConfirmed = vi.fn(async () => "waiting" as const);
+  const { el } = mount({ onWriteConfirmed, selection: [T] });
+  await typeIn(input(el, "Width in pixels"), "240");
+  await blur(input(el, "Width in pixels"));
+  await typeIn(input(el, "Text"), "Venue");
+  await blur(input(el, "Text"));
+  expect(onWriteConfirmed).toHaveBeenCalledTimes(2);
+  expect(el.textContent).not.toMatch(/could not/i);
+  expect([...el.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Retry text edit");
+});
+
 it("does not call the inspected shape comment list empty while offline", async () => {
   const { el, room, props } = mount();
   const offline = { ...props.comments, room, status: "offline" as const };

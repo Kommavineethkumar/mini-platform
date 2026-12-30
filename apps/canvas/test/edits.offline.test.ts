@@ -1,6 +1,6 @@
 // A board without a connection (edits.ts): what a person does there is a step like any other. It waits on the device, Undo takes it
 // back, and once the connection is there the board is the same for everyone.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { frameAroundOps } from "../src/framing";
 import { removeOps, type DocOp, type Shape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
@@ -83,6 +83,18 @@ describe("edits made without a connection", () => {
     expect(net.doc()).toEqual(asha.doc());
     expect(ben.doc()).toEqual(asha.doc());
     quiet();
+  });
+
+  it("whoever waits for an answer hears that it is kept here, and that it is confirmed once there is a connection", async () => {
+    const { net, asha } = await two(), receipt = vi.fn();
+    expect(await asha.edits.commitConfirmed([add(A)])).toBe("confirmed");
+    await asha.offline();
+    expect(await asha.edits.commitConfirmed([change(A, { x: 40 })])).toBe("waiting");
+    asha.edits.commit([add(B)], false, receipt); await settle();
+    expect(receipt).toHaveBeenCalledWith({ confirmed: 0, waiting: 1, total: 1 });
+    await asha.back();
+    expect(net.doc().get(A)).toMatchObject({ x: 40 });
+    expect(await asha.edits.commitConfirmed([change(A, { x: 60 })])).toBe("confirmed");
   });
 
   it("Undo leaves what a teammate changed since", async () => {

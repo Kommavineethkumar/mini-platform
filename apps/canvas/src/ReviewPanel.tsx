@@ -9,7 +9,7 @@ import { sharedStack } from "./autoStack";
 import { clipChoice, clipOps } from "./clip";
 import { StackFields, StackIcon } from "./StackFields";
 import type { Stacks } from "./useStacks";
-import type { EditConfirmation } from "./edits";
+import { isKept, type EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import { kindName } from "./kinds";
 import { FILLS, isBox, isKnown, type Doc, type DocOp, type Fill, type Shape, type ShapeId } from "./model";
@@ -179,7 +179,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
                 const ops = patchOps(p.doc, editable, r.patch);
                 setProblem(null);
                 if (!ops.length) return true;
-                if (p.onWriteConfirmed) return p.onWriteConfirmed(ops).then(result => result === "confirmed", () => false);
+                if (p.onWriteConfirmed) return p.onWriteConfirmed(ops).then(isKept, () => false);
                 if (p.onWrite(ops)) return true;
                 setProblem("Could not save this text. Your edit is still here.");
                 return false;
@@ -199,7 +199,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
                     setProblem(null);
                     if (!ops.length) return "reset";
                     if (p.onWriteConfirmed) return p.onWriteConfirmed(ops).then(
-                      result => result === "confirmed" ? "applied" : "refused", () => "refused");
+                      result => isKept(result) ? "applied" : "refused", () => "refused");
                     if (p.onWrite(ops)) return "applied";
                     setProblem(`${label}: Could not save. Your edit is here. Press Enter to try again.`);
                     return "refused";

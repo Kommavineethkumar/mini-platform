@@ -3,7 +3,7 @@
 // only reads: the owner (mermaid.tsx) writes the shapes.
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
-import type { EditConfirmation } from "./edits";
+import { isKept, type EditConfirmation } from "./edits";
 import { refusalFor } from "./graphBoard";
 import { MAX_SOURCE } from "./graph/mermaid";
 import { costWords, readMermaid, unreadWords, type MermaidRead } from "./mermaidBoard";
@@ -58,7 +58,7 @@ export function MermaidImport({ shapes, paused = false, pausedReason = PAUSED, o
     try { result = await onInsert(current); } catch { /* No receipt: never replay the insertion. */ }
     inserting.current = false;
     if (retired.current) return;
-    if (result === "confirmed") { retired.current = true; return; }
+    if (isKept(result)) { retired.current = true; return; }
     unconfirmed.current = result === "unconfirmed";
     setReceipt(unconfirmed.current ? "unconfirmed" : undefined);
   };

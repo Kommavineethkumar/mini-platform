@@ -15,7 +15,7 @@
 import { formatShortcut } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
-import type { EditReceipt } from "./edits";
+import { SENT_LATER, type EditReceipt } from "./edits";
 import { insideFrame, lossWords } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
 import {
@@ -195,9 +195,10 @@ export function useMindMap(host: MindMapHost): MindMap {
     const current = () => pasteNotice.current === notice && target?.() === true;
     const onSettled = shared ? (receipt: EditReceipt | null) => {
       if (!current()) return;
-      if (receipt && receipt.confirmed > 0 && receipt.confirmed === receipt.total) {
+      const waiting = receipt?.waiting ?? 0;
+      if (receipt && receipt.total > 0 && receipt.confirmed + waiting === receipt.total) {
         setNoticeState(null);
-        live.current.say(added, true);
+        live.current.say(waiting ? `${added} ${SENT_LATER}` : added, true);
       } else setNoticeState({ current, status: receipt?.confirmed ? receipt : "unconfirmed" });
     } : undefined;
     if (!h.commit(placed.ops, false, onSettled)) { h.say("The mind map could not be added to this board.", false); return false; }

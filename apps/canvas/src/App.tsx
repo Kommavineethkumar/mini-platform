@@ -59,7 +59,7 @@ import { movedBy, movedOnly } from "./glideSignal";
 import { useDrawLoop } from "./useDrawLoop";
 import { BoardView } from "./BoardView";
 import { useBoardPour } from "./BoardPour";
-import { boardEdits } from "./edits";
+import { boardEdits, isKept } from "./edits";
 import { usePins } from "./usePins";
 import { useBoardViews } from "./useBoardViews";
 import { useBoards } from "./useBoards";
@@ -1645,7 +1645,7 @@ export function App() {
     const attempt = { room: original, epoch };
     setInlineTextWrites(writes => [...writes, attempt]);
     void edit.commitConfirmed(ops, extend)
-      .then(result => { if (result !== "confirmed" && !waits()) keep(); }, keep)
+      .then(result => { if (!isKept(result) && !waits()) keep(); }, keep)
       .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
   };
   const { dispatch, finishText, rename, keepRemovedText, sendInk, laserHold, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, cell: sendCell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({

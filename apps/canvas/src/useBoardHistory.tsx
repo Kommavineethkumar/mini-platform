@@ -15,7 +15,7 @@ import { ROOM_MAX, type CanvasRoom } from "./collab";
 import { commands } from "./commands";
 import { chatPast, isChatBoard } from "./chatBoard";
 import { COPY_PREFIX } from "./duplicate";
-import type { EditConfirmation } from "./edits";
+import { isKept, SENT_LATER, type EditConfirmation } from "./edits";
 import {
   HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf, visibleMomentDoc,
   type HistoryLimits, type Moment, type MomentId, type MomentInfo, type MomentNote, type Timeline,
@@ -476,6 +476,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     let restored: EditConfirmation = "unconfirmed";
     try { restored = await h.commitConfirmed(ops); } catch { /* A missing receipt must not enable a second restore. */ }
     if (restoreAttempts.current.get(board) !== attempt) return;
+    if (restored === "waiting") restored = "unconfirmed"; // Not what the others have yet, so not a board that is restored.
     if (restored === "unconfirmed") attempt.status = "unconfirmed";
     else restoreAttempts.current.delete(board);
     repaintRestore(n => n + 1);
@@ -512,10 +513,10 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (activeView.current !== view || live.current.room !== view.board || boardGeneration.current !== reviewedGeneration ||
         historyGeneration.current !== copyEpoch) return;
     if (copied === "not-started") { h.toast("The shapes could not be copied to the board."); return; }
-    if (copied !== "confirmed") return;
+    if (!isKept(copied)) return;
     h.setSelection(made.ids);
     close();
-    h.say(made.ops.length === 1 ? "1 shape copied to the board." : `${made.ops.length} shapes copied to the board.`);
+    h.say(`${made.ops.length === 1 ? "1 shape" : `${made.ops.length} shapes`} copied to the board.${copied === "waiting" ? ` ${SENT_LATER}` : ""}`);
   };
 
   const copyStatus = copyForView(copyAttempt);

@@ -5,12 +5,16 @@ import { mergeTables, tableOf } from "./table";
 import { attached, buildTree, emptyHistory, isConnector, record, sameEnd, transact, type BoxShape, type Connector, type Doc, type DocOp, type End, type Shape, type ShapeId } from "./model";
 
 type Direction = "undo" | "redo";
-export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
+/** `waiting`: all of it is kept, and at least a part waits on this device until the connection is back. */
+export type EditConfirmation = "not-started" | "confirmed" | "waiting" | "unconfirmed";
+export const isKept = (c: EditConfirmation): boolean => c === "confirmed" || c === "waiting";
+/** Said after what was added, when it waits. */
+export const SENT_LATER = "The others see it when you are back online.";
 /** An exact single-shape edit, not a merge against a newer revision. */
 export interface EditRevision { id: ShapeId; seq: number; current(): boolean }
 export interface IncompleteEdit { confirmed: number; missing: ShapeId[] }
 /** Same edit's numbered receipts only, never its contents or later replica state. */
-export interface EditReceipt { confirmed: number; total: number }
+export interface EditReceipt { confirmed: number; total: number; /** How many wait on this device until the connection is back. */ waiting?: number }
 interface Board {
   doc(): Doc;
   roomFor(before: Doc, after: Doc): boolean;
@@ -212,7 +216,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     changed();
   }
 
-  function start(ops: DocOp[], extend: boolean, dir?: Direction, revision?: EditRevision, receipt?: { current?: EditReceipt }, stayed = 0): Promise<boolean> | undefined {
+  function start(ops: DocOp[], extend: boolean, dir?: Direction, revision?: EditRevision, receipt?: { current?: EditReceipt }, stayed = 0): Promise<"confirmed" | "waiting" | "unconfirmed"> | undefined {
     const before = board.doc(), t = transact(before, ops);
     if (!t.applied.length || !board.roomFor(before, t.doc)) return;
     let writes: CanvasWrite[];
@@ -242,7 +246,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     pending++;
     if (parts.length > 1) staged = true;
 
-    async function save(): Promise<boolean> {
+    async function save(): Promise<"confirmed" | "waiting" | "unconfirmed"> {
       const confirmed = new Set<ShapeId>(), kept = new Set<ShapeId>();
       let error: unknown;
       try {
@@ -280,11 +284,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           if (part.some((op) => !kept.has(op.id))) break;
         }
       } catch (e) { error = e; }
-      if (started !== generation || !board.current()) return false;
+      if (started !== generation || !board.current()) return "unconfirmed";
       pending--;
       if (parts.length > 1) staged = false;
       const complete = kept.size === writes.length;
-      if (receipt) receipt.current = { confirmed: confirmed.size, total: writes.length };
+      if (receipt) receipt.current = { confirmed: confirmed.size, total: writes.length, ...(kept.size > confirmed.size ? { waiting: kept.size - confirmed.size } : {}) };
       if (kept.size) remember(t.inverse.filter((op) => kept.has(op.id)), t.doc, dir, extend && extendable && complete, kept);
       extendable = complete && !dir;
       if (!complete) {
@@ -295,12 +299,12 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           const missing = writes.map((op) => op.id).filter((id) => !kept.has(id));
           board.incomplete({ confirmed: kept.size, missing });
         }
-        return false;
+        return "unconfirmed";
       }
       if (dir && stayed) board.kept?.(dir, stayed);
       const next = pending ? undefined : requested.shift();
       if (next) travel(next);
-      return confirmed.size === writes.length;
+      return confirmed.size === writes.length ? "confirmed" : "waiting";
     }
     return save();
   }
@@ -366,14 +370,10 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     return !!saving;
   }
   async function commitConfirmed(ops: DocOp[], extend = false): Promise<EditConfirmation> {
-    const saving = begin(ops, extend);
-    if (!saving) return "not-started";
-    return await saving ? "confirmed" : "unconfirmed";
+    return await (begin(ops, extend) ?? "not-started");
   }
   async function commitAtRevision(ops: DocOp[], revision: EditRevision): Promise<EditConfirmation> {
-    const saving = begin(ops, false, revision);
-    if (!saving) return "not-started";
-    return await saving ? "confirmed" : "unconfirmed";
+    return await (begin(ops, false, revision) ?? "not-started");
   }
   /**
    * What the board does by itself to keep in step with something (a copy of a part follows its original, parts.ts): written like

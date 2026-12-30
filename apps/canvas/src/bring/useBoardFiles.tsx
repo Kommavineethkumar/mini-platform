@@ -16,7 +16,7 @@ import { takeShapes } from "../boardClipboard";
 import { type CanvasOp, capacity } from "../collab";
 import { commands } from "../commands";
 import { copyOps } from "../duplicate";
-import type { EditConfirmation } from "../edits";
+import { isKept, type EditConfirmation } from "../edits";
 import { previewPng } from "../exportImage";
 import { type ExportScope, scopeIds } from "../exportScope";
 import { KIND_NAME, kindName } from "../kinds";
@@ -140,7 +140,7 @@ export function useBoardFiles(host: BoardFilesHost): BoardFiles {
     if (!was) { h.say("That import was taken back already.", false); return; }
     const t = takeBack(h.layout().doc, was);
     if (was.fresh && t.empties && !t.stays && h.own) { await h.remove(h.own); return; }
-    if (t.ops.length && (await h.commit(t.ops)) !== "confirmed") return;
+    if (t.ops.length && !isKept(await h.commit(t.ops))) return;
     await kv.delete(broughtKey(of));
     const stay = t.stays ? ` ${t.stays === 1 ? "1 is still here, as it was changed or is in use." : `${t.stays.toLocaleString("en")} are still here, as they were changed or are in use.`}` : "";
     h.say(t.ops.length ? `Took back ${amount(t.ops.length, "shape")}.${stay}` : `Nothing was taken back.${stay}`, true);
@@ -165,7 +165,7 @@ export function useBoardFiles(host: BoardFilesHost): BoardFiles {
     }
     const on = h.board, bare = h.layout().doc.size === 0, { ops, ids } = besideOps(h.layout(), doc, h.nextId);
     if (on === null) throw new Error("This board is opening again. Try once more in a moment.");
-    if ((await h.commit(ops)) !== "confirmed") throw new Error("Not everything could be added. Close this window and look at the board before you try again.");
+    if (!isKept(await h.commit(ops))) throw new Error("Not everything could be added. Close this window and look at the board before you try again.");
     const now = live.current.layout().doc;
     await kv?.set(broughtKey(on), remember(ops.flatMap((o) => { const s = now.get(o.id); return s ? [[o.id, s] as const] : []; }), c.name, at, false));
     setAsked(null);

@@ -9,7 +9,7 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
-import type { EditConfirmation } from "./edits";
+import { isKept, SENT_LATER, type EditConfirmation } from "./edits";
 import { canvasTextMeasure } from "./exportImage";
 import { insideFrame, lossWords, type PlaceResult } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
@@ -105,9 +105,9 @@ export function useMermaid(host: MermaidHost): Mermaid {
     if (!placed.ok) { h.say(placed.message, false); return; }
     return placed;
   };
-  const tellAdded = (h: MermaidHost, read: Diagram, placed: Extract<PlaceResult, { ok: true }>, from = " from Mermaid") => {
+  const tellAdded = (h: MermaidHost, read: Diagram, placed: Extract<PlaceResult, { ok: true }>, from = " from Mermaid", later = false) => {
     const lost = lossWords(placed.losses);
-    h.say(`Added ${costWords(read.cost)}${from}.${lost ? ` Not drawn as written: ${lost}.` : ""}`, true);
+    h.say(`Added ${costWords(read.cost)}${from}.${lost ? ` Not drawn as written: ${lost}.` : ""}${later ? ` ${SENT_LATER}` : ""}`, true);
   };
   /** Direct paste and diagram placement keep their existing synchronous path. */
   const insert = useCallback((read: Diagram, at: Pt, from = " from Mermaid"): boolean => {
@@ -186,12 +186,12 @@ export function useMermaid(host: MermaidHost): Mermaid {
           if (!placed) return "not-started";
           const receipt = await h.commitConfirmed(placed.ops);
           if (activeReview.current !== review || !boardCurrent()) return "unconfirmed";
-          if (receipt === "confirmed") {
+          if (isKept(receipt)) {
             const now = live.current;
             const here = placed.top.filter(id => now.layout().doc.has(id));
             now.setSelection(here);
             now.show?.(here);
-            tellAdded(now, read, placed);
+            tellAdded(now, read, placed, undefined, receipt === "waiting");
             close(review);
           }
           else if (receipt === "not-started") h.say("The diagram could not be added to this board.", false);
