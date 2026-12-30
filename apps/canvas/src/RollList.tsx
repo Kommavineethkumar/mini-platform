@@ -1,7 +1,7 @@
 // Roll call (Labs, rollcall.ts): the faces at the top of the board become a button; it opens a short list of who is
 // here, what each person is doing and where, with Go and, when Follow along is on, Follow. Escape or a press outside
 // closes it, and focus returns to the button.
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, frameHidden, Icon, peerHue, peerInitials, peerShape, useLeaving } from "@mini/kit";
 import { lineOf, peopleOf, type RollRow } from "./rollcall";
@@ -41,7 +41,7 @@ export const HereCount = ({ n, expanded, onClick }: { n: number; expanded: boole
   </button>
 );
 
-export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: ((row: RollRow) => void) | null; /** How many faces the button shows before it counts; with none it is an icon and how many are here. */ faces?: number }): JSX.Element | null {
+export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: ((row: RollRow) => void) | null; /** How many faces the button shows before it counts; with none it is an icon and how many are here. */ faces?: number; /** The faces as People arriving and leaving draws them (Labs), in place of the button's own: a press on them, or on their count, opens the list. */ door?: ((open: () => void) => ComponentChildren) | null }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -65,21 +65,22 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
     const el = wrap.current;
     return () => { document.removeEventListener("pointerdown", away, true); el?.removeEventListener("keydown", key); };
   }, [open]);
-  if (!p.rows.length) return null;
+  if (!p.rows.length) return p.door ? <div class="rollcall">{p.door(() => {})}</div> : null;
   const who = peopleOf(p.rows), n = who.length, faces = p.faces ?? 3;
   const names = open ? actionNames(p.rows) : undefined;
   const act = (fn: (row: RollRow) => void, row: RollRow) => () => { setOpen(false); fn(row); };
   return (
     <div class="rollcall" ref={wrap}>
-      <button ref={button} type="button" class="rollcall-open" aria-expanded={open} aria-haspopup="true"
+      {p.door?.(() => setOpen(true))}
+      <button ref={button} type="button" class={p.door ? "rollcall-open rollcall-over" : "rollcall-open"} aria-expanded={open} aria-haspopup="true"
         aria-label={`${n === 1 ? "1 person" : `${n} people`} here, show who and where`} onClick={() => setOpen((o) => !o)}>
-        {who.slice(0, faces).map((r) => (
+        {!p.door && who.slice(0, faces).map((r) => (
           <span key={r.key} class="peer-chip" data-peer-hue={peerHue(r.hue)} aria-hidden="true">
             <span class="peer-glyph">{peerShape(r.hue)}</span>{peerInitials(r.name)}
           </span>
         ))}
-        {faces === 0 && <Icon name="users" />}
-        {(n > faces || faces > 1) && <span class="rollcall-count" aria-hidden="true">{faces === 0 ? n : n > faces ? `+${n - faces}` : `${n} here`}</span>}
+        {!p.door && faces === 0 && <Icon name="users" />}
+        {!p.door && (n > faces || faces > 1) && <span class="rollcall-count" aria-hidden="true">{faces === 0 ? n : n > faces ? `+${n - faces}` : `${n} here`}</span>}
       </button>
       {open && (
         <div class="rollcall-list" ref={leaves}>

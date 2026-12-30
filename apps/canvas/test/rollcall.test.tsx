@@ -209,6 +209,25 @@ describe("the Roll call list", () => {
     }
   });
 
+  it("opens from the faces of People arriving and leaving too, and from their count", () => {
+    let more = () => {};
+    const door = (open: () => void) => { more = open; return <ul aria-label="People here"><li>Asha</li></ul>; };
+    act(() => { render(<RollCall rows={rows} go={() => {}} door={door} />, host); });
+    const button = host.querySelector<HTMLButtonElement>(".rollcall-open");
+    expect(host.querySelector('ul[aria-label="People here"]')).toBeTruthy();
+    expect(button?.classList.contains("rollcall-over")).toBe(true);
+    expect(button?.textContent).toBe("");
+    act(() => button?.click());
+    expect(host.querySelectorAll(".rollcall-row")).toHaveLength(rows.length);
+    act(() => button?.click());
+    act(() => more());
+    expect(button?.getAttribute("aria-expanded")).toBe("true");
+    // The last one leaving keeps their moment, with nothing to open.
+    act(() => { render(<RollCall rows={[]} go={() => {}} door={door} />, host); });
+    expect(host.textContent).toBe("Asha");
+    expect(host.querySelector("button")).toBeNull();
+  });
+
   it("draws nothing with nobody here", () => {
     act(() => { render(<RollCall rows={[]} go={() => {}} />, host); });
     expect(host.innerHTML).toBe("");

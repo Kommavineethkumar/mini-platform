@@ -1158,8 +1158,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
-        {team && (tight && (doorwayOn || !roll) ? rs.peers.length > 0 && <HereCount n={rs.peers.length} expanded={hereOpen} onClick={() => setHereOpen(true)} />
-          : doorwayOn ? door.items.length > 0 && <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />
+        {team && (tight && !roll ? rs.peers.length > 0 && <HereCount n={rs.peers.length} expanded={hereOpen} onClick={() => setHereOpen(true)} />
+          : doorwayOn && !tight ? door.items.length > 0 && (roll
+            ? <RollCall {...roll} faces={faces} door={(open) => <DoorwayStack door={door} max={faces} onOverflow={open} anchors={chipAnchors.current} />} />
+            : <DoorwayStack door={door} max={faces} onOverflow={() => setHereOpen(true)} anchors={chipAnchors.current} />)
             : rs.peers.length > 0 && (roll ? <RollCall {...roll} faces={faces} /> : <PresenceStack peers={rs.peers} max={faces} onOverflow={() => setHereOpen(true)} />))}
         {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} open={hereOpen} onOpenChange={setHereOpen} onWho={() => mini.collab.who?.()} />}
         <BoardMoreMenu daily={moreDaily} menu={{ label: "Command menu", icon: "search", shortcut: hintText(MENU_SHORTCUT), run: nav.openMenu }} rest={moreRest} />
