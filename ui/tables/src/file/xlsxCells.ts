@@ -159,8 +159,10 @@ export class XlsxCells implements Source {
     return type === NONE ? null : type === NUMBER ? this.cells.value(r, col) : type === YESNO ? this.cells.value(r, col) === 1 : type === ERROR || type === UNKNOWN ? undefined : this.cells.words(r, col);
   }
 
-  /** The style a cell gets: its own, else the one above it in the table, else the one below, else its column's. */
-  styleFor(row: number, col: number): number {
+  /** The style a cell is written with: its own, also where that is the plain one (0) of a cell with something in it. */
+  styleFor(row: number, col: number): number { return row < this.rows && this.cells.type(row + this.base, col) !== NONE ? this.cells.style(row + this.base, col) : this.styleNear(row, col); }
+  /** Its own where it has one, else that of the cell above it in the table, else of the one below, else its column's. */
+  styleNear(row: number, col: number): number {
     const own = row < this.rows ? this.cells.style(row + this.base, col) : 0;
     if (own) return own;
     const from = Math.min(row, this.rows);

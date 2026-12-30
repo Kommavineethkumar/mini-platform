@@ -53,7 +53,7 @@ export function changedRow(r: RowAt, pre: string, cells: ReadonlyMap<number, Edi
     const [col, e] = todo[next++];
     if (!e.over && c.f >= 0 && !(loose && isConstant(s.slice(c.f, c.fEnd)))) throw cannotSave(`“${e.name}” is filled in by a formula in row ${r.row}, so nothing can be typed there. Leave it empty.`);
     // A cell that waits under the table with a style of its own keeps it, unless the value would then read as something else.
-    const style = e.over ? e.style : !e.isNew || formats[c.style] === formats[e.style] ? c.style : e.style;
+    const style = !e.over && e.isNew && formats[c.style] === formats[e.style] ? c.style : e.style;
     out += s.slice(at, c.from) + cellXml(pre, r.row, col, style, e.stored);
     at = c.to;
   });

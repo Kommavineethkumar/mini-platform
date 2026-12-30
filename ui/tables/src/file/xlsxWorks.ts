@@ -102,7 +102,7 @@ async function addResults(book: Book, at: BookSheet, change: SheetChanges, where
   /** The style a result starts from: that of its own cell, or of the column that leads in the same row. */
   const styleAt = (c: number, row: number, deep = 0): number => {
     const id = now.ids[c], w = now.columns[c]?.work;
-    if (id !== undefined && id < known && !(w && !at.sheet.columns[id].work && !deep)) return source.styleFor(row, at.sheet.parts[id].col);
+    if (id !== undefined && id < known && !(w && !at.sheet.columns[id].work && !deep)) return source.styleNear(row, at.sheet.parts[id].col);
     return w && deep < 20 ? styleAt(leadOf(w, from), row, deep + 1) : 0;
   };
   for (const [c, column] of now.columns.entries()) {

@@ -172,6 +172,16 @@ describe("saving a workbook", () => {
     expect(withCells(await f.sheet(0), new Map([["1:1", "5"]])).text(1, 1)).toBe("5.00");
   });
 
+  it("goes by a cell's own look where it is a plain one, and not by the date or the percentage above it", async () => {
+    const bytes = zip(book('<row r="1"><c r="A1" t="inlineStr"><is><t>What</t></is></c><c r="B1" t="inlineStr"><is><t>Value</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>Rate</t></is></c><c r="B2" s="1"><v>0.1</v></c></row><row r="3"><c r="A3" t="inlineStr"><is><t>Seats</t></is></c><c r="B3"><v>5</v></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>Start</t></is></c><c r="B4" s="2"><v>46082</v></c></row><row r="5"><c r="A5" t="inlineStr"><is><t>Weeks</t></is></c><c r="B5"><v>7</v></c></row><row r="6"><c r="A6" t="inlineStr"><is><t>More</t></is></c><c r="B6"/></row>', { formats: ["0%", "yyyy-mm-dd"] }));
+    const f = await open(bytes), typed = cells([[1, 1, "50"], [3, 1, "8"], [4, 1, "2026-05-01"]]), over = withCells(await f.sheet(0), new Map(typed.map((c) => [`${c.row}:${c.col}`, c.text]))), out = await f.save([{ sheet: 0, cells: typed }]);
+    expect(unzip(out).get(SHEET)?.text).toContain('<c r="B3"><v>50</v></c>');
+    expect(unzip(out).get(SHEET)?.text).toContain('<c r="B5"><v>8</v></c>');
+    const back = await (await open(out)).sheet(0), values = (s: FileSheet) => Array.from({ length: s.rows }, (_, r) => s.text(r, 1));
+    expect(values(over)).toEqual(["10%", "50", "2026-03-01", "8", "2026-05-01"]);
+    expect(values(back)).toEqual(values(over));
+  });
+
   it("stores what was typed only as what it shows", async () => {
     const bytes = zip(book(rowsXml([["Code", "Euro", "Rate"], ["A12", 5, 1], ["B7", 6, 2]]).replace(/<c r="B(\d)">/g, '<c r="B$1" s="1">'), { formats: ["[$€-407]#,##0.00"] }));
     const out = await (await open(bytes)).save([{ sheet: 0, cells: cells([[0, 0, "15"], [0, 1, "$9"], [1, 1, "€7"], [0, 2, "0012"], [1, 2, "1,250"]]) }]), xml = unzip(out).get(SHEET)?.text ?? "";
