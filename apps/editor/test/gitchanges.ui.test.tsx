@@ -195,7 +195,7 @@ it("compares with the last commit under Diff, and says that unsaved edits are no
   await press(named("Last commit"));
   await soon(() => expect([...root.querySelectorAll(".dr:is(.add, .del) .tx")].map((r) => r.textContent)).toEqual(["line 12", "line twelve", "line 25"]));
   expect(root.querySelector(".pane-bar .what")?.textContent).toBe("Last commit → saved file");
-  expect(root.querySelector(".pane-bar .num")?.textContent).toBe("+1 −2");
+  await soon(() => expect(root.querySelector(".pane-bar .num")?.textContent).toBe("+1 −2"));
   await press(named("Edit"));
   await put("line 1\n", "line one\n");
   await press(named("Changes"));
