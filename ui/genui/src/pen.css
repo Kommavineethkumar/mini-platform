@@ -1,6 +1,7 @@
 /* The pen that draws a surface while it is written (pen.ts). */
 .genui-paper { position: relative; min-width: 0; }
-.genui-sheet { min-width: 0; overflow-x: visible; overflow-y: clip; }
+/* The room under the last line is for the edge and shadow a button draws outside its box; it adds nothing to the height. */
+.genui-sheet { min-width: 0; overflow-x: visible; overflow-y: clip; box-sizing: content-box; padding-bottom: var(--sp-1); margin-bottom: calc(var(--sp-1) * -1); }
 /* A sheet that grows with its rows keeps its columns where they are, during the drawing and after it. */
 .genui-sheet .tbl { table-layout: fixed; }
 .genui-sheet .tbl :is(th, td) { overflow-wrap: anywhere; }
