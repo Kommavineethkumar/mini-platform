@@ -160,3 +160,12 @@ it("walks the bookmarks of the file, then of the next one, and around", () => {
   expect([to("b", 3, 1), to("b", 3, -1), to(null, 0, 1)]).toEqual(["c5", "a9", "a2"]);
   expect(stepFrom([], { path: "a", line: 1 }, 1)).toBeNull();
 });
+
+it("measures nothing for a tab that went to the back before it was measured", async () => {
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  const v = new EditorView({ parent: document.body, state: EditorState.create({ doc: "# a\n", extensions: [wayfinding({ name: () => "a.md", saved: () => undefined, onPlace: () => {}, onMarks: () => {}, onToggle: () => {} }, { keep: false, overview: false })] }) });
+  v.setState(EditorState.create({ doc: "plain" }));
+  await new Promise((r) => setTimeout(r, 60));
+  expect(said).not.toHaveBeenCalled();
+  v.destroy(); said.mockRestore();
+});
