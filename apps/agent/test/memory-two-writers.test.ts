@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryEngine } from "../src/core/memory";
 import { DEFAULT_MEMORY_CONFIG } from "../src/core/memory/config";
+import { mergeShard } from "../src/core/memory/merge";
 import { MemoryKv } from "../src/core/store";
 import type { KvStore } from "../src/core/types";
 
@@ -66,4 +67,13 @@ describe.each(["workspace", "person"] as const)("two writers of one memory (%s)"
     await Promise.all([say(a, "The van is blue"), say(b, "The van is blue")]);
     expect(await texts()).toEqual(["The van is blue"]);
   });
+});
+
+it("keeps the line a removal is undone by when a write has to be made again", () => {
+  const note = (id: string) => ({ id, type: "fact", text: `note ${id}`, status: "active" });
+  const back = { id: "e1", at: 1, op: "back", itemId: "a", before: note("a") };
+  // Stored already by the first try, and then another writer added a note.
+  const out = mergeShard({ v: 2, items: [note("a")], log: [] }, { v: 2, items: [], log: [back] }, { v: 2, items: [note("b")], log: [back] });
+  expect(out.items).toEqual([note("b")]);
+  expect(out.log).toEqual([back]);
 });

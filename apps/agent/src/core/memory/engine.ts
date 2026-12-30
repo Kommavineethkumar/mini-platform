@@ -277,7 +277,8 @@ export class MemoryEngine {
         }
       } else {
         await store.set(key, next, flags);
-        if (known && tries < 3 && stableStringify(await store.get(key).catch(() => next)) !== stableStringify(JSON.parse(JSON.stringify(next)))) continue;
+        const stands = async () => stableStringify(JSON.parse(JSON.stringify((await store.get(key).catch(() => next)) ?? null))) === stableStringify(JSON.parse(JSON.stringify(next)));
+        if (known && tries < 3 && !(await stands())) continue;
       }
       this.read.set(shard, JSON.stringify(next));
       return;
