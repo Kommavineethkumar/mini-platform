@@ -4,7 +4,7 @@ import { EmptyPanel, Icon, Pill, Segmented, useListMotion } from "@mini/kit";
 import { edgeScroll, type EdgeScroll } from "@mini/sdk/dragging";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
-import { addDays, buildAgenda, buildTimeline, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
+import { addDays, buildAgenda, buildTimeline, dayLabel, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
 import type { TimelineGroup } from "./plan";
 import { BlockedPill, NoMatches, RiskPills } from "./parts";
 import { ProgressMark } from "./Milestones";
@@ -82,8 +82,7 @@ export function TimelineView(p: {
         {!narrow && <Segmented<TimelineGroup> kind="choice" label="Group the timeline by" value={group} onChange={setGroup}
           items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />}
         <span class="grow" />
-        {!narrow && !nothing && tl.todayOffset < 0 && <span class="muted">Today is outside the displayed dates.</span>}
-        <span class="muted num tl-sum">{scheduled} scheduled{tl.unscheduled.length ? ` · ${tl.unscheduled.length} unscheduled` : ""}</span>
+        <span class="muted num tl-sum">{narrow ? scheduled : scheduled - tl.earlier} scheduled{!narrow && tl.earlier ? ` · ${tl.earlier} finished before ${dayLabel(tl.start, { month: "short", day: "numeric", year: "numeric" })}` : ""}{tl.unscheduled.length ? ` · ${tl.unscheduled.length} unscheduled` : ""}</span>
       </div>
 
       {noMatches ? p.noMatches ?? <NoMatches /> : nothing && <EmptyPanel size="compact" icon={null} title="No tasks yet" />}

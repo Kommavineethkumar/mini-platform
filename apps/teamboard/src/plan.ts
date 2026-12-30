@@ -214,9 +214,11 @@ export interface Timeline {
   /** Every milestone target in range, for the status grouping's own row. */
   markers: TimelineMarker[];
   unscheduled: Task[];
+  /** Finished tasks from before the first day drawn: they are only counted. */
+  earlier: number;
 }
 
-/** The longest span drawn; anything further out sits on the last day. */
+/** The longest span drawn. Anything further ahead sits on the last day, and an open task from before it on the first. */
 export const MAX_TIMELINE_DAYS = 52 * 7;
 /** A pill is drawn this many days wide, so neighbours on nearby days move to their own lane. */
 export const PILL_DAYS = 7;
@@ -231,10 +233,15 @@ export function buildTimeline(o: { tasks: Task[]; milestones: Milestone[]; colum
   let hi = addDays(o.today, 27);
   for (const t of scheduled) { lo = minDay(lo, t.due!); hi = maxDay(hi, t.due!); }
   for (const m of targets) { lo = minDay(lo, m.dueDate!); hi = maxDay(hi, m.dueDate!); }
-  const start = weekStart(lo);
+  let start = weekStart(lo);
   let end = addDays(weekStart(hi), 6);
-  let days = (daysUntil(end, start) ?? 0) + 1;
-  if (days > MAX_TIMELINE_DAYS) { days = MAX_TIMELINE_DAYS; end = addDays(start, days - 1); }
+  // A board that has been in use for longer: what is still to come goes first, then as much of the past as there is room for, and always today.
+  if ((daysUntil(end, start) ?? 0) + 1 > MAX_TIMELINE_DAYS) {
+    start = maxDay(start, minDay(weekStart(addDays(o.today, -7)), addDays(end, 1 - MAX_TIMELINE_DAYS)));
+    end = minDay(end, addDays(start, MAX_TIMELINE_DAYS - 1));
+  }
+  const days = (daysUntil(end, start) ?? 0) + 1;
+  const earlier = scheduled.filter((t) => t.column === doneColumn && (t.due as string) < start).length;
 
   const at = (day: string): number => Math.max(0, Math.min(days - 1, daysUntil(day, start) ?? 0));
   const todayOffset = daysUntil(o.today, start) ?? -1;
@@ -243,7 +250,7 @@ export function buildTimeline(o: { tasks: Task[]; milestones: Milestone[]; colum
 
   const item = (t: Task): Omit<TimelineItem, "lane"> => ({ task: t, offset: at(t.due!), done: t.column === doneColumn, overdue: (daysUntil(t.due, o.today) ?? 0) < 0 && t.column !== doneColumn });
   const lay = (ts: Task[]): { items: TimelineItem[]; lanes: number } => {
-    const sorted = ts.map(item).sort((a, b) => a.offset - b.offset || a.task.order - b.task.order || a.task.createdAt - b.task.createdAt);
+    const sorted = ts.filter((t) => t.column !== doneColumn || (t.due as string) >= start).map(item).sort((a, b) => a.offset - b.offset || a.task.order - b.task.order || a.task.createdAt - b.task.createdAt);
     const free: number[] = []; // first free day per lane
     const items = sorted.map((it): TimelineItem => {
       let lane = free.findIndex((f) => f <= it.offset);
@@ -254,7 +261,8 @@ export function buildTimeline(o: { tasks: Task[]; milestones: Milestone[]; colum
     return { items, lanes: Math.max(1, free.length) };
   };
   const stats = (all: Task[]) => ({ total: all.length, done: all.filter((t) => t.column === doneColumn).length });
-  const marker = (m: Milestone): TimelineMarker | null => (isDay(m.dueDate) ? { milestone: m, offset: at(m.dueDate) } : null);
+  const drawn = (m: Milestone) => isDay(m.dueDate) && (m.status !== "closed" || m.dueDate >= start);
+  const marker = (m: Milestone): TimelineMarker | null => (drawn(m) && isDay(m.dueDate) ? { milestone: m, offset: at(m.dueDate) } : null);
 
   const rows: TimelineRow[] = [];
   if (o.group === "milestone") {
@@ -273,7 +281,7 @@ export function buildTimeline(o: { tasks: Task[]; milestones: Milestone[]; colum
   }
   return {
     start, end, days, weeks, todayOffset: todayOffset >= 0 && todayOffset < days ? todayOffset : -1, rows,
-    markers: targets.map((m) => ({ milestone: m, offset: at(m.dueDate!) })).sort((a, b) => a.offset - b.offset),
+    earlier, markers: targets.filter(drawn).map((m) => ({ milestone: m, offset: at(m.dueDate!) })).sort((a, b) => a.offset - b.offset),
     unscheduled,
   };
 }

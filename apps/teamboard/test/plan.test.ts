@@ -226,16 +226,20 @@ describe("the timeline", () => {
     expect(empty.days).toBeGreaterThanOrEqual(35);
   });
 
-  it("keeps Today on the exact last displayed day, but never clamps later dates onto it", () => {
-    const start = "2025-12-08";
-    const old = task("old", { due: start });
-    const end = addDays(start, MAX_TIMELINE_DAYS - 1);
-    const show = (today: string) => buildTimeline({ tasks: [old], milestones: [], columns, today, group: "status" });
-    const boundary = show(end);
-    const after = show(addDays(end, 1));
-    expect(boundary).toMatchObject({ start, end, days: MAX_TIMELINE_DAYS, todayOffset: MAX_TIMELINE_DAYS - 1 });
-    expect(after).toMatchObject({ start, end, days: MAX_TIMELINE_DAYS, todayOffset: -1 });
-    expect(must(after.rows[0]).items[0]).toMatchObject({ offset: 0, task: old });
+  it("draws the year around today on a board that is older: what is to come, and an old open task on the first day", () => {
+    const tasks = [task("old", { due: "2024-02-01" }), task("shipped", { due: "2024-03-01", column: "done" }), task("now", { due: TODAY }), task("next", { due: "2026-12-04" })];
+    const milestones = [ms("m1", { dueDate: "2024-03-01", status: "closed" }), ms("m2", { dueDate: "2024-03-01" }), ms("m3", { dueDate: "2026-12-04" })];
+    const tl = buildTimeline({ tasks, milestones, columns, today: TODAY, group: "status" }), day = (id: string) => addDays(tl.start, must(tl.rows.flatMap((r) => r.items).find((i) => i.task.id === id)).offset);
+    expect(tl.days).toBe(MAX_TIMELINE_DAYS);
+    expect(addDays(tl.start, tl.todayOffset)).toBe(TODAY);
+    expect([day("old"), day("now"), day("next")]).toEqual([tl.start, TODAY, "2026-12-04"]);
+    expect(tl.end >= "2026-12-04").toBe(true);
+    // What was finished before the first day is counted, not piled up on it.
+    expect(tl.rows.flatMap((r) => r.items).some((i) => i.task.id === "shipped")).toBe(false);
+    expect([tl.earlier, tl.markers.map((m) => m.milestone.id)]).toEqual([1, ["m2", "m3"]]);
+    // With more ahead than fits, today and the week before it stay.
+    const far = buildTimeline({ tasks: [...tasks, task("far", { due: "2031-01-01" })], milestones: [], columns, today: TODAY, group: "status" });
+    expect(far.start <= addDays(TODAY, -7) && far.todayOffset >= 7 && far.todayOffset < 14).toBe(true);
   });
 
   it("ignores dates that are not real days and lists such tasks as unscheduled", () => {

@@ -27,7 +27,7 @@ describe("timeline header", () => {
   });
 });
 
-it("does not draw Today on a past date when an older teammate task caps the grid", async () => {
+it("shows today on a board with a task of more than a year ago", async () => {
   const today = "2026-12-09";
   const task: Task = {
     id: "team-release", title: "Teammate release task", due: "2025-12-08", boardId: "fixture",
@@ -38,7 +38,7 @@ it("does not draw Today on a past date when an older teammate task caps the grid
   const onOpen = vi.fn(), onOpenMilestone = vi.fn(), onReschedule = vi.fn();
   const root = document.body.appendChild(document.createElement("div"));
   const show = (current: Task, narrow = false) => act(() => render(h(TimelineView, {
-    today, narrow, tasks: [current], selected: null, milestones: [], columns: [{ id: "todo", name: "To Do" }],
+    today, narrow, tasks: [current], selected: null, milestones: [], columns: [{ id: "todo", name: "To Do" }, { id: "done", name: "Done" }],
     onOpen, onOpenMilestone, onReschedule,
   }), root));
   try {
@@ -46,20 +46,17 @@ it("does not draw Today on a past date when an older teammate task caps the grid
     const grid = root.querySelector<HTMLElement>(".tl-grid");
     expect(grid?.style.getPropertyValue("--days")).toBe(String(MAX_TIMELINE_DAYS));
     expect(root.querySelector('[data-task="team-release"]')?.textContent).toBe(task.title);
-    expect.soft(root.querySelector(".tl-today-tag")).toBeNull();
-    expect.soft(root.querySelector(".tl-today")).toBeNull();
-    expect.soft(root.textContent).toContain("Today is outside the displayed dates.");
-    expect(root.querySelectorAll(".tl-wk")).toHaveLength(MAX_TIMELINE_DAYS / 7);
+    expect(root.querySelector(".tl-today-tag")?.textContent).toBe("Today");
+    expect(root.querySelector(".tl-today")).not.toBeNull();
+    expect(root.querySelectorAll(".tl-wk")).toHaveLength(MAX_TIMELINE_DAYS / 7 - 1); // the one that Today covers
 
     await show(task, true);
     expect(root.querySelector(".tl-grid")).toBeNull();
     expect(root.querySelector('[data-agenda-task="team-release"]')).not.toBeNull();
-    expect(root.textContent).not.toContain("Today is outside the displayed dates.");
 
     await show({ ...task, due: today, updatedAt: 2 });
     expect(root.querySelector(".tl-today-tag")?.textContent).toBe("Today");
     expect(root.querySelector(".tl-today")).not.toBeNull();
-    expect(root.textContent).not.toContain("Today is outside the displayed dates.");
     expect(onOpen).not.toHaveBeenCalled();
     expect(onOpenMilestone).not.toHaveBeenCalled();
     expect(onReschedule).not.toHaveBeenCalled();
