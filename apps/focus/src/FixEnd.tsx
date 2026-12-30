@@ -58,7 +58,8 @@ export function useFixEnd(workspace: string | undefined, began: string | undefin
     },
     undo() {
       if (last && "gone" in last) { void change((stored) => withBlock(stored, last.gone)).then((back) => { if (back) { setLast(null); say(`${name(last.was)} counts again.`); } }); return; }
-      if (last) void write(last.now, Date.parse(last.was.completedAt)).then((back) => { if (back) { setLast(null); say(`${name(last.was)} counts ${minutesSay(back.focusedMin)} again.`); } });
+      // Its own minutes, not counted back from the end: a block cut short to nothing has none left to count from.
+      if (last) void change((stored) => withEnd(stored, last.now, Date.parse(last.was.completedAt), last.was.focusedMin)).then((back) => { if (back) { setLast(null); say(`${name(last.was)} counts ${minutesSay(last.was.focusedMin)} again.`); } });
     },
   };
 }

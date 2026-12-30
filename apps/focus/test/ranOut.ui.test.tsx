@@ -86,6 +86,19 @@ it("a recent block's end is changed under it: a time that cannot be is said, and
   expect(root.querySelector(".recent .fixed-end")?.textContent).toContain("now counts 15 min."); expect(root.querySelectorAll(".fixed-end")).toHaveLength(1);
 });
 
+it("Undo gives a block with a pause in it the minutes it had, also when the other end left it none", async () => {
+  await mount(); await press("Start"); await go(20); await press("Pause"); await go(30); await press("Resume"); await go(6);
+  expect(log()).toMatchObject([{ focusedMin: 25 }]);
+  const before = log()[0]?.completedAt;
+  await act(async () => button("Change or remove")?.click());
+  const field = root.querySelector<HTMLInputElement>(".fix-end input"); if (!field) throw new Error("no field");
+  await act(async () => { field.value = "18:45"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { root.querySelector<HTMLFormElement>(".fix-end")?.requestSubmit(); }); await flush();
+  expect(log()).toMatchObject([{ focusedMin: 0 }]);
+  await press("Undo");
+  expect(log()).toMatchObject([{ focusedMin: 25, completedAt: before }]);
+});
+
 it("a block that should not count is taken out, also right after it began, and Undo brings it back", async () => {
   await mount(); await press("Start"); await act(async () => { await vi.advanceTimersByTimeAsync(5_000); }); await press("Finish early");
   expect(root.querySelector(".stats")?.textContent).toContain("1 block completed today");

@@ -70,10 +70,9 @@ export function withBlock(stored: unknown, gone: unknown): unknown[] {
   return [...log.slice(0, at), gone, ...log.slice(at)].slice(-KEPT_BLOCKS);
 }
 
-/** The stored log with one record's end moved. Throws when the record is gone or is not the one that was shown. */
-export function withEnd(stored: unknown, d: Ended, end: number): unknown[] {
+/** The stored log with one record's end moved, and its minutes with it unless they are given. Throws when the record is gone or is not the one that was shown. */
+export function withEnd(stored: unknown, d: Ended, end: number, focusedMin = minutesWith(d, end)): unknown[] {
   const { log, at, was } = find(stored, d);
-  const focusedMin = minutesWith(d, end);
   const summary = `Focused ${focusedMin} min on "${d.title || "Focus block"}"${d.category ? ` (${d.category})` : ""}`;
   return log.map((x, i) => (i === at ? { ...was, completedAt: new Date(end).toISOString(), focusedMin, summary } : x)).slice(-KEPT_BLOCKS);
 }
