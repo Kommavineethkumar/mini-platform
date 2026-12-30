@@ -7,7 +7,7 @@ import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
 import { PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, deviceName } from "../src/model";
 import { digestItem, type SayDigest } from "../src/sayland";
 import { handItem, phoneLabel } from "../src/remotehand";
-import { REMOTE as REMOTE_APP, snapshot as fixtureSnapshot } from "./fixtures";
+import { NOTES, REMOTE as REMOTE_APP, snapshot as fixtureSnapshot } from "./fixtures";
 
 const snapshot = (...args: Parameters<typeof fixtureSnapshot>) => ({ ...fixtureSnapshot(...args), contextBoundActions: true });
 
@@ -199,6 +199,18 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".follow-toggle")).toBeNull();
     expect(host.textContent).not.toMatch(/Ask the Agent|Actions/);
     expect(byLabel("What the agent may do").textContent).toBe("Look onlyAsk firstMake changes");
+  });
+
+  it("in a narrow pane too, offers to ask the Agent only when it is in Mini", async () => {
+    const wide = window.innerWidth;
+    try {
+      (window as { innerWidth: number }).innerWidth = 320;
+      m.state.snap = snapshot({ apps: [NOTES, REMOTE_APP], sessions: [], agentRuns: [], requests: [] });
+      await mountDesktop();
+      expect(host.querySelector(".mobile")).toBeTruthy();
+      expect(host.textContent).not.toContain("Ask the Agent");
+      expect(host.querySelector("textarea")).toBeNull();
+    } finally { (window as { innerWidth: number }).innerWidth = wide; }
   });
 
   it("sets what the agent may do with the arrow keys, from one Tab stop", async () => {

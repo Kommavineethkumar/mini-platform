@@ -1,5 +1,5 @@
 // The phone remote: a status bar, the selected tab, the Touch Bar strip at thumb reach, and a tab bar.
-import { LiveOutput } from "./LiveOutput";
+import { canSend, LiveOutput } from "./LiveOutput";
 import { PhoneTerminal } from "./PhoneTerminal";
 import type { ComponentChildren } from "preact";
 import { useCallback, useRef, useState } from "preact/hooks";
@@ -152,7 +152,7 @@ export function Mobile({ ctl, onPair, top, pages }: { ctl: RemoteCtl; onPair?: (
             {phone && <WentOff ctl={ctl} went={went} />}
             {phone && <RunningNow ctl={ctl} runCards={!!s.runcard?.runs.length} />}
             <FocusedApp ctl={ctl} />
-            <LiveOutput ctl={ctl} /><PhoneTerminal ctl={ctl} />
+            {canSend(ctl) && <LiveOutput ctl={ctl} />}<PhoneTerminal ctl={ctl} />
             {phone && (
               <div class="ms-group">
                 <MyStatus digest={s.mystatus ?? null} online={ctl.conn === "live" && s.hostOnline !== false} send={sendStatus} haptic={ctl.haptic} />
