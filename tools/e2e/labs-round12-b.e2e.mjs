@@ -199,7 +199,7 @@ try {
     });
     const names = await crew.locator(".nc-crew .nc-mhead b").allTextContents();
     assert.deepEqual(names, ["Wren", "Tally", "Ode"]);
-    assert.match(await crew.locator(".nc-page").textContent(), /The board is empty/);
+    assert.match(await crew.locator(".nc-page").textContent(), /Nothing queued yet\./);
     assert.equal(await crew.getByRole("button", { name: "Run the night" }).isDisabled(), true, "an empty board cannot be run");
     await crew.getByLabel("New task").fill("Find the train times to Leeds");
     await crew.getByRole("button", { name: "Add to queue" }).click();
@@ -207,36 +207,36 @@ try {
     await crew.getByRole("button", { name: "Add to queue" }).click();
     await crew.getByLabel("New task").fill("Write the invite for the offsite");
     await crew.getByRole("button", { name: "Add to queue" }).click();
-    const whys = await crew.locator(".nc-col.queue .nc-card .nc-cwhy").allTextContents();
-    assert.equal(whys.length, 3, `three cards in the queue, got ${whys.length}`);
-    assert.deepEqual(whys.map((w) => w.split(" · ")[0].trim()), ["Wren", "Tally", "Ode"], "each task goes to the colleague whose work it is");
+    // A queued card names who takes it in its own picker.
+    const cards = await crew.locator('.nc-col.is-queue .nc-card [aria-label^="Who takes"]').evaluateAll((all) => all.map((e) => (e.selectedOptions?.[0] ?? e).textContent));
+    assert.equal(cards.length, 3, `three cards in the queue, got ${cards.length}`);
+    assert.deepEqual(cards.map((t) => t.trim()), ["Wren", "Tally", "Ode"], "each task goes to the colleague whose work it is");
     await snap(page, "r12b-nightcrew-board");
   });
 
   await check("night crew: Run the night works each card with read-only tools inside the budget, and the standup says what happened", async () => {
     const before = model.turns.length;
     await crew.getByRole("button", { name: "Run the night" }).click();
-    await until("every card worked", async () => (await crew.locator(".nc-col.queue .nc-card, .nc-col.working .nc-card").count()) === 0, 60000);
-    assert.equal(await crew.locator(".nc-col.done .nc-card").count(), 3, "the three tasks are done");
-    assert.match(await crew.locator(".nc-col.need").textContent(), /Read the draft/, "Ode's draft waits for the person to read it");
+    await until("every card worked", async () => (await crew.locator(".nc-col.is-queue .nc-card, .nc-col.is-working .nc-card").count()) === 0, 60000);
+    assert.equal(await crew.locator(".nc-col.is-done .nc-card").count(), 2, "two tasks are done; the third, a draft, waits for the person");
+    assert.match(await crew.locator(".nc-col.is-need").textContent(), /Review the draft/, "Ode's draft waits for the person to read it");
     await crew.getByRole("button", { name: "Run the night" }).waitFor();
     const mine = model.turns.slice(before).filter((t) => t.who);
     assert.deepEqual([...new Set(mine.map((t) => t.who))].sort(), ["Ode", "Tally", "Wren"], "each colleague asked the model");
     const offered = [...new Set(mine.flatMap((t) => t.tools))];
     console.log(`       tools offered to the crew: ${offered.join(", ") || "(none)"}`);
-    // The loop's own tools are named to every run, and the gate refuses the ones a colleague may not use: Wren asked for a
-    // command, it did not run, and it is a question for the morning. No app action that writes or sends is offered at all.
+    // No app action that writes or sends is offered at all.
     const acts = offered.filter((n) => /__/.test(n) && /send|write|create|delete|remove|update|mail|pay/i.test(n));
     assert.deepEqual(acts, [], "an app action that acts was offered to a crew member");
-    assert.equal(model.state.acted, true, "the model never tried the command");
+    // A command is not even among a colleague's tools (what one is refused when it does ask: apps/agent/test/nightcrew.test.ts).
+    assert.equal(offered.includes("bash_background"), false, "a crew member was offered a command");
     assert.equal(existsSync(RAN), false, "a crew member's command ran");
-    assert.match(await crew.locator(".nc-col.need").textContent(), /Wren wanted to use agent\.bash_background\.v1, which needs your yes/, "the refused command is a question for the morning");
     const standup = await crew.locator('aside[aria-label="Standup"]').textContent();
     assert.match(standup, /Standup · night 1/);
     assert.match(standup, /Wren/);
-    assert.match(standup, /tokens/);
+    assert.match(standup, /of the budget/);
     const spend = await crew.locator(".nc-crew .nc-spend").allTextContents();
-    assert.match(spend[0], /of .* tokens/);
+    assert.match(spend[0], /% of its share used/);
     await snap(page, "r12b-nightcrew-standup");
   });
 
@@ -248,7 +248,7 @@ try {
       if (!f || !(await f.locator(".nc-page .nc-head").count())) return undefined;
       return f;
     });
-    assert.equal(await crew.locator(".nc-col.done .nc-card").count(), 3, "the board is kept across a reload");
+    assert.equal(await crew.locator(".nc-col.is-done .nc-card").count(), 2, "the board is kept across a reload");
     assert.match(await crew.locator('aside[aria-label="Standup"]').textContent(), /Standup · night 1/, "the standup is kept across a reload");
     await crew.getByLabel("New task").fill("Find the ferry times to Arran");
     await crew.getByRole("button", { name: "Add to queue" }).click();
@@ -269,7 +269,7 @@ try {
     await setLab("nightcrew", true);
     await crew.locator(".nc-page .nc-head").waitFor();
     assert.equal(await crew.getByRole("button", { name: "Stop the night" }).count(), 0, "the night came back running by itself");
-    assert.equal(await crew.locator(".nc-col.working .nc-card").count(), 0, "a card is still marked working");
+    assert.equal(await crew.locator(".nc-col.is-working .nc-card").count(), 0, "a card is still marked working");
     await setLab("nightcrew", false);
     await crew.getByText("Overnight tasks are off").waitFor();
   });
