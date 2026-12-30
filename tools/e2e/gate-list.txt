@@ -271,6 +271,9 @@ builder-shows-apps.api.e2e.mjs
 # the real host, one keeps clients and the other looks for customers: found, asked once, read, opened again, and said when the first is
 # removed. 5 of 5 checks, three runs in a row. Needs node_modules, and no browser. About 5 seconds.
 made-app-records.api.e2e.mjs
+# Added 2026-12-30 with changing a value in the Records table of a made app, a report split twice and what a total says of archived records
+# (docs/design/builder-app-records-table.md): one person in Mini's real window, in 6 checks. About 25 seconds. Needs node_modules (Vite).
+made-app-table.e2e.mjs
 # Added 2026-12-24 with time for a shape on the board (Labs `labsBoardTime`, docs/design/cross-app-flow.md): Canvas and Schedule side by
 # side on the real host, each in a page of its own, then a project in a real Portal with Board's tasks. 13 of 13 checks, seven times in a
 # row against a debug binary. About 45 seconds. Needs packed apps (`pnpm build`).

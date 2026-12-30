@@ -451,10 +451,12 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   };
 
   /** `back`: the screen it was asked from, which hears how it went. */
-  const undo = (back: (words: string, bad?: boolean) => void) => {
+  const undo = async (back: (words: string, bad?: boolean) => void): Promise<void> => {
     const done = last;
+    if (busy) return;
     if (!done) return back("");
-    void during("Taking it back", async () => {
+    const failed = (message: string) => back(message, true);
+    const work = async () => {
       const moves: Move[] = [];
       let kept = 0;
       const stay = new Set<string>();
@@ -497,7 +499,15 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       for (const t of needs) stay.add(count(needs.filter((o) => o === t).length, t));
       last = before.pop() ?? null;
       return () => back(`It is as it was before.${kept > 0 ? ` ${num(kept)} ${are(kept, "record was", "records were")} changed since, so ${are(kept, "it stays", "they stay")}${stay.size > 0 ? `, with the ${[...stay].join(" and ")} ${are(kept, "it needs", "they need")}` : ""}.` : ""}`);
-    }, (message) => back(message, true));
+    };
+    if (done.moves.length > 50) return during("Taking it back", work, failed);
+    // A few are back before anyone could read that they are on their way: the screen stays, and a second ⌘Z finds it there.
+    const from = body.firstChild;
+    busy = true;
+    const next = await work().catch((err: unknown) => () => failed(said(err)));
+    busy = false;
+    // Somebody who went on to another screen meanwhile stays there.
+    if (body.firstChild === from) next();
   };
   const note = (back: (words: string, bad?: boolean) => void) => {
     if (last && last.shared !== sharedNow()) {
@@ -1100,7 +1110,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     }, (message) => home(message, true));
 
   const lent = {
-    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, undo: (back: (words: string, bad?: boolean) => void) => { if (!busy && note(back)) undo(back); }, during, save, fileName, today, left, leave: remember,
+    el, button, choose, show, close, home: () => home(), num, count, capital, label, said, breathe, note, undo: async (back: (words: string, bad?: boolean) => void) => { if (note(back)) await undo(back); }, during, save, fileName, today, left, leave: remember,
     act: async (words: string, moves: Move[], one = false) => {
       busy = true;
       small = one;

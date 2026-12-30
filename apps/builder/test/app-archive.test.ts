@@ -224,7 +224,7 @@ describe("in Mini's Records window", () => {
     await h.press("Undo");
     await wait(() => expect(p.list()).toBe("Won lately,Old and won,Old and open"));
     // Taken back is not touched: it can still be archived.
-    expect(h.has("Archive 1 finished deal")).toBe(true);
+    await wait(() => expect(h.has("Archive 1 finished deal")).toBe(true));
   });
 });
 

@@ -93,7 +93,7 @@ export interface PanelUi {
   /** The note about the last act with its Undo, or false. `back` hears in words how taking it back went. */
   note(back: (words: string, bad?: boolean) => void): Child;
   /** Takes the last act back, as the note's Undo does. Nothing to take back, nothing done. */
-  undo(back: (words: string, bad?: boolean) => void): void;
+  undo(back: (words: string, bad?: boolean) => void): Promise<void>;
   /** The groups of likely doubles that this person said are different ones. Kept on this computer. */
   left: Set<string>;
   /** Keeps them. */
@@ -592,7 +592,7 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
       else if (e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey)) {
         for (const r of shown) ticked.add(r.id);
         ticks();
-      } else if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey) ui.undo(undone);
+      } else if (e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey) && !e.shiftKey) queue = queue.then(() => ui.undo(undone)); // the last one may still be on its way
       else return;
       e.preventDefault();
     });
@@ -786,8 +786,15 @@ export function recordsBulkScreens(win: Window, io: RecordsIo, ui: BulkUi, bulk:
     // ---- the screen
 
     const undone = (words: string, bad?: boolean) => {
-      stand = shown[at]?.id ?? "";
       bulk.changed();
+      // The table is still there after a few, with its place and what was searched for.
+      if (sheet.isConnected && (io.any(t.name) || picked)) {
+        fresh();
+        say(words, bad);
+        if (!cell) sheet.focus({ preventScroll: true });
+        return;
+      }
+      stand = shown[at]?.id ?? "";
       table(words, bad);
     };
     const say = (word = "", bad = false) => {

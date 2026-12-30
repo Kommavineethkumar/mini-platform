@@ -618,7 +618,7 @@ describe("the same one twice, in the window", () => {
     await h.press("Undo");
     await wait(() => expect(h.api().deals.get("b")).toMatchObject({ id: "b", value: 5, notes: "Paid" }));
     expect(h.api().deals.get("a")).toMatchObject({ value: 3, stage: "Talking", notes: "Called" });
-    expect(h.stored("deals").some((r) => JOINED_FROM in r)).toBe(false);
+    await wait(() => expect(h.stored("deals").some((r) => JOINED_FROM in r)).toBe(false));
   });
   it("joins the ones that are ticked, and remembers the ones that were left", async () => {
     const { p, h } = await alone(DIFFER);
