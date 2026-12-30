@@ -148,6 +148,13 @@ export function LargePicture({ picture, among, onMove, onClose, onChange }: { pi
     e.preventDefault();
     move(e.key === "ArrowLeft" ? before : after);
   };
+  // The keyboard is on one of the buttons around the picture, so the arrows are heard in the whole dialog and not in the picture alone.
+  const key = useRef(onKeyDown); key.current = onKeyDown;
+  useEffect(() => {
+    const heard = (e: KeyboardEvent) => { if (!e.defaultPrevented && e.target instanceof Element && (e.target === document.body || e.target.closest(".pic-large"))) key.current(e); };
+    window.addEventListener("keydown", heard);
+    return () => window.removeEventListener("keydown", heard);
+  }, []);
   return (
     <Portal><Dialog class="pic-large" width={1200} title={name} label={name} onClose={onClose}
       sub={among.length > 1 && n >= 0 ? `${n + 1} of ${among.length}` : undefined}
@@ -159,8 +166,7 @@ export function LargePicture({ picture, among, onMove, onClose, onChange }: { pi
         {among.length > 1 && <><IconButton icon="left" label="Previous picture" disabled={!before} onClick={() => move(before)} /><IconButton icon="right" label="Next picture" disabled={!after} onClick={() => move(after)} /></>}
       </>}>
       <div class="sr-only" role="status">{said}</div>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a shortcut for the two buttons under the picture */}
-      <div ref={stage} class={`pic-stage${full ? " full" : ""}${larger ? " larger" : ""}`} onKeyDown={onKeyDown} {...(full ? { tabIndex: 0, role: "group", "aria-label": `${name} at actual size` } : {})}>
+      <div ref={stage} class={`pic-stage${full ? " full" : ""}${larger ? " larger" : ""}`} {...(full ? { tabIndex: 0, role: "group", "aria-label": `${name} at actual size` } : {})}>
         {shown.kind === "ready" ? (
           // biome-ignore lint/a11y/useKeyWithClickEvents: the button under it does the same from the keyboard
           <img src={src || undefined} style={full && shown.drawing ? { width: shown.w } : undefined} alt={name} draggable={false} onClick={(e) => {

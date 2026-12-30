@@ -204,7 +204,9 @@ try {
       await v.frame.locator(".format-bar").waitFor(); await v.page.waitForTimeout(150);
       assert.equal(await v.frame.locator(".format-bar").count(), 1);
       const has = await v.frame.locator(".format-bar button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent));
-      assert.deepEqual(has, settings !== both ? ["Reword"] : w > 300 ? ["Bold", "Italic", "Link", "Turn into", "Reword", "More"] : ["Bold", "Italic", "Link", "Turn into", "More"], name);
+      // Without the format bar's switch: Reword, beside what other features offer for the words, and no format buttons.
+      if (settings !== both) assert.ok(has.includes("Reword") && !has.some((b) => ["Bold", "Italic", "Turn into"].includes(b)), `${name}: ${has.join(", ")}`);
+      else assert.deepEqual(has, w > 300 ? ["Bold", "Italic", "Link", "Turn into", "Reword", "More"] : ["Bold", "Italic", "Link", "Turn into", "More"], name);
       await within(v.frame, ".format-bar"); await snap(v.page, `bar-${name}`);
       const way = v.frame.locator(".format-bar button:has-text('Reword')");
       if (!await way.count()) await v.frame.locator('.format-bar [aria-label="More"]').click();

@@ -221,7 +221,7 @@ describe("in the note", () => {
     await press("Show Rota large");
     const dialog = () => document.querySelector('[role="dialog"]');
     expect(dialog()?.textContent).toContain("1 of 2");
-    await act(async () => { dialog()?.querySelector(".pic-stage")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); }); await wait();
+    await act(async () => { [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.includes("Show in Files"))?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); }); await wait();
     expect(dialog()?.getAttribute("aria-label") ?? dialog()?.textContent).toContain("Before");
     expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Before, 2 of 2");
     await press("Show in Files");

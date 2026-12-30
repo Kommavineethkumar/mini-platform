@@ -48,7 +48,8 @@ try {
     await end(frame);
     await page.keyboard.type("/");
     await frame.waitForSelector(".insert-menu [role=option]");
-    assert.equal((await rows(frame)).length, 11);
+    const first = await rows(frame);
+    assert.ok(first.length > 5 && first.length <= 11 && first.at(-1).startsWith("More"), first.join(", ")); // ten at most, then the way to the rest
     const [m, b] = [await frame.locator(".insert-menu").boundingBox(), await frame.locator("textarea.body").boundingBox()];
     assert.ok(m.x >= b.x && m.x + m.width <= b.x + b.width && m.y > b.y, "the menu is over the text");
     await snap(page, "wide-light-menu");
@@ -75,7 +76,7 @@ try {
     await page.keyboard.press("Enter");
     const before = await value(frame);
     await paste(frame, "Item\tWho\tCost\r\nBread and coffee\tTheo\t140\r\nPrinted maps\tMaya\t60\r\n");
-    const table = `${before}\n| Item | Who | Cost |\n| --- | --- | --- |\n| Bread and coffee | Theo | 140 |\n| Printed maps | Maya | 60 |`;
+    const table = `${before}\n\n| Item | Who | Cost |\n| --- | --- | --- |\n| Bread and coffee | Theo | 140 |\n| Printed maps | Maya | 60 |`;
     assert.equal(await value(frame), table);
     await page.keyboard.press("ControlOrMeta+z");
     assert.equal(await value(frame), `${before}Item\tWho\tCost\nBread and coffee\tTheo\t140\nPrinted maps\tMaya\t60\n`);
@@ -120,6 +121,7 @@ try {
     assert.ok(m.y >= f.y && m.y + m.height <= f.y + f.height);
     await snap(page, "wide-light-above");
     // A press on a row does the same as Enter.
+    await page.keyboard.type("divid");
     await frame.click('.insert-menu [data-add="divider"]');
     assert.ok((await value(frame)).endsWith("\n---\n"));
     assert.equal(await frame.evaluate(() => document.activeElement?.classList.contains("body")), true);

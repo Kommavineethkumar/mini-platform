@@ -86,4 +86,7 @@ try {
     await snap(n.page, "notepictures-narrow-dark"); await n.page.close();
   });
 } finally { await t.close(); }
+// The last check takes a picture away under the note: the host's answer (404) is what it is about.
+const gone = t.errors.findIndex((e) => e.includes("404 (Not Found)"));
+if (gone >= 0) t.errors.splice(gone, 1);
 done(t.errors);
