@@ -102,6 +102,15 @@ it("offers the same as a form, filled with what was read, and says plainly what 
   expect(maybe("Save")).toBeUndefined();
 });
 
+it("adds one card, not two, with Mod+Enter in a box of the form", async () => {
+  await mount(App, [person("Zoe Park")]);
+  await press("Add someone");
+  await press("Fill in a form instead");
+  await type("Name", "Asha Rao");
+  await key("Enter", { ctrlKey: true }, field("Name"));
+  expect(rows()).toEqual(["Asha Rao", "Zoe Park"]);
+});
+
 it("keeps the words in the box when the card cannot be saved", async () => {
   await mount(App, []);
   store.fail.set("people.save.v1", { message: "People holds 5000 contacts, and that is the most it can." });

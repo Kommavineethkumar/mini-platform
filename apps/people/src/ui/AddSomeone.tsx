@@ -61,18 +61,21 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
 
   // Focus goes to what is filled in first, and moves with the switch between the box and the form.
   const byForm = form !== null;
+  /** Said at once, before the page is drawn again: a second press then adds nobody twice. */
+  const sending = useRef(false);
   useEffect(() => { if (byForm) top.current?.querySelector<HTMLElement>('input:not([type="file"])')?.focus(); else area.current?.focus(); }, [byForm]);
 
   const save = async () => {
-    if (busy || picture.busy) return;
+    if (sending.current || busy || picture.busy) return;
     if (!something) { area.current?.focus(); return; }
     setError(null);
     const wrong = form && dayProblem(form);
     if (wrong) { setError(wrong); return; }
     let clean: Draft;
     try { clean = cleanDraft({ ...draft, from: { kind: "typed" } }); } catch (e) { setError(explain(e)); return; }
+    sending.current = true;
     setBusy(true);
-    try { await onSave(clean, paper.current); } catch (e) { setError(explain(e)); setBusy(false); }
+    try { await onSave(clean, paper.current); } catch (e) { setError(explain(e)); setBusy(false); } finally { sending.current = false; }
   };
   const fill = async () => {
     if (busy || picture.busy || !here?.next) return;

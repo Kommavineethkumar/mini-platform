@@ -110,7 +110,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout, refused }:
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the shortcut for Save, from any field inside
-    <div class="pp-fields" ref={root} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); onSave(); } }}>
+    <div class="pp-fields" ref={root} onKeyDown={(e) => { /* A box that answers Enter itself has saved already. */ if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); onSave(); } }}>
       <Field label="Name" invalid={nameless} describedBy={WRONG_ID} value={form.name} onInput={(name) => set({ name })} onEnter={onSave} />
       {list("phones", "Phone", "Phone", "tel", "mobile or work")}
       {list("emails", "Email", "Email", "email", "work or home")}
