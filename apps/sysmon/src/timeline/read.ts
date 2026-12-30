@@ -21,7 +21,10 @@ export function when(t: number, now: number): string {
 }
 export function dayWord(t: number, now: number): string {
   if (sameDay(t, now)) return "";
-  if (sameDay(t, now - DAY)) return "yesterday";
+  const before = new Date(now);
+  // By the calendar: a day on which the clocks change has 23 or 25 hours.
+  before.setDate(before.getDate() - 1);
+  if (sameDay(t, before.getTime())) return "yesterday";
   return new Date(t).toLocaleDateString(undefined, now - t < 6 * DAY ? { weekday: "long" } : { month: "short", day: "numeric" });
 }
 /** `3:10 to 4:05 PM` would be shorter, but not on every clock: both times are written out. */

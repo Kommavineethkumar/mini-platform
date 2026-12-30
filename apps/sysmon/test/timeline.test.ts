@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { recordLook, lookBack } from "../src/timeline/actions";
 import { csvName, toCsv } from "../src/timeline/csv";
 import { partName } from "../src/timeline/parts";
-import { besideUsual, compareWords, highest, rangesFor, runs, timeTicks, unusualIn, usualOf, windowOf } from "../src/timeline/read";
+import { besideUsual, compareWords, dayWord, highest, rangesFor, runs, timeTicks, unusualIn, usualOf, windowOf } from "../src/timeline/read";
 import { DAY, emptyRecord, fold, HOUR, MINUTE, midOf, pack, type Sample, type UseRecord, unpack } from "../src/timeline/record";
 import { clear, keepSchedule, load, look, RECORD_KEY, turn, WRITE_BACKGROUND } from "../src/timeline/store";
 
@@ -98,6 +98,16 @@ describe("reading it", () => {
     expect(windowOf(day, "hour", first - DAY, T0)).toEqual({ from: first, to: first + HOUR });
     expect(windowOf(day, "hour", T0 + DAY, T0).to).toBe(T0);
     expect(timeTicks({ from: T0 - DAY, to: T0 }, 8).map((k) => new Date(k.t).getHours())).toEqual([12, 15, 18, 21, 0, 3, 6, 9, 12]);
+  });
+  it("says yesterday by the calendar, also when the clocks change", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      // The clocks go forward on Sunday 8 March 2026, and back on Sunday 1 November.
+      const at = (m: number, d: number, h: number, min = 0) => new Date(2026, m - 1, d, h, min).getTime();
+      expect([dayWord(at(3, 8, 12), at(3, 9, 0, 30)), dayWord(at(3, 7, 23, 45), at(3, 9, 0, 30))]).toEqual(["yesterday", "Saturday"]);
+      expect(dayWord(at(10, 31, 12), at(11, 1, 23, 30))).toBe("yesterday");
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
   it("writes a spreadsheet table with gaps named and no cell that runs", () => {
     const r: UseRecord = { ...fold(day, [reading(T0 + 9 * HOUR)], T0 + 9 * HOUR, { startedAt: T0 + 9 * HOUR - 1 }) };
