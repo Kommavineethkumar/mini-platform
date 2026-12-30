@@ -44,6 +44,16 @@ export const SCRIPT_STEPS: readonly { key: string; words: string; has: string; l
       ["  $(\"record-edit\").hidden = ", "  savedViews.pin?.(table, id);\n  $(\"record-edit\").hidden = "],
     ],
   },
+  {
+    key: "archived", words: "count archived records in the summary when you want to", has: "countOld(",
+    lines: [
+      ["const rows = (table) => [...once(table, () => TABLES[table].all())];\n", "const rows = (table) => [...once(table === withOld ? `all ${table}` : table, () => [...TABLES[table].all(), ...(table === withOld ? TABLES[table].archived() : [])])];\n/** The table a summary counts the archived ones of, while it is drawn. */\nlet withOld = \"\";\n"],
+      ["once(`${table} ${field}`, () =>", "once(`${table} ${field} ${table === withOld}`, () =>"],
+      ["function drawSummary(name, v) {\n", "/** What was archived is in no figure, until somebody asks for it. */\nfunction countOld(name, { table }) {\n  const old = TABLES[table].archived?.().length, key = `${name}-archived`, on = Boolean(old && load(key, \"\"));\n  withOld = on ? table : \"\";\n  if (!old) return null;\n  const words = count(old, `archived ${WORDS[table].one}`, `archived ${WORDS[table].many}`);\n  const press = button(`${on ? \"Leave\" : \"Count\"} ${old === 1 ? \"it\" : \"them\"}${on ? \" out\" : \"\"}`, \"quiet\", () => { save(key, on ? \"\" : \"yes\"); draw(); });\n  press.dataset.key = key;\n  return make(\"p\", \"toolbar sub\", `${words} ${on ? \"\" : \"not \"}counted here.`, press);\n}\nfunction drawSummary(name, v) {\n  const old = countOld(name, v);\n"],
+      ["    make(\"div\", \"figures\", ...figures.map(figure)),\n", "    make(\"div\", \"figures\", ...figures.map(figure)),\n    ...[old].filter(Boolean),\n"],
+      ["[make(\"p\", \"sub\", l.empty)]))),\n  );\n}\n", "[make(\"p\", \"sub\", l.empty)]))),\n  );\n  withOld = \"\";\n}\n"],
+    ],
+  },
 ];
 
 /** The page with a step's lines in it; null when it has them, or one of the lines they go in place of is not there as it was. */

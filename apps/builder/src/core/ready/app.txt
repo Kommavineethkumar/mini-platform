@@ -86,9 +86,11 @@ const byName = (field) => (a, b) => a[field].localeCompare(b[field]);
 // ---- Records ----
 /** A table is read once for each drawing. */
 const { once, whileRead } = readsOnce();
-const rows = (table) => [...once(table, () => TABLES[table].all())];
+const rows = (table) => [...once(table === withOld ? `all ${table}` : table, () => [...TABLES[table].all(), ...(table === withOld ? TABLES[table].archived() : [])])];
+/** The table a summary counts the archived ones of, while it is drawn. */
+let withOld = "";
 /** Records that belong to one: linked("tasks", "project", id). */
-const linked = (table, field, id) => [...(once(`${table} ${field}`, () => partsBy(rows(table), (r) => r[field])).get(id) || [])];
+const linked = (table, field, id) => [...(once(`${table} ${field} ${table === withOld}`, () => partsBy(rows(table), (r) => r[field])).get(id) || [])];
 function nameOf(table, id) {
   return id ? once(`the ${table} ${id}`, () => TABLES[table].get(id)?.[WORDS[table].title] ?? "") : "";
 }
@@ -415,11 +417,23 @@ function drawMonth(name, v) {
 }
 //#end
 //#summary
+/** What was archived is in no figure, until somebody asks for it. */
+function countOld(name, { table }) {
+  const old = TABLES[table].archived?.().length, key = `${name}-archived`, on = Boolean(old && load(key, ""));
+  withOld = on ? table : "";
+  if (!old) return null;
+  const words = count(old, `archived ${WORDS[table].one}`, `archived ${WORDS[table].many}`);
+  const press = button(`${on ? "Leave" : "Count"} ${old === 1 ? "it" : "them"}${on ? " out" : ""}`, "quiet", () => { save(key, on ? "" : "yes"); draw(); });
+  press.dataset.key = key;
+  return make("p", "toolbar sub", `${words} ${on ? "" : "not "}counted here.`, press);
+}
 function drawSummary(name, v) {
+  const old = countOld(name, v);
   const { figures, charts, lists } = v.of();
   $(name).replaceChildren(
     ...[v.top?.()].filter(Boolean),
     make("div", "figures", ...figures.map(figure)),
+    ...[old].filter(Boolean),
     ...charts.map((c) => {
       const box = make("div", "chart");
       const has = c.rows.some((x) => x.value > 0);
@@ -428,6 +442,7 @@ function drawSummary(name, v) {
     }),
     ...(lists || []).map((l) => make("section", "panel", make("h2", "", l.label), ...(l.records.length ? firstOf(name + l.label, l.table, l.records) : [make("p", "sub", l.empty)]))),
   );
+  withOld = "";
 }
 //#end
 //#made

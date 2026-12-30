@@ -143,7 +143,7 @@ several at once"). **Make it** puts it in at once as a step of its own, with Und
 
 - **Fields**, in the declaration: a `files` field where a list keeps no file, a single photo that can be several, and a `repeat` field where the
   date and the status it goes by are still there. A field that is new in a spec is offered to earlier copies with no more work.
-- **What the shared script learned**, as the lines before and after (`SCRIPT_STEPS`): views, and selecting several. They go in only when each line
+- **What the shared script learned**, as the lines before and after (`SCRIPT_STEPS`): views, selecting several, an order by hand, and archived records in a summary. They go in only when each line
   they take the place of is there once, as Mini wrote it. Add a step when a change of `app.txt` is one that earlier copies would miss.
 
 The records are not touched: a new field is empty, one photo becomes the first of several, and a teammate who has the earlier version still

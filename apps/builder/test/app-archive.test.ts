@@ -16,7 +16,7 @@ import { office } from "./office";
 const TABLES = '<script type="application/json" data-mini-tables>{"deals":{"one":"deal","many":"deals","title":"name","fields":{"name":"text!","stage":"choice: New | Talking | Won","value":"number","who":"link: people"}},"people":{"one":"person","many":"people","title":"name","fields":{"name":"text! unique"}}}</script>';
 const page = `<!doctype html><html><head><title>Deals</title></head><body><main class="page"><div id="find"></div><ul id="list"></ul><input id="name"><button id="add">Add</button></main>${TABLES}<script>
 const deals = mini.table("deals"), people = mini.table("people"), list = document.getElementById("list");
-const look = finder(document.getElementById("find"), "deals", { onChange: () => draw() });
+const look = finder(document.getElementById("find"), "deals", { total: "value", onChange: () => draw() });
 window.api = { deals, people, mini };
 const draw = () => { list.textContent = look.apply(deals.all()).map((d) => d.name).join(","); };
 deals.onChange(draw); draw();
@@ -109,6 +109,26 @@ describe("in the app", () => {
     // A name only one may have is still taken, and the message says where it is.
     people.archive("p");
     expect(() => people.add({ name: "Bo" })).toThrow('There is already a person with the name "Bo", which is archived.');
+  });
+
+  it("stands beside the total of a list, as much of it as fits the search", async () => {
+    const p = await alone([deal("a", "Acme", { value: 1200 }, 1), deal("b", "Birch", { value: 300.5, stage: "Won" }, 2), deal("c", "Cedar", {}, 3), deal("d", "Dune", { value: 40 }, 4)]), { deals } = api(p);
+    const box = p.el("#find input") as unknown as HTMLInputElement, sum = () => p.el("#find .mk-sum").textContent;
+    const search = (words: string) => { box.value = words; box.dispatchEvent(new p.win.Event("input", { bubbles: true }) as never); };
+    await wait(() => expect(sum()).toBe("Total value: 1,540.5 (1 empty)"));
+    deals.archive("b");
+    await wait(() => expect(sum()).toBe("Total value: 1,240 (1 empty) · Archived: 300.5"));
+    deals.archive("d");
+    await wait(() => expect(sum()).toBe("Total value: 1,200 (1 empty) · Archived: 340.5"));
+    search("birch");
+    // Nothing that is shown has one: there is no total to stand beside.
+    await wait(() => expect(sum()).toBe(""));
+    search("new");
+    await wait(() => expect(sum()).toBe("Total value: 1,200 (1 empty) · Archived: 40"));
+    // One without a number says nothing.
+    deals.unarchive("b"); deals.unarchive("d"); deals.archive("c");
+    search("");
+    await wait(() => expect(sum()).toBe("Total value: 1,540.5"));
   });
 
   it("is said beside a search, and opens from there", async () => {

@@ -101,6 +101,16 @@ describe("an app taken before", () => {
 });
 
 describe("the script it was taken with", () => {
+  it("counts what is archived in a summary since, and only where there is one", () => {
+    const step = SCRIPT_STEPS.find((s) => s.key === "archived");
+    const now = today("stock"), was = (step?.lines ?? []).reduceRight((out, [gone, line]) => { expect(out.split(line)).toHaveLength(2); return out.replace(line, () => gone); }, now);
+    expect(was).not.toMatch(/withOld|countOld/);
+    const got = gainedSince(was, now, name("stock"));
+    expect(got?.idea.ask).toBe("Count archived records in the summary when you want to");
+    expect(got?.html).toBe(now);
+    expect(gainedSince(got?.html ?? "", now, name("stock"))).toBeNull();
+    expect(today("equipment")).not.toContain("countOld");
+  });
   // The list of these apps as it was before views, word for word; every one of them had this text.
   const shown = "  now.views.shown(found);\n";
   const LIST = /function drawList\([\s\S]*?\n\}\n[\s\S]*?function startList\([\s\S]*?\n\}\n/;
@@ -113,7 +123,7 @@ describe("the script it was taken with", () => {
     const got = gainedSince(was, now, name(id));
     expect(got?.idea.ask).toBe("Save a list's search and filters as a view, select several at once and order a list by hand");
     const plain = unordered(got?.html ?? "");
-    for (const s of SCRIPT_STEPS.filter((x) => x.key !== "hand")) for (const [gone, line] of s.lines) {
+    for (const s of SCRIPT_STEPS.filter((x) => x.key !== "hand" && x.key !== "archived")) for (const [gone, line] of s.lines) {
       expect(plain).not.toContain(line.includes(gone) ? "\0" : gone);
       if (line) expect(plain.split(line)).toHaveLength(2);
     }

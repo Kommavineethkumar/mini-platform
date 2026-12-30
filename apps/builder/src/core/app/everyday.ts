@@ -283,6 +283,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
       clear.classList.toggle("quiet", !none);
       if (clear.textContent !== way) clear.textContent = way;
       if (sum) {
+        // What was put away is in no total, so it stands beside it: as much of it as fits what was asked for.
+        const put = table.archived ? table.archived().filter(fits) : [], amount = (g) => g.sum === null ? g.text : g.sum.toLocaleString();
         const say = "Total ", english = /^(en|$)/i.test(document.documentElement.lang);
         sum.textContent = [].concat(o.total).flatMap((n) => {
           // A name that is no number says nothing here: the list goes on as it was.
@@ -291,7 +293,8 @@ export const EVERYDAY_BLOCKS: Readonly<Record<string, string>> = {
             if (!got.count) return [];
             // "Total price" is a total by its own name already.
             const head = name.toLowerCase().startsWith(say.trim().toLowerCase()) ? name : say + (english ? name.toLowerCase() : name);
-            return [head + ": " + (got.sum === null ? got.text : got.sum.toLocaleString()) + (got.sum !== null && got.missing ? " (" + got.missing + " empty" + ")" : "")];
+            const old = put.length ? table.total(n, put) : { count: 0 };
+            return [head + ": " + amount(got) + (got.sum !== null && got.missing ? " (" + got.missing + " empty" + ")" : "") + (old.count ? " · " + "Archived" + ": " + amount(old) : "")];
           } catch { return []; }
         }).join(" · ");
         sum.hidden = !sum.textContent;

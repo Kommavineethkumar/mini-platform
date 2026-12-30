@@ -47,3 +47,35 @@ it("has no Archive on a new record", async () => {
     expect(all("[data-archiver]")[0]?.hidden).toBe(true);
   } finally { await close(); }
 });
+
+it("says in a summary what is archived and not counted, and counts it when asked", async () => {
+  const { html } = await makeReady("stock");
+  const { win, close } = await openApp(html, {});
+  try {
+    const all = (at: string) => [...win.document.querySelectorAll(at)] as unknown as HTMLElement[];
+    const press = async (words: string) => { const el = all("button, [role=tab]").find((b) => !b.closest("[hidden]") && b.textContent?.trim().startsWith(words)); if (!el) throw new Error(`Nothing to press: ${words}`); el.click(); await drawn(); };
+    const items = () => all("#worth .result").find((x) => x.textContent?.startsWith("Items"))?.querySelector("strong")?.textContent;
+    await press("Worth");
+    const before = Number(items());
+    expect(before).toBeGreaterThan(2);
+    expect(all("#worth")[0]?.textContent).not.toContain("archived");
+    await press("Stock");
+    const names = () => all("#all .open").length;
+    expect(names()).toBe(before);
+    all("#all .open")[0]?.click();
+    await drawn();
+    await press("Edit");
+    await press("Archive");
+    await press("Worth");
+    expect([items(), all("#worth .toolbar")[0]?.textContent]).toEqual([String(before - 1), "1 archived item not counted here.Count it"]);
+    await press("Count it");
+    expect([items(), all("#worth .toolbar")[0]?.textContent]).toEqual([String(before), "1 archived item counted here.Leave it out"]);
+    // Only the summary: the list is as it was.
+    await press("Stock");
+    expect(names()).toBe(before - 1);
+    await press("Worth");
+    expect(items()).toBe(String(before));
+    await press("Leave it out");
+    expect(items()).toBe(String(before - 1));
+  } finally { await close(); }
+});

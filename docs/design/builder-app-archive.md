@@ -35,6 +35,10 @@ An older version of the app keeps the mark and goes on showing the record.
 - **The Records window**: the table has **Archive** while rows are ticked, and **Archived (12)** goes to those, with the day and the
   name, the last one first, to search, bring back or delete. Each act is one step with one Undo. Undo leaves one alone that somebody
   else has archived or brought back since.
+- **A total says what it leaves out.** The line under a search with a total has the archived ones beside it, as many as fit the search:
+  "Total value: 1,240 · Archived: 300". A summary in a ready-made app says "12 archived orders not counted here" under its figures, with **Count
+  them**, which stays that way for this person until they press **Leave them out**. Only the summary counts them; the lists stay as they are.
+  Reports have the same choice the other way round (`builder-app-reports.md`).
 - **Finished work**, in the same window: "Archive 40 finished orders" where at least one says of itself that it is over
   (`yours.ts` knows the words) and nobody touched it for 90 days. It is an offer, pressed by a person. Nothing is archived by itself.
 
