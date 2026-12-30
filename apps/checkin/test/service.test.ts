@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { earlierThan, makeDraft, post, snapshot, updates, type Client } from "../src/service";
 import type { Context, Update } from "../src/core";
 import { deleteOwn } from "../src/deleteOwn";
+import { changeOwn } from "../src/ownEdit";
+import { pastOwn } from "../src/pastOwn";
 const context: Context = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/p_1" };
 describe("portal requests", () => {
   it("drafts from the active board using the signed-in user's tasks", async () => {
@@ -147,6 +149,7 @@ describe("local check-in history", () => {
     const history = (async (op: string, a: any) => {
       if (op === "getMany") return { values: Object.fromEntries(a.keys.filter((k: string) => store.has(k)).map((k: string) => [k, structuredClone(store.get(k))])) };
       if (fails.test(a.key)) throw new Error("disk");
+      if (Buffer.byteLength(JSON.stringify(a.replacement.value)) > 1024 * 1024) throw new Error("value is larger than 1 MB");
       const swapped = a.expected.present === store.has(a.key) && JSON.stringify(a.expected.value) === JSON.stringify(store.get(a.key));
       if (swapped) store.set(a.key, structuredClone(a.replacement.value));
       return { swapped };
@@ -180,6 +183,25 @@ describe("local check-in history", () => {
     const few = device(old(3));
     await deleteOwn(few.client, ctx, old(3)[2] as Update);
     expect(few.ids()).toHaveLength(2);
+  });
+
+  it("goes on taking long check-ins, however few of them one stored value holds", async () => {
+    const words = (n: number) => `${n} ${"आज का काम पूरा हुआ। ".repeat(130)}`, all = old(300).map((u, i): Update => ({ ...u, body: words(i) }));
+    // As an older Mini left it: as long as one value can be, and the earlier ones too.
+    const d = device(all.slice(0, 145));
+    d.store.set(`${key}-past:2026`, all.slice(145, 285)); d.store.set(`${key}-past:2026:2`, all.slice(285));
+    for (let n = 0; n < 4; n++) all.unshift(await post(d.client, ctx, { done: words(n), next: "", blockers: "", health: "on_track" }));
+    const kept = () => d.store.get(key) as Update[], ids = (list: readonly Update[]) => list.map(u => u.id).sort(), here = kept().length;
+    const everything = async () => ids([...kept(), ...await pastOwn(d.client, ctx, kept().at(-1) as Update)]);
+    expect(d.ids()).toEqual(all.slice(0, here).map(u => u.id));
+    expect(await everything()).toEqual(ids(all));
+    // One that gets longer makes room too, and one that is deleted gives it back. None is lost.
+    await changeOwn(d.client, ctx, kept()[0] as Update, { done: words(0).repeat(12), next: "", blockers: "" }, "on_track");
+    expect(kept().length).toBeLessThan(here);
+    const last = kept().at(-1) as Update;
+    await deleteOwn(d.client, ctx, last);
+    expect(await everything()).toEqual(ids(all.filter(u => u.id !== last.id)));
+    await expect(post(d.client, ctx, { done: words(0).repeat(90), next: "", blockers: "", health: "on_track" })).rejects.toThrow("too long");
   });
 
   it("keeps the list longer for a while when the oldest cannot be put away", async () => {

@@ -2,7 +2,7 @@
 // list on this device and nobody else reads it: what is posted to a shared project has been read and answered by others.
 import { personal, type Context, type Update } from "./core";
 import { forget, pastOwn } from "./pastOwn";
-import { key, OWN_LISTED, savedHistory, type Client } from "./service";
+import { atHand, isFull, key, savedHistory, type Client } from "./service";
 
 /** Change the list as it is stored now. Another window can post meanwhile; only a confirmed conflict is tried again. */
 async function change(client: Client, c: Context, next: (list: Update[]) => Update[], first?: () => Promise<void>): Promise<void> {
@@ -17,7 +17,7 @@ async function change(client: Client, c: Context, next: (list: Update[]) => Upda
     await first?.();
     // A full list stays full while there are earlier ones: a shorter one says that nothing came before it, and what was marked in or
     // shown with those would count as taken back.
-    const value = last && list.length >= OWN_LISTED && kept.length < OWN_LISTED ? [...kept, ...(await pastOwn(client, c, last)).slice(0, OWN_LISTED - kept.length)] : kept;
+    const value = last && kept.length < list.length && isFull(list) ? atHand([...kept, ...await pastOwn(client, c, last)]) : kept;
     const result = await client.history("compareExchange", {
       key: k, expectedWorkspace, expected: { present: true, value: list }, replacement: { present: true, value },
     }).catch(() => null);

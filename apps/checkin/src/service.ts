@@ -122,6 +122,18 @@ export function savedHistory(value: unknown, message = "The saved check-in histo
 }
 /** How many of a person's own stand in the list of this device. Those before them are in pastOwn.ts. */
 export const OWN_LISTED = 200;
+/** One stored value holds 1 MB, and a list that is longer could not be saved any more. In Hindi or Japanese that is far fewer than 200 long check-ins. */
+export const VALUE_BYTES = 900_000;
+/** How long something is once it is stored, in bytes. */
+export const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value) ?? "").length;
+/** The newest of a list that stand in it: as many as it holds, and at least one. */
+export function atHand(list: readonly Update[]): Update[] {
+  let bytes = 0;
+  const end = list.findIndex((u, i) => { bytes += bytesOf(u) + 1; return i >= OWN_LISTED || (i > 0 && bytes > VALUE_BYTES); });
+  return end < 0 ? [...list] : list.slice(0, end);
+}
+/** Whether there can be earlier ones that were put away: the list has as many as it holds, or is nearly as long. */
+export const isFull = (list: readonly Update[]): boolean => list.length >= OWN_LISTED || bytesOf(list) > VALUE_BYTES / 2;
 /** How many of a project's check-ins the portal sends by itself, and the most it ever sends. */
 export const FEED_FIRST = 50, FEED_MOST = 200;
 /** `most`: ask a project for up to this many. */
@@ -150,6 +162,7 @@ export async function post(client: Client, c: Context, d: { done: string; next: 
   const body = markdown(d);
   if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body, syncProjectHealth: false })).update;
   const u: Update = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, health: d.health, body, createdAt: Date.now(), author: { name: "You" } };
+  if (bytesOf(u) > VALUE_BYTES / 2) throw new Error("This check-in is too long to keep. Shorten it, then post again. Nothing was posted.");
   const k = key(c, "updates"), expectedWorkspace = c.workspace;
   if (!client.history || !expectedWorkspace) throw new Error("Could not open check-in history in this workspace.");
   // A concurrent post can change the history between read and write. Only a confirmed conflict is safe to retry.
@@ -158,12 +171,12 @@ export async function post(client: Client, c: Context, d: { done: string; next: 
     const values = read?.values;
     if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Could not read check-in history. Check the workspace and try again.");
     const present = Object.hasOwn(values, k);
-    const previous = present ? savedHistory(values[k]) : [], over = previous.slice(OWN_LISTED - 1);
+    const previous = present ? savedHistory(values[k]) : [], all = [u, ...previous], stay = atHand(all), over = all.slice(stay.length);
     // The oldest make room, once they are kept elsewhere. Until then the list is a little longer, and the next one tries again.
     const away = !over.length || await putAway(client, c, over).then(() => true, () => false);
     const result = await client.history("compareExchange", {
       key: k, expectedWorkspace, expected: present ? { present, value: previous } : { present },
-      replacement: { present: true, value: [u, ...(away ? previous.slice(0, OWN_LISTED - 1) : previous)] },
+      replacement: { present: true, value: away ? stay : all },
     }).catch(() => null);
     if (result?.swapped === true) return u;
     if (result?.swapped !== false) throw new Error("Could not confirm the check-in. Review recent posts before trying again.");

@@ -3,7 +3,8 @@
 import { markdown, personal, type Context, type Health, type Update } from "./core";
 import { writtenParts } from "./checkinBody";
 import type { Words } from "./draftStep";
-import { key, savedHistory, type Client } from "./service";
+import { putAway } from "./pastOwn";
+import { atHand, key, savedHistory, type Client } from "./service";
 
 /** What a posted check-in says, as the three boxes had it, or null when it is not one this form wrote (then it is not offered). */
 export function boxesOf(body: string): Words | null {
@@ -25,9 +26,11 @@ export async function changeOwn(client: Client, c: Context, was: Update, words: 
     if (!list) throw new Error("Could not read your check-ins. Nothing was changed.");
     const now = list.find(u => u.id === was.id);
     if (!now || now.body !== was.body || now.health !== was.health) throw new Error("This check-in was changed somewhere else. Copy your words, then open it again.");
-    const next: Update = { ...now, body: markdown(words), health };
+    const next: Update = { ...now, body: markdown(words), health }, all = list.map(u => (u.id === was.id ? next : u)), stay = atHand(all);
+    // With more words in this one the oldest may have to make room, as they do for a new check-in.
+    if (stay.length < all.length) await putAway(client, c, all.slice(stay.length));
     const result = await client.history("compareExchange", {
-      key: k, expectedWorkspace, expected: { present: true, value: list }, replacement: { present: true, value: list.map(u => (u.id === was.id ? next : u)) },
+      key: k, expectedWorkspace, expected: { present: true, value: list }, replacement: { present: true, value: stay },
     }).catch(() => null);
     if (result?.swapped === true) return next;
     if (result?.swapped !== false) throw new Error("Could not confirm the change. Check the list before trying again.");

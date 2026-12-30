@@ -13,7 +13,7 @@ import { zoneName, type DaysEntry, type Plan } from "./checkinDays";
 import { healthLabel, type Context, type Health, type Update } from "./core";
 import { plusDays } from "./days";
 import type { RoomEntry } from "./openBlockers";
-import { FEED_FIRST, FEED_MOST, OWN_LISTED, type Client } from "./service";
+import { FEED_FIRST, FEED_MOST, isFull, type Client } from "./service";
 import { useCalendarAway } from "./useCalendarAway";
 import { myZone } from "./useCheckinDays";
 import { useOlderCheckins, type Older } from "./useOlderCheckins";
@@ -73,7 +73,7 @@ function Calendar({ ctx, client, feed: newest, shared, me, canWrite, offline, pl
   // One's own from before the newest ones are on this device too, so whether there are any is known at once.
   useEffect(() => { if (!shared) older.read(); }, [shared]);
   // A project sends its newest check-ins first. Of a person's own, versions before 0.42 let those before the newest go: with a full list nobody can tell.
-  const more = shared ? readTo > 0 && !(readTo >= FEED_MOST && older.end) : older.more || newest.length >= OWN_LISTED, since = more ? oldest : -Infinity;
+  const more = shared ? readTo > 0 && !(readTo >= FEED_MOST && older.end) : older.more || isFull(newest), since = more ? oldest : -Infinity;
   const people = usePeople(ctx, client, feed, shared), out = useCalendarAway({ on: shared, ctx, client, feed, people, me, from: page.days[0] ?? page.from, to: page.days.at(-1) ?? page.to });
   const base: Look = { zone, now, today, since, plan: shared ? plan : null, entries: dayEntries, out, filter: NO_FILTER }, planKey = JSON.stringify(base.plan);
   const days = useMemo(() => shared ? shownDays(page.days, posts, base) : page.days, [shared, page, posts, zone, today, planKey]);
