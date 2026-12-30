@@ -3448,7 +3448,8 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       let size = 0;
       for (const r of out.slice(skip, skip + limit)) {
         const item = show(r, linked, false);
-        if (all && items.length > 0 && (size += JSON.stringify(item).length) > cfg.answer) break;
+        if (all) size += JSON.stringify(item).length;
+        if (items.length > 0 && size > cfg.answer) break;
         items.push(item);
       }
       return { items, total: out.length, ...fresh, ...more };
