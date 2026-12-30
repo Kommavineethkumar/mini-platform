@@ -471,3 +471,18 @@ describe("years of workouts", () => {
     expect(months() === before).toBe(true);
   }, 60_000);
 });
+
+it("keeps a workout that goes on past midnight on the day it was begun, with its rest", async () => {
+  restore(); start(new Date(2026, 11, 31, 23, 50));
+  await run("workouts.start.v1", {});
+  const c = await now(), rest = { ends: Date.now() + 90_000, seconds: 90 };
+  await log("squat 60 kg x 5");
+  const { rev } = await run("workouts.current.save.v1", { current: { ...c, rest, items: [{ key: "a", ex: "squat", sets: [{ v: kg(100, 5) }, { v: {} }] }] } });
+  restore(); host.clock.advance(30 * 60_000); restore = host.clock.install();
+  expect(await now()).toMatchObject({ rev, date: "2026-12-31", rest });
+  await run("workouts.current.save.v1", { current: { ...await now(), items: [{ key: "a", ex: "squat", sets: [{ v: kg(100, 5) }, { v: kg(105, 5) }] }] } });
+  const r = await run("workouts.finish.v1", {});
+  expect(r.message).toBe("Saved Squat, 100 kg × 5 · 105 kg × 5, yesterday.");
+  await undo(r.undo);
+  expect((await now()).date).toBe("2026-12-31");
+});
