@@ -14,6 +14,7 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { installLinkOpen } from "./ui/openLink";
+import { answerNewChat } from "./ui/newChatAsk";
 import { installItemOpen } from "./ui/ItemRefLink";
 import { installFileOpen } from "./ui/openPlace";
 import { installPieces } from "./ui/pieces/host";
@@ -197,6 +198,7 @@ async function boot() {
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
+  const chatsRead = answerNewChat(mini, c);
   // Customs (labs), round fifty-nine: a crossing from another Room is used once, so a Room reopened later does not put the
   // question back; a fresh start from there opens an empty new chat.
   const handed = await c.claimArrival(launch);
@@ -229,8 +231,7 @@ async function boot() {
   // The Editor's review of what a run changed can have one file put back, on the person's press there (ui/RunReceipt.tsx says so here).
   answerChanges(c);
   publishSidebar(mini, c, { kinMoves });
-  // Top-bar action "New chat" (AK17).
-  mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
+  chatsRead();
   // Skills as palette rows (SRC-21, core/paletteSkills.ts): only the shell sends these. The list is what "/" lists here;
   // starting one puts `/name ` at the start of the message box, as "/" does. Nothing is sent.
   mini.handle(PALETTE_SKILLS, async () => skillsForPalette(await c.paletteSkills()));
