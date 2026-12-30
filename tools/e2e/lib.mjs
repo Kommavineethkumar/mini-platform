@@ -17,7 +17,8 @@ mkdirSync(shots, { recursive: true });
 const CHROME = chromePath();
 
 const here = dirname(fileURLToPath(import.meta.url));
-const argBinary = () => { const i = process.argv.indexOf("--binary"); return i > 0 ? process.argv[i + 1] : process.env.MINI_E2E_BINARY; };
+/** The host to run: `--binary <path>`, else MINI_E2E_BINARY. */
+export const argBinary = () => { const i = process.argv.indexOf("--binary"); return i > 0 ? process.argv[i + 1] : process.env.MINI_E2E_BINARY; };
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
 /**

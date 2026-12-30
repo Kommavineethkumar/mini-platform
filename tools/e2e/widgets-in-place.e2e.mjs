@@ -8,9 +8,9 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { startRealHost } from "./lib.mjs";
+import { argBinary, startRealHost } from "./lib.mjs";
 
-const binary = process.argv[process.argv.indexOf("--binary") + 1];
+const binary = argBinary();
 const host = await startRealHost(binary);
 const call = async (method, path, body) => {
   const r = await fetch(`${host.url}/api/v1${path}`, { method, headers: { Authorization: `Bearer ${host.shellToken}`, "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
