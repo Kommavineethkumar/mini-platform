@@ -94,7 +94,7 @@ try {
     assert.ok(result.committed, JSON.stringify(result.problems));
     const shown = seen[0].split("\n").filter((l) => /^- [\w.]+\.v\d+ \(/.test(l)).map((l) => l.slice(2, l.indexOf(" (")));
     for (const id of READS) assert.ok(shown.includes(id), `${id} is not in what the planner was shown: ${shown.join(", ")}`);
-    assert.deepEqual(asked, ['read "List notes" from Notes, "List team board tasks" from Board, "Read my schedule" from Schedule, "List workspace files" from Files and "Preview a workspace file" from Files']);
+    assert.deepEqual(asked, ['read "List notes" from Notes, "List team board tasks" from Board, "Read my schedule" from Schedule, "List workspace files" from Files and "Read a workspace file" from Files']);
     draft = result.draft;
   });
 

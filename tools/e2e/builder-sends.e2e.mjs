@@ -66,14 +66,14 @@ await run(async () => {
     await b.getByRole("button", { name: "Publish", exact: true }).click();
     const panel = b.getByRole("dialog", { name: "Publish" });
     await panel.waitFor();
+    // The first few are in sight, the rest one press away.
+    const more = panel.getByRole("button", { name: /more things? it does in Mini/ });
+    if (await more.count()) await more.click();
     const says = (await words(panel)).replace(/\s+/g, " ");
     must(says.includes("It can hand a task, a note or an event to another app. Mini asks you each time."), `the panel says: ${says}`);
     await p.picture(`2-publish-${p.name}`);
     await panel.getByRole("button", { name: "Add to my Mini" }).click();
-    const made = async () => { id = (await p.apps()).find((a) => a.manifest.name === NAME)?.id; return id; };
-    await until("the app to be added", async () => (await made()) || /Install/.test(await words(p.box())));
-    if (!id) await p.press("Install");
-    await until("the app", made);
+    id = await p.adds(NAME);
     await p.says("is ready");
     await p.press(`Open ${NAME}`);
     await until("the app to open", async () => (await row(p, "Call Asha").count()) === 1);

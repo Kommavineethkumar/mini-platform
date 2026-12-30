@@ -28,7 +28,6 @@ const V1 = { company: "text!", phone: "text" };
 await run(async () => {
   const { all: [asha, ravi, lee] } = await team(["Asha", "Ravi", "Lee"]);
   let id;
-  const made = async () => (await asha.apps()).find((a) => a.manifest.name === "Sales leads")?.id;
   const builder = () => asha.frame(BUILDER);
   const toBuilder = async () => { await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click(); await sleep(200); };
   const panel = () => builder().getByRole("dialog", { name: "Publish" });
@@ -45,7 +44,7 @@ await run(async () => {
   const accept = async (p) => {
     const before = await p.has(id);
     await until("Mini's window", async () => /is ready|Update Sales|Add Sales|needs more/.test(await words(p.box())));
-    if (!/is ready/.test(await words(p.box()))) await p.box().getByRole("button", { name: /^(Update|Accept and update|Install|Install for just me)$/ }).last().click();
+    if (!/is ready/.test(await words(p.box()))) await p.box().getByRole("button", { name: /^(Update|Accept and update|Add|Install|Install for just me)$/ }).last().click();
     if (before) await until("the new version", async () => (await p.has(id)) !== before || /is ready/.test(await words(p.box()).catch(() => "")));
     await p.press("Done").catch(() => {});
     await until("the window to close", async () => (await p.view.getByRole("dialog").count()) === 0);
@@ -56,8 +55,7 @@ await run(async () => {
     must(!(await header()).includes("published"), "it says it is published before it is");
     must((await publish()).includes("Not in your Mini yet"), "the panel does not say it is new");
     await panel().getByRole("button", { name: "Add to my Mini" }).click();
-    await until("the app", async () => { id = await made(); return id || (await words(asha.box())).includes("Install"); });
-    if (!id) { await asha.press("Install"); await until("the app", async () => { id = await made(); return id; }); }
+    id = await asha.adds("Sales leads");
     await asha.press("Open Sales leads");
     await until("the app to open", async () => (await words(asha.frame(id).locator("h1"))) === "Sales leads");
     await addLead(asha, { company: "Acme", phone: "111" });

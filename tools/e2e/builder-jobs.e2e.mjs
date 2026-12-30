@@ -124,7 +124,7 @@ try {
     await dialog.getByText(/^Add Day Log/).first().waitFor({ timeout: 60000 });
     await snap(page, "builder-jobs-review");
     await dialog.getByRole("button").last().click();
-    const turnOn = dialog.getByRole("button", { name: "Turn on" });
+    const turnOn = dialog.getByRole("switch", { name: "Let it work by itself" });
     await turnOn.waitFor({ timeout: 30000 });
     assert.equal((await row()).state, "off");
     await turnOn.click();

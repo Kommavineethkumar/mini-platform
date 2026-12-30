@@ -121,6 +121,14 @@ export async function person(name, portalUrl, invite, at) {
     /** Their Mini quits, comes back on the same profile and address, or stops answering without going away. */
     quit: () => end(p), start, freeze: () => p.kill("SIGSTOP"), thaw: () => p.kill("SIGCONT"),
     press: (label) => box().getByRole("button", { name: label, exact: true }).click(),
+    /** After "Add to my Mini": Mini's review, pressed through when there is one, until the app is there. Answers with its id. */
+    adds: (app) => until(`${app} in ${name}'s Mini`, async () => {
+      const id = (await self.apps()).find((a) => a.manifest.name === app)?.id;
+      if (id) return id;
+      const go = box().getByRole("button", { name: /^(Add|Install)$/ });
+      if (await go.count()) await go.last().click({ timeout: 1000 }).catch(() => {});
+      return null;
+    }, 20000),
     choose: (label) => box().locator("label").filter({ hasText: label }).first().click(),
     says: (text, ms) => until(`${name}'s window to say "${text}"`, async () => { self.last = (await words(box())).replace(/\s+/g, " "); return self.last.includes(text); }, ms).catch((e) => { throw new Error(`${e.message}; it says "${self.last}"`); }),
     apps: async () => { const r = await call("GET", "/apps"); return r.apps ?? r; },
