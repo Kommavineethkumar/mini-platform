@@ -136,14 +136,15 @@ export function sitesForPiece(p: Piece): { site: string; title: string; url: str
 
 // ---------------------------------------------------------------- keeping up
 
-/** While the switch is on: read the kept pieces, and again when another view changes them. */
+/** While the switch is on: read the kept pieces, and again when another view changes them: a piece's own window can only tell its own
+ *  shell, so the main window hears from here that the sidebar has one more. */
 export function startPieces(): () => void {
   const tell = () => { if (piecesKnown()) tellSide(pieces.peek()); };
   let on = false;
   const stops = [
     piecesLabOn.subscribe((v) => { if (v === on) return; on = v; if (v) void loadPieces().then(tell); else { pieces.value = []; loadedFor = null; } }),
     mini.on("storage.changed", (e: { appId?: string; workspace?: string; key?: string } | undefined) => {
-      if (on && (e?.appId === undefined || e.appId === mini.app.id) && e?.key === KV.pieces && (e.workspace === undefined || e.workspace === workspaceNow())) void loadPieces();
+      if (on && (e?.appId === undefined || e.appId === mini.app.id) && e?.key === KV.pieces && (e.workspace === undefined || e.workspace === workspaceNow())) void loadPieces().then(() => tellSide(pieces.peek()));
     }),
     mini.on("context", () => { if (on && loadedFor !== workspaceNow()) { pieces.value = []; void loadPieces().then(tell); } }),
   ];

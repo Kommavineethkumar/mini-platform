@@ -32,7 +32,7 @@ vi.mock("./PieceSpot", () => ({ PieceSpot: (p: { piece: { name: string }; most: 
 import { KV } from "../core/types";
 import { tabs } from "../state";
 import type { KeptPiece, Piece } from "../pieces/piece";
-import { loadPieces, resetPiecesForTests } from "../pieces/pieces";
+import { loadPieces, resetPiecesForTests, startPieces } from "../pieces/pieces";
 import { pieceMoving, pieces, piecesLabOn, windowRoom } from "../pieces/piecesLab";
 import { PieceDialog } from "./PieceDialog";
 import { PiecesView, sideMost } from "./PiecesView";
@@ -157,6 +157,12 @@ describe("the view the sidebar and a window show", () => {
     const say = async () => { await act(async () => { for (const l of f.listeners.get("command") ?? []) l({ name: "pieces.do", args: { do: "side" } }); }); await wait(); };
     f.broken = true; await say(); expect(f.errors).toHaveLength(1); expect(f.shell).not.toContainEqual({ type: "pieces", close: true });
     f.broken = false; await say(); expect(f.shell).toContainEqual({ type: "pieces", close: true }); expect(kept()).toHaveLength(1);
+  });
+  it("the main window makes room when a piece's own window put one into the sidebar", async () => {
+    const stop = startPieces(); piecesLabOn.value = true; await wait(); f.shell.length = 0;
+    f.data.set(KV.pieces, [{ ...BAR, place: { in: "side" } }]);
+    for (const l of f.listeners.get("storage.changed") ?? []) l({ appId: "dev.mini.browser", key: KV.pieces, workspace: "w1" });
+    await wait(); expect(f.shell).toContainEqual({ type: "pieces", side: 1 }); stop();
   });
   it("leaves the larger half of the sidebar to the rest", () => {
     for (const h of [600, 900, 1400]) for (const n of [1, 2, 3, 4]) expect(n * (sideMost(h, n) + 30)).toBeLessThanOrEqual(Math.max(h * 0.45, n * 78));
