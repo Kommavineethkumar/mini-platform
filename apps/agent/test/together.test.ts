@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { staysDone } from "../src/core/going-back";
 import { runTurn } from "../src/core/loop";
 import { findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
-import { AgentStore } from "../src/core/store";
+import { changeRules } from "../src/core/person-rules";
+import { AgentStore, MemoryKv } from "../src/core/store";
 import { parseTogether, planTogether, saysNotDone, withValues, type Together } from "../src/core/together";
 import { leaveOff } from "../src/core/together-run";
 import type { ActionInfo, CompleteRequest, InvokeResponse, Run } from "../src/core/types";
@@ -316,4 +317,33 @@ it("knows that one which still waited for a yes was not made, when Mini was clos
   expect([cancelled, kept.size]).toEqual([["req_mail"], 0]);
   expect(listOf(r.run).together).toMatchObject({ status: "none", changes: [{ state: "back" }, { state: "not-made", reason: "It still waited for a yes when Mini was closed." }] });
   expect(said(q.requests[0]).content).toContain("Nothing of this list stays");
+});
+
+describe("the person's rules and a list", () => {
+  const RULE = { id: "r_send", text: "Never send anything", on: true, at: 1, check: { kind: "send" as const, then: "stop" as const } };
+  it("a rule that forbids one change is said before anybody is asked, and nothing is made", async () => {
+    const { p, kept, lists } = setup([TRIP, MAIL]);
+    const personStore = new MemoryKv();
+    await changeRules({ store: p.store, personStore }, () => [RULE as never]);
+    Object.assign(p, { personStore });
+    await runTurn(p, { text: "Plan it", options: opts() });
+    expect(lists).toEqual([]);
+    expect(did(p)).toEqual([]);
+    expect(kept.size).toBe(0);
+    expect(said(p.requests.at(-1))).toMatchObject({ isError: true, content: expect.stringMatching(/Never send anything/) });
+  });
+
+  it("a rule that wants a yes for one change asks for that one, besides the list", async () => {
+    const { p, lists } = setup([TRIP, MAIL]);
+    const personStore = new MemoryKv();
+    await changeRules({ store: p.store, personStore }, () => [{ ...RULE, text: "Ask me before you send", check: { kind: "send", then: "ask" } } as never]);
+    Object.assign(p, { personStore });
+    p.answerWith(() => ({ status: "answered", choiceId: "allow" }));
+    await runTurn(p, { text: "Plan it", options: opts() });
+    expect(did(p)).toEqual(["trips.add.v1", "mail.send.v1"]);
+    expect(p.extras.map((e) => !!(e as { mustAsk?: true } | undefined)?.mustAsk)).toEqual([false, true]);
+    expect(lists).toHaveLength(1);
+    // The first question says what it is about, not the name of a tool.
+    expect(p.asked.map((a) => a.q.prompt)).toEqual(["Let the agent make these 2 changes together: “Plan Lisbon” (Trips add, Mail send)?"]);
+  });
 });

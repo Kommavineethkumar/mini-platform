@@ -574,13 +574,18 @@ export function virtualApprovalPrompt(name: string, input: unknown): string {
   if (name === "bash_background") {
     const cmd = [str(i.command), ...(Array.isArray(i.args) ? i.args.map(String) : [])].filter(Boolean).join(" ");
     const reach = i.access === "internet" ? ", with the internet" : i.access === "computer" ? ", with full access to this computer" : ", in this workspace only";
-    return `Run in the background${reach}: ${clip(cmd || "a command")}${str(i.cwd) ? ` (in ${str(i.cwd)})` : ""}?`;
+    // All of it: what stands past a cut runs too. One too long to show is not asked about (`tooLongToAsk`).
+    return `Run in the background${reach}: ${cmd || "a command"}${str(i.cwd) ? ` (in ${str(i.cwd)})` : ""}?`;
   }
   if (name === "task_kill") return `Stop background task ${str(i.taskId)}?`;
   if (name === "delegate" || name === "delegate_parallel") return `Start a helper${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
   if (name === "handoff_to_bot") return `Hand this task to a bot${str(i.task) ? `: ${clip(str(i.task))}` : ""}?`;
   if (name === "agent_cancel") return `Stop the helper ${str(i.id)}?`;
   if (name === "agent_send") return `Send a message to the helper ${str(i.id)}?`;
+  if (name === CHANGE_TOGETHER) {
+    const changes = (Array.isArray(i.changes) ? i.changes : []).map((c) => toolNameWords(str((isPlain(c) ? c : {}).tool))).filter(Boolean);
+    return `Let the agent make these ${changes.length} changes together: “${clip(str(i.title).replace(/\s+/g, " ").trim() || "no title")}” (${changes.join(", ")})?`;
+  }
   // The owner approves what leaves, so they read all of what it says: never a cut of it (`tooLongToAsk`).
   if (name === "task_assign") {
     const a = assignInput(input);
