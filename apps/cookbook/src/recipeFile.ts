@@ -5,7 +5,7 @@
 //
 // The shapes of Paprika's and Mealie's files are written from memory of their exports and Mealie's API, not checked against them.
 import { htmlText, looksLikeHtml } from "@mini/bring/html";
-import { type Dish, type DishFields, dishProblem, flat, LIMITS, minutesText, oneLine, readLink, readTags, tidyFields } from "./dish";
+import { cutTo, type Dish, type DishFields, dishProblem, flat, LIMITS, minutesText, oneLine, readLink, readTags, tidyFields } from "./dish";
 import { readIngredient, tidyLine } from "./ingredient";
 import { readMinutes, readWhole } from "./paste";
 
@@ -68,12 +68,12 @@ function stepsOf(say: Say, v: unknown, deep = 0): string[] {
   });
 }
 
-/** A step longer than a dish holds, on several lines, broken after a sentence where there is one. */
-function shortSteps(step: string): string[] {
+/** Words longer than a line of a dish holds, on several lines, broken after a sentence where there is one, or else between two words. */
+function shortLines(words: string, max: number): string[] {
   const out: string[] = [];
-  let rest = step.trim();
-  while (rest.length > LIMITS.step) {
-    const part = rest.slice(0, LIMITS.step), at = Math.max(part.lastIndexOf(". "), part.lastIndexOf("! ")), cut = at > 200 ? at + 1 : LIMITS.step;
+  let rest = words.trim();
+  while (rest.length > max) {
+    const part = cutTo(rest, max), at = Math.max(part.lastIndexOf(". "), part.lastIndexOf("! ")), space = part.lastIndexOf(" "), cut = at > 200 ? at + 1 : space > 0 ? space : part.length;
     out.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut).trim();
   }
@@ -89,8 +89,8 @@ function take(out: RecipesRead, f: Found, own = false): void {
   const link = readLink(f.source.slice(0, 2 * LIMITS.source)), notes = f.notes.map((n) => n.trim()).filter(Boolean).join("\n\n");
   if (notes.length > LIMITS.notes) out.cut++;
   const recipe = tidyFields({
-    name: Array.from(oneLine(f.name.slice(0, 1000))).slice(0, LIMITS.name).join("").trim(), ...(f.serves ? { serves: f.serves } : {}), ...(f.minutes ? { minutes: f.minutes } : {}),
-    ingredients: f.ingredients, steps: f.steps.flatMap(shortSteps), notes: notes.slice(0, LIMITS.notes) || null, source: link && link.length <= LIMITS.source ? link : null,
+    name: cutTo(oneLine(f.name.slice(0, 1000)), LIMITS.name).trim(), ...(f.serves ? { serves: f.serves } : {}), ...(f.minutes ? { minutes: f.minutes } : {}),
+    ingredients: f.ingredients.flatMap((l) => shortLines(l, LIMITS.ingredient)), steps: f.steps.flatMap((l) => shortLines(l, LIMITS.step)), notes: cutTo(notes, LIMITS.notes) || null, source: link && link.length <= LIMITS.source ? link : null,
     tags: readTags(f.tags.join(",")).filter((t) => t.length <= LIMITS.tag).slice(0, LIMITS.tags),
   });
   const text = recipe.name || "A recipe without a name";

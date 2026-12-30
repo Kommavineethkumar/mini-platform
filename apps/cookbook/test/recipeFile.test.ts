@@ -117,3 +117,11 @@ it("a dish is there already by its name, whatever its accents and capitals", () 
   const plan = planRecipes([{ name: "Crème Brûlée" }, { name: "Pie" }, { name: "PIE" }], ["creme brulee"]);
   expect([plan.add.map((r) => r.name), plan.known, plan.twice]).toEqual([["Pie"], 1, 1]);
 });
+
+it("puts a line of ingredients that is longer than one can be on several, and cuts a name between two emoji", () => {
+  const out = nothingRead(), words = Array.from({ length: 90 }, (_, i) => `word${i}`);
+  readRecipes(out, "a.json", JSON.stringify({ "@type": "Recipe", name: "🎉".repeat(100), recipeIngredient: [words.join(" ")], recipeInstructions: "Mix." }));
+  expect(out.left).toEqual([]);
+  expect(out.recipes[0]?.name).toBe("🎉".repeat(60));
+  expect(out.recipes[0]?.ingredients?.join(" ").split(" ")).toEqual(words);
+});

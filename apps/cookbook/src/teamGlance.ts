@@ -7,7 +7,7 @@ import type { LauncherSection, WidgetItem } from "@mini/types";
 import { toBuyText } from "./answers";
 import { addDays, dayAndMonth, dayInWords, WEEK } from "./days";
 import { bringsText, cookingText, cooksText, type Dinner, type DinnersValue, eatsText, guestsOf, leftOvers, mine, readDinners } from "./dinners";
-import { findDishes, minutesText } from "./dish";
+import { cutTo, findDishes, minutesText } from "./dish";
 import { counted, listed } from "./sentences";
 import { type Person, readShared, type SharedValue, sharedOut, youGet } from "./shared";
 import { capital } from "./shopping";
@@ -33,7 +33,7 @@ const rowsOf = (dishes: Copy<TeamValue>, dinners: Copy<DinnersValue> | null, que
 export function teamSection(dishes: Copy<TeamValue>, dinners: Copy<DinnersValue> | null, query: string, today: string): LauncherSection {
   const old = asOf(dishes.day, today);
   return {
-    title: `Shared in ${dishes.name}${old && `, ${old}`}`.slice(0, 60),
+    title: cutTo(`Shared in ${dishes.name}${old && `, ${old}`}`, 60),
     items: rowsOf(dishes, dinners, query, today).map((r) => {
       const facts = [["Shared by", capital(r.from)], ["Serves", `${r.serves}`], ["Takes", r.minutes ? minutesText(r.minutes) : ""], ["Planned", capital(r.planned)]] as const;
       return {

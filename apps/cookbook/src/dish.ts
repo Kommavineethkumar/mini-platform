@@ -1,5 +1,5 @@
 // A dish: what is kept of it, what it may hold, how it is found and how it is served to more or fewer people. Pure.
-import { hasUnread, type Ingredient, readIngredient, scaleIngredient, tidyLine } from "./ingredient";
+import { hasUnread, type Ingredient, LINE_MAX, readIngredient, scaleIngredient, tidyLine } from "./ingredient";
 import { shopName } from "./food";
 
 export interface Dish {
@@ -21,11 +21,13 @@ export interface DishRow {
 /** What can be written about a dish. `null` empties a field that may be empty. */
 export interface DishFields { name?: string; serves?: number; minutes?: number | null; ingredients?: string[]; steps?: string[]; notes?: string | null; source?: string | null; tags?: string[] }
 
-export const LIMITS = { name: 120, ingredients: 100, steps: 80, step: 2000, notes: 5000, source: 1000, tags: 12, tag: 30, serves: 1000, minutes: 7 * 24 * 60, dishes: 1000 } as const;
+export const LIMITS = { name: 120, ingredients: 100, ingredient: LINE_MAX, steps: 80, step: 2000, notes: 5000, source: 1000, tags: 12, tag: 30, serves: 1000, minutes: 7 * 24 * 60, dishes: 1000 } as const;
 export const SERVES = 4;
 
 // ------------------------------------------------------------------ writing one down
 
+/** The first `max` characters, and never half of an emoji. */
+export const cutTo = (s: string, max: number): string => s.slice(0, max).replace(/\p{Cs}$/u, "");
 export const oneLine = (s: string): string => s.replace(/[\s\u00a0\u200b]+/g, " ").trim();
 /** Several lines, each tidy, with at most one empty line between them. */
 const manyLines = (s: string): string => s.replace(/\r\n?/g, "\n").split("\n").map((l) => oneLine(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -49,7 +51,7 @@ export function readTags(text: string): string[] {
 /** The typed or pasted lines of one box: empty ones dropped, bullets and step numbers taken off. */
 export const ingredientLines = (text: string): string[] => text.split(/\r\n?|\n/).map(tidyLine).filter(Boolean);
 export const stepLines = (text: string): string[] => text.split(/\r\n?|\n/).map(tidyStep).filter(Boolean);
-export const tidyStep = (raw: string): string => tidyLine(raw).length < 300 ? stepText(tidyLine(raw)) : stepText(oneLine(raw));
+export const tidyStep = (raw: string): string => stepText(tidyLine(raw));
 /** "2. 10 minutes later" is the second step too; "1.5 l water" begins with an amount. */
 const STEP_NUMBER = /^\s*(?:step\s*)?\d{1,2}(?:\s*[.):]\s*(?=\D)|[.)]\s+(?=\d))/i;
 const stepText = (s: string): string => s.replace(STEP_NUMBER, "").replace(/^step\s*\d{1,2}\s*$/i, "").trim();
@@ -62,6 +64,7 @@ export function dishProblem(f: DishFields): { field: keyof DishFields; text: str
   if (f.serves !== undefined && !(Number.isInteger(f.serves) && f.serves >= 1 && f.serves <= LIMITS.serves)) return bad("serves", `Serves must be a whole number from 1 to ${LIMITS.serves}.`);
   if (f.minutes !== undefined && f.minutes !== null && !(Number.isInteger(f.minutes) && f.minutes >= 1 && f.minutes <= LIMITS.minutes)) return bad("minutes", "The time must be in whole minutes, like 45. Leave it empty when you do not know it.");
   if (f.ingredients && f.ingredients.length > LIMITS.ingredients) return bad("ingredients", `A dish can have up to ${LIMITS.ingredients} ingredients.`);
+  if (f.ingredients?.some((i) => i.length > LIMITS.ingredient)) return bad("ingredients", `An ingredient can be up to ${LIMITS.ingredient} characters. Put a long one on several lines.`);
   if (f.steps && f.steps.length > LIMITS.steps) return bad("steps", `A dish can have up to ${LIMITS.steps} steps.`);
   if (f.steps?.some((s) => s.length > LIMITS.step)) return bad("steps", `A step can be up to ${LIMITS.step} characters. Put a long one on several lines.`);
   if (f.notes && f.notes.length > LIMITS.notes) return bad("notes", `Notes can be up to ${LIMITS.notes} characters.`);
@@ -115,7 +118,7 @@ export function readRow(v: unknown): DishRow | null {
 }
 
 export function rowOf(d: Dish): DishRow {
-  const items = [...new Set(d.ingredients.map(readIngredient).filter((i) => !i.head).map((i) => shopName(i.item).toLowerCase().slice(0, 40)))];
+  const items = [...new Set(d.ingredients.map(readIngredient).filter((i) => !i.head).map((i) => cutTo(shopName(i.item).toLowerCase(), 40)))];
   return { id: d.id, name: d.name, serves: d.serves, minutes: d.minutes ?? null, tags: d.tags, items, page: d.source ?? "" };
 }
 

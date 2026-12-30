@@ -3,7 +3,7 @@
 import { addUp, amountText, isUnit, oneKind, sameFamily, type UnitId } from "./amount";
 import { costOut, type KnownOf, readKnown, remember, type Says } from "./costs";
 import { dayInWords } from "./days";
-import { type Dish, ingredientsFor } from "./dish";
+import { cutTo, type Dish, ingredientsFor } from "./dish";
 import { alike, apart, foodKey, type GroupId, GROUPS, guessGroup, isBasic, isGroup, shopName } from "./food";
 import { type Ingredient, ONLY_HOW, readAmount, readIngredient } from "./ingredient";
 
@@ -73,7 +73,7 @@ export function readBasics(v: unknown): string[] {
 
 /** A thing by its name, in the shop's words. */
 export function thing(name: string, groups: Shopping["groups"], inTin = false): Pick<Need, "name" | "key" | "group"> {
-  const short = capital(shopName(name)).slice(0, THING_MAX), key = foodKey(name);
+  const short = cutTo(capital(shopName(name)), THING_MAX), key = foodKey(name);
   return { name: short, key, group: groups[key] ?? guessGroup(short, inTin) };
 }
 

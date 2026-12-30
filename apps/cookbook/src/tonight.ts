@@ -1,6 +1,7 @@
 // What the morning reminder says of tonight: what the person planned for themselves, the shared dinner they cook, what they said
 // they bring to one, and one that nobody cooks yet. Someone else's cooking is no reason for a notice, nor is a dinner this person said they are not in for. Pure.
 import { dayInWords } from "./days";
+import { cutTo } from "./dish";
 import { cooksText, type Dinner, type DinnersValue, isEatingOut, mine, readDinners, readyText } from "./dinners";
 import { listed } from "./sentences";
 import type { Copy } from "@mini/sdk/teamCopy";
@@ -31,5 +32,5 @@ export function tonightText(own: readonly { name: string }[], teams: readonly Co
   ].filter((s) => typeof s === "string");
   if (!said.length) return null;
   const text = said.join(". "), one = (l: readonly Dinner[]): string => (l.length === 1 && l[0]?.dish ? `dinner:${l[0].id}` : "dinners");
-  return { text: text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1)}…` : text, open: cook.length ? { shared: one(cook) } : brings.length ? { shared: one(brings.map((b) => b.d)) } : own.length ? { tab: "week" } : { shared: "dinners" } };
+  return { text: text.length > TEXT_MAX ? `${cutTo(text, TEXT_MAX - 1)}…` : text, open: cook.length ? { shared: one(cook) } : brings.length ? { shared: one(brings.map((b) => b.d)) } : own.length ? { tab: "week" } : { shared: "dinners" } };
 }

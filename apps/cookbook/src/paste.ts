@@ -1,7 +1,7 @@
 // A whole recipe pasted as one text, taken apart into the fields of a dish. It works from the headings most of them have, and
 // without headings from what the lines look like. The person sees the result in the form and corrects it before saving. Pure.
 import { readNumber } from "./amount";
-import { type DishFields, LIMITS, oneLine, readLink, readTags, tidyStep } from "./dish";
+import { cutTo, type DishFields, LIMITS, oneLine, readLink, readTags, tidyStep } from "./dish";
 import { readIngredient, tidyLine } from "./ingredient";
 
 /** `skip`: what a page puts after a recipe, up to the next heading. */
@@ -123,7 +123,7 @@ export function readWhole(text: string, title = ""): Pasted {
       if (NOISE.test(bare(t))) continue;
     }
     if (part === "top") {
-      if (!out.name) { out.name = bare(t).replace(/^(?:title|name|recipe)\s*:\s*/i, "").slice(0, LIMITS.name); gap = false; continue; }
+      if (!out.name) { out.name = cutTo(bare(t).replace(/^(?:title|name|recipe)\s*:\s*/i, ""), LIMITS.name); gap = false; continue; }
       if (!headed && likeIngredient(line)) part = "ingredients";
       else if (!headed && !stepsHeaded && numbered(line)) part = "steps";
       else { top.push(t); gap = false; continue; }
@@ -139,7 +139,7 @@ export function readWhole(text: string, title = ""): Pasted {
   out.steps = joinSteps(steps);
   const total = times.find((x) => x.kind === "total")?.minutes ?? times.reduce((n, x) => n + x.minutes, 0);
   if (total) out.minutes = Math.min(total, LIMITS.minutes);
-  const about = [...top, ...notes].join("\n").trim().slice(0, LIMITS.notes);
+  const about = cutTo([...top, ...notes].join("\n").trim(), LIMITS.notes);
   if (about) out.notes = about;
   out.tags = readTags(out.tags.join(",")).filter((x) => x.length <= LIMITS.tag).slice(0, LIMITS.tags);
   return out;

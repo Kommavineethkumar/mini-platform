@@ -18,11 +18,12 @@ export interface Ingredient {
   note?: string;
 }
 
-const LINE_MAX = 300;
+/** The longest line of a dish. */
+export const LINE_MAX = 300;
 
 /** One line without its bullet, tick box or stray spaces. */
 export function tidyLine(raw: string): string {
-  return raw.replaceAll("**", "").replace(/[\s\u00a0\u200b]+/g, " ").trim().replace(/^(?:[-*•·◦▪●‣▢☐□✓✔–—]|\[[ xX]?\])\s*(?=\S)/u, "").trim().slice(0, LINE_MAX);
+  return raw.replaceAll("**", "").replace(/[\s\u00a0\u200b]+/g, " ").trim().replace(/^(?:[-*•·◦▪●‣▢☐□✓✔–—]|\[[ xX]?\])\s*(?=\S)/u, "").trim();
 }
 
 // ------------------------------------------------------------------ reading
@@ -154,7 +155,7 @@ function brackets(line: string): { line: string; notes: string[]; measure?: stri
 const isHeading = (text: string): boolean => (/:$/.test(text) && !/\d/.test(text)) || /^for the [\p{L} ]{2,40}$/iu.test(text);
 
 export function readIngredient(raw: string): Ingredient {
-  const text = tidyLine(raw), asWritten: Ingredient = { text, item: text };
+  const text = tidyLine(raw).slice(0, LINE_MAX), asWritten: Ingredient = { text, item: text };
   if (isHeading(text)) return { text: text.replace(/\s*:$/, ""), head: true, item: "" };
   const b = brackets(text), notes = b.notes;
   let line = b.line;

@@ -23,7 +23,7 @@ import { foodKey } from "./food";
 import { cashOf, costOf, FROM_MAX, type KnownOf, type Says, totalText } from "./costs";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
-import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, minutesText, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
+import { cutTo, type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, minutesText, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
 import { type GroupId, GROUPS, groupName, isGroup } from "./food";
 import { addPart, imports, PART_MAX, takeBackImport } from "./importRun";
 import { dinnerDates, everyDay } from "./forSchedule";
@@ -117,7 +117,7 @@ const DAY_HELP = "must be a real day written like 2026-12-24.";
 
 const today = (): string => dayOf(new Date());
 const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
-const undoOf = (id: string | null, title: string): { undo?: Undo } => (id ? { undo: { action: "cookbook.undo.v1", input: { id }, title: title.slice(0, 80) } } : {});
+const undoOf = (id: string | null, title: string): { undo?: Undo } => (id ? { undo: { action: "cookbook.undo.v1", input: { id }, title: cutTo(title, 80) } } : {});
 // What the team in front shares, from the copy on this device.
 const teamDishes = (ctx: WorkerCtx, day: string) => readHere<TeamValue>(ctx, TEAM_DISHES, teamDishProblem, day);
 const teamDinners = (ctx: WorkerCtx, day: string) => readHere<DinnersValue>(ctx, DINNERS, dinnerProblem, day);
@@ -357,9 +357,9 @@ export default defineWorker<Actions>({
       if (!f.name) throw refuse("Give every dish a name.");
       return withFields({ v: 1, id: newId("d"), name: f.name, serves: SERVES, ingredients: [], steps: [], tags: [], at: Date.now() }, f);
     });
-    const name = (input.name === undefined ? "" : oneLine(textOf(input.name, "name", 1000)).slice(0, 120)) || "a file";
+    const name = (input.name === undefined ? "" : cutTo(oneLine(textOf(input.name, "name", 1000)), 120)) || "a file";
     const { id, added, known } = await addPart(ctx, { ...(input.import === undefined ? {} : { import: textOf(input.import, "import", 100) }), name, dishes });
-    return { added, alreadyHere: known, ...(id ? { import: id, undo: { action: "cookbook.import.undo.v1", input: { import: id }, title: `Take back the dishes from ${name}`.slice(0, 80) } } : {}) };
+    return { added, alreadyHere: known, ...(id ? { import: id, undo: { action: "cookbook.import.undo.v1", input: { import: id }, title: cutTo(`Take back the dishes from ${name}`, 80) } } : {}) };
   },
 
   async "cookbook.import.last.v1"(_input, ctx) {

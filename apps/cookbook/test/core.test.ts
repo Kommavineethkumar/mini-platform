@@ -139,6 +139,14 @@ describe("a whole recipe, pasted", () => {
     expect(readWhole("Pancakes\n2 eggs\n200 g flour\nbutter\nWhisk everything until smooth.\nFry for 2 minutes on each side.")).toMatchObject({ name: "Pancakes", ingredients: ["2 eggs", "200 g flour", "butter"], steps: ["Whisk everything until smooth.", "Fry for 2 minutes on each side."] });
     expect(readWhole("Toast\r\n\r\n- bread\r\n- butter\r\n\r\n1. Toast it\r\n2. Butter it")).toMatchObject({ ingredients: ["bread", "butter"], steps: ["Toast it", "Butter it"] });
   });
+  it("loses no words of a long note or of a long line of ingredients", () => {
+    const note = "Keeps well in the fridge. ".repeat(20).trim(), long = `2 eggs, ${"a little of this and that, ".repeat(15)}and salt`;
+    expect(readWhole(`Eggs\nIngredients\n- 2 eggs\nMethod\nBoil.\nNotes\n- ${note}`).notes).toBe(note);
+    expect(readWhole(`Eggs\nIngredients\n- ${long}\nMethod\nBoil.`).ingredients).toEqual([long]);
+    const f = tidyFields({ name: "Eggs", ingredients: [long] });
+    expect(f.ingredients).toEqual([long]);
+    expect(dishProblem(f)).toEqual({ field: "ingredients", text: "An ingredient can be up to 300 characters. Put a long one on several lines." });
+  });
   it("keeps a numbered step that begins with a number of its own apart from the one before it", () => {
     const steps = ["Fry the onion.", "2 eggs go in.", "10 minutes later, stir.", "Serve."];
     const text = `Eggs\nIngredients\n- 2 eggs\nMethod\n${steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}`;
