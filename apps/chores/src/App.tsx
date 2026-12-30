@@ -15,7 +15,7 @@ import type { FormValues, StartsWith } from "./ChoreForm";
 import { capital } from "./days";
 import { ChoreMenu, type MenuAsk, type MenuAt } from "./ChoreMenu";
 import { ALL } from "./ChorePage";
-import type { ChoreRow } from "./core";
+import type { ChoreFields, ChoreRow } from "./core";
 import { DeletedDialog } from "./DeletedDialog";
 import { EntryDialog } from "./EntryDialog";
 import type { Idea } from "./ideas";
@@ -173,8 +173,9 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   }
 
   // Each of these closes its dialog once the change is kept; a problem stays in the dialog, beside what was typed.
-  async function saveChore(v: FormValues, row?: ChoreRow, again = false) {
-    const r = await (row ? chores.call("chores.update.v1", { id: row.id, ...v }) : chores.call("chores.add.v1", v));
+  /** `changed`: of one that is there already, only what the form changed. The Agent or another window may have changed the rest while it was open. */
+  async function saveChore(v: FormValues, row?: ChoreRow, again = false, changed: ChoreFields = {}) {
+    const r = await (row ? chores.call("chores.update.v1", { id: row.id, ...changed }) : chores.call("chores.add.v1", v));
     if (!again) setDialog(null);
     await reload();
     if (row) say(`Saved: ${r.chore.name}`, capital(r.chore.when), r.undo);
@@ -226,7 +227,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const page = open && <ChorePage key={open.id} row={open} today={today} version={version} onDone={done} onDoneOn={(row) => setDialog({ kind: "done-on", row })} onResume={(row) => void setPaused(row, false)} onMenu={setMenu} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} />;
   const dialogs = dialog && (
     dialog.kind === "add" ? <ChoreForm form="add" start={dialog.start} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v, _changed, again) => saveChore(v, undefined, again)} onClose={() => setDialog(null)} />
-    : dialog.kind === "edit" ? <ChoreForm form={`edit:${dialog.row.id}`} row={dialog.row} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />
+    : dialog.kind === "edit" ? <ChoreForm form={`edit:${dialog.row.id}`} row={dialog.row} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v, changed) => saveChore(v, dialog.row, false, changed)} onClose={() => setDialog(null)} />
     : dialog.kind === "done-on" ? <EntryDialog form={smallForm("done", dialog.row.id)} name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
     : dialog.kind === "put-off" ? <PutOffDialog row={dialog.row} today={today} onSave={(to) => savePutOff(dialog.row, to)} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? <EntryDialog form={smallForm("entry", dialog.row.id, dialog.entry.date)} name={dialog.row.name} entry={dialog.entry} noting={dialog.noting} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note }, dialog.noting)} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />

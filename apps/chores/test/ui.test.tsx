@@ -83,6 +83,16 @@ async function moving(work: () => Promise<void>): Promise<Element[]> {
   return seen;
 }
 
+describe("changing a chore", () => {
+  it("keeps what was changed elsewhere while its form was open", async () => {
+    const { chore: { id } } = await run("chores.add.v1", { name: "Clean the oven", rhythm: "1 month", lastDone: "2026-12-01" });
+    await mount(); await press("More for Clean the oven"); await press("Edit…"); await type("What needs doing", "Clean the big oven");
+    await run("chores.update.v1", { id, notes: "Use the blue spray", place: "Kitchen", rhythm: "2 months" });
+    await press("Save changes");
+    expect(await run("chores.last.v1", { id })).toMatchObject({ chore: { name: "Clean the big oven", notes: "Use the blue spray", place: "Kitchen", rhythm: "every 2 months" } });
+  });
+});
+
 describe("a chore marked done", () => {
   it("is seen to go to its new group once its message is gone, and stays in its place till then", async () => {
     await run("chores.add.v1", { name: "Water the plants", rhythm: "3 days", lastDone: "2026-12-01" });
