@@ -26,7 +26,7 @@ pub async fn run_stdio(gateway: Arc<dyn ActionGateway>, actor: Actor) {
 /// Serve MCP over any reader/writer pair (used by [`run_stdio`], `mini mcp` and tests).
 /// Requests are handled concurrently, so `ping` is answered while a call waits for approval.
 /// With `list_poll`, the tool list is re-checked at that interval once the client is initialized,
-/// and `notifications/tools/list_changed` is sent when it changes.
+/// and `notifications/tools/list_changed` (with the same for prompts and resources) is sent when it changes.
 pub async fn serve_io<R, W>(
     server: Arc<McpServer>,
     actor: Actor,
@@ -83,9 +83,13 @@ where
                     Err(_) => continue,
                 }
                 if forced || known.is_some_and(|k| Some(k) != now) {
-                    let n = json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" });
-                    if tx.send(n.to_string()).is_err() {
-                        break;
+                    // The prompts and the team's items follow from the actions: a client that asked for them before its
+                    // approval was given none, and asks again only when told.
+                    for list in ["tools", "prompts", "resources"] {
+                        let n = json!({ "jsonrpc": "2.0", "method": format!("notifications/{list}/list_changed") });
+                        if tx.send(n.to_string()).is_err() {
+                            return;
+                        }
                     }
                 }
                 known = now;

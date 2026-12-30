@@ -219,7 +219,7 @@ impl Client {
             let v = self.line().await;
             self.told.push(v["method"].as_str().unwrap_or_default().to_string());
         }
-        self.told.clear();
+        self.told.retain(|m| m != "notifications/tools/list_changed");
     }
 }
 
@@ -501,6 +501,16 @@ async fn mini_mcp_started_before_mini_connects_when_mini_opens() {
     client.until_list_changed().await;
     assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
     assert!(host.connects.lock().unwrap().is_empty(), "it was approved before");
+    // The commands and the team's items come with the tools: the client asked for them too when there were none.
+    let caps = client.ask("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}})).await["result"]["capabilities"].clone();
+    for list in ["prompts", "resources"] {
+        assert_eq!(caps[list]["listChanged"], true, "{caps}");
+        let told = format!("notifications/{list}/list_changed");
+        while !client.told.contains(&told) {
+            let v = client.line().await;
+            client.told.push(v["method"].as_str().unwrap_or_default().to_string());
+        }
+    }
 }
 
 /// Mini was opened again, on another port, while its card for this agent waited.

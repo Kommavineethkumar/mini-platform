@@ -45,7 +45,7 @@ async fn text(s: &McpServer, name: &str, arguments: Value) -> String {
 #[tokio::test]
 async fn offers_only_what_the_agent_may_do() {
     let s = McpServer::new(Arc::new(Only(ALL.to_vec())));
-    assert_eq!(rpc(&s, "initialize", json!({})).await["result"]["capabilities"]["prompts"], json!({}));
+    assert_eq!(rpc(&s, "initialize", json!({})).await["result"]["capabilities"]["prompts"], json!({"listChanged": true}));
     assert_eq!(names(&s).await, ["what_did_i_miss", "who_is_here", "with_me", "find_decision", "note_decision", "ask_team", "ask_teammate", "waiting", "prepare_meeting", "find_time", "invitations", "messages", "with_teammate", "my_update", "hand_over", "going_away", "set_status"]);
     let r = rpc(&s, "prompts/list", json!({})).await;
     assert_eq!(r["result"]["prompts"][12]["arguments"][0], json!({"name": "person", "title": "Who", "description": "A teammate's name or email address.", "required": true}));
