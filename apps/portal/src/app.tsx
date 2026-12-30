@@ -272,7 +272,11 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
         </div>
       )}
       <div class="portal-pane" hidden={narrow && picking}>
-        {s.offline && <OfflineLine section={section} />}
+        {s.offline ? <OfflineLine section={section} /> : s.left && (
+          <div class="portal-offline">
+            <Banner icon="org" title={s.left.name ? `You are not in ${s.left.name} any more` : "You are not in the organisation this was opened for"} role="status" onDismiss={s.left.seen}>This is {s.org.name}.</Banner>
+          </div>
+        )}
         {/* A nav item with more than one section: its sections are the page's tabs. */}
         {tabs && item && (
           <div class="portal-navtabs">

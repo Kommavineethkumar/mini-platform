@@ -27,7 +27,8 @@ let boot: Boot;
 const go = () => {};
 let section: "home" | "projects" = "home";
 let again = () => {};
-const Probe = () => { const b = useBoot("acct", undefined, { section, params: {} }, go); boot = b.boot; again = b.reload; return null; };
+let hint: string | undefined;
+const Probe = () => { const b = useBoot("acct", hint, { section, params: {} }, go); boot = b.boot; again = b.reload; return null; };
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 1)); }); };
 const start = async () => { await act(async () => { render(h(Probe, {}), root); }); await settle(); };
 const session = () => { if (boot.state !== "ready") throw new Error(`boot is ${boot.state}`); return boot.session; };
@@ -37,11 +38,11 @@ const changed = async (...scopes: string[]) => {
 };
 const refused = () => { throw Object.assign(new Error("The portal is restarting"), { code: "internal", status: 503 }); };
 
-let role = "admin", down = false, waits = 1, signedIn = true, added = true;
+let role = "admin", down = false, waits = 1, signedIn = true, added = true, gone: string[] = [];
 const org = (id: string, name: string) => ({ id, name, role, workspaces: [] });
 const portal: Answer = (path) => {
   if (!signedIn) throw Object.assign(new Error("Sign in again: your session is missing or expired."), { code: "unauthenticated", status: 401 });
-  if (path === "/me") return { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: added ? [org("org1", "Acme"), org("org2", "Birch")] : [] };
+  if (path === "/me") return { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: added ? [org("org1", "Acme"), org("org2", "Birch")].filter((o) => !gone.includes(o.id)) : [] };
   if (down) return refused();
   if (/^\/orgs\/org1(\?|$)/.test(path)) return { org: { id: "org1", name: "Acme", color: "#111111" } };
   if (/^\/orgs\/org2(\?|$)/.test(path)) return { org: { id: "org2", name: "Birch", color: "#222222" } };
@@ -50,7 +51,7 @@ const portal: Answer = (path) => {
   if (/overview/.test(path)) return { members: { active: 3 }, invited: 0 };
   return {};
 };
-beforeEach(() => { role = "admin"; down = false; waits = 1; signedIn = added = true; world.status = "online"; section = "home"; world.answer = portal; world.on.clear(); clearPortalGetCache(); });
+beforeEach(() => { role = "admin"; down = false; waits = 1; signedIn = added = true; gone = []; hint = undefined; world.status = "online"; section = "home"; world.answer = portal; world.on.clear(); clearPortalGetCache(); });
 afterEach(() => { act(() => render(null, root)); });
 
 it("a role that was changed while the page is open counts at once", async () => {
@@ -59,6 +60,34 @@ it("a role that was changed while the page is open counts at once", async () => 
   role = "member";
   await changed("members", "tree");
   expect(session()).toMatchObject({ role: "member", isAdmin: false, seesAdmin: false });
+});
+
+it.each([undefined, "org1"])("somebody taken out of the organisation on show is told so in the one that is shown next (opened for: %s)", async (opened) => {
+  hint = opened;
+  section = "projects";
+  await start();
+  expect([session().org.name, session().left]).toEqual(["Acme", undefined]);
+  gone = ["org1"];
+  await changed("tree");
+  expect([session().org.name, session().left?.name, session().nav]).toEqual(["Birch", "Acme", { section: "home", params: {} }]);
+  // Seen once, it does not come back with the next change.
+  await act(async () => session().left!.seen());
+  await act(async () => { world.on.get("portal.invalidate")!({ account: "acct", orgId: "acct/org2", scopes: ["tree"] }); await new Promise((r) => setTimeout(r, 420)); });
+  await settle();
+  expect([session().org.name, session().left]).toEqual(["Birch", undefined]);
+});
+
+it("a page opened for an organisation that is not in the list says so, unless it was only new", async () => {
+  hint = "org1";
+  gone = ["org1"];
+  await start();
+  expect([session().org.name, session().left && "name" in session().left!]).toEqual(["Birch", false]);
+  act(() => render(null, root));
+  clearPortalGetCache();
+  let reads = 0;
+  world.answer = (path) => { if (path === "/me" && ++reads > 1) gone = []; return portal(path); };
+  await start();
+  expect([session().org.name, session().left]).toEqual(["Acme", undefined]);
 });
 
 it("names and the organisation stay when they cannot be read again", async () => {

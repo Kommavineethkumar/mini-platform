@@ -40,6 +40,8 @@ export interface Session {
   liveOn: boolean;
   /** When the last live change arrived (unix ms), or 0. */
   liveAt: number;
+  /** This page was open on an organisation the person is not in any more, so it shows this one. `name`: what that was called, when it is known. */
+  left?: { name?: string; seen: () => void };
   /** The portal gives no answer now. What is on show may be older, and a page may show what it kept on this computer. */
   offline?: boolean;
 }
@@ -130,6 +132,27 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   }, [account, attempt]);
 
   const org: MeOrg | undefined = useMemo(() => me?.orgs.find((o) => bare(o.id) === orgId) ?? me?.orgs[0], [me, orgId]);
+  // The organisation this page is on (or was opened for) is not theirs any more: the one shown in its place says so, on its own Home. One
+  // that was never in the list may only be new, so it is looked for once more first.
+  const known = useRef(new Map<string, string>()), looked = useRef<string>(), last = useRef<{ account: string; id: string }>();
+  const [left, setLeft] = useState<{ id: string; name?: string }>();
+  useEffect(() => {
+    if (!me) return;
+    for (const o of me.orgs) known.current.set(`${account}/${bare(o.id)}`, o.name);
+    const on = orgId ?? (last.current?.account === account ? last.current.id : undefined);
+    if (org) last.current = { account, id: bare(org.id) };
+    if (!on || !org || bare(org.id) === on) { setLeft((x) => (x && !me.orgs.some((o) => bare(o.id) === x.id) ? x : undefined)); return; }
+    const name = known.current.get(`${account}/${on}`);
+    if (name === undefined && looked.current !== `${account}/${on}`) {
+      looked.current = `${account}/${on}`;
+      api.clearPortalGetCache(account);
+      void reloadMe().catch(() => { /* the next change reads it */ });
+      return;
+    }
+    if (left?.id === on) return;
+    setLeft({ id: on, ...(name ? { name } : {}) });
+    go("home");
+  }, [me, orgId, org?.id, account]);
   const role = String(org?.role ?? "member");
   const key = JSON.stringify([account, org?.id, role]);
   const rosterScope = useRef({ key });
@@ -293,11 +316,12 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
       session: {
         account, me, org, orgInfo, role, isAdmin: isAdminRole(role), seesAdmin: seesAdminGroup(role), isOperator: !!me.user.isOperator,
         portalHost: hostOf(portalUrl), portalOrigin: httpOrigin(portalUrl), people, nameOf, badges, nav, go,
-        switchOrg: (id) => { setOrgId(bare(id)); go("home"); },
+        switchOrg: (id) => { setLeft(undefined); setOrgId(bare(id)); go("home"); },
         reloadMe, reloadOrg, reloadPeople, refreshBadges, liveOn, liveAt, offline,
+        ...(left ? { left: { ...(left.name ? { name: left.name } : {}), seen: () => { setLeft(undefined); setOrgId(bare(org.id)); } } } : {}),
       },
     });
-  }, [me, org, orgInfo, role, portalUrl, people, nameOf, badges, nav, go, account, liveOn, liveAt, offline]);
+  }, [left, me, org, orgInfo, role, portalUrl, people, nameOf, badges, nav, go, account, liveOn, liveAt, offline]);
 
   return { boot, reload: () => setAttempt((n) => n + 1) };
 }
