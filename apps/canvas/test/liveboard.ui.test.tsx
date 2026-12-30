@@ -576,7 +576,12 @@ describe("a final drawing delivered to a newly mounted hidden Canvas", () => {
         if (!original) throw new Error("the original step is missing");
         await asha.board.update(step, { ...original.value, text: "Asha's draft" } as never);
       }
-      if (why === "deleted frame") await asha.board.remove(entry.frame[0]);
+      if (why === "deleted frame") {
+        // As the board deletes a frame: what is in it goes too, lines first. What is left behind is put on the board (strays.ts).
+        const inside = asha.board.entries().filter((e) => e.value.parent.id === entry.frame[0]);
+        for (const e of [...inside.filter((x) => x.value.kind === "connector"), ...inside.filter((x) => x.value.kind !== "connector")]) await asha.board.remove(e.id);
+        await asha.board.remove(entry.frame[0]);
+      }
       if (why === "scope change") { device.setScope(teamScope("member", ASHA)); device.setScope(teamScope("member")); }
       if (why === "role downgrade") device.setScope(teamScope("viewer"));
       if (why === "unmount") await act(() => render(null, el));
