@@ -251,10 +251,18 @@ impl SessionInner {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct MadeBy {
+    user_id: String,
+    device_id: Option<String>,
+}
+
 struct RelaySession {
     id: String,
     /// Whom the session counts against in [`RelayHub::admit`]; set when it is created and never changed.
     owner: String,
+    /// The person who started it signed in, and the device they were on; `None` where nobody had to sign in.
+    made_by: Option<MadeBy>,
     inner: Mutex<SessionInner>,
     host_notify: Notify,
     updates: broadcast::Sender<RelayUpdate>,
@@ -341,6 +349,43 @@ impl RelayHub {
                 true
             }
         });
+    }
+
+    /// Ends the sessions of whoever is signed in no more: a session lives up to a day on its own secret, so without this
+    /// somebody removed from the organisation went on using the portal, and the phones paired with it, until then. A
+    /// device ends its session when it is revoked, and a sign-in without a device when the person has none left.
+    /// Asked by the sweep; answers how many ended.
+    pub(crate) async fn end_signed_out(&self, store: &crate::store::Store, now: i64) -> mini_contract::MiniResult<usize> {
+        let made_by: std::collections::HashSet<MadeBy> =
+            self.sessions.read().unwrap_or_else(|e| e.into_inner()).values().filter_map(|s| s.made_by.clone()).collect();
+        if made_by.is_empty() {
+            return Ok(0);
+        }
+        let gone: std::collections::HashSet<MadeBy> = store
+            .read(move |tx| {
+                let mut gone = std::collections::HashSet::new();
+                for m in made_by {
+                    let here = match &m.device_id {
+                        Some(id) => tx.device_by_id(id)?.is_some_and(|d| d.status != crate::model::DeviceStatus::Revoked),
+                        None => tx.user_has_token(&m.user_id, now)?,
+                    };
+                    if !here {
+                        gone.insert(m);
+                    }
+                }
+                Ok(gone)
+            })
+            .await?;
+        if gone.is_empty() {
+            return Ok(0);
+        }
+        let mut map = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let before = map.len();
+        for s in map.values().filter(|s| s.made_by.as_ref().is_some_and(|m| gone.contains(m))) {
+            s.inner.lock().unwrap_or_else(|e| e.into_inner()).closed = true;
+        }
+        Self::sweep_locked(&mut map, now);
+        Ok(before - map.len())
     }
 
     /// Adds `session`, unless the portal already holds `max_total` live sessions or the session's owner `max_owner`
@@ -615,6 +660,7 @@ async fn create_session(
     let host_secret = random_prefixed("rhs");
     let (updates, _) = broadcast::channel(64);
 
+    let made_by = caller.as_ref().map(|c| MadeBy { user_id: c.user.id.clone(), device_id: c.device_id.clone() });
     let owner = caller.as_ref().map_or(address, |c| format!("user:{}", c.user.id));
     let initial_full_frame = render_full_snapshot_sse(&body.snapshot, true, 0, 512);
     let cached_index_html = assets.get("index.html").map(|asset| {
@@ -625,6 +671,7 @@ async fn create_session(
     let session = Arc::new(RelaySession {
         id: session_id.clone(),
         owner,
+        made_by,
         inner: Mutex::new(SessionInner {
             host_secret_hash: sha256_hex(host_secret.as_bytes()),
             pair_code_hash: body.pair_code_hash.to_ascii_lowercase(),

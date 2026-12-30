@@ -3866,6 +3866,9 @@ impl SqliteTx<'_> {
             params![now, limit as i64],
         )
     }
+    pub fn user_has_token(&mut self, user_id: &str, now: i64) -> MiniResult<bool> {
+        self.one("SELECT 1 FROM tokens WHERE user_id = ?1 AND expires_at > ?2 LIMIT 1", params![user_id, now], |_| Ok(())).map(|r| r.is_some())
+    }
     pub fn any_token_expired(&mut self, now: i64) -> MiniResult<bool> {
         self.one("SELECT 1 FROM tokens WHERE expires_at <= ?1 LIMIT 1", [now], |_| Ok(())).map(|r| r.is_some())
     }

@@ -12,6 +12,7 @@ fn owned_session(id: &str, owner: &str, scope: AccessScope) -> Arc<RelaySession>
     Arc::new(RelaySession {
         id: id.into(),
         owner: owner.into(),
+        made_by: None,
         inner: Mutex::new(SessionInner {
             host_secret_hash: sha256_hex(b"host"),
             pair_code_hash: sha256_hex(b"code"),
@@ -327,4 +328,37 @@ fn the_page_policy_names_only_a_plain_portal_address() {
         assert_eq!(policy(odd), page_policy(&HeaderMap::new()), "{odd}");
     }
     assert!(page_policy(&HeaderMap::new()).ends_with("connect-src 'self'"));
+}
+/// A removed person's desktop went on polling, and the phones paired with it, for up to a day on the session's own secret.
+#[test]
+fn a_session_ends_with_the_sign_in_that_made_it() {
+    let p = common::start();
+    let c = common::crew(&p);
+    let relay = p.portal.as_ref().unwrap().state().inner.relay.clone();
+    let device = json!({"name": "Laptop", "os": "linux", "miniVersion": "1"});
+    let on_a_laptop = |email: &str| {
+        p.ok(p.call("POST", "/auth/login", None, Some(json!({"email": email, "password": "correct horse", "device": device}))))["token"].as_str().unwrap().to_string()
+    };
+    let make = |token: Option<&str>| {
+        let r = p.call("POST", "/relay/sessions", token, Some(json!({"assets": {"index.html": {"base64": ""}}, "snapshot": {},
+            "pairCodeHash": sha256_hex(b"code"), "pairExpiresAt": now_ms() + 60_000})));
+        p.ok(r)["sessionId"].as_str().unwrap().to_string()
+    };
+    let (rahul_laptop, priya_laptop) = (on_a_laptop("rahul@acme.test"), on_a_laptop("priya@acme.test"));
+    let removed = [make(Some(&rahul_laptop)), make(Some(&c.rahul))];
+    let kept = [make(Some(&priya_laptop)), make(Some(&c.priya)), make(None)];
+    let listening = relay.get_session(&removed[0]).unwrap_or_else(|e| panic!("{}", e.0.message)).updates.subscribe();
+    let sweep = || p.rt.block_on(relay.end_signed_out(&p.portal.as_ref().unwrap().state().store, now_ms())).unwrap();
+    assert_eq!(sweep(), 0, "everybody is still signed in");
+
+    p.ok(p.delete(&format!("/orgs/{}/members/{}", c.w.org, c.rahul_id), &c.w.op));
+    assert_eq!(sweep(), 2);
+    assert!(removed.iter().all(|id| relay.get_session(id).is_err()));
+    assert!(kept.iter().all(|id| relay.get_session(id).is_ok()));
+    let mut listening = listening;
+    assert!(matches!(listening.try_recv(), Ok(RelayUpdate::Close)), "a phone that is connected is told");
+
+    // Signing out on the laptop and in again there is no removal: its session goes on.
+    p.ok(p.post("/auth/logout", &priya_laptop, json!({})));
+    assert_eq!(sweep(), 0);
 }

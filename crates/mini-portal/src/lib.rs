@@ -296,7 +296,7 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
     }
 
     // offboarding, expired snapshots, lapsed compute leases, held reports and blocked decisions: see `sweep`
-    tokio::spawn(sweep::run(state.store.clone(), stop.subscribe()));
+    tokio::spawn(sweep::run(state.store.clone(), state.inner.relay.clone(), stop.subscribe()));
     // messages people asked to send later, and reminders of the ones they saved
     tokio::spawn(message_due::run(state.clone(), stop.subscribe()));
 
