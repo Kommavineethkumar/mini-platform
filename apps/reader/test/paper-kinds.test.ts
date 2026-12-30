@@ -31,6 +31,9 @@ describe("a bill", () => {
   it("a sentence that holds both", () => {
     expect(bill("# Invoice 7731", "Please pay £48.00 by 6 January 2027 to avoid a late fee.", "Payable by 6 January 2027")).toMatchObject({ amount: { value: { amount: 48 } }, due: { value: on(2027, 1, 6) } });
   });
+  it("a day that is only said in the sentence that asks for the money", () => {
+    for (const raw of ["$74.50", "74,50 €", "GBP 74.50"]) expect(bill("# Electricity bill", "Bill date: 2 December 2026", ["Amount due", raw], `Please pay ${raw} by 6 January 2027.`)).toMatchObject({ amount: { value: { amount: 74.5 } }, due: { value: on(2027, 1, 6) } });
+  });
   it("a subscription taken by itself, by the words for how often", () => {
     expect(bill("# Your bill", "Bill number: B-20991", ["Monthly plan", "$12.00"], ["Total due", "$12.00"], "Payment will be taken on 2 January 2027 by direct debit.")).toMatchObject({ due: { value: on(2027, 1, 2) }, rhythm: { value: "1 month" }, auto: true });
     expect(bill("# Premium invoice", "Policy number: HX-4410992", "Annual premium", ["Amount payable", "€310.00"], ["Payment due", "15/01/2027"])).toMatchObject({ rhythm: { value: "1 year" }, due: { value: on(2027, 1, 15) } });
