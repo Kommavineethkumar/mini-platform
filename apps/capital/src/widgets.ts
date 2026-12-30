@@ -6,13 +6,14 @@ import { categories, filterBacklog, type Row, weeklyAnalytics, USUAL_CATEGORY } 
 import { type Review, weekStart, weekToOffer } from "./review/reviewModel";
 import { currentHour, dayOf, hourStart } from "./todayGlanceModel";
 import { isOn, leftOf, type Timer } from "./work/workModel";
+import { cut } from "./words";
 
 const APP_ID = "dev.mini.capital";
 const HOUR_MS = 3_600_000;
 /** Where a press goes: to an hour, its page or its close-out, a backlog item, a project, a week's review or a section. Always said, since Capital may be open somewhere else. */
 type Place = { closeHourId: string } | { workHourId: string } | { hourId: string } | { backlogId: string } | { project: string } | { projects: true } | { review: string } | { section: string };
 export const openCapital = (params: Place) => ({ app: APP_ID, view: "main", params });
-export const line = (v: unknown, or: string): string => (typeof v === "string" && v.replace(/\s+/g, " ").trim().slice(0, 140)) || or;
+export const line = (v: unknown, or: string): string => (typeof v === "string" && cut(v.replace(/\s+/g, " ").trim(), 140)) || or;
 export const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 /** "25 min", "2 h 5 min". */
 export const span = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`);

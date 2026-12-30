@@ -7,6 +7,7 @@ import { spanWords } from "../day/around";
 import { toMinutes } from "../dayTime";
 import { addDays, clockWord, overlapsHour, plannedAt } from "../planTimes";
 import { dayOf } from "../todayGlanceModel";
+import { cut, oneLine } from "../words";
 
 export const NAME_MAX = 60, WORDS_MAX = 200, OUTPUT_MAX = 500;
 /** The most hours in one usual day, usual days, days laid at once, and hours one press may plan. */
@@ -21,8 +22,7 @@ export type UsualDay = Row & { name: string; /** Where it stands in the list. */
 export type Repeat = Row & { intention: string; category: string; workMode: string; expectedOutput: string; startTime: string; /** 1 for Monday to 7 for Sunday. */ weekdays: number[]; from: string; until: string };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
-/** One line of plain words. */
-export const oneLine = (v: unknown, max: number): string => str(v).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max);
+export { oneLine };
 export const isDate = (v: unknown): v is string => {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T12:00:00Z`);
@@ -39,7 +39,7 @@ export function usualHour(v: unknown, id: string): UsualHour | null {
   return {
     id: str(r.id).slice(0, 40) || id, startTime: str(r.startTime), intention,
     category: (categories as readonly string[]).includes(str(r.category)) ? str(r.category) : USUAL_CATEGORY,
-    workMode: MODES.includes(str(r.workMode)) ? str(r.workMode) : "human", expectedOutput: str(r.expectedOutput).trim().slice(0, OUTPUT_MAX), ...inProject(r),
+    workMode: MODES.includes(str(r.workMode)) ? str(r.workMode) : "human", expectedOutput: cut(str(r.expectedOutput).trim(), OUTPUT_MAX), ...inProject(r),
   };
 }
 /** Hours in clock order, each with an id of its own. */
@@ -69,7 +69,7 @@ export const sameName = (a: string, b: string): boolean => a.trim().toLocaleLowe
 export function copyName(name: string, days: readonly { name: string }[]): string {
   const base = name.replace(/ \(copy(?: \d+)?\)$/, "");
   for (let n = 1; ; n++) {
-    const end = n === 1 ? " (copy)" : ` (copy ${n})`, next = `${base.slice(0, NAME_MAX - end.length).trimEnd()}${end}`;
+    const end = n === 1 ? " (copy)" : ` (copy ${n})`, next = `${cut(base, NAME_MAX - end.length).trimEnd()}${end}`;
     if (!days.some((d) => sameName(d.name, next))) return next;
   }
 }

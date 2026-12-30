@@ -3,6 +3,7 @@
 import type { Row } from "../core";
 import type { DayEvent } from "../day/read";
 import { hourStart } from "../todayGlanceModel";
+import { oneLine as line } from "../words";
 
 export interface Step { id: string; text: string; done: boolean }
 export const STEPS_MAX = 30, STEP_CHARS = 200, NOTES_MAX = 4000;
@@ -14,7 +15,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const bad = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
 /** One line of plain words. */
-export const oneLine = (v: unknown): string => str(v).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, STEP_CHARS);
+export const oneLine = (v: unknown): string => line(v, STEP_CHARS);
 
 /** The steps of an hour as they can be drawn: what cannot be read is left out, and no two have one id. */
 export function readSteps(v: unknown): Step[] {

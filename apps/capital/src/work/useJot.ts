@@ -3,6 +3,7 @@
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { explain, type Row } from "../core";
+import { cut } from "../words";
 import { NOTES_MAX, readSteps, type Step } from "./workModel";
 
 const WAIT_MS = 900;
@@ -34,7 +35,7 @@ export function useJot(hour: Row, place: string | undefined, saved: () => void) 
     return under.current;
   }, [hour.id, place]);
   const write = (part: Partial<Jot>, soon = false) => {
-    if (part.notes !== undefined) part = { ...part, notes: part.notes.slice(0, NOTES_MAX) };
+    if (part.notes !== undefined) part = { ...part, notes: cut(part.notes, NOTES_MAX) };
     now.current = { ...now.current, ...part }; dirty.current = { ...dirty.current, ...part };
     setJot(now.current); setState("");
     clearTimeout(timer.current);

@@ -2,6 +2,7 @@
 // record with the same id stays as it is. The worker checks every part again, whatever the window sent.
 import { parseBackup, type Backup, type Row } from "./core";
 import type { CapitalUndo } from "./undo";
+import { cut } from "./words";
 
 export const LISTS = ["hours", "backlog", "tasks", "reviews", "usualdays", "repeats", "projects"] as const;
 export type List = (typeof LISTS)[number];
@@ -113,7 +114,7 @@ export interface Added { imported: Counts; skipped: Counts; undo?: CapitalUndo }
 export async function addPart(s: Store, part: Backup, o: { batch: string; name: string; now: number; workspace: unknown }): Promise<Added> {
   const { hours: _h, backlog: _b, tasks: _t, reviews: _w, usualdays: _u, repeats: _r, projects: _p, version: _v, exportedAt: _e, ...rest } = part;
   const held = await lastOf(s), before = await s.read(META_KEY), first = held?.id !== o.batch;
-  const last: Last = first || !held ? { id: o.batch, at: o.now, name: o.name.replace(/\s+/g, " ").trim().slice(0, 120), rows: noRows(), before: before ?? null } : held;
+  const last: Last = first || !held ? { id: o.batch, at: o.now, name: cut(o.name.replace(/\s+/g, " ").trim(), 120), rows: noRows(), before: before ?? null } : held;
   const fresh: [List, Row][] = [], skipped = none();
   for (const l of LISTS) for (const row of part[l] ?? []) {
     if (refused(row) || (await s.row(l, row.id))) { count(skipped, l); continue; }

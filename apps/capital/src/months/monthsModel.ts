@@ -6,6 +6,7 @@ import { categoryShares } from "../patternsMath";
 import { addDays } from "../planTimes";
 import { type CategoryLine, earlierOf, hoursWord, isDate, lineOf } from "../review/reviewModel";
 import { weekOf } from "../weekPlan";
+import { cut } from "../words";
 
 const text = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
 export const scoreOf = (h: Row): number | null => (typeof h.score === "number" && h.score >= 1 && h.score <= 5 ? h.score : null);
@@ -222,7 +223,7 @@ export function lookText(l: Look, today: string, category = "", off?: readonly n
 /** What the Agent is told of a month or a year. */
 export function lookFacts(hours: readonly Row[], period: Period, today: string, category = "") {
   const l = look(byDay(hours), period, today, category);
-  const brief = (h: Row) => ({ id: h.id, date: h.date, result: resultOf(h).slice(0, 200), value: scoreOf(h) });
+  const brief = (h: Row) => ({ id: h.id, date: h.date, result: cut(resultOf(h), 200), value: scoreOf(h) });
   return {
     from: l.from, to: l.to, closed: l.closed.length, open: l.open.length, averageValue: l.average, withOutput: l.withOutput,
     before: l.before.none ? null : { period: l.before.period, closed: l.before.count, averageValue: l.before.average, sameDaysOnly: !l.before.whole },

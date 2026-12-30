@@ -12,6 +12,7 @@
 // shell names times, dates and counts, never what an hour or backlog item is called; the strip inside the pane does.
 import { categories, categoryName, type Row } from "./core";
 import { asExpected, CHANGED_SINCE, undoChanged, undoDeleted, undoMade } from "./undo";
+import { HIDDEN } from "./words";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
@@ -67,7 +68,6 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const LABEL_MAX = 120;
 const NAME_MAX = 40;
-const HIDDEN = /[\p{Cc}\p{Cf}]/gu;
 
 /** What a missing field is called in a sentence. */
 const NEEDS: Record<string, string> = {
@@ -85,7 +85,7 @@ const REQUIRED: Record<CapitalDryAction, readonly string[]> = {
 const UPDATE_FIELDS: readonly [string, string][] = [["title", "title"], ["category", "category"], ["energy", "energy"], ["minutes", "minutes"], ["expectedOutput", "expected output"], ["status", "status"]];
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
-/** One line, invisible characters made visible, long ones cut. */
+/** One line, invisible characters made visible but for the joiners of an emoji, long ones cut. */
 export const short = (s: string, n = NAME_MAX): string => {
   const t = s.replace(HIDDEN, "�").replace(/\s+/g, " ").trim();
   // A cut that lands inside an emoji drops its first half too, so no broken character is shown.

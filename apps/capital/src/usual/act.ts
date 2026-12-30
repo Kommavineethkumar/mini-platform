@@ -7,6 +7,7 @@ import { toMinutes } from "../dayTime";
 import { addDays, freeTime } from "../planTimes";
 import { dayOf } from "../todayGlanceModel";
 import { asExpected, putBack, shown } from "../undo";
+import { cut } from "../words";
 import { copyName, DAYS_MOST, type Fit, fitOf, fits, HOURS_MOST, hoursFrom, inPlaces, inProject, isDate, LAY_MOST, NAME_MAX, oneLine, OUTPUT_MAX, PLAN_MOST, planChange, readDay, readRepeat, type Repeat, REPEAT_DAYS, repeatDates, type RepeatPatch, sameName, saidUsual, startOn, stillToCome, type UsualDay, usualHours, weekdaysOf, WORDS_MAX } from "./model";
 
 type Input = Record<string, unknown>;
@@ -95,7 +96,7 @@ export function usualActions(desk: Desk) {
     if (i.intention !== undefined) { out.intention = oneLine(i.intention, WORDS_MAX); if (!out.intention) throw bad("intention is required"); }
     if (i.category !== undefined) { if (!(categories as readonly unknown[]).includes(i.category)) throw bad(`category must be one of ${categories.join(", ")}`); out.category = String(i.category); }
     if (i.workMode !== undefined) { if (!["human", "agent", "oversight"].includes(String(i.workMode))) throw bad("workMode must be one of human, agent, oversight"); out.workMode = String(i.workMode); }
-    if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw bad("expectedOutput must be words."); out.expectedOutput = i.expectedOutput.trim().slice(0, OUTPUT_MAX); }
+    if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw bad("expectedOutput must be words."); out.expectedOutput = cut(i.expectedOutput.trim(), OUTPUT_MAX); }
     if (i.startTime !== undefined) out.startTime = timeOf(i.startTime);
     return out;
   };

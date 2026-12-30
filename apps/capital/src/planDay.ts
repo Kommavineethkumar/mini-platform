@@ -5,6 +5,7 @@ import { categories, type Row, USUAL_CATEGORY } from "./core";
 import { type Busy, startIn } from "./day/around";
 import { COMMON_WORK, dayHours, freeGaps, HOUR, takenStarts, toMinutes, toTime, type Work, WORK_START } from "./dayTime";
 import { addDays } from "./planTimes";
+import { oneLine } from "./words";
 
 export const PLAN_DAY_KEY = "labsPlanDayHours";
 export const planDayOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.[PLAN_DAY_KEY] === true;
@@ -31,7 +32,7 @@ export interface Idea {
 
 export const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 export const str = (v: unknown): string => (typeof v === "string" ? v : "");
-export const title = (v: unknown): string => str(v).replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+export const title = (v: unknown): string => oneLine(v, TITLE_MAX);
 export const knownCategory = (v: unknown): string | undefined => ((categories as readonly string[]).includes(str(v)) ? str(v) : undefined);
 
 /** The ids of the actions installed apps offer (`actions.invoke/list`). */

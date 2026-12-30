@@ -1,10 +1,10 @@
 // Reading other apps' answers: every one is `unknown`, checked field by field and cut to size. Pure.
 
+import { HIDDEN } from "../words";
+
 export const TITLE_MAX = 80;
 export const rec = (x: unknown): Record<string, unknown> | null => (typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
-// Invisible and direction-changing characters could make another app's words read as ours.
-const HIDDEN = /[\p{Cc}\p{Cf}]/gu;
-/** One line of plain words, cut with "…". */
+/** One line of plain words, cut with "…". Without what is invisible or turns text around: it could make another app's words read as ours. */
 export function line(x: unknown, max = TITLE_MAX): string {
   const t = typeof x === "string" ? x.replace(/\s+/g, " ").replace(HIDDEN, "").trim() : "";
   return t.length <= max ? t : `${t.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;

@@ -8,6 +8,7 @@ import { addDays, clockWord, dayInWords, type Span } from "../planTimes";
 import { twoWeeks } from "../sentences";
 import { dayOf } from "../todayGlanceModel";
 import { slotOn, weekOf } from "../weekPlan";
+import { cut } from "../words";
 
 export const ANSWERS = ["well", "blocked", "change"] as const;
 export type Answer = (typeof ANSWERS)[number];
@@ -39,7 +40,7 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 /** What was sent on, checked: an entry without a name or a place to go is left out. */
 export function readCarried(v: unknown): Carried[] {
   return (Array.isArray(v) ? v : []).flatMap((one): Carried[] => {
-    const { title, to, date, startTime } = rec(one), name = text(title).replace(/\s+/g, " ").trim().slice(0, 120);
+    const { title, to, date, startTime } = rec(one), name = cut(text(title).replace(/\s+/g, " ").trim(), 120);
     if (!name || (to !== "week" && to !== "backlog")) return [];
     return [{ title: name, to, ...(to === "week" && isDate(date) ? { date } : {}), ...(to === "week" && toMinutes(startTime) !== null ? { startTime: String(startTime) } : {}) }];
   }).slice(0, CARRIED_MAX);
@@ -122,23 +123,23 @@ export function headline(f: WeekFacts, over: boolean): string {
 /** Lines from the week itself that may help to begin an answer: one press puts them there. */
 export function starters(f: WeekFacts): Record<Answer, string[]> {
   const closed = f.days.flatMap(d => d.hours).filter(h => h.status === "completed");
-  const line = (v: unknown) => text(v).replace(/\s+/g, " ").trim().slice(0, 140);
+  const line = (v: unknown) => cut(text(v).replace(/\s+/g, " ").trim(), 140);
   const name = (h: Row) => line(h.intention) || line(h.actualActivity);
   const some = (all: string[]) => [...new Set(all.filter(Boolean))].slice(0, 3);
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  const cut = new Map<string, number>();
-  for (const h of closed) if (num(h.interruptions) > 0 && name(h)) cut.set(name(h), (cut.get(name(h)) ?? 0) + num(h.interruptions));
+  const stops = new Map<string, number>();
+  for (const h of closed) if (num(h.interruptions) > 0 && name(h)) stops.set(name(h), (stops.get(name(h)) ?? 0) + num(h.interruptions));
   return {
     well: some(closed.filter(h => num(h.score) >= 4).sort((a, b) => num(b.score) - num(a.score)).map(h => line(h.output) || name(h))),
     blocked: some([
-      ...[...cut].sort((a, b) => b[1] - a[1]).map(([what, n]) => `Interrupted ${n === 1 ? "once" : `${n} times`} during ${what}`),
+      ...[...stops].sort((a, b) => b[1] - a[1]).map(([what, n]) => `Interrupted ${n === 1 ? "once" : `${n} times`} during ${what}`),
       ...closed.filter(h => num(h.score) === 1 || num(h.score) === 2).map(h => `${name(h)}, value ${num(h.score)} of 5`),
     ]),
     change: some(closed.map(h => line(h.followUp))),
   };
 }
 /** `words` with `add` on a line of its own after it. */
-export const withLine = (words: string, add: string): string => (words.trim() ? `${words.trimEnd()}\n${add}` : add).slice(0, ANSWER_MAX);
+export const withLine = (words: string, add: string): string => cut(words.trim() ? `${words.trimEnd()}\n${add}` : add, ANSWER_MAX);
 
 /** The change the person wanted, from the last review before this week that named one. Older than five weeks says nothing any more. */
 export function lastChange(reviews: readonly Review[], from: string): string {
