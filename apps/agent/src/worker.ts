@@ -1842,7 +1842,7 @@ const workCaller = (ctx: WorkerCtx, also: readonly string[] = []) => {
  * One headless bot run in a chat of its own (a task's or a mail thread's), memory off, held to Ask by the loop. Nobody is
  * there to answer an approval: the first action that needs one stops the run, and `needsOwner` says so (never approved).
  */
-async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string, prompt: string, extra: Partial<RunOptions>, ports: Pick<AgentPlatform, "mail" | "work"> = {}, signal?: AbortSignal): Promise<{ runId: string; status: RunStatus; text: string; error?: string; needsOwner: boolean }> {
+async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string, prompt: string, extra: Partial<RunOptions>, ports: Pick<AgentPlatform, "mail" | "work"> = {}, signal?: AbortSignal, onRun?: (runId: string) => void): Promise<{ runId: string; status: RunStatus; text: string; error?: string; needsOwner: boolean }> {
   const base = createWorkerPlatform(ctx, { invokeWaitMs: 0 });
   const ac = new AbortController();
   // the caller's stop (this device no longer holds the task) stops the run too
@@ -1871,6 +1871,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
     conversationId: chatId,
     mustExist: true,
     signal: ac.signal,
+    ...(onRun ? { onRun: (run) => onRun(run.id) } : {}),
     options: {
       tzOffsetMinutes: await personOffsetMinutes(platform.store),
       memoryConfig: cfg.memoryConfig,
@@ -2022,8 +2023,7 @@ async function headlessMail(ctx: WorkerCtx, store: AgentStore, call: PortalCall,
       if (await store.getConversation(id).catch(() => undefined)) await store.withBotLock(id, () => store.modifyConversation(id, (c) => syncThreadSettings(bot, c)), true);
       else await store.saveConversation(mailThreadChat(bot, trigger, Date.now()));
       runs++;
-      const r = await headlessBotRun(ctx, bot, id, prompt, { triggerSource: `mail:${trigger.messageId}`, mail: trigger, ...(trigger.hops ? { handoffDepth: trigger.hops } : {}) }, { mail });
-      onRun(r.runId);
+      const r = await headlessBotRun(ctx, bot, id, prompt, { triggerSource: `mail:${trigger.messageId}`, mail: trigger, ...(trigger.hops ? { handoffDepth: trigger.hops } : {}) }, { mail }, undefined, onRun);
       if (r.needsOwner) owed.push({ botId, messageId: trigger.messageId, members: trigger.members });
       return { runId: r.runId, status: r.status };
     },

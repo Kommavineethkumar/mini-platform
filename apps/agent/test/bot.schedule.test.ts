@@ -3461,6 +3461,25 @@ describe("Bot · work", () => {
       expect(await worker["agent.bot.work.v1"]({ op: "mail" }, x.ctx as never)).toMatchObject({ runs: 0 });
     });
 
+    it("does not answer a mail twice when its run broke after the answer went out", async () => {
+      const x = mailCtx([`bot:${ME}/other`], [reply("msg_0"), end("Answered."), reply("msg_0"), end("Answered again.")]);
+      const id = await botIn(x.ctx);
+      x.setBot(`bot:${ME}/${id}`);
+      // the device's storage takes no more of the run once the answer is out (a full disk), and then recovers
+      let full = true;
+      const cap = x.ctx.cap.bind(x.ctx);
+      x.ctx.cap = async (c: string, op: string, args: any = {}) => {
+        if (full && x.sent.length && c === "storage.kv" && ["set", "compareExchange"].includes(op) && /^(conv|run)/.test(args.key)) throw Object.assign(new Error("disk full"), { code: "storage_full" });
+        return cap(c, op, args);
+      };
+      await worker["agent.bot.work.v1"]({ op: "mail" }, x.ctx as never);
+      expect(x.sent).toHaveLength(1);
+      expect(record(x.kv, id, "msg_0")).toMatchObject({ state: "done", runStatus: "error" });
+      full = false;
+      await worker["agent.bot.work.v1"]({ op: "mail" }, x.ctx as never);
+      expect(x.sent).toHaveLength(1);
+    });
+
     it("never starts for remote mail or the portal's notice with no window open: the one waits, the other is the portal's line", async () => {
       const x = mailCtx(["user:alice@other.test", "system:federation"], []);
       const id = await botIn(x.ctx, { botMailAllow: ["user:alice@other.test" as Address] });

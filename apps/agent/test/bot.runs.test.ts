@@ -770,12 +770,12 @@ describe("Bot · mail-watch", () => {
     }
   }
 
-  function watcher(kv: MemoryKv, mailbox: FakeMailbox, o: { busy?: () => boolean; allow?: Address[]; run?: (prompt: string, t: MailTrigger, onRun: (id: string) => void) => Promise<{ runId: string; status: RunStatus }> } = {}) {
+  function watcher(kv: MemoryKv, mailbox: FakeMailbox, o: { busy?: () => boolean; bots?: () => void; perHour?: number; allow?: Address[]; run?: (prompt: string, t: MailTrigger, onRun: (id: string) => void) => Promise<{ runId: string; status: RunStatus }> } = {}) {
     const runs: { prompt: string; trigger: MailTrigger }[] = [];
-    const bot: Conversation = { id: "bot", bot: true, title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [], ...(o.allow ? { botMailAllow: o.allow } : {}) };
+    const bot: Conversation = { id: "bot", bot: true, title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [], ...(o.allow ? { botMailAllow: o.allow } : {}), ...(o.perHour ? { botMaxRunsPerHour: o.perHour } : {}) };
     const w = new MailWatcher({
       kv, mailbox,
-      bots: async () => [bot],
+      bots: async () => { o.bots?.(); return [bot]; },
       address: (id) => addr(id),
       busy: async () => o.busy?.() ?? false,
       run: async (_id, prompt, t, onRun) => {
@@ -901,6 +901,53 @@ describe("Bot · mail-watch", () => {
       w.stop();
       expect(box.read).toEqual([]);
       expect(await listBotMail(kv, "bot")).toEqual([]);
+    });
+
+    it("gives a message back when its place under the runs per hour could not be written, and runs it at the next look", async () => {
+      const kv = new MemoryKv();
+      const box = new FakeMailbox([message({ id: "m1", seq: 1 })]);
+      const { w, runs } = watcher(kv, box, { perHour: 5 });
+      const swap = kv.compareExchange.bind(kv);
+      let broken = true;
+      kv.compareExchange = async (key, a, b) => { if (broken && key === K.botRate("bot")) throw new Error("storage went away"); return swap(key, a, b); };
+      await w.sync();
+      expect(runs).toHaveLength(0);
+      expect(await listBotMail(kv, "bot")).toEqual([]);
+      broken = false;
+      await w.sync();
+      w.stop();
+      expect(runs.map((r) => r.trigger.messageId)).toEqual(["m1"]);
+    });
+
+    it("keeps a mail the owner started waiting when its place under the runs per hour could not be written", async () => {
+      const kv = new MemoryKv();
+      const box = new FakeMailbox([message({ id: "m1", seq: 1, from: "user:alice" })], ["user:alice", addr("bot")]);
+      const { w, runs } = watcher(kv, box, { perHour: 5 });
+      await w.sync();
+      const swap = kv.compareExchange.bind(kv);
+      let broken = true;
+      kv.compareExchange = async (key, a, b) => { if (broken && key === K.botRate("bot")) throw new Error("storage went away"); return swap(key, a, b); };
+      await expect(w.approve("bot", "m1")).rejects.toThrow("storage went away");
+      expect((await getBotMail(kv, "bot", "m1"))?.state).toBe("waiting");
+      broken = false;
+      expect(await w.approve("bot", "m1")).toBe("ran");
+      w.stop();
+      expect(runs).toHaveLength(1);
+    });
+
+    it("looks again by itself when the bots could not be read", async () => {
+      vi.useFakeTimers();
+      try {
+        const kv = new MemoryKv();
+        const box = new FakeMailbox([message({ id: "m1", seq: 1 })]);
+        let broken = true;
+        const { w, runs } = watcher(kv, box, { bots: () => { if (broken) throw new Error("storage went away"); } });
+        await w.sync();
+        broken = false;
+        await vi.advanceTimersByTimeAsync(61_000);
+        w.stop();
+        expect(runs).toHaveLength(1);
+      } finally { vi.useRealTimers(); }
     });
 
     it("skips the bot's own answers and mail that is not mail", async () => {

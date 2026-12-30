@@ -94,7 +94,7 @@ export class MailWatcher {
   /** Resolves whether any mail had to wait. */
   private async once(): Promise<boolean> {
     let waiting = false;
-    const bots = await this.h.bots().catch((e) => { this.h.log?.("could not list bots for mail", e); return [] as Conversation[]; });
+    const bots = await this.h.bots().catch((e) => { waiting = true; this.h.log?.("could not list bots for mail", e); return [] as Conversation[]; });
     const active: { bot: Conversation; address: BotAddress }[] = [];
     for (const bot of bots) {
       const address = this.h.address(bot.id);
@@ -178,7 +178,9 @@ export class MailWatcher {
     if (bot.botHealth?.circuitOpen || (await this.h.busy(bot.id))) return "wait";
     const claim = await claimBotMail(kv, bot.id, base, now);
     if (!claim.claimed) return settled(claim.record, now) ? "done" : "wait";
-    if (!(await checkBotRateLimit(kv, bot, now, { consume: true })).allowed) {
+    // a limit that could not be read or counted gives the claim back too: one left behind would pass for a mail handled
+    const room = await checkBotRateLimit(kv, bot, now, { consume: true }).catch(async (e) => { await releaseBotMail(kv, bot.id, m.id); throw e; });
+    if (!room.allowed) {
       await releaseBotMail(kv, bot.id, m.id);
       return "wait";
     }
@@ -206,7 +208,8 @@ export class MailWatcher {
     const members = rec.members ?? [m.from, address];
     if (!(await takeWaitingMail(kv, bot.id, messageId, now))) return "gone";
     const again = async () => { await backToWaiting(kv, bot.id, messageId, members); this.h.changed?.(); return "busy" as const; };
-    if (!(await checkBotRateLimit(kv, bot, now, { consume: true })).allowed) return again();
+    const room = await checkBotRateLimit(kv, bot, now, { consume: true }).catch(async (e) => { await again(); throw e; });
+    if (!room.allowed) return again();
     return (await this.start(bot, address, m, { conversation: rec.conversation, members, ...(rec.origins ? { origins: rec.origins } : {}), ...(rec.subject ? { subject: rec.subject } : {}) })) ? "ran" : again();
   }
 
