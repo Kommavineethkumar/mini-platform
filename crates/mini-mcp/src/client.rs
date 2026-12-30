@@ -19,7 +19,8 @@ const CONNECT_MAX: Duration = Duration::from_secs(5 * 60);
 // ---------------------------------------------------------------- blocking HTTP helpers
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().http_status_as_error(false).build().into()
+    // No proxy: Mini is on this computer, and the call carries its token.
+    ureq::Agent::config_builder().http_status_as_error(false).proxy(None).build().into()
 }
 
 fn send(agent: &ureq::Agent, method: &str, url: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration)
@@ -694,6 +695,32 @@ mod tests {
     }
 
     const ACTIONS_BODY: &[u8] = br#"{"actions":[{"id":"a.b.v1","appId":"x","appName":"X"}]}"#;
+
+    /// Many work computers set `HTTPS_PROXY` for every program. Mini is on this computer: the call must go straight to it.
+    #[test]
+    fn a_proxy_in_the_environment_is_not_used_for_mini() {
+        const CHILD: &str = "MINI_MCP_TEST_PROXY_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            // The environment belongs to the whole process, so the check runs in one of its own.
+            let me = std::env::current_exe().unwrap();
+            let out = std::process::Command::new(me)
+                .args(["--exact", "client::tests::a_proxy_in_the_environment_is_not_used_for_mini", "--nocapture"])
+                .envs([(CHILD, "1"), ("HTTPS_PROXY", "http://127.0.0.1:1"), ("HTTP_PROXY", "http://127.0.0.1:1"), ("ALL_PROXY", "http://127.0.0.1:1")])
+                .env_remove("NO_PROXY")
+                .env_remove("no_proxy")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+            return;
+        }
+        let (base, h) = one_shot(
+            format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", ACTIONS_BODY.len()),
+            ACTIONS_BODY,
+        );
+        let answer = send_text(&agent(), "GET", &format!("{base}{ACTIONS_PATH}"), Some("t"), None, Duration::from_secs(5));
+        assert_eq!(answer.expect("the call goes to Mini, not to the proxy").0, 200);
+        h.join().unwrap();
+    }
 
     #[test]
     fn truncated_body_is_an_error_not_empty_success() {
