@@ -14,7 +14,7 @@ export async function startPacedProxy({ bytesPerSecond, mode = "open" }) {
   const own = NAMES.map((n) => process.env[n]).find(Boolean);
   const upstream = own ? new URL(own.includes("://") ? own : `http://${own}`) : null;
   if (upstream && upstream.protocol !== "http:") throw new Error(`paced-proxy: this computer's proxy is ${upstream.protocol}//, and only an http:// one can be passed on to`);
-  let pace = bytesPerSecond;
+  let pace = bytesPerSecond, turnedAway = "";
   const waiting = new Set(), socks = new Set();
   const track = (s) => { socks.add(s); s.on("close", () => socks.delete(s)); s.on("error", () => s.destroy()); };
 
@@ -42,6 +42,7 @@ export async function startPacedProxy({ bytesPerSecond, mode = "open" }) {
     if (mode === "hold") await new Promise((go) => waiting.add(go));
     if (client.destroyed) return;
     const { socket, refused } = mode === "refuse" ? { refused: "502 Bad Gateway" } : await dial(req.url);
+    if (refused && mode !== "refuse") turnedAway = refused;
     if (refused) { client.end(`HTTP/1.1 ${refused}\r\n\r\n`); return; }
     track(socket);
     client.on("close", () => socket.destroy()); socket.on("close", () => client.end());
@@ -61,6 +62,8 @@ export async function startPacedProxy({ bytesPerSecond, mode = "open" }) {
   for (const n of NAMES) delete process.env[n];
   process.env.HTTPS_PROXY = process.env.https_proxy = `http://127.0.0.1:${server.address().port}`;
   return {
+    /** The answer to the last tunnel that this computer itself could not open; empty while every one opened. */
+    turnedAway: () => turnedAway,
     /** Changes what happens to tunnels; any that were held go on under the new mode. */
     set(next, bytes = pace) { mode = next; pace = bytes; if (next !== "hold") { for (const go of waiting) go(); waiting.clear(); } },
     async close() { for (const s of socks) s.destroy(); await new Promise((ok) => server.close(ok)); },

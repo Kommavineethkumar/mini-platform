@@ -1842,7 +1842,10 @@ fn download(work: &Path, art: &Artifact, url: &str, cancel: &AtomicBool, report:
             let mut buf = vec![0u8; 256 * 1024];
             loop {
                 check_cancel(cancel)?;
-                let n = r.read(&mut buf).map_err(|e| format!("The download stopped: {e}"))?;
+                let n = r.read(&mut buf).map_err(|e| {
+                    tracing::warn!(error = %e, "the engine download stopped");
+                    "The download stopped part way. Try again: it goes on from where it was.".to_string()
+                })?;
                 check_cancel(cancel)?;
                 if n == 0 {
                     return Ok(got);
@@ -1878,7 +1881,10 @@ fn download(work: &Path, art: &Artifact, url: &str, cancel: &AtomicBool, report:
             if have > 0 {
                 req = req.header("Range", &format!("bytes={have}-"));
             }
-            let mut resp = req.call().map_err(|e| format!("could not reach the download server: {e}"))?;
+            let mut resp = req.call().map_err(|e| {
+                tracing::warn!(error = %e, "the engine download server could not be reached");
+                "Mini could not reach the download server. Check your connection, then try again.".to_string()
+            })?;
             match resp.status().as_u16() {
                 206 => {
                     let range = format!("bytes {have}-{}/{}", art.size - 1, art.size);
@@ -2999,6 +3005,32 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(pack_root(dir.path(), id)).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(left, [version], "nothing but the published runtime is left");
         assert!(worst < Duration::from_millis(50), "the downloads lock was held {worst:?}");
+    }
+
+    #[test]
+    fn a_download_that_fails_says_so_in_plain_words_and_keeps_what_arrived() {
+        use std::io::{BufRead, BufReader};
+        let d = tempfile::tempdir().unwrap();
+        let art = Artifact { url: String::new(), sha256: String::new(), size: 1000, entry: "chrome".into(), team_id: None, publisher: None };
+        let run = |port: u16| download(d.path(), &art, &format!("http://127.0.0.1:{port}/engine.zip"), &AtomicBool::new(false), &|_, _| {}).unwrap_err();
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert_eq!(run(nobody), "Mini could not reach the download server. Check your connection, then try again.");
+        // A server that goes away half way.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        let half = std::thread::spawn(move || {
+            let (mut client, _) = server.accept().unwrap();
+            let mut asked = BufReader::new(client.try_clone().unwrap());
+            let mut line = String::new();
+            while asked.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n").unwrap();
+            client.write_all(&[7; 400]).unwrap();
+        });
+        assert_eq!(run(port), "The download stopped part way. Try again: it goes on from where it was.");
+        half.join().unwrap();
+        assert_eq!(partial_len(d.path()), 400);
     }
 
     #[test]

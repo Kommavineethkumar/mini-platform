@@ -17,6 +17,7 @@ import { startPacedProxy } from "./paced-proxy.mjs";
 import { renderedText } from "./rendered-text.mjs";
 
 const ID = "dev.mini.engine.chromium";
+const UNREACHABLE = "Mini could not reach the download server. Check your connection, then try again.";
 const FULL = process.env.MINI_E2E_CHROMIUM_FULL === "1";
 // 2 MB a second: a minute and a half for the whole engine, far longer than the steps that look at it running.
 const line = await startPacedProxy({ bytesPerSecond: 2 << 20, mode: "hold" });
@@ -155,10 +156,11 @@ try {
     first = (await engineState()).download;
     if (first?.phase !== "downloading" || first.received > 1 << 20 || Date.now() > end) break;
   }
-  // The host's own words for a tunnel that was turned away, which is what a computer without a way to Google gets here
-  // (paced-proxy.mjs). Anything else the host can say (a missing file, a wrong size, a bad certificate) fails the check below.
-  if (first?.phase === "error" && /^could not reach the download server: CONNECT proxy failed\b/.test(first.error)) {
-    console.log(`  not checked: this computer can't reach the download, so no real bytes from Google were seen\n       ${first.error}`);
+  // Only a computer without a way to Google gets here: the proxy itself was turned away (paced-proxy.mjs). Anything else (a missing
+  // file, a wrong size, a bad certificate) fails the check below.
+  if (first?.phase === "error" && line.turnedAway()) {
+    assert.equal(first.error, UNREACHABLE);
+    console.log(`  not checked: this computer can't reach the download, so no real bytes from Google were seen\n       ${line.turnedAway()}`);
     // The next steps look at a download that is running, so start one that waits for its server.
     line.set("hold");
     await button(frame, /^Try again · \d+ MB$/).click();
@@ -215,7 +217,7 @@ try {
     line.set("refuse");
     await button(frame, /^Download Chromium/).click();
     await title(frame, "Couldn't download Chromium").waitFor({ timeout: 15000 });
-    await frame.getByRole("alert").filter({ hasText: "could not reach the download server" }).waitFor({ timeout: 5000 });
+    await frame.getByRole("alert").filter({ hasText: UNREACHABLE }).waitFor({ timeout: 5000 });
     assert.equal(await frame.locator("progress").count(), 0);
     assert.equal(await renderedText(page.locator("#sub")), "Download failed");
     line.set("hold");
