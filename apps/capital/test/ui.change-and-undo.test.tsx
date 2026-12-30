@@ -452,3 +452,20 @@ it("makes a change once when its button is pressed twice", async () => {
   await typeIn(titled("Title"), "Read the paper"); await submit("Add to backlog");
   expect(kept()).toHaveLength(2);
 });
+
+it("keeps what is typed for the next one while the last one is still being saved", async () => {
+  keep("old", { status: "completed" });
+  await act(async () => render(<App />, host)); await settle();
+  await type("#intention", "First");
+  // The words for the second are written before the first is answered.
+  await act(async () => { named("Plan hour")?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); const el = document.querySelector<HTMLInputElement>("#intention"); if (el) { el.value = "Second"; el.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await settle();
+  expect(document.querySelector<HTMLInputElement>("#intention")?.value).toBe("Second");
+  await press("Backlog");
+  const title = () => document.querySelector<HTMLInputElement>(".plan-form input");
+  await type(".plan-form input", "Item one");
+  await act(async () => { title()?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); const el = title(); if (el) { el.value = "Item two"; el.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await settle();
+  expect(title()?.value).toBe("Item two");
+  expect([...store.values()].map(v => (v as { title?: string }).title).filter(Boolean)).toEqual(["Item one"]);
+});

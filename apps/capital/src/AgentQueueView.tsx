@@ -39,9 +39,12 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
   const chips = QUEUE_FILTERS.filter(f => f.id === "all" || f.id === filter || counts[f.id] > 0);
   const emptyWords = QUEUE_FILTERS.find(f => f.id === filter)?.empty ?? "";
   const titleBox = useRef<HTMLInputElement>(null);
+  // Words written for the next one while this one was being saved are not cleared with it.
+  const typedNow = useRef({ title, instructions });
+  typedNow.current = { title, instructions };
   async function queue() {
     if (!await act("task.queue", {title,instructions})) return;
-    setTitle(""); setInstructions(""); titleBox.current?.focus();
+    if (typedNow.current.title === title) setTitle(""); if (typedNow.current.instructions === instructions) setInstructions(""); titleBox.current?.focus();
   }
   /** The button goes with what it did, and with a filter on the whole row: the keyboard goes on to the row that took its place. */
   const goOn = (at: number) => focusSoon(() => { const rows = list.current?.querySelectorAll<HTMLElement>("article:not([inert])") ?? []; return (rows[Math.min(at, rows.length - 1)] ?? list.current)?.querySelector<HTMLElement>("button, input"); });

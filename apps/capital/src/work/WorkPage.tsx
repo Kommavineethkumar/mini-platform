@@ -80,7 +80,8 @@ export function WorkPage({ hour, work, hours, events, place, onBack, backTo, onC
     const words = thought.trim();
     if (!words || adding) return;
     setAdding(true);
-    if (await onThought(words)) setThought("");
+    // What was typed meanwhile is the next thought.
+    if (await onThought(words)) setThought(now => (now === thought ? "" : now));
     setAdding(false);
     document.getElementById("wk-thought")?.focus();
   };

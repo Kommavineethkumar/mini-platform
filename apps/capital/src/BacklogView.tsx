@@ -63,13 +63,16 @@ export function BacklogView({hours = [], onPlanWeek, onPlanItem = () => {}, dryM
  const openAgain=async (b:Row)=>{
   if (await act("backlog.restore",{item:{...b,status:"open"},expectedUpdatedAt:b.updatedAt},`“${String(b.title)}” is open again${passes({...b,status:"open"}) ? "" : `. ${filtered ? "The filters hide" : "The search hides"} it here`}`)) focusSoon(()=>[...list.current?.querySelectorAll<HTMLElement>("article:not([inert])") ?? []].find(r=>r.dataset.flipKey === String(b.id))?.querySelector<HTMLElement>("button") ?? titleBox.current);
  };
+ // Words written for the next one while this one was being saved are not cleared with it.
+ const typedNow=useRef({title,expectedOutput,due});
+ typedNow.current={title,expectedOutput,due};
  const add=async ()=>{
   if (length === null) { setWrong(MINUTES_WANTED); list.current?.querySelector<HTMLElement>('.plan-form [type="number"]')?.focus(); return; }
   const item = {title:typed?.words ?? title,category,energy,minutes:length,expectedOutput,...(projects.byId(project) ? {project} : {}),...(importance ? {importance} : {}),...(due ? {due} : {})};
   // One that the list does not show would look as if it had not been added.
   if (!await act("backlog.add",item,passes({...item,id:"",status:"open"}) ? undefined : `Added “${item.title.trim()}”. ${filtered ? "The filters hide" : "The search hides"} it here`)) return;
   // Ready for the next one: the words go; the length, category and energy stay, as things listed together are often alike.
-  setTitle("");setExpected("");setDue("");setByHand(false);titleBox.current?.focus();
+  if (typedNow.current.title === title) { setTitle(""); setByHand(false); } if (typedNow.current.expectedOutput === expectedOutput) setExpected(""); if (typedNow.current.due === due) setDue("");titleBox.current?.focus();
  };
  const goOn=(at:number)=>{
   focusSoon(()=>{ const rows=[...list.current?.querySelectorAll("article:not([inert])") ?? []].filter(r=>r.querySelector("button")); return (rows[Math.min(at,rows.length-1)] ?? list.current)?.querySelector<HTMLElement>("button, input"); });

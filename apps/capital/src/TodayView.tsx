@@ -92,20 +92,24 @@ export function TodayView({usualAsked = null, onUsual, work: working, page, load
  drafts.open = selected ? {id:selected, again} : null;
  const closing = hours.find(h=>h.id===selected && (h.status!=="completed" || h.id===again));
  const plannedToday = todays.some(h=>h.status==="planned");
+ // Words written for the next hour while this one was being saved are not cleared with it.
+ const typedNow = useRef({intention, expectedOutput});
+ typedNow.current = {intention, expectedOutput};
+ const clearWords = () => { if (typedNow.current.intention === intention) setIntention(""); if (typedNow.current.expectedOutput === expectedOutput) setExpected(""); };
  const plan = async () => {
   // In the week the new hour can stand anywhere, so it is said by name, with Undo.
   const words = (typed?.words ?? intention).trim();
   if (!await act("hour.plan",{intention:typed ? words : intention,category,workMode:mode,expectedOutput,date,startTime:time,...(forNext ? {project:forNext} : {}),...(forItem?.title === words ? {item:forItem?.id} : {})},span === "week" ? `Planned “${words}” for ${dayInWords(date, day)} at ${clockWord(time)}` : undefined)) return;
   setPlanned(date === day || span === "week" ? "" : `Planned “${words}” for ${dayInWords(date, day)} at ${clockWord(time)}.`);
   // Ready for the next one: the words go, and the time moves on by itself.
-  setIntention(""); setExpected(""); setForNext(""); setPickedTime(null); setPickedDate(null);
+  clearWords(); setForNext(""); setPickedTime(null); setPickedDate(null);
   document.getElementById("intention")?.focus();
  };
  /** The words of the form, from this minute on, with their time running: nothing had to be planned for it. */
  const beginNow = async () => {
   const form = document.querySelector<HTMLFormElement>(".plan-form"), words = (typed?.words ?? intention).trim(), at = new Date();
   if (!words || !working) { document.getElementById("intention")?.focus(); form?.reportValidity(); return; }
-  if (await working.startNow({intention:words,category,workMode:mode,expectedOutput,date:dayOf(at),startTime:toTime(minutesOf(at)),...(forNext ? {project:forNext} : {})}, events)) { setIntention(""); setExpected(""); setForNext(""); setPickedTime(null); setPickedDate(null); }
+  if (await working.startNow({intention:words,category,workMode:mode,expectedOutput,date:dayOf(at),startTime:toTime(minutesOf(at)),...(forNext ? {project:forNext} : {})}, events)) { clearWords(); setForNext(""); setPickedTime(null); setPickedDate(null); }
  };
  // A day with nothing on it yet can start from the last one's plan.
  const last = todays.length === 0 ? lastPlan(hours, new Date(now)) : null;
