@@ -141,11 +141,19 @@ export function parseBlocks(md: string): Block[] {
 }
 
 // --- markdown export / import ------------------------------------------------------------------------------------------------
-const OPEN = { script: "```moldscript", example: "```moldscript example" } as const;
+/** Marks around a script that none of its own lines is: a script may write a code block itself. */
+function fenceFor(source: string): string {
+  const lines = new Set(source.split(/\r\n?|\n/));
+  let fence = "```";
+  while (lines.has(fence)) fence += "`";
+  return fence;
+}
+/** A code block that was not closed would take in the scripts after it. */
+const closed = (text: string): string => (text.split(/\r\n?|\n/).filter((l) => l.startsWith("```")).length % 2 ? `${text}\n\`\`\`` : text);
 
 export function toMarkdown(page: Page): string {
   const parts = page.snippets
-    .map((s) => (s.kind === "text" ? s.source.trim() : `${OPEN[s.kind]}\n${s.source}\n\`\`\``))
+    .map((s) => { if (s.kind === "text") return closed(s.source.trim()); const fence = fenceFor(s.source); return `${fence}moldscript${s.kind === "example" ? " example" : ""}\n${s.source}\n${fence}`; })
     .filter(Boolean);
   return `${[`# ${page.title}`, ...parts].join("\n\n")}\n`;
 }
@@ -162,7 +170,7 @@ export function fromMarkdown(md: string, now = Date.now()): Page {
   let otherFence = false;
   const flush = () => { const t = prose.join("\n").trim(); if (t) snippets.push(newSnippet("text", t)); prose = []; };
   for (let i = h1 ? first + 1 : 0; i < lines.length; i++) {
-    const open = !otherFence && /^```moldscript(\s+example)?\s*$/.exec(lines[i]);
+    const open = !otherFence && /^(`{3,})moldscript(\s+example)?\s*$/.exec(lines[i]);
     const end = !otherFence && isOpening(lines[i]) ? lines.findIndex((l, j) => j > i && l.startsWith("```")) : -1;
     if (end > 0) {
       flush();
@@ -171,8 +179,8 @@ export function fromMarkdown(md: string, now = Date.now()): Page {
     } else if (open) {
       flush();
       const body: string[] = [];
-      for (i++; i < lines.length && lines[i] !== "```"; i++) body.push(lines[i]);
-      snippets.push(newSnippet(open[1] ? "example" : "script", body.join("\n")));
+      for (i++; i < lines.length && lines[i] !== open[1]; i++) body.push(lines[i]);
+      snippets.push(newSnippet(open[2] ? "example" : "script", body.join("\n")));
     } else {
       if (/^```/.test(lines[i])) otherFence = !otherFence;
       prose.push(lines[i]);

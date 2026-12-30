@@ -164,7 +164,8 @@ export default defineWorker<Actions>({
     const existing = findPage(await listPages(store), name);
     const parsed = fromMarkdown(String(markdown ?? ""));
     // The title argument names the page; a leading "# heading" in the markdown does not rename it.
-    const page = { ...parsed, id: existing?.id ?? parsed.id, title: existing?.title ?? name, updated: Date.now() };
+    // What else is known of a page that was there, such as its place at the top of the list, stays.
+    const page = { ...existing, ...parsed, id: existing?.id ?? parsed.id, title: existing?.title ?? name, updated: Date.now() };
     await savePage(store, page);
     return { id: page.id, created: !existing };
   },
