@@ -188,6 +188,7 @@ import type { HeldRows } from "../core/keptRows";
 import { trialStore } from "../core/keptTrial";
 import { type RowsHost, useKeptRows } from "./useKeptRows";
 import { isRenewed, useGained } from "./useGained";
+import { useLazy } from "./useLazy";
 import { useJobTests, withTestsRun } from "./useJobTests";
 import { type TeamHost, useTeamApps } from "./useTeamApps";
 import { type HeldAsk, useOwnCopy } from "./useOwnCopy";
@@ -237,28 +238,6 @@ const loadBuildTogether = () => import("./BuildTogether");
 // The html app engine and the smoke run load on the first ask, not with Builder's first frame.
 const loadEngine = () => import("../core/app/engine");
 const loadSmoke = () => import("./usePreview");
-const moduleCache = new WeakMap<() => Promise<unknown>, unknown>();
-const inflightCache = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
-
-function useLazy<T>(load: () => Promise<T>, active: boolean): T | null {
-  const cached = moduleCache.get(load) as T | undefined;
-  const [mod, setMod] = useState<T | null>(() => cached ?? null);
-  useEffect(() => {
-    if (!active || mod) return;
-    const hit = moduleCache.get(load) as T | undefined;
-    if (hit) { setMod(() => hit); return; }
-    let cancelled = false;
-    let p = inflightCache.get(load) as Promise<T> | undefined;
-    if (!p) {
-      p = load().then((m) => { moduleCache.set(load, m); inflightCache.delete(load); return m; });
-      inflightCache.set(load, p);
-    }
-    void p.then((m) => { if (!cancelled) setMod(() => m); });
-    return () => { cancelled = true; };
-  }, [active, load, mod]);
-  return cached ?? mod;
-}
-
 /** Below this width the working screen is one column: the app on top, the chat under it (plan §2 Working screen). */
 const NARROW_PX = 720;
 /** Under this, at the usual text size, the box to ask and the buttons on both its sides don't fit in one row under the app. */
