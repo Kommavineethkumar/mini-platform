@@ -5,7 +5,7 @@ import { collabScopeKey } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { offerData, type OffersData } from "@mini/sdk/offerData";
 import { addCards, cameOut, changeCard, editCard, findSessions, letIn, letInSessionCards, readOne, startSession, synthesizeSession, takeBack } from "./agentSessions";
-import { addIdea, type Idea, roomPrefix, takeIdeaBack } from "./box";
+import { addIdea, type Idea, type Row, roomPrefix, rowsUnder, takeIdeaBack } from "./box";
 import { KEPT_PREFIX } from "./keptPrefix";
 import { NO_SHELF, readShelf, SHELF_ROOM } from "./shelf";
 import { type Entry, type Item, itemProblem, roomOf, type SessionInfo, SESSIONS_ROOM } from "./model";
@@ -27,8 +27,8 @@ export type CreativeActions = {
   "creative.cards.undo.v1": { input: unknown; output: Awaited<ReturnType<typeof takeBack>> };
 };
 
-/** Sessions of the list, and entries of one session, that one look reads. A larger session says nothing of what it came to. */
-const SESSIONS_MAX = 300, ENTRIES_MAX = 150;
+/** Entries of one session that one look reads. A larger session says nothing of what it came to. */
+const ENTRIES_MAX = 150;
 /** Rows whose cards are read. */
 const READ = 3;
 
@@ -37,9 +37,9 @@ const READ = 3;
 const isPerson = ({ actor: a, task }: WorkerCtx): boolean => !task && (a.kind === "user" || a.kind === "system" || (a.kind === "app" && a.appId === "dev.mini.creative"));
 const personOnly = (ctx: WorkerCtx): void => { if (!isPerson(ctx)) throw Object.assign(new Error("Only you can put an idea in your sessions from here."), { code: "forbidden" }); };
 
-async function entriesAt<T>(ctx: WorkerCtx, room: string, limit: number): Promise<Entry<T>[]> {
+async function entriesAt<T>(ctx: WorkerCtx, room: string, limit?: number): Promise<Entry<T>[]> {
   const prefix = `${room}/e/`;
-  const rows = (await ctx.cap<{ entries?: { key: string; value?: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit }))?.entries ?? [];
+  const rows = limit === undefined ? await rowsUnder(ctx, prefix) : (await ctx.cap<{ entries?: Row[] }>("storage.kv", "getPrefix", { prefix, limit }))?.entries ?? [];
   return rows.flatMap(({ key, value }) => {
     const r = value as { value?: unknown; tomb?: unknown } | null | undefined;
     return r && typeof r === "object" && r.tomb !== true && r.value ? [{ id: key.slice(prefix.length), value: r.value as T }] : [];
@@ -64,7 +64,7 @@ async function look(ctx: WorkerCtx, now: number): Promise<WidgetData> {
   if (!isPerson(ctx)) return sessionsWidget({ rows: [], count: 0, cards: new Map(), own: false, idea: null, now });
   const scope = own ? collabScopeKey("personal", { workspaceId: workspace }) : collabScopeKey(project ? "project" : "workspace", { account, orgId: org, workspaceId: workspace, projectId: project });
   const at = (room: string): string => (own ? roomPrefix(room) : `collab/v1/t/${scope}/${room}`);
-  const [listed, shelf, looked] = await Promise.all([entriesAt<SessionInfo>(ctx, at(SESSIONS_ROOM), SESSIONS_MAX), entriesAt(ctx, at(SHELF_ROOM), SESSIONS_MAX).then(readShelf).catch(() => NO_SHELF), lookedAt(ctx, scope).catch(() => new Map<string, number>())]);
+  const [listed, shelf, looked] = await Promise.all([entriesAt<SessionInfo>(ctx, at(SESSIONS_ROOM)), entriesAt(ctx, at(SHELF_ROOM)).then(readShelf).catch(() => NO_SHELF), lookedAt(ctx, scope).catch(() => new Map<string, number>())]);
   // What was archived is off this list too, unless it is planned again.
   const shown = listed.filter((e) => !shelf.archived.has(e.id) || (e.value.ends ?? 0) > now);
   const { rows, count } = rowsOf(shown, looked, now), cards = new Map<string, Entry<Item>[]>();

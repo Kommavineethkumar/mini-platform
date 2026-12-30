@@ -70,6 +70,29 @@ describe("reading", () => {
     expect(found.sessions[0].cameTo).toBe("Cards lie face down now");
     await expect(run(h, "creative.card.change.v1", { session: "s1", card: "down", lane: "Ideas" })).rejects.toThrow(/face down/);
   });
+  it("keeps what is hidden or face down to itself in a large session too, and leaves a card with votes as it is", async () => {
+    // The rules, the round, the lanes and the votes come after more than a thousand cards in the order of keys.
+    const many = Array.from({ length: 1200 }, (_, i) => card("s1", `c${String(i).padStart(4, "0")}`, "ideas", { at: NOW }));
+    const mine = await run(host(some), "creative.cards.add.v1", { session: "s1", cards: [{ text: "Words of the agent" }] }), id = mine.cards[0].id as string;
+    const h = host(Object.assign({}, some, ...many, card("s1", id, "ideas", { at: NOW, text: "Words of the agent" }), vote("s1", id),
+      at("s.s1", "round", { t: "round", starts: NOW - 1000, ends: NOW + HOUR / 2, by, at: NOW - 1000 }), at("s.s1", "rules", { t: "rules", votes: 3, hidden: true, by, at: 1 })));
+    const read = await run(h, "creative.session.read.v1", { session: "s1" });
+    expect(read).toMatchObject({ faceDown: 1201, votesHidden: true });
+    expect(JSON.stringify(read)).not.toMatch(/Words of (c\d|the)|"votes":/);
+    await expect(run(h, "creative.cards.undo.v1", mine.undo.input)).rejects.toThrow(/got votes/);
+    h.kv.delete("collab/v1/p/s.s1/e/round");
+    await expect(run(h, "creative.card.edit.v1", { session: "s1", card: id, text: "Other words" })).rejects.toThrow(/already has votes/);
+  });
+  it("reaches the newest session on a list of any length", async () => {
+    const h = host(Object.assign({}, ...Array.from({ length: 2600 }, (_, i) => session(`c${String(i).padStart(5, "0")}`, `Weekly ${i}`, NOW - (3000 - i) * HOUR))));
+    expect((await run(h, "creative.sessions.find.v1", { limit: 2 })).sessions.map((s: Any) => s.title)).toEqual(["Weekly 2599", "Weekly 2598"]);
+    expect((await run(h, "creative.session.read.v1", { session: "Weekly 2599" })).session.id).toBe("c02599");
+  });
+  it("says that a reading is not whole only when a card was left out", async () => {
+    const cards = (n: number) => Object.assign({}, session("s1", "Garden", NOW), ...Array.from({ length: n }, (_, i) => card("s1", `c${String(i).padStart(3, "0")}`)));
+    expect(await run(host(cards(100)), "creative.session.read.v1", { session: "s1" })).not.toHaveProperty("incomplete");
+    expect(await run(host(cards(101)), "creative.session.read.v1", { session: "s1" })).toMatchObject({ incomplete: true });
+  });
   it("lists decisions and what is still open across sessions", async () => {
     const h = host({ ...some, ...session("m", "Weekly", NOW - 2 * HOUR, { kind: "meeting" }), ...card("m", "act", "actions"), ...session("k", "Hack", NOW - 3 * HOUR, { kind: "build" }), ...card("k", "todo1", "todo"), ...card("k", "done1", "done") });
     const items = async (i: object) => (await run(h, "creative.outcomes.list.v1", i)).items.map((x: Any) => x.card);
@@ -107,6 +130,9 @@ describe("changing", () => {
     await expect(undo(h, moved)).rejects.toThrow(/since/);
     h.kv.set(`collab/v1/p/s.s1/e/v:${one.id}:me`, { value: { t: "vote", card: one.id, by, at: 6 }, seq: 9 });
     await expect(undo(h, added)).rejects.toThrow(/since/);
+    h.kv.set(`collab/v1/p/s.s1/e/v:${one.id}:me`, { tomb: true, seq: 10, by: "me", at: 7 });
+    h.kv.set("collab/v1/p/s.s1/e/link1", { value: { t: "link", from: "a", to: one.id, by, at: 8 }, seq: 11 });
+    await expect(undo(h, added)).rejects.toThrow(/a link/);
     expect(Object.keys(live(h, "s.s1"))).toContain(added.cards[1].id);
     // Undo reaches only what the Agent added.
     await expect(run(h, "creative.cards.undo.v1", { session: "s1", cards: { b: "Words of b" } })).rejects.toThrow(/cannot be taken back/);

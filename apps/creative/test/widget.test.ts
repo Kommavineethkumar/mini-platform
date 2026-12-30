@@ -40,6 +40,11 @@ describe("Your sessions", () => {
     expect(d.items?.[1]?.open?.params).toEqual({ session: "old", title: "Summer trip", kind: "brainstorm" });
   });
 
+  it("leads with the newest session on a long list too, and puts an idea there", async () => {
+    const now = Date.now(), d = await look(make(Object.assign({}, ...Array.from({ length: 400 }, (_, i) => session(`c${String(i).padStart(5, "0")}`, `Weekly ${i}`, now - (500 - i) * HOUR)))));
+    expect([d.items?.[0]?.title, d.value, d.add?.input]).toEqual(["Weekly 399", 400, { session: "c00399" }]);
+  });
+
   it("does not say how many cards lie face down while a writing round is on", async () => {
     const now = Date.now();
     const d = await look(make({ ...session("s1", "Quiet", now), ...card("s1", "a", "ideas", { at: now }), ...at("s.s1", "round", { t: "round", starts: now - 1000, ends: now + HOUR / 2, by, at: now - 1000 }) }));

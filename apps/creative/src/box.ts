@@ -28,6 +28,21 @@ export function readNote(raw: unknown, now: number): BoxNote | null {
 
 export const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
 
+export interface Row { key: string; value?: unknown }
+/** The most rows one `getPrefix` answers with, and one `getMany` takes (the host's own limits). */
+const PAGE = 2000, MANY = 500;
+/** Everything stored under `prefix`. Rows come by the order of their keys, so a part of them is not the newest, nor all that says what is hidden. */
+export async function rowsUnder(ctx: WorkerCtx, prefix: string): Promise<Row[]> {
+  const rows = (await ctx.cap<{ entries?: Row[] }>("storage.kv", "getPrefix", { prefix, limit: PAGE }))?.entries ?? [];
+  if (rows.length < PAGE) return rows;
+  const have = new Set(rows.map((r) => r.key)), keys = ((await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix }))?.keys ?? []).filter((k) => !have.has(k));
+  for (let i = 0; i < keys.length; i += MANY) {
+    const { values } = await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: keys.slice(i, i + MANY) });
+    rows.push(...Object.entries(values ?? {}).map(([key, value]) => ({ key, value })));
+  }
+  return rows;
+}
+
 /** Writes one entry of a personal room as the SDK's own driver does (sdk/js/src/collab.ts, `personalDriver`): the record, and where the room is up to. */
 async function put(ctx: WorkerCtx, { room, id, value }: BoxWrite, at: number): Promise<void> {
   const prefix = roomPrefix(room), old = await get(ctx, `${prefix}/meta`), meta = isRecord(old) ? old : { v: 1 };
@@ -69,7 +84,7 @@ export async function takeIdeaBack(ctx: WorkerCtx, input: Partial<Record<keyof I
   const { session, card, started } = input ?? {};
   if (typeof session !== "string" || !SESSION_ID.test(session) || typeof card !== "string" || !/^w[a-z0-9]{8,30}$/.test(card)) throw refuse("This idea cannot be found.");
   const prefix = `${roomPrefix(roomOf(session))}/e/`;
-  const rows = (await ctx.cap<{ entries?: { key: string; value?: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: 500 }))?.entries ?? [];
+  const rows = await rowsUnder(ctx, prefix);
   const live = rows.filter((r) => isRecord(r.value) && r.value.tomb !== true), mine = live.find((r) => r.key === prefix + card);
   if (!mine) return { removed: false };
   const value = (mine.value as { value?: unknown }).value;
