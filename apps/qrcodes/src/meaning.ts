@@ -103,7 +103,7 @@ function when(v: string | undefined, zone: string | undefined, ends: string | un
 }
 function event(text: string): Meaning {
   // Only the event itself: a calendar around it holds days of its own, such as those the clocks change on, and so does a reminder in it.
-  const own = text.replace(/\r?\n[ \t]/g, ""), body = (/^BEGIN:VEVENT[^]*?(?=^END:VEVENT|(?![^]))/im.exec(own)?.[0] ?? own).replace(/^BEGIN:VALARM[^]*?^END:VALARM/gim, "");
+  const own = text.replace(/\r?\n[ \t]/g, ""), body = (/^BEGIN:VEVENT[\s\S]*?(?=^END:VEVENT|(?![\s\S]))/im.exec(own)?.[0] ?? own).replace(/^BEGIN:VALARM[\s\S]*?^END:VALARM/gim, "");
   const row = (k: string) => new RegExp(`^${k}([^:\\r\\n]*):(.*)$`, "im").exec(body), get = (k: string) => { const said = row(k)?.[2]; return said && unmarked(said); }, zone = (k: string) => /;TZID="?([^;:"]+)/i.exec(row(k)?.[1] ?? "")?.[1];
   const what = get("SUMMARY") ?? "", starts = get("DTSTART");
   return { kind: "text", other: "event", title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(starts, zone("DTSTART"))], ["Ends", when(get("DTEND"), zone("DTEND"), starts)], ["Place", get("LOCATION")], ["Note", get("DESCRIPTION")]), warnings: [], fields: { text } };
