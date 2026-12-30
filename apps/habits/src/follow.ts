@@ -3,7 +3,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type Habit, type Mark, pausedOn, planOn, type Ticker } from "./core";
 import { dateText, localDay, parseDate } from "./days";
-import { changeMark, claim, readHabits } from "./store";
+import { changeMark, claim, type Found, readHabits, unclaim } from "./store";
 
 /** What Habits asks each app, and may ask it. */
 export const ASKS: Record<Ticker, { action: string; input: object }> = {
@@ -51,7 +51,7 @@ async function ask(ctx: WorkerCtx, app: Ticker): Promise<Done[]> {
   try { return readDone(app, await Promise.race([ctx.invoke(ASKS[app].action, ASKS[app].input), late])); } catch { return []; } finally { clearTimeout(timer); }
 }
 
-export interface Followed { id: string; name: string; app: Ticker; date: string; was: number; amount: number; of: number; unit: string }
+export interface Followed { id: string; name: string; app: Ticker; date: string; was: number; amount: number; of: number; unit: string; /** The day was skipped before. */ skipped?: boolean }
 
 /** Ticks what was done and not counted yet, and says what changed. A tick the person took back stays off until they do more. */
 export async function follow(ctx: WorkerCtx, today: number): Promise<Followed[]> {
@@ -60,13 +60,15 @@ export async function follow(ctx: WorkerCtx, today: number): Promise<Followed[]>
   const done = new Map(await Promise.all(apps.map(async (app) => [app, await ask(ctx, app)] as const)));
   const found = habits.flatMap((h) => [...countsFor(h, done.get(h.ticksWith?.app as Ticker) ?? [], today)].map(([day, n]) => ({ id: h.id, day, n })));
   if (!found.length) return [];
-  const out: Followed[] = [];
-  for (const { id, day, n } of await claim(ctx, habits.map((h) => h.id), found, today - DAYS + 1)) {
-    const h = habits.find((x) => x.id === id) as Habit, plan = planOn(h, day);
-    let was = 0, amount = 0;
-    await changeMark(ctx, h, day, (mark) => { const next = followed(h, day, mark, n); was = mark.n; amount = next.n; return next; });
-    if (amount !== was) out.push({ id, name: h.name, app: h.ticksWith?.app as Ticker, date: dateText(day), was, amount, of: plan.amount, unit: plan.unit });
+  const out: Followed[] = [], failed: Found[] = [];
+  for (const more of await claim(ctx, habits.map((h) => h.id), found, today - DAYS + 1)) {
+    const { id, day, n } = more, h = habits.find((x) => x.id === id) as Habit, plan = planOn(h, day);
+    let was = 0, amount = 0, skipped = false;
+    // One that cannot be written, such as a year that could not be read, keeps no other habit from its tick.
+    try { await changeMark(ctx, h, day, (mark) => { const next = followed(h, day, mark, n); was = mark.n; amount = next.n; skipped = mark.skip; return next; }); } catch { failed.push(more); continue; }
+    if (amount !== was) out.push({ id, name: h.name, app: h.ticksWith?.app as Ticker, date: dateText(day), was, amount, of: plan.amount, unit: plan.unit, ...(skipped ? { skipped } : {}) });
   }
+  if (failed.length) await unclaim(ctx, failed);
   return out;
 }
 

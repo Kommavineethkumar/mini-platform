@@ -171,7 +171,8 @@ export function App() {
   }
 
   const look = async () => { const { ticked } = await send("habits.follow.v1", {}); if (ticked.length) await load(); return ticked; };
-  const onFollowed = (ticked: Followed[]) => toast(followedText(ticked, dateText(today), (date) => longDate(parseDate(date) ?? today, today)), () => Promise.all(ticked.map((t) => run("habits.tick.v1", { id: t.id, date: t.date, amount: t.was }))));
+  // Taken off again by as much as it added, so what the person ticked since stays.
+  const onFollowed = (ticked: Followed[]) => toast(followedText(ticked, dateText(today), (date) => longDate(parseDate(date) ?? today, today)), () => Promise.all(ticked.map((t) => run("habits.tick.v1", { id: t.id, date: t.date, add: t.was - t.amount, ...(t.skipped ? { skip: true } : {}) }))));
   useFollow(all.some((h) => h.ticksWith && h.status !== "stopped"), look, onFollowed);
 
   const onTick: OnTick = (h, input, amount) => {

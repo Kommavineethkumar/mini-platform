@@ -116,6 +116,15 @@ export async function claim(ctx: WorkerCtx, ids: readonly string[], found: reado
   });
 }
 
+/** Those that were claimed and could not be ticked: counted again the next time. */
+export async function unclaim(ctx: WorkerCtx, failed: readonly Found[]): Promise<void> {
+  await change(ctx, COUNTED, (stored) => {
+    const was = (stored as { habits?: Counted } | undefined)?.habits ?? {}, again = new Set(failed.map((f) => `${f.id} ${dateText(f.day)}`));
+    const habits: Counted = Object.fromEntries(Object.entries(was).map(([id, days]) => [id, Object.fromEntries(Object.entries(days).filter(([d]) => !again.has(`${id} ${d}`)))]));
+    return { store: { v: 1, habits }, answer: null };
+  });
+}
+
 const DAYS_OFF = "daysoff";
 export const readDaysOff = async (ctx: WorkerCtx): Promise<DaysOff[]> => daysOffIn(await get(ctx, DAYS_OFF));
 /** Changes the days off, with what `next` answers beside the new list. */

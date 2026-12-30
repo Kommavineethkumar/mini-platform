@@ -62,6 +62,15 @@ describe("a habit that ticks itself", () => {
     block("Read", 15); expect(await follow()).toEqual([]);
     expect(await now(h.id)).toMatchObject({ amount: 45 });
   });
+  it("ticks the others when the year of one cannot be read, and that one once it can be", async () => {
+    const draw = await add({ name: "Draw", ticksWith: { app: "focus" } }), write = await add({ name: "Write", ticksWith: { app: "focus" } });
+    host.kv.set(`ticks:${draw.id}:2026`, { v: 9, marks: [] });
+    block("Chapter two", 25);
+    expect(await follow()).toMatchObject([{ name: "Write" }]);
+    expect(await now(write.id)).toMatchObject({ state: "done" });
+    host.kv.set(`ticks:${draw.id}:2026`, { v: 1, days: {}, skipped: [] });
+    expect(await follow()).toMatchObject([{ name: "Draw" }]);
+  });
   it("stays as the person left it when they take the tick back, until they do more", async () => {
     const h = await add({ name: "Spanish", ticksWith: { app: "flashcards" } });
     answers("Verbs", 4); await follow();

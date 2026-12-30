@@ -1244,7 +1244,8 @@
                 "was": {"type": "integer"},
                 "amount": {"type": "integer"},
                 "of": {"type": "integer"},
-                "unit": {"type": "string"}
+                "unit": {"type": "string"},
+                "skipped": {"type": "boolean", "description": "The day was skipped before"}
               },
               "required": ["id", "name", "app", "date", "was", "amount", "of", "unit"]
             }
