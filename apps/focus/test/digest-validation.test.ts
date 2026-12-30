@@ -25,6 +25,7 @@ function fake() {
   // biome-ignore lint/suspicious/noExplicitAny: results are read loosely here; each test asserts the shape it expects
   const w = worker as unknown as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<any>>;
   return {
+    keep: (key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value }),
     call: (n: string, i: Record<string, unknown> = {}) => {
       const handler = w[n];
       if (!handler) throw new Error(`the worker has no ${n} handler`);
@@ -161,6 +162,16 @@ describe("aggregate digest", () => {
       return f.call("focus.session.digest.v1", { days: 7 });
     });
     expect(gap.streakDays).toBe(1);
+  });
+  it("a streak is as long as it is, however few days are asked for", async () => {
+    const [week, day] = await withTime(async () => {
+      const f = fake(), blocks = Array.from({ length: 75 }, (_, i) => new Date(Date.UTC(2026, 2, 10 - i, 9)).toISOString());
+      await f.keep("focus.digests", blocks.map((at) => ({ id: at, title: "Write", startedAt: at, completedAt: at, plannedMin: 25, focusedMin: 25, summary: "" })));
+      return [await f.call("focus.session.digest.v1", { days: 7 }), await f.call("focus.session.digest.v1", { days: 60 })];
+    });
+    expect(week.streakDays).toBe(75);
+    expect(week.totals.completed).toBe(7);
+    expect(day.streakDays).toBe(75);
   });
   it("counts the day the clocks went forward when the summary is read just after midnight", async () => {
     const prior = process.env.TZ;
