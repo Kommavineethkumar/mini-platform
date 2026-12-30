@@ -1,8 +1,12 @@
 // What people do to a session's lanes, each as one step with its own Undo: another name, colour or place, a new lane, one taken
 // off and one brought back. What is written is worked out in laneItems.ts.
+//
+// Each write says what it was made from (`base`), so two changes of one lane made at the same time, or by someone who was offline,
+// both count. Only where both changed the same thing does the one that came first stay.
 import { useCallback, useMemo, useRef } from "preact/hooks";
+import { CollabConflictError } from "@mini/sdk";
 import type { Room } from "./rooms";
-import { addLane, bringLaneBack, changeLane, laneEntryId, layoutOf, moveLane, newLaneId, removeLane, takerOf, type Color, type LaneItem, type LaneWrite, type Layout } from "./laneItems";
+import { addLane, bringLaneBack, changeLane, itemNow, laneEntryId, layoutOf, moveLane, newLaneId, removeLane, takerOf, type Color, type LaneItem, type LaneWrite, type Layout } from "./laneItems";
 import { cardCount, type Item, type Kind, type Person } from "./model";
 import type { Removed } from "./undo";
 
@@ -26,8 +30,19 @@ export interface LaneTools {
   removable: (id: string) => boolean;
 }
 
-const same = (a: Item | undefined, b: LaneItem): boolean =>
-  a?.t === "lane" && a.title === b.title && a.color === b.color && a.pos === b.pos && a.gone === b.gone;
+const FIELDS = ["title", "color", "pos", "gone"] as const;
+type Part = Partial<Pick<LaneItem, (typeof FIELDS)[number]>>;
+/** What `next` has other than `was`: all that a change is about. */
+const changedIn = (was: LaneItem, next: LaneItem): (typeof FIELDS)[number][] => FIELDS.filter((k) => was[k] !== next[k]);
+const pick = (v: LaneItem, keys: readonly (typeof FIELDS)[number][]): Part => Object.fromEntries(keys.map((k) => [k, v[k]]));
+/** Whether a lane still has what a change made of it. */
+const has = (v: Item | undefined, part: Part): boolean => v?.t === "lane" && FIELDS.every((k) => part[k] === undefined || part[k] === v[k]);
+
+/** What to say of a change of a lane that was refused later, since someone else changed the same thing first. Null when nothing was lost by it. */
+export function laneOvertaken(mine: Item, theirs: Item | undefined): string | null {
+  if (mine.t !== "lane" || theirs?.t !== "lane" || has(theirs, mine)) return null;
+  return mine.title !== theirs.title ? `Someone else renamed this lane first, so it is called “${theirs.title}” and not “${mine.title}”.` : `Someone else changed the lane “${theirs.title}” first, so your change of it did not count.`;
+}
 
 export function useLaneTools({ on, room, kind, layout, me, cardsIn, isFree, track, failed, offerUndo, dropUndo, notice, said }: {
   on: boolean;
@@ -54,27 +69,48 @@ export function useLaneTools({ on, room, kind, layout, me, cardsIn, isFree, trac
   const write = useCallback((writes: readonly LaneWrite[], text: string | null) => {
     const r = now.current.room;
     if (!r || r.readOnly || writes.length === 0) return;
-    const was = writes.map((w) => ({ ...w, old: r.get(w.id)?.value }));
+    const here = layoutOf(r.entries(), now.current.kind);
+    const was = writes.map(({ id, value }) => {
+      const stored = r.get(id)?.value, old = stored?.t === "lane" ? stored : undefined, own = old ?? itemNow(here, id.slice(laneEntryId("").length), value.by, value.at);
+      // Who and when stay as they were unless the lane goes or comes back, or two changes at once would never agree on them.
+      const keys = own ? changedIn(own, value) : [], next = own && !keys.includes("gone") ? { ...value, by: own.by, at: own.at } : value;
+      return { id, value: next, old, from: own, keys };
+    }).filter((w) => !w.from || w.keys.length > 0);
     const shown = text === null ? null : offerUndo(r, {
       text, items: [], failed: "The lanes were not put back",
       restore: async () => {
-        const mine = was.filter((w) => same(r.get(w.id)?.value, w.value));
+        const mine = was.flatMap((w) => { const v = r.get(w.id)?.value; return v?.t === "lane" && has(v, w.from ? pick(w.value, w.keys) : w.value) ? [{ ...w, is: v }] : []; });
         if (mine.length === 0) { now.current.notice(LANE_PASSED); return false; }
         const at = Date.now();
-        await r.batch(mine.map(({ id, value, old }) => {
-          if (old?.t === "lane") return { op: "set" as const, id, value: { ...old, by: now.current.me, at } };
+        await r.batch(mine.map(({ id, value, old, from, keys, is }) => {
+          // Only what this step changed goes back. A lane nobody had touched before, nor since, has no entry again.
+          if (from && (old || !has(is, value))) return { op: "set" as const, id, value: { ...is, ...pick(from, keys), ...(keys.includes("gone") ? { by: now.current.me, at } : {}) }, base: is };
           // A lane that is new goes; one that holds cards by now is taken off as any other, so they stay in sight.
           const lane = id.slice(laneEntryId("").length), layoutHere = layoutOf(r.entries(), now.current.kind);
-          const to = value.gone === "" && now.current.cardsIn(lane) > 0 && lane.startsWith("own-") ? takerOf(layoutHere, lane, now.current.isFree) : null;
-          return to ? { op: "set" as const, id, value: { ...value, gone: to.id, by: now.current.me, at } } : { op: "del" as const, id };
+          const to = is.gone === "" && now.current.cardsIn(lane) > 0 && lane.startsWith("own-") ? takerOf(layoutHere, lane, now.current.isFree) : null;
+          return to ? { op: "set" as const, id, value: { ...is, gone: to.id, by: now.current.me, at }, base: is } : { op: "del" as const, id, seen: true as const };
         }));
         now.current.said("The lanes are as they were.");
         return true;
       },
     });
-    track(r.batch(writes.map((w) => ({ op: "set" as const, id: w.id, value: w.value })))).catch((e: unknown) => {
+    const done = (w: (typeof was)[number]) => has(r.get(w.id)?.value, w.from ? pick(w.value, w.keys) : w.value);
+    const op = ({ id, value, from }: (typeof was)[number]) => ({ op: "set" as const, id, value, ...(from ? { base: from } : {}) });
+    // The portal joins nothing to a lane it has no entry of. So that one goes as new, and is joined to theirs if somebody was first.
+    const first = was.map((w) => (w.from && !w.old ? { op: "set" as const, id: w.id, value: w.value, ifSeq: 0 } : op(w)));
+    track(r.batch(first).then(async () => {
+      // Kept on this device for now, where nobody can say yet who was first: it waits with what it was made from.
+      const waits = was.filter((w) => w.from && !w.old && r.get(w.id)?.pending && has(r.get(w.id)?.value, w.value));
+      if (waits.length > 0) await r.batch(waits.map(op));
+    }, async (e: unknown) => {
+      const again = e instanceof CollabConflictError ? was.filter((w) => w.from && !w.old && r.get(w.id) && !done(w)) : [];
+      if (again.length > 0) await r.batch(again.map(op));
+      // Also as asked when someone else made the very same change a moment earlier.
+      if (!was.every(done)) throw e;
+    })).catch((e: unknown) => {
       if (shown?.()) dropUndo();
-      failed(LANE_FAILED)(e);
+      const late = was.map((w) => laneOvertaken(w.value, r.get(w.id)?.value)).find((t) => t !== null);
+      if (late && e instanceof CollabConflictError) now.current.notice(late); else failed(LANE_FAILED)(e);
     });
   }, [offerUndo, dropUndo, track, failed]);
 

@@ -206,7 +206,7 @@ import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { layoutOf, shownLane as laneShownIn } from "./laneItems";
 import { shapeOf } from "./laneShape";
 import { EDIT_LANES, LaneMenu, LaneNameField, LanesSheet, NewLane, useLaneDrag, useLaneSlide } from "./LaneEdit";
-import { useLaneTools, type LaneTools } from "./useLaneTools";
+import { laneOvertaken, useLaneTools, type LaneTools } from "./useLaneTools";
 import { LanesHere } from "./lanesHere";
 import { seededNotice, type SeedCard } from "./talkOver";
 import { cardShare, followUpShare, pickedShare, pickedTaskCards, recapShare, taskCards, tasksShare, weekOn, type NextCard, type Share } from "./nextJobs";
@@ -4121,6 +4121,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         }
       }),
       room?.subscribe("conflict", ({ id, mine, theirs }) => {
+        // A lane changed while offline: nothing else says that it did not count.
+        const lane = mine && laneOvertaken(mine, theirs.value);
+        if (lane) setNotice({ tone: "error", text: lane });
         const text = held.get(id);
         if (text === undefined) return;
         held.delete(id);

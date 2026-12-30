@@ -144,7 +144,7 @@ export function shownLane(layout: Layout, lane: string): string {
 export interface LaneWrite { id: string; value: LaneItem }
 
 /** What a lane's entry holds now, or would hold for a lane nobody has touched. */
-function itemNow(layout: Layout, id: string, by: Person, at: number): LaneItem | null {
+export function itemNow(layout: Layout, id: string, by: Person, at: number): LaneItem | null {
   const lane = layout.lanes.find((l) => l.id === id), gone = lane ? undefined : layout.gone.find((l) => l.id === id);
   const pos = layout.pos.get(id);
   if ((!lane && !gone) || pos === undefined) return null;
