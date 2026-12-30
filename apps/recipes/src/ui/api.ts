@@ -305,6 +305,7 @@ export const api = {
     const was = await mini.kv.get<Routine>(KEY.routine + id).catch(() => null);
     await mini.kv.delete(KEY.routine + id);
     await mini.kv.delete(KEY.history + id);
+    await mini.kv.delete(KEY.window + id).catch(() => {});
     if (was?.when || was?.triggerOnEvent) await arm(id).catch(() => {}); // it is gone, so this only tidies up (the worker does it later otherwise)
   },
 };

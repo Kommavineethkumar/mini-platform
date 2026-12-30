@@ -611,7 +611,7 @@ async function noteSchedule(ctx: WorkerCtx, noteId: string) {
  */
 async function removeNoteRoutine(ctx: WorkerCtx, r: Routine) {
   await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found" && errCode(e) !== "forbidden") throw e; });
-  await Promise.all([kv.del(ctx, KEY.routine + r.id), kv.del(ctx, KEY.history + r.id), kv.del(ctx, KEY.manual + r.id), kv.del(ctx, KEY.noteDef + r.id), clearDeferral(ctx, r.id)]);
+  await Promise.all([kv.del(ctx, KEY.routine + r.id), kv.del(ctx, KEY.history + r.id), kv.del(ctx, KEY.manual + r.id), kv.del(ctx, KEY.window + r.id), kv.del(ctx, KEY.noteDef + r.id), clearDeferral(ctx, r.id)]);
 }
 
 // ---------------------------------------------------------------- firing
@@ -947,6 +947,13 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
     if (deferredRetry) await clearDeferral(ctx, id);
     return skip("The routine is paused.");
   }
+  // The host starts a window again when Mini stopped before it had an answer (schedule.rs `drain`). Its steps were begun, and
+  // are not done twice: the history has that run, or that it was cut off with its "Try again". (A bot's check-in: the Agent knows.)
+  if (window !== undefined && !manual && !isHeartbeat(routine) && (await kv.get<number>(ctx, KEY.window + id)) === window) {
+    const rec = skip(RAN_ALREADY);
+    await afterScheduledFire(ctx, id, rec, { reregister: true, held: true, slot: window });
+    return rec;
+  }
   // An entry the host kept from when it ran at a time: it waits for something now, and nothing happened.
   if (routine.when && !manual) return skip("Nothing happened for it to start from.");
   // All routines are paused: only the person's own press runs one. What a time gone by belongs to is known from its window or
@@ -1030,6 +1037,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, f: Firing = {}): Promise<
       }
     }
     if (!held && deferredRetry) await clearDeferral(ctx, id);
+    if (!held && window !== undefined) await kv.set(ctx, KEY.window + id, window).catch((e: unknown) => ctx.log("window not kept", errText(e)));
     if (!held && isOnce(routine)) {
       // Off before it runs, so a run cut short never comes again.
       const done = onceDone(routine, started);
@@ -2830,6 +2838,7 @@ export default withWholeText(defineWorker<RecipesActions>({
       kv.del(ctx, KEY.routine + r.id),
       kv.del(ctx, KEY.history + r.id),
       kv.del(ctx, KEY.manual + r.id),
+      kv.del(ctx, KEY.window + r.id),
       kv.del(ctx, EVENT_KEY + r.id),
       kv.del(ctx, KEY.noteDef + r.id),
       clearDeferral(ctx, r.id),

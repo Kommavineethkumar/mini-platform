@@ -1,7 +1,7 @@
 // Schedules read from the calendar: every month, every few weeks, once (src/calendar.ts, joined to core.ts and worker.ts).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarNote, dayInMonth, readDay, readMonthOn, writeMonthOn } from "../src/calendar";
-import { type Routine, type ScheduleForm, KEY, describeSchedule, formatWhen, hostSchedule, localParts, nextRoutinesWidget, nextRuns, prevRun, scheduleFromArgs, validateSchedule, zonedParts } from "../src/core";
+import { type Routine, type RunRecord, type ScheduleForm, KEY, describeSchedule, formatWhen, hostSchedule, localParts, nextRoutinesWidget, nextRuns, prevRun, scheduleFromArgs, validateSchedule, zonedParts } from "../src/core";
 import { routinesScreen } from "../src/launcherScreen";
 import { keepOnce, onceLine, onceOver, overProblem } from "../src/once";
 import { readRoutineStart, whenArgs } from "../src/offer";
@@ -148,6 +148,41 @@ async function onceRoutine(over: { fail?: boolean; respectFocus?: boolean; focus
   const runs = () => f.invoked.filter((i) => i.action === "notes.create.v1").length;
   return { ...f, id: routine.id, kept, fire, toasts, runs };
 }
+
+describe("a window the host starts again, because Mini stopped before it had an answer", () => {
+  async function monthlyRoutine(invoke: (n: number) => unknown) {
+    vi.useFakeTimers({ now: NOW - 86_400_000, toFake: ["Date"] });
+    let n = 0;
+    const f = fakeCtx({ cas: true, actions: [{ id: "notes.create.v1", appId: "dev.mini.notes", sideEffect: "local" }], invoke: () => invoke(++n) });
+    await worker["recipes.save.v1"]({ recipe: { title: "Rent", mode: "ask", actions: ["notes.create.v1"], steps: [{ action: "notes.create.v1", input: { text: "x" } }, { action: "notes.create.v1", input: { text: "y" } }] } as never }, f.ctx);
+    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "rent", monthly: "5", at: "09:00", tzOffsetMinutes: 0 } as never, f.ctx);
+    vi.setSystemTime(NOW);
+    const fire = (at = Date.UTC(2027, 0, 5, 9)) => worker["recipes.routine.fire.v1"]({ routineId: routine.id, scheduledFor: at }, f.ctx);
+    return { ...f, id: routine.id, fire, runs: () => f.invoked.length, history: () => (f.store.get(KEY.history + routine.id) ?? []) as RunRecord[] };
+  }
+  it("does not do its steps a second time when that run was over", async () => {
+    const r = await monthlyRoutine(() => ({ id: "n_1" }));
+    await r.fire();
+    expect((await r.fire()).status).toBe("skipped");
+    expect(r.runs()).toBe(2);
+    expect(r.history().map((h) => h.status)).toEqual(["ok"]);
+    vi.setSystemTime(Date.UTC(2027, 1, 5, 9));
+    await r.fire(Date.UTC(2027, 1, 5, 9)); // the next month is another one
+    expect(r.runs()).toBe(4);
+  });
+  it("keeps the run that was cut off, from where it can go on, and goes on with the next dates", async () => {
+    const r = await monthlyRoutine((n) => (n === 1 ? { id: "n_1" } : new Promise(() => undefined))); // Mini stops during the second step
+    void r.fire();
+    await vi.waitFor(() => expect(r.runs()).toBe(2));
+    r.sched.delete(r.id);
+    vi.setSystemTime(NOW + 60_000);
+    await r.fire();
+    expect(r.runs()).toBe(2);
+    expect(r.history()).toHaveLength(1);
+    expect(r.history()[0]).toMatchObject({ status: "partial", summary: expect.stringContaining("The steps before it are done."), retry: { step: 1 } });
+    expect(r.sched.get(r.id).calendarSlots[0]).toBe(Date.UTC(2027, 1, 5, 9));
+  });
+});
 
 describe("a one-time routine", () => {
   it("runs, turns itself off and says so", async () => {
