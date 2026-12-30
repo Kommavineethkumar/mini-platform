@@ -1268,6 +1268,24 @@ describe("pop-ups, downloads, prompts", () => {
     expect(live.downloads.value).toHaveLength(1);
   });
 
+  it("a download goes on in the list when its tab is closed, and says when the file is there", async () => {
+    const live = await L();
+    hush(live); live.downloads.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const event = { type: "webview.event", id: "wv1", event: "download", downloadId: "g1", url: "https://a.example/film.mp4", suggestedFilename: "film.mp4" };
+    emit({ ...event, state: "started" });
+    await S.dispatch({ type: "close", id: "a" });
+    await vi.waitFor(() => expect(P.pages.value.a).toBeUndefined());
+    expect(live.downloads.value).toMatchObject([{ state: "started" }]);
+    emit({ ...event, state: "progress", receivedBytes: 5, totalBytes: 9 });
+    expect(live.downloads.value).toMatchObject([{ state: "started", receivedBytes: 5 }]);
+    emit({ ...event, state: "completed", path: "/dl/film.mp4" });
+    expect(live.downloads.value).toMatchObject([{ state: "completed", path: "/dl/film.mp4", tabId: "a" }]);
+    expect(live.downloads.value).toHaveLength(1);
+    expect(saidText(live)).toContain("film.mp4 downloaded");
+  });
+
   it("a permission request is queued for the tab; a remembered answer is given at once", async () => {
     const live = await L();
     live.prompts.value = []; live.sitePerms.value = {};

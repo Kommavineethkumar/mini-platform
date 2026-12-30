@@ -75,6 +75,10 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   const previousRows = new Set(before);
   const row = next.find(d => !previousRows.has(d))!;
+  if (row.downloadId && quietTimers.has(row.downloadId)) {
+    if (row.state === "started") waitForWord(row.downloadId);
+    else { clearTimeout(quietTimers.get(row.downloadId)); quietTimers.delete(row.downloadId); }
+  }
   // Byte updates are live only. A progress event may also be the first event for a transfer.
   if (e.state === "progress" && row.state === "started" && before.some(d => d.id === row.id && d.private === row.private)) return row;
   downloadsUnseen.value++;
@@ -110,11 +114,31 @@ export function isCancellationEvent(page: string, downloadId: string): boolean {
 }
 
 /** A page that went away takes its downloads with it: rows still "started" for that webview would never finish. */
-export function failDownloadsFor(wvId: string) {
-  if (!downloads.value.some((d) => d.wvId === wvId && d.state === "started")) return;
+export function failDownloadsFor(wvId: string) { failStarted((d) => d.wvId === wvId); }
+function failStarted(gone: (d: Download) => boolean) {
+  if (!downloads.value.some((d) => d.state === "started" && gone(d))) return;
   const now = Date.now();
-  downloads.value = downloads.value.map((d) => d.wvId === wvId && d.state === "started" ? { ...d, state: "failed", endedAt: now } : d);
+  downloads.value = downloads.value.map((d) => d.state === "started" && gone(d) ? { ...d, state: "failed", endedAt: now } : d);
   void saveDownloadHistory();
+}
+
+/** How long a download whose page was closed may say nothing before its row says it failed. Chromium tells of one that runs many times a second. */
+export const DOWNLOAD_QUIET_MS = 20_000;
+const quietTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/**
+ * The Browser closed a page while it was downloading. An engine that names each download (Chromium) goes on with it and keeps
+ * telling of it under the closed page's id, so the row goes on too; any other never says how it ended, so the row fails now.
+ */
+export function letDownloadsGo(wvId: string) {
+  failStarted((d) => d.wvId === wvId && !d.downloadId);
+  for (const d of downloads.value) if (d.wvId === wvId && d.state === "started" && d.downloadId) waitForWord(d.downloadId);
+}
+function waitForWord(downloadId: string) {
+  clearTimeout(quietTimers.get(downloadId));
+  quietTimers.set(downloadId, setTimeout(() => {
+    quietTimers.delete(downloadId);
+    failStarted((d) => d.downloadId === downloadId);
+  }, DOWNLOAD_QUIET_MS));
 }
 export async function cancelDownload(id: string, removeOnSuccess = false) {
   const d = downloads.value.find((row) => row.id === id);

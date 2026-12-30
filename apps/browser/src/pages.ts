@@ -32,7 +32,7 @@ import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture, trimThumbs } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { followable, followIcons, iconMayChange, startTabIcons, tabIcons, type IconPage } from "./tabIcons";
-import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, isCancellationEvent, letDownloadsGo, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { followPopupEvent, notePopup } from "./askPopup";
@@ -679,7 +679,7 @@ function commitPending(tabId: string) {
     const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     const oldId = p.replacing.wvId;
     if (oldId) {
-      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      letDownloadsGo(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       void wv.close(oldId).catch(() => {});
       dropTabPrompts(tabId);
       for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
@@ -1390,7 +1390,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         (timer as unknown as { unref?: () => void }).unref?.();
         pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
       } else if (replacing.wvId) {
-        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); forgetPageSharing(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        letDownloadsGo(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); forgetPageSharing(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
         await wv.close(replacing.wvId).catch(() => {});
         dropTabPrompts(tab.id);
         for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
@@ -1568,7 +1568,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     clearTimeout(pending.timer);
     if (pending.kind === "switch" && pending.replacing.wvId) {
       const oldId = pending.replacing.wvId;
-      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      letDownloadsGo(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); forgetPageSharing(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       await wv.close(oldId).catch(() => {});
     }
   }
@@ -1580,7 +1580,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     if (owner?.wvId === info.wvId && owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); forgetPageSharing(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { letDownloadsGo(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); forgetPageSharing(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
@@ -2982,10 +2982,19 @@ function answerHeldDownload(wvId: string, downloadId: string, allow: boolean) {
  * never moves. Their downloads count as the tab's; nothing else they do is shown.
  */
 const sidePages = new Map<string, Tab>();
+/** The tab of each page with a download under way: the engine goes on telling of it under that page's id when the page is closed. */
+const downloadPages = new Map<string, { tab: Tab; ids: Set<string> }>();
+function followDownload(e: WebviewEvent, tab: Tab) {
+  if (!e.downloadId) return;
+  const page = downloadPages.get(e.id) ?? { tab, ids: new Set<string>() };
+  if (e.state === "completed" || e.state === "failed") page.ids.delete(e.downloadId); else page.ids.add(e.downloadId);
+  if (page.ids.size) downloadPages.set(e.id, page); else downloadPages.delete(e.id);
+}
 export function addSidePage(wvId: string, tab: Tab): void { wv.onEvent(onEvent); sidePages.set(wvId, tab); }
 export const dropSidePage = (wvId: string): void => { sidePages.delete(wvId); };
 
 function onDownload(e: WebviewEvent, tab: Tab) {
+  followDownload(e, tab);
   if (e.state === "failed" && e.downloadId && isCancellationEvent(e.id, e.downloadId)) return;
   const policy = downloadVerdict(orgPolicy.value, hostOf(e.url ?? ""));
   // The engine waits for this answer before the file lands (CONTRACT § 3.1.1), so a blocked file is never saved. An
@@ -3022,7 +3031,7 @@ function onDownload(e: WebviewEvent, tab: Tab) {
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
   if (!tabId) {
-    const beside = sidePages.get(e.id);
+    const beside = sidePages.get(e.id) ?? downloadPages.get(e.id)?.tab;
     if (beside) { if (e.event === "download") onDownload(e, beside); return; }
     if (e.event === "muteState" && [...pendingCommits.values()].some((p) => p.kind === "switch" && p.replacing.wvId === e.id)) {
       handleMuteState(e.id, e);

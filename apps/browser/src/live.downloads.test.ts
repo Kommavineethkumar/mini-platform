@@ -1,11 +1,11 @@
 // Downloads that belong to a page that went away must not stay "started" for the rest of the session.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) } } }));
 vi.mock("./webview", () => ({ wv: { cancelDownload: vi.fn(async () => ({})) } }));
 
 import { mini } from "./mini";
-import { downloads, downloadsUnseen, failDownloadsFor, noteDownload } from "./live";
+import { DOWNLOAD_QUIET_MS, downloads, downloadsUnseen, failDownloadsFor, letDownloadsGo, noteDownload } from "./live";
 import type { Download } from "./core/downloads";
 
 const row = (id: string, wvId: string, state: Download["state"]): Download => ({ id, wvId, state, name: `${id}.bin`, url: `https://a.example/${id}`, startedAt: 1 });
@@ -28,6 +28,40 @@ describe("failDownloadsFor", () => {
     downloads.value = before;
     failDownloadsFor("wv1");
     expect(downloads.value).toBe(before);
+  });
+});
+
+describe("letDownloadsGo", () => {
+  const chromium = (id: string): Download => ({ ...row(id, "wv1", "started"), downloadId: id });
+  beforeEach(() => { downloads.value = []; vi.useFakeTimers(); });
+  afterEach(async () => { await vi.advanceTimersByTimeAsync(60_000); vi.useRealTimers(); });
+
+  it("fails at once what no engine will tell of again, and lets the rest run on", () => {
+    downloads.value = [row("a", "wv1", "started"), chromium("b"), row("c", "wv2", "started")];
+    letDownloadsGo("wv1");
+    expect(downloads.value.map((d) => d.state)).toEqual(["failed", "started", "started"]);
+  });
+
+  it("a download the engine stops telling of fails, and is running again when more of it arrives", () => {
+    downloads.value = [chromium("b")];
+    letDownloadsGo("wv1");
+    vi.advanceTimersByTime(DOWNLOAD_QUIET_MS - 1);
+    noteDownload({ downloadId: "b", state: "progress", receivedBytes: 3 }, { wvId: "wv1" });
+    vi.advanceTimersByTime(DOWNLOAD_QUIET_MS - 1);
+    expect(downloads.value[0]?.state).toBe("started");
+    vi.advanceTimersByTime(1);
+    expect(downloads.value[0]).toMatchObject({ state: "failed", endedAt: expect.any(Number) });
+    noteDownload({ downloadId: "b", state: "progress", receivedBytes: 4 }, { wvId: "wv1" });
+    expect(downloads.value[0]).toMatchObject({ state: "started", receivedBytes: 4 });
+    expect(downloads.value[0]?.endedAt).toBeUndefined();
+  });
+
+  it("a file that arrives after its page was closed is told on the row it had, also through another page", () => {
+    downloads.value = [{ ...row("a", "wv1", "started"), path: "/dl/a.bin" }];
+    letDownloadsGo("wv1");
+    noteDownload({ state: "completed", url: "https://a.example/a", path: "/dl/a.bin" }, { wvId: "wv2" });
+    expect(downloads.value).toMatchObject([{ id: "a", state: "completed" }]);
+    expect(downloads.value).toHaveLength(1);
   });
 });
 

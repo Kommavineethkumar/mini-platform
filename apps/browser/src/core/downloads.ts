@@ -69,9 +69,13 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     }
     if (i < 0) i = list.findIndex(d => pending(d) && (!e.path || !d.path) && d.url === url &&
       (!ctx.wvId || !d.wvId || d.wvId === ctx.wvId));
+    // A row given up when its page was closed, whose file arrived after all (WebKitGTK says so through another page).
+    if (i < 0 && e.path && e.state === "completed") i = list.findIndex(d => !d.downloadId && d.state === "failed" && !d.blocked && d.path === e.path);
   }
   const previous = list[i];
-  const state = e.state === "completed" ? "completed" : ctx.blocked || e.state === "failed" ? "failed" : previous?.state ?? "started";
+  // More bytes for a row that was given up: it is still coming.
+  const back = e.state === "progress" && previous?.state === "failed" && !previous.blocked;
+  const state = e.state === "completed" ? "completed" : ctx.blocked || e.state === "failed" ? "failed" : back ? "started" : previous?.state ?? "started";
   const suggestedFilename = e.suggestedFilename ?? previous?.suggestedFilename;
   const keepId = state === "completed" && !ctx.private && !ctx.blocked ? readKeepId(e.keepId) : undefined;
   const row: Download = {
@@ -81,7 +85,7 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     ...(ctx.wvId ? { wvId: ctx.wvId } : {}), ...(suggestedFilename ? { suggestedFilename } : {}),
     ...(e.nameCleaned ? { nameCleaned: true } : {}), ...(keepId ? { keepId } : {}),
     ...(e.receivedBytes !== undefined ? { receivedBytes: e.receivedBytes } : {}), ...(e.totalBytes !== undefined ? { totalBytes: e.totalBytes } : {}),
-    ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
+    ...(state !== "started" ? { endedAt: ctx.now } : back ? { endedAt: undefined } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),
     // The first event's page wins (the row spreads `previous`); a later event never replaces it.
     ...(!previous?.pageUrl && ctx.pageUrl ? { pageUrl: ctx.pageUrl.slice(0, 2000) } : {}),
