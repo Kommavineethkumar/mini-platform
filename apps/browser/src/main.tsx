@@ -35,6 +35,7 @@ import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startWindowMemory } from "./windowMemory";
+import { startPaneFront } from "./paneFront";
 import { startRefreshOnSave } from "./refreshOnSave";
 import { startPdfLinks } from "./pdfLinks";
 import { startOpenPdf } from "./openPdf";
@@ -118,7 +119,7 @@ async function start() {
     }
     // Living seams (labs): "Go to where it came from" hands back `{ tabId, seam: true }`; a tab closed since, or
     // shown in another pane now, is said rather than skipped or pulled over.
-    if (params && typeof params === "object" && (params as { seam?: unknown }).seam === true) {
+    if (params && typeof params === "object" && (params as { seam?: unknown }).seam === true && !h.resume) {
       await refreshTabs();
       const me = viewInstance();
       const note = seamTabNote(params, tabs.value.tabs, (id) => { const o = ownerOf(owners.value, id, Date.now()); return !!o && o !== me && !pages.value[id]?.wvId; });
@@ -182,6 +183,7 @@ async function start() {
     startHighlightsLive();
     startDuplicate();
     startWindowMemory();
+    startPaneFront();
     startRefreshOnSave();
     startPdfLinks();
     startOpenPdf();

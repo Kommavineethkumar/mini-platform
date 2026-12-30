@@ -2152,6 +2152,8 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout(reopen))
       : fromLayout(reopen ? chosenRawLayout : null);
     const restored = prune(initialLayout, available);
+    // What its panes were opened with was done before Mini was closed, or the workspace left.
+    if (!isRuntimeWindow) for (const i of restored.items) hasHad(i.params);
     let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (!rsid && (firstRunChoice.peek() || (!firstRunHandled && goalsStillWait()))) {

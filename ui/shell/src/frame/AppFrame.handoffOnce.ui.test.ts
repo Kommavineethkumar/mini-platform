@@ -86,3 +86,20 @@ it("gives a starting app only where to be last when nothing was handed to it", a
   expect(JSON.stringify(posted)).not.toContain("t1");
   apps.value = was;
 });
+
+it("tells a later document that the page it was opened with was opened before, and a new link that it is new", async () => {
+  const browser = { ...app, id: "dev.mini.browser" } as unknown as InstalledApp, was = apps.value;
+  apps.value = [browser] as never;
+  layout.value = { mode: 1, items: [] } as ShellLayout;
+  const id = openView({ appId: browser.id, viewId: "main", params: { url: "https://one.example/" } }) as string;
+  await act(async () => { render(h(AppFrame, { item: now(), app: browser as never }), root); });
+  const said = (doc: string) => act(async () => { frameById(id)?.handler({ type: "hello", doc } as never); await new Promise((r) => setTimeout(r, 5)); });
+  const views = () => posted.filter((m) => m.type === "init").map((m) => (m.view as { resume?: boolean }).resume === true);
+  await said("d1"); await said("d1"); await said("d2");
+  expect(views()).toEqual([false, false, true]);
+  layout.value = { ...layout.value, items: [{ ...now(), params: { url: "https://two.example/" } }] };
+  await act(async () => { render(h(AppFrame, { item: now(), app: browser as never }), root); });
+  await said("d3");
+  expect(views()[3]).toBe(false);
+  apps.value = was;
+});

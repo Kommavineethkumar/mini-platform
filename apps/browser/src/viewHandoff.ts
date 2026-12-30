@@ -8,7 +8,8 @@ import { isWebUrl } from "./core/url";
 import { STORE_PREFIX, profileField, validKey, type Identity } from "./core/identity";
 import { ownerOf } from "./core/ownership";
 import { outsideTabOf } from "./core/outsideTab";
-import { mini, openBrowserView, viewInstance } from "./mini";
+import { mini, openBrowserView, viewInstance, viewSlot } from "./mini";
+import { frontBefore } from "./paneFront";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
 import { pieceMoving, pieces } from "./pieces/piecesLab";
 import { elementView, validSelector } from "./elementView";
@@ -51,11 +52,26 @@ export function handleViewParams(params: Record<string, unknown>, opts: HandoffM
   // One at a time, in arrival order: each reads tabs and owners, then may move a tab. Two overlapping (the init params and
   // a hand-off right behind them, or two quick moves) could each decide on the same stale snapshot, and a later move
   // could finish before an earlier one. A failed hand-off does not stop the ones behind it.
-  const run = queue.then(() => applyOnce(params, opts));
+  const run = queue.then(async () => { if (!(await backInPane(opts))) await applyOnce(params, opts); });
   queue = run.catch(() => {});
   return run;
 }
 let queue: Promise<void> = Promise.resolve();
+
+/**
+ * A pane that starts again (Mini was closed, the Browser was updated) comes back on the tab it showed, not on what it was once
+ * opened with: that page may be closed since, or the person went on from it. A window finds its tab by its own record.
+ */
+async function backInPane(opts: HandoffMeta): Promise<boolean> {
+  if (!opts.resume || opts.id) return false;
+  const id = await frontBefore();
+  if (!id || viewSlot() === "window") return false;
+  await refreshTabs();
+  const tab = tabs.value.tabs.find((t) => t.id === id && !t.snoozedUntil);
+  // Its tab is gone: whatever is in front stays there.
+  if (tab && tabs.value.activeId !== id) await showTab(tab, {}, { resume: true }, {});
+  return true;
+}
 
 // ---------------------------------------------------------------- applied hand-offs (idempotency)
 

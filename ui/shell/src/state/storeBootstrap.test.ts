@@ -302,6 +302,13 @@ describe("restored panes", () => {
     expect(s.resumeInfo.value).toBeNull();
   });
 
+  it("knows that a pane from before Mini was closed had what it was opened with", async () => {
+    const params = { url: "https://one.example/" };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout: { mode: "1", panes: [{ id: "v_b", appId: "dev.mini.notes", viewId: "main", slot: "pane", params }], dock: null, sidebarPanel: null } };
+    const { s } = await boot(), { wasHad } = await import("./handoffQueue");
+    expect(s.layout.value.items[0]?.params).toEqual(params);
+    expect([wasHad(s.layout.value.items[0]?.params), wasHad({ ...params })]).toEqual([true, false]);
+  });
   it("name a core page by its title, not \"core\"", async () => {
     const layout = { mode: "2", panes: [{ id: "v_a", appId: "core", viewId: "settings", slot: "pane" }, { id: "v_b", appId: "dev.mini.notes", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null };
     responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout };

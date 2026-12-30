@@ -24,3 +24,5 @@ export function restFor(itemId: string): unknown[] {
   return line?.slice(1) ?? [];
 }
 export function hasHad(params: unknown): void { if (isObject(params)) had.add(params); }
+/** An earlier document of the view had these params, so the next one is told (`init.view.resume`) and does nothing twice. */
+export const wasHad = (params: unknown): boolean => isObject(params) && had.has(params);

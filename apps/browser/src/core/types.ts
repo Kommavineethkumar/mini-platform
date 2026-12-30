@@ -301,6 +301,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export const KV = {
   tabs: "browser.tabs",
+  /** The tab each pane shows (paneFront.ts): ids only. */
+  paneFront: "browser.paneFront",
   /** Private tabs live in their own key, wiped when a fresh Browser session starts. Never read by the worker. */
   private: "browser.private",
   history: "browser.history",

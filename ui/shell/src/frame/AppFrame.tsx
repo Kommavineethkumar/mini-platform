@@ -51,7 +51,7 @@ import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
 import { bottomRadius, bottomRadiusFromCss, computePageInset, cornersFromCss, NO_CORNERS, pageCorners, predictPageBounds, sameCorners, sameRect, shellZoom, toWindowRect, type Corners, type PageInset, type Rect } from "./rect";
-import { firstFor, restFor } from "../state/handoffQueue";
+import { firstFor, restFor, wasHad } from "../state/handoffQueue";
 import { slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame } from "./bridge";
 import { frameBusyWanted } from "./frameBusy";
@@ -629,8 +629,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const dropHold = () => { appHold?.release(); appHold = null; appOverlay = null; };
     releaseHold.current = dropHold;
 
+    const given = (params: unknown) => ({ params, ...(wasHad(params) ? { resume: true as const } : {}) });
     // The document the handoff controller last started (`hello.doc`), and the init it got (state/popHandoff.ts).
-    let handoffDoc: { doc?: string; start?: HandoffInit; given?: { params: unknown }; settings?: ReturnType<typeof readSettings> } | undefined;
+    let handoffDoc: { doc?: string; start?: HandoffInit; given?: { params: unknown; resume?: true }; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
     let sharedSent = "";
@@ -695,7 +696,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (gone || thisDoc !== handoffDoc) break;
             const ho = live.current.handoff;
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
-            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : (thisDoc.given ??= { params: firstFor(it.id, live.current.item.params) });
+            const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : (thisDoc.given ??= given(firstFor(it.id, live.current.item.params)));
             const scopes = scopePayload();
             const collab = scopes?.scope;
             scopeSent = scopes && !scopes.teamScope ? JSON.stringify(scopes) : "";
