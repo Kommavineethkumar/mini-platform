@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { askAgent, AskAgent, updatePrompt } from "./AskAgent";
 import { call, openSource, takeBack, words } from "./api";
+import type { Undo } from "./worker";
 import { HowChoice } from "./AnswerView";
 import { AskCheck, AskedLine, SeeCheck, useAsked, useListed } from "./CheckView";
 import { isAsked } from "./checks";
@@ -43,7 +44,13 @@ type Open = { kind: "edit" | "way" | "ask" | "check" | "page"; card: Card } | { 
 export const SEARCH_FROM = 8;
 /** So many go in one change. */
 const PART = 200;
-const parts = <T,>(list: readonly T[]): T[][] => Array.from({ length: Math.ceil(list.length / PART) }, (_, i) => list.slice(i * PART, (i + 1) * PART));
+/** One change for many cards, some at a time, until all are done or one answers why it stopped. What fails before any was changed is thrown. */
+async function inParts<T>(list: readonly T[], work: (some: T[]) => Promise<string | undefined>): Promise<string | undefined> {
+  for (let i = 0; i < list.length; i += PART) {
+    try { const stopped = await work(list.slice(i, i + PART)); if (stopped) return stopped; } catch (e) { if (!i) throw e; return words(e); }
+  }
+  return undefined;
+}
 
 const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined) => <>{what === "changed" ? "Changed" : "Added"}{who && <> by <bdi>{who}</bdi></>}</>;
 
@@ -194,12 +201,22 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     tell(paused ? `${counted(those.length, "card")} paused. ${those.length === 1 ? "It is" : "They are"} kept, and not shown in reviews.` : `${counted(those.length, "card")} ${those.length === 1 ? "is" : "are"} shown again.`, () => set(!paused));
   });
   const removeSeveral = () => several(async () => {
-    const gone: Card[][] = [];
-    for (const some of parts(chosen)) gone.push((await call("flashcards.cards.delete.v1", { deck: id, cards: some.map((c) => c.id) })).removed);
-    const n = gone.flat().length;
+    const back: Undo[] = [];
+    let n = 0;
+    const stopped = await inParts(chosen, async (some) => {
+      const r = await call("flashcards.cards.delete.v1", { deck: id, cards: some.map((c) => c.id) });
+      n += r.removed.length;
+      if (r.undo) back.unshift(r.undo);
+      return r.stopped;
+    });
     team?.did(deck.team?.id, "took a card out");
-    tell(forAll ? `${counted(n, "card")} deleted for everyone in ${where}.` : `${counted(n, "card")} deleted.`, async () => { for (const some of gone) if (some.length) await call("flashcards.cards.restore.v1", { deck: id, cards: some }); team?.did(deck.team?.id, "put a card back"); });
+    tell(`${counted(n, "card")} deleted${forAll ? ` for everyone in ${where}` : ""}${stopped ? `, then it stopped. ${stopped}` : "."}`, putBack(back, () => team?.did(deck.team?.id, "put a card back")));
   });
+  /** What came back stays back when it stops half way, and Undo is offered again for the rest. */
+  const putBack = (back: Undo[], done?: () => void) => async (): Promise<void> => {
+    try { for (let undo = back[0]; undo; undo = back[0]) { await takeBack([undo]); back.shift(); } } catch (e) { tell(words(e), putBack(back, done)); return; }
+    done?.();
+  };
   const answerAs = (how: How) => run(async () => { setData({ ...data, deck: { ...deck, how: how === "flip" ? undefined : how } }); await call("flashcards.deck.how.v1", { deck: id, how }); });
   const more = () => run(async () => { await call("flashcards.review.more.v1", { deck: id }); onReview(); });
 
@@ -302,15 +319,16 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
       {open?.kind === "ask" && ways && open.card.shared && <AskCheck card={{ ...open.card, id: open.card.shared.id }} ways={ways} onClose={() => setOpen(null)} onAsked={(undo) => { setOpen(null); tell("Asked. Others see it with the answer.", undo); }} />}
       {open?.kind === "check" && ways && open.card.shared && <SeeCheck card={{ ...open.card, id: open.card.shared.id }} ways={ways} tell={tell} onClose={() => setOpen(null)} onEdit={() => setOpen({ kind: "edit", card: open.card })} />}
       {open?.kind === "move" && <MoveCards cards={open.cards} decks={others} all={decks} onClose={() => setOpen(null)} onMove={async (to, create) => {
-        const back: (() => Promise<unknown>)[] = [];
-        let there = { id: to, name: to };
-        for (const some of parts(open.cards)) {
+        const back: Undo[] = [];
+        let there = { id: to, name: to }, n = 0;
+        const stopped = await inParts(open.cards, async (some) => {
           const r = await call("flashcards.cards.move.v1", { deck: id, cards: some.map((c) => c.id), to: back.length ? there.id : to, ...(create && !back.length ? { create } : {}) });
-          there = r.deck;
-          back.unshift(() => takeBack([r.undo]));
-        }
+          there = r.deck; n += r.cards.length;
+          back.unshift(r.undo);
+          return r.stopped;
+        });
         setOpen(null); setPicks(null);
-        tell(open.cards.length === 1 ? `Moved to ${there.name}.` : `Moved ${counted(open.cards.length, "card")} to ${there.name}.`, async () => { for (const undo of back) await undo(); });
+        tell(`Moved ${open.cards.length === 1 ? "" : `${counted(n, "card")} `}to ${there.name}${stopped ? `, then it stopped. ${stopped}` : "."}`, putBack(back));
         await refresh();
       }} />}
       {open?.kind === "rename" && <RenameDeck name={deck.name} onClose={() => setOpen(null)} onSave={async (name) => {

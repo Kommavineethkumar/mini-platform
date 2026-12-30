@@ -77,6 +77,19 @@ describe("several cards at once", () => {
     expect(text()).toContain("3 cards deleted."); expect(await fronts("Spanish")).toHaveLength(5);
     await press("Undo"); expect((await fronts("Spanish")).slice(0, 3)).toEqual(["uno paused", "dos paused", "tres"]);
   });
+  it("say what was deleted when it stops half way, and bring that back, going on after an Undo that failed", async () => {
+    const real = h.host.run.bind(h.host);
+    let broken = true;
+    h.host.run = (async (w: never, action: string, input: { cards?: string[] }, by: never) => {
+      if (action === "flashcards.cards.delete.v1") return { ...await real<object>(w, action, { ...input, cards: input.cards?.slice(0, 2) }, by), stopped: "The disk is full." };
+      if (action === "flashcards.cards.restore.v1" && broken) { broken = false; throw new Error("Not now."); }
+      return real(w, action, input, by);
+    }) as typeof h.host.run;
+    await start(); await press(/^uno/); await press(/^dos/); await press(/^tres/); await press("Delete");
+    expect(text()).toContain("2 cards deleted, then it stopped. The disk is full."); expect(await fronts("Spanish")).toHaveLength(6);
+    await press("Undo"); expect(text()).toContain("Not now.");
+    await press("Undo"); expect(await fronts("Spanish")).toEqual(WORDS);
+  });
   it("can be all of those a search finds, and Escape ends the choosing before it leaves the deck", async () => {
     await start(); await write("Search this deck", "ci"); await press("Choose all 1"); await write("Search this deck", "");
     expect(text()).toContain("1 card chosen");

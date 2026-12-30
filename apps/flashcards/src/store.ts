@@ -61,6 +61,12 @@ export async function readBook(ctx: WorkerCtx, id: string): Promise<Book> {
   return (await bookOf(ctx, deck, everyChunk(deck))).book;
 }
 
+/** A deck with some of its chunks. */
+export async function readChunks(ctx: WorkerCtx, id: string, chunks: (deck: Deck) => number[]): Promise<Book> {
+  const { deck } = await readRecord(ctx, id);
+  return (await bookOf(ctx, deck, chunks(deck))).book;
+}
+
 /** So many decks are read at once. */
 const AT_ONCE = 8;
 /** The cards of many decks whose records were just read, for the pages that count them. */

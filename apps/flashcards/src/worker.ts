@@ -5,11 +5,11 @@ import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
-  addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, cutTo, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
+  addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, chunksFor, cleanCards, countAnswer, cutTo, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
   findCards, type How, HOWS, isNewName, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
-import { cutAgain, keepCut, putCutBack, roomForCut } from "./cut";
+import { cutAgain, cutCards, inSteps, putCutBack, stepsFor } from "./cut";
 import { capital, counted, dateText } from "./days";
 import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
@@ -54,8 +54,8 @@ export type Actions = {
   "flashcards.sources.check.v1": { input: { deck: string }; output: { sources: SourceState[] } };
   "flashcards.review.days.v1": { input: { deck?: string; days?: number }; output: { days: { date: string; cards: number; minutes: number }[] } };
   "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean; expected?: Sides }; output: { card: Card; undo: Undo | null } };
-  "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string; create?: boolean; emptyDeckToo?: boolean }; output: { deck: DeckName & { created?: boolean }; cards: string[]; undo: Undo } };
-  "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean; undo?: Undo } };
+  "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string; create?: boolean; emptyDeckToo?: boolean }; output: { deck: DeckName & { created?: boolean }; cards: string[]; /** Why only some of them moved. */ stopped?: string; undo: Undo } };
+  "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean; /** Why only some of them went. */ stopped?: string; undo?: Undo } };
   "flashcards.cards.restore.v1": { input: { deck: string; cards?: Card[]; kept?: string; again?: boolean }; output: { restored: number; removed?: number; undo?: Undo } };
   "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
   "flashcards.deck.rename.v1": { input: { deck: string; name: string; expected?: string }; output: { deck: DeckName; before: string; undo: Undo | null } };
@@ -255,30 +255,26 @@ export default defineWorker<Actions>({
     if (input.create === true && !text(input.to)) throw new Refusal("Give the new deck a name.");
     const { deck: to, create } = input.create === true ? await deckToFill(ctx, text(input.to)) : { deck: await deckOf(ctx, input.to), create: false };
     if (from.id === to.id) throw new Refusal("The card is already in that deck.");
-    const ids = idsOf(input.cards);
-    const done = await editBooks(ctx, [{ id: from.id, chunks: chunksOf(ids) }, { id: to.id, ...(create ? { create: to } : {}) }], ([a, b]) => {
-      const source = oneBook(a ? [a] : []), target = oneBook(b ? [b] : []);
-      const cards = ids.map((id) => addCard(target, removeCard(source, id)).id);
-      return { cards, empty: source.deck.total === 0 };
+    const ids = idsOf(input.cards), there = new Map<string, string>();
+    let empty = false;
+    const stopped = await inSteps(await stepsFor(ctx, from.id, ids), async (some, n) => {
+      const cards = await editBooks(ctx, [{ id: from.id, chunks: chunksOf(some) }, { id: to.id, ...(create && !n ? { create: to } : { chunks: (d: Deck) => chunksFor(d, some.length) }) }], ([a, b]) => {
+        const source = oneBook(a ? [a] : []), target = oneBook(b ? [b] : []), moved = some.map((id) => addCard(target, removeCard(source, id)).id);
+        empty = source.deck.total === 0;
+        return moved;
+      });
+      cards.forEach((id, i) => { there.set(some[i] ?? "", id); });
     });
-    if (input.emptyDeckToo === true && done.empty) await deleteDeck(ctx, from.id, true);
-    return { deck: { ...named(to), ...(create ? { created: true } : {}) }, cards: done.cards, undo: { action: "flashcards.cards.move.v1", input: { deck: to.id, cards: done.cards, to: from.id, ...(create ? { emptyDeckToo: true } : {}) }, title: `Move ${counted(done.cards.length, "card")} back to ${from.name}` } };
+    const cards = ids.flatMap((id) => there.get(id) ?? []);
+    if (input.emptyDeckToo === true && empty) await deleteDeck(ctx, from.id, true);
+    return { deck: { ...named(to), ...(create ? { created: true } : {}) }, cards, ...(stopped ? { stopped } : {}), undo: { action: "flashcards.cards.move.v1", input: { deck: to.id, cards, to: from.id, ...(create ? { emptyDeckToo: true } : {}) }, title: `Move ${counted(cards.length, "card")} back to ${from.name}` } };
   },
 
   async "flashcards.cards.delete.v1"(input, ctx) {
     const { id, name } = await deckOf(ctx, input.deck);
-    const ids = idsOf(input.cards), kept = await roomForCut(ctx);
-    const done = await editBooks(ctx, [{ id, chunks: chunksOf(ids) }], (books, beside) => {
-      const book = oneBook(books);
-      const here = new Set(allCards(book).map((c) => c.id));
-      const wanted = ids.filter((c) => here.has(c));
-      if (!wanted.length) throw new Refusal(ids.length === 1 ? CARD_GONE : "Those cards are no longer in this deck.", "not_found");
-      const removed = wanted.map((c) => removeCard(book, c)), deckToo = input.emptyDeckToo === true && book.deck.total === 0;
-      return { removed, deckToo, back: keepCut(beside, kept, { deck: id, cards: removed, deckToo }) };
-    }, [kept]);
-    if (done.deckToo) await deleteDeck(ctx, id);
-    const undo: Undo = { action: "flashcards.cards.restore.v1", input: { deck: id, kept: done.back }, title: `Put ${counted(done.removed.length, "card")} back in ${name}` };
-    return { removed: done.removed, deckRemoved: done.deckToo, ...(done.back ? { undo } : {}) };
+    const { removed, deckToo, back, stopped } = await cutCards(ctx, id, idsOf(input.cards), input.emptyDeckToo === true);
+    const undo: Undo = { action: "flashcards.cards.restore.v1", input: { deck: id, kept: back }, title: `Put ${counted(removed.length, "card")} back in ${name}` };
+    return { removed, deckRemoved: deckToo, undo, ...(stopped ? { stopped } : {}) };
   },
 
   async "flashcards.cards.restore.v1"(input, ctx) {
@@ -287,11 +283,11 @@ export default defineWorker<Actions>({
     if (input.kept !== undefined) {
       const action = "flashcards.cards.restore.v1", kept = input.kept;
       if (input.again === true) {
-        const { deck, name, removed, back } = await cutAgain(ctx, kept);
-        return { restored: 0, removed, ...(back ? { undo: { action, input: { deck, kept: back }, title: `Put ${counted(removed, "card")} back in ${name}` } } : {}) };
+        const { deck, name, removed } = await cutAgain(ctx, kept);
+        return { restored: 0, removed, undo: { action, input: { deck, kept }, title: `Put ${counted(removed, "card")} back in ${name}` } };
       }
-      const { deck, restored } = await putCutBack(ctx, kept);
-      return { restored, undo: { action, input: { deck, kept, again: true }, title: `Delete ${counted(restored, "card")} again` } };
+      const { deck, restored, all } = await putCutBack(ctx, kept);
+      return { restored, undo: { action, input: { deck, kept, again: true }, title: `Delete ${counted(all, "card")} again` } };
     }
     if (input.again !== undefined) throw new Refusal("There is nothing to delete again.");
     onlyThePerson(ctx);

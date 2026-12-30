@@ -1982,6 +1982,10 @@
               }
             }
           },
+          "stopped": {
+            "type": "string",
+            "description": "Only there when it stopped half way: why. The cards in cards are done, the others are as they were."
+          },
           "deck": {
             "type": "object",
             "properties": {
@@ -2063,6 +2067,10 @@
                 "type": "string"
               }
             }
+          },
+          "stopped": {
+            "type": "string",
+            "description": "Only there when it stopped half way: why. The cards in removed are done, the others are as they were."
           },
           "removed": {
             "type": "array",
