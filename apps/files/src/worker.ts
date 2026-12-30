@@ -520,6 +520,11 @@ const rules = rulesActions({
 const handle = handles({ itemPath: (input) => requireItemPath(input, "The workspace folder itself has no link."), stat, inTrash: async (ctx, id) => await kv.get(ctx, TRASH_PREFIX + id) !== null, kv });
 const made = madeActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, state: stateOf, isConflict });
 
+/** An Undo that works from a list Files kept goes by what is on the disk. While that is away its place is empty, and the list would be spent on nothing. */
+const onDisk = <I, O>(undo: (input: I, ctx: WorkerCtx) => Promise<O>) => async (input: I, ctx: WorkerCtx): Promise<O> => {
+  if (!(await listWire(ctx, "")).length) throw coded("not_found", "The workspace folder is empty right now, so nothing was undone. If it is on another disk, connect it and try again.");
+  return undo(input, ctx);
+};
 const collections = collectionActions({ stat, list: listWire, itemPath: (input) => requireItemPath(input, "The workspace folder itself cannot go into a collection.") });
 const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
 const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchCase, read: words.read });
@@ -558,6 +563,9 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   ...made,
   ...collections,
   ...twoFolders,
+  "files.tidy.undo.v1": onDisk(tidy["files.tidy.undo.v1"]),
+  "files.write.many.undo.v1": onDisk(writeMany["files.write.many.undo.v1"]),
+  "files.folder.checkpoint.undo.v1": onDisk(keep["files.folder.checkpoint.undo.v1"]),
 
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
