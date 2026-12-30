@@ -139,7 +139,7 @@ try {
     await host.install("dev.mini.voice");
     await waitUntil(async () => (await bar(page)).getByRole("button", { name: "Start voice" }).count(), "Start voice beside the pill");
     const v = await t.open("dev.mini.island", { fresh: true, shell: "Island", view: "main", w: 1100, h: 700 });
-    await v.frame.getByText("Voice is connected.", { exact: false }).waitFor();
+    await v.frame.getByText(/^Voice is connected\. /).waitFor();
     await v.frame.getByRole("button", { name: "Start voice" }).waitFor();
     assert.equal(await v.frame.getByRole("switch", { name: "Voice button" }).getAttribute("aria-checked"), "true", "on by default");
     await v.page.close();
