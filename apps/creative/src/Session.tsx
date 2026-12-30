@@ -3001,6 +3001,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return keepViews(lastBoard.current, veiled ? veil(read) : read);
   }, [asThen, kind, me.id, byVotes, veiled, places]);
   lastBoard.current = board;
+  // The board as it is now, also while this person looks back: a game or a choice the room is in goes on over these cards.
+  const boardNow = useMemo(() => {
+    if (rewindAt === null) return board;
+    const read = arranged(boardOf(entries, kind, me.id, byVotes), places, byVotes);
+    return veiled ? veil(read) : read;
+  }, [rewindAt, board, entries, kind, me.id, byVotes, veiled, places]);
   // Find a card (FindCards.tsx): the lanes show only the cards that match, on this screen alone. The board, the recap and
   // what is copied stay whole.
   const [find, setFind] = useState<CardFind>(NO_FIND);
@@ -3022,9 +3028,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const cards = useMemo(() => new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, c] as const))), [board]);
   // Weigh up a choice (Labs): the cards a question can be put to, by lane, and the shortlist it starts from.
   const decideCards = useMemo(() => ({
-    cards: board.lanes.flatMap((l) => l.cards.map((c) => ({ id: c.id, text: c.card.text, lane: l.lane.title }))),
-    shortlist: board.lanes.find((l) => l.lane.id === "shortlist")?.cards.map((c) => c.id) ?? [],
-  }), [board]);
+    cards: boardNow.lanes.flatMap((l) => l.cards.map((c) => ({ id: c.id, text: c.card.text, lane: l.lane.title }))),
+    shortlist: boardNow.lanes.find((l) => l.lane.id === "shortlist")?.cards.map((c) => c.id) ?? [],
+  }), [boardNow]);
   // One function for every lane, so a change on the board does not draw lanes it did not touch; it reads the board of
   // the commit under way.
   const cardsNow = useRef(cards);
@@ -6080,7 +6086,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           cards={decideCards.cards} shortlist={decideCards.shortlist} />
       )}
       {room && !loading && gamesOn && (
-        <GameStage room={room} game={game} entries={rs.entries} board={board} me={me} peers={peers} here={hereIds} canRun={canRun}
+        <GameStage room={room} game={game} entries={rs.entries} board={boardNow} me={me} peers={peers} here={hereIds} canRun={canRun}
           readOnly={rs.readOnly} veiled={veiled} chooser={gameSheet} onChooser={setGameSheet} track={track} failed={failed} said={setSaid} />
       )}
       {room && !loading && warmLabOn && warmDealing && canRun && !warmLive && (

@@ -5,6 +5,7 @@ import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GAME_ID, newGame } from "../src/games";
 import { MORE_SESSION, Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
@@ -115,6 +116,16 @@ describe("rewind a session", () => {
     expect(said()).toBe("Looking back at the session. The board is read only until you go back to now.");
     expect(document.activeElement).toBe(range());
     expect(root.querySelectorAll(".rewind-tick")).toHaveLength(48);
+  });
+
+  it("leaves a game the room is in with the cards it has now", async () => {
+    await open({ labsRewind: true, labsGames: true }, [...rows(), { id: GAME_ID, value: newGame("battle", ["c1", "c2", "c3"], by, Date.now()) }]);
+    const duel = () => [...root.querySelectorAll(".game-stage .duel-card")].map((b) => b.getAttribute("aria-label"));
+    const before = duel();
+    expect(before).toHaveLength(2);
+    await openRewind();
+    expect(texts()).toEqual(["First thought"]);
+    expect(duel()).toEqual(before);
   });
 
   it("puts the board back as it was at the moment on the line, in words too", async () => {
