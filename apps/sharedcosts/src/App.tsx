@@ -93,7 +93,9 @@ export function App() {
     const inTheWay = (): boolean => { const on = windowOpen(); if (on) tell(IN_THE_WAY); return on; };
     if (inTheWay()) return;
     const [of = ""] = id.split("."), { groups } = await costs.call("sharedcosts.groups.list.v1", { archived: true });
-    if (!groups.some((g) => g.id === of && !g.shared)) { tell("That group is not there any more."); return; }
+    // Shared since the link was made: it is the same group, on the list that everyone in it has.
+    if (groups.some((g) => g.id === of && g.shared)) { if (!inTheWay()) show(of); return; }
+    if (!groups.some((g) => g.id === of)) { tell("That group is not there any more."); return; }
     const entry = id === of ? null : (await costs.call("sharedcosts.costs.list.v1", { group: of, limit: ENTRIES_MAX })).entries.find((e) => e.id === id && e.kind === "cost");
     if (entry === undefined) { tell("That cost is not there any more."); return; }
     // The person may have begun something while it was read.

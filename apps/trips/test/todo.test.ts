@@ -278,7 +278,7 @@ describe("the worker", () => {
     await run("trips.todo.add.v1", { trip: open.id, text: "Renew my passport", day: "2027-05-08" });
     const [passport, first] = await dates();
     expect(passport).toMatchObject({ title: "Renew my passport", day: "2027-05-08", detail: "To do before Japan" });
-    expect(first).toEqual({ id: `${t.id}/todo/${item.id}`, title: "Get a visa", day: "2027-05-10", detail: "To do before Tuscany", open: { view: "main", params: { trip: t.id, tab: "plan" } }, done: { label: "Mark done", said: "Marked done", action: "trips.todo.update.v1", input: { trip: t.id, item: item.id, done: true } } });
+    expect(first).toEqual({ id: `${t.id}/todo/${item.id}`, title: "Get a visa", day: "2027-05-10", detail: "To do before Tuscany", open: { view: "main", params: { trip: t.id, tab: "plan" } }, done: { label: "Mark done", said: "Marked done", action: "trips.todo.update.v1", input: { trip: t.id, item: item.id, done: true } }, move: { action: "trips.todo.update.v1", input: { trip: t.id, item: item.id }, day: "day" } });
     const done = first?.done, r = await run("trips.todo.update.v1", (done && "input" in done ? done.input : undefined) as never);
     expect((await dates()).map((d) => d.title)).toEqual(["Renew my passport"]);
     await undo(r.undo);

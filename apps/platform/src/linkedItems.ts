@@ -59,9 +59,14 @@ async function change(ctx: WorkerCtx, f: (pairs: Pair[]) => Pair[] | null): Prom
   throw coded("conflict", "The links were being changed somewhere else. Try again.");
 }
 
-const otherOf = (p: Pair, item: ItemRef): ItemRef | null => {
+/** An item with every key it is known by: one that went to the team since it was linked has another key now, and is still that item. */
+interface Known { app: string; keys: readonly string[] }
+const other = new WeakMap<LinkedRow, readonly string[]>();
+const knownBy = (r: LinkedRow): Known => ({ app: r.app, keys: [...(r.key === undefined ? [] : [r.key]), ...(other.get(r) ?? [])] });
+const isOf = (ref: ItemRef, item: Known): boolean => ref.app === item.app && item.keys.includes(ref.key);
+const otherOf = (p: Pair, item: Known): ItemRef | null => {
   const a = { app: p[1], key: p[2] }, b = { app: p[3], key: p[4] };
-  return same(a, item) ? b : same(b, item) ? a : null;
+  return isOf(a, item) ? b : isOf(b, item) ? a : null;
 };
 
 // ---------------------------------------------------------------- what the apps say
@@ -82,8 +87,10 @@ async function ask(ctx: Asking, p: LinkedProvider, input: Record<string, unknown
 /** Where a team's item is, for its link: teammates' Minis read it. The person's own things are only here. */
 const placeOf = (ctx: Asking, key: string) => (ctx.context?.account && mineId(key) === null ? { workspace: ctx.context.workspace, project: ctx.context.project } : {});
 const row = (ctx: Asking, app: string, appName: string, item: LinkedItem): LinkedRow => {
-  const link = itemLink({ app, key: item.key, ...placeOf(ctx, item.key) });
-  return { app, appName, there: true, key: item.key, title: item.title, kind: item.kind, ...(item.detail ? { detail: item.detail } : {}), ...(item.state ? { state: item.state } : {}), ...(item.facts ? { facts: item.facts } : {}), ...(link ? { link } : {}) };
+  const key = item.now ?? item.key, link = itemLink({ app, key, ...placeOf(ctx, key) }), keys = [item.key, ...(item.was ?? [])].filter((k) => k !== key);
+  const made: LinkedRow = { app, appName, there: true, key, title: item.title, kind: item.kind, ...(item.detail ? { detail: item.detail } : {}), ...(item.state ? { state: item.state } : {}), ...(item.facts ? { facts: item.facts } : {}), ...(link ? { link } : {}) };
+  if (keys.length) other.set(made, keys);
+  return made;
 };
 const missing = (app: string, appName: string, why: string): LinkedRow => ({ app, appName, there: false, why });
 
@@ -147,18 +154,19 @@ async function meant(ctx: Asking, asked: readonly AskedItem[], providers: Linked
 
 // ---------------------------------------------------------------- the actions
 
-async function linkedTo(ctx: Asking, item: ItemRef, providers: LinkedProvider[]): Promise<LinkedRow[]> {
-  const pairs = (await readPairs(ctx)).flatMap((p) => { const other = otherOf(p, item); return other ? [{ id: p[0], at: p[5], other, from: same({ app: p[3], key: p[4] }, item) }] : []; }).sort((a, b) => a.at - b.at);
-  const rows = await look(ctx, pairs.map((p) => p.other), providers);
-  // What can be opened first; the rest is there to be taken away.
-  return rows.map((r, i) => ({ id: pairs[i]?.id, ...(pairs[i]?.from ? { from: true as const } : {}), ...r })).sort((a, b) => Number(b.there) - Number(a.there));
+async function linkedTo(ctx: Asking, item: Known, providers: LinkedProvider[]): Promise<LinkedRow[]> {
+  const pairs = (await readPairs(ctx)).flatMap((p) => { const to = otherOf(p, item); return to ? [{ id: p[0], at: p[5], to, from: isOf({ app: p[3], key: p[4] }, item) }] : []; }).sort((a, b) => a.at - b.at);
+  const rows = await look(ctx, pairs.map((p) => p.to), providers);
+  // What can be opened first; the rest is there to be taken away. One that was linked by two of its keys is there once.
+  return rows.map((r, i) => ({ id: pairs[i]?.id, ...(pairs[i]?.from ? { from: true as const } : {}), ...r }))
+    .filter((r, i, all) => !r.there || all.findIndex((x) => x.there && same(x as ItemRef, r as ItemRef)) === i).sort((a, b) => Number(b.there) - Number(a.there));
 }
 
 export async function itemsLinked(by: WorkerCtx, input: AskedItem): Promise<Linked> {
   const ctx = allowed(by, input);
   const providers = await providersOf(ctx), [item] = await meant(ctx, [input], providers);
   if (!item) throw coded("invalid_input", "Name an item.");
-  return { item, linked: await linkedTo(ctx, item, providers), notice: NOTICE };
+  return { item, linked: await linkedTo(ctx, knownBy(item), providers), notice: NOTICE };
 }
 
 export async function itemsFind(by: WorkerCtx, input: { query?: unknown; app?: unknown; limit?: unknown; unattended?: unknown }): Promise<Found> {
@@ -190,7 +198,7 @@ export async function itemsLink(by: WorkerCtx, input: { item?: unknown; to?: unk
     made = []; there = [];
     const next = [...pairs];
     for (const o of distinct) {
-      const had = next.find((p) => { const other = otherOf(p, item as ItemRef); return !!other && same(other, o as ItemRef); });
+      const had = next.find((p) => { const to = otherOf(p, knownBy(item)); return !!to && isOf(to, knownBy(o)); });
       if (had) { there.push({ id: had[0], ...o }); continue; }
       const id = `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 9)}`;
       next.push([id, item.app, item.key, o.app, o.key as string, Date.now()]);

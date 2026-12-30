@@ -1,0 +1,1 @@
+minor: Something to do before a trip that is late now stands on today in Schedule and says since when, and you can move one that is still ahead to another day there. A trip you share is listed once among linked items.

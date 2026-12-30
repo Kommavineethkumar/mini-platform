@@ -1392,9 +1392,11 @@ export function App() {
       const said = SHARED_EVENT_WORDS.waits(title);
       if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
     },
-    onOpen: (key) => {
-      const ownId = mineId(key), mine = ownId ? stored.find((s) => s.id === ownId && onlyMine(s)) : undefined;
-      if (ownId) {
+    onOpen: (asked) => {
+      const ownId = mineId(asked), mine = ownId ? stored.find((s) => s.id === ownId && onlyMine(s)) : undefined;
+      // Everyone may see it since the link was made: it is the same event, on the shared schedule now.
+      const everyones = !!ownId && !mine && shared && stored.some((s) => !s.private && s.id === ownId), key = everyones ? ownId : asked;
+      if (ownId && !everyones) {
         // One of this person's own, from an item it is linked to in another app.
         const day = mine && dayToOpen(mine.value, Date.now()), at = mine && day ? occurrenceAt([mine], { eventId: ownId, day }) : null;
         if (!at?.occurrence) { setNotice(SHARED_EVENT_WORDS.ownGone); return; }

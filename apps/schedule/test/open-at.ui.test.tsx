@@ -113,8 +113,13 @@ describe("opened from something it is linked to in another app", () => {
     expect(dialog()).toContain("Budget review");
     expect(lab.linkable.at(-1)).toEqual({ key: "review", title: "Budget review" });
   });
-  it("says so when it is gone, and never opens a shared event for a key of one's own", async () => {
+  it("opens an event that everyone sees now by the key it had while it was only the person's", async () => {
     await send("mine:review");
+    expect(dialog()).toContain("Budget review");
+    expect(lab.linkable.at(-1)).toEqual({ key: "review", title: "Budget review" });
+  });
+  it("says so when it is gone", async () => {
+    await send("mine:gone");
     expect(dialog()).toBe("");
     expect(notice()).toContain("That event is no longer in your schedule.");
   });

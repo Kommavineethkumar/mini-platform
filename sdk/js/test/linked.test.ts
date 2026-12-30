@@ -64,6 +64,17 @@ describe("mini.shared.linkable over the bridge", () => {
   });
 });
 
+describe("an item that had another key", () => {
+  const items = [{ key: "t1", title: "Bins", kind: "Chore", was: ["mine:c1"] }, { key: "mine:c2", title: "Plants", kind: "Chore" }];
+  it("answers under the key that was asked, and says which it has now", () => {
+    expect(linkedItems({ keys: ["mine:c1", "mine:c2"] }, items).items).toEqual([{ key: "mine:c2", title: "Plants", kind: "Chore" }, { key: "mine:c1", title: "Bins", kind: "Chore", was: ["mine:c1"], now: "t1" }]);
+    expect(linkedItems({ keys: ["t1"] }, items).items).toEqual([{ key: "t1", title: "Bins", kind: "Chore", was: ["mine:c1"] }]);
+  });
+  it("gives way to the item that has the key now", () => {
+    expect(linkedItems({ keys: ["mine:c1"] }, [...items, { key: "mine:c1", title: "Bins again", kind: "Chore" }]).items.map((x) => x.title)).toEqual(["Bins again"]);
+  });
+});
+
 describe("a team's item by the id that its app's actions give", () => {
   const items = [{ key: "task:9", title: "Paint", kind: "Task" }, { key: "mine:9", title: "Mine", kind: "Task" }, { key: "9", title: "Whole", kind: "Task" }];
   it("means the key without the word in front, and never something of the person's own", () => {

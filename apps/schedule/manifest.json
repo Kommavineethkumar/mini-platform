@@ -2352,6 +2352,8 @@
             "items": {
               "type": "object",
               "properties": {
+                "was": { "type": "array", "items": { "type": "string" }, "description": "Other keys this same item had, or still answers to. A link made with one goes on leading here." },
+                "now": { "type": "string", "description": "Its key now, when it was asked for by one it had before." },
                 "key": {
                   "type": "string"
                 },

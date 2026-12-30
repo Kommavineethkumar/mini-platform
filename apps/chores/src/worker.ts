@@ -316,8 +316,8 @@ export default defineWorker<Actions>({
     const own = all.map((c) => rowOf(c, day)).sort(compareRows).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Chore", detail: capital(r.when),
       state: CHORE_STATE[r.status], facts: [{ label: "How often", value: capital(r.rhythm) }, ...(r.place ? [{ label: "Where", value: r.place }] : []), ...(r.season ? [{ label: "In season", value: r.season }] : [])] }));
     const team = copy ? teamLinks(copy, day) : [];
-    const old = moved.flatMap((m) => { const id = m.key.slice(MOVED.length), to = team.find((t) => t.key === m.value); return to && !all.some((c) => c.id === id) ? [{ ...to, key: mineKey(id) }] : []; });
-    return linkedItems(input, [...own, ...team, ...old]);
+    const was = (key: string) => moved.flatMap((m) => { const id = m.key.slice(MOVED.length); return m.value === key && !all.some((c) => c.id === id) ? [mineKey(id)] : []; });
+    return linkedItems(input, [...own, ...team.map((t) => ({ ...t, was: was(t.key) }))]);
   },
 
   async "chores.remind.v1"(_input, ctx) {

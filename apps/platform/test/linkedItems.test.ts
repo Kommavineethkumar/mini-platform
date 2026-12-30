@@ -218,3 +218,30 @@ describe("what is asked", () => {
     expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.linked.items.v1"] });
   });
 });
+
+describe("an item that has another key now, since the team has it", () => {
+  const share = () => { items[BILLS] = [{ key: "t9", title: "Rent", kind: "Bill", detail: "Shared with Home", was: ["mine:b1"] }]; };
+  beforeEach(async () => { await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] }); });
+  it("keeps what it was linked to, and leads there by the key it has now", async () => {
+    share();
+    const from = await linked({ app: BILLS, id: "t9" });
+    expect(from.linked.map((x: any) => x.title)).toEqual(["Rent notes"]);
+    const back = await linked({ app: NOTES, id: "n1" });
+    expect(back.linked.map((x: any) => [x.title, x.key, x.there])).toEqual([["Rent", "t9", true]]);
+    expect(back.linked[0].link).toContain("item=t9");
+    // By its old link too, as in a note's text.
+    expect((await linked({ link: "mini://open?app=dev.mini.bills&item=mine%3Ab1" })).item).toMatchObject({ key: "t9", title: "Rent" });
+  });
+  it("is not linked a second time, and one linked by both keys is there once", async () => {
+    share();
+    expect(await link({ item: { app: NOTES, id: "n1" }, to: [{ app: BILLS, id: "t9" }] })).toMatchObject({ already: 1 });
+    const pairs = (kv.get("linked-items") as { pairs: unknown[] }).pairs;
+    pairs.push(["l2", NOTES, "mine:n1", BILLS, "t9", Date.now()]);
+    expect((await linked({ app: NOTES, id: "n1" })).linked).toHaveLength(1);
+    expect((await linked({ app: BILLS, id: "t9" })).linked).toHaveLength(1);
+  });
+  it("says nothing of its other keys", async () => {
+    share();
+    expect(JSON.stringify(await linked({ app: NOTES, id: "n1" }))).not.toContain("mine:b1");
+  });
+});

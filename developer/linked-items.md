@@ -36,7 +36,7 @@ async "plants.linked.items.v1"(input, ctx) {
 ```
 
 The input is `{ keys }` (at most 100) or `{ query, limit? }`, and `linkedItems` answers both. Its `unattended` is true for a run that nobody
-is in; declare it, and give such a run no more than your other actions do. The output is `{ items: [{ key, title, kind, detail? }] }`:
+is in; declare it, and give such a run no more than your other actions do. The output is `{ items: [{ key, title, kind, detail?, was? }] }`:
 
 | Field | What it is |
 | --- | --- |
@@ -45,12 +45,17 @@ is in; declare it, and give such a run no more than your other actions do. The o
 | `detail?` | A few words to tell it from another, at most 120 characters. |
 | `state?` | For the preview, how it stands: `{ label, tone? }`. `label` is a word or two ("Done", at most 24 characters); `tone` is `neutral`, `ok`, `progress` or `warn`. |
 | `facts?` | For the preview, up to four plain things: `[{ label: "Room", value: "Kitchen" }]`, the label at most 24 characters and the value 80. |
+| `was?` | Up to four other keys that this same item had, or still answers to. See below. |
 
 `state` and `facts` are optional: an app without them goes on as it is. Name them in your action's `output`. The rule for `detail` holds for
 them too, and it is stricter than it looks: never an amount, an address, a phone number, a code, or a line of what the person wrote.
 
 **Leave out** a key that is gone, and one this caller may not see. Say no more about it: Mini has the same words for both, so that nobody
 can tell them apart. Think of a shared screen: a name and a day, never an amount, an address or a line of the text.
+
+**When an item gets another key**, as when a person's own becomes the team's, give the old one in `was`: `{ key: "bins", was: [mineKey("mybins")], … }`.
+`linkedItems` then answers a link that was made with the old key, and says in `now` which key the item has today, so what was linked before stays
+linked and is shown once. Name `was` and `now` in your action's `output`.
 
 Answer within 4 seconds. Mini waits no longer.
 

@@ -567,12 +567,12 @@ export default defineWorker<Actions>({
     return { today: day, coming: costsAhead(groups, to, day).filter((c) => c.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) };
   },
 
-  // By name and day, never an amount or who pays. Of what a team shares only the groups: a cost there has no key that the team knows.
+  // By name and day, never an amount or who pays. A group that is shared, or taken back, answers to the key it had before as well. Of what a team shares only the groups: a cost there has no key that the team knows.
   async "sharedcosts.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const ask = parseLinkedAsk(input), keys = "keys" in ask ? ask.keys : null, most = keys ? keys.length : "limit" in ask ? ask.limit : 0, now = today();
     const groups = await listGroups(ctx, keys ? [...new Set(keys.map((k) => (mineId(k) ?? k).split(".")[0] ?? ""))] : undefined), own = groups.filter((g) => !g.team);
-    const found = linkedItems(input, [...own.map((g) => ({ key: mineKey(g.id), title: g.name, kind: "Group" })), ...(await teamHere(ctx, groups)).map((g) => ({ key: g.id, title: g.name, kind: "Group", detail: `Shared with ${g.team?.place}` }))]).items;
+    const found = linkedItems(input, [...own.map((g) => ({ key: mineKey(g.id), was: [g.id], title: g.name, kind: "Group" })), ...(await teamHere(ctx, groups)).map((g) => ({ key: g.id, was: [mineKey(g.id)], title: g.name, kind: "Group", detail: `Shared with ${g.team?.place}` }))]).items;
     // Costs take a read for each group, so only the groups that the keys name are read, or by words the ones in use last, until there are enough.
     for (const g of keys ? own.filter((g) => keys.some((k) => k.startsWith(mineKey(`${g.id}.`)))) : own.filter((g) => !g.archived).slice(0, SCREEN_GROUPS)) {
       if (found.length >= most) break;

@@ -18,14 +18,17 @@ describe("linkedEvents", () => {
   it("names events by title and time alone, what is to come first", () => {
     const { items } = linkedEvents(EVENTS, { query: "rent" }, now, true);
     expect(items.map((i) => [i.key, i.title])).toEqual([["mine:soon", "Pay the rent"], ["late", "Rent day"], ["weekly", "Rent club"], ["old", "Rent review"]]);
-    expect(items[0]).toEqual({ key: "mine:soon", title: "Pay the rent", kind: "Event", detail: "Thu 24 Dec, 10:00 to 11:00", state: { label: "Ahead", tone: "progress" } });
+    expect(items[0]).toEqual({ key: "mine:soon", was: ["soon"], title: "Pay the rent", kind: "Event", detail: "Thu 24 Dec, 10:00 to 11:00", state: { label: "Ahead", tone: "progress" } });
     expect(JSON.stringify(items)).not.toMatch(/secret|Asha|Ben/);
   });
   it("leaves out an event only the person can see, by its key and by its name, exactly as one that is gone", () => {
     expect(linkedEvents(EVENTS, { keys: ["mine:soon", "mine:never"] }, now, false)).toEqual({ items: [] });
     expect(linkedEvents(EVENTS, { query: "pay" }, now, false)).toEqual({ items: [] });
-    // The key of another kind names nothing: a person's own event is not to be found by the key of a shared one.
-    expect(linkedEvents(EVENTS, { keys: ["soon", "mine:late"] }, now, true)).toEqual({ items: [] });
+    expect(linkedEvents(EVENTS, { keys: ["soon"] }, now, false)).toEqual({ items: [] });
+  });
+  it("goes on answering to the key an event had before it was for everyone, or only for this person again", () => {
+    const { items } = linkedEvents(EVENTS, { keys: ["mine:late", "soon"] }, now, true);
+    expect(items.map((i) => [i.key, i.now, i.title])).toEqual([["soon", "mine:soon", "Pay the rent"], ["mine:late", "late", "Rent day"]]);
   });
 });
 

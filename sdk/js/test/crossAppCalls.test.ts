@@ -1,7 +1,7 @@
 // What one app asks of another must be allowed by its own manifest. An app whose `actions.invoke` names its actions gets
 // `action_not_declared` for any other (crates/mini-host/src/dispatch.rs), and a test that stands in for the host never sees that: the
 // button is there, the call is right, and it is refused for everybody. So every action of another app that an app's code names is in its
-// list, and an intent that ends in an action hands on everything the action keeps.
+// list, an app that opens another app may do so (`shell.views`), and an intent that ends in an action hands on everything the action keeps.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -58,6 +58,20 @@ describe("calls from one app to another", () => {
   it("lead to an action that is there", () => {
     const gone = [...apps].flatMap(([app, m]) => (m.capabilities ?? []).filter((c) => c.id === "actions.invoke").flatMap((c) => (c.actions ?? []).filter((id) => !id.startsWith("*.") && !owner.has(id)).map((id) => `${app}: ${id}`)));
     expect(gone).toEqual([]);
+  });
+});
+
+/** May not open another app yet: a new permission for everyone who has the app is its owner's to decide (apps/files/src/shelf/sent.ts). */
+const WAITS_FOR_VIEWS = ["files"];
+
+describe("another app's view", () => {
+  it("is opened only by an app whose manifest may open views", () => {
+    const refused: string[] = [];
+    for (const [app, m] of apps) {
+      if (!existsSync(repo(`apps/${app}/src`)) || WAITS_FOR_VIEWS.includes(app) || (m.capabilities ?? []).some((c) => c.id === "shell.views")) continue;
+      for (const f of sources(`apps/${app}/src`)) if (/openView\(\{\s*app:\s*["'`]dev\./.test(code(readFileSync(repo(f), "utf8")))) refused.push(f);
+    }
+    expect(refused).toEqual([]);
   });
 });
 

@@ -542,16 +542,16 @@ export default defineWorker<Actions>({
     // Only what is inside the trips that are not over by then is opened: what has to be done before one has days of its own. One that only
     // others go on is not among the person's days.
     const day = today(), trips = (await readTrips(ctx)).filter((t) => (!t.to || t.to >= range.from) && !isTheirs(rowOf(t, day))), inside = await readIn(ctx, trips.map((t) => t.id));
-    return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: forSelf(inside.get(trip.id) ?? emptyContents(), trip.team?.self.id) }))), range) };
+    return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: forSelf(inside.get(trip.id) ?? emptyContents(), trip.team?.self.id) })), day), range) };
   },
 
   // By name and dates alone: the list it is shown in may be on a shared screen.
   async "trips.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const day = today(), rows = (await readSeen(ctx)).map((t) => rowOf(t, day)).sort(compareTrips);
-    // Asked by keys, a trip of the person's own that they share here answers to the team's key too: "Copy link" gives that one.
-    return linkedItems(input, rows.flatMap((r) => (input?.keys && r.shared?.mine ? [linkKey(r), r.id] : [linkKey(r)]).map((key) => ({ key, title: r.name, kind: "Trip", detail: r.dates ?? r.when,
-      state: TRIP_STATE[r.status], ...(r.dates ? { facts: [{ label: "When", value: r.when }] } : {}) }))));
+    // A trip of the person's own that they share here answers to the team's key too: "Copy link" gives that one.
+    return linkedItems(input, rows.map((r) => ({ key: linkKey(r), ...(r.shared?.mine ? { was: [r.id] } : {}), title: r.name, kind: "Trip", detail: r.dates ?? r.when,
+      state: TRIP_STATE[r.status], ...(r.dates ? { facts: [{ label: "When", value: r.when }] } : {}) })));
   },
 
   async "trips.remind.v1"(_input, ctx) {

@@ -20,7 +20,7 @@ import { isRecord } from "./protocol";
 export { MINE, PREVIEW_LIMITS, meansKey, mineId, mineKey, type ItemFact, type ItemState, type ItemTone } from "@mini/types/linkedItem";
 
 export const LINKED_INTERFACE = "linked.items";
-export const LINKED_LIMITS = { keys: 100, found: 20, title: 120, kind: 24, detail: 120, query: 200 } as const;
+export const LINKED_LIMITS = { keys: 100, found: 20, title: 120, kind: 24, detail: 120, query: 200, was: 4 } as const;
 
 export interface LinkedItem {
   /** What `mini.shared.onOpen` hears when it is opened: `mineKey(id)`, or the key of an item the team shares. */
@@ -34,6 +34,13 @@ export interface LinkedItem {
   state?: ItemState;
   /** For the preview: up to four plain things about it. Never an amount, an address, a code or a line of its text. */
   facts?: ItemFact[];
+  /**
+   * Other keys this same item had, or still answers to: `mineKey(id)` of a chore that went to the team since. A link made with one of
+   * them goes on leading here. Only for what is the reader's own; never the key of another item.
+   */
+  was?: string[];
+  /** In an answer to a key of `was`: the key it has now. `linkedItems` writes it; a provider leaves it out. */
+  now?: string;
   /** Not everyone in the workspace may see it: a place that everyone reads keeps what it is, and not its title. */
   limited?: true;
 }
@@ -73,24 +80,45 @@ export function hasWords(query: string, text: string): boolean {
   return plain(query).split(/\s+/).filter(Boolean).every((w) => there.includes(w));
 }
 
-/** The answer to an ask, from the app's items in the order it wants them found. A key that is not among them is left out, whatever the reason. */
+/**
+ * The answer to an ask, from the app's items in the order it wants them found. A key that is not among them is left out, whatever the
+ * reason. One asked for by a key it had before (`was`) answers under that key, so a Mini that knows nothing of `now` shows it too.
+ */
 export function linkedItems(raw: unknown, items: Iterable<LinkedItem>): { items: LinkedItem[] } {
   const ask = parseLinkedAsk(raw), out: LinkedItem[] = [];
-  const keys = "keys" in ask ? new Set(ask.keys) : null;
-  for (const item of items) {
-    if (keys ? !keys.has(item.key) && ![...keys].some((k) => meansKey(k, item.key)) : !("query" in ask && hasWords(ask.query, `${item.title} ${item.kind} ${item.detail ?? ""}`))) continue;
-    const clean = parseLinkedItem(item);
-    if (clean) out.push(clean);
-    if (out.length >= (keys ? keys.size : "limit" in ask ? ask.limit : 0)) break;
+  if ("query" in ask) {
+    for (const item of items) {
+      const clean = hasWords(ask.query, `${item.title} ${item.kind} ${item.detail ?? ""}`) && parseLinkedItem(item);
+      if (clean) out.push(clean);
+      if (out.length >= ask.limit) break;
+    }
+    return { items: out };
   }
+  const left = new Set(ask.keys), had: LinkedItem[] = [];
+  for (const item of items) {
+    const by = left.has(item.key) ? item.key : [...left].find((k) => meansKey(k, item.key));
+    if (by === undefined && !item.was?.some((k) => left.has(k))) continue;
+    const clean = parseLinkedItem(item);
+    if (!clean) continue;
+    if (by !== undefined) { out.push(clean); left.delete(by); }
+    if (clean.was) had.push(clean);
+    if (!left.size) break;
+  }
+  // What has the key now comes before what had it once.
+  for (const item of had) for (const k of item.was ?? []) if (left.delete(k)) out.push({ ...item, key: k, now: item.key });
   return { items: out };
 }
 
+/** The other keys of an item, each once and never the one it is given with. */
+function hadKeys(raw: Record<string, unknown>, key: string): Pick<LinkedItem, "was" | "now"> {
+  const was = [...new Set((Array.isArray(raw.was) ? raw.was.slice(0, LINKED_LIMITS.was) : []).flatMap((k) => parseSharedKey(k) ?? []))].filter((k) => k !== key), now = parseSharedKey(raw.now);
+  return { ...(was.length ? { was } : {}), ...(now && now !== key ? { now } : {}) };
+}
 /** One item: null when its key, its title or its kind is not usable. Never throws. */
 export function parseLinkedItem(raw: unknown): LinkedItem | null {
   if (!isRecord(raw)) return null;
   const key = parseSharedKey(raw.key), title = keptLine(raw.title, LINKED_LIMITS.title), kind = keptLine(raw.kind, LINKED_LIMITS.kind), detail = keptLine(raw.detail, LINKED_LIMITS.detail);
-  return key && title && kind ? { key, title, kind, ...(detail ? { detail } : {}), ...parsePreview(raw), ...(raw.limited === true ? { limited: true as const } : {}) } : null;
+  return key && title && kind ? { key, title, kind, ...(detail ? { detail } : {}), ...parsePreview(raw), ...hadKeys(raw, key), ...(raw.limited === true ? { limited: true as const } : {}) } : null;
 }
 /** An app's whole answer, or null when it is not one. Each key once. Never throws. */
 export function parseLinkedAnswer(raw: unknown): LinkedItem[] | null {
