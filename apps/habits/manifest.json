@@ -585,7 +585,7 @@
             "type": "integer",
             "description": "How many make a day done, such as 8 for 8 glasses. 1 for a habit that is just ticked.",
             "minimum": 1,
-            "maximum": 999
+            "maximum": 100000
           },
           "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
           "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
@@ -699,7 +699,7 @@
             "type": "integer",
             "description": "How many make a day done, such as 8 for 8 glasses. 1 for a habit that is just ticked.",
             "minimum": 1,
-            "maximum": 999
+            "maximum": 100000
           },
           "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
           "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
@@ -795,7 +795,7 @@
     {
       "id": "habits.tick.v1",
       "title": "Mark a habit done",
-      "description": "Use this when someone did a habit today or on an earlier day, or to correct a tick. With only the habit it marks today done, or adds one to a habit that counts an amount.",
+      "description": "Use this when someone did a habit today or on an earlier day, or to correct a tick. With only the habit it marks today done, or adds one to a habit that counts an amount (a round part for an amount above 100, such as 1,000 of 10,000 steps).",
       "input": {
         "type": "object",
         "properties": {
@@ -803,8 +803,8 @@
           "name": {"type": "string", "description": "The habit's name, or a part of it that fits only one.", "maxLength": 200},
           "date": {"type": "string", "description": "The day it was done, as YYYY-MM-DD: today when left out, never a day to come."},
           "done": {"type": "boolean", "description": "true marks the whole day done; false takes the tick or the whole amount away"},
-          "amount": {"type": "integer", "description": "How many were done that day in all, for a habit that counts an amount", "minimum": 0, "maximum": 9999},
-          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999},
+          "amount": {"type": "integer", "description": "How many were done that day in all, for a habit that counts an amount", "minimum": 0, "maximum": 100000},
+          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -100000, "maximum": 100000},
           "skip": { "type": "boolean", "description": "With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day." }
         }
       },

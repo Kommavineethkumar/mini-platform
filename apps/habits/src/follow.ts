@@ -1,7 +1,7 @@
 // A habit that ticks itself: what the person did in Flashcards or Focus in the last days, counted once. Habits asks when it is opened
 // and before the evening reminder; the other app answers how much was done on which day, never more than it shows the person itself.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type Habit, type Mark, pausedOn, planOn, type Ticker } from "./core";
+import { type Habit, type Mark, num, pausedOn, planOn, type Ticker } from "./core";
 import { dateText, localDay, parseDate } from "./days";
 import { changeMark, claim, type Found, readHabits, unclaim } from "./store";
 
@@ -79,5 +79,5 @@ export function followedText(ticked: readonly Followed[], today: string, when: (
   if (!first) return "";
   if (habits.size > 1) return `${habits.size} habits ticked, from ${from}.`;
   const last = ticked.reduce((a, b) => (b.date > a.date ? b : a)), day = ticked.length > 1 ? ` on ${ticked.length} days` : last.date === today ? "" : ` for ${when(last.date)}`;
-  return ticked.length === 1 && last.amount < last.of ? `${last.name}: ${last.amount} of ${last.of}${last.unit ? ` ${last.unit}` : ""}${day}, from ${from}.` : `${last.name} ticked${day}, from ${from}.`;
+  return ticked.length === 1 && last.amount < last.of ? `${last.name}: ${num(last.amount)} of ${num(last.of)}${last.unit ? ` ${last.unit}` : ""}${day}, from ${from}.` : `${last.name} ticked${day}, from ${from}.`;
 }

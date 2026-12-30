@@ -10,7 +10,7 @@ import { Button, EmptyPanel, ErrorNote, IconButton, KindTile, type StackToast, T
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
 import { putInSchedule, useCalendar } from "./calendar";
-import { type DayView, type HabitView, isLongRun, pressed, tally } from "./core";
+import { type DayView, type HabitView, isLongRun, num, pressed, stepOf, tally } from "./core";
 import { dateText, localDay, longDate, mondayOf, parseDate } from "./days";
 import type { OnDay } from "./DayMarks";
 import { DayDialog } from "./DayDialog";
@@ -177,15 +177,15 @@ export function App() {
 
   const onTick: OnTick = (h, input, amount) => {
     const now = pressed(h, amount), others = lists?.habits.map((x) => (x.id === h.id ? now : x)) ?? [];
-    setSaid(`${h.name}: ${now.today.state === "done" ? "done" : h.amount > 1 ? `${now.today.amount} of ${h.amount}` : "not done"}. ${tally(others).text}.`);
+    setSaid(`${h.name}: ${now.today.state === "done" ? "done" : h.amount > 1 ? `${num(now.today.amount)} of ${num(h.amount)}` : "not done"}. ${tally(others).text}.`);
     void change("habits.tick.v1", { id: h.id, date: lists?.date, ...input }, now).then((out) => { if (out && out.run.count > h.run.count && isLongRun(out.run)) toast(`${h.name}: ${out.run.text}.`); });
   };
   const onDay: OnDay = async (h, day: DayView, to) => {
     if (to === "enter") { setCounting({ habit: h, date: day.date, was: day.amount }); return; }
-    const at = { id: h.id, date: day.date };
+    const at = { id: h.id, date: day.date }, by = stepOf(h.amount);
     const now = to === "skipped" ? await change("habits.skip.v1", at)
-      : await change("habits.tick.v1", { ...at, ...(to === "more" ? { add: 1 } : to === "less" ? { add: -1 } : { done: to === "done" }) });
-    const amount = to === "more" ? day.amount + 1 : day.amount - 1, what = to === "more" || to === "less" ? `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""}` : to === "notdone" ? "not done" : to;
+      : await change("habits.tick.v1", { ...at, ...(to === "more" ? { add: by } : to === "less" ? { add: -by } : { done: to === "done" }) });
+    const amount = to === "more" ? day.amount + by : Math.max(0, day.amount - by), what = to === "more" || to === "less" ? `${num(amount)} of ${num(h.amount)}${h.unit ? ` ${h.unit}` : ""}` : to === "notdone" ? "not done" : to;
     if (now) setSaid(`${longDate(parseDate(day.date) ?? today, today)}: ${what}.${now.run.text ? ` ${now.run.text}.` : ""}`);
   };
 
@@ -214,7 +214,7 @@ export function App() {
     const { habit: now } = await send("habits.tick.v1", { id: h.id, date, ...(more === undefined ? { amount } : { add: more }) });
     await load();
     setCounting(null);
-    setSaid(`${h.name}: ${more === undefined ? amount : now.recent.find((d) => d.date === date)?.amount ?? amount} of ${h.amount} on ${longDate(parseDate(date) ?? today, today)}.`);
+    setSaid(`${h.name}: ${num(more === undefined ? amount : now.recent.find((d) => d.date === date)?.amount ?? amount)} of ${num(h.amount)} on ${longDate(parseDate(date) ?? today, today)}.`);
   }
 
   const update = (h: HabitView, details: { paused?: boolean; pausedFrom?: string; pausedUntil?: string; stopped?: boolean }) => run("habits.update.v1", { id: h.id, ...details });

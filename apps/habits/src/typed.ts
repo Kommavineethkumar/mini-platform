@@ -20,7 +20,10 @@ const FIRST = new RegExp(`^((?:every|each)\\s+(?:${DAY}(?:\\s*(?:,|/|&|and)\\s*(
 /** "Gym mon to fri". */
 const STRETCH = new RegExp(`[\\s,]+(?:on\\s+|every\\s+|from\\s+)?(${DAY})\\s*(?:-|–|—|to|through)\\s*(${DAY})\\s*$`, "i");
 /** The comma of "10,000 steps" is part of the number. */
-const AMOUNT = /,(?:\s+|(?<!\d,))(\d{1,3})\s+(\p{L}[\p{L}\s]*)$/u;
+const AMOUNT = /,(?:\s+|(?<!\d,))(\d{1,3}(?:,\d{3})+|\d{1,6}|\d{1,3}k)\s+(\p{L}[\p{L}\s]*)$/u;
+/** Without a comma before it, as people say it: "Walk 10,000 steps". Only with a unit that is nothing but one. */
+const PLAIN = /\s+(\d{1,3}(?:,\d{3})+|\d{1,6}|\d{1,3}k)\s*(steps|ml|kcal|calories|words)$/iu;
+const amountOf = (n = ""): number => Number(n.replace(/,/g, "").replace(/k$/i, "000"));
 
 /** What a line says, ready for `habits.add.v1`; null while it holds no name. */
 export function readLine(text: string): (Details & { name: string }) | null {
@@ -44,9 +47,9 @@ export function readLine(text: string): (Details & { name: string }) | null {
     return !!take(EVERY_DAY);
   };
   const amount = (): boolean => {
-    const m = take(AMOUNT, ([, n]) => Number(n) >= 1 && Number(n) <= AMOUNT_MAX);
+    const fits = ([, n]: RegExpExecArray) => amountOf(n) >= 1 && amountOf(n) <= AMOUNT_MAX, m = take(AMOUNT, fits) ?? take(PLAIN, fits);
     if (!m) return false;
-    Object.assign(said, { amount: Number(m[1]), unit: oneLine(m[2], UNIT_MAX) });
+    Object.assign(said, { amount: amountOf(m[1]), unit: oneLine(m[2], UNIT_MAX) });
     return true;
   };
   // The amount and how often stand in either order at the end of the line.

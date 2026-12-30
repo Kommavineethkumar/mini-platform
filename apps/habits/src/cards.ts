@@ -1,10 +1,10 @@
 // Habits outside its own window: the "today" widget and "Tick a habit" in the launcher. Data only: Mini draws both. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetDayMark, WidgetDays, WidgetItem } from "@mini/types";
-import type { DayState, HabitView, Tally } from "./core";
+import { type DayState, type HabitView, num, stepOf, stepWords, type Tally } from "./core";
 
 const APP = "dev.mini.habits";
 const isOver = (h: Pick<HabitView, "today">): boolean => h.today.state === "done" || h.today.state === "skipped";
-const amountText = (h: HabitView): string => (h.amount > 1 ? `${h.today.amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""}` : "");
+const amountText = (h: HabitView): string => (h.amount > 1 ? `${num(h.today.amount)} of ${num(h.amount)}${h.unit ? ` ${h.unit}` : ""}` : "");
 
 /** Rows with their days drawn: more than any card shows at once. */
 const STRIPS = 20;
@@ -53,7 +53,7 @@ export function todayWidget(due: readonly HabitView[], t: Tally, today: string, 
     const done = h.today.state === "done", skipped = h.today.state === "skipped";
     // Beside the days there is room for the figure alone: "5 of 8", "12 in a row".
     const run = strip && h.run.unit !== "weeks" ? `${h.run.count} in a row` : h.run.text;
-    const sub = (strip && h.amount > 1 ? `${h.today.amount} of ${h.amount}` : amountText(h)) || (h.every === "week" ? `${h.week.done} of ${h.week.of} this week` : h.run.count > 1 ? run : "");
+    const sub = (strip && h.amount > 1 ? `${num(h.today.amount)} of ${num(h.amount)}` : amountText(h)) || (h.every === "week" ? `${h.week.done} of ${h.week.of} this week` : h.run.count > 1 ? run : "");
     return {
       id: h.id, title: h.name, ...(sub && !skipped ? { subtitle: sub } : {}), ...(done ? { badge: "Done", tint: "ok" as const } : skipped ? { badge: "Skipped" } : {}), ...(strip ? { days: strip } : {}),
       open: { app: APP, view: "main", params: { habit: h.id } },
@@ -69,11 +69,11 @@ export function todayWidget(due: readonly HabitView[], t: Tally, today: string, 
   return { kind: "progress", progress: { value: t.done, max: t.total, label: left ? `${left} left today` : "All done today" }, ...rows };
 }
 
-/** A habit that is just ticked has a tick box; one that counts an amount has "Add 1". No name in what is said: it may show anywhere. */
+/** A habit that is just ticked has a tick box; one that counts an amount has "Add 1", or a round part of a large amount. No name in what is said: it may show anywhere. */
 function tickButton(h: HabitView, today: string): NonNullable<WidgetItem["action"]> {
-  const id = "habits.tick.v1", on = { id: h.id, date: today };
+  const id = "habits.tick.v1", on = { id: h.id, date: today }, by = stepOf(h.amount);
   return h.amount > 1
-    ? { id, input: { ...on, add: 1 }, label: "Add 1", done: "One added", undo: { id, input: { ...on, add: -1 } } }
+    ? { id, input: { ...on, add: by }, label: `Add ${num(by)}`, done: `${by === 1 ? "One" : num(by)} added`, undo: { id, input: { ...on, add: -by } } }
     : { id, input: { ...on, done: true }, label: "Mark done", icon: "check", done: "Marked done", undo: { id, input: { ...on, done: false } } };
 }
 
@@ -83,16 +83,16 @@ function otherButton(h: HabitView, today: string): NonNullable<WidgetItem["actio
   const skip = (label: string, set: boolean, done: string) => ({ id: "habits.skip.v1", label, icon: set ? "right" : "undo", input: { ...on, skip: set }, done, undo: { id: "habits.skip.v1", input: { ...on, skip: !set } } });
   if (h.today.state === "skipped") return skip("Do not skip today", false, "Back for today");
   if (h.today.state !== "done") return skip("Skip today", true, "Skipped today");
-  const id = "habits.tick.v1";
+  const id = "habits.tick.v1", by = stepOf(h.amount);
   return h.amount > 1
-    ? { id, label: "Take one away", icon: "minus", input: { ...on, add: -1 }, done: "One taken away", undo: { id, input: { ...on, add: 1 } } }
+    ? { id, label: stepWords(h.amount, true), icon: "minus", input: { ...on, add: -by }, done: `${by === 1 ? "One" : num(by)} taken away`, undo: { id, input: { ...on, add: by } } }
     : { id, label: "Not done after all", icon: "undo", input: { ...on, done: false }, done: "Marked not done", undo: { id, input: { ...on, done: true } } };
 }
 
 function rowFor(h: HabitView, today: string): LauncherItem {
   const tick = (title: string, input: Record<string, unknown>, icon = "check"): LauncherAction => ({ do: "run", title, icon, action: "habits.tick.v1", input: { id: h.id, date: today, ...input }, after: "refresh" });
-  const { state } = h.today, counts = h.amount > 1;
-  const first = counts ? [tick("Add one", { add: 1 }, "plus"), ...(h.today.amount > 0 ? [tick("Take one away", { add: -1 }, "minus")] : [])] : state === "done" ? [tick("Untick", { done: false }, "minus")] : [tick("Tick", { done: true })];
+  const { state } = h.today, counts = h.amount > 1, by = stepOf(h.amount);
+  const first = counts ? [tick(stepWords(h.amount), { add: by }, "plus"), ...(h.today.amount > 0 ? [tick(stepWords(h.amount, true), { add: -by }, "minus")] : [])] : state === "done" ? [tick("Untick", { done: false }, "minus")] : [tick("Tick", { done: true })];
   return {
     id: h.id, title: h.name, subtitle: h.note, icon: state === "done" ? "check" : "clock",
     tags: state === "done" ? [{ text: "Done", tone: "ok" }] : state === "skipped" ? [{ text: "Skipped" }] : [],

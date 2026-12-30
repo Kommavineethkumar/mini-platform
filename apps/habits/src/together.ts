@@ -20,7 +20,7 @@
 // is always worked out from that and from the habits as they are, so a tick from the launcher, a widget or the Agent is put right
 // the next time Habits is open. A worker cannot open a room, so nothing is written while it is closed.
 // `tag` tells a person's own computers apart: each writes its own entry, and they are read as one.
-import { AMOUNT_MAX, type Every, type HabitView, howOften, NAME_MAX, oneLine, UNIT_MAX } from "./core";
+import { aimIn, aimOut, AMOUNT_MAX, type Every, type HabitView, howOften, NAME_MAX, oneLine, UNIT_MAX } from "./core";
 import { type Run, RUN_DAYS, runNext, runWords } from "./between";
 import { inId, type In, isIn, isOn, isSuggested, type Meet, meetId, PLACE_MAX, type Suggested, whenWords } from "./meet";
 import { DAY_IDS, type DayId, dateText, longDate, mondayOf, parseDate, shortDate, weekdayOf, wordList } from "./days";
@@ -37,6 +37,10 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** What others see of the habit itself. */
 export interface SharedHabit { name: string; every: Every; days: DayId[]; times: number; amount: number; unit: string }
+/** A habit as it stands in the room: a Mini of the version before refuses the whole habit for an amount above 999, so a larger one is
+ *  written beside it (aimOut), and it shows 999 there. */
+const habitOut = (h: SharedHabit): SharedHabit & { aim?: number } => ({ ...h, ...aimOut(h.amount) });
+const habitIn = (h: SharedHabit): SharedHabit => { const { aim: _aim, ...rest } = h as SharedHabit & { aim?: number }; return { ...rest, amount: aimIn(h as unknown as Record<string, unknown>) }; };
 /** Days done since `from`, while the habit has a last day. */
 export interface Sum { from: string; days: number }
 export interface Member { name: string; since: string; done: string[]; sum?: Sum }
@@ -103,10 +107,10 @@ const LINKS_MAX = 200;
 export function parseLinks(stored: unknown): Links {
   if (!isObj(stored) || typeof stored.tag !== "string" || !TAG.test(stored.tag) || !Array.isArray(stored.list)) return NOTHING;
   const list = stored.list.flatMap((l): Link[] => (isObj(l) && typeof l.habit === "string" && typeof l.place === "string" && typeof l.id === "string" && TAG.test(l.id) && isDate(l.since)
-    ? [{ habit: l.habit, place: l.place, id: l.id, since: l.since, made: l.made === true, ...(isHabit(l.seen) ? { seen: l.seen } : {}) }] : []));
+    ? [{ habit: l.habit, place: l.place, id: l.id, since: l.since, made: l.made === true, ...(isHabit(l.seen) ? { seen: habitIn(l.seen) } : {}) }] : []));
   return { tag: stored.tag, list };
 }
-export const LINKS = { key: "together", parse: parseLinks, pack: (l: Links): unknown => ({ v: 1, tag: l.tag, list: l.list }) };
+export const LINKS = { key: "together", parse: parseLinks, pack: (l: Links): unknown => ({ v: 1, tag: l.tag, list: l.list.map((x) => (x.seen ? { ...x, seen: habitOut(x.seen) } : x)) }) };
 
 /** One more kept together. A habit is in a place once, and so is what it is kept as. */
 export const linked = (l: Links, link: Link, tag: string): Links =>
@@ -133,7 +137,7 @@ export const cleanPlace = (text: string): string => oneLine(text.replace(STEER, 
 export function groups(entries: readonly RoomEntry[], me: string | undefined): Group[] {
   const all = new Map<string, Group>(), away = new Map<string, Person["away"]>();
   for (const e of entries) {
-    if (e.id.startsWith("h:") && isHabit(e.value)) all.set(about(e.id), { id: about(e.id), habit: { ...e.value, name: oneLine(e.value.name.replace(STEER, " "), NAME_MAX) || "A habit" }, from: e.by, people: [], cheers: [], words: new Map(), meets: [] });
+    if (e.id.startsWith("h:") && isHabit(e.value)) all.set(about(e.id), { id: about(e.id), habit: { ...habitIn(e.value), name: oneLine(e.value.name.replace(STEER, " "), NAME_MAX) || "A habit" }, from: e.by, people: [], cheers: [], words: new Map(), meets: [] });
   }
   for (const e of entries) if (e.id === awayId(e.by) && isAway(e.value)) away.set(e.by, { from: parseDate(e.value.from) ?? 0, back: parseDate(e.value.back) ?? 0 });
   for (const e of entries) {
@@ -310,7 +314,7 @@ export function wanted(o: { entries: readonly RoomEntry[]; me: string; name: str
     const since = sinceOf(link, start);
     const next: Member = { name, since, done: habit.recent.filter((d) => d.state === "done" && d.date >= since).map((d) => d.date), ...(sum ? { sum: { from: sum.from, days: sum.days } } : {}) };
     if (!was || was.by !== me || !isMember(was.value) || !same([was.value.name, was.value.since, was.value.done, was.value.sum?.from, was.value.sum?.days], [next.name, next.since, next.done, next.sum?.from, next.sum?.days])) ops.push({ op: "set", id: key, value: next });
-    if (!there || !isHabit(there.value) || (link.made && there.by === me && !same(orderedHabit(there.value), orderedHabit(shared)))) ops.push({ op: "set", id: habitId(link.id), value: shared });
+    if (!there || !isHabit(there.value) || (link.made && there.by === me && !same(orderedHabit(habitIn(there.value)), orderedHabit(shared)))) ops.push({ op: "set", id: habitId(link.id), value: habitOut(shared) });
   }
   // From what everybody sees, so only once the person's own days there are right.
   if (!ops.length) for (const g of groups(entries, me)) {

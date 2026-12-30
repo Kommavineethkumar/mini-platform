@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DayState, HabitView } from "../src/core";
 import { dateText, parseDate } from "../src/days";
 import { firstTime, nextChange, whenWords } from "../src/meet";
-import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, meetsNow, meetWords, mostInWeek, linked, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, rowWords, sharedOf, startsOn, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
+import { awayNow, cheersFor, countFor, endWords, entryProblem, goalNow, goalWords, groups, lastDays, meetsNow, meetWords, mostInWeek, linked, LINKS, type Links, names, newsOf, noteWith, oftenOf, type Op, parseLinks, type RoomEntry, rowWords, sharedOf, startsOn, type SharedHabit, timesIn, unlinked, untilWords, wanted, weekDays, wordsOf } from "../src/together";
 
 const TODAY = parseDate("2026-12-24") as number, day = (back: number) => dateText(TODAY - back);
 /** Nine in the morning of that day. */
@@ -30,6 +30,25 @@ const view = (id: string, states: DayState[], o: Partial<HabitView> = {}): Habit
 });
 const links = (...list: Links["list"]): Links => ({ tag: "t1", list });
 const link = (habit: string, id: string, o: Partial<Links["list"][number]> = {}) => ({ habit, place: "p", id, since: day(30), made: false, ...o });
+
+describe("a large amount kept together", () => {
+  const walk = view("h1", ["done"], { name: "Walk", amount: 10_000, unit: "steps" }), wire = { name: "Walk", every: "day", days: [], times: 0, amount: 999, aim: 10_000, unit: "steps" };
+  const write = (entries: RoomEntry[], habit = walk) => wanted({ entries, me: "me", name: "Me", place: "p", links: links(link("h1", "a", { since: day(2), made: true })), habits: [habit], today: TODAY }).filter((op) => op.id === "h:a");
+  it("is written so that a Mini of the version before still shows the habit, and read whole here", () => {
+    expect(write([])).toEqual([{ op: "set", id: "h:a", value: wire }]);
+    expect(entryProblem("h:a", wire)).toBeNull();
+    const there: RoomEntry = { id: "h:a", by: "me", value: wire };
+    expect(groups([there, m("a", "me")], "me")[0]?.habit).toEqual({ name: "Walk", every: "day", days: [], times: 0, amount: 10_000, unit: "steps" });
+    expect(write([there])).toEqual([]);
+    expect(write([there], { ...walk, amount: 12_000 })).toEqual([{ op: "set", id: "h:a", value: { ...wire, aim: 12_000 } }]);
+    expect(write([there], { ...walk, amount: 8 })).toEqual([{ op: "set", id: "h:a", value: { name: "Walk", every: "day", days: [], times: 0, amount: 8, unit: "steps" } }]);
+  });
+  it("is remembered whole for telling what changed", () => {
+    const list = links(link("h1", "a", { seen: sharedOf(walk) }));
+    expect(LINKS.pack(list)).toMatchObject({ list: [{ seen: { amount: 999, aim: 10_000 } }] });
+    expect(parseLinks(LINKS.pack(list))).toEqual(list);
+  });
+});
 
 describe("a day to start on", () => {
   const s = (id: string, ahead: number, by = "asha"): RoomEntry => ({ id: `s:${id}`, by, value: { from: day(-ahead) } });

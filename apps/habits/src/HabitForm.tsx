@@ -2,7 +2,7 @@
 import { Button, BusyButton, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, NumberField, Radio, Segmented, Select, useListMotion } from "@mini/kit";
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { type Every, type HabitView, NAME_MAX, type Ticker, UNIT_MAX } from "./core";
+import { AMOUNT_MAX, type Every, type HabitView, NAME_MAX, num, stepOf, type Ticker, UNIT_MAX } from "./core";
 import { DAY_IDS, type DayId, shortWeekday, weekdayName } from "./days";
 import { cleanName, type Details } from "./edits";
 import { oftenOf, readLine } from "./typed";
@@ -76,10 +76,10 @@ export function HabitForm({ habit, start, today, team, save, onClose }: { habit?
         <Disclosure title="More details" defaultOpen={(start?.amount ?? 1) > 1 || !!habit && (habit.amount > 1 || !!habit.unit || habit.from > today || !!had)}>
           <div class="more-fields">
             <div class="pair">
-              <NumberField label="Amount for a day" value={amount} min={1} max={999} steppers onInput={(n) => count({ amount: n })} />
+              <NumberField label="Amount for a day" value={amount} min={(amount ?? 1) < 100 ? 1 : 0} max={AMOUNT_MAX} step={stepOf((amount ?? 1) + 1)} steppers onInput={(n) => count({ amount: n })} />
               <Field label="What you count" value={unit} placeholder="glasses" onInput={(v) => count({ unit: [...v].slice(0, UNIT_MAX).join("") })} />
             </div>
-            <p class="hint">With an amount above 1, each press adds one. “Enter an amount” in its menu takes any number at once.</p>
+            <p class="hint">{`With an amount above 1, each press adds ${stepOf(amount ?? 1) === 1 ? "one" : num(stepOf(amount ?? 1))}.`} “Enter an amount” in its menu takes any number at once.</p>
             {tickers.length > 0 && <Select label="Tick it for me" value={ticker} options={[{ value: "none", label: "No, I tick it myself" }, ...tickers.map((t) => ({ value: t, label: TICKS[t].label }))]} onChange={setTicker} hint={ticker === "none" ? undefined : `Habits looks when you open it, and before the evening reminder.${(amount ?? 1) > 1 ? ` The amount counts ${TICKS[ticker].counts}.` : ""}`} />}
             {ticker !== "none" && <Field label={TICKS[ticker].field} value={only} placeholder={TICKS[ticker].placeholder} onInput={(v) => setOnly([...v].slice(0, NAME_MAX).join(""))} />}
             {!together && <DateField label="From" value={from} onInput={setFrom} required />}

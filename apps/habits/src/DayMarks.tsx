@@ -2,7 +2,7 @@
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { type DayView, dayWords, type HabitView } from "./core";
+import { type DayView, dayWords, type HabitView, num, stepWords } from "./core";
 import { longDate, localDay, parseDate } from "./days";
 import { usePop } from "./motion";
 
@@ -33,8 +33,8 @@ export function useDayMenu(habit: HabitView, find: (date: string) => DayView | u
         <MenuItem check={day.state === "notdone" || day.state === "open" || day.state === "off" || day.state === "dayoff"} onClick={choose("notdone")}>Not done</MenuItem>
         {counts && <>
           <MenuSep />
-          <MenuItem icon="plus" sub={`${day.amount} of ${habit.amount}`} onClick={() => onDay(habit, day, "more")}>Add one</MenuItem>
-          {day.amount > 0 && <MenuItem icon="minus" onClick={() => onDay(habit, day, "less")}>Take one away</MenuItem>}
+          <MenuItem icon="plus" sub={`${num(day.amount)} of ${num(habit.amount)}`} onClick={() => onDay(habit, day, "more")}>{stepWords(habit.amount)}</MenuItem>
+          {day.amount > 0 && <MenuItem icon="minus" onClick={() => onDay(habit, day, "less")}>{stepWords(habit.amount, true)}</MenuItem>}
           <MenuItem icon="edit" onClick={() => { close(); onDay(habit, day, "enter"); }}>Enter an amount…</MenuItem>
         </>}
       </Popover>

@@ -1,6 +1,6 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
-import { AMOUNT_MAX, type Every, type Habit, type HabitView, type Mark, NAME_MAX, oneLine, type Pause, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
+import { AMOUNT_MAX, type Every, type Habit, type HabitView, type Mark, NAME_MAX, num, oneLine, type Pause, type Plan, planOn, pausedOn, pauseOn, plannedPause, stepOf, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
 import { isStill } from "@mini/sdk/undo";
 import { DAY_IDS, dateText, longDate, parseDate, wordList } from "./days";
 
@@ -43,7 +43,7 @@ function cleanPlan(input: Details, was: Plan | undefined, from: number): Plan {
   if (every !== "day" && every !== "days" && every !== "week") throw invalid("Say how often as day (every day), days (chosen weekdays) or week (a number of times a week).");
   const days = every === "days" ? cleanDays(input.days ?? was?.days.map((d) => DAY_IDS[d])) : [];
   const times = every === "week" ? wholeNumber(input.times ?? (was?.times || 3), 1, 7, "Choose between 1 and 7 times a week.") : 0;
-  const amount = wholeNumber(input.amount ?? was?.amount ?? 1, 1, AMOUNT_MAX, `The amount for a day is a whole number between 1 and ${AMOUNT_MAX}.`);
+  const amount = wholeNumber(input.amount ?? was?.amount ?? 1, 1, AMOUNT_MAX, `The amount for a day is a whole number between 1 and ${num(AMOUNT_MAX)}.`);
   const unit = input.unit === undefined ? was?.unit ?? "" : oneLine(input.unit, Number.MAX_SAFE_INTEGER);
   if ([...unit].length > UNIT_MAX) throw invalid(`Keep what you count to ${UNIT_MAX} characters, such as glasses or minutes.`);
   return days.length === 7 ? { from, every: "day", days: [], times: 0, amount, unit } : { from, every, days, times, amount, unit };
@@ -189,20 +189,21 @@ export function cleanDay(v: unknown, today: number): number {
 export interface TickInput { done?: boolean; amount?: number; add?: number; /** With `add`: the day was skipped before, and is again unless it is done. Only a way back asks for it. */ skip?: boolean }
 
 /**
- * The day after a tick. With nothing said, a habit that counts an amount goes up by one and any other is done. Whatever is ticked
+ * The day after a tick. With nothing said, a habit that counts an amount goes up by one step (stepOf) and any other is done. Whatever is ticked
  * is no longer skipped.
  */
 export function ticked(h: Habit, day: number, was: Mark, input: TickInput): Mark {
   if (h.stopped !== undefined && day >= h.stopped) throw conflict(`You stopped tracking ${h.name}. Start it again to tick it.`);
   const goal = planOn(h, day).amount;
   if (input.done === false) return { n: 0, skip: false };
-  if (input.amount !== undefined) return { n: wholeNumber(input.amount, 0, 9999, "The amount is a whole number, 0 or more."), skip: false };
+  if (typeof input.amount === "number" && input.amount > AMOUNT_MAX) throw invalid(`The amount for a day is at most ${num(AMOUNT_MAX)}.`);
+  if (input.amount !== undefined) return { n: wholeNumber(input.amount, 0, AMOUNT_MAX, "The amount is a whole number, 0 or more."), skip: false };
   if (input.add !== undefined) {
-    const n = Math.min(9999, Math.max(0, was.n + wholeNumber(input.add, -9999, 9999, "The number to add is a whole number.")));
+    const n = Math.min(AMOUNT_MAX, Math.max(0, was.n + wholeNumber(input.add, -AMOUNT_MAX, AMOUNT_MAX, `The number to add is a whole number of at most ${num(AMOUNT_MAX)}.`)));
     return { n, skip: input.skip === true && n < goal };
   }
   if (input.done === true || goal === 1) return { n: Math.max(was.n, goal), skip: false };
-  return { n: Math.min(9999, was.n + 1), skip: false };
+  return { n: Math.min(AMOUNT_MAX, was.n + stepOf(goal)), skip: false };
 }
 
 /** The day skipped, or no longer. Part of an amount stays, so taking the skip back shows it again; a tick is replaced. */

@@ -24,10 +24,15 @@ describe("a habit from one line", () => {
     ["Plan the day on weekdays", { name: "Plan the day", every: "days", days: ["mon", "tue", "wed", "thu", "fri"] }],
     ["Bake at the weekend", { name: "Bake", every: "days", days: ["sat", "sun"] }],
     ["Drink water, 8 glasses", { name: "Drink water", amount: 8, unit: "glasses" }],
+    ["Walk, 10,000 steps", { name: "Walk", amount: 10_000, unit: "steps" }],
+    ["Walk 10,000 steps", { name: "Walk", amount: 10_000, unit: "steps" }],
+    ["Walk 10k steps every weekday", { name: "Walk", every: "days", days: ["mon", "tue", "wed", "thu", "fri"], amount: 10_000, unit: "steps" }],
+    ["Drink 2000 ml", { name: "Drink", amount: 2000, unit: "ml" }],
     ["Read, 20 pages, twice a week", { name: "Read", every: "week", times: 2, amount: 20, unit: "pages" }],
   ])("reads %s", (line, out) => { expect(readLine(line)).toEqual(out); });
   it("never drops words it could not use", () => {
-    expect(readLine("Walk, 10,000 steps")).toEqual({ name: "Walk, 10,000 steps" });
+    expect(readLine("Walk, 1,000,000 steps")).toEqual({ name: "Walk, 1,000,000 steps" });
+    expect(readLine("Read 1984 again")).toEqual({ name: "Read 1984 again" });
     expect(readLine("Read, 0 pages")).toEqual({ name: "Read, 0 pages" });
     expect(readLine("Stretch 9 times a week")).toEqual({ name: "Stretch 9 times a week" });
   });

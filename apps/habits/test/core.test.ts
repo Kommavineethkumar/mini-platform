@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestRun, dayView, dayWords, dueToday, type Habit, habitView, historyView, howOften, last30, Marks, pressed, readHabit, readPage, runNow, runText, sinceStart, stateOn, storeHabit, tally, todayWords, withMark, type YearPage } from "../src/core";
+import { bestRun, dayView, dayWords, dueToday, type Habit, habitView, historyView, howOften, last30, Marks, pressed, readHabit, readPage, runNow, runText, sinceStart, stateOn, stepOf, storeHabit, tally, todayWords, withMark, type YearPage } from "../src/core";
 import { dateText, dayOf, localDay, longDate, mondayOf, parseDate, weekdayOf, yearOf } from "../src/days";
 import { type Change, changed, changedBack, edited, newHabit, paused, pausedFrom, pausedUntil, skipped, stopped, ticked } from "../src/edits";
 
@@ -347,4 +347,8 @@ it("whatever is changed, the way back that is offered puts the habit back, and t
   }
   expect(changes).toBeGreaterThan(1500);
   expect(none / changes).toBeLessThan(0.005);
+});
+
+describe("how many one press adds", () => {
+  it.each([[1, 1], [8, 1], [30, 1], [100, 1], [150, 10], [500, 50], [2000, 250], [5000, 500], [10_000, 1000], [100_000, 10_000]])("of %i is %i", (aim, by) => { expect(stepOf(aim)).toBe(by); });
 });

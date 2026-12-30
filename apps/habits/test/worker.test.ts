@@ -35,6 +35,56 @@ it("leaves a year of ticks it cannot read as it is, and says so", async () => {
   expect(host.kv.get(key)).toEqual(year);
 });
 
+describe("a large amount", () => {
+  it("is an aim like any other: said with its digits in groups, ticked in round steps, and stored so that the Mini before shows no less than 999", async () => {
+    const h = await add({ name: "Walk", amount: 10_000, unit: "steps" });
+    expect(h).toMatchObject({ amount: 10_000, howOften: "Every day, 10,000 steps", note: "0 of 10,000 steps" });
+    expect(host.kv.get(`habit:${h.id}`)).toMatchObject({ plans: [{ amount: 999, aim: 10_000 }] });
+    const ticked = await run("habits.tick.v1", { id: h.id });
+    expect(ticked.habit).toMatchObject({ today: { state: "partly", amount: 1000 }, note: "1,000 of 10,000 steps" });
+    const all = await run("habits.tick.v1", { id: h.id, amount: 12_345 }), key = `ticks:${h.id}:2026`;
+    expect(all.habit).toMatchObject({ today: { state: "done", amount: 12_345 }, note: "12,345 of 10,000 steps" });
+    expect(host.kv.get(key)).toEqual({ v: 1, days: { 1224: 9999 }, more: { 1224: 12_345 }, skipped: [] });
+    await run("habits.tick.v1", { id: h.id, date: back(1), amount: 400 });
+    expect(host.kv.get(key)).toMatchObject({ days: { 1223: 400, 1224: 9999 }, more: { 1224: 12_345 } });
+    await run("habits.update.v1", { id: h.id, unit: "paces" });
+    expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ amount: 10_000, unit: "paces", today: { amount: 12_345 } });
+    expect((await run("habits.tick.v1", { id: h.id, amount: 100_000 })).habit.today.amount).toBe(100_000);
+    await refused("habits.tick.v1", { id: h.id, amount: 100_001 }).toThrow("The amount for a day is at most 100,000.");
+    await refused("habits.add.v1", { name: "Far", amount: 100_001 }).toThrow("The amount for a day is a whole number between 1 and 100,000.");
+  });
+  it("gives way to what a Mini that does not know it has set since", async () => {
+    const h = await add({ name: "Walk", amount: 10_000 }), key = `ticks:${h.id}:2026`;
+    host.kv.set(`habit:${h.id}`, { ...(host.kv.get(`habit:${h.id}`) as object), plans: [{ from: "2026-12-24", every: "day", amount: 500, aim: 10_000 }] });
+    host.kv.set(key, { v: 1, days: { 1224: 3 }, more: { 1224: 12_345 }, skipped: [] });
+    expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ amount: 500, today: { amount: 3 } });
+    await run("habits.tick.v1", { id: h.id, amount: 4 });
+    expect(host.kv.get(key)).toEqual({ v: 1, days: { 1224: 4 }, skipped: [] });
+  });
+  it("opens what was kept until now, unchanged", async () => {
+    const stored = { v: 1, id: "h_old", name: "Pages", from: "2026-12-01", created: 5, plans: [{ from: "2026-12-01", every: "day", amount: 999, unit: "words" }], pauses: [] }, year = { v: 1, days: { 1223: 9999, 1224: 30 }, skipped: [] };
+    host.kv.set("habit:h_old", structuredClone(stored)); host.kv.set("ticks:h_old:2026", structuredClone(year));
+    expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ amount: 999, today: { amount: 30 }, recent: [{}, {}, {}, {}, {}, { amount: 9999, state: "done" }, {}] });
+    await run("habits.tick.v1", { id: "h_old", amount: 31 });
+    expect(host.kv.get("habit:h_old")).toEqual(stored);
+    expect(host.kv.get("ticks:h_old:2026")).toEqual({ ...year, days: { 1223: 9999, 1224: 31 } });
+  });
+  it("comes back from its own file, and is taken out of it again", async () => {
+    const h = await add({ name: "Walk", amount: 10_000, unit: "steps" });
+    await run("habits.tick.v1", { id: h.id, amount: 12_345 });
+    const { csv } = await run("habits.export.v1", {});
+    host.kv.clear();
+    await run("habits.import.v1", { text: csv, name: "habits.csv" });
+    expect((await run("habits.list.v1", {})).habits[0]).toMatchObject({ amount: 10_000, unit: "steps", today: { amount: 12_345, state: "done" } });
+  });
+  it("is ticked in the same steps from the widget and the launcher", async () => {
+    await add({ name: "Drink", amount: 2000, unit: "ml" });
+    const [row] = ((await run("habits.widget.today.v1", {})) as { items?: { subtitle?: string; action?: unknown }[] }).items ?? [];
+    expect(row).toMatchObject({ subtitle: "0 of 2,000 ml", action: { label: "Add 250", input: { add: 250 }, undo: { input: { add: -250 } } } });
+    expect(JSON.stringify(await run("habits.launcher.tick.v1", {}))).toContain("Add 250");
+  });
+});
+
 describe("adding a habit", () => {
   it("needs only a name, and is due every day from today", async () => {
     expect(await add({ name: "  Read  " })).toMatchObject({ name: "Read", every: "day", from: "2026-12-24", howOften: "Every day", status: "active", today: { due: true, state: "open", amount: 0 }, note: "Every day" });
@@ -54,7 +104,7 @@ describe("adding a habit", () => {
     await refused("habits.add.v1", { name: "A", days: ["noday"] }).toThrow("Name the days as mon, tue");
     await refused("habits.add.v1", { name: "A", days: [] }).toThrow("Choose at least one day of the week.");
     await refused("habits.add.v1", { name: "A", times: 8 }).toThrow("Choose between 1 and 7 times a week.");
-    await refused("habits.add.v1", { name: "A", amount: 0.5 }).toThrow("The amount for a day is a whole number between 1 and 999.");
+    await refused("habits.add.v1", { name: "A", amount: 0.5 }).toThrow("The amount for a day is a whole number between 1 and 100,000.");
     await refused("habits.add.v1", { name: "A", every: "month" }).toThrow("Say how often as day");
     await refused("habits.add.v1", { name: "A", from: "2026-02-30" }).toThrow("Give the start date as year, month and day");
     await refused("habits.add.v1", { name: "A", from: "2001-01-01" }).toThrow("Choose a start date in the last 10 years.");

@@ -3,7 +3,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type DaysOff, daysOffIn, daysOffOver, restsOf } from "./daysOff";
 import { conflict, notFound } from "./edits";
-import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, pageUnread, readHabit, readPage, storeHabit, withMark, type YearPage } from "./core";
+import { daysOut, firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, pageUnread, readHabit, readPage, storeHabit, withMark, type YearPage } from "./core";
 import { dateText, yearOf } from "./days";
 
 const HABIT = "habit:", TICKS = "ticks:", GONE = "gone:", ORDER = "order";
@@ -78,10 +78,11 @@ function habitOver(stored: unknown, before: Habit, after: Habit): Row {
 }
 /** A year as it is written over what is stored: days in it that cannot be read stay. */
 export function yearOver(stored: unknown, next: YearPage): Row {
-  const was = readPage(stored), kept = isRow(stored) ? stored : {}, { skipped } = kept, days = isRow(kept.days) ? kept.days : {}, odd = skipped !== undefined && skipped !== null && !Array.isArray(skipped);
+  const was = readPage(stored), kept = isRow(stored) ? stored : {}, { skipped, more: _more, ...rest } = kept, days = isRow(kept.days) ? kept.days : {}, odd = skipped !== undefined && skipped !== null && !Array.isArray(skipped);
   if (odd && !same(was.skipped, next.skipped)) throw lost("The days you skipped this year");
+  const { days: written, ...large } = daysOut(next.days);
   return {
-    ...kept, v: 1, days: { ...Object.fromEntries(Object.entries(days).filter(([k]) => !Object.hasOwn(was.days, k))), ...next.days },
+    ...rest, v: 1, days: { ...Object.fromEntries(Object.entries(days).filter(([k]) => !Object.hasOwn(was.days, k))), ...written }, ...large,
     skipped: odd ? skipped : [...next.skipped, ...(Array.isArray(skipped) ? skipped : []).filter((k) => !was.skipped.includes(k))],
   };
 }

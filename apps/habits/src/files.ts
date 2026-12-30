@@ -98,7 +98,7 @@ function readPlain(cell: string): Read {
   if (DONE.test(t)) return { n: 1, skip: false, done: true };
   if (SKIPPED.test(t)) return { n: 0, skip: true, done: false };
   const n = /^\d{1,7}(?:[.,]\d+)?$/.test(t) ? Number(t.replace(",", ".")) : 0;
-  return n > 0 ? { n: Math.min(9999, Math.max(1, Math.round(n))), skip: false, done: true } : null;
+  return n > 0 ? { n: Math.min(AMOUNT_MAX, Math.max(1, Math.round(n))), skip: false, done: true } : null;
 }
 
 /** The file with Loop's words for it, or any other with a day in each row. */
@@ -135,7 +135,7 @@ function ownFile(table: Table, kept: readonly string[], dayFirst: boolean | unde
     const h: FileHabit = { name: called, plan: whole ? planOf(whole, today) : DAILY, ...(whole ? { whole } : {}), stopped: whole?.stopped !== undefined, marks: new Map() };
     rows.forEach((r, i) => {
       const cell = (r.cells[k + 1] ?? "").trim(), day = dayNumbers[i] ?? null;
-      const m = /^(?:(skip)(?: (\d{1,4}))?|(\d{1,4}))$/i.exec(cell);
+      const m = /^(?:(skip)(?: (\d{1,6}))?|(\d{1,6}))$/i.exec(cell);
       if (!cell || day === null || !m) return;
       const n = Number(m[2] ?? m[3] ?? 0);
       if (m[1] || n > 0) put(out, h, day, { n, skip: !!m[1], done: !m[1] && n >= (whole ? planOn(whole, day).amount : 1) }, today);
@@ -193,7 +193,7 @@ function wide(table: Table, input: { loop?: boolean; dayFirst?: boolean }, today
       else if (a?.numeric && /^\d{1,12}$/.test(cell)) {
         const value = Number(cell) / 1000, whole = Math.round(value), done = value >= a.target;
         if (value > 0 && (whole !== value || a.target !== h.plan.amount)) out.rounded = true;
-        mark = value > 0 ? { n: done ? Math.min(9999, Math.max(whole, h.plan.amount)) : Math.min(whole, h.plan.amount - 1), skip: false, done } : "none";
+        mark = value > 0 ? { n: done ? Math.min(AMOUNT_MAX, Math.max(whole, h.plan.amount)) : Math.min(whole, h.plan.amount - 1), skip: false, done } : "none";
         if (mark !== "none" && mark.n === 0) mark = "none";
       } else if (Object.hasOwn(LOOP, cell)) mark = LOOP[cell] ?? null;
       else { const code = cell.slice(0, 20).toLowerCase().replaceAll("_", ""); mark = Object.hasOwn(LOOP, code) ? LOOP[code] ?? null : null; }
@@ -246,7 +246,7 @@ function pagesFrom(marks: ReadonlyMap<number, Mark>, before: Pages = new Map()):
     const year = yearOf(day), key = dateText(day).slice(5).replace("-", "");
     let page = out.get(year);
     if (!page) { page = { v: 1, days: {}, skipped: [] }; out.set(year, page); }
-    if (m.n > 0) page.days[key] = Math.min(9999, m.n);
+    if (m.n > 0) page.days[key] = Math.min(AMOUNT_MAX, m.n);
     if (m.skip) page.skipped.push(key);
   }
   for (const p of out.values()) p.skipped.sort();

@@ -4,7 +4,11 @@ import { DAY_IDS, type DayId, dateText, dayOf, longDate, mondayOf, parseDate, sh
 
 export const NAME_MAX = 60;
 export const UNIT_MAX = 20;
-export const AMOUNT_MAX = 999;
+/** The most a habit may ask of a day, and the most a day holds: 10,000 steps, 2,000 ml. */
+export const AMOUNT_MAX = 100_000;
+/** What the Minis before could read. A larger number is written as this one, with the whole of it beside it, so that they show
+ *  a large aim and a done day instead of an aim of 1 and a day that is not there. */
+export const OLD_AIM = 999, OLD_DAY = 9999;
 export const HABITS_MAX = 100;
 /** The plain starters of an empty Habits, each of them every day. */
 export const STARTERS = ["Read", "Walk", "Drink water", "Tidy for ten minutes", "Go to bed on time"] as const;
@@ -26,8 +30,23 @@ export interface Habit { id: string; name: string; from: number; plans: Plan[]; 
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const whole = (v: unknown, min: number, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : null);
+/** A number as it is read out: "10,000". */
+export const num = (n: number): string => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
+/** How many one press adds: one, or for a large aim a round number near a tenth of it. Nobody ticks 10,000 steps one by one. */
+export function stepOf(aim: number): number {
+  if (aim <= 100) return 1;
+  const near = aim / 8, ten = 10 ** Math.floor(Math.log10(near));
+  return ten * (near >= 5 * ten ? 5 : near >= 2.5 * ten ? 2.5 : 1);
+}
+/** "Add one", "Add 1,000". */
+export const stepWords = (aim: number, less = false): string => { const by = stepOf(aim), n = by === 1 ? "one" : num(by); return less ? `Take ${n} away` : `Add ${n}`; };
 /** One line, without control characters, at most `max` characters. */
 export const oneLine = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
+
+/** The aim in something stored or shared: the large one, unless a Mini that does not know it has set another since. */
+export const aimIn = (v: Record<string, unknown>): number => (v.amount === OLD_AIM ? whole(v.aim, OLD_AIM + 1, AMOUNT_MAX) : null) ?? whole(v.amount, 1, AMOUNT_MAX) ?? 1;
+/** And how it is written. */
+export const aimOut = (amount: number): { amount: number; aim?: number } => (amount > OLD_AIM ? { amount: OLD_AIM, aim: amount } : { amount });
 
 function readPlan(v: unknown, fallback: number): Plan | null {
   if (!isRecord(v)) return null;
@@ -35,7 +54,7 @@ function readPlan(v: unknown, fallback: number): Plan | null {
   const every: Every = v.every === "days" && days.length ? "days" : v.every === "week" ? "week" : "day";
   return {
     from: parseDate(v.from) ?? fallback, every, days: every === "days" ? days : [], times: every === "week" ? whole(v.times, 1, 7) ?? 1 : 0,
-    amount: whole(v.amount, 1, AMOUNT_MAX) ?? 1, unit: oneLine(v.unit, UNIT_MAX),
+    amount: aimIn(v), unit: oneLine(v.unit, UNIT_MAX),
   };
 }
 
@@ -65,7 +84,7 @@ export function storeHabit(h: Habit): Record<string, unknown> {
   return {
     v: 1, id: h.id, name: h.name, from: dateText(h.from), created: h.created,
     plans: h.plans.map((p) => ({
-      from: dateText(p.from), every: p.every, amount: p.amount,
+      from: dateText(p.from), every: p.every, ...aimOut(p.amount),
       ...(p.every === "days" ? { days: p.days } : {}), ...(p.every === "week" ? { times: p.times } : {}), ...(p.unit ? { unit: p.unit } : {}),
     })),
     pauses: h.pauses.map((p) => ({ from: dateText(p.from), ...(p.to === undefined ? {} : { to: dateText(p.to) }) })),
@@ -78,17 +97,23 @@ export function storeHabit(h: Habit): Record<string, unknown> {
 export interface Mark { n: number; skip: boolean }
 const NONE: Mark = { n: 0, skip: false };
 
-/** What is stored for one habit and one year: `days` by `MMDD`, and the days skipped. */
+/** One habit and one year: `days` by `MMDD`, and the days skipped. Stored, a day above 9999 is 9999 with the whole of it in `more`. */
 export interface YearPage { v: 1; days: Record<string, number>; skipped: string[] }
 
 export function readPage(v: unknown): YearPage {
-  const days = isRecord(v) && isRecord(v.days) ? v.days : {};
+  const days = isRecord(v) && isRecord(v.days) ? v.days : {}, more = isRecord(v) && isRecord(v.more) ? v.more : {};
   const skipped = isRecord(v) && Array.isArray(v.skipped) ? v.skipped : [];
   const good = (k: unknown): k is string => typeof k === "string" && /^\d{4}$/.test(k);
   return {
-    v: 1, days: Object.fromEntries(Object.entries(days).filter(([k, n]) => good(k) && whole(n, 1, 9999) !== null)) as Record<string, number>,
+    v: 1, days: Object.fromEntries(Object.entries(days).flatMap(([k, n]) => { const read = (n === OLD_DAY ? whole(more[k], OLD_DAY + 1, AMOUNT_MAX) : null) ?? whole(n, 1, AMOUNT_MAX); return good(k) && read !== null ? [[k, read]] : []; })),
     skipped: [...new Set(skipped.filter(good))],
   };
+}
+
+/** The days as they are stored. */
+export function daysOut(days: Record<string, number>): { days: Record<string, number>; more?: Record<string, number> } {
+  const more = Object.fromEntries(Object.entries(days).filter(([, n]) => n > OLD_DAY));
+  return { days: Object.fromEntries(Object.entries(days).map(([k, n]) => [k, Math.min(OLD_DAY, n)])), ...(Object.keys(more).length ? { more } : {}) };
 }
 
 /** A stored year whose ticks cannot be read at all. It is left as it is, and its days are shown as such, never as not done. */
@@ -101,7 +126,7 @@ export const markIn = (page: YearPage, day: number): Mark => ({ n: page.days[pag
 export function withMark(page: YearPage, day: number, mark: Mark): YearPage {
   const key = pageKey(day);
   const { [key]: _was, ...days } = page.days;
-  if (mark.n > 0) days[key] = Math.min(9999, mark.n);
+  if (mark.n > 0) days[key] = Math.min(AMOUNT_MAX, mark.n);
   const skipped = page.skipped.filter((k) => k !== key);
   if (mark.skip) skipped.push(key);
   return { v: 1, days, skipped: skipped.sort() };
@@ -340,7 +365,7 @@ export function howOften(p: Plan): string {
     const set = p.days.join("");
     often = set === "01234" ? "Monday to Friday" : set === "56" ? "Saturday and Sunday" : p.days.length === 7 ? "Every day" : p.days.length === 1 ? `Every ${weekdayName(p.days[0] ?? 0)}` : wordList(p.days.map(shortWeekday));
   }
-  return p.amount > 1 || p.unit ? `${often}, ${p.amount} ${p.unit || (p.amount === 1 ? "time" : "times")}` : often;
+  return p.amount > 1 || p.unit ? `${often}, ${num(p.amount)} ${p.unit || (p.amount === 1 ? "time" : "times")}` : often;
 }
 
 /** "Ticks itself when you finish a focus block with “Write” in its name." */
@@ -362,7 +387,7 @@ const offWords = (habit: Pick<HabitView, "every" | "from">, date: string): strin
 /** A day in words, for its mark's name: "Tuesday 22 December: 5 of 8 glasses". */
 export function dayWords(day: { date: string; state: DayState; amount: number }, habit: Pick<HabitView, "amount" | "unit" | "every" | "from">, today: number): string {
   const n = parseDate(day.date) ?? today;
-  const amount = `${day.amount} of ${habit.amount}${habit.unit ? ` ${habit.unit}` : ""}`;
+  const amount = `${num(day.amount)} of ${num(habit.amount)}${habit.unit ? ` ${habit.unit}` : ""}`;
   const words: Record<DayState, string> = { done: "done", partly: amount, open: "not done yet", notdone: "not done", skipped: "skipped", paused: "paused", dayoff: "a day off", off: offWords(habit, day.date), unread: "could not be read" };
   return `${longDate(n, today)}: ${words[day.state]}`;
 }
@@ -405,7 +430,7 @@ function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number
   const now = v.today.state === "skipped" ? "Skipped today" : v.today.state === "dayoff" ? "Day off today"
     : plan.every === "week" ? `${v.week.done} of ${plan.times} this week`
     : !v.today.due && v.today.state === "off" ? nextDue(plan, today) : "";
-  const amount = plan.amount > 1 && v.today.state !== "skipped" && (v.today.due || v.today.amount > 0) ? `${v.today.amount} of ${plan.amount}${plan.unit ? ` ${plan.unit}` : ""}` : "";
+  const amount = plan.amount > 1 && v.today.state !== "skipped" && (v.today.due || v.today.amount > 0) ? `${num(v.today.amount)} of ${num(plan.amount)}${plan.unit ? ` ${plan.unit}` : ""}` : "";
   const line = [amount, now, v.run.count > 1 ? v.run.text : ""].filter(Boolean).join(" · ") || v.howOften;
   return v.nextPause ? `${line} · ${nextPauseText(v.nextPause, today, false).replace(/^P/, "p")}` : line;
 }
@@ -439,7 +464,7 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
 export function todayWords(h: HabitView): string {
   if (h.status !== "active" || h.today.state === "unread") return h.note;
   const { state, amount } = h.today;
-  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", dayoff: "Day off today", off: "Not due today", unread: h.note };
+  const words: Record<DayState, string> = { done: "Done today", partly: `${num(amount)} of ${num(h.amount)}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${num(h.amount)}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", dayoff: "Day off today", off: "Not due today", unread: h.note };
   if (h.every === "week" && state === "off") return `${h.week.done} of ${h.week.of} this week`;
   return h.every === "week" ? `${words[state]} · ${h.week.done} of ${h.week.of} this week` : words[state];
 }
