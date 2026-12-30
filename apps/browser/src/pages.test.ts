@@ -1438,6 +1438,46 @@ describe("authoritative navigation", () => {
   });
 });
 
+describe("a tab used while its page is still being made", () => {
+  /** Opens `a` at a.example and holds the engine's answer; the returned call lets it answer. */
+  const making = async (event?: Record<string, unknown>) => {
+    let answer: (v: { id: string }) => void = () => {};
+    wv.create.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    wv.close.mockClear();
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.create).toHaveBeenCalledOnce());
+    return () => { if (event) emit({ type: "webview.event", id: "late", ...event }); answer({ id: "late" }); };
+  };
+
+  it("opens the address that was typed meanwhile, not the one it began with", async () => {
+    const made = await making({ event: "navigated", url: "https://a.example/start", loading: false });
+    const sent = P.navigate("a", "https://b.example/");
+    await flush();
+    made();
+    await sent;
+    await vi.waitFor(() => expect(wv.navigate).toHaveBeenCalledWith("late", "https://b.example/"));
+    expect(S.tabs.value.tabs[0]).toMatchObject({ url: "https://b.example/" });
+    expect(P.pages.value.a).toMatchObject({ wvId: "late", loading: true });
+  });
+
+  it("stays on the start page when the person went there meanwhile", async () => {
+    const made = await making();
+    await P.navigate("a", "mini://newtab");
+    made();
+    await vi.waitFor(() => expect(wv.close).toHaveBeenCalledWith("late"));
+    expect(S.tabs.value.tabs[0]).toMatchObject({ url: "mini://newtab" });
+    expect(P.pages.value.a?.wvId).toBeUndefined();
+  });
+
+  it("asks the engine for the newest address when none was asked for yet", async () => {
+    await open("a", "https://a.example/");
+    expect(wv.create).not.toHaveBeenCalled();
+    await P.navigate("a", "https://b.example/");
+    expect(wv.create).toHaveBeenCalledOnce();
+    expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ url: "https://b.example/" }));
+  });
+});
+
 describe("closing a tab takes its page off the screen at once", () => {
   it("hides the shown page before the close finishes, even while the owners map is still being read", async () => {
     await open("a", "https://a.example/");

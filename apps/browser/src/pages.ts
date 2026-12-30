@@ -1297,6 +1297,9 @@ export function ensurePage(tab: Tab): Promise<void> {
       return;
     }
     if (pages.value[tab.id]?.elsewhere) setPage(tab.id, { elsewhere: false });
+    // The tab may have been sent on, or home, while its place was asked for: its page opens where the tab is now.
+    tab = tabs.value.tabs.find((t) => t.id === tab.id) ?? tab;
+    if (!isWebUrl(tab.url) || stopTab(tab)) return;
     const target = targetFor(tab);
     const ask = askFor(tab, target);
     if (ask) {
@@ -1397,6 +1400,13 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
       });
     }
     if (tab.muted !== undefined) await mutePage(id, tab.muted, tab.id, { ask: tab.muteAsk ?? 0 });
+    // Where the tab was sent while its page was being made; that navigation found no page to go in.
+    const sentTo = findTab(tabs.value.tabs, tab.id)?.url ?? tab.url;
+    if (!isWebUrl(sentTo) && !deferCommit && !replacing) {
+      if (pages.value[tab.id]) setPage(tab.id, { loading: false, starting: undefined });
+      await wv.close(id).catch(() => {});
+      return "failed";
+    }
     loads.resetHost(tab.id);
     loads.begin(tab.id);
     if (!deferCommit || !replacing) { const { [tab.id]: _src, ...src } = iframeSrc.value; iframeSrc.value = src; }
@@ -1408,8 +1418,10 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     setPage(tab.id, { wvId: id, loading: made.loading ?? true, unanswered: made.loading !== false || undefined, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
     if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);
-    for (const event of earlyEvents.get(id) ?? []) onEvent(event);
+    const moved = sentTo !== tab.url && isWebUrl(sentTo);
+    if (!moved) for (const event of earlyEvents.get(id) ?? []) onEvent(event);
     earlyEvents.delete(id);
+    if (moved) void navigate(tab.id, sentTo, { record: false }).catch(() => {});
     if (pages.value[tab.id]?.wvId !== id) return deferCommit ? "rolled_back" : "failed";
     if (made.loading === false && pages.value[tab.id]?.loading === false) restorePageScroll(tab.id);
     if (pages.value[tab.id]?.loading) {
