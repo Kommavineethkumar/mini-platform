@@ -3,7 +3,7 @@
 // Nobody loses anything, each is told what is new, and Asha goes back to the first version with all that people put in since.
 //   CHROME=/path/to/chromium node tools/e2e/builder-update-team.e2e.mjs [--binary target/debug/mini] [--out DIR] [--bail]
 // Not exercised: a model writing the app (a stand-in on this computer answers with fixed pages).
-import { BUILDER, check, must, plan, run, sleep, team, tells, until, words, written } from "./builder-rig.mjs";
+import { BUILDER, check, must, plan, pressUntil, run, sleep, team, tells, until, words, written } from "./builder-rig.mjs";
 
 /** Leads with a company and a number to reach them on, called `phone` or `mobile`: a list, a form, and a box to change one in place. */
 const page = (number, moved = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Leads</title></head><body><main class="page"><h1>Leads by ${number}</h1>
@@ -44,15 +44,15 @@ await run(async () => {
   await check("four people use one app on the same records", async () => {
     await asha.build("Track leads", [plan("Leads"), written("Leads", page("phone"))], 1);
     await (await publish()).getByRole("button", { name: "Add to my Mini" }).click();
-    const made = async () => (await asha.apps()).find((a) => a.manifest.name === "Leads")?.id;
-    await until("the app", async () => { const go = asha.view.getByRole("dialog").getByRole("button", { name: "Install", exact: true }); if (await go.count()) await go.last().click({ timeout: 1000 }); id = await made(); return id; });
+    id = await asha.adds("Leads");
     await asha.says("Leads is ready");
     await asha.press("Open Leads"); await heading(asha, "Leads by phone");
     await add(asha, "Acme", "111");
     await toBuilder(); await asha.share(); await asha.press("Share"); await asha.says("Shared with everyone"); await asha.press("Done");
     await show(asha);
-    await app(asha).getByRole("button", { name: "Share", exact: true }).click();
-    await app(asha).getByRole("button", { name: /^Share with my 1 record/ }).click();
+    const mine = app(asha).getByRole("button", { name: /^Share with my 1 record/ });
+    await pressUntil("the question", app(asha).getByRole("button", { name: "Share", exact: true }), async () => (await mine.count()) === 1);
+    await mine.click();
     await until("the records to be shared", async () => /shared|everyone/i.test(await words(app(asha).locator("[data-mini-team-bar]"))));
     for (const p of [ravi, mina, omar]) {
       await until(`${p.name}'s inbox`, async () => (await p.unread()) >= 1);

@@ -28,6 +28,15 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((ok, no) => { const s = netServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 export const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; for (;;) { let v, e; try { v = await fn(); } catch (x) { e = x; } if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}${e ? `: ${e.message.split("\n")[0]}` : ""}`); await sleep(100); } };
 export const must = (ok, message) => { if (!ok) throw new Error(message); };
+/** Presses `button` until `then` holds: Chrome can lose a press in the first milliseconds after a view comes back into sight. */
+export const pressUntil = (what, button, then) => {
+  let at = 0;
+  return until(what, async () => {
+    if (await then()) return true;
+    if (Date.now() - at > 3000) { at = Date.now(); await button.click({ timeout: 2000 }).catch(() => {}); }
+    return then();
+  });
+};
 const procs = [];
 function mini(args, home) {
   mkdirSync(home, { recursive: true });

@@ -20,6 +20,8 @@ await run(async () => {
   const builder = () => asha.frame(BUILDER);
   const more = async () => { await builder().getByRole("button", { name: "More", exact: true }).click(); };
   const carry = async () => { await more(); await builder().getByRole("menuitem", { name: "Move or copy to another workspace…" }).click(); await until("what is known there", async () => !(await asha.box().locator("button.primary, .btn.primary").last().isDisabled())); };
+  /** A button on the notice in front: the ones before it lie behind it and take no press. */
+  const notice = (label) => asha.view.locator(".mini-toast:not([inert])").getByRole("button", { name: label, exact: true });
   const header = async () => (await builder().locator("header").first().textContent()).replace(/\s+/g, " ");
   await asha.call("PUT", "/contexts/active", { workspace: personal.id });
   await asha.view.reload();
@@ -55,7 +57,7 @@ await run(async () => {
   });
   await check("Open it there goes to the other workspace, with Builder on the copy", async () => {
     const first = builder();
-    await asha.view.getByRole("button", { name: "Open it there", exact: true }).last().click();
+    await notice("Open it there").click();
     await until("the other workspace", async () => (await asha.call("GET", "/contexts")).active.workspace === sales.id);
     // The first app is at version 2 as well: the copy is in a Builder of its own.
     await until("the copy", async () => builder() && builder() !== first && (await header()).includes("Version 2"));
@@ -116,7 +118,7 @@ await run(async () => {
     await asha.view.getByText(`Moved “Orders” to ${sales.name}.`).first().waitFor();
     await until("the app to be gone from here", async () => (await builder().locator("body").textContent()).includes("1 app was moved to another workspace."));
     await asha.picture("11-moved");
-    await asha.view.getByRole("button", { name: "Undo", exact: true }).last().click();
+    await notice("Undo").click();
     await until("the app to be back", async () => !(await builder().locator("body").textContent()).includes("was moved to another workspace"));
   });
 });

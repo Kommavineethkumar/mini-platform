@@ -1,8 +1,8 @@
 // An app made in Builder that adds to the person's other apps with `mini.send` (docs/design/builder-app-sends.md), for real: one
 // `mini serve`, Mini's own window in Chromium, Notes and Board. Lee, who has no account, turns the Labs switch on, has the app made,
 // adds it, and presses "Add to my tasks" and "Save as a note": Mini's dialog shows what is sent, nothing is there before it is
-// confirmed, and then it is in Board and Notes. Cancel adds nothing, "Always use this" does not skip the dialog, and a script with
-// no press gets nowhere.
+// confirmed, and then it is in Board and Notes. Cancel adds nothing, an app remembered for tasks ("Always use this") does not skip the
+// dialog, and a script with no press gets nowhere.
 //   CHROME=/path/to/chromium node tools/e2e/builder-sends.e2e.mjs [--binary target/debug/mini] [--packages packages/.local] [--out DIR]
 // The three apps come from the built packages (`node tools/build-js.mjs`), so a binary built earlier will do.
 // Not exercised: a model writing the app (a stand-in on this computer answers with a fixed page).
@@ -113,8 +113,8 @@ await run(async () => {
     await row(lee, "Call Asha").getByRole("button", { name: "Add to my tasks" }).click();
     await until("the dialog", () => lee.view.locator(".ic").isVisible());
     must((await tasks(lee)).length === 0, "the task was added before it was confirmed");
-    // "Always use this" is remembered here, and must not matter to the next press.
-    await lee.box().getByRole("switch").click();
+    // Mini asks every time for what a made app sends, so its dialog has nothing to remember.
+    must((await lee.box().getByRole("switch").count()) === 0, "the dialog offers to remember the choice");
     await lee.press("Send");
     const [task] = await until("the task", async () => { const t = await tasks(lee); return t.length && t; });
     must(task.title === "Call Asha about the lease" && task.due === "2026-12-28", JSON.stringify(task));
@@ -124,8 +124,10 @@ await run(async () => {
     await until("the app again", async () => { if (!app(lee)) await lee.view.getByRole("button", { name: NAME, exact: true }).first().click(); return (await words(row(lee, "Call Asha"))).includes("Added to Board"); });
   });
 
-  await check("with Always use this turned on, the next press still asks, and Cancel still adds nothing", async () => {
-    must(JSON.stringify(await lee.call("GET", "/settings")).includes("teamboard.task.create.v1"), "the choice was not remembered, so this proves nothing");
+  await check("with Board remembered for tasks from another app, the next press still asks, and Cancel still adds nothing", async () => {
+    // What "Always use this" keeps when another app of Mini's sends a task.
+    const board = (await lee.call("GET", "/intents?intent=create.task&context=current")).handlers.find((h) => h.appId === BOARD).id;
+    await lee.call("PUT", "/settings", { "intents.defaults": { "create.task": board } });
     await row(lee, "Call Ravi").getByRole("button", { name: "Add to my tasks" }).click();
     await until("the dialog", () => lee.view.locator(".ic").isVisible());
     await lee.press("Cancel");
@@ -151,7 +153,7 @@ await run(async () => {
   });
 
   await check("Asha, in a team workspace, adds one to the team's board the same way", async () => {
-    for (const x of [BUILDER, BOARD]) await install(asha, x);
+    await install(asha, BOARD); // the rig gave her Builder
     await asha.call("PUT", `/apps/${BUILDER}/settings`, { labsSends: true });
     await asha.view.reload();
     await make(asha);
@@ -166,6 +168,8 @@ await run(async () => {
   await check("About this app says it too", async () => {
     await lee.view.getByRole("button", { name: "Builder", exact: true }).first().click();
     const b = lee.frame(BUILDER);
+    // Mini was opened again since, and Builder opens on the list of apps.
+    await b.getByText(NAME, { exact: true }).first().click();
     await b.getByRole("button", { name: "More", exact: true }).first().click();
     await b.getByRole("menuitem", { name: "About this app" }).click();
     await until("the line", async () => (await words(b.locator("body"))).includes("It can hand a task, a note or an event to another app."));
