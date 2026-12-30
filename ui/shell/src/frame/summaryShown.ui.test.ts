@@ -12,7 +12,7 @@ import type { PresentedActivity } from "@mini/sdk/island";
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("../state/store", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../state/store")>();
-  return { ...mod, refreshRequests: async () => undefined };
+  return { ...mod, refreshRequests: async () => undefined, requestAnswered: async () => undefined };
 });
 const decide = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../api/client", async (importOriginal) => {

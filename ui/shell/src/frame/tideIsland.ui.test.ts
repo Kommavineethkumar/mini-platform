@@ -13,7 +13,7 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 // The host is not running: reading the list again after an answer is a no-op here.
 vi.mock("../state/store", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../state/store")>();
-  return { ...mod, refreshRequests: async () => undefined };
+  return { ...mod, refreshRequests: async () => undefined, requestAnswered: async () => undefined };
 });
 const decide = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("../api/client", async (importOriginal) => {

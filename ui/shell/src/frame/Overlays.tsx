@@ -9,7 +9,7 @@ import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
-  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, openCore, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, sidebarSheet, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, openCore, pendingRequests, phoneMode, refreshRequests, requestAnswered, reviewRequestId, shortcutsOpen, sidebarSheet, toastTimedOut, toasts, failToast, toast,
   focused,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
@@ -185,7 +185,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   return rows
     .map(([r, card, go]) => {
       const decide = async (d: Decision) => {
-        try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${summaryShown(r)}` : `Allowed once: ${summaryShown(r)}`, { icon: d === "deny" ? "x" : "check", private: true }); }
+        try { await decideShown(r, d); await requestAnswered(r.id); toast(d === "deny" ? `Declined: ${summaryShown(r)}` : `Allowed once: ${summaryShown(r)}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
       };
       const review = () => { reviewRequestId.value = r.id; };
@@ -577,7 +577,7 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
   const decide = async (d: "answer" | "deny", answer?: QuestionAnswer) => {
     if (!canAnswer) return;
     setBusy(true); setErr("");
-    try { await api.decide(r.id, d, undefined, undefined, answer); await refreshRequests(); toast(d === "deny" ? "Question cancelled." : "Answered.", { icon: d === "deny" ? "x" : "check" }); close(); }
+    try { await api.decide(r.id, d, undefined, undefined, answer); await requestAnswered(r.id); toast(d === "deny" ? "Question cancelled." : "Answered.", { icon: d === "deny" ? "x" : "check" }); close(); }
     catch (e) { setErr(explain(e)); setBusy(false); }
   };
   const send = () => {
@@ -731,7 +731,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const decide = async (d: Decision, limits?: Record<string, unknown>) => {
     setBusy(true); setErr("");
     try {
-      await decideShown(r, d, limits); await refreshRequests();
+      await decideShown(r, d, limits); await requestAnswered(r.id);
       // Round two hundred and fifty-six: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line.
       const ledger = decidedLedgerAction(r.id, d);
       toast(d === "deny" ? `Not allowed. ${card.who.name} was told no.` : d === "allow_always" ? (isNetAsk(r) ? "Always allowed. You can take it back in Settings." : "Allowed for a while. You can take it back in Settings.") : "Allowed.", { private: true, icon: d === "deny" ? "x" : "check", ...(ledger ?? {}) });

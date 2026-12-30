@@ -164,6 +164,20 @@ describe("the approval card in the review dialog", () => {
     expect(reviewRequestId.value).toBeNull();
   });
 
+  it("closes on an answer the host took, although the list can't be read after it, and never asks for it again", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const Reviews = () => (reviewRequestId.value ? h(RequestReview, { id: reviewRequestId.value }) : null);
+    act(() => { pendingRequests.value = [req()]; reviewRequestId.value = "req_a"; render(h(Reviews, {}), root); });
+    wait(550);
+    vi.mocked(api.requests).mockRejectedValue(new Error("busy"));
+    await act(async () => { must(button("Allow once"), "once").click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(reviewRequestId.value).toBeNull();
+    expect(pendingRequests.value).toEqual([]);
+    expect(document.querySelector(".mini-dialog")?.textContent ?? "").not.toMatch(/busy/);
+  });
+
   it("passes the Stain swaps it showed, so the host takes the yes only for the send as it is now", async () => {
     open(req({ detail: { input: { to: ["ops@harbour.example"] }, stainSwaps: 1 } }));
     wait(520);

@@ -11,7 +11,7 @@ import { playChime } from "./agentChime";
 import { inboxOpen } from "./inbox";
 import { columnSlots } from "./layout";
 import { appWords } from "./askWords";
-import { appById, eventTaps, failToast, islands, layout, openView, pendingRequests, readSetting, refreshRequests, titles, toast, windowAttended } from "./store";
+import { appById, eventTaps, failToast, islands, layout, openView, pendingRequests, readSetting, requestAnswered, titles, toast, windowAttended } from "./store";
 import { decideRefusal } from "./trustModel";
 import { stainLabOn } from "./stainLab";
 import { summaryShown } from "./summaryShown";
@@ -84,7 +84,7 @@ export async function denyRequest(id: string): Promise<boolean> {
   declining.add(id);
   try {
     await decideShown(r, "deny");
-    await refreshRequests();
+    await requestAnswered(r.id);
     toast(`Declined: ${summaryShown(r)}`, { icon: "x", private: true });
     return true;
   } catch (e) {

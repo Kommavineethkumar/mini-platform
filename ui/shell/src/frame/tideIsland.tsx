@@ -21,7 +21,7 @@ import { glanceRequest } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { labTide } from "../state/labSignals";
 import { askSentence } from "../state/askWords";
-import { failToast, livePending, refreshRequests, toast } from "../state/store";
+import { failToast, livePending, requestAnswered, toast } from "../state/store";
 import { cardFor, cardKey, decideRefusal, inPlace, type ApprovalCard } from "../state/trustModel";
 import { useClickGuard } from "./ApprovalCard";
 import { toastLine } from "./tideCells";
@@ -67,7 +67,7 @@ export async function islandDecide(id: string, key: string, d: Extract<Decision,
   if (!r) return false;
   try {
     await decideShown(r, d);
-    await refreshRequests();
+    await requestAnswered(r.id);
     toast(d === "deny" ? `Declined: ${summaryShown(r)}` : `Allowed once: ${summaryShown(r)}`, { icon: d === "deny" ? "x" : "check", private: true });
     return true;
   } catch (e) {

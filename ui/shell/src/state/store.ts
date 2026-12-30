@@ -1949,13 +1949,34 @@ function applyRequests(list: ApprovalRequest[]) {
   if (kept.length !== dismissedRequests.value.size) dismissedRequests.value = new Set(kept);
 }
 let requestsAsked = 0, requestsShown = 0;
-export async function refreshRequests() {
-  const turn = ++requestsAsked;
-  const list = await api.requests("pending");
-  // Two reads can answer out of turn: an older list never takes away a request that a newer one brought.
+/** Show a list that was asked for in `turn`. Two reads can answer out of turn: an older list never takes away a request that a newer one brought. */
+function showRequests(turn: number, list: ApprovalRequest[]) {
   if (turn < requestsShown) return;
   requestsShown = turn;
   batch(() => applyRequests(list));
+}
+export async function refreshRequests() {
+  const turn = ++requestsAsked;
+  showRequests(turn, await api.requests("pending"));
+}
+let requestsFailed = 0;
+/** Read the requests that wait, and again until it works: one that nobody is shown waits until it lapses. Offline, the reconnect reads them. */
+function refreshRequestsSoon(ms = 60) {
+  later("requests", async () => {
+    try { await refreshRequests(); requestsFailed = 0; }
+    catch (e) {
+      if (connection.peek() === "online") refreshRequestsSoon(Math.min(30_000, 1_000 * 2 ** requestsFailed++));
+      throw e;
+    }
+  }, ms);
+}
+/** The host took the answer to this request. Never fails: when the list can't be read now, the request leaves it all the same, and it is read again. */
+export async function requestAnswered(id: string): Promise<void> {
+  const turn = ++requestsAsked;
+  try { showRequests(turn, await api.requests("pending")); } catch {
+    batch(() => applyRequests(pendingRequests.peek().filter((r) => r.id !== id)));
+    refreshRequestsSoon(1_000);
+  }
 }
 
 /** What a runtime window shows first: the layout stored for its runtime (a reload, a torn-off group), else its one seed view. */
@@ -1996,7 +2017,7 @@ export function finishFirstRunChoice(): void {
 }
 
 interface PrefetchedBoot {
-  reqs?: Promise<ApprovalRequest[]>;
+  reqs?: Promise<ApprovalRequest[] | undefined>;
   sess?: Promise<SessionInfo[]>;
   /** From `GET /api/v1/bootstrap`: the host's active context's apps and that workspace's layout. Used only for that context. */
   apps?: ShellApp[];
@@ -2076,7 +2097,9 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   const isSwitch = !!prevActiveBeforeLoad && !sameContext(prevActiveBeforeLoad, tree.active) && !prefetched;
   // The bootstrap's apps and layout are the host's active context's: they stand only when that is the context loaded here.
   const pre = prefetched && sameContext(rawTree.active, tree.active) ? prefetched : undefined;
-  const reqsPromise = prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]);
+  // Undefined when they could not be read: the ones shown stay, and they are read again.
+  const reqsTurn = ++requestsAsked;
+  const reqsPromise = prefetched?.reqs ?? api.requests("pending").catch(() => undefined);
   const sessPromise = prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]);
   const [appList, rawLayout, reqs, sess] = isSwitch
     ? [
@@ -2084,7 +2107,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
         pre?.apps ?? appsIn(tree.active),
         ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
       ])),
-      null as ApprovalRequest[] | null,
+      null as ApprovalRequest[] | null | undefined,
       null as SessionInfo[] | null,
     ]
     : await Promise.all([
@@ -2103,7 +2126,8 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     contexts.value = tree;
     if (sess !== null) sessions.value = sess;
     applyApps(appList);
-    if (reqs !== null) applyRequests(reqs);
+    if (reqs) showRequests(reqsTurn, reqs);
+    else if (reqs === undefined) refreshRequestsSoon(1_000);
     hiddenFrames.value = [];
     const rsid = layoutScope();
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
@@ -2170,7 +2194,8 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       if (my !== loadSeq) return;
       batch(() => {
         sessions.value = bgSess;
-        applyRequests(bgReqs);
+        if (bgReqs) showRequests(reqsTurn, bgReqs);
+        else refreshRequestsSoon(1_000);
       });
     });
   }
@@ -2427,7 +2452,7 @@ export function handleEvent(ev: MiniEvent) {
       }
       break;
     }
-    case "request.created": case "request.updated": case "request.decided": later("requests", refreshRequests, 60); break;
+    case "request.created": case "request.updated": case "request.decided": refreshRequestsSoon(); break;
     case "island": {
       const appId = s(ev.appId);
       if (appId) islands.value = applyIsland(islands.value, { appId, state: ev.state, text: ev.text, progress: ev.progress });
@@ -2593,7 +2618,7 @@ async function resyncAll() {
   clearWorkspaceCache();
   async function refreshWorkspace() {
     if (await loadContext(true) === "unchanged") {
-      await Promise.all([refreshApps(), refreshRequests(), refreshSessions()]);
+      await Promise.all([refreshApps(), refreshRequests().catch((e) => { refreshRequestsSoon(1_000); throw e; }), refreshSessions()]);
     }
   }
   try {
@@ -2695,7 +2720,7 @@ export async function init() {
     const b = await readBootstrap();
     // Pending requests & sessions start alongside Wave 1 so they overlap with contexts/status/settings.
     // The bootstrap brings at most 200: a full one is not all that waits.
-    const reqsP = b && Array.isArray(b.requests) && b.requests.length < 200 ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
+    const reqsP = b && Array.isArray(b.requests) && b.requests.length < 200 ? Promise.resolve(b.requests) : api.requests("pending").catch(() => undefined);
     const sessP = b && Array.isArray(b.sessions) ? Promise.resolve(b.sessions) : api.sessions().catch(() => [] as SessionInfo[]);
     const [st, settings, tree] = b
       ? [b.status, isObj(b.settings) ? b.settings : await api.coreSettings().catch(() => null), b.contexts] as const
@@ -2766,7 +2791,7 @@ export async function init() {
         void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
       } else broadcastEventsStatus(online);
       // The first connection opens after the first reads: an app installed or a request made in between came in neither.
-      if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
+      if (online && !again) { void refreshApps().catch(() => {}); refreshRequestsSoon(0); }
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) {
         // What happened meanwhile came to nobody: whoever listens reads again, as after events that were dropped.
