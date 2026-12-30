@@ -5,7 +5,7 @@ import { request as httpRequest } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { buildPortfolioTimeline, buildRows, summarize } from "../src/portfolio-model";
+import { buildPortfolioTimeline, buildRows, MAX_PORTFOLIO_DAYS, summarize } from "../src/portfolio-model";
 import type { PortfolioData } from "../src/portfolio-model";
 
 const sdk = vi.hoisted(() => ({
@@ -92,6 +92,22 @@ describe("portfolio model", () => {
     expect(t.lanes[0]?.undated.map((r) => r.item.title)).toEqual(["Write API docs"]);
     expect(t.weeks[0]?.offset).toBe(0);
     expect(t.days).toBeGreaterThanOrEqual(14);
+  });
+
+  it("shows today and what is to come when some of the work is older than fits", () => {
+    const data = leadData(), all = MAX_PORTFOLIO_DAYS;
+    need(data.items.find((i) => i.itemId === "m_api"), "api").due = day(-all - 100);
+    need(data.items.find((i) => i.itemId === "m_bill"), "bill").due = day(30);
+    const t = buildPortfolioTimeline(data, buildRows(data), day(0)), offset = (lane: number) => need(t.lanes[lane]?.markers[0], "marker").offset;
+    expect(t.days).toBe(all);
+    expect(offset(1) - t.todayOffset).toBe(30);
+    expect(offset(0)).toBe(0);
+    // Far ahead: today still has its place, and what does not fit stands on the last day.
+    need(data.items.find((i) => i.itemId === "m_bill"), "bill").due = day(all + 200);
+    const far = buildPortfolioTimeline(data, buildRows(data), day(0));
+    expect(far.todayOffset).toBeGreaterThanOrEqual(7);
+    expect(far.todayOffset).toBeLessThan(14);
+    expect(need(far.lanes[1]?.markers[0], "marker").offset).toBe(far.days - 1);
   });
 
   it("summarizes risk, change and removal counts for the lead, and nothing for a viewer", () => {

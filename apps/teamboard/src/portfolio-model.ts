@@ -140,8 +140,11 @@ const dayNumber = (day: string): number => { const [y, m, d] = day.split("-").ma
 export function buildPortfolioTimeline(data: PortfolioData, rows: PortfolioRow[], today: string): PortfolioTimeline {
   const dated = rows.filter((r) => isDay(r.item.due));
   const days = [...dated.map((r) => r.item.due as string), today].sort();
-  const start = weekStart(days[0]);
-  const span = Math.min(MAX_PORTFOLIO_DAYS, Math.max(14, dayNumber(days[days.length - 1]) - dayNumber(start) + 8));
+  const last = days[days.length - 1];
+  let start = weekStart(days[0]);
+  // Work that goes back further than fits: what is still to come goes first, then the past as far as there is room, and always today.
+  if (dayNumber(last) - dayNumber(start) + 8 > MAX_PORTFOLIO_DAYS) start = [start, [weekStart(addDays(today, -7)), addDays(last, 8 - MAX_PORTFOLIO_DAYS)].sort()[0]].sort()[1];
+  const span = Math.min(MAX_PORTFOLIO_DAYS, Math.max(14, dayNumber(last) - dayNumber(start) + 8));
   const offsetOf = (day: string) => Math.min(span - 1, Math.max(0, dayNumber(day) - dayNumber(start)));
   const weeks = [];
   for (let off = 0; off < span; off += 7) { const date = addDays(start, off); weeks.push({ date, offset: off, label: shortDay(date) }); }
