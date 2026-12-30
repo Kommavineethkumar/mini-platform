@@ -64,6 +64,16 @@ it("a form does not ask a person for what only a program can know, unless the ac
   expect(schemaFields({ type: "object", properties, required: ["expectedMark"] }).map((f) => f.key)).toEqual(["expectedMark", "text", "expectedOutput"]);
 });
 
+it("a form leaves out what Mini fills in by itself", () => {
+  const properties = {
+    text: { type: "string", description: "What the note says." }, kinFrom: { type: "string", description: "Kin: the Browser tab the capture came from." }, kinPage: { type: "string", description: "Kin: the page it showed." },
+    asked: { type: "string", description: "Mini fills this in. Leave it out." }, chat: { type: "string", description: "Filled in by Mini with the chat this task runs in. Leave it out." },
+    zone: { type: "string", description: "If you leave it out, Mini uses the zone of this computer." },
+  };
+  expect(schemaFields({ type: "object", properties }).map((f) => f.key)).toEqual(["text", "zone"]);
+  expect(schemaFields({ type: "object", properties, required: ["asked"] }).map((f) => f.key)).toEqual(["asked", "text", "zone"]);
+});
+
 describe("an action that reads", () => {
   it("is put into lines: its own words, or the names of what it lists, never an id", () => {
     expect(answerOf({ ok: true, count: 0, text: "Mini is within your limits.\n\nNothing to do." })).toEqual({ lines: ["Mini is within your limits.", "Nothing to do."], more: 0 });
