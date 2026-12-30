@@ -4,12 +4,13 @@
 //
 // The schedule is a small, plain variant of SM-2: a new excerpt or one forgotten comes back within minutes; each good recall
 // moves it further away by its ease; "Hard" and "Easy" bend that. Nothing here reads the clock: `now` is passed in.
+import { pathKey } from "../pathKey";
 import { UNREAD } from "../stored";
 import type { Excerpt, Study } from "./model";
 
 export const RECALL_PREFIX = "mini.reader.recall.v1:";
 /** Where one PDF's memories are kept, in the Reader's own storage, by workspace and file path (as Study's excerpts are). */
-export const recallKey = (workspace: string, path: string): string => `${RECALL_PREFIX}${encodeURIComponent(workspace)}:${encodeURIComponent(path)}`;
+export const recallKey = (workspace: string, path: string): string => pathKey(RECALL_PREFIX, workspace, path);
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;

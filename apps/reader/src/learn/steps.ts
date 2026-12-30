@@ -3,6 +3,7 @@
 // part is checked, cut and shown as text. Pure: no DOM, no SDK, and the time is passed in.
 import type { Term } from "../labs/terms";
 import { line, rec } from "../neighbours/client";
+import { pathKey } from "../pathKey";
 import type { Step } from "./known";
 
 export const FLASHCARDS_APP = "dev.mini.flashcards";
@@ -118,7 +119,7 @@ export interface Link { deck: string; name: string; cards: ReadonlyMap<string, L
 
 export const LEARN_PREFIX = "mini.reader.learn.v1:";
 /** One key for a workspace and PDF, as Study's. */
-export const learnKey = (workspace: string, path: string): string => `${LEARN_PREFIX}${encodeURIComponent(workspace)}:${encodeURIComponent(path)}`;
+export const learnKey = (workspace: string, path: string): string => pathKey(LEARN_PREFIX, workspace, path);
 const LINKED_MAX = 800;
 const stepFrom = (v: unknown): Step => (v === 1 || v === 2 || v === 3 ? v : 0);
 

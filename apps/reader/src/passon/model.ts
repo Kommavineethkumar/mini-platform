@@ -1,6 +1,7 @@
 // Turn words into a task, event or card (Labs: the Reader's `labsPassOn`): the mark a passage keeps of what came of it. One key
 // per workspace and PDF, on this device, written only when something was made or a mark was taken off. A mark holds the words,
 // their page and which thing in which app they became; where that thing stands now is asked of its app and never kept. Pure.
+import { keysOf, pathIn, pathKey } from "../pathKey";
 import { leftOut } from "../stored";
 import { cut, oneLine } from "../study/model";
 import { requirePdfPath } from "../policy";
@@ -33,13 +34,11 @@ export interface Mark {
 
 export const PASS_PREFIX = "mini.reader.passon.v1:";
 export const LIMITS = { marks: 200, quote: 2000, title: 200, item: 200 } as const;
-export const passKey = (workspace: string, path: string): string => `${PASS_PREFIX}${encodeURIComponent(workspace)}:${encodeURIComponent(path)}`;
-export const workspacePrefix = (workspace: string): string => `${PASS_PREFIX}${encodeURIComponent(workspace)}:`;
+export const passKey = (workspace: string, path: string): string => pathKey(PASS_PREFIX, workspace, path);
+export const workspacePrefix = (workspace: string): string => keysOf(PASS_PREFIX, workspace);
 /** The PDF a key is for, or null when it is no PDF's. */
 export function pathOf(key: string, workspace: string): string | null {
-  const mine = workspacePrefix(workspace);
-  if (!key.startsWith(mine)) return null;
-  try { const path = decodeURIComponent(key.slice(mine.length)); return requirePdfPath(path) === path ? path : null; } catch { return null; }
+  try { const path = pathIn(PASS_PREFIX, workspace, key); return path && requirePdfPath(path) === path ? path : null; } catch { return null; }
 }
 
 const ID = /^p[a-z0-9]{10}$/;

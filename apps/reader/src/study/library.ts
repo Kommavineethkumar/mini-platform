@@ -1,6 +1,7 @@
 // All your excerpts (Labs, `labsStudy`): what the Study panel lists under All PDFs. Each PDF's excerpts are kept under their own
 // key, by workspace and path (model.ts `studyKey`), so this reads every key of the workspace the person is in and no other. The
 // rules for reading one are model.ts's; a key that names no PDF of this workspace is left out. Pure but for the storage passed in.
+import { keysOf, pathIn } from "../pathKey";
 import { basename, requirePdfPath } from "../policy";
 import { STUDY_PREFIX, byReading, readStudy, readStudyTitle, type Excerpt } from "./model";
 
@@ -9,11 +10,9 @@ export interface PdfExcerpts { path: string; title: string; excerpts: Excerpt[] 
 
 /** The PDF a storage key belongs to, or null when it is another workspace's or not a PDF the Reader opens. */
 export function pathOfKey(key: string, workspace: string): string | null {
-  const mine = `${STUDY_PREFIX}${encodeURIComponent(workspace)}:`;
-  if (!key.startsWith(mine)) return null;
   try {
-    const path = decodeURIComponent(key.slice(mine.length));
-    return requirePdfPath(path) === path ? path : null;
+    const path = pathIn(STUDY_PREFIX, workspace, key);
+    return path && requirePdfPath(path) === path ? path : null;
   } catch { return null; }
 }
 
@@ -44,7 +43,7 @@ async function entries(kv: Store, prefix: string, workspace: string): Promise<{ 
 
 /** Every PDF of `workspace` with excerpts, the one excerpted from last first. */
 export async function loadStudies(kv: Store, workspace: string): Promise<PdfExcerpts[]> {
-  const rows = await entries(kv, `${STUDY_PREFIX}${encodeURIComponent(workspace)}:`, workspace);
+  const rows = await entries(kv, keysOf(STUDY_PREFIX, workspace), workspace);
   const out: PdfExcerpts[] = [];
   for (const { key, value } of rows) {
     const path = pathOfKey(key, workspace), study = path ? studyFrom(path, value) : null;

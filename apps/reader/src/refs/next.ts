@@ -6,6 +6,7 @@ import { formatCitation, formatReferences, idsOfUrl, type CiteDetails, type Cite
 import { CITE_PREFIX, citedAs, readCite } from "../cite/kept";
 import { loadHeads, type WordsKv } from "../findall/saved";
 import { homeOf, loadHome } from "../home/home";
+import { keysOf, pathIn } from "../pathKey";
 import { NOTES_APP } from "../notesHandoff";
 import type { PlacesKv } from "../place";
 import { basename, isPdfPath } from "../policy";
@@ -22,9 +23,8 @@ export const telling = (plain: string): boolean => plain.replace(/ /g, "").lengt
 const MOST = 2000;
 /** The PDFs whose details the Reader has kept: from opening them (cite/), from searching in them (findall/) and from where on the web they came. */
 export async function loadOwn(kv: PlacesKv & WordsKv, workspace: string): Promise<OwnPdf[]> {
-  const prefix = `${CITE_PREFIX}${encodeURIComponent(workspace)}:`;
   const [rows, heads, home] = await Promise.all([
-    kv.getPrefix ? kv.getPrefix<unknown>(prefix, MOST, workspace).catch(() => []) : [],
+    kv.getPrefix ? kv.getPrefix<unknown>(keysOf(CITE_PREFIX, workspace), MOST, workspace).catch(() => []) : [],
     loadHeads(kv, workspace).catch(() => new Map<string, { title: string }>()),
     loadHome(kv, workspace).catch(() => null),
   ]);
@@ -35,8 +35,8 @@ export async function loadOwn(kv: PlacesKv & WordsKv, workspace: string): Promis
     own.set(path, { path, title: was?.title || d.title || "", ...(doi ? { doi } : {}), ...(arxiv ? { arxiv } : {}) });
   };
   for (const { key, value } of rows) {
-    const k = readCite(value), d = citedAs(k);
-    try { if (d && key.startsWith(prefix)) add(decodeURIComponent(key.slice(prefix.length)), d); } catch { /* not a path of ours */ }
+    const d = citedAs(readCite(value)), path = pathIn(CITE_PREFIX, workspace, key);
+    if (d && path) add(path, d);
   }
   for (const [path, h] of heads) add(path, { title: h.title });
   for (const p of home?.pdfs ?? []) add(p.path, {});

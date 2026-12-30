@@ -6,6 +6,7 @@ import type { Item, Filled, SignItem, Value } from "./items";
 import { MAX_ITEMS } from "./items";
 import { readDetails, type Detail } from "./details";
 import { readLook, type Look } from "./look";
+import { MOST_KEY, pathPart } from "../pathKey";
 import { cleanText, MAX_SIZE, MIN_SIZE } from "./text";
 
 export type Which = "signature" | "initials";
@@ -60,6 +61,11 @@ export class FillStore {
     return new FillStore(kv, workspace);
   }
   private key(part: string): string { return `${PREFIX}:${part}:${encodeURIComponent(this.workspace)}`; }
+  /** The part of a draft's name, no longer than the host takes (pathKey.ts). `doc` is as `documentKey` makes it. */
+  private draftPart(doc: string): string {
+    const room = MOST_KEY - this.key("draft:").length;
+    return `draft:${doc.length <= room ? doc : pathPart(decodeURIComponent(doc), room)}`;
+  }
   private async read(part: string): Promise<unknown> { try { return await this.kv?.get(this.key(part), this.workspace || undefined); } catch { return undefined; } }
   private async write(part: string, v: unknown): Promise<boolean> {
     if (!this.kv) return false;
@@ -79,13 +85,13 @@ export class FillStore {
   async learns(): Promise<boolean> { return (await this.read("learn")) === true; }
   setLearns(on: boolean): Promise<boolean> { return this.write("learn", on ? true : undefined); }
 
-  async draft(doc: string, kept: Signatures): Promise<Draft | null> { return doc ? openDraft(await this.read(`draft:${doc}`), kept) : null; }
+  async draft(doc: string, kept: Signatures): Promise<Draft | null> { return doc ? openDraft(await this.read(this.draftPart(doc)), kept) : null; }
   /** Keeps a form as far as it is filled in; false when it could not be. */
   async keepDraft(doc: string, packed: unknown | null, now = Date.now()): Promise<boolean> {
     if (!doc) return false;
-    if (packed === null) return this.write(`draft:${doc}`, undefined);
+    if (packed === null) return this.write(this.draftPart(doc), undefined);
     if (JSON.stringify(packed).length > MAX_BYTES) return false;
-    const ok = await this.write(`draft:${doc}`, { ...(packed as object), at: now });
+    const ok = await this.write(this.draftPart(doc), { ...(packed as object), at: now });
     if (ok) void this.tidy();
     return ok;
   }
@@ -105,4 +111,4 @@ export class FillStore {
 }
 
 /** One PDF, by where it is and what it is: the same form in another folder is another form to fill in. */
-export const documentKey = (path: string, name: string, fingerprint: string, size: number): string => encodeURIComponent(`${path || `computer/${name}`}#${fingerprint}#${size}`).slice(0, 600);
+export const documentKey = (path: string, name: string, fingerprint: string, size: number): string => encodeURIComponent(`${path || `computer/${name}`}#${fingerprint}#${size}`);

@@ -3,12 +3,13 @@
 // renamed takes the person's own along (home/useHome.ts says when), and its old path leads to the new one, so a note that names
 // the old one still gets them. One action reads this, for Notes acting for the person and nobody else (worker.ts). Pure but for
 // the storage passed in.
+import { pathKey } from "../pathKey";
 import { UNREAD } from "../stored";
 import { parseCiteDetails, type CiteDetails } from "@mini/sdk/cite";
 import type { PlacesKv } from "../place";
 
 export const CITE_PREFIX = "mini.reader.cite.v1:";
-export const citeKeyOf = (workspace: string, path: string): string => `${CITE_PREFIX}${encodeURIComponent(workspace)}:${encodeURIComponent(path)}`;
+export const citeKeyOf = (workspace: string, path: string): string => pathKey(CITE_PREFIX, workspace, path);
 /** The style a person last chose. */
 export const STYLE_KEY = "mini.reader.citeStyle.v1";
 

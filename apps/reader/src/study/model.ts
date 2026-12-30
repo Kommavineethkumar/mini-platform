@@ -8,12 +8,13 @@
 // are the person's own selection; the boxes are where those words sit on the page, as fractions of the page box. One action
 // reads the key: `kept.items`, which answers the Notes app for the person and nobody else (keptExcerpts.ts), so the Agent never
 // sees what someone studies unless they send it (share.ts). Pure: no DOM, no host.
+import { pathKey } from "../pathKey";
 import { leftOut } from "../stored";
 import type { Rotation } from "../core";
 
 export const STUDY_PREFIX = "mini.reader.study.v1:";
 /** One key per workspace and PDF. A PDF picked from the computer has no path, and so keeps nothing. */
-export const studyKey = (workspace: string, path: string): string => `${STUDY_PREFIX}${encodeURIComponent(workspace)}:${encodeURIComponent(path)}`;
+export const studyKey = (workspace: string, path: string): string => pathKey(STUDY_PREFIX, workspace, path);
 
 export const STUDY_LIMITS = { from: 60, excerpts: 400, quote: 1200, note: 2000, rects: 24, chapter: 160, title: 200, depth: 6 } as const;
 /** The colours a card can wear: the kit's hue names, in the order the swatch shows them. */
