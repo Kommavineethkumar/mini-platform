@@ -6,7 +6,8 @@
 //  - a single event is one instant, so it is written in UTC;
 //  - an event from midnight to midnight is an all-day event, written as dates;
 //  - a series keeps its clock time across a daylight-saving change, so it is written in this device's time zone by
-//    name (`TZID`), or in the zone whose clock it keeps. No VTIMEZONE block is written: the name is an IANA one, which the calendars people use know.
+//    name (`TZID`), or in the zone whose clock it keeps. How the clocks
+//    of that zone go is in the file too (VTIMEZONE, fileZones.ts), for calendars that do not know it by its name.
 import {
   DAY_MINUTES, KINDS, LIMITS, MINUTE, addDays, atClock, clockZone, dayFromKey, dayKey, dayOn, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, startOfDay, timeOn,
   type EventKind, type Person, type ScheduleEvent,
@@ -14,7 +15,7 @@ import {
 import { cleanWhere, splitWhere } from "./where";
 import { cleanTimes, ownFor, type Own } from "./ownRemind";
 import { isWholeDays } from "./wholeDays";
-import { zonesOf } from "./fileZones";
+import { zoneLines, zonesOf } from "./fileZones";
 import { ianaZone } from "./zoneNames";
 import { knowsZone, wallIn, zonedInstant } from "./zoneTime";
 
@@ -147,12 +148,13 @@ function remindFrom(alarms: readonly Line[][], e: ScheduleEvent): Own | undefine
 /** The events as one calendar file. `now` stamps each event (DTSTAMP). */
 export function toIcs(events: IcsEvent[], o: { now: number }): string {
   const here = localZone();
-  const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mini//Schedule//EN", "CALSCALE:GREGORIAN"];
+  const lines: string[] = [], zones = new Map<string, number>();
   for (const { id, value: e, remind } of events) {
     const series = (e.repeat ?? "none") !== "none";
     const zone = (series && clockZone(e)) || here, dayOf = (ts: number) => dateOf(series ? dayOn(e, ts) : ts);
     const allDay = series ? [e.start, e.end].every((ts) => atClock(e, dayOn(e, ts), 0) === ts) : isMidnight(e.start) && isMidnight(e.end);
     const zoned = series && !allDay && zone !== undefined;
+    if (zoned) zones.set(zone, Math.min(zones.get(zone) ?? 9999, new Date(e.start).getUTCFullYear()));
     const stamp = (name: string, ts: number) => allDay ? `${name};VALUE=DATE:${dayOf(ts)}` : zoned ? `${name};TZID=${zone}:${wallOf(zone, ts)}` : `${name}:${utcOf(ts)}`;
     lines.push("BEGIN:VEVENT", `UID:${escapeText(id)}${UID_HOST}`, `DTSTAMP:${utcOf(o.now)}`, stamp("DTSTART", e.start), stamp("DTEND", e.end));
     if (series) {
@@ -170,8 +172,8 @@ export function toIcs(events: IcsEvent[], o: { now: number }): string {
     if (e.link) lines.push(`URL:${e.link}`);
     lines.push(personLine("ORGANIZER", e.host), ...e.attendees.map((p) => personLine("ATTENDEE", p)), `X-MINI-KIND:${e.kind}`, ...alarmLines(e, remind), "END:VEVENT");
   }
-  lines.push("END:VCALENDAR");
-  return `${lines.map(foldLine).join("\r\n")}\r\n`;
+  const all = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mini//Schedule//EN", "CALSCALE:GREGORIAN", ...[...zones].flatMap(([zone, year]) => zoneLines(zone, year)), ...lines, "END:VCALENDAR"];
+  return `${all.map(foldLine).join("\r\n")}\r\n`;
 }
 
 // ------------------------------------------------------------------ reading

@@ -116,7 +116,8 @@ describe("what the file looks like", () => {
   }));
 
   it("writes each repeat as an RRULE another calendar reads the same way", () => inZone("America/New_York", () => {
-    const t = toIcs(everything(), { now: NOW }).replace(/\r\n /g, "");
+    // Before the events stand the rules of the zone's own clocks.
+    const t = toIcs(everything(), { now: NOW }).replace(/\r\n /g, "").split("BEGIN:VEVENT").slice(1).join("");
     const rules = t.split("\r\n").filter((l) => l.startsWith("RRULE:"));
     expect(rules).toEqual([
       // The last day is written as the last second of that day, in UTC.

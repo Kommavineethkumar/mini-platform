@@ -1,6 +1,7 @@
 // Time zones that a calendar file describes itself, under a name nobody else knows (src/fileZones.ts).
 import { expect, it } from "vitest";
-import { parseIcs } from "../src/ics";
+import { zoneLines, zonesOf } from "../src/fileZones";
+import { parseIcs, toIcs } from "../src/ics";
 
 const host = { id: "me", name: "Me" };
 const part = (kind: "STANDARD" | "DAYLIGHT", start: string, from: string, to: string, rule?: string) =>
@@ -32,4 +33,26 @@ it("stay unknown when no zone is like them, and the event says so", () => {
   const r = read("Nowhere", ...part("STANDARD", "000000", "+0117", "+0117"));
   expect(r.events).toEqual([]);
   expect(r.skipped).toEqual([{ title: "Nowhe", reason: "It uses a time zone Schedule does not know (Nowhere)." }]);
+});
+
+it("are written into the file for a repeating event, so a calendar that does not know the name reads the hours right", () => {
+  const value = { title: "Sync", kind: "meeting" as const, start: Date.UTC(2027, 0, 4, 14), end: Date.UTC(2027, 0, 4, 15), host, attendees: [], repeat: "weekly" as const, zone: "America/New_York" };
+  const text = toIcs([{ id: "sync-0001", value }, { id: "sync-0002", value }], { now: 0 });
+  expect(text.match(/BEGIN:VTIMEZONE/g)).toHaveLength(1);
+  expect(text.replace(/\r\n/g, "\n")).toContain([
+    "BEGIN:VTIMEZONE", "TZID:America/New_York",
+    "BEGIN:DAYLIGHT", "DTSTART:20260308T020000", "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU", "TZOFFSETFROM:-0500", "TZOFFSETTO:-0400", "END:DAYLIGHT",
+    "BEGIN:STANDARD", "DTSTART:20261101T020000", "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU", "TZOFFSETFROM:-0400", "TZOFFSETTO:-0500", "END:STANDARD", "END:VTIMEZONE", "BEGIN:VEVENT",
+  ].join("\n"));
+  // An event that happens once is an instant and needs none.
+  expect(toIcs([{ id: "once-0001", value: { ...value, repeat: "none" } }], { now: 0 })).not.toContain("VTIMEZONE");
+});
+
+it("are written so that they read as the same clocks again, by a rule only where one holds", () => {
+  for (const name of ["America/New_York", "Europe/London", "Asia/Kolkata", "Australia/Sydney", "Pacific/Auckland", "Asia/Kathmandu"]) {
+    const mine = zoneLines(name, 2027).map((l) => (l.startsWith("TZID:") ? "TZID:Mine" : l));
+    expect(zonesOf(mine, 2028).get("Mine"), name).toBe(name);
+  }
+  // The Friday before the last Sunday of March is no nth Friday.
+  expect(zoneLines("Asia/Jerusalem", 2027).some((l) => l.startsWith("RRULE"))).toBe(false);
 });

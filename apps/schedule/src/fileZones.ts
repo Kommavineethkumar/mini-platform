@@ -57,8 +57,7 @@ export function zonesOf(lines: readonly string[], year: number): Map<string, str
       if (!called || knowsZone(ianaZone(called))) continue;
       if (knowsZone(place)) { out.set(called, place); continue; }
       if (changes.length === 0) continue;
-      // Every fifth day of the year finds the days on which clocks change, near enough.
-      const days = Array.from({ length: 73 }, (_, i) => Date.UTC(year, 0, 1 + i * 5, 12)), wants = days.map((ts) => offsetAt(changes, ts));
+      const days = Array.from({ length: 365 }, (_, i) => Date.UTC(year, 0, 1 + i, 12)), wants = days.map((ts) => offsetAt(changes, ts));
       const like = zonesPeopleUse().find((zone) => knowsZone(zone) && days.every((ts, i) => wallIn(zone, ts) - ts === wants[i]));
       if (like) out.set(called, like);
     } else if (part) part[name] = value;
@@ -66,4 +65,40 @@ export function zonesOf(lines: readonly string[], year: number): Map<string, str
     else if (name === "X-LIC-LOCATION") at.place = value;
   }
   return out;
+}
+
+// ------------------------------------------------------------------ writing one
+
+const two = (n: number): string => String(n).padStart(2, "0");
+const offsetText = (ms: number): string => { const m = Math.round(Math.abs(ms) / 60_000); return `${ms < 0 ? "-" : "+"}${two(Math.floor(m / 60))}${two(m % 60)}`; };
+/** The moments a zone's clocks change in a year, each with how far they were from UTC before. */
+function changesIn(zone: string, year: number): { at: number; from: number; to: number }[] {
+  const off = (ts: number) => wallIn(zone, ts) - ts, out: { at: number; from: number; to: number }[] = [];
+  for (let day = Date.UTC(year, 0, 1); day < Date.UTC(year + 1, 0, 1); day += DAY) {
+    const from = off(day), to = off(day + DAY);
+    if (from === to) continue;
+    let lo = day, hi = day + DAY;
+    while (hi - lo > 60_000) { const mid = lo + Math.floor((hi - lo) / 120_000) * 60_000; if (off(mid) === from) lo = mid; else hi = mid; }
+    out.push({ at: hi, from, to });
+  }
+  return out;
+}
+/** "The second Sunday of March" or "the last Sunday of October", as a rule says it. */
+function ruleOf(at: number, from: number): string {
+  const d = new Date(at + from), n = Math.ceil(d.getUTCDate() / 7), last = new Date(at + from + 7 * DAY).getUTCMonth() !== d.getUTCMonth();
+  return `BYMONTH=${d.getUTCMonth() + 1};BYDAY=${last ? -1 : n}${WEEKDAYS[d.getUTCDay()]}`;
+}
+/**
+ * How the clocks of a zone go, from the year before `year` on, for the calendars that go by the file and not by the zone's name. A
+ * yearly rule where one holds for the years to come, else each change by itself.
+ */
+export function zoneLines(zone: string, year: number): string[] {
+  const years = Array.from({ length: 8 }, (_, i) => changesIn(zone, year - 1 + i)), first = years[0] ?? [];
+  const yearly = first.length > 0 && years.every((y) => y.length === first.length && y.every((c, i) => { const f = first[i]; return !!f && ruleOf(c.at, c.from) === ruleOf(f.at, f.from) && c.from === f.from && (c.at + c.from) % DAY === (f.at + f.from) % DAY; }));
+  const start = Date.UTC(year - 1, 0, 1), still = wallIn(zone, start) - start;
+  const all = [...(yearly ? [] : [{ at: start - still, from: still, to: still }]), ...(yearly ? first : years.flat())];
+  return ["BEGIN:VTIMEZONE", `TZID:${zone}`, ...all.flatMap((c) => {
+    const kind = c.to > c.from ? "DAYLIGHT" : "STANDARD", on = new Date(c.at + c.from).toISOString().replace(/[-:]|\.\d+Z/g, "");
+    return [`BEGIN:${kind}`, `DTSTART:${on}`, ...(yearly ? [`RRULE:FREQ=YEARLY;${ruleOf(c.at, c.from)}`] : []), `TZOFFSETFROM:${offsetText(c.from)}`, `TZOFFSETTO:${offsetText(c.to)}`, `END:${kind}`];
+  }), "END:VTIMEZONE"];
 }
