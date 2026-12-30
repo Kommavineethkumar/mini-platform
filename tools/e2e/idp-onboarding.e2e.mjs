@@ -1,6 +1,6 @@
 // Prompt 47: identity-provider group onboarding against one disposable, real `mini portal` (HTTP only).
 //
-// A person signs in through the org's single sign-on with no workspace access. The provider's groups are mapped to a
+// A person who signed in through the org's identity provider starts with no workspace access. The provider's groups are mapped to a
 // workspace role; a preview shows what would change and writes nothing; an apply grants access; a replayed event
 // changes nothing; a provider outage removes nobody; leaving the group revokes access and the preview says that
 // what the person wrote is kept. A workspace member (not an admin) cannot run any of it.
@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -56,9 +57,17 @@ const ok = async (...a) => { const r = await call(...a); must(r.status < 300, `$
 async function main() {
   let op, ORG, SLUG = `idp-${run}`, WS, maya, lead;
   const pw = () => secret(randomBytes(12).toString("base64url"));
+  // The Portal has no provider sign-in today (docs/PORTAL_API.md, Enterprise governance), so a first sign-in is played here: the
+  // person joins the org as a guest through its real doors, and the link to their provider subject, which only a checked
+  // provider answer may write, is put in the Portal's own table, as crates/mini-portal/tests/integration/idp_onboarding.rs does.
   const signIn = async (sub, email, name) => {
-    const s = await ok("POST", `/auth/oidc/${SLUG}/start`, null, {});
-    return secret((await ok("POST", `/auth/oidc/${SLUG}/exchange`, null, { state: s.state, codeVerifier: s.codeVerifier, nonce: s.nonce, subject: sub, email, name, emailVerified: true })).token);
+    const inviteToken = secret((await ok("POST", `/orgs/${ORG}/invites`, op, { email, role: "guest", workspaceIds: [] })).token);
+    const token = secret((await ok("POST", "/auth/register", null, { email, name, password: pw(), inviteToken })).token);
+    const { user } = await ok("GET", "/me", token);
+    const db = new DatabaseSync(join(tmpRoot, "data", "portal.db"), { timeout: 5000 });
+    try { db.prepare("INSERT INTO user_identities(org_id, provider_issuer, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(ORG, "https://idp.idp-e2e.test", sub, user.id, email, Date.now()); }
+    finally { db.close(); }
+    return token;
   };
   const access = async (token) => (await call("GET", `/workspaces/${WS}`, token)).status;
 
@@ -77,6 +86,13 @@ async function main() {
   await check("a first sign-in gives no workspace access until the group is applied", async () => {
     maya = await signIn("sub-maya", `maya-${run}@idp-e2e.test`, "Maya Lin");
     must((await access(maya)) !== 200, "Maya could open the workspace before any grant");
+  });
+
+  await check("nobody gets in by saying who the provider says they are", async () => {
+    for (const step of ["start", "exchange"]) {
+      const r = await call("POST", `/auth/oidc/${SLUG}/${step}`, null, { subject: "sub-maya", email: `maya-${run}@idp-e2e.test`, emailVerified: true });
+      must(r.status === 404, `${step} answered ${r.status}`, r.json);
+    }
   });
 
   const groups = { eng: ["sub-maya", "sub-not-yet"] };
