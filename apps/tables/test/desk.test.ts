@@ -501,6 +501,17 @@ describe("a table that is no file yet", () => {
     expect(left()).toBe(0);
   });
 
+  it("comes back whole, however many rows it has and however much one cell holds", async () => {
+    const long = "a word ".repeat(5000), rows = [[long], ["\u200fשלום"], ...Array.from({ length: 60_000 }, (_, i) => [String(i)])];
+    await desk.make({ name: "Pasted table", columns: ["All"], rows });
+    desk.type(2, 0, "first");
+    desk.close();
+    await vi.waitFor(async () => expect(host.kv.size).toBeGreaterThan(0));
+    await settle();
+    const [kept] = await new Keep(host.mini.kv, "ws-a").made();
+    expect([kept?.rows.length, kept?.rows[0]?.[0] === long, kept?.rows[1]?.[0], kept?.rows[2]?.[0]]).toEqual([60_002, true, "\u200fשלום", "first"]);
+  });
+
   it("writes what a page said as text, never as a formula", async () => {
     await desk.make({ name: "Prices", columns: ["Item", "Note"], rows: [["Tea", "=HYPERLINK(\"http://x\")"], ["-5", "+cmd|x"]] });
     await desk.saveMade("Prices.csv");

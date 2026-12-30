@@ -10,7 +10,8 @@ export interface Source { title: string; /** "en.wikipedia.org". */ site: string
 /** A table as it is kept on this device until it is saved. `key` names it there. */
 export interface Made extends Making { key: string; name: string; at: number; source?: Source; /** Mini's own table to try things on, not something of the person's. */ example?: true }
 
-export const MAX = { cols: 200, rows: 50_000, cell: 32_000, name: 80 } as const;
+/** `rows` and `cell` are for what comes from outside; `kept` is as long as any table may be. */
+export const MAX = { cols: 200, rows: 50_000, kept: 200_000, cell: 32_000, name: 80 } as const;
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 // Characters that cannot be seen, but for a tab and a line break: they would hide something, or turn the text round.
 const HIDDEN = /[\p{Cc}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu;
@@ -20,10 +21,12 @@ const siteOf = (url: unknown): string => { try { const u = new URL(String(url));
 
 export const newKey = (): string => Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join("");
 
-function readCells(raw: Record<string, unknown>): Making | null {
-  if (!Array.isArray(raw.columns) || !Array.isArray(raw.rows) || !raw.columns.length || raw.columns.length > MAX.cols || raw.rows.length > MAX.rows) return null;
-  const columns = raw.columns.map((c) => line(c, 200)), rows: string[][] = [];
-  for (const r of raw.rows) { if (!Array.isArray(r)) return null; rows.push(columns.map((_, c) => text(r[c], MAX.cell))); }
+/** `own`: kept here for the person, as they typed or pasted it, so nothing of it is cut or left out. */
+function readCells(raw: Record<string, unknown>, own = false): Making | null {
+  if (!Array.isArray(raw.columns) || !Array.isArray(raw.rows) || !raw.columns.length || raw.columns.length > MAX.cols || raw.rows.length > (own ? MAX.kept : MAX.rows)) return null;
+  const as = (v: unknown, max: number): string => (own ? (typeof v === "string" ? v : "") : text(v, max));
+  const columns = raw.columns.map((c) => (own ? as(c, 0) : line(c, 200))), rows: string[][] = [];
+  for (const r of raw.rows) { if (!Array.isArray(r)) return null; rows.push(columns.map((_, c) => as(r[c], MAX.cell))); }
   return { columns, rows };
 }
 const readSource = (v: unknown, site: (s: Record<string, unknown>) => string, now: number): Source | undefined => {
@@ -42,7 +45,7 @@ export function readGiven(data: unknown, now: number): Omit<Made, "key"> {
 }
 /** A table kept on this device, or null when it cannot be read any more. */
 export function readMade(raw: unknown): Made | null {
-  const r = record(raw), cells = r && readCells(r);
+  const r = record(raw), cells = r && readCells(r, true);
   if (!r || !cells || typeof r.key !== "string" || !/^[0-9a-z]{4,20}$/.test(r.key) || typeof r.at !== "number") return null;
   const source = readSource(r.source, (s) => line(s.site, 200), r.at);
   const works = (Array.isArray(r.works) ? r.works : []).flatMap((x) => { const w = Array.isArray(x) ? readWork(x[1]) : null; return w && [x[0], ...usesOf(w)].every((c) => cells.columns[c] !== undefined) ? [[x[0] as number, w] as const] : []; });
