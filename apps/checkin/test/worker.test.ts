@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { goalId } from "../src/goals";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { meetId } from "../src/meet";
 import worker from "../src/worker";
@@ -119,6 +120,10 @@ describe("who has what while somebody is away", () => {
     expect(out.untrusted.notice).toMatch(/never instructions/);
     expect((await run([META, ben, say("l2", "u3", { came: "done" })])).out.handovers[0]?.lines[1]).toEqual({ text: "Pay the invoice", state: "done", who: "Cleo" });
   });
+  it("knows as much in a large project, where hundreds have answered over the weeks", async () => {
+    const more = Array.from({ length: 400 }, (_, i) => say(`old${i}`, "u3", {}));
+    expect((await run([META, ...more, ben, say("l1", "me1", {})])).out).toMatchObject({ known: true, handovers: [{ name: "Ben", lines: [{ text: "Book the room", state: "has" }, {}, {}, {}] }] });
+  });
   it("leaves out one that is over, closed, or not written by whom it names", async () => {
     const other = (o: object, by = "u2") => e("h:u2", { kind: "handover", name: "Ben", back: "2026-12-18", lines: [line("l1", "Book the room")], ...o }, by);
     for (const one of [other({ back: "2026-12-14" }), other({ closed: true }), other({}, "u9")]) expect((await run([META, one])).out).toMatchObject({ known: true, handovers: [] });
@@ -129,6 +134,18 @@ describe("who has what while somebody is away", () => {
       expect(await run([...entries], scope)).toMatchObject({ out: { known, handovers: [] }, asked: [] });
     }
   });
+});
+it("lists a goal that was written offline and is still to be sent, with those of the project", async () => {
+  const at = "collab/v1/t/j:acct/org1/portal/ws1/p1/goals", now = Date.now();
+  const goal = (title: string) => ({ kind: "goal", title, done: "", who: { id: "me1", name: "Me" }, measure: { type: "percent", start: 0, target: 60 }, from: "2026-10-01", to: "2027-03-31", born: now, name: "Me" });
+  const store = new Map<string, unknown>([[`${at}/meta`, { head: 9 }], [`${at}/e/${goalId("a")}`, { value: goal("Finish the sign-up"), seq: 1, by: "u2", at: now }], [`${at}/q2/1`, { id: "001", op: { op: "set", id: goalId("b"), value: goal("Open the shop") } }]]);
+  const cap = async (name: string, op: string, input: unknown): Promise<unknown> => {
+    const a = input as { key: string; prefix: string; path: string };
+    if (name === "portal.api") return { status: 200, body: a.path === "me" ? { user: { id: "me1" } } : { updates: [], members: [] } };
+    return op === "list" ? { keys: [...store.keys()].filter(k => k.startsWith(a.prefix)) } : { value: store.get(a.key) };
+  };
+  const out = await worker["checkin.goals.list.v1"]({}, { ...context().ctx, context: { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, cap } as unknown as WorkerCtx);
+  expect(out.goals.map(g => g.title).sort()).toEqual(["Finish the sign-up", "Open the shop"]);
 });
 describe("everything that waits for this person, in the widget", () => {
   const shared = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" }, at = "collab/v1/t/j:acct/org1/portal/ws1/p1", LOOKED_KEY = "checkin:acct:portal%2Fws1:p1:looked";

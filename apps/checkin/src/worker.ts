@@ -1,5 +1,5 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { collabScopeKey } from "@mini/types";
+import { COLLAB_LIMITS, collabScopeKey } from "@mini/types";
 import { askedOf, askProblem, needsOf } from "./askHelp";
 import { daysAsked, daysAway, readSaid } from "./away";
 import { awayId, dayNow, daysProblem, KEY, REMIND_BEFORE, ROOM as DAYS_ROOM, showsFrom, type CheckinDay, type DaysEntry, type DaysValue } from "./checkinDays";
@@ -86,8 +86,8 @@ const remindEnvFor = (ctx: WorkerCtx): RemindEnv => ({ client: clientFor(ctx), n
     const now = Date.now(), notToday = plan?.kind === "days" && !!entries?.some(e => e.id === awayId(dayNow(plan, now).day, me) && e.by === me);
     return notToday || isAway(clientFor(ctx), c, feed, me, dayString(now), now);
   } });
-/** Entries read from one room; with more than this nothing is said of what it holds. */
-const READ_CAP = 200;
+/** Entries read from one room: as many as one holds. A checklist or a handover that forty people answered is well past two hundred. */
+const READ_CAP = COLLAB_LIMITS.roomEntries;
 /** One entry of a room as this device keeps it. `pending`: written here and not sent yet. */
 interface Kept<V> { id: string; value: V; by: string; seq: number; at: number; pending?: true }
 type Problem = (id: string, value: unknown) => string | null;
@@ -293,9 +293,7 @@ async function highlightsHere(ctx: WorkerCtx, input: HighlightsIn | undefined): 
   const copy = await openCopy(ctx, c, GOOD_ROOM);
   if (!copy) return listHighlights(null, input);
   const [me, feed] = await Promise.all([client.request<{ user?: { id?: string } }>("GET", "me").then(r => bare(r.user?.id)), updates(client, c).catch(() => null)]);
-  // The room holds up to 2,000, and one read gives up to 200, so they are read in parts.
-  const entries: HighlightEntry[] = [], ids = copy.ids.filter(id => /^[ht]:/.test(id));
-  for (let i = 0; i < ids.length; i += READ_CAP) { const some = new Set(ids.slice(i, i + READ_CAP)); entries.push(...await copy.read<HighlightValue>(id => some.has(id), highlightProblem) ?? []); }
+  const entries: HighlightEntry[] = await copy.read<HighlightValue>(id => /^[ht]:/.test(id), highlightProblem) ?? [];
   return listHighlights(momentsOf(entries, { feed, me, shared: true, nameOf: () => undefined }), input);
 }
 /** The goals: one's own, or a project's by this device's copy of its rooms (ownGoals.ts). */
@@ -305,8 +303,8 @@ async function goalsHere(ctx: WorkerCtx, input: GoalsIn | undefined): Promise<Go
   const [copy, way] = await Promise.all([openCopy(ctx, c, GOALS_ROOM), openCopy(ctx, c, WAY_ROOM).catch(() => null)]);
   if (!copy) return listGoals(null, input, { feed: null, open: null, shared: true }, now);
   const [me, feed, people] = await Promise.all([client.request<{ user?: { id?: string } }>("GET", "me").then(r => bare(r.user?.id)), updatesUntil(client, c, list => reachesBack(list, now - RECENT_MS)).catch(() => null), projectPeople(client, c).catch(() => null)]);
-  const entries: GoalEntry[] = [];
-  for (let i = 0; i < copy.ids.length; i += READ_CAP) { const some = new Set(copy.ids.slice(i, i + READ_CAP)); entries.push(...await copy.read<GoalsValue>(id => some.has(id), goalsProblem, me) ?? []); }
+  // In one go, so that a goal written offline is among them too: it stands with what is still to be sent, not with the entries.
+  const entries: GoalEntry[] = await copy.read<GoalsValue>(() => true, goalsProblem, me) ?? [];
   const names = new Map(people?.map(p => [p.id, p.name])), nameOf = (id: string) => names.get(id);
   const cleared: RoomEntry[] | null = await way?.read<RoomValue>(id => /^[ch]:/.test(id), wayProblem).catch(() => null) ?? null;
   return listGoals(goalsOf(entries, { feed, me, shared: true, nameOf }), input, { feed, open: feed && cleared ? openBlockers(feed, cleared, me, nameOf, now).open : null, shared: true }, now);
