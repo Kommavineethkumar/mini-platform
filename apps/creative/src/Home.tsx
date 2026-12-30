@@ -30,6 +30,7 @@ import type { Waiting } from "./waitingFor";
 import { TitleForm, type TitleDraft } from "./SessionTitle";
 import { Elsewhere, LookElsewhere, useElsewhere, type WhenWords } from "./ElsewhereList";
 import { LiveTiles, SoonTiles, TemplateDeck, useWelcomeLab, WelcomeHero } from "./WelcomeHome";
+import { useEndedRooms } from "./endedRooms";
 import { freshRows, insideRows, placedCards, soonRows, templateTitle, type Template, type TemplateSeed } from "./welcome";
 import { KudosWallButton } from "./KudosWall";
 import { useKudosSwitch } from "./KudosLayer";
@@ -1046,8 +1047,9 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
   // Sessions someone made a few minutes ago join them as "Just started", and the ones starting within 12 hours show as
   // tiles of their own; each leaves its place in the list while it is a tile.
   const tiles = welcome && !searching && all.now.length <= TILE_CAP;
-  const fresh = useMemo(() => (tiles ? freshRows(active, now).slice(0, TILE_CAP - all.now.length) : []), [tiles, all, active, now]);
-  const occupied = useMemo(() => (tiles ? insideRows(active, now, inside).slice(0, Math.max(0, TILE_CAP - all.now.length - fresh.length)) : []), [tiles, all, active, now, inside, fresh]);
+  const ended = useEndedRooms(room && welcome ? freshRows(active, now).slice(0, 2 * TILE_CAP).map((r) => r.session) : []);
+  const fresh = useMemo(() => (tiles ? freshRows(active, now, ended).slice(0, TILE_CAP - all.now.length) : []), [tiles, all, active, now, ended]);
+  const occupied = useMemo(() => (tiles ? insideRows(active, now, inside, ended).slice(0, Math.max(0, TILE_CAP - all.now.length - fresh.length)) : []), [tiles, all, active, now, inside, fresh, ended]);
   const soon = useMemo(() => (welcome && !searching ? soonRows(all, now).filter((r) => !occupied.some((o) => o.session === r.session) && !aheadSessions?.has(r.session)) : []), [welcome, searching, all, now, occupied, aheadSessions]);
   const tiled = useMemo(() => new Set([...fresh, ...occupied, ...soon].map((r) => r.session)), [fresh, occupied, soon]);
   // A session shown as a tile leaves its place in the list, in the project's section too.
@@ -1097,7 +1099,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         : null}
 
       {welcome && room && rs.status !== "loading" && (
-        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} canStart={!rs.readOnly} />
+        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} ended={ended} here={here} personal={room.scope.kind === "personal"} canStart={!rs.readOnly} />
       )}
       {tiles && <LiveTiles rows={all.now} fresh={fresh} inside={occupied} insideCount={inside} now={now} onOpen={onOpen} here={tileHere} />}
       {soon.length > 0 && <SoonTiles rows={soon} now={now} onOpen={onOpen} />}

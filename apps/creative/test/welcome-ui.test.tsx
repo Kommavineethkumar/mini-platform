@@ -114,6 +114,7 @@ describe("welcome home on Home", () => {
 
   it("shows a session made a few minutes ago as just started, and one starting soon as a tile", async () => {
     fx.settings = { labsWelcome: true };
+    fx.room = fakeRoom([]);
     await home([
       entry("fresh", "Quick retro", { at: NOW - 3 * 60_000 }),
       entry("soon", "Planning", { starts: NOW + 25 * 60_000, ends: NOW + 85 * 60_000 }),
@@ -129,6 +130,16 @@ describe("welcome home on Home", () => {
     expect(root.querySelectorAll('[data-session="fresh"]').length).toBe(1);
     expect(root.querySelectorAll('[data-session="soon"]').length).toBe(1);
     expect(root.querySelectorAll('[data-session="old"]').length).toBe(1);
+  });
+
+  it("does not call a session just started once it has ended, and never offers it to hop into", async () => {
+    fx.settings = { labsWelcome: true };
+    fx.room = { ...fakeRoom([]), arrangement: () => ({ "mini.live": { v: 1, title: "Quick retro", kind: "brainstorm", host: by, startedAt: NOW - 120_000, endedAt: NOW - 60_000, timer: null, spotlight: null } }) };
+    await home([entry("over", "Quick retro", { at: NOW - 3 * 60_000 })]);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(root.querySelector('.live-tile[data-session="over"]')).toBeNull();
+    expect(root.querySelector(".welcome-line")?.textContent).not.toContain("just started");
+    expect(root.querySelectorAll('[data-session="over"]').length).toBe(1);
   });
 
   it("adds a session people are inside as a tile, with what the live work puts in its here slot", async () => {

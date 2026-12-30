@@ -77,9 +77,13 @@ export const FRESH_MS = 15 * 60_000;
 /** How many sessions still to come the welcome shows as tiles. */
 export const SOON_CAP = 3;
 
-/** Sessions with no time that someone made in the last few minutes, newest first: they are as good as on now. */
-export function freshRows(list: SessionList, now: number): Listed[] {
-  return list.earlier.filter((r) => r.starts === undefined && now - r.at >= 0 && now - r.at < FRESH_MS).sort((a, b) => b.at - a.at);
+const NONE_ENDED: ReadonlySet<string> = new Set();
+/**
+ * Sessions with no time that someone made in the last few minutes, newest first: they are as good as on now, unless
+ * they are over already (`ended`, endedRooms.ts).
+ */
+export function freshRows(list: SessionList, now: number, ended = NONE_ENDED): Listed[] {
+  return list.earlier.filter((r) => !ended.has(r.session) && r.starts === undefined && now - r.at >= 0 && now - r.at < FRESH_MS).sort((a, b) => b.at - a.at);
 }
 
 /** The sessions starting within the next 12 hours, soonest first, at most three. */
@@ -91,9 +95,9 @@ export function soonRows(list: SessionList, now: number): Listed[] {
  * Sessions people are inside right now that are not on now by their time and did not just start: presence is the truest
  * sign a session is live, so these join the tiles too. `inside` maps a session id to how many people are in it.
  */
-export function insideRows(list: SessionList, now: number, inside: ReadonlyMap<string, number> | undefined): Listed[] {
+export function insideRows(list: SessionList, now: number, inside: ReadonlyMap<string, number> | undefined, ended = NONE_ENDED): Listed[] {
   if (!inside || inside.size === 0) return [];
-  const fresh = new Set(freshRows(list, now).map((r) => r.session));
+  const fresh = new Set(freshRows(list, now, ended).map((r) => r.session));
   return [...list.next, ...list.earlier]
     .filter((r) => (inside.get(r.session) ?? 0) > 0 && !fresh.has(r.session))
     .sort((a, b) => (inside.get(b.session) ?? 0) - (inside.get(a.session) ?? 0));
@@ -119,7 +123,7 @@ export function nearness(starts: number, now: number): number {
  * The one sentence under the greeting: what is going on, made from the list. The most pressing thing first: a session on now,
  * then one starting soon, then who else is here, then what the list holds.
  */
-export function headline(list: SessionList, now: number, here: readonly string[], personal: boolean, selfId?: string, canStart = true): string {
+export function headline(list: SessionList, now: number, here: readonly string[], personal: boolean, selfId?: string, canStart = true, ended = NONE_ENDED): string {
   const live = list.now;
   if (live.length === 1) {
     const s = live[0] as Listed;
@@ -127,7 +131,7 @@ export function headline(list: SessionList, now: number, here: readonly string[]
     return left ? `“${s.title}” is on now, ${left.toLowerCase()}. Hop in.` : `“${s.title}” is on now. Hop in.`;
   }
   if (live.length > 1) return `${live.length} sessions are on now. Hop into one.`;
-  const fresh = freshRows(list, now);
+  const fresh = freshRows(list, now, ended);
   if (fresh.length === 1) {
     const f = fresh[0] as Listed;
     const who = f.by.id === selfId ? "You" : firstName(f.by.name) || "Someone";
