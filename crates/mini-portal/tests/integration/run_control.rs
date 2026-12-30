@@ -404,3 +404,18 @@ fn rendered_permission_loss_after_review_never_resumes_dispatch() {
     assert_eq!(actions.iter().filter(|kind| *kind == "task.dispatch_paused").count(), 1);
     assert!(!actions.iter().any(|kind| kind == "task.dispatch_resumed"));
 }
+
+#[test]
+fn the_control_room_and_the_network_read_only_the_tasks_bots_are_in() {
+    let r = room();
+    let p = &r.p;
+    let plain = id_of(&p.ok(p.post(&r.eng_tasks, &r.c.priya, json!({"title": "Water the plants"}))));
+    p.ok(p.post(&r.eng_tasks, &r.c.priya, json!({"title": "Book a room", "assignee": format!("user:{}", r.c.rahul_id)})));
+    let org = r.org.clone();
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let mut read: Vec<String> = p.rt.block_on(state.store.read(move |tx| tx.bot_tasks_for_org(&org))).unwrap().into_iter().map(|t| t.id).collect();
+    let mut runs = vec![r.root.clone(), r.a.clone(), r.b.clone(), r.scout.clone(), r.other_root.clone(), r.other.clone()];
+    (read.sort(), runs.sort());
+    assert_eq!(read, runs, "the runs, and the tasks they were split from");
+    assert_eq!(p.post(&format!("/tasks/{plain}/control/pause"), &r.c.priya, json!({"revision": 0, "reason": "No"})).0, 400);
+}

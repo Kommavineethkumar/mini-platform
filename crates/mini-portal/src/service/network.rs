@@ -5,7 +5,7 @@
 //! name) appears only when the caller may read that task — the same `Perm::ReadTasks` check on the task's project, or its
 //! workspace when it has none, that task reads use.
 //!
-//! The whole org is read once (`tasks_for_org`) and folded in one pass into per-bot tallies and per-link stats; the
+//! The org's bot tasks are read once (`bot_tasks_for_org`) and folded in one pass into per-bot tallies and per-link stats; the
 //! permission checks and names are then done once per project or workspace, not once per task.
 
 use super::*;
@@ -48,7 +48,7 @@ pub fn network(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
     let people = people_json(tx, user, &org.id)?;
 
     let bots = tx.bot_members(&org.id)?;
-    let tasks = tx.tasks_for_org(&org.id, None)?;
+    let tasks = tx.bot_tasks_for_org(&org.id)?;
     let net = analyze(&bots, &tasks, now);
 
     // Readability and a name, once per place any bot's task is in.

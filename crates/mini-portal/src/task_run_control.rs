@@ -182,7 +182,7 @@ fn counts_json(c: &HashMap<&'static str, i64>) -> Value {
 /// The work orders of an org that have runs the caller can see (only `only` when given), most urgent first.
 fn orders(tx: &mut Tx<'_>, user: &User, org_id: &str, only: Option<&str>) -> MiniResult<Vec<Value>> {
     let now = now_ms();
-    let all = tx.tasks_for_org(org_id, None)?;
+    let all = tx.bot_tasks_for_org(org_id)?;
     let by_id: HashMap<&str, &TaskRow> = all.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut groups: Vec<(String, Vec<&TaskRow>)> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
@@ -319,7 +319,7 @@ fn for_move(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<(TaskRow, Opti
 
 /// Whether any task of the order has bot work, whoever may read it.
 fn tree_has_runs(tx: &mut Tx<'_>, root: &TaskRow) -> MiniResult<bool> {
-    let all = tx.tasks_for_org(&root.org_id, None)?;
+    let all = tx.bot_tasks_for_org(&root.org_id)?;
     let by_id: HashMap<&str, &TaskRow> = all.iter().map(|t| (t.id.as_str(), t)).collect();
     Ok(all.iter().filter(|t| t.work.is_some()).any(|t| {
         let mut top = t;

@@ -5507,6 +5507,20 @@ impl SqliteTx<'_> {
             task_row,
         )
     }
+    /// The org's tasks that bots have or had, and the tasks those were split from. Everything else on its boards says nothing
+    /// about bots, and a large org has thousands of it.
+    pub fn bot_tasks_for_org(&mut self, org_id: &str) -> MiniResult<Vec<TaskRow>> {
+        self.many(
+            &format!(
+                "WITH RECURSIVE k(id) AS (\
+                 SELECT id FROM tasks WHERE org_id = ?1 AND (work_state IS NOT NULL OR assignee LIKE 'bot:%') \
+                 UNION SELECT t.parent_task_id FROM k JOIN tasks t ON t.id = k.id WHERE t.parent_task_id IS NOT NULL) \
+                 SELECT {TASK_COLS} FROM tasks WHERE id IN (SELECT id FROM k) AND org_id = ?1 ORDER BY created_at DESC, id"
+            ),
+            [org_id],
+            task_row,
+        )
+    }
     pub fn tasks_for_org_query(&mut self, org_id: &str, q: &OrgTaskQuery) -> MiniResult<Vec<TaskRow>> {
         let (sql, args) = org_task_sql(org_id, q);
         let mut st = self.prepare(&sql)?;
