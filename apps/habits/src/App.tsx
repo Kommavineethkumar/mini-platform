@@ -18,7 +18,7 @@ import { DaysOffDialog, HabitForm, HabitPage, InsightsPage, ImportHabits, MeetDi
 import type { Planning } from "./DaysOffDialog";
 import { soonText } from "./daysOff";
 import { DeletedDialog } from "./DeletedDialog";
-import type { Details, Undo } from "./edits";
+import { type Details, editedIn, type Undo } from "./edits";
 import { focusStart } from "./FirstHabits";
 import { habitPicture } from "./habitPicture";
 import type { Command, OnCommand } from "./HabitMenu";
@@ -419,7 +419,7 @@ export function App() {
   async function save(details: Details, withOthers: boolean): Promise<string> {
     const at = form === "new" ? null : form, joining = !at && withOthers ? toJoin(details.name ?? "") : undefined, start = joining && startsOn(joining, today);
     try {
-      const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", start ? { ...details, from: dateText(start) } : details);
+      const { habit } = at ? await send("habits.update.v1", { id: at.id, ...editedIn(details, at) }) : await send("habits.add.v1", start ? { ...details, from: dateText(start) } : details);
       await load();
       setForm(null);
       // One that is not due today is under "Not today", which opens so that it is there to see.

@@ -1,6 +1,6 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
-import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Pause, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
+import { AMOUNT_MAX, type Every, type Habit, type HabitView, type Mark, NAME_MAX, oneLine, type Pause, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
 import { isStill } from "@mini/sdk/undo";
 import { DAY_IDS, dateText, longDate, parseDate, wordList } from "./days";
 
@@ -65,6 +65,15 @@ function cleanTicksWith(v: Details["ticksWith"], was: TicksWith | undefined, tod
   if (!app) throw invalid("A habit can tick itself with flashcards or focus. Say none to tick it yourself.");
   if ([...name].length > NAME_MAX) throw invalid(`Keep what the name has in it to ${NAME_MAX} characters.`);
   return { ticksWith: was?.app === app && (was.name ?? "") === name ? was : { app, ...(name ? { name } : {}), since: today } };
+}
+
+/** What a form changed of `was`, the habit as it was when it opened: the rest may have been changed somewhere else since. How often goes as a whole. */
+export function editedIn(form: Details, was: Pick<HabitView, "name" | "every" | "days" | "times" | "amount" | "unit" | "from" | "ticksWith">): Details {
+  const { name, every, days, times, amount, unit, from, ticksWith } = form, by = every === "days" ? [...(days ?? [])].sort().join() === [...was.days].sort().join() : every !== "week" || times === was.times;
+  return {
+    ...(name === was.name ? {} : { name }), ...(every === was.every && by ? {} : { every, ...(days ? { days } : {}), ...(times === undefined ? {} : { times }) }), ...(amount === was.amount ? {} : { amount }), ...(unit === was.unit ? {} : { unit }), ...(from === was.from ? {} : { from }),
+    ...((ticksWith?.app ?? "none") === (was.ticksWith?.app ?? "none") && (ticksWith?.name ?? "") === (was.ticksWith?.name ?? "") ? {} : { ticksWith: ticksWith ?? { app: "none" as const } }),
+  };
 }
 
 export function newHabit(input: Details, id: string, today: number, now: number): Habit {

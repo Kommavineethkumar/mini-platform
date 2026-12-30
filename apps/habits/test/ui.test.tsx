@@ -575,6 +575,12 @@ describe("fewer steps", () => {
     expect(rows()).toEqual(["Read", "Swim"]);
     expect(focused()).toContain("Swim");
   });
+  it("keeps what was changed elsewhere while the form of a habit was open", async () => {
+    const { habit: { id } } = await run("habits.add.v1", { name: "Water", amount: 8, unit: "glasses" }); await open(); await press("More for Water"); await press("Edit");
+    await type("Name", "Drink water"); await run("habits.update.v1", { id, amount: 6, days: ["mon", "fri"] });
+    await act(async () => { control("Name").focus(); }); await key("Enter");
+    expect((await list())[0]).toMatchObject({ name: "Drink water", amount: 6, unit: "glasses", every: "days", days: ["mon", "fri"] });
+  });
   it("only renames a habit that is there already", async () => {
     await add("Read"); await open(); await press("More for Read"); await press("Edit");
     await type("Name", "Gym on Mon"); await act(async () => { control("Name").focus(); }); await key("Enter");
