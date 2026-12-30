@@ -1,6 +1,6 @@
 // A team board without a connection: what is changed is kept, shown, and sent once, and never takes the place of a teammate's newer change.
 import { describe, expect, it } from "vitest";
-import type { BoardData, Comment, Task } from "../src/core";
+import { moveLocal, type BoardData, type Comment, type Task } from "../src/core";
 import { fitting, folded, offlineBoard, onlyHere, overlay, type OfflineBoard, type OfflineOptions } from "../src/offlineBoard";
 import { askHowBody, handoverBody, takeBody } from "@mini/briefs/handover";
 import { askOnce } from "../src/howGoing";
@@ -17,7 +17,7 @@ const task = (id: string, more: Partial<Task> = {}): Task => ({ id, boardId: "b"
 function portal() {
   const p = {
     said: [] as Comment[],
-    tasks: [task("a"), task("b", { order: 1 }), task("c", { column: "doing" })] as Task[], up: true, hang: undefined as Promise<void> | undefined, lose: 0, asked: [] as string[], refuse: undefined as unknown, clock: 100, workflow: undefined as unknown,
+    tasks: [task("a"), task("b", { order: 1 }), task("c", { column: "doing" })] as Task[], up: true, hang: undefined as Promise<void> | undefined, lose: 0, asked: [] as string[], refuse: undefined as unknown, clock: 100, workflow: undefined as unknown, held: false,
     data: (): BoardData => structuredClone({ board: { id: "b", workspaceId: "ws", projectId: null, columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], fields: [], ...(p.workflow ? { reviewWorkflow: p.workflow } : {}) },
       tasks: p.tasks, people: [{ id: "u1", name: "Asha" }, { id: "u2", name: "Ben" }], can: { write: true, delete: true, columns: true } }) as unknown as BoardData,
     write: async <T,>(what: string, fn: () => T): Promise<T> => {
@@ -29,7 +29,7 @@ function portal() {
       if (p.lose > 0) { p.lose--; throw fail("network_error"); }
       return t;
     },
-    patch: (id: string, { base, workflowRevision: _w, index: _i, force: _f, ...patch }: TaskPatch): Task => {
+    patch: (id: string, { base, workflowRevision: _w, index, force: _f, ...patch }: TaskPatch): Task => {
       const t = p.tasks.find((x) => x.id === id);
       if (!t) throw fail("not_found");
       const was = base as unknown as Record<string, unknown> | undefined, now = t as unknown as Record<string, unknown>, j = JSON.stringify;
@@ -37,8 +37,12 @@ function portal() {
         if (k === "assigneeLabel" || k === "fields") continue;
         if (j(was[k] ?? null) !== j(now[k] ?? null) && j(v) !== j(now[k])) throw fail("conflict", { reason: "field_conflict", field: k, current: now[k] });
       }
-      Object.assign(t, patch, { updatedAt: ++p.clock });
-      return t;
+      const { fields, ...rest } = patch, gone = Object.keys(fields ?? {}).find((f) => f !== "points");
+      if (gone) throw Object.assign(new Error(`This board has no field '${gone}'.`), { code: "invalid_input" });
+      if (p.held && patch.column && patch.column !== t.column) throw Object.assign(new Error("This task is blocked by unfinished dependencies."), { code: "conflict", detail: { reason: "blocked_by_dependencies" } });
+      if (index !== undefined) p.tasks = moveLocal(p.tasks, id, patch.column ?? t.column, index);
+      const now2 = must(p.tasks.find((x) => x.id === id));
+      return Object.assign(now2, rest, fields ? { fields: { ...now2.fields, ...fields } } : {}, { updatedAt: ++p.clock });
     },
   };
   const api = {
@@ -186,6 +190,58 @@ describe("without a connection", () => {
     expect(p.tasks.at(-1)).toMatchObject({ title: "Too many" });
     await b.dismiss(b.now().refused[0]!.id);
     expect(b.now().refused).toEqual([]);
+  });
+
+  it("sends the parts the Portal takes when one of them has no place any more", async () => {
+    const { p, b } = await cutOff();
+    await b.api.updateTask("a", { title: "a, sooner", notes: "By Friday", column: "doing", due: "2027-01-04", fields: { points: 3, size: "big" } });
+    p.up = true; p.held = true;
+    await b.api.board();
+    expect(p.tasks[0]).toMatchObject({ title: "a, sooner", notes: "By Friday", due: "2027-01-04", column: "todo", fields: { points: 3 } });
+    expect(b.now().waiting.size).toBe(0);
+    expect(b.now().refused).toMatchObject([{ task: "a", patch: { column: "doing" }, why: "This task is blocked by unfinished dependencies." }, { task: "a", patch: { fields: { size: "big" } }, why: "This board has no field 'size'." }]);
+    p.held = false;
+    await b.useMine(b.now().refused[0]!.id);
+    expect(p.tasks[0]!.column).toBe("doing");
+  });
+
+  it("does not put a change that is tried again over what a teammate wrote since", async () => {
+    const { p, b } = await cutOff();
+    await b.api.updateTask("a", { notes: "Mine" });
+    p.up = true; p.refuse = Object.assign(new Error("Not on this board."), { code: "invalid_input" });
+    await b.api.board();
+    p.refuse = undefined;
+    p.tasks[0]!.notes = "Theirs";
+    await b.useMine(b.now().refused[0]!.id);
+    await b.api.board();
+    expect(p.tasks[0]!.notes).toBe("Theirs");
+    expect(b.now().refused).toMatchObject([{ task: "a", field: "notes", mine: "Mine", theirs: "Theirs" }]);
+  });
+
+  it("places a card under the one it was put under, wherever that is by then", async () => {
+    const p = portal();
+    p.tasks = ["a", "b", "c", "d", "e"].map((id, order) => task(id, { order }));
+    const b = open(p), order = () => [...p.tasks].sort((x, y) => x.order - y.order).map((t) => t.id).join("");
+    await b.api.board(); b.remember(ME); await settle();
+    p.up = false;
+    await b.read().catch(() => {});
+    await b.api.moveTask("e", { column: "todo", index: 1 }); // under a
+    await b.api.moveTask("d", { column: "todo", index: 2 }); // under e
+    await b.api.moveTask("c", { column: "todo", index: 0 }); // to the top
+    p.up = true;
+    p.tasks = moveLocal([...p.tasks, task("x", { order: 9 }), task("y", { order: 10 })], "a", "todo", 6); // a teammate added two and put a last
+    await b.api.board();
+    expect(order()).toBe("cbxyaed");
+    expect(b.now().refused).toEqual([]);
+  });
+
+  it("puts a card at the end of the column it went to last, not at its place in the one before", async () => {
+    const { p, b } = await cutOff();
+    p.tasks.push(task("d", { column: "done" }), task("e", { column: "done", order: 1 }));
+    await b.api.moveTask("a", { column: "doing", index: 0 });
+    await b.api.moveTask("a", { column: "done" });
+    expect(b.now().waiting.size).toBe(1);
+    expect(folded({ kind: "change", id: "a", at: 1, title: "a", patch: { column: "doing", index: 0 }, base: { column: "todo" } }, "a", 2, "a", { column: "done" }, task("a"))?.patch).toEqual({ column: "done" });
   });
 
   it("lets a change that is put back wait for nothing, and a task only made here be deleted here", async () => {

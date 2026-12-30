@@ -33,14 +33,14 @@ const TRIES = 5;
 const SKEW_MS = 60_000;
 
 export interface AddOp { kind: "add"; id: string; at: number; input: NewTask; /** It went out and no answer came: one like it, made after the newest task the board had then, is this one. */ after?: number; tries?: number }
-export interface ChangeOp { kind: "change"; id: string; at: number; title: string; patch: TaskPatch; base: Partial<Task>; tries?: number }
+export interface ChangeOp { kind: "change"; id: string; at: number; title: string; patch: TaskPatch; base: Partial<Task>; /** With a place in a column (`patch.index`): the task it was put under, null at the top. Its number says nothing once others moved. */ above?: string | null; tries?: number }
 export type Op = AddOp | ChangeOp;
 /** A comment that waits. `words` is what stood in the box, to go back there. `tried`: when it first went out, so it may be there already. */
 export interface SayOp { id: string; at: number; task: string; title: string; body: string; words: Draft; parent?: string; tried?: number; tries?: number; /** Board wrote it for the person, in a form that it reads back: it is not theirs to edit. */ note?: true }
 /** A comment that waits, as the parts of Board read one that is there: what was asked or handed over here is not asked again. */
 export const waitingComment = (s: SayOp, me: Me): Comment => ({ id: `${WAITING}${s.id}`, taskId: s.task, author: { id: me.id, name: me.name }, via: null, body: s.body, createdAt: s.at, thread: { parentId: s.parent ?? null, reactions: [] } });
 /** What was not taken. `field` is set where a teammate changed the same thing first: `theirs` is what it is now. */
-export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; say?: SayOp }
+export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; /** What the task was before `patch`. */ base?: Partial<Task>; say?: SayOp }
 interface Kept { v: 1; ops: Op[]; refused: Refusal[]; says?: SayOp[]; lease?: { by: string; until: number } }
 interface Snapshot { v: 1; at: number; data: BoardData; milestones?: Milestone[]; me?: Me; /** Finished tasks left out, so that it fits. */ cut?: number }
 export type Me = { id: string; name: string };
@@ -159,6 +159,8 @@ export function folded(op: ChangeOp | undefined, id: string, at: number, title: 
   const next = { ...op?.patch, ...p } as Record<string, unknown>;
   if (p.fields) next.fields = { ...(op?.patch.fields ?? {}), ...p.fields };
   const from = { ...was, ...given } as Record<string, unknown>;
+  // The number was a place in the column it was moved to then.
+  if (p.column !== undefined && p.index === undefined) delete next.index;
   for (const k of parts(p)) {
     if (k === "fields") {
       const had = { ...(base.fields as object | undefined) } as Record<string, unknown>, now = (from.fields ?? {}) as Record<string, unknown>;
@@ -183,6 +185,44 @@ function dropPart(patch: Record<string, unknown>, base: Record<string, unknown>,
   delete patch[k]; delete base[k];
   if (k === "assignee") { delete patch.assigneeLabel; delete base.assigneeLabel; }
   if (k === "column") { delete patch.index; delete patch.force; }
+}
+
+/** What a teammate changed first, where that is why a change was turned down. */
+function clashIn(e: unknown, op: Pick<ChangeOp, "patch">): Pick<Refusal, "why" | "field" | "mine" | "theirs" | "mineLabel"> | undefined {
+  const detail = (e as { detail?: { reason?: unknown; field?: unknown; current?: unknown } } | null)?.detail, label = op.patch.assigneeLabel;
+  const field = detail?.reason === "field_conflict" && typeof detail.field === "string" ? detail.field : undefined;
+  if (!field || !(field in op.patch)) return undefined;
+  const mine = (op.patch as Record<string, unknown>)[field];
+  // All custom fields answer as one: only the ones that were changed here are the matter.
+  const theirs = field === "fields" && isObj(mine) ? Object.fromEntries(Object.keys(mine).map((f) => [f, (detail?.current as Record<string, unknown> | null)?.[f] ?? null])) : detail?.current ?? null;
+  return { why: "A teammate changed it first.", field, mine, theirs, ...(field === "assignee" && label ? { mineLabel: label } : {}) };
+}
+/** Each part of a change on its own, custom fields one by one. */
+function apart(op: ChangeOp): ChangeOp[] {
+  const had = (op.base.fields ?? {}) as Record<string, unknown>;
+  return parts(op.patch).flatMap((k): ChangeOp[] => {
+    if (k === "fields") return Object.entries(op.patch.fields ?? {}).map(([f, v]) => ({ ...op, patch: { fields: { [f]: v } }, base: { fields: { [f]: had[f] ?? null } } as Partial<Task> }));
+    const patch = { ...op.patch } as Record<string, unknown>, base = { ...op.base } as Record<string, unknown>;
+    for (const other of parts(op.patch)) if (other !== k) dropPart(patch, base, other);
+    return [{ ...op, patch: patch as TaskPatch, base: base as Partial<Task> }];
+  });
+}
+/** The change without that part of it. Null once nothing is left. */
+function without(op: ChangeOp, piece: ChangeOp): ChangeOp | null {
+  const patch = { ...op.patch } as Record<string, unknown>, base = { ...op.base } as Record<string, unknown>;
+  for (const k of parts(piece.patch)) {
+    if (k !== "fields") { dropPart(patch, base, k); continue; }
+    const left = { ...op.patch.fields }, had = { ...op.base.fields } as Record<string, unknown>;
+    for (const f of Object.keys(piece.patch.fields ?? {})) { delete left[f]; delete had[f]; }
+    if (Object.keys(left).length) { patch.fields = left; base.fields = had; } else dropPart(patch, base, "fields");
+  }
+  return parts(patch as TaskPatch).length ? { ...op, patch: patch as TaskPatch, base: base as Partial<Task> } : null;
+}
+const inColumn = (tasks: readonly Task[], column: string | undefined): Task[] => tasks.filter((t) => t.column === column).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+/** The task right above this one in its column, null at the top. */
+function aboveIn(tasks: readonly Task[], id: string): string | null {
+  const list = inColumn(tasks, tasks.find((x) => x.id === id)?.column);
+  return list[list.findIndex((x) => x.id === id) - 1]?.id ?? null;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -310,9 +350,14 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
 
   // ---- sending what waits
   /** One op against the board as it is now. True when it is settled; throws what `notNow` says, to stop. */
-  async function send(op: Op, fresh: BoardData, claimed: Set<string>): Promise<boolean> {
-    const stamp = JSON.stringify(op);
-    const done = (t: Task, went: Op = op) => { if (op.kind === "add") sent.set(op.id, t.id); put(t); return change((k) => {
+  async function send(op: Op, there: { board: BoardData }, claimed: Set<string>): Promise<boolean> {
+    const stamp = JSON.stringify(op), fresh = there.board;
+    /** The next one is placed among what this one left. */
+    const seen = (t: Task, index?: number) => {
+      const old = fresh.tasks.find((x) => x.id === t.id), tasks = old ? fresh.tasks.map((x) => (x === old ? { ...t, column: old.column, order: old.order } : x)) : [...fresh.tasks, t];
+      there.board = { ...fresh, tasks: old && (old.column !== t.column || index !== undefined) ? moveLocal(tasks, t.id, t.column, index) : tasks };
+    };
+    const done = (t: Task, went: Op = op, index?: number) => { if (op.kind === "add") sent.set(op.id, t.id); put(t); seen(t, index); return change((k) => {
       const now = k.ops.find((x) => x.id === op.id);
       if (!now) return k;
       const others = k.ops.filter((x) => x !== now);
@@ -322,8 +367,9 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       // It was changed again while it was on its way: what differs from what was sent goes next, from there.
       const was = went.kind === "add" ? went.input as unknown as Partial<Task>
         : { ...(now.kind === "change" ? now.base : {}), ...went.patch, fields: { ...(now.kind === "change" ? now.base.fields : {}), ...went.patch.fields } } as unknown as Partial<Task>;
-      const rest = folded(undefined, t.id, now.at, now.kind === "add" ? now.input.title : now.title, (now.kind === "add" ? now.input : now.patch) as TaskPatch, was);
-      return { ...k, ops: [...others, ...(rest ? [rest] : [])] };
+      const next = (now.kind === "add" ? now.input : now.patch) as TaskPatch, { index: placed, ...unplaced } = next;
+      const rest = folded(undefined, t.id, now.at, now.kind === "add" ? now.input.title : now.title, went.kind === "change" && placed === went.patch.index && next.column === went.patch.column ? unplaced : next, was);
+      return { ...k, ops: [...others, ...(rest ? [now.kind === "change" && now.above !== undefined && rest.patch.index !== undefined ? { ...rest, above: now.above } : rest] : [])] };
     }); };
     const refuse = (r: Omit<Refusal, "id" | "at" | "title">, left?: ChangeOp) => change((k) => ({ ...k,
       ops: k.ops.flatMap((x) => (x.id !== op.id || JSON.stringify(x) !== stamp ? [x] : left ? [left] : [])),
@@ -338,38 +384,75 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       if (op.kind === "add") {
         const title = trimmed(op.input.title), mine = me;
         const since = op.after;
-        const there = !mine || since === undefined ? undefined : fresh.tasks.find((t) => t.createdBy.id === mine.id && t.createdAt > since && t.title === title && !claimed.has(t.id));
-        const t = there ?? await inner.createTask(op.input);
+        const made = !mine || since === undefined ? undefined : fresh.tasks.find((t) => t.createdBy.id === mine.id && t.createdAt > since && t.title === title && !claimed.has(t.id));
+        const t = made ?? await inner.createTask(op.input);
         claimed.add(t.id);
         await done(t);
         return true;
       }
-      const was = fresh.tasks.find((t) => t.id === op.id);
-      if (!was) { await refuse({ why: "The task is no longer on this board.", patch: op.patch }); return true; }
-      const revision = op.patch.column !== undefined ? fresh.board.reviewWorkflow?.revision : undefined;
-      await done(await inner.updateTask(op.id, { ...op.patch, base: op.base, ...(revision ? { workflowRevision: revision } : {}) }));
+      if (!fresh.tasks.some((t) => t.id === op.id)) { await refuse({ why: "The task is no longer on this board.", patch: op.patch }); return true; }
+      const out = asSent(op, fresh);
+      await done(await inner.updateTask(op.id, out), op, out.index);
       return true;
     } catch (e) {
       if (notNow(e)) {
-        if (notReached(e) && (op.tries ?? 0) + 1 >= TRIES) { await refuse({ why: "The portal failed on this change several times.", ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch }) }); return true; }
+        if (notReached(e) && (op.tries ?? 0) + 1 >= TRIES) { await refuse({ why: "The portal failed on this change several times.", ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch, base: op.base }) }); return true; }
         await change((k) => ({ ...k, ops: k.ops.map((x) => (x.id === op.id && JSON.stringify(x) === stamp ? { ...x, tries: (x.tries ?? 0) + 1, ...(x.kind === "add" ? { after: x.after ?? newest(fresh) } : {}) } : x)) }));
         throw e;
       }
-      const detail = (e as { detail?: { reason?: unknown; field?: unknown; current?: unknown } } | null)?.detail;
-      const field = detail?.reason === "field_conflict" && typeof detail.field === "string" ? detail.field : undefined;
-      if (op.kind === "change" && field && field in op.patch) {
-        const patch = { ...op.patch } as Record<string, unknown>, base = { ...op.base } as Record<string, unknown>, mine = patch[field], label = op.patch.assigneeLabel;
-        dropPart(patch, base, field);
+      const clash = op.kind === "change" ? clashIn(e, op) : undefined;
+      if (op.kind === "change" && clash?.field) {
+        const patch = { ...op.patch } as Record<string, unknown>, base = { ...op.base } as Record<string, unknown>;
+        dropPart(patch, base, clash.field);
         const left = parts(patch as TaskPatch).length ? { ...op, patch: patch as TaskPatch, base: base as Partial<Task> } : undefined;
-        // All custom fields answer as one: only the ones that were changed here are the matter.
-        const theirs = field === "fields" && isObj(mine) ? Object.fromEntries(Object.keys(mine).map((f) => [f, (detail?.current as Record<string, unknown> | null)?.[f] ?? null])) : detail?.current ?? null;
-        await refuse({ why: "A teammate changed it first.", task: op.id, field, mine, theirs, ...(field === "assignee" && label ? { mineLabel: label } : {}) }, left);
-        return left ? send(left, fresh, claimed) : true;
+        await refuse({ task: op.id, ...clash }, left);
+        return left ? send(left, there, claimed) : true;
+      }
+      // One part that it does not take (a column or a field that is gone, a task that is held up) does not hold the others back.
+      if (op.kind === "change" && codeOf(e) !== "not_found" && fresh.can.write) {
+        const pieces = apart(op);
+        if (pieces.length > 1) return sendApart(op, pieces, there);
       }
       const why = trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.";
-      await refuse({ why, ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch }) });
+      await refuse({ why, ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch, base: op.base }) });
       return true;
     }
+  }
+  /** A change as it goes to the Portal, placed under the task it was put under here, wherever that is by now. */
+  function asSent(op: ChangeOp, b: BoardData): TaskPatch {
+    const revision = op.patch.column !== undefined ? b.board.reviewWorkflow?.revision : undefined, { above } = op;
+    let { index } = op.patch;
+    if (index !== undefined && above !== undefined) {
+      const list = inColumn(b.tasks, op.patch.column ?? b.tasks.find((t) => t.id === op.id)?.column).filter((t) => t.id !== op.id);
+      const at = above === null ? 0 : list.findIndex((t) => t.id === (sent.get(above) ?? above)) + 1;
+      if (above === null || at > 0) index = at;
+    }
+    return { ...op.patch, ...(index === undefined ? {} : { index }), base: op.base, ...(revision ? { workflowRevision: revision } : {}) };
+  }
+  /** The parts of a change that was turned down, one after another: what the Portal takes is saved, and the rest is said. */
+  async function sendApart(op: ChangeOp, pieces: readonly ChangeOp[], there: { board: BoardData }): Promise<boolean> {
+    let left: ChangeOp | null = op;
+    for (const piece of pieces) {
+      if (!left) break;
+      const stamp = JSON.stringify(left), next = without(left, piece);
+      let no: Omit<Refusal, "id" | "at" | "title"> | undefined;
+      try {
+        const t = await inner.updateTask(op.id, asSent(piece, there.board));
+        put(t);
+        there.board = { ...there.board, tasks: there.board.tasks.map((x) => (x.id === t.id ? t : x)) };
+      } catch (e) {
+        if (notNow(e)) throw e;
+        no = { task: op.id, ...(clashIn(e, piece) ?? { why: trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.", patch: piece.patch, base: piece.base }) };
+      }
+      let same = false;
+      await change((k) => {
+        same = k.ops.some((x) => JSON.stringify(x) === stamp);
+        return { ...k, ops: k.ops.flatMap((x) => (JSON.stringify(x) === stamp ? (next ? [next] : []) : [x])), ...(no && same ? { refused: [...k.refused, { id: newId(), at: clock(), title: op.title, ...no }].slice(-50) } : {}) };
+      });
+      if (!same) return false; // changed again meanwhile: all of it goes with that, next time
+      left = next;
+    }
+    return true;
   }
   /** One comment that waited. True when it is settled; throws what `notNow` says, to stop. */
   async function sendSay(s: SayOp, claimed: Set<string>): Promise<boolean> {
@@ -427,8 +510,8 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       let mine = false;
       await change((k) => { mine = !k.lease || k.lease.by === view || k.lease.until <= clock() || k.lease.until > clock() + LEASE_MS; return mine ? { ...k, lease: { by: view, until: clock() + LEASE_MS } } : k; });
       if (!mine) return 0;
-      const claimed = new Set<string>();
-      for (const op of [...kept.ops]) if (op.id !== hold && await send(op, fresh, claimed)) n++;
+      const claimed = new Set<string>(), there = { board: fresh };
+      for (const op of [...kept.ops]) if (op.id !== hold && await send(op, there, claimed)) n++;
       for (const s of [...kept.says ?? []]) if (await sendSay(s, claimed)) n++;
     } catch { /* the rest waits for the next read */ }
     finally {
@@ -476,8 +559,10 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
         const { base: _b, workflowRevision: _w, index: _i, force: _f, ...p } = patch;
         return { ...k, ops: k.ops.map((x) => (x === op ? { ...op, input: { ...op.input, ...p, ...(p.fields ? { fields: withFields(op.input.fields as Task["fields"], p.fields) } : {}) } as NewTask } : x)) };
       }
-      const next = folded(op, id, clock(), now.title, patch, now);
-      return { ...k, ops: op ? k.ops.flatMap((x) => (x === op ? (next ? [next] : []) : [x])) : next ? [...k.ops, next] : k.ops };
+      const next = folded(op, id, clock(), now.title, patch, now), put = (as: ChangeOp | null) => (op ? k.ops.flatMap((x) => (x === op ? (as ? [as] : []) : [x])) : as ? [...k.ops, as] : k.ops);
+      if (next?.patch.index === undefined || !last) return { ...k, ops: put(next) };
+      const above = patch.index === undefined ? op?.above : aboveIn(overlay(last.data, put(next)).tasks, id);
+      return { ...k, ops: put(above === undefined ? next : { ...next, above }) };
     }, e, was);
   };
   const drop = (id: string) => change(({ says, ...k }) => {
@@ -674,8 +759,15 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       }
       if (r.add) await api.createTask(r.add);
       else if (r.task && r.field) await api.updateTask(r.task, { [r.field]: r.mine, ...(r.mineLabel ? { assigneeLabel: r.mineLabel } : {}), base: { [r.field]: r.theirs } } as TaskPatch);
-      else if (r.task && r.patch) await api.updateTask(r.task, r.patch);
-      else return;
+      else if (r.task && r.patch) {
+        const { task, title, patch, base } = r;
+        try { await api.updateTask(task, { ...patch, ...(base ? { base } : {}) }); }
+        catch (e) {
+          if (!base || !clashIn(e, { patch }) || kept.ops.some((x) => x.id === task)) throw e;
+          // A teammate was ahead in the meantime: it waits again, and the next read of the board says so part by part.
+          await change((k) => ({ ...k, ops: [...k.ops, { kind: "change", id: task, at: clock(), title, patch, base }] }));
+        }
+      } else return;
       await change((k) => ({ ...k, refused: k.refused.filter((x) => x.id !== id) }));
     },
     dismiss: (id) => change((k) => ({ ...k, refused: k.refused.filter((x) => x.id !== id) })),
