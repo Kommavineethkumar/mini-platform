@@ -9,6 +9,8 @@ import { renderedText } from "./rendered-text.mjs";
 
 const t = await setup();
 const APP = "dev.mini.files";
+/** Requests the host refused without the script asking for it. */
+const refused = [];
 try {
   assert.ok(t.host.install, "files.e2e.mjs needs the real host: pass --binary <path> or MINI_E2E_BINARY");
   const ws = t.host.workspace;
@@ -28,8 +30,17 @@ try {
   put("src/main.ts", "export const main = 1;\n");
   put("src/deep/leaf.txt", "leaf needle\n");
 
+  // Refusals caused on purpose below: a name that is taken, and a read of a file that was deleted. Any other one is a problem.
+  const onPurpose = ["409 files.create.v1 notes.txt", "409 files.rename.v1 fresh.txt", "409 files.rename.v1 rw/doc2.txt", "404 files.read.v1 notes.txt", "404 files.read.v1 rw/MOVED.txt"];
+  const onPage = (p) => p.on("response", (r) => {
+    if (r.status() < 400) return;
+    let asked;
+    try { asked = JSON.parse(r.request().postData()); } catch { /* not a call to the worker */ }
+    const said = `${r.status()} ${asked?.action ?? r.url()} ${asked?.input?.path ?? ""}`.trim();
+    if (!onPurpose.includes(said)) refused.push(said);
+  });
   const open = async (opts = {}) => {
-    const v = await t.open(APP, { w: 900, h: 600, ...opts });
+    const v = await t.open(APP, { w: 900, h: 600, onPage, ...opts });
     await v.frame.waitForSelector(".file-row", { timeout: 20000 });
     return v;
   };
@@ -44,7 +55,9 @@ try {
   const only = (...names) => (rows) => rows.join("|") === names.join("|");
   const row = (f, name) => f.locator(".file-row", { hasText: name }).first();
   const filter = (f) => f.getByLabel("Filter and search workspace files");
-  const alertText = (f) => renderedText(f.getByRole("alert"));
+  // The bar's notices are kit Banners: they speak through an assertive live region and carry no role="alert". The words come a moment after the region.
+  const alert = (f) => f.locator('.mini-banner-text[aria-live="assertive"]').filter({ hasText: /\S/ });
+  const alertText = (f) => renderedText(alert(f));
   // Folder actions live in the bar's More, file actions in the preview header's "More for <file>".
   const FILE_ROWS = new Set(["Rename file", "Create checkpoint"]);
   const openMore = async (f, scope = "folder") => {
@@ -54,6 +67,8 @@ try {
   const menuRow = (f, name) => f.getByRole("menuitem", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
   const more = async (f, name) => { await openMore(f, FILE_ROWS.has(name) ? "file" : "folder"); await menuRow(f, name).click(); };
   const checkpointsSheet = (f) => f.getByRole("dialog", { name: "Checkpoints" });
+  /** Restore on a checkpoint's own row: its name goes on with which checkpoint and when. */
+  const restoreOf = (f, name) => f.locator(".checkpoint-card", { hasText: name }).getByRole("button", { name: new RegExp(`^Restore ${name}, `) });
 
   await check("lists the workspace: folders first, every seeded file, the credential file marked Blocked", async () => {
     const rows = await rowsOf(frame);
@@ -116,7 +131,7 @@ try {
     await row(frame, "picture.png").click();
     await frame.locator(".pv-stage img, .pv .mini-empty-panel").first().waitFor();
     await row(frame, "big.txt").click();
-    await frame.getByText("Preview limited to", { exact: false }).waitFor();
+    await frame.getByText("it is too large to show here", { exact: false }).waitFor();
     await row(frame, "doc.pdf").click();
     await frame.getByRole("button", { name: /Reader/ }).first().waitFor();
   });
@@ -126,7 +141,7 @@ try {
     assert.match(await alertText(frame), /blocked/i);
     assert.ok(!(await renderedText(frame.locator("body"))).includes("SECRET=1"));
     await frame.getByRole("button", { name: "Dismiss message" }).click();
-    await frame.getByRole("alert").waitFor({ state: "detached" });
+    await alert(frame).waitFor({ state: "detached" });
   });
 
   await check("opens a folder, shows breadcrumbs, goes to the parent", async () => {
@@ -150,10 +165,11 @@ try {
     assert.equal(disk("README.md"), "# Hello\n\nSome text\n\n## Part two\n");
     await frame.getByRole("button", { name: "Edit", exact: true }).click();
     assert.match(await frame.getByLabel("Edit README.md").inputValue(), /Some text/, "cancelled draft was thrown away");
-    await frame.getByLabel("Edit README.md").fill("# Changed heading\n\nnew body\n");
+    // Two headings, because the outline is there from the second one on.
+    await frame.getByLabel("Edit README.md").fill("# Changed heading\n\nnew body\n\n## Part three\n");
     await frame.getByRole("button", { name: "Save file" }).click();
     await frame.getByRole("button", { name: "Edit", exact: true }).waitFor();
-    assert.equal(disk("README.md"), "# Changed heading\n\nnew body\n");
+    assert.equal(disk("README.md"), "# Changed heading\n\nnew body\n\n## Part three\n");
     const outline = await renderedText(frame.getByRole("navigation", { name: "Markdown outline" }));
     assert.match(outline, /Changed heading/);
     assert.doesNotMatch(outline, /Part two/, "outline follows the saved text");
@@ -167,11 +183,11 @@ try {
     const diff = await renderedText(frame.getByLabel("Checkpoint difference"));
     assert.match(diff, /Changed heading/);
     assert.match(diff, /Part two/);
-    await frame.getByRole("article").getByRole("button", { name: "Restore", exact: true }).click();
+    await restoreOf(frame, "Before write").click();
     await frame.getByText("Restore this checkpoint?").waitFor();
     await frame.getByRole("button", { name: "Cancel", exact: true }).last().click();
-    assert.equal(disk("README.md"), "# Changed heading\n\nnew body\n");
-    await frame.getByRole("article").getByRole("button", { name: "Restore", exact: true }).click();
+    assert.equal(disk("README.md"), "# Changed heading\n\nnew body\n\n## Part three\n");
+    await restoreOf(frame, "Before write").click();
     await frame.getByRole("button", { name: "Restore file" }).click();
     await frame.getByText("Restore this checkpoint?").waitFor({ state: "detached" });
     // biome-ignore lint/performance/useDomNodeTextContent: waits for the text a person can see, not for hidden nodes
@@ -294,7 +310,7 @@ try {
     if (!(await checkpointsSheet(frame).isVisible())) await more(frame, "Open checkpoints");
     await checkpointsSheet(frame).waitFor();
     await frame.locator(".checkpoint-main", { hasText: "Before write" }).click();
-    await frame.getByRole("article").getByRole("button", { name: "Restore", exact: true }).click();
+    await restoreOf(frame, "Before write").click();
     await frame.getByRole("button", { name: "Restore file" }).click();
     await frame.getByText("Restore this checkpoint?").waitFor({ state: "detached" });
     await frame.waitForFunction(() => document.querySelectorAll(".checkpoint-card").length >= 2);
@@ -309,14 +325,14 @@ try {
     await frame.getByLabel("Edit doc2.txt").fill("unsaved words");
     await more(frame, "Open checkpoints");
     await frame.locator(".checkpoint-main", { hasText: "Before restore" }).click();
-    await frame.locator(".checkpoint-card", { hasText: "Before restore" }).getByRole("button", { name: "Restore", exact: true }).click();
+    await restoreOf(frame, "Before restore").click();
     await frame.getByRole("button", { name: "Restore file" }).click();
     await frame.getByRole("dialog").filter({ hasText: "Save your changes?" }).waitFor();
     assert.equal(disk("rw/doc2.txt"), "v1", "nothing restored yet");
     await frame.getByRole("button", { name: "Keep editing" }).click();
     assert.equal(await frame.getByLabel("Edit doc2.txt").inputValue(), "unsaved words");
     assert.equal(disk("rw/doc2.txt"), "v1");
-    await frame.locator(".checkpoint-card", { hasText: "Before restore" }).getByRole("button", { name: "Restore", exact: true }).click();
+    await restoreOf(frame, "Before restore").click();
     await frame.getByRole("button", { name: "Restore file" }).click();
     await frame.getByRole("button", { name: "Discard changes" }).click();
     for (let i = 0; i < 80 && disk("rw/doc2.txt") !== "v2"; i++) await page.waitForTimeout(100);
@@ -363,9 +379,11 @@ try {
     await frame.getByText("changed on disk").waitFor();
     rmSync(join(ws, "notes.txt"));
     await row(frame, "notes.txt").click();
-    await frame.getByRole("alert").waitFor();
-    assert.ok((await alertText(frame)).length > 5);
-    await frame.getByRole("button", { name: "Dismiss message" }).click();
+    // The preview says it where the file's text would be, with a way to try again.
+    const pane = frame.locator(".preview-content");
+    await pane.getByText("Could not read notes.txt").first().waitFor();
+    await pane.getByText("notes.txt no longer exists.").first().waitFor();
+    await pane.getByRole("button", { name: "Retry preview" }).waitFor();
   });
 
   await check("keyboard: ArrowDown/Enter opens a file, Escape clears the filter, Cmd+P focuses it", async () => {
@@ -433,7 +451,7 @@ try {
   });
 
   await check("the narrow sidebar layout opens a file full-width and has a Back to files button", async () => {
-    const s = await t.open(APP, { slot: "sidebar-panel", w: 300, h: 520 });
+    const s = await t.open(APP, { slot: "sidebar-panel", w: 300, h: 520, onPage });
     await s.frame.waitForSelector(".file-row");
     await s.frame.locator(".file-row", { hasText: "config.json" }).click();
     await s.frame.getByRole("button", { name: "Back to files" }).click();
@@ -452,6 +470,6 @@ try {
 } finally {
   await t.close();
 }
-// Expected noise, each caused on purpose above: a read of a file that was deleted (host answers 500), and the
-// headless iframe's Clipboard permissions policy (the app falls back to execCommand and still shows "Copied path").
-done(t.errors.filter((e) => !/status of 500|Clipboard API has been blocked/.test(e)));
+// Expected noise: Chrome's own console line for each refusal, without the request it is about (`refused` has those that were not
+// caused on purpose), and the headless iframe's Clipboard permissions policy (the app falls back to execCommand and still shows "Copied path").
+done([...t.errors.filter((e) => !/status of (404|409)|Clipboard API has been blocked/.test(e)), ...refused]);
