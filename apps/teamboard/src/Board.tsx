@@ -1144,7 +1144,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const lookDefs = (look.size === "detailed" ? [...cardDefs, ...shownDefs.filter((d) => !cardDefs.includes(d))] : cardDefs).filter((d) => d.id !== rowBy?.id);
   const requiredDefs = shownDefs.filter((f) => f.required && f.type !== "checkbox");
   const columns = data?.board.columns ?? [];
-  useDayTurn(labs.due || labs.plan || labs.round || labs.week || view === "calendar"); // Labs
+  useDayTurn(true); // without a connection nothing else draws the board again when the day changes
   const today = dayString(new Date());
   const doneColumn = boardDoneColumn(data?.board);
   const reviewWorkflow = data?.board.reviewWorkflow;

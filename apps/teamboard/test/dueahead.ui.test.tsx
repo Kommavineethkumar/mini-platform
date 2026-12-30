@@ -130,6 +130,19 @@ it("moves on at midnight: a day that has gone by is not shown alone any more", a
   expect(cards().split(" ")).toHaveLength(7);
 });
 
+it("a board that stays open past midnight says what is due on the new day, with nothing else on", async () => {
+  h.settings = {};
+  const timers = vi.spyOn(window, "setTimeout");
+  await mount();
+  const midnight = timers.mock.calls.filter(([, ms]) => ms === 3_600_050).map(([fn]) => fn as () => void);
+  timers.mockRestore();
+  const says = (id: string) => root.querySelector(`[data-task="${id}"]`)?.textContent;
+  expect(says("now")).toContain("Due today");
+  vi.setSystemTime(new Date(2026, 11, 25, 0, 0, 1));
+  await act(async () => { for (const fn of midnight) fn(); }); // nothing is read, and nobody touches it
+  expect(says("now")).toContain("Overdue 1 day");
+});
+
 it("goes at once when it is turned off, with the day it showed, and keeps nothing", async () => {
   await mount(); await press(day("Tuesday"));
   h.settings = {}; await fire("settings", {});
