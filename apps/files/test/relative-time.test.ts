@@ -25,3 +25,8 @@ it("says it shorter in a row, where the name needs the room", () => {
   expect(rowTime(now - 2 * 3_600_000, now)).toBe("2 h ago");
   expect(rowTime(now - 30 * 3_600_000, now)).toBe("yesterday");
 });
+
+it("says yesterday only for the day before", () => {
+  const at = (day: number, hour: number) => new Date(2026, 5, day, hour).getTime(), wednesday = at(10, 20);
+  expect([at(9, 19), at(8, 23), at(8, 9), at(4, 23)].map((time) => relativeTime(time, wednesday))).toEqual(["yesterday", "2 days ago", "2 days ago", "6 days ago"]);
+});

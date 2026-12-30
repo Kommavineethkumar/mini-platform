@@ -337,10 +337,12 @@ export function relativeTime(at: number | null | undefined, now = Date.now()): s
   if (minutes < 60) return plural(minutes, "minute");
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return plural(hours, "hour");
-  const days = Math.floor(hours / 24);
+  // By the calendar: Monday evening is not "yesterday" on Wednesday, though it is less than two days ago.
+  const date = new Date(at), day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(new Date(now)) - day(date)) / 86_400_000);
+  if (days < 1) return plural(hours, "hour"); // the day the clocks go back has 25
   if (days === 1) return "yesterday";
   if (days < 7) return plural(days, "day");
-  const date = new Date(at);
   return dayWords(date, new Date(now).getFullYear() !== date.getFullYear());
 }
 
