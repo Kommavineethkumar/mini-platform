@@ -19,11 +19,14 @@ export const queueKey = (sessionId: string) => `mini.remote.${sessionId}.sayland
 function storage(): SayStorage | null {
   try { return (globalThis as { localStorage?: SayStorage }).localStorage ?? null; } catch { return null; }
 }
-export function readQueue(sessionId: string, s: SayStorage | null = storage()): QueueItem[] {
-  try { const v = s?.getItem(queueKey(sessionId)); return v ? parseQueue(JSON.parse(v)) : []; } catch { return []; }
+/** The stored queue, or null when there is none to read. */
+function storedQueue(sessionId: string, s: SayStorage | null = storage()): QueueItem[] | null {
+  try { const v = s?.getItem(queueKey(sessionId)); return v ? parseQueue(JSON.parse(v)) : null; } catch { return null; }
 }
-function writeQueue(sessionId: string, q: readonly QueueItem[], s: SayStorage | null = storage()) {
-  try { s?.setItem(queueKey(sessionId), JSON.stringify(q)); } catch { /* kept in memory */ }
+export const readQueue = (sessionId: string, s: SayStorage | null = storage()): QueueItem[] => storedQueue(sessionId, s) ?? [];
+/** False when this browser keeps nothing: the queue is then only in memory. */
+function writeQueue(sessionId: string, q: readonly QueueItem[], s: SayStorage | null = storage()): boolean {
+  try { s?.setItem(queueKey(sessionId), JSON.stringify(q)); return !!s; } catch { return false; }
 }
 
 export interface SayLand {
@@ -58,25 +61,37 @@ export function useSayLand(d: SayLandDeps): SayLand {
   const sending = useRef(new Set<string>());
   /** Captures undone while their send was still in flight: the Mac is told to take them back when it answers. */
   const recalled = useRef(new Set<string>());
+  const written = useRef(true);
+  // Another tab of this phone may have caught, sent or cleared one since: what is stored counts, not what this tab remembers.
+  const latest = useCallback((): QueueItem[] => {
+    const stored = written.current ? storedQueue(d.sessionId) : null;
+    return stored && JSON.stringify(stored) !== JSON.stringify(qRef.current) ? stored : qRef.current;
+  }, [d.sessionId]);
   const update = useCallback((f: (q: QueueItem[]) => QueueItem[]) => {
-    const next = f(qRef.current);
+    const now = latest(), next = f(now);
     if (next === qRef.current) return;
     qRef.current = next;
     setQueue(next);
-    writeQueue(d.sessionId, next);
-  }, [d.sessionId]);
+    if (next !== now) written.current = writeQueue(d.sessionId, next);
+  }, [d.sessionId, latest]);
+  useEffect(() => {
+    const heard = (e: StorageEvent) => { if (e.key === queueKey(d.sessionId)) update((q) => q); };
+    globalThis.addEventListener("storage", heard);
+    return () => globalThis.removeEventListener("storage", heard);
+  }, [d.sessionId, update]);
 
   // What the Mac reports: landed, waiting for its Room, held, taken back.
   useEffect(() => {
     if (!d.digest) return;
-    const next = mergeResults(qRef.current, d.digest, now());
-    if (next.some((x, i) => x !== qRef.current[i])) update(() => next);
+    const digest = d.digest;
+    update((q) => { const next = mergeResults(q, digest, now()); return next.some((x, i) => x !== q[i]) ? next : q; });
   }, [d.digest, update]);
 
   // Send what waits while the link is up and the Mac has the lab on.
   useEffect(() => {
     if (!d.online || !d.digest) return;
-    for (const x of queue) {
+    update((q) => q);
+    for (const x of qRef.current) {
       if (x.state !== "waiting" || sending.current.has(x.id)) continue;
       const last = tried.current.get(x.id);
       if (last !== undefined && now() - last < RETRY_MS) continue;

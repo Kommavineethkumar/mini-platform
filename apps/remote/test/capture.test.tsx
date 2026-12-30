@@ -240,3 +240,33 @@ describe("speech on the phone", () => {
     expect(q<HTMLTextAreaElement>("textarea")?.value).toHaveLength(400);
   });
 });
+
+describe("two tabs of one phone", () => {
+  let two: HTMLElement;
+  const inTab = async (tab: HTMLElement, fn: () => Promise<void>) => { const was = root; root = tab; try { await fn(); } finally { root = was; } };
+  const capture = async (words: string) => { await type(`Weekly plan: ${words}`); await press(q(".sl-send")); };
+  const lines = () => readQueue("rs_test").map((x) => [x.line, x.state]);
+  beforeEach(() => { two = document.createElement("div"); document.body.append(two); });
+  afterEach(() => { act(() => render(null, two)); two.remove(); });
+
+  it("a thought caught in one is not lost when the other writes its own down", async () => {
+    await show({ d: digest(), online: false });
+    await inTab(two, async () => { await show({ d: digest(), online: false }); await capture("review the contrast"); });
+    await capture("book the room");
+    expect(lines()).toEqual([["Review the contrast", "waiting"], ["Book the room", "waiting"]]);
+    // The one it learned of is sent from here as well as its own.
+    await show({ d: digest(), online: true });
+    expect(sent.map((s) => s.kind === "capture" && s.line)).toEqual(expect.arrayContaining(["Review the contrast", "Book the room"]));
+  });
+
+  it("one that was cleared, or taken back, in the other tab stays so", async () => {
+    await show({ d: digest(), online: false });
+    await capture("review the contrast");
+    await inTab(two, async () => { await show({ d: digest(), online: false }); await press(button("Undo")); await press(button("Clear")); });
+    expect(lines()).toEqual([]);
+    await show({ d: digest(), online: true });
+    await capture("book the room");
+    expect(lines().map(([l]) => l)).toEqual(["Book the room"]);
+    expect(sent.some((s) => s.kind === "capture" && s.line === "Review the contrast")).toBe(false);
+  });
+});
