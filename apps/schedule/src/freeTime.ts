@@ -32,12 +32,8 @@ export const dayLabel = (ts: number): string => dayFmt.format(ts);
 
 export const overlaps = (a: Span, b: Span): boolean => a.start < b.end && a.end > b.start;
 
-/** The quarter hour at or after an instant, on the clock. */
-export function quarterFrom(ts: number): number {
-  const d = new Date(ts);
-  const over = d.getSeconds() > 0 || d.getMilliseconds() > 0 ? 1 : 0;
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), Math.ceil((d.getMinutes() + over) / STEP) * STEP).getTime();
-}
+/** The quarter hour at or after an instant. Every zone is whole quarter hours from UTC, so it is one on the clock too, also in an hour that clocks going back show twice. */
+export const quarterFrom = (ts: number): number => Math.ceil(ts / (STEP * MINUTE)) * STEP * MINUTE;
 
 /**
  * The parts of a working day's hours that no span covers, none of them before `from`, and none over lunch. A day off has none,

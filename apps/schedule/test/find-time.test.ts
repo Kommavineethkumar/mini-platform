@@ -2,8 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { clashSaid, clashesAt, goesBy, slotLabel, timesThatSuit, unknownHere } from "../src/findTime";
 import { openStretches, quarterFrom, samePerson } from "../src/freeTime";
+import { fitTasks } from "../src/fitTasks";
 import { labsOf } from "../src/labs";
 import { addDays, expandEvents, startOfDay, type Person, type ScheduleEvent, type Stored } from "../src/model";
+import type { WorkHours } from "../src/workHours";
 
 const me: Person = { id: "u1", name: "Rico" };
 const asha: Person = { id: "u2", name: "Asha" };
@@ -98,6 +100,13 @@ describe("open stretches and people", () => {
     expect(quarterFrom(on(5, 9, 15) + 1)).toBe(on(5, 9, 30));
     expect(quarterFrom(on(5, 9, 46))).toBe(on(5, 10));
   });
+  it.each([["America/New_York", Date.UTC(2027, 10, 7, 4)], ["Australia/Lord_Howe", Date.UTC(2027, 3, 3, 13)]] as const)("never rounds to a time that has passed while clocks go back in %s", (zone, from) => inZone(zone, () => {
+    const night: WorkHours = { days: Array.from({ length: 7 }, () => ({ from: 0, to: 1440 })), lunch: null };
+    for (let now = from; now < from + 5 * HOUR; now += 7 * 60_000) {
+      const at = quarterFrom(now), [first] = fitTasks({ tasks: [{ id: "t", minutes: 30 }], busy: [], blocks: [], now, hours: night }).placed;
+      expect([at >= now && at < now + HOUR / 4, new Date(at).getMinutes() % 15, first?.start], new Date(now).toString()).toEqual([true, 0, at]);
+    }
+  }));
   it("a typed name is the teammate of that name; two teammates of one name are two people", () => {
     expect(samePerson({ id: "name:asha", name: "asha" }, asha)).toBe(true);
     expect(samePerson({ id: "u9", name: "Asha" }, asha)).toBe(false);

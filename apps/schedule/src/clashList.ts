@@ -4,7 +4,7 @@
 // Two events clash when their hours lie over each other, or when the way to one (travel.ts) lies over the hours of the other. Whole days
 // and anything longer than half a day say where someone is, not that they are in a meeting, so they clash with nothing. Two series that
 // meet again and again are one clash, said with how often. What the person leaves as it is stays put away until one of the two changes.
-import { overlaps, samePerson, takesTimeOf } from "./freeTime";
+import { overlaps, quarterFrom, samePerson, takesTimeOf } from "./freeTime";
 import { workDay } from "./lengths";
 import { MINUTE, addDays, atMinute, isWeekend, minuteOfDay, startOfDay, type Occurrence, type Person, type Span } from "./model";
 import type { WorkHours } from "./workHours";
@@ -72,7 +72,7 @@ export function freeTimeFor(o: Occurrence, taken: readonly Span[], now: number, 
   for (let at = start, i = 0; i <= taken.length && at + length <= last; i++) {
     const s = { start: at, end: at + length };
     if (free(s)) return s;
-    at = quarter(Math.max(at + MINUTE, ...taken.filter((t) => overlaps(t, s)).map((t) => t.end)));
+    at = quarterFrom(Math.max(at + MINUTE, ...taken.filter((t) => overlaps(t, s)).map((t) => t.end)));
   }
   for (let i = 1; i <= MOVE_DAYS; i++) {
     const on = addDays(day, i), from = atMinute(on, minuteOfDay(start)), s = { start: from, end: from + length };
@@ -80,7 +80,6 @@ export function freeTimeFor(o: Occurrence, taken: readonly Span[], now: number, 
   }
   return null;
 }
-const quarter = (ts: number): number => { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), Math.ceil(d.getMinutes() / 15) * 15).getTime(); };
 
 /** What everyone on `o` has on, of `all`. The person's own events are given by what they hold (the way there and back too). */
 export function takenAround(o: Occurrence, all: readonly Occurrence[], me: Person, mine: (x: Occurrence) => Span | null): Span[] {
