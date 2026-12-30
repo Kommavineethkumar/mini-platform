@@ -3,7 +3,7 @@ import { definitionDigest } from "@mini/sdk/runs";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 import { dayOf } from "./todayGlanceModel";
-import { nextHourWidget, weekWidget } from "./widgets";
+import { nextHourWidget, offersBacklog, weekWidget } from "./widgets";
 import { projectChoices, projectWidget } from "./projectWidget";
 import { readReview } from "./review/reviewModel";
 import { endTimerOf, focusTimer } from "./work/focusBlock";
@@ -323,7 +323,7 @@ export default defineWorker<Actions>({
   async "capital.task.list.v1"(_i,c) { return {tasks: await all(c,"tasks")}; },
   async "capital.task.update.v1"(i,c) { const status = oneOf(i,"status",["inbox","queued","running","completed","cancelled","needs_input"]); return {task: await update(c,"tasks",i,{status, ...(typeof i.statusMessage === "string" ? {statusMessage:i.statusMessage} : {})})}; },
   async "capital.analytics.weekly.v1"(i,c) { return stats(c,i); },
-  async "capital.widget.next.v1"(_i,c) { const [hours, backlog, timer] = await Promise.all([all(c,"hours"), all(c,"backlog"), focusTimer(c)]); return nextHourWidget(hours, backlog, Date.now(), timer); },
+  async "capital.widget.next.v1"(_i,c) { const [hours, timer] = await Promise.all([all(c,"hours"), focusTimer(c)]), at = Date.now(); return nextHourWidget(hours, offersBacklog(hours, at, timer) ? await all(c,"backlog") : [], at, timer); },
   async "capital.widget.weekly.v1"(_i,c) {
     const [hours, kept] = await Promise.all([all(c,"hours"), all(c,"reviews")]), week = homeWeek();
     return weekWidget(hours, Date.now(), { reviews: kept.flatMap(r => readReview(r) ?? []), declined: kept.filter(r => r.declined === true).map(r => r.id), firstDay: week.first, off: week.off });

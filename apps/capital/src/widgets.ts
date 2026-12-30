@@ -58,6 +58,23 @@ function workingWidget({ hour, left, paused, endsAt }: Working, rest: WidgetData
   };
 }
 
+/** The category of the latest hour that has one Capital knows. In one pass: putting years of hours in order for it cost more than the rest of the card. */
+function lastUsed(hours: Row[]): unknown {
+  let best = "", used: unknown;
+  for (const h of hours) {
+    const at = `${String(h.date ?? "")} ${String(h.startTime ?? "")}`;
+    if (at > best && (categories as readonly unknown[]).includes(h.category)) { best = at; used = h.category; }
+  }
+  return used;
+}
+
+/** Whether the card has a place for the backlog: only on a day with no hour on, none worked on and none ahead. The worker reads it only then. */
+export function offersBacklog(hours: Row[], now: number, timer: Timer | null = null): boolean {
+  if (workingOn(hours, timer, now) || currentHour(hours, now) || !nextStart(null, now)) return false;
+  const today = dayOf(new Date(now));
+  return !hours.some((h) => h.date === today && h.status === "planned" && (hourStart(h) ?? 0) > now);
+}
+
 function planned(hours: Row[], backlog: Row[], now: number): WidgetData {
   const title = "Next hour", today = dayOf(new Date(now));
   const live = currentHour(hours, now), liveStart = live ? hourStart(live.hour) : null;
@@ -66,10 +83,9 @@ function planned(hours: Row[], backlog: Row[], now: number): WidgetData {
   const over = listed.filter((x) => x.at + HOUR_MS <= now), ahead = listed.filter((x) => x.at > now);
   const start = nextStart(liveStart, now);
   // The category the form would start with, or the one last used.
-  const used = [...hours].sort((a, b) => `${String(b.date)} ${String(b.startTime)}`.localeCompare(`${String(a.date)} ${String(a.startTime)}`)).find((h) => (categories as readonly unknown[]).includes(h.category))?.category;
-  const plan = start && { ...start, category: used ?? USUAL_CATEGORY, workMode: "human", once: true };
+  const plan = start && { ...start, category: lastUsed(hours) ?? USUAL_CATEGORY, workMode: "human", once: true };
   // Nothing on the plan: what is on the backlog and fits in an hour is one press away.
-  const fits = live || ahead.length || !plan ? [] : filterBacklog(backlog, "60", "All").slice(0, 3);
+  const fits = !plan || !offersBacklog(hours, now) ? [] : filterBacklog(backlog, "60", "All").slice(0, 3);
   // Every hour of today is closed and none is ahead: the day is done, which is not the same as a day with nothing on it.
   const closed = hours.filter((h) => h.date === today && h.status === "completed").length, dayDone = closed > 0 && !live && !listed.length;
   const rows: WidgetItem[] = [

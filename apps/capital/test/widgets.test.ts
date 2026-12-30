@@ -257,3 +257,53 @@ describe("Plan it, pressed twice", () => {
     expect(await hours(c)).toHaveLength(2);
   });
 });
+
+/** The Dashboard and the sidebar ask for "Next hour" every two minutes, and Mini stops a widget that works more than 50 ms on that. So what it asks the host for is counted here. */
+describe("what Next hour reads", () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+  /** The host's own limits: at most 2,000 rows in one read, 500 keys in the next. Focus answers only when it is here. */
+  const host = (rows: Record<string, Row[]>, focus?: unknown) => {
+    const kv = new Map<string, Row>(Object.entries(rows).flatMap(([list, all]) => all.map((r) => [`capital.${list}.${r.id}`, r] as const))), asked: string[] = [];
+    const cap = async (name: string, op: string, a: { prefix?: string; limit?: number; keys?: string[] }) => {
+      asked.push(`${name}/${op} ${a.prefix ?? a.keys?.length ?? ""}`.trim());
+      const keys = [...kv.keys()].filter((k) => k.startsWith(a.prefix ?? "")).sort();
+      if (op === "getPrefix") return { entries: keys.slice(0, Math.min(a.limit ?? 500, 2000)).map((key) => ({ key, value: kv.get(key) })) };
+      if (op === "list") return name === "storage.kv" ? { keys } : { actions: focus ? [{ id: "focus.session.status.v1" }] : [] };
+      if (op === "getMany") return { values: Object.fromEntries((a.keys ?? []).map((k) => [k, kv.get(k)])) };
+      throw new Error(`unexpected ${op}`);
+    };
+    const invoke = async (id: string) => { asked.push(id); if (!focus) throw Object.assign(new Error("No such action"), { code: "not_found" }); return focus; };
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+    return { asked, read: () => worker["capital.widget.next.v1"]({}, { cap, invoke, context: { workspace: "local:one" } } as unknown as WorkerCtx) as Promise<WidgetData> };
+  };
+
+  it("asks Focus itself, and never for the list of what every app can do", async () => {
+    const session = { title: "x", linkedHourId: "w", startedAt: new Date(NOW - 20 * 60_000).toISOString(), endsAt: new Date(NOW + 25 * 60_000).toISOString(), durationMin: 45, status: "active" };
+    const here = host({ hours: [hour("w", "11:00")] }, { session });
+    expect((await here.read()).items?.[0]).toMatchObject({ id: "w", subtitle: "Working on it" });
+    expect(here.asked.sort()).toEqual(["focus.session.status.v1", "storage.kv/getPrefix capital.hours."]);
+    const without = host({ hours: [hour("w", "11:00")] });
+    expect((await without.read()).items?.[0]).toMatchObject({ id: "w", subtitle: "Not closed" });
+    expect(without.asked).not.toContain("actions.invoke/list");
+  });
+
+  it("reads the backlog only when it has something to offer from it", async () => {
+    for (const [hours, reads] of [[[], true], [[hour("early", "09:00")], true], [[hour("live", "14:00")], false], [[hour("later", "16:00")], false]] as const) {
+      const h = host({ hours: [...hours], backlog: [item("a", 30)] }), w = await h.read();
+      expect(h.asked.includes("storage.kv/getPrefix capital.backlog.")).toBe(reads);
+      expect(w.items?.some((i) => i.id === "a") ?? false).toBe(reads);
+    }
+  });
+
+  it("with three years of hours reads each once, and puts them in no order", async () => {
+    const past = Array.from({ length: 4400 }, (_, i) => { const d = new Date(2026, 11, 23 - Math.floor(i / 4)); return hour(`p${i}`, `${10 + (i % 4)}:00`, { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, status: "completed", category: i === 3 ? "Learning" : "Artifact Creation" }); });
+    const h = host({ hours: [...past, hour("later", "16:00", { category: "Something of an old backup" })] }), compared = vi.spyOn(String.prototype, "localeCompare"), sorted = vi.spyOn(Array.prototype, "sort");
+    const w = await h.read();
+    // The one used last, which Capital still knows, is what the next hour starts with.
+    expect(w.add?.input).toMatchObject({ category: "Learning" });
+    // One full page, the names of all, then the rest of them.
+    expect(h.asked.filter((x) => x.startsWith("storage.kv"))).toEqual(["storage.kv/getPrefix capital.hours.", "storage.kv/list capital.hours.", ...Array<string>(4).fill("storage.kv/getMany 500"), "storage.kv/getMany 401"]);
+    expect(compared).not.toHaveBeenCalled();
+    expect(sorted.mock.contexts.filter((c) => (c as unknown[]).length > 10 && typeof (c as unknown[])[0] === "object")).toEqual([]);
+  });
+});
