@@ -22,8 +22,12 @@ def route(method, pattern):
 
 
 def connect(folder):
-    db = sqlite3.connect(os.path.join(folder, "data.db"), timeout=10)
+    path = os.path.join(folder, "data.db")
+    new = not os.path.exists(path)
+    db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
+    if new:  # it works only before the first table: what is deleted gives its room back, for when the app's space is full
+        db.execute("PRAGMA auto_vacuum=FULL")
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
     return db
@@ -31,8 +35,10 @@ def connect(folder):
 
 @route("GET", "/items")
 def list_items(db, query, body):
-    rows = db.execute("SELECT id, name FROM items WHERE name LIKE ? ORDER BY id DESC LIMIT 200", (f"%{query.get('q', '')}%",))
-    return {"items": [dict(r) for r in rows]}
+    words = (f"%{query.get('q', '')}%",)
+    rows = db.execute("SELECT id, name FROM items WHERE name LIKE ? ORDER BY id DESC LIMIT 200", words)
+    # A list that is cut says so: `total` is how many there are.
+    return {"items": [dict(r) for r in rows], "total": db.execute("SELECT count(*) FROM items WHERE name LIKE ?", words).fetchone()[0]}
 
 
 @route("POST", "/items")
@@ -56,6 +62,10 @@ def handle(folder, method, target, body):
                     return 200, fn(db, query, body, *found.groups())
             except Problem as e:
                 return 400, {"error": str(e)}
+            except sqlite3.OperationalError as e:
+                if "is full" not in str(e):
+                    raise
+                return 507, {"error": "There is no room left on this computer, so this was not saved."}
             finally:
                 db.close()
     return 404, {"error": "There is no such page."}

@@ -7,7 +7,8 @@ async function server(ctx, method, path, body) {
     catch (e) { if (e?.detail?.reason !== "getting_ready" || tries >= 1) throw e; }
   }
   const r = await ctx.cap("host.service", "request", { id: HELPER.id, method, path, ...(body === undefined ? {} : { body }) });
-  if (r.status >= 400) throw new Error(r.body?.error ?? `The server answered ${r.status}.`);
+  // 400 is a mistake in what was asked, so whoever called can mend it. Without the code it reads as a fault of this app.
+  if (r.status >= 400) throw Object.assign(new Error(r.body?.error ?? `The server answered ${r.status}.`), r.status === 400 && { code: "invalid_input" });
   return r.body;
 }
 

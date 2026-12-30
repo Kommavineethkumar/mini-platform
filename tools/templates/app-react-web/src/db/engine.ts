@@ -5,10 +5,13 @@
 // its pieces. The swap happens only while the head is still the one this window knows. If another window or the app's worker was
 // first, this one takes the newer data, runs its own waiting changes on top, and saves again.
 
-/** A mistake to tell the person about, in plain words. */
-export class Problem extends Error {}
+/** A mistake to tell the person about, in plain words. `code` is what Mini gives whoever called an action: without one it reads as a fault
+ *  of this app, and with `invalid_input` they can mend what they asked. */
+export class Problem extends Error { code = "invalid_input"; }
+/** Nothing is wrong with what was asked: the stored data does not allow it now. */
+export class Refused extends Problem { override code = "conflict"; }
 /** More data than an action has room for. The page has. */
-export class NoRoom extends Problem {}
+export class NoRoom extends Refused {}
 
 export type Row = { id: string };
 type Field<R> = Extract<keyof R, string>;
@@ -430,7 +433,7 @@ export class Db<T extends Tables> {
     const got = new Map<string, Row[]>();
     for (let again = 0; ; again++) {
       const head = (await this.store.get([HEAD]))[HEAD] as Head | undefined;
-      if (head && head.schema > this.schema.version) throw new Problem("This data was changed by a newer version of this app. Update the app, or open it again.");
+      if (head && head.schema > this.schema.version) throw new Refused("This data was changed by a newer version of this app. Update the app, or open it again.");
       if (head && !this.retry) {
         const list = Object.values(head.tables).flat(), room = list.reduce((n, [, size, rows]) => n + rows * 400 + size * 2, 0);
         if (head.schema < this.schema.version && room > LEAN_UPGRADE) throw new NoRoom("Open this app's window once: it brings the data up to date for the new version first.");
@@ -446,7 +449,7 @@ export class Db<T extends Tables> {
       };
       let whole = true;
       for (let list = missing(); list.length && whole; list = missing()) whole = await this.fetch(list, got);
-      if (!whole) { if (again < 10) { await new Promise((r) => setTimeout(r, 20 * again)); continue; } throw new Problem("A part of the stored data could not be found, so nothing was changed."); }
+      if (!whole) { if (again < 10) { await new Promise((r) => setTimeout(r, 20 * again)); continue; } throw new Refused("A part of the stored data could not be found, so nothing was changed."); }
 
       for (const t of this.all) {
         const list = head?.tables[t.name] ?? [], keep = new Set(list.map(([k]) => k)), held = new Set<string>();

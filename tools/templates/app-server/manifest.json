@@ -16,7 +16,7 @@
     {
       "id": "__NS__.items.list.v1",
       "title": "List items",
-      "description": "The items whose name holds the words given, newest first. Leave the words out for all.",
+      "description": "The newest 200 items whose name holds the words given, and in `total` how many there are. Leave the words out for all.",
       "input": { "type": "object", "properties": { "q": { "type": "string" } }, "additionalProperties": false },
       "output": { "type": "object" },
       "sideEffect": "none",
