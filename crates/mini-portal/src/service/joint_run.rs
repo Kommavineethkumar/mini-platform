@@ -145,6 +145,7 @@ fn require_accepted_order(tx: &mut Tx<'_>, org: &str, target: &jr::WorkOrderRef)
 
 pub fn propose(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let input: ProposeIn = jr::parse(body)?;
     for (id, what) in [
         (&input.work_order.requesting_workspace_id, "requesting workspace"),

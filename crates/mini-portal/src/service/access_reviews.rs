@@ -48,6 +48,7 @@ pub fn list(
     scope_id: Option<&str>,
 ) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut visible = Vec::new();
     for r in tx.access_reviews_for_org(&org.id)? {
         if scope_kind.is_some_and(|k| k != r.scope_kind)

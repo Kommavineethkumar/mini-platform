@@ -616,3 +616,32 @@ fn an_access_review_lets_only_an_owner_remove_an_owner() {
     p.ok(p.post(&format!("/access-reviews/{r}/close"), &admin, json!({})));
     assert_eq!((role(&kim_id), role(&admin_id)), (json!(null), json!("active")), "gone, and nobody else");
 }
+
+#[test]
+fn an_outsider_gets_the_same_answer_for_an_org_that_exists_and_one_that_does_not() {
+    let p = start();
+    let c = crew(&p);
+    let (stranger, _) = {
+        let other = p.ok(p.post("/orgs", &c.w.op, json!({"name": "Other", "slug": "other"})))["org"]["id"].as_str().unwrap().to_string();
+        p.join(&c.w.op, &other, "stranger@other.test", "owner", &[])
+    };
+    let slug = p.ok(p.get(&format!("/orgs/{}", c.w.org), &c.w.op))["org"]["slug"].as_str().unwrap().to_string();
+    let rahul = format!("members/{}/password-reset", c.rahul_id);
+    for (method, path) in [
+        ("GET", ""),
+        ("GET", "/members"),
+        ("GET", "/access-reviews"),
+        ("GET", "/blocked-decisions"),
+        ("POST", rahul.as_str()),
+        ("POST", "/joint-runs"),
+        ("PUT", "/work-orders/wo_1/escalation-owners"),
+    ] {
+        let path = if path.is_empty() || path.starts_with('/') { path.to_string() } else { format!("/{path}") };
+        let ask = |org: &str| p.call(method, &format!("/orgs/{org}{path}"), Some(&stranger), (method != "GET").then(|| json!({})));
+        let there = ask(&slug);
+        assert_eq!((there.0, &there.1), (404, &ask("no-such-org").1), "{method} {path}");
+    }
+    for (kind, id) in [("workspaces", &c.w.eng), ("projects", &c.w.project)] {
+        assert_eq!(p.get(&format!("/{kind}/{id}"), &stranger), p.get(&format!("/{kind}/nothing"), &stranger));
+    }
+}

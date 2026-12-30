@@ -93,6 +93,7 @@ fn check_owner(tx: &mut Tx<'_>, decider_ws: &str, id: &Value, what: &str) -> Min
 /// order never change after it is created, so authority cannot move silently.
 pub fn put_work_order(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order_id: &str, body: Value, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let id = clean_id(work_order_id, "workOrderId")?;
     let existing = tx.esc_work_order(&org.id, &id)?;
     let (requester, decider) = match &existing {
@@ -412,6 +413,7 @@ fn already_resolved(tx: &mut Tx<'_>, d: &EscDecision) -> MiniResult<MiniError> {
 /// Decisions the caller's teams can see. `workOrderId` narrows to one job; `routedToMe` to what waits on the caller.
 pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order: Option<&str>, routed_to_me: bool, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
     for d in tx.esc_decisions(&org.id)? {
         if work_order.is_some_and(|w| w != d.work_order_id) {

@@ -284,13 +284,19 @@ pub fn require(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> Min
     require_roles(tx, user, perm, target).map(|_| ())
 }
 
-/// `not_found`; for someone who was removed from it, with who removed them and when (`access_removed`). Only they have
+/// `not_found`, in the words an id that does not exist gets, so the answer never tells the two apart; for someone who was removed from it, with who removed them and when (`access_removed`). Only they have
 /// that notice, and they knew the project already, so nobody learns of a project they never had.
 fn hidden(tx: &mut Tx<'_>, user: &User, target: &Target) -> MiniError {
+    let unknown = match target {
+        Target::Org(_) | Target::Scope(ScopeKind::Org, _) => "Organisation not found.",
+        Target::Workspace(_) | Target::Scope(ScopeKind::Workspace, _) => "Workspace not found.",
+        Target::Project(_) | Target::Scope(ScopeKind::Project, _) => "Project not found.",
+        _ => "Not found.",
+    };
     match crate::service::project_access::removal_notice(tx, user, target) {
-        Ok(Some(notice)) => MiniError::not_found(notice["message"].as_str().unwrap_or("Not found."))
+        Ok(Some(notice)) => MiniError::not_found(notice["message"].as_str().unwrap_or(unknown))
             .with_detail(serde_json::json!({"code": "access_removed", "notice": notice})),
-        _ => MiniError::not_found("Not found."),
+        _ => MiniError::not_found(unknown),
     }
 }
 

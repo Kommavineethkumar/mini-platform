@@ -1706,8 +1706,8 @@ An organisation can connect one git repository of Markdown files. The portal clo
 
 `{org}` is the organisation's id or slug. The two capabilities are `ReadKnowledge` (any active member of the organisation) and `ManageKnowledge` (org owners and admins, and portal operators). What a caller who lacks the capability is told:
 
-* **Manage routes** (status, connect, disconnect, sync): an active member who is not an owner or admin gets `403`. Anyone who is not an active member of the organisation, including a removed or offboarding member, gets `404 "Not found."`.
-* **Read routes** (tree, entry, search): they need only active membership, so an active member never gets `403` from them. Anyone else gets `404 "Not found."`.
+* **Manage routes** (status, connect, disconnect, sync): an active member who is not an owner or admin gets `403`. Anyone who is not an active member of the organisation, including a removed or offboarding member, gets the `404` an unknown organisation gets.
+* **Read routes** (tree, entry, search): they need only active membership, so an active member never gets `403` from them. Anyone else gets the `404` an unknown organisation gets.
 * A portal operator who is not a member of the organisation is the one exception to both: an operator passes both capabilities, so neither check refuses them. An unknown organisation or an entry that does not exist is still `404` for an operator.
 * **A closed entry** (the caller may not read its folder) gets `404 "Entry not found."`, the same answer as an entry that does not exist. This is on purpose: a client cannot tell the two apart.
 
