@@ -1090,6 +1090,8 @@ export interface RevisionView extends Revision { title: string; words: number; /
 /** Revisions live beside the notes under their own prefix, so `note:` listings never see them. */
 export const REV_PREFIX = "rev:";
 export const MAX_REVISIONS = 10;
+/** The most the kept versions of one note take in storage, which refuses a value over 1 MB: of a long note there are fewer than ten. */
+export const REVISION_BYTES = 1_000_000;
 /** Saves closer together than this are one editing burst: only the text before the burst is kept. */
 export const REVISION_GAP_MS = 60_000;
 
@@ -1109,6 +1111,30 @@ export function meaningfulChange(before: string, after: string): boolean {
   return a !== "" && a !== squash(after);
 }
 
+/** Bytes a text takes in storage: UTF-8, with what JSON writes another way. */
+function storedBytes(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    // Half of an emoji is written as three bytes at most, so two halves are never counted too low.
+    n += c < 0x20 ? (c >= 8 && c <= 13 && c !== 11 ? 2 : 6) : c === 0x22 || c === 0x5c ? 2 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+  }
+  return n;
+}
+
+/** The newest versions that fit in storage together, `MAX_REVISIONS` at most. The newest one always stays. */
+function fitting(revs: Revision[]): Revision[] {
+  let from = revs.length, room = REVISION_BYTES;
+  while (from > 0 && revs.length - from < MAX_REVISIONS) {
+    // One that cannot be read here is measured whole: it stays among them (worker.ts `revs.get`).
+    const r = revs[from - 1] as Partial<Revision> | null | undefined;
+    room -= typeof r?.text === "string" ? storedBytes(r.text) + 150 : storedBytes(JSON.stringify(r) ?? "");
+    if (room < 0 && from < revs.length) break;
+    from--;
+  }
+  return revs.slice(from);
+}
+
 export function revisionId(now = Date.now(), rnd = Math.random): string {
   return `r_${now.toString(36)}${Math.floor(rnd() * 36 ** 4).toString(36).padStart(4, "0")}`;
 }
@@ -1116,7 +1142,7 @@ export function revisionId(now = Date.now(), rnd = Math.random): string {
 /**
  * The history after a save replaced `prev` with `nextText`, or null when nothing needs storing. The previous text is set
  * aside for meaningful edits outside the last editing burst. An explicit restore (`force`) keeps any different
- * text so it can be undone. An exact copy already at the head needs no new version. Keep the newest MAX_REVISIONS.
+ * text so it can be undone. An exact copy already at the head needs no new version. The newest that fit are kept (`fitting`).
  */
 export function recordRevision(list: Revision[] | null | undefined, prev: Pick<Note, "text" | "updatedAt">, nextText: string, now = Date.now(), opts: { force?: boolean; rnd?: () => number } = {}): Revision[] | null {
   if (opts.force ? prev.text === nextText : !meaningfulChange(prev.text, nextText)) return null;
@@ -1125,7 +1151,7 @@ export function recordRevision(list: Revision[] | null | undefined, prev: Pick<N
   if (newest && newest.text === prev.text) return null;
   if (!opts.force && newest && now - newest.savedAt < REVISION_GAP_MS) return null;
   const next = [...revs, { id: revisionId(now, opts.rnd), text: prev.text, at: prev.updatedAt, savedAt: now }];
-  return next.slice(-MAX_REVISIONS);
+  return fitting(next);
 }
 
 export const revisionView = (r: Revision): RevisionView => ({ ...r, title: titleOf(r.text), words: wordCount(r.text) });

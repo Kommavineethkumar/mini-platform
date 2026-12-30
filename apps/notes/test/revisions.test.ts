@@ -53,6 +53,24 @@ describe("notes.revisions.* actions", () => {
   afterEach(() => vi.useRealTimers());
   const later = (ms = REVISION_GAP_MS) => vi.setSystemTime(Date.now() + ms);
 
+  it("goes on keeping versions of a very long note, as many as storage takes, and can put one back", async () => {
+    const { ctx, logs } = fakeCtx();
+    // About 190,000 characters, and the same in letters of three bytes.
+    for (const words of ["word ".repeat(38_000), "\u0928\u094b\u091f ".repeat(45_000)]) {
+      const { id } = await worker["notes.create.v1"]({ text: `v0\n${words}` }, ctx);
+      for (let i = 1; i <= 12; i++) { later(); await worker["notes.update.v1"]({ id, text: `v${i}\n${words}` }, ctx); }
+      const { revisions } = await worker["notes.revisions.list.v1"]({ id }, ctx);
+      expect(revisions[0].title).toBe("v11");
+      expect(revisions.length).toBeGreaterThan(1);
+      const oldest = revisions[revisions.length - 1];
+      expect(oldest.title).toBe(`v${12 - revisions.length}`);
+      const back = await worker["notes.revisions.restore.v1"]({ id, revisionId: oldest.id }, ctx);
+      expect(back.note.title).toBe(oldest.title);
+      expect((await worker["notes.revisions.list.v1"]({ id }, ctx)).revisions[0].title).toBe("v12");
+    }
+    expect(logs.filter(([what]) => what === "revision not kept")).toEqual([]);
+  });
+
   it("are declared in the manifest", () => {
     const ids = manifest.actions.map((a) => a.id);
     expect(ids).toContain("notes.revisions.list.v1");
