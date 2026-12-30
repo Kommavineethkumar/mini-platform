@@ -1156,20 +1156,20 @@ pub fn import(
             .iter()
             .find(|i| i.source_user_id == u.author_user_id)
             .map_or("", |i| i.name.as_str());
-        let body = format!(
-            "Imported by {importer} from a project file. The file says {} posted it on {}.\n\n{}",
+        let lead = format!(
+            "Imported by {importer} from a project file. The file says {} posted it on {}.",
             one_line(by),
             tasks::date_after(u.created_at, 0),
-            resolve_markers(&u.body, &links, &mut unavailable)
         );
-        project_management::create_project_update(
+        project_management::import_project_update(
             tx,
             user,
             &project.id,
+            &lead,
             ProjectUpdateIn {
                 health: u.health.clone(),
                 title: u.title.clone(),
-                body,
+                body: resolve_markers(&u.body, &links, &mut unavailable),
                 sync_project_health: Some(false),
             },
         )?;

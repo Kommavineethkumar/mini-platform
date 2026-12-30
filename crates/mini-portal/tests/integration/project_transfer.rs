@@ -874,3 +874,24 @@ fn oversized_project_transfer_is_refused_explicitly_with_413_on_export_and_impor
     assert_eq!(detail_code(&over_http), "body_too_large");
     assert_eq!(projects_in(&dst, &d.owner, &d.ws), 0);
 }
+
+/// What the source accepted, the destination accepts: a milestone described in several lines and an update as long as one may be.
+#[test]
+fn a_project_with_long_words_travels_whole() {
+    let p = start();
+    let c = crew(&p);
+    let project = format!("/projects/{}", c.w.project);
+    let described = "Ship when:\n\t- the tests pass\n\t- Priya agrees";
+    p.ok(p.post(&format!("{project}/milestones"), &c.w.op, json!({"title": "Beta", "description": described})));
+    let body = "ü".repeat(10_000);
+    assert_eq!(p.post(&format!("{project}/updates"), &c.w.op, json!({"health": "on_track", "body": body})).0, 201);
+    assert_eq!(p.post(&format!("{project}/updates"), &c.w.op, json!({"health": "on_track", "body": format!("{body}!")})).0, 400);
+    let bundle = p.ok(p.post(&format!("{project}/export"), &c.w.op, json!({"artifactIds": []})));
+    let map: serde_json::Map<String, Value> =
+        bundle["manifest"]["identities"].as_array().unwrap().iter().map(|i| (i["sourceUserId"].as_str().unwrap().to_owned(), i["sourceUserId"].clone())).collect();
+    let receipt = p.ok(p.post(&format!("/workspaces/{}/project-imports", c.w.support), &c.w.op, json!({"bundle": bundle, "identityMap": map, "name": "Copy"})));
+    let copy = format!("/projects/{}", receipt["project"]["id"].as_str().unwrap());
+    assert_eq!(p.ok(p.get(&format!("{copy}/milestones"), &c.w.op))["milestones"][0]["description"], described);
+    let there = p.ok(p.get(&format!("{copy}/updates"), &c.w.op))["updates"][0]["body"].as_str().unwrap().to_owned();
+    assert!(there.starts_with("Imported by") && there.ends_with(&body));
+}

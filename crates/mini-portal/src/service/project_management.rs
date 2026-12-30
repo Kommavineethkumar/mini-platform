@@ -113,22 +113,15 @@ fn milestone_json(m: &Milestone, counts: &HashMap<String, (i64, i64)>) -> Value 
     })
 }
 
-fn clean_milestone_description(description: &str, allow_whitespace_controls: bool) -> MiniResult<String> {
-    let trimmed = description.trim();
-    let bad = if allow_whitespace_controls {
-        description.chars().count() > 10_000
-            || description.chars().any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
-    } else {
-        trimmed.chars().count() > 10_000 || trimmed.chars().any(char::is_control)
-    };
-    if bad {
-        return Err(MiniError::invalid(if allow_whitespace_controls {
-            "description must be at most 10,000 characters and contain no other control characters."
-        } else {
-            "description must be at most 10,000 characters and contain no control characters."
-        }));
+fn clean_milestone_description(description: &str) -> MiniResult<String> {
+    if description.chars().count() > 10_000
+        || description.chars().any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
+    {
+        return Err(MiniError::invalid(
+            "description must be at most 10,000 characters and contain no other control characters.",
+        ));
     }
-    Ok(trimmed.to_string())
+    Ok(description.trim().to_string())
 }
 
 fn audit_milestone(tx: &mut Tx<'_>, user: &User, action: &str, m: &Milestone) -> MiniResult<()> {
@@ -155,10 +148,9 @@ fn create_milestone_in_scope(
     workspace_id: String,
     project_id: Option<String>,
     input: MilestoneIn,
-    allow_whitespace_controls: bool,
 ) -> MiniResult<Value> {
     let title = clean_name(&input.title, "Milestone title")?;
-    let description = clean_milestone_description(&input.description, allow_whitespace_controls)?;
+    let description = clean_milestone_description(&input.description)?;
     let due_date = input.due_date.as_deref().map(clean_date).transpose()?.flatten();
     let now = now_ms();
     let milestone = Milestone {
@@ -194,7 +186,7 @@ pub fn create_workspace_milestone(
 ) -> MiniResult<Value> {
     let workspace = find_workspace(tx, workspace_id)?;
     perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(workspace.id.clone()))?;
-    create_milestone_in_scope(tx, user, workspace.org_id, workspace.id, None, input, true)
+    create_milestone_in_scope(tx, user, workspace.org_id, workspace.id, None, input)
 }
 
 pub fn list_project_milestones(tx: &mut Tx<'_>, user: &User, project_id: &str) -> MiniResult<Value> {
@@ -212,7 +204,7 @@ pub fn create_project_milestone(
 ) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
     perm::require(tx, user, Perm::ManageProject, &Target::Project(project.id.clone()))?;
-    create_milestone_in_scope(tx, user, project.org_id, project.workspace_id, Some(project.id), input, false)
+    create_milestone_in_scope(tx, user, project.org_id, project.workspace_id, Some(project.id), input)
 }
 
 pub fn patch_milestone(
@@ -236,7 +228,7 @@ pub fn patch_milestone(
         milestone.title = clean_name(&title, "Milestone title")?;
     }
     if let Some(description) = patch.description {
-        milestone.description = clean_milestone_description(&description, true)?;
+        milestone.description = clean_milestone_description(&description)?;
     }
     if let Some(due_date) = patch.due_date {
         milestone.due_date = due_date.map(|d| clean_date(&d)).transpose()?.flatten();
@@ -335,11 +327,24 @@ pub fn create_project_update(
         Perm::WriteTasks,
         &Target::Project(project.id.clone()),
     )?;
-    let update = insert_project_update(tx, user, project, input)?;
+    let update = insert_project_update(tx, user, project, input, MAX_UPDATE)?;
     Ok(json!({"update": update_json(tx, &update)?}))
 }
 
-fn insert_project_update(tx: &mut Tx<'_>, user: &User, project: Project, input: ProjectUpdateIn) -> MiniResult<ProjectUpdate> {
+const MAX_UPDATE: usize = 10_000;
+
+/// An update that came with an imported project, after its `lead` (who wrote it, and when). As long as the longest update may
+/// be, it is still that with the line above it.
+pub(crate) fn import_project_update(tx: &mut Tx<'_>, user: &User, project_id: &str, lead: &str, mut input: ProjectUpdateIn) -> MiniResult<()> {
+    let project = find_project(tx, project_id)?;
+    perm::require(tx, user, Perm::WriteTasks, &Target::Project(project.id.clone()))?;
+    input.body = format!("{lead}\n\n{}", input.body);
+    // A project that travels again takes the lines of its earlier journeys along.
+    insert_project_update(tx, user, project, input, 2 * MAX_UPDATE)?;
+    Ok(())
+}
+
+fn insert_project_update(tx: &mut Tx<'_>, user: &User, project: Project, input: ProjectUpdateIn, longest: usize) -> MiniResult<ProjectUpdate> {
     let health = ProjectHealth::parse(&input.health)?;
     let title = input
         .title
@@ -355,7 +360,7 @@ fn insert_project_update(tx: &mut Tx<'_>, user: &User, project: Project, input: 
     }
     let body = input.body.trim().to_string();
     if body.is_empty()
-        || body.chars().count() > 10_000
+        || body.chars().count() > longest
         || body
             .chars()
             .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
@@ -467,7 +472,7 @@ pub fn write_checkin_operation(tx: &mut Tx<'_>, user: &User, project_id: &str, o
         None => {
             let update = insert_project_update(tx, user, project.clone(), ProjectUpdateIn {
                 health: input.health, title: None, body: input.body, sync_project_health: Some(false),
-            })?;
+            }, MAX_UPDATE)?;
             tx.insert_checkin_operation(&update, operation)?;
             checkin_receipt(tx, &project, operation, "recorded", Some(&update))
         }
