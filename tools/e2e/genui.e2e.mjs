@@ -399,6 +399,12 @@ try {
   const builder = frameOf("Builder");
   const savedDraft = async () => { const key = await builderKv("builder:current"); return { key, draft: typeof key === "string" ? await builderKv(key) : null }; };
   const pane = (name) => builder.locator('nav[aria-label="Builder tools"]').getByText(name, { exact: true }).first().click();
+  /** Builder's Start, where a new app begins: the sidebar's New app. */
+  const start = async () => {
+    const asks = builder.getByRole("heading", { name: "What do you want to make?" });
+    if (!(await asks.isVisible())) await page.getByRole("button", { name: /^New app/ }).first().click();
+    await asks.waitFor();
+  };
   await pictured("draft", "draft: the Agent calls builder.draft.create.v1, the packed worker writes a draft, and nothing is installed", async () => {
     await openAgent();
     assert.equal(await page.locator('iframe[data-item][title="Builder"]').count(), 0, "Builder's view was never opened, so only its worker can write");
@@ -472,14 +478,13 @@ try {
   const takeKeys = () => builder.locator("li.rp-take").evaluateAll((all) => all.map((li) => li.getAttribute("data-take")));
   await pictured("rapid", "rapid: off there is no Rapid; on, one sentence gives four takes, More like this replaces the others, Use this one becomes the draft", async () => {
     await openApp("Builder");
-    await pane("Set up your app");
-    await builder.locator('section[aria-label="Draft with Agent"]').waitFor();
+    await start();
     assert.equal((await settingsOf(BUILDER)).labsRapid ?? false, false, "the setting starts off");
-    assert.equal(await builder.getByRole("button", { name: "Rapid", exact: true }).count(), 0, "off: no Rapid button beside the draft bar");
+    assert.equal(await builder.getByRole("button", { name: "Rapid", exact: true }).count(), 0, "off: no Rapid button on Start");
 
     await setLab("rapid", BUILDER, "labsRapid", true);
     await openApp("Builder");
-    await pane("Set up your app");
+    await start();
     await builder.getByRole("button", { name: "Rapid", exact: true }).click();
     const rapid = builder.locator('section[aria-label="Rapid"]');
     await rapid.locator("#rp-in").fill("A habit tracker with a weekly chart");
