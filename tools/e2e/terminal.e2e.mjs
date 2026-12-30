@@ -43,6 +43,9 @@ try {
       await waitBuffer(PROMPT);
       const kind = await pane.getAttribute("data-renderer");
       console.log(`  default renderer in this run: ${kind}${kind === "dom" ? " (no GPU here: the DOM renderer, not WebGL, was exercised)" : ""}`);
+      // The card of things to try lies over the screen until the first key: put away, so only the terminal's own ink is counted.
+      await v.frame.getByRole("button", { name: "Hide things to try" }).click();
+      await v.frame.getByRole("button", { name: "Hide things to try" }).waitFor({ state: "detached" });
       const screen = pane.locator(".xterm-screen");
       const before = await ink(v.page, screen);
       assert.ok(before > 0, "the screen is blank while the buffer holds a prompt");
@@ -151,8 +154,8 @@ try {
     // next frame: read it the way every other screen read here does (waitText), not once at the instant "Ended" appears.
     await waitText(f, /process exited with code 3/);
     await snap(p, "terminal-ended");
-    // The pane header's "Close this session" went with tabs (10aec62c): the active tab's close button closes its session.
-    await f.click('[role="tab"][aria-selected="true"] .tclose');
+    // The pane header's "Close this session" went with tabs (10aec62c): the close button beside the active tab closes its session.
+    await f.click('[role="tab"][aria-selected="true"] + .tclose');
     await f.waitForFunction(() => document.querySelectorAll(".srow").length === 2);
   });
 
