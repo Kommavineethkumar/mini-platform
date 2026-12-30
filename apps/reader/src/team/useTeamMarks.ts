@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabScope } from "@mini/sdk";
 import { sha256Hex } from "../review";
+import { onTop } from "../stored";
 import type { DocState, ReaderSession } from "../session";
 import { cannotAdd, addExcerpt, excerptId, readStudy, type Excerpt } from "../study/model";
 import type { StudyApi } from "../study/useStudy";
@@ -119,8 +120,8 @@ export function useTeamMarks(p: TeamDeps): TeamState {
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const keep = useCallback((d: string, fn: (k: Kept) => Kept): Promise<void> => {
     const run = writes.current.then(async () => {
-      const key = keptKey(scope.key, d), next = fn(readKept(await readKv(key, workspace)));
-      await mini.kv.set(key, { v: 1, ...next }, workspace);
+      let next: Kept = {};
+      await onTop(mini.kv, keptKey(scope.key, d), workspace, (raw) => { next = fn(readKept(raw)); return { v: 1, ...next }; });
       if (now.current.doc === d || now.current.doc === null) setHeld({ doc: d, kept: next });
     });
     writes.current = run.catch(() => {});

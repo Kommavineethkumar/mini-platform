@@ -7,6 +7,7 @@ import { mini } from "@mini/sdk";
 import { reducedMotion } from "@mini/kit";
 import type { Term } from "../labs/terms";
 import { read, useActionsHere } from "../neighbours/client";
+import { onTop } from "../stored";
 import type { Step } from "./known";
 import {
   ACTIONS, FLASHCARDS_APP, LIMITS, WANTED, allKnown, cardOf, cardWords, deckName, isOurs, learnKey, learnable, match, movedOn, plain, readAdded, readDeck, readDecks, readLink, sameLink, STEP_WORDS, wordCount, writeLink,
@@ -108,10 +109,7 @@ export function useLearn(deps: LearnDeps): Learn {
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   /** Written on top of what is stored now, one write after another, so another Reader pane's words are kept. */
   const change = useCallback((to: string, ws: string, fn: (stored: Link | null) => Link): Promise<void> => {
-    const run = writes.current.then(async () => {
-      const stored = readLink(await mini.kv.get(to, ws)), next = fn(stored);
-      if (!stored || !sameLink(stored, next)) await mini.kv.set(to, writeLink(next), ws);
-    });
+    const run = writes.current.then(() => onTop(mini.kv, to, ws, (raw) => { const stored = readLink(raw), next = fn(stored); return stored && sameLink(stored, next) ? undefined : writeLink(next); }));
     writes.current = run.catch(() => {});
     return run;
   }, []);

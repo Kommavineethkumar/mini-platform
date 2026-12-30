@@ -7,6 +7,7 @@ import type { Context } from "@mini/types";
 import { read } from "../neighbours/client";
 import type { Placed } from "../passageSeek";
 import type { DocState, ReaderSession } from "../session";
+import { onTop } from "../stored";
 import { ACTIONS, boardHere, eventStatuses, eventsToAsk, READER_APP, taskStatuses, TASKS_MAX, type Status } from "./apps";
 import { passKey, readMarks, withMark, writeMarksOver, type Mark } from "./model";
 import { PASS_TASK } from "./switch";
@@ -64,8 +65,8 @@ export function useMarks({ session, s, here, moves, problem }: { session: Reader
   const writes = useRef<Promise<unknown>>(Promise.resolve());
   const change = useCallback((to: Shelf, fn: (m: readonly Mark[]) => readonly Mark[]): Promise<void> => {
     const run = writes.current.then(async () => {
-      const raw = await mini.kv.get(to.key, to.workspace), stored = readMarks(raw), next = fn(stored);
-      if (next !== stored) await mini.kv.set(to.key, writeMarksOver(raw, next), to.workspace);
+      let next: readonly Mark[] = NONE;
+      await onTop(mini.kv, to.key, to.workspace, (raw) => { const stored = readMarks(raw); next = fn(stored); return next === stored ? undefined : writeMarksOver(raw, next); });
       if (now.current.key === to.key) setHeld({ key: to.key, marks: next });
     });
     writes.current = run.catch(() => {});

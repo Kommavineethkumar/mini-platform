@@ -23,3 +23,23 @@ export function leftOut(stored: unknown, list: string, read: Iterable<string>): 
   const ids = new Set<unknown>(read);
   return rows.filter((r) => r !== null && !ids.has((r as { id?: unknown }).id));
 }
+
+interface SwapKv {
+  get(key: string, workspace?: string): Promise<unknown>;
+  set(key: string, value: unknown, workspace?: string): Promise<unknown>;
+  compareExchange?(key: string, expected: unknown, replacement: unknown, workspace?: string): Promise<boolean | undefined>;
+}
+/**
+ * Writes what `make` says of what is stored now, and asks it again when another Reader pane wrote in between, so that panes keep each
+ * other's. `undefined` writes nothing.
+ */
+export async function onTop(kv: SwapKv, key: string, workspace: string, make: (raw: unknown) => unknown): Promise<void> {
+  for (let i = 0; i < 6; i++) {
+    const raw = await kv.get(key, workspace), next = make(raw);
+    if (next === undefined) return;
+    const done = await kv.compareExchange?.(key, raw ?? undefined, next, workspace);
+    if (done === undefined) await kv.set(key, next, workspace); // a host from before swaps
+    if (done !== false) return;
+  }
+  throw new Error("Another Reader pane kept changing this. Try again.");
+}

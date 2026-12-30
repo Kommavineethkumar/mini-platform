@@ -2,6 +2,7 @@
 // change is made on top of what is stored now, one after another, so that two Reader panes keep each other's.
 import { mini } from "@mini/sdk";
 import { keepSitting, readSittings, sitKey, sittingPath, writeSittings, type Planned, type Sitting } from "./model";
+import { mustRead, onTop } from "../stored";
 import { NO_PACE, PACE_KEY, readPace, type Pace } from "./pace";
 
 export const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
@@ -10,7 +11,7 @@ export const loadSittings = async (workspace: string): Promise<Sitting[]> => rea
 
 let writes: Promise<unknown> = Promise.resolve();
 function change(workspace: string, fn: (items: Sitting[]) => Sitting[]): Promise<void> {
-  const done = writes.then(async () => { await mini.kv.set(sitKey(workspace), writeSittings(fn(await loadSittings(workspace))), workspace); });
+  const done = writes.then(() => onTop(mini.kv, sitKey(workspace), workspace, (raw) => { mustRead(raw); return writeSittings(fn(readSittings(raw))); }));
   writes = done.catch(() => { /* the next one still goes */ });
   return done;
 }

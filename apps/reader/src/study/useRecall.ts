@@ -8,7 +8,7 @@ import {
   EMPTY_RECALL, dueNow, nextDue, nextWords, rate, readRecall, recallKey, strength, waitWords, writeRecallOver,
   type Grade, type Recall, type Strength,
 } from "./recall";
-import { isUnread, UNREAD } from "../stored";
+import { isUnread, onTop, UNREAD } from "../stored";
 import type { StudyApi } from "./useStudy";
 import type { ScrollerStudy } from "../view/PageScroller";
 
@@ -120,9 +120,8 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     if (!k || !where || !ws) return;
     setLoaded((l) => (l && l.key === where ? { key: where, recall: { ...l.recall, [id]: rate(l.recall[id], g, at) } } : l));
     writes.current = writes.current.then(async () => {
-      const raw = await k.get(where, ws), stored = readRecall(raw);
-      const next = { ...stored, [id]: rate(stored[id], g, at) };
-      await k.set(where, writeRecallOver(raw, next), ws);
+      let next: Recall = EMPTY_RECALL;
+      await onTop(k, where, ws, (raw) => { const stored = readRecall(raw); next = { ...stored, [id]: rate(stored[id], g, at) }; return writeRecallOver(raw, next); });
       if (keyRef.current === where) setLoaded({ key: where, recall: next });
     }).catch((e: unknown) => { depsRef.current.tell(isUnread(e) ? UNREAD : "Couldn't save that review. It will come back next time."); });
   }, []);
