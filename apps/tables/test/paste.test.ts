@@ -26,6 +26,17 @@ describe("cells from the clipboard", () => {
     expect((window as { ran?: number }).ran).toBeUndefined();
   });
 });
+describe("a large or an uneven table from the clipboard", () => {
+  it("is read whole, or not at all with a word why", () => {
+    const line = "1\t2\t3\t4\t5\t6\t7\t8\t9\t10", made = read(Array.from({ length: 30_000 }, () => line).join("\n"));
+    expect([made?.rows.length, made?.rows.at(-1)]).toEqual([30_000, line.split("\t")]);
+    expect(() => read("1\t2\n".repeat(60_000))).toThrow("That is too much to paste at once. Save it as a CSV file, then open that file.");
+  });
+  it("keeps every cell under its own heading where one goes over several rows", () => {
+    const html = '<table><tr><th>City</th><th>Year</th><th>People</th></tr><tr><td rowspan="2">Rome</td><td>2024</td><td>10</td></tr><tr><td>2025</td><td>11</td></tr><tr><td>Oslo</td><td rowspan="2">2025</td><td>7</td></tr><tr><td>Bern</td><td>5</td></tr></table>';
+    expect(read("City\tYear\tPeople\nRome\t2024\t10\n2025\t11\nOslo\t2025\t7\nBern\t5", html)).toEqual({ columns: ["City", "Year", "People"], rows: [["Rome", "2024", "10"], ["", "2025", "11"], ["Oslo", "2025", "7"], ["Bern", "", "5"]] });
+  });
+});
 describe("a table handed over", () => {
   it("is cut to text of a size, and its address to a site", () => {
     const m = readGiven({ name: " A\n b ", columns: ["x\u0000", 3], rows: [["1", null, "extra"], [{ a: 1 }]], source: { url: "javascript:alert(1)", title: "T", at: -5, part: true } }, 1000);
