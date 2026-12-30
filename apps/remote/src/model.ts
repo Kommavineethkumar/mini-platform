@@ -44,6 +44,9 @@ export const STATUS_MAX_CHARS = 24;
 
 export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
+/** An error with the code a program is told it by (docs/dev/CONVENTIONS.md). */
+export const failWith = (code: "invalid_input" | "not_found" | "conflict", message: string): Error => Object.assign(new Error(message), { code });
+
 /** Cut to `n` characters (by code point), ending with an ellipsis when cut. */
 export function clip(text: string, n: number): string {
   const chars = [...text];
@@ -270,6 +273,15 @@ export function normalizePref(v: unknown, followByDefault = true, defaultSource:
   return withSource({ appId, followActive: followActive || !appId }, followSource);
 }
 
+/** Why `remote.focus.v1` cannot be done, or null: an app that is not there would leave Remote on another one, answered as done. */
+export function focusRefused(apps: readonly RemoteAppDescriptor[], input: unknown): Error | null {
+  const id = isObj(input) && input.followActive !== true ? input.appId : undefined;
+  if (id === undefined || id === null) return null;
+  if (typeof id !== "string" || !id) return failWith("invalid_input", '"appId" must be an app id such as dev.mini.notes, or null');
+  if (id === REMOTE_APP_ID) return failWith("invalid_input", "Remote cannot control itself. Give another app as appId.");
+  return apps.length && !apps.some((a) => a.id === id && hasControls(a)) ? failWith("not_found", `No app here has the id ${id}.`) : null;
+}
+
 /** Apply the `remote.focus.v1` input to a preference. */
 export function applyFocusInput(pref: FocusPref, input: unknown): FocusPref {
   const i = isObj(input) ? input : {};
@@ -422,7 +434,7 @@ export function normalizePins(v: unknown): Pins {
  */
 export function pinsOver(raw: unknown, next: Pins): Pins {
   if (raw === undefined || raw === null) return next;
-  const unread = () => new Error("Your pinned actions could not be read. Nothing was changed, and what was kept is still there. An update of Mini may bring them back.");
+  const unread = () => failWith("conflict", "Your pinned actions could not be read. Nothing was changed, and what was kept is still there. An update of Mini may bring them back.");
   if (!isObj(raw)) throw unread();
   const odd = Object.entries(raw).filter(([, ids]) => ids !== null && !Array.isArray(ids));
   if (odd.some(([app]) => next[app])) throw unread();
@@ -436,8 +448,8 @@ export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: 
   const want = pinned ?? !has;
   const next: Pins = { ...pins };
   if (want && !has) {
-    if (cur.length >= MAX_PINS_PER_APP) throw new Error(`At most ${MAX_PINS_PER_APP} pins per app. Unpin one first.`);
-    if (!pins[appId] && Object.keys(pins).length >= MAX_PINNED_APPS) throw new Error("Too many apps have pins. Unpin some first.");
+    if (cur.length >= MAX_PINS_PER_APP) throw failWith("conflict", `At most ${MAX_PINS_PER_APP} pins per app. Unpin one first.`);
+    if (!pins[appId] && Object.keys(pins).length >= MAX_PINNED_APPS) throw failWith("conflict", "Too many apps have pins. Unpin some first.");
     next[appId] = [...cur, actionId];
   } else if (!want && has) {
     const left = cur.filter((x) => x !== actionId);

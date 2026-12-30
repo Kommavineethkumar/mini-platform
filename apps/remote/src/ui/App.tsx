@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useExit, useFocusScope } from "@mini/kit";
 import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
-import { isObj, layoutFor, resolveTarget, type Layout } from "../model";
+import { focusRefused, isObj, layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
@@ -108,6 +108,8 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
   useEffect(() => {
     if (!mini) return;
     return mini.handle("remote.focus.v1", (input: unknown) => {
+      const refused = focusRefused(snapRef.current.apps, input);
+      if (refused) throw refused;
       const p = applyRef.current(input);
       return {
         focusedAppId: resolveTarget(snapRef.current, p).app?.id ?? null,

@@ -4,7 +4,7 @@ import type { LauncherAnswer } from "@mini/types/launcher";
 import { PAGES_KEY, emptyDoc, pagesAnswer, readPages, type PagesDoc } from "./pages/model";
 import { appsFrom, buttonScreen, buttonSearch } from "./pages/keys/rows";
 import {
-  PINS_KEY, PREFS_KEY, SUMMARY_KEY, isObj, normalizePins, normalizePref, normalizeSummary, pinsOver, shortcutsWidget, statusLine, togglePin,
+  PINS_KEY, PREFS_KEY, SUMMARY_KEY, failWith, isObj, normalizePins, normalizePref, normalizeSummary, pinsOver, shortcutsWidget, statusLine, togglePin,
   type StatusLine,
 } from "./model";
 
@@ -35,10 +35,10 @@ const ID = /^[A-Za-z0-9._:-]{1,120}$/;
 export default defineWorker<Actions>({
   async "remote.pin.v1"(input, ctx) {
     const i: Record<string, unknown> = isObj(input) ? input : {};
-    if (typeof i.appId !== "string" || !ID.test(i.appId)) throw new Error('"appId" must be an app id such as dev.mini.notes');
-    if (typeof i.actionId !== "string" || !ID.test(i.actionId)) throw new Error('"actionId" must be an action id such as notes.create.v1');
-    if (i.pinned !== undefined && typeof i.pinned !== "boolean") throw new Error('"pinned" must be true or false');
-    if (i.appId === REMOTE_APP_ID) throw new Error("Remote's own actions cannot be pinned.");
+    if (typeof i.appId !== "string" || !ID.test(i.appId)) throw failWith("invalid_input", '"appId" must be an app id such as dev.mini.notes');
+    if (typeof i.actionId !== "string" || !ID.test(i.actionId)) throw failWith("invalid_input", '"actionId" must be an action id such as notes.create.v1');
+    if (i.pinned !== undefined && typeof i.pinned !== "boolean") throw failWith("invalid_input", '"pinned" must be true or false');
+    if (i.appId === REMOTE_APP_ID) throw failWith("invalid_input", "Remote's own actions cannot be pinned.");
     // A read that failed stops here: taken as "no pins", it would cost the ones that are there.
     const raw = (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: PINS_KEY }))?.value;
     const pins = togglePin(normalizePins(raw), i.appId, i.actionId, i.pinned ?? true);
