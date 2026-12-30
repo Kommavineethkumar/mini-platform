@@ -115,3 +115,13 @@ it("says so when projects cannot be read, and tries again", async () => {
   expect(said()).toContain("Your projects could not be read. The storage is full.");
   mocks.fail = ""; await press("Try again"); expect(said()).toContain("See what a piece of work took");
 });
+it("saves only what was changed in the form, and leaves what was written elsewhere meanwhile", async () => {
+  make("Book"); await open(); await key("p", { code: "KeyP", altKey: true }); await press("BBook");
+  await press("More for Book"); await press("Edit");
+  store.set("capital.projects.Book", { ...projects()[0], goal: "Sent to the printer", due: "2027-02-01" });
+  await type("Name", "The book"); await press("Save");
+  expect(projects()).toMatchObject([{ name: "The book", goal: "Sent to the printer", due: "2027-02-01" }]);
+  // Nothing changed is nothing to save.
+  await press("More for The book"); await press("Edit"); await press("Save");
+  expect(document.querySelector("[role=dialog]")).toBeNull(); expect(host.querySelector("p.error")).toBeNull();
+});

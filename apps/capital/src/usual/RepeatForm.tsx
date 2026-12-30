@@ -17,7 +17,8 @@ export function RepeatForm({ hour, repeat, from, hours, now, today, lookedAt, li
   /** The planned hour that is to repeat; or the repeat that changes from `from` on. */ hour?: Row; repeat?: Repeat; from: string;
   hours: Row[]; now: Date; today: string; lookedAt: number; links: Links; act: Act; onDone: () => void; onCancel: () => void;
 }) {
-  const start = from > today ? from : today, was = { intention: String(repeat?.intention ?? hour?.intention ?? ""), startTime: String(repeat?.startTime ?? hour?.startTime ?? "") };
+  // The repeat can be read again while this is open, so what was changed is told from it as it was opened.
+  const start = from > today ? from : today, [was] = useState(() => ({ intention: String(repeat?.intention ?? hour?.intention ?? ""), startTime: String(repeat?.startTime ?? hour?.startTime ?? ""), weekdays: repeat?.weekdays, until: repeat?.until }));
   const [intention, setIntention] = useState(was.intention), [time, setTime] = useState(was.startTime);
   const [weekdays, setWeekdays] = useState<number[]>(() => repeat?.weekdays ?? [weekdayOf(from)]);
   const [until, setUntil] = useState(() => (repeat && repeat.until >= start ? repeat.until : addDays(start, 27)));
@@ -30,7 +31,7 @@ export function RepeatForm({ hour, repeat, from, hours, now, today, lookedAt, li
   }, []);
 
   const good = /^\d{4}-\d{2}-\d{2}$/.test(until) && until >= start && until <= addDays(start, REPEAT_DAYS), words = intention.trim();
-  const patch: RepeatPatch = { ...(words !== was.intention ? { intention: words } : {}), ...(time !== was.startTime ? { startTime: time } : {}), ...(repeat && JSON.stringify(weekdays) !== JSON.stringify(repeat.weekdays) ? { weekdays } : {}), ...(repeat && until !== repeat.until ? { until } : {}) };
+  const patch: RepeatPatch = { ...(words !== was.intention ? { intention: words } : {}), ...(time !== was.startTime ? { startTime: time } : {}), ...(repeat && JSON.stringify(weekdays) !== JSON.stringify(was.weekdays) ? { weekdays } : {}), ...(repeat && until !== was.until ? { until } : {}) };
   const change = useMemo(() => (repeat && good && weekdays.length ? planChange(repeat, hours, from, patch, today) : null), [repeat, hours, from, today, JSON.stringify(patch), good]);
   // The days that get a new hour: all of them for a new repeat, else the ones its change adds.
   const slots = !good || !weekdays.length || !time ? [] : repeat ? change?.add ?? [] : repeatDates(start, until, weekdays).filter((d) => d !== hour?.date);

@@ -263,11 +263,13 @@ export function App() {
     return { projects: held.projects, of: row => byId.get(projectIdOf(row)), byId: id => byId.get(id), open: showProjects, forNext: byId.has(forNext) ? forNext : "", setForNext, choose: rows => setAsking({ choose: rows }), create: then => setAsking({ form: true, ...(then ? { then } : {}) }) };
   }, [held.projects, forNext]);
   /** Keeps what the form says. The words stay in it when that did not work; why is over the page. */
-  async function saveProject(fields: ProjectFields, more: Row[]): Promise<string> {
+  async function saveProject(fields: Partial<ProjectFields>, more: Row[]): Promise<string> {
     if (!asking || !("form" in asking)) return "";
     const { project, rows, then } = asking, going = { hours: [...more, ...(rows?.hours ?? [])].map(h => h.id), items: (rows?.items ?? []).map(b => b.id) }, n = going.hours.length + going.items.length;
-    const steps = project ? [{ action: "project.update", input: { project: project.id, ...fields } }] : [{ action: "project.add", input: fields }, ...(n ? [{ action: "project.put", input: { project: fields.name, ...going } }] : [])];
-    const done = await actAll(steps, project ? `Saved “${fields.name}”` : `Made “${fields.name}”${n ? ` with ${n === 1 ? "1 thing" : `${n} things`} in it` : ""}`), made = projectNamed(await held.read(), project?.id ?? fields.name);
+    if (project && !Object.keys(fields).length) { setAsking(null); return ""; }
+    const called = fields.name ?? project?.name ?? "";
+    const steps = project ? [{ action: "project.update", input: { project: project.id, ...fields } }] : [{ action: "project.add", input: fields }, ...(n ? [{ action: "project.put", input: { project: called, ...going } }] : [])];
+    const done = await actAll(steps, project ? `Saved “${called}”` : `Made “${called}”${n ? ` with ${n === 1 ? "1 thing" : `${n} things`} in it` : ""}`), made = projectNamed(await held.read(), project?.id ?? called);
     if (!done) return "This could not be saved. What you wrote is still here, so you can try again.";
     setAsking(null);
     if (made && then) then(made.id); else if (made && !project && !rows) showProjects(made.id);

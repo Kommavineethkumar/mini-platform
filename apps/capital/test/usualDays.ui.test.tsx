@@ -30,6 +30,8 @@ vi.mock("@mini/sdk", async (orig) => {
 });
 import { App } from "../src/App";
 import { addDays } from "../src/planTimes";
+import type { Repeat } from "../src/usual/model";
+import { RepeatForm } from "../src/usual/RepeatForm";
 
 const TODAY = "2026-12-22", on = (n: number) => addDays(TODAY, n); // a Tuesday
 const root = document.body.appendChild(document.createElement("div"));
@@ -141,4 +143,24 @@ it("says when they cannot be read, and that a change was not saved", async () =>
   await press("Start from today"); await submit(".ud-edit form");
   expect(plain(root.querySelector(".error")?.textContent)).toContain("full");
   expect(root.querySelector(".ud-edit")).not.toBeNull();
+});
+
+it("saves only what was changed of a usual day, and leaves what changed elsewhere meanwhile", async () => {
+  const hours = [{ id: "h1", startTime: "09:00", intention: "Write", category: "Learning", workMode: "human", expectedOutput: "" }], day = { id: "u1", name: "Workday", place: 1, hours, updatedAt: "2026-12-01T00:00:00Z" };
+  host.store.set("capital.usualdays.u1", day); seed(TODAY, "09:00", "Write");
+  await open(); await press("Usual days"); await press("Edit Workday").catch(async () => { await press("More for Workday"); await press("Edit"); });
+  host.store.set("capital.usualdays.u1", { ...day, hours: [...hours, { ...hours[0], id: "h2", startTime: "11:00", intention: "Call" }] });
+  await type(root.querySelector(".ud-edit .ud-name input"), "Office"); await submit(".ud-edit form");
+  expect(host.store.get("capital.usualdays.u1")).toMatchObject({ name: "Office", hours: [{ intention: "Write" }, { intention: "Call" }] });
+});
+
+it("a repeating hour that got another time elsewhere keeps it when only its words are changed", async () => {
+  const repeat = { id: "r1", intention: "Write", startTime: "09:00", category: "Learning", workMode: "human", expectedOutput: "", weekdays: [2], from: on(-7), until: on(14) } as Repeat;
+  const hours = [0, 7, 14].map((n) => ({ id: `h${n}`, date: on(n), startTime: "09:00", intention: "Write", category: "Learning", workMode: "human", expectedOutput: "", status: "planned", repeatId: "r1", repeatDate: on(n) }));
+  const asked: object[] = [], form = (rule: Repeat) => <RepeatForm repeat={rule} from={TODAY} hours={hours} now={new Date()} today={TODAY} lookedAt={0} links={{}} act={async (_a, input) => { asked.push(input); return true; }} onDone={() => {}} onCancel={() => {}}/>;
+  await act(async () => render(form(repeat), root)); await settle();
+  await type(root.querySelector(".ud-rep-what input"), "Write the book");
+  await act(async () => render(form({ ...repeat, startTime: "10:00", until: on(21) }), root)); await settle();
+  await submit(".ud-rep");
+  expect(asked).toEqual([{ id: "r1", from: TODAY, intention: "Write the book", leaveOut: [] }]);
 });

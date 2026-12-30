@@ -16,7 +16,7 @@ export function UsualDayEdit({ day, hours, name: given = "", days, act, onDone, 
   const free = (n: string) => (days.some((d) => sameName(d.name, n)) ? "" : n);
   const [name, setName] = useState(day?.name ?? free(given)), [rows, setRows] = useState<UsualHour[]>(() => day?.hours ?? (hours?.length ? hours : [line("09:00")]));
   const [opened, setOpened] = useState(""), [asking, setAsking] = useState(false), [tried, setTried] = useState(false), [busy, setBusy] = useState(false);
-  const [first] = useState(() => written(name, rows)), list = useRef<HTMLOListElement>(null), box = useRef<HTMLInputElement>(null);
+  const [first] = useState(() => written(name, rows)), [was] = useState({ name, rows }), list = useRef<HTMLOListElement>(null), box = useRef<HTMLInputElement>(null);
   const changed = written(name, rows) !== first, kept = usualHours(rows), over = overlapping(kept);
   useUnsaved(changed);
   useListMotion(list, rows.map((r) => r.id), { layout: opened });
@@ -28,12 +28,14 @@ export function UsualDayEdit({ day, hours, name: given = "", days, act, onDone, 
   const add = () => { const next = line(nextStart(rows)); setRows([...rows, next]); requestAnimationFrame(() => input(next.id)?.focus()); };
   const drop = (id: string, at: number) => { const left = rows.filter((r) => r.id !== id); setRows(left); focusSoon(() => (left.length ? input(left[Math.min(at, left.length - 1)]?.id ?? "") : list.current?.parentElement?.querySelector<HTMLElement>(".ud-add"))); };
   const leave = () => (changed ? setAsking(true) : onCancel());
+  /** Only what was changed goes along for one that is there, so its hours stay as another window left them when only its name is new. */
   const save = async () => {
     setTried(true);
     if (wrong || busy) return;
+    if (day && !changed) { onDone(); return; }
     setBusy(true);
     const words = name.trim();
-    if (await act("usualday.save", { ...(day ? { id: day.id } : {}), name: words, hours: kept }, `${day ? "Saved" : "Kept"} “${words}”`)) onDone(); else setBusy(false);
+    if (await act("usualday.save", { ...(day ? { id: day.id } : {}), ...(!day || words !== was.name ? { name: words } : {}), ...(!day || written("", rows) !== written("", was.rows) ? { hours: kept } : {}) }, `${day ? "Saved" : "Kept"} “${words}”`)) onDone(); else setBusy(false);
   };
   return <section class="ud-edit"><form noValidate onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !asking) { e.preventDefault(); leave(); } }}>
     <label class="ud-name">Name<input ref={box} value={name} maxLength={NAME_MAX} placeholder="Workday" aria-invalid={tried && (!name.trim() || taken)} onInput={(e) => setName(e.currentTarget.value)}/></label>
