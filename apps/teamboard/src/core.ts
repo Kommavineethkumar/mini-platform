@@ -370,6 +370,9 @@ export function serverAssignee(input: string): string | undefined {
   return parseAddress(s) ?? undefined;
 }
 
+/** A no that whoever asked can put right. Without a code an action's caller reads it as Board being broken (docs/dev/CONVENTIONS.md, "Error codes"). */
+const wrong = (message: string, code: "invalid_input" | "not_found" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+
 /**
  * Resolves what an agent typed into an assignee: `me`, `unassigned`/`none`/empty, an address (`user:<id>`, `bot:<owner>/<bot>`),
  * `agent:<name>`, an email, a full name, or a first name that is unique on the board. `undefined` means "leave as is".
@@ -379,23 +382,23 @@ export function resolveAssignee(input: unknown, people: Person[], meId: string):
   if (input === null) return null;
   const person = (id: string) => {
     const a = userAddress(id);
-    if (!a) throw new Error(`"${id}" is not a person's id.`);
+    if (!a) throw wrong(`"${id}" is not a person's id.`);
     return a;
   };
   if (typeof input === "object") {
     const o = input as { kind?: unknown; id?: unknown; name?: unknown };
     if (o.kind === "agent" && typeof o.name === "string" && o.name.trim()) return { kind: "agent", name: o.name.trim() };
     if (o.kind === "user" && typeof o.id === "string") return person(o.id);
-    throw new Error('"assignee" must be a name, an email, "me", an address, "agent:<name>" or "unassigned".');
+    throw wrong('"assignee" must be a name, an email, "me", an address, "agent:<name>" or "unassigned".');
   }
-  if (typeof input !== "string") throw new Error('"assignee" must be a string.');
+  if (typeof input !== "string") throw wrong('"assignee" must be a string.');
   const s = input.trim();
   const l = s.toLowerCase();
   if (!s || l === "unassigned" || l === "none" || l === "nobody") return null;
   if (l === "me" || l === "myself") return person(meId);
   if (l.startsWith("agent:")) {
     const name = s.slice(6).trim();
-    if (!name) throw new Error('Say which agent: "agent:<name>".');
+    if (!name) throw wrong('Say which agent: "agent:<name>".');
     return { kind: "agent", name };
   }
   const address = parseAddress(s);
@@ -404,8 +407,8 @@ export function resolveAssignee(input: unknown, people: Person[], meId: string):
   const found = exact.length ? exact : people.filter((p) => p.name.toLowerCase().split(/\s+/)[0] === l);
   if (found.length === 1) return person(found[0].id);
   const names = people.map((p) => p.name).join(", ") || "nobody";
-  if (found.length > 1) throw new Error(`More than one person matches "${s}". Use an email address. People on this board: ${names}.`);
-  throw new Error(`There is nobody called "${s}" on this board. People on this board: ${names}. Use "agent:<name>" for an agent.`);
+  if (found.length > 1) throw wrong(`More than one person matches "${s}". Use an email address. People on this board: ${names}.`);
+  throw wrong(`There is nobody called "${s}" on this board. People on this board: ${names}. Use "agent:<name>" for an agent.`, "not_found");
 }
 
 // ---------------------------------------------------------------- dates
@@ -505,28 +508,28 @@ function slimAssignee(t: Assigned): string | null {
 /** The open milestone a person or agent named, by its id or its name. `null` for none; `undefined` means "leave as is". */
 export async function resolveMilestone(input: unknown, read: () => Promise<Milestone[]>): Promise<string | null | undefined> {
   if (input === undefined || input === null) return input;
-  if (typeof input !== "string") throw new Error('"milestone" must be a milestone’s id or name.');
+  if (typeof input !== "string") throw wrong('"milestone" must be a milestone’s id or name.');
   const want = input.trim(), open = want ? (await read()).filter((m) => m.status !== "closed") : [];
   if (!want) return null;
   const byId = open.find((m) => m.id === want), named = open.filter((m) => m.title.trim().toLowerCase() === want.toLowerCase());
   if (byId) return byId.id;
-  if (named.length > 1) throw new Error(`More than one milestone is called "${want}". Use its id, from teamboard.fields.list.v1.`);
+  if (named.length > 1) throw wrong(`More than one milestone is called "${want}". Use its id, from teamboard.fields.list.v1.`);
   if (named[0]) return named[0].id;
-  throw new Error(`There is no open milestone "${want}" on this board. Milestones: ${open.map((m) => m.title).join(", ") || "none yet (they are added in Board)"}.`);
+  throw wrong(`There is no open milestone "${want}" on this board. Milestones: ${open.map((m) => m.title).join(", ") || "none yet (they are added in Board)"}.`, "not_found");
 }
 
 /** How risky an agent or app says a task is; anything but the three words is refused. */
 export function riskOf(v: unknown): Risk | undefined {
   if (v === undefined) return undefined;
   const risk = (["low", "medium", "high"] as const).find((r) => typeof v === "string" && r === v.trim().toLowerCase());
-  if (!risk) throw new Error('"risk" must be low, medium or high.');
+  if (!risk) throw wrong('"risk" must be low, medium or high.');
   return risk;
 }
 
 /** Column id for what a person or agent typed: an id (`doing`) or a name (`In progress`), any case. */
 export function resolveColumn(columns: Column[], input: unknown): string | undefined {
   if (input === undefined || input === null || input === "") return undefined;
-  if (typeof input !== "string") throw new Error('"column" must be a string.');
+  if (typeof input !== "string") throw wrong('"column" must be a string.');
   const l = input.trim().toLowerCase();
   const hit = columns.find((c) => c.id.toLowerCase() === l) ?? columns.find((c) => c.name.toLowerCase() === l);
   if (!hit) throw Object.assign(new Error(`This board has no column "${input}". Columns: ${columns.map((c) => c.name).join(", ")}.`), { code: "not_found", detail: { reason: "no_column", column: input.trim() } });
@@ -682,7 +685,7 @@ export function matchesField(def: FieldDef, values: FieldValues | undefined, wan
 export function matchesFieldFilter(defs: FieldDef[], values: FieldValues | undefined, filter: Record<string, unknown>, people: Person[] = []): boolean {
   return Object.entries(filter).every(([key, want]) => {
     const def = findField(defs, key);
-    if (!def) throw new Error(`This board has no field "${key}". Fields: ${defs.map((d) => d.name).join(", ") || "none"}.`);
+    if (!def) throw wrong(`This board has no field "${key}". Fields: ${defs.map((d) => d.name).join(", ") || "none"}.`);
     return matchesField(def, values, want, people);
   });
 }

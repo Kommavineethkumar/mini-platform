@@ -79,6 +79,19 @@ describe("teamboard.task.create.v1", () => {
     expect(await list()).toBeUndefined();
   });
 
+  it("answers what the caller got wrong with a code it can put right, never as a fault of Board", async () => {
+    const p = fakePortal({ fields: [{ id: "points", name: "Points", type: "number" }] }), ctx = p.ctxFor();
+    const { task } = await create({ title: "A" }, ctx), code = (e: unknown) => (e as { code?: string }).code;
+    const wrong: [object, string][] = [[{ assignee: "Zed" }, "not_found"], [{ assignee: "agent:" }, "invalid_input"], [{ milestone: "Beta" }, "not_found"], [{ risk: "very" }, "invalid_input"], [{ column: "Nope" }, "not_found"]];
+    for (const [input, want] of wrong) {
+      expect(await create({ title: "B", ...input } as never, ctx).then(() => "made", code), JSON.stringify(input)).toBe(want);
+      expect(await update({ id: task.id, ...input } as never, ctx).then(() => "saved", code), JSON.stringify(input)).toBe(want);
+    }
+    expect(await list({ assignee: "Zed" }, ctx).then(() => "listed", code)).toBe("not_found");
+    expect(await list({ fields: { Nope: 1 } }, ctx).then(() => "listed", code)).toBe("invalid_input");
+    expect(p.tasks).toHaveLength(1);
+  });
+
   it("says who acted: external agents and the built-in agent are recorded, people are not", async () => {
     const p = fakePortal();
     await create({ title: "From Claude" }, p.ctxFor({ kind: "external", agentId: "ag_1", name: "Claude Code" }));
