@@ -9,7 +9,7 @@ Two transports are available:
 | stdio: `mini mcp` | The client starts a local command (Claude Code, Codex, Cursor) | `mini mcp [--name "<agent name>"] [--compact]` |
 | Streamable HTTP | The client connects to a URL | `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <agent token>` |
 
-Mini must be running (the desktop app or `mini serve`) for a call to work. `mini mcp` finds it through `<profile>/runtime.json`, which it reads again for each call: it may start before Mini, and it goes on when you close Mini and open it again, on another port too. While Mini is closed the agent sees only the core tools and a call answers "Mini is not running. Start Mini, then try again."; when Mini is there the agent hears that the tools changed. The profile is `$MINI_HOME`, or `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. The default port is 7410.
+Mini must be running (the desktop app or `mini serve`) for a call to work. `mini mcp` finds it through `<profile>/runtime.json`, which it reads again for each call: it may start before Mini, and it goes on when you close Mini and open it again, on another port too. While Mini is closed or locked the agent sees only the core tools, and a call says so and what to do; when Mini is there the agent hears that the tools changed. The profile is `$MINI_HOME`, or `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. The default port is 7410.
 
 ## Claude Code
 

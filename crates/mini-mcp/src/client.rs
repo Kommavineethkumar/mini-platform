@@ -382,7 +382,7 @@ fn token_in(v: &Value) -> Option<String> {
     v.get("token").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from)
 }
 
-/// Mini could not be asked: it is closed, starting, or not itself yet. Anything else that goes wrong is its answer.
+/// Mini could not be asked: it is closed, starting or locked. Anything else that goes wrong is its answer.
 #[derive(Debug)]
 struct Away(String);
 
@@ -419,7 +419,13 @@ impl<'a> Connect<'a> {
     async fn send(&self, method: &str, path: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration) -> anyhow::Result<(u16, Value)> {
         // Looked up for each call: Mini may start again on another port while the card waits.
         let url = discover(self.profile).map_err(|e| Away(e.to_string()))?;
-        send(&self.agent, method, &format!("{url}{path}"), token, body, timeout).await.map_err(|e| Away(format!("Cannot reach Mini at {url}: {e}")).into())
+        let answer = send(&self.agent, method, &format!("{url}{path}"), token, body, timeout).await;
+        let (status, v) = answer.map_err(|e| Away(format!("Cannot reach Mini at {url}: {e}")))?;
+        // Locked: it knows no agent and takes no request until the person opens it.
+        if v["error"]["detail"]["reason"] == "sealed_locked" {
+            bail!(Away("Mini is locked. Unlock Mini, then try again.".into()));
+        }
+        Ok((status, v))
     }
 
     /// The saved token, if Mini still accepts it (removed when Mini rejects it).
@@ -683,10 +689,12 @@ where
 
     // Fast path: Mini is there and the token is saved, so the client's first list is already whole. An answer that is no
     // answer to the request itself (too many agents wait, say) ends the command, and the client shows it.
+    let mut away = NOT_RUNNING.to_string();
     let start = match Connect::new(profile_dir, name, kind).start().await {
         Ok(start) => Some(start),
         Err(e) if e.is::<Away>() => {
             eprintln!("{e}");
+            away = e.to_string();
             None
         }
         Err(e) => return Err(e),
@@ -700,7 +708,7 @@ where
         state: RwLock::new(match &start {
             Some(Ok(t)) => ready(t.clone()),
             Some(Err(_)) => LazyState::Waiting(approve.clone()),
-            None => LazyState::Waiting(NOT_RUNNING.into()),
+            None => LazyState::Waiting(away),
         }),
     });
     let server = Arc::new(McpServer::new(lazy.clone()).with_waiter(lazy.clone()).with_list_changes(lazy.clone()).with_compact(compact));
@@ -729,7 +737,10 @@ where
                 }
                 start = match connect.start().await {
                     Ok(s) => Some(s),
-                    Err(e) if e.is::<Away>() => None,
+                    Err(e) if e.is::<Away>() => {
+                        set(LazyState::Waiting(e.to_string()));
+                        None
+                    }
                     Err(e) => break Err(e),
                 };
             };

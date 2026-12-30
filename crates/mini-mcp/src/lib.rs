@@ -282,6 +282,11 @@ fn rpc_error(id: Value, e: RpcError) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": e.to_value() })
 }
 
+/// Mini runs, and the person has not unlocked it (`locked_error` in mini-store).
+fn is_locked(e: &MiniError) -> bool {
+    e.detail.as_ref().is_some_and(|d| d["reason"] == "sealed_locked")
+}
+
 fn no_actions(e: MiniError) -> RpcError {
     let mut r = RpcError::new(INTERNAL_ERROR, format!("Could not list Mini actions: {}", e.message));
     r.data = Some(json!({ "code": e.code }));
@@ -792,10 +797,10 @@ impl McpServer {
     }
 
     async fn tools_list(&self, actor: &Actor) -> Result<Value, RpcError> {
-        // Mini is closed or starting: the client gets the core tools, as before its approval, and hears of the rest later.
+        // Mini is closed, starting or locked: the client gets the core tools, as before its approval, and hears of the rest later.
         let (actions, reached) = match self.gateway.list_actions(actor.clone()).await {
             Ok(actions) => (actions, true),
-            Err(e) if e.code == ErrorCode::UpstreamError => (vec![], false),
+            Err(e) if e.code == ErrorCode::UpstreamError || is_locked(&e) => (vec![], false),
             Err(e) => return Err(no_actions(e)),
         };
         let core = core_tools();

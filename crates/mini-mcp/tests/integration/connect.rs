@@ -23,6 +23,8 @@ struct Host {
     handed_out: Mutex<bool>,
     connects: Mutex<Vec<Value>>,
     deny: Mutex<bool>,
+    /// Mini runs, and the person has not unlocked it yet.
+    locked: Mutex<bool>,
     /// An app that brings `tables.read.v1` was added.
     tables: Mutex<bool>,
     invoked: Mutex<Vec<InvokeRequest>>,
@@ -48,7 +50,16 @@ fn unauth() -> (StatusCode, Json<Value>) {
     (StatusCode::UNAUTHORIZED, Json(json!({"error": {"code": "unauthenticated", "message": "bad token"}})))
 }
 
+/// As mini-host answers while no key is held (`locked_error` in mini-store).
+fn locked() -> (StatusCode, Json<Value>) {
+    let error = json!({"code": "conflict", "message": "Your data is locked. Unlock Mini to read or save it.", "detail": {"reason": "sealed_locked"}});
+    (StatusCode::CONFLICT, Json(json!({ "error": error })))
+}
+
 async fn actions(State(h): State<Arc<Host>>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    if *h.locked.lock().unwrap() {
+        return locked();
+    }
     if !authed(&h, &headers) {
         return unauth();
     }
@@ -107,11 +118,14 @@ async fn wait(State(h): State<Arc<Host>>, headers: HeaderMap, Path(id): Path<Str
     (StatusCode::OK, Json(json!({"id": id, "kind": "action", "status": "allowed", "expiresAt": 99})))
 }
 
-async fn connect(State(h): State<Arc<Host>>, Json(body): Json<Value>) -> Json<Value> {
+async fn connect(State(h): State<Arc<Host>>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
+    if *h.locked.lock().unwrap() {
+        return locked();
+    }
     h.connects.lock().unwrap().push(body);
     *h.polls.lock().unwrap() = 0;
     *h.handed_out.lock().unwrap() = false;
-    Json(json!({"requestId": "req_c1"}))
+    (StatusCode::ACCEPTED, Json(json!({"requestId": "req_c1"})))
 }
 
 async fn connect_poll(State(h): State<Arc<Host>>, Path(id): Path<String>) -> (StatusCode, Json<Value>) {
@@ -530,4 +544,37 @@ async fn a_yes_after_mini_started_again_connects() {
     *host.yes_after.lock().unwrap() = 0;
     client.until_list_changed().await;
     assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
+}
+
+/// Mini runs but waits to be unlocked. That is no refusal: once it is open the agent connects, and it asks only then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mini_mcp_waits_for_mini_to_be_unlocked() {
+    let (host, port) = start_host().await;
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    *host.locked.lock().unwrap() = true;
+    let mut client = Client::start(profile.path(), "Codex");
+    client.initialize().await;
+    let early = client.call("mini_list_apps").await;
+    assert!(early["content"][0]["text"].as_str().unwrap().contains("Unlock Mini"), "{early}");
+    *host.locked.lock().unwrap() = false;
+    client.until_list_changed().await;
+    assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
+}
+
+/// Mini locks itself (or is locked by hand) while the agent is connected, and is opened again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tools_asked_for_while_mini_was_locked_are_announced_once_it_is_open() {
+    let (host, port) = start_host().await;
+    host.valid_tokens.lock().unwrap().push("tok".into());
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    saved(profile.path(), "codex", "tok");
+    let mut client = Client::start(profile.path(), "Codex");
+    client.initialize().await;
+    *host.locked.lock().unwrap() = true;
+    assert!(client.tools().await.contains(&"mini_list_actions".to_string()));
+    *host.locked.lock().unwrap() = false;
+    client.until_list_changed().await;
+    assert!(client.tools().await.contains(&"notes__create__v1".to_string()));
 }
