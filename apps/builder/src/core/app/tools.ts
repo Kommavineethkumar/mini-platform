@@ -24,7 +24,7 @@
 // Pure: no DOM at module level, no Preact.
 import { ownDays } from "./days";
 import {
-  codeOnly, jobFunction, jobFunctionAround, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
+  codeOnly, jobFunction, jobFunctionAround, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type PageRecords, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
 } from "./jobs";
 import { attrsOf } from "./look";
 import { type AppRecord, PLAIN_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
@@ -264,7 +264,7 @@ export function toolWorkerSource(ns: string, name: string, html: string, ls: str
   const tables = tablesFor(tools, html);
   const config: ToolWorkerConfig = { name, ls, sites, tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, tools: specs(tools).map((t) => ({ ...t, action: toolActionId(ns, t.id) })) };
   const bodies = tools.map((t) => `${JSON.stringify(t.id)}:${jobFunction(t.body, "input,")}`).join(",\n");
-  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables, html)},(${mini}))`;
+  return `(${toolWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),${toolKitSource()},{${bodies}},${tableKitSource(tables, html, true)},(${mini}))`;
 }
 
 /** Serialised into worker.js: runs in QuickJS with no window, where `ctx` is the only way out. */
@@ -298,10 +298,9 @@ export function toolWorkerTable(cfg: ToolWorkerConfig, kit: ReturnType<typeof jo
         if (v === null) gone.push(cfg.ls + k);
         else put.push([cfg.ls + k, v]);
       }
-      for (const c of records2) {
-        if (c.record) put.push([`${cfg.records}${c.table}:${c.id}`, c.record]);
-        else gone.push(`${cfg.records}${c.table}:${c.id}`);
-      }
+      const own = tables && records?.keep ? await records.keep(ctx, cfg, tables, rows) : null;
+      put.push(...(own?.put ?? []));
+      gone.push(...(own?.gone ?? []));
       while (put.length > 0) await ctx.cap("storage.kv", "setMany", { entries: Object.fromEntries(put.splice(0, 400)) });
       while (gone.length > 0) await ctx.cap("storage.kv", "deleteMany", { keys: gone.splice(0, 400) });
       for (const said of box.notes) await ctx.cap("notify", "toast", { text: `${cfg.name}: ${said}`, deliver: true }).catch(() => undefined);
@@ -356,10 +355,9 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
       if (!tool || !body) throw new Error(`This app has no tool called "${String(id)}".`);
       const mini = given();
       // The records as the page shows them. What the Agent gets has no examples in it; a button on the page may well be tried on them.
-      type PageTable = Parameters<typeof kit.pageRows>[0] & { restore(record: unknown): unknown; remove(id: string): unknown };
-      const pageTable = (name: string) => (mini.table as (name: string) => PageTable)(name);
+      const kept = mini.keptRecords as PageRecords | undefined;
       const rows = new Map<string, AppRecord[]>();
-      if (records && mini.table) for (const t of cfg.tables) rows.set(t.name, kit.pageRows(pageTable(t.name)));
+      if (records && kept) for (const t of cfg.tables) rows.set(t.name, kept.rows(t.name));
       const values = checks.take(tool, cfg.tables, input, (name) => rows.get(name) ?? []);
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const over = kit.storageOver(local, () => Array.from({ length: local.length }, (_, i) => local.key(i) ?? ""));
@@ -373,11 +371,7 @@ function bootTools(win: Window & { __mb?: unknown; __mbTool?: unknown; __mbRunTo
         if (v === null) local.removeItem(k);
         else local.setItem(k, v);
       }
-      for (const c of changed) {
-        const to = pageTable(c.table);
-        if (!c.record) to.remove(c.id);
-        else to.restore(c.record);
-      }
+      if (tables) kept?.save(changed, tables.onto);
       for (const said of box.notes) await Promise.resolve((mini.notify as ((text: string) => unknown) | undefined)?.(said)).catch(() => undefined);
       return answer;
     };

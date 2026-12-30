@@ -30,7 +30,9 @@ return "Summed up " + open.length + " tasks";
 
 A job has no page. It gets `localStorage`, `mini.table` (records.ts), `mini.fetch`, `mini.ask`, `mini.use` and `mini.notify`, works in
 strict mode, and returns one short sentence about what it did. What it saves is written together when it has finished, so a
-job that fails half-way changes nothing, and its notifications are shown only after that. `mini.due` is the time the run is
+job that fails half-way changes nothing, and its notifications are shown only after that. A run may take minutes: what it changed of a record
+goes over the record as it is by then, field by field, so what a person or the Agent did meanwhile stays, also in the same field, and a
+record that was removed meanwhile does not come back (`jobTables` `onto`). `mini.due` is the time the run is
 for: its own time, also when it is made up later, and now when a person asked for it. The checks (`app.job`) refuse what cannot work without a page, and `Intl` options
 the worker's `Intl` lacks, each with words the model can act on. The smoke run runs every job once, with a stand-in for the AI
 model's answer, so a mistake in one starts a repair turn. At most 4 jobs an app.

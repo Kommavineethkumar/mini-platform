@@ -46,7 +46,7 @@ import { pagelessWeb, WEB_USE } from "./webData";
 import { recordsNotes, usesRecords } from "./sharedRecords";
 import { sharedDataManifest, sharedDataNotes, sharedDataWorkerSource, usesSharedDataRead } from "./sharedData";
 import {
-  type kvRecordStore, recordActions, recordBootSource, recordManifestActions, recordNotes, recordStoreSource, type recordTools, recordToolsSource, recordWorkerConfig, sharedManifestActions,
+  type kvRecordStore, numberKeeper, recordActions, recordBootSource, recordManifestActions, recordNotes, recordStoreSource, type recordTools, recordToolsSource, recordWorkerConfig, sharedManifestActions,
   type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
 } from "./records";
 import { rowTaker } from "./bring";
@@ -712,7 +712,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
     const links = linkWorkerConfig(namespaceOf(d.id), config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     const live = liveWorkerConfig(namespaceOf(d.id), d.id, config.name, config.tables.tables, config.tables.prefix, teamKeyFor(d, uses));
     // The actions, the launcher's screens and what Mini's own apps ask go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools),(${quickActs.toString()}))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()}),{sums:(${recordSums.toString()})(tools,${ASKED_LIMITS.groups}),undo:(${recordUndo.toString()})(${data(config.tables)},tools,store,${data(ASKED_LIMITS)}),numbers:(${numberKeeper.toString()})(tools,${data(config.tables.numbers)})}`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools),(${quickActs.toString()}))${links ? `,(${linkAnswers.toString()})(${data(links)},tools,store)` : ""}${live ? `,(${liveAnswers.toString()})(${data(live)},tools,store)` : ""}))(${recordToolsSource(config.tables.tables)},${recordStoreSource()})`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   // The days its jobs and tools work with (days.ts).

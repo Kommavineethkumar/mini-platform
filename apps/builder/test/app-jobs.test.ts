@@ -57,6 +57,11 @@ function mini(seed: Record<string, unknown> = {}) {
       if (op === "set") kv.set(args.key, structuredClone(args.value));
       if (op === "setMany") for (const [k, v] of Object.entries(args.entries)) kv.set(k, structuredClone(v));
       if (op === "deleteMany") for (const k of args.keys) kv.delete(k);
+      if (op === "compareExchange") {
+        const swapped = kv.has(args.key) === args.expected.present && (!args.expected.present || JSON.stringify(kv.get(args.key)) === JSON.stringify(args.expected.value));
+        if (swapped) kv.set(args.key, structuredClone(args.replacement.value));
+        return { swapped };
+      }
       if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(args.prefix)).map(([key, value]) => ({ key, value })) };
       if (op === "getMany") return { values: Object.fromEntries(args.keys.map((k: string) => [k, kv.get(k) ?? null])) };
       if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(args.prefix)) };
@@ -444,6 +449,27 @@ describe("a job over the app's own tables", () => {
     expect((m.kv.get("tb:leads:b") as Json).updatedAt).toBe(1);
   });
 
+  it("leaves what somebody did to its records while it ran, and gives what it adds its number", async () => {
+    const tables = '<script type="application/json" data-mini-tables>{"invoices":{"one":"invoice","title":"client","fields":{"number":"numbered: INV-0001","client":"text!","note":"text","paid":"yesno"}}}</script>';
+    const invoice = (id: string) => ({ id, client: id, note: "", paid: false, createdAt: 1, updatedAt: 1, "~:no": `INV-000${id.length}` });
+    const m = mini({ "tb:invoices:a": invoice("a"), "tb:invoices:bb": invoice("bb"), "tb:invoices:ccc": invoice("ccc") });
+    // While the model writes, the person ticks one, removes one and goes on with the one the job is about to remove.
+    const cap = vi.fn(async (c: string, op: string, args?: Json) => {
+      if (c === "model") {
+        m.kv.set("tb:invoices:a", { ...invoice("a"), paid: true, updatedAt: 9 });
+        m.kv.set("tb:invoices:ccc", { ...invoice("ccc"), note: "Still open", updatedAt: 9 });
+        m.kv.delete("tb:invoices:bb");
+      }
+      return m.cap(c, op, args);
+    });
+    const d = draft(page(tables + block('const t = mini.table("invoices"); const all = t.all(); const text = await mini.ask("Sum up"); t.update("a", { note: text }); t.update("bb", { note: text }); t.remove("ccc"); t.add({ client: "New" }); return "Done";'), 'mini.table("invoices").all();'));
+    await jobOf(d)({ why: "time" }, { ...m, cap });
+    expect(m.kv.get("tb:invoices:a")).toMatchObject({ paid: true, note: "An answer.", "~:no": "INV-0001" });
+    expect(m.kv.has("tb:invoices:bb")).toBe(false);
+    expect(m.kv.get("tb:invoices:ccc")).toMatchObject({ note: "Still open" });
+    expect([...m.kv].find(([, v]: Json) => v?.client === "New")?.[1]).toMatchObject({ "~:no": "INV-0004" });
+  });
+
   it("saves none of it when the job fails, and keeps the table's own rules", async () => {
     const m = mini({ "tb:leads:a": lead("a", "Acme", 40) });
     const d = draft(page(TABLES + block('mini.table("reports").add({ text: "x" }); mini.table("leads").add({});'), 'mini.table("leads").all();'));
@@ -587,6 +613,48 @@ describe("the page", () => {
       }
       win.close();
     }
+  });
+
+  const INVOICES = '<script type="application/json" data-mini-tables>{"invoices":{"one":"invoice","title":"client","fields":{"number":"numbered: INV-0001","client":"text!","note":"text","state":"choice: Draft | Sent"}}}</script>';
+  /** The installed page of an app, over Mini's storage, with `body` as its one job. */
+  async function installed(html: string, kv: ReturnType<typeof mini>, body: (l: unknown, api: Json) => Promise<unknown>) {
+    const src = sanitize(html).html, win = new Window() as Json;
+    let api: Json;
+    new Function("window", "document", appBootSource(surfacesOf(src), src))(win, win.document);
+    win.__mbJob("daily-summary", body);
+    win.__mb.kv({ cap: kv.cap });
+    await win.__mb.start((_l: unknown, _s: unknown, given: Json) => { api = given; });
+    return { win, api };
+  }
+
+  it("leaves what somebody did to a record while it ran, and its number, its pin and its place", async () => {
+    const m = mini({
+      "tb:invoices:a": { id: "a", client: "A", note: "", state: "Draft", createdAt: 1, updatedAt: 1, "~:no": "INV-0007", "~:pin": { at: 5 } },
+      "tb:invoices:b": { id: "b", client: "B", note: "", state: "Draft", createdAt: 2, updatedAt: 2, "~:no": "INV-0008" },
+      "tb:invoices:c": { id: "c", client: "C", note: "", state: "Draft", createdAt: 3, updatedAt: 3, "~:no": "INV-0009" },
+    });
+    let answer = () => {};
+    const model = new Promise<void>((r) => { answer = r; });
+    const { win, api } = await installed(page(INVOICES + block("return mini.table(\"invoices\").all().length;"), ""), m, async (_l, calls) => {
+      const t = calls.table("invoices"), all = t.all();
+      await model;
+      for (const r of all) t.update(r.id, { note: "Summed up", ...(r.id === "c" ? { state: "Sent" } : {}) });
+      t.remove("b");
+      t.add({ client: "New" });
+      return "Done";
+    });
+    const run = api.runJob("daily-summary"), t = api.table("invoices");
+    t.update("a", { state: "Sent" });
+    t.update("b", { note: "Keep this one" });
+    t.update("c", { note: "Mine" });
+    answer();
+    expect((await run).ok).toBe(true);
+    await vi.waitFor(() => expect([...m.kv.keys()].filter((k) => k.startsWith("tb:invoices:"))).toHaveLength(4));
+    expect(m.kv.get("tb:invoices:a")).toMatchObject({ state: "Sent", note: "Summed up", "~:no": "INV-0007", "~:pin": { at: 5 } });
+    expect(m.kv.get("tb:invoices:b")).toMatchObject({ note: "Keep this one", "~:no": "INV-0008" });
+    expect(m.kv.get("tb:invoices:c")).toMatchObject({ note: "Mine", state: "Sent", "~:no": "INV-0009" });
+    expect(t.all().map((r: Json) => r.number)).toEqual(["INV-0007", "INV-0008", "INV-0009", "INV-0010"]);
+    win.close();
   });
 
   it("is run once by the smoke run, which leaves Mini's own panel alone", () => {

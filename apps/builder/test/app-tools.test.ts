@@ -53,6 +53,7 @@ function fakeMini(seed: Record<string, unknown> = {}) {
       calls.push([capability, op, args]);
       if (capability === "net.fetch") return { status: 200, headers: {}, body: JSON.stringify({ rates: { EUR: 0.9, INR: 85.5 } }) };
       if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(String(args.prefix))).map(([key, value]) => ({ key, value: JSON.parse(JSON.stringify(value)) })) };
+      if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter((k) => kv.has(k)).map((k) => [k, JSON.parse(JSON.stringify(kv.get(k)))])) };
       if (op === "setMany") for (const [k, v] of Object.entries(args.entries as object)) kv.set(k, v);
       if (op === "deleteMany") for (const k of args.keys as string[]) kv.delete(k);
       return { ok: true };
@@ -161,23 +162,30 @@ describe("for the Agent and other apps", () => {
 
 describe("mini.tool in the page", () => {
   /** The page's boot and the tools' own scripts, as the package writes them. */
-  async function open(html: string, script: string) {
+  async function open(html: string, script: string, seed: Record<string, unknown> = DEALS) {
     const win = new Window();
     const posted: Array<{ type: string; message?: string }> = [];
     Object.defineProperty(win, "parent", { value: { postMessage: (m: { type: string }) => posted.push(m) } });
     new Function("window", "document", appBootSource(surfacesOf(html), html))(win, win.document);
     for (const m of toolPageScripts(html, "").matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function("__mbTool", m[1] ?? "")((win as unknown as { __mbTool: unknown }).__mbTool);
     const mb = (win as unknown as { __mb: { memory(s: object): unknown; kv(h: unknown, o: object): void; start(fn: unknown): Promise<void> } }).__mb;
-    mb.kv(mb.memory({ ...DEALS }), { notify: false, uses: [] });
+    const kept = mb.memory({ ...seed }) as { dump(): Record<string, unknown> };
+    mb.kv(kept, { notify: false, uses: [] });
     const out: Record<string, unknown> = {};
     await mb.start((_l: unknown, _s: unknown, mini: unknown) => new Function("mini", "out", `return (async () => { ${script} })()`)(mini, out));
-    return { win, out, posted };
+    return { win, out, posted, kept };
   }
 
   it("runs the same code over the page's own records", async () => {
     const { out, posted } = await open(ALL, 'out.total = await mini.tool("total", {}); out.win = await mini.tool("win", { deal: "Birch" }); out.after = mini.table("deals").get("b").stage; try { await mini.tool("win", {}); } catch (e) { out.said = e.message; }');
     expect(out).toMatchObject({ total: { count: 2, total: 150 }, win: { name: "Birch" }, after: "Won", said: "Give the deal." });
     expect(posted.filter((p) => p.type === "app-error")).toEqual([]);
+  });
+
+  it("a button that changes a record leaves its pin, its place and what was put in it while the tool ran", async () => {
+    const { out, kept } = await open(ALL.replace("const d = mini.table", "await null; const d = mini.table"), 'const run = mini.tool("win", { deal: "Birch" }); mini.table("deals").update("b", { value: 70 }); await run; out.b = mini.table("deals").get("b"); await new Promise((r) => setTimeout(r, 400));', { ...DEALS, "tb:deals:b": { ...DEALS["tb:deals:b"], "~:pin": true, "~:at": "i" } });
+    expect(out.b).toMatchObject({ stage: "Won", value: 70 });
+    expect(kept.dump()["tb:deals:b"]).toMatchObject({ stage: "Won", value: 70, "~:pin": true, "~:at": "i" });
   });
 
   it("is tried once before the app is kept: a mistake in the code is an error, an answer it cannot give is not", async () => {

@@ -20,6 +20,7 @@ import { REPEAT_OPTIONS, type RepeatPlan, repeatPlanOf, type RepeatRules, repeat
 import { readSteps, type Step, STEP_KEY, type StepNote, stepPlanOf, type StepNow, type StepRules, stepRules } from "@mini/types/recordSteps";
 import { readRules as readActs, type RecordRule, rulesText, type RuleTools, ruleTools } from "@mini/types/recordRules";
 import { IMPORT_ROWS, type rowTaker } from "./bring";
+import type { PageRecords } from "./jobs";
 import type { PageSaving } from "./runtime";
 import type { SaveQueue } from "./saving";
 import { FILE_LIMITS, FILE_PREFIX, FILE_USE, fileKeeper, FILES_BUILD_TEXT, FILES_PLAN_TEXT, hasFiles } from "./files";
@@ -2623,6 +2624,36 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
           return { ...form, kept };
         },
         people: () => store?.people?.() ?? [],
+        /**
+         * For a job or a tool that runs in the page (jobs.ts): the records as they are kept, with what stands beside their fields, and
+         * what it changed of them, each over the record as it is by now.
+         */
+        keptRecords: Object.freeze({
+          rows: (name: string) => Array.from(rowsOf(name)),
+          save: (changes: Parameters<PageRecords["save"]>[0], onto: Parameters<PageRecords["save"]>[1]) => {
+            // One of the person's own ends the examples, as add() does.
+            if (!real && changes.some((c) => c.record && c.record.demo !== true)) {
+              settle();
+              tellAll();
+            }
+            for (const c of changes) {
+              const t = byName(c.table);
+              const now = t && (one(t.name, c.id) ?? null);
+              const to = t && onto(c, now ?? null);
+              if (!t || to === undefined) continue;
+              const sample = isSample(t.name, c.id) || to?.demo === true;
+              if (sample && real) {
+                if (to) samples.put(t.name, to);
+                else samples.drop(t.name, c.id);
+              } else if (!to) take(t, now as AppRecord);
+              else if (real) save(t, to, now ?? undefined);
+              else {
+                examples.get(t.name)?.set(to.id, to);
+                tell(t.name);
+              }
+            }
+          },
+        } satisfies PageRecords),
         /** What people do most with a record, as buttons for its row or card (quickActs.ts). */
         quick: (name: unknown, record: unknown, o?: unknown) => {
           const t = byName(String(name));
@@ -3162,8 +3193,41 @@ interface WorkerCtx {
 }
 type Handler = (input: unknown, ctx: WorkerCtx) => Promise<unknown>;
 
+/**
+ * Numbers for what is made with no page open, by the Agent, a job or a tool: `fresh` with numbers, in a table that gives them. `own` is
+ * what is there; one there that still has none gets its own when the app is open. `key`: where the highest that were given are kept.
+ * Two that make records at the same moment are each told of the other's, so no number is given twice. Serialised into worker.js.
+ */
+export function numberKeeper(tools: ReturnType<typeof recordTools>, key: string) {
+  return async (ctx: WorkerCtx, t: TableSpec, own: readonly AppRecord[], fresh: readonly AppRecord[]): Promise<Map<string, AppRecord>> => {
+    if (!tools.numbers(t) || fresh.length === 0) return new Map();
+    for (let tries = 1; ; tries++) {
+      const saved = ((await ctx.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value ?? null;
+      let all: Record<string, Record<string, number>> = {};
+      try {
+        const said = typeof saved === "string" ? JSON.parse(saved) : saved;
+        if (said && typeof said === "object") all = said as typeof all;
+      } catch {
+        // Then the records themselves say how far it went.
+      }
+      const high = { ...all[t.name] };
+      for (const r of own) {
+        const at = tools.numbers(t)?.read(r[tools.noMark]);
+        if (at) high[at.lead] = Math.max(high[at.lead] ?? 0, at.n);
+      }
+      const got = tools.giveNumbers(t, fresh, high);
+      const now = JSON.stringify({ ...all, [t.name]: high });
+      const res = (await ctx.cap("storage.kv", "compareExchange", { key, expected: saved === null ? { present: false } : { present: true, value: saved }, replacement: { present: true, value: now } })) as { swapped?: unknown } | null;
+      // After many tries it is written all the same: of two that are alike the page mends the later one.
+      if (res?.swapped === false && tries < 20) continue;
+      if (res?.swapped !== true) await ctx.cap("storage.kv", "set", { key, value: now });
+      return new Map(got.map((r) => [r.id, r]));
+    }
+  };
+}
+
 /** The worker's side of the tables: list, add, update, remove and import over the same keys the page uses. Serialised into worker.js. */
-export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, takeRows: typeof rowTaker, asked: { sums: ReturnType<typeof recordSums>; undo: ReturnType<typeof recordUndo> }): Record<string, Handler> {
+export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, takeRows: typeof rowTaker, asked: { sums: ReturnType<typeof recordSums>; undo: ReturnType<typeof recordUndo>; numbers: ReturnType<typeof numberKeeper> }): Record<string, Handler> {
   const table: Record<string, Handler> = {};
   if (cfg.tables.length > 0) table[cfg.undo] = (input, ctx) => asked.undo.run(input, ctx);
   const storeOf = (ctx: WorkerCtx) => makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.prefix, undefined, cfg.team);
@@ -3246,26 +3310,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
     for (const o of cfg.tables) if (o.name !== t.name && o.fields.some((f) => f.type === "link" && f.table === t.name)) pointing.set(o.name, await rows.whole(o.name));
     return tools.linked(cfg.tables, t, got.drop, (name) => pointing.get(name) ?? []) ? { to: got.stays ?? to } : { to: got.to, next: got.next, drop: own.find((x) => x.id === got.drop) };
   };
-  /** `fresh` with numbers, in a table that gives them: `own` is what is there. One there that still has none gets its own when the app is open. */
-  const numbering = async (ctx: WorkerCtx, t: TableSpec, own: readonly AppRecord[], fresh: readonly AppRecord[]): Promise<Map<string, AppRecord>> => {
-    if (!tools.numbers(t) || fresh.length === 0) return new Map();
-    let all: Record<string, Record<string, number>> = {};
-    try {
-      const saved = ((await ctx.cap("storage.kv", "get", { key: cfg.numbers })) as { value?: unknown } | null)?.value;
-      const said = typeof saved === "string" ? JSON.parse(saved) : saved;
-      if (said && typeof said === "object") all = said as typeof all;
-    } catch {
-      // Then the records themselves say how far it went.
-    }
-    const high = { ...all[t.name] };
-    for (const r of own) {
-      const at = tools.numbers(t)?.read(r[tools.noMark]);
-      if (at) high[at.lead] = Math.max(high[at.lead] ?? 0, at.n);
-    }
-    const got = tools.giveNumbers(t, fresh, high);
-    await ctx.cap("storage.kv", "set", { key: cfg.numbers, value: JSON.stringify({ ...all, [t.name]: high }) });
-    return new Map(got.map((r) => [r.id, r]));
-  };
+  const numbering = asked.numbers;
   for (const t of cfg.tables) {
     const ids = cfg.ids[t.name];
     if (!ids) continue;
@@ -3447,7 +3492,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       if (next) await ctx.cap("storage.kv", "setMany", { entries: { [key(next.id)]: next, [key(r.id)]: r } });
       else await ctx.cap("storage.kv", "set", { key: key(r.id), value: r });
       if (drop) await ctx.cap("storage.kv", "delete", { key: key(drop.id) });
-      const way = await asked.undo.keep(ctx, t.name, [{ id: r.id, was: from, now: r.updatedAt }, ...(next ? [{ id: next.id, was: null, now: next.updatedAt }] : []), ...(drop ? [{ id: drop.id, was: drop, now: null }] : [])], `Change ${nameOf(r)} back`);
+      const way = await asked.undo.keep(ctx, t.name, [{ id: r.id, was: from, now: r.updatedAt, to: r }, ...(next ? [{ id: next.id, was: null, now: next.updatedAt }] : []), ...(drop ? [{ id: drop.id, was: drop, now: null }] : [])], `Change ${nameOf(r)} back`);
       return { item: show(r, linked, true), ...(next ? { next: show(next, linked, true) } : {}), ...way };
     };
 
@@ -3510,7 +3555,7 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
         }
       }
       if (once) await ctx.cap("storage.kv", "set", { key: seen, value: Date.now() });
-      const parts = [...updated.map((u) => ({ id: u.to.id, was: u.from, now: u.to.updatedAt })), ...[...added, ...after].map((r) => ({ id: r.id, was: null, now: r.updatedAt }))];
+      const parts = [...updated.map((u) => ({ id: u.to.id, was: u.from, now: u.to.updatedAt, to: u.to })), ...[...added, ...after].map((r) => ({ id: r.id, was: null, now: r.updatedAt }))];
       return { added: added.length, updated: updated.length, skipped, problems, ...(await asked.undo.keep(ctx, t.name, parts, `Take back ${parts.length} ${parts.length === 1 ? t.one : t.many}`)) };
     };
   }

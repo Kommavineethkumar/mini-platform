@@ -21,7 +21,7 @@
 import { ownDate, ownDays } from "./days";
 import { attrsOf } from "./look";
 import type { PageSaving } from "./runtime";
-import { type AppRecord, type kvRecordStore, recordStoreSource, RECORD_LIMITS, RECORD_PREFIX, type recordTools, recordToolsSource, TABLE_USE, type TableSpec, tablesOf } from "./records";
+import { type AppRecord, type kvRecordStore, numberKeeper, NUMBERS_KEY, recordStoreSource, RECORD_LIMITS, RECORD_PREFIX, type recordTools, recordToolsSource, TABLE_USE, type TableSpec, tablesOf } from "./records";
 import { workWords } from "./workWords";
 
 /** The `type` of a job's script block. */
@@ -463,8 +463,6 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
     return due !== null && due > last && due <= now ? due : null;
   };
   /** `mini.notify` of a job: kept until the run has saved its work, so "Your summary is ready" is never said of one that was lost. */
-  /** The records of a page's table with the archived ones, which say so again: a copy for the app itself has no such mark. */
-  const pageRows = (page: { all(): AppRecord[]; archived?(): AppRecord[]; archivedAt?(id: string): unknown }): AppRecord[] => [...page.all(), ...(page.archived?.() ?? []).map((r) => ({ ...r, "~:old": page.archivedAt?.(r.id) }) as AppRecord)];
   const noteBox = () => {
     const notes: string[] = [];
     return {
@@ -479,7 +477,7 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
   const asleep = (state: JobState): boolean => state.woken === undefined || (state.runs.find((r) => !r.asked)?.at ?? 0) > state.woken;
   const errorText = (err: unknown): string => clean(err instanceof Error ? err.message : String(err)) || "It did not work.";
   const sharedText = (app: string): string => clean(`Its records are shared with the workspace, so nothing was changed. Open ${app || "the app"} and press Run now.`);
-  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, pageRows, asleep, errorText, sharedText };
+  return { clean, readState, timed, lastDue, dueSince, storageOver, addRun, noteBox, asleep, errorText, sharedText };
 }
 
 /**
@@ -488,7 +486,9 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
  */
 export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTools>, saved: Map<string, AppRecord[]>, max: number) {
   const rows = new Map(tables.map((t) => [t.name, new Map((saved.get(t.name) ?? []).map((r) => [r.id, r] as const))] as const));
-  const changed = new Map<string, { table: string; id: string; record: AppRecord | null; fresh: boolean }>();
+  /** `from`: the record as it was when the run began; null where the run made it. */
+  const changed = new Map<string, { table: string; id: string; record: AppRecord | null; fresh: boolean; from: AppRecord | null }>();
+  const began = new Map(Array.from(rows, ([name, own]) => [name, new Map(own)] as const));
   const rowsOf = (name: string) => tools.over(rows.get(name) ?? new Map<string, AppRecord>());
   const held = new Map(tables.map((t) => [t.name, tools.holder(t, () => rows.get(t.name) as Map<string, AppRecord>)] as const));
   /** The time of the last record made, per table, once one is added. */
@@ -498,7 +498,26 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
     const had = changed.get(key);
     // Added and removed in one run: nothing to save.
     if (had?.fresh && !record) changed.delete(key);
-    else changed.set(key, { table: t.name, id, record, fresh: had?.fresh ?? fresh });
+    else changed.set(key, { table: t.name, id, record, fresh: had?.fresh ?? fresh, from: began.get(t.name)?.get(id) ?? null });
+  };
+  /**
+   * What a change comes to over the record as it is by now (null: it is not there). A run may take minutes, and what a person, the Agent
+   * or another window did meanwhile stays: the run's own fields go over it, but not over a field that has another value since. Undefined:
+   * nothing is saved, for one that was removed, or that the run would remove and somebody went on with.
+   */
+  const onto = (c: { record: AppRecord | null; from: AppRecord | null }, now: AppRecord | null): AppRecord | null | undefined => {
+    const { record, from } = c;
+    if (!from) return now ? undefined : record;
+    if (!now) return undefined;
+    if (!record) return now.updatedAt === from.updatedAt ? null : undefined;
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    const out: Record<string, unknown> = { ...now };
+    for (const k of new Set([...Object.keys(from), ...Object.keys(record)])) {
+      if (same(record[k], from[k]) || !same(now[k], from[k])) continue;
+      if (record[k] === undefined) delete out[k];
+      else out[k] = record[k];
+    }
+    return { ...out, id: now.id, createdAt: now.createdAt, updatedAt: Math.max(Date.now(), now.updatedAt + 1) } as AppRecord;
   };
   const table = (name: unknown) => {
     const t = tables.find((x) => x.name === String(name).toLowerCase());
@@ -553,7 +572,39 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
       },
     });
   };
-  return { table, changes: () => Array.from(changed.values()) };
+  return { table, changes: () => Array.from(changed.values()), onto };
+}
+
+/** What the page's records do for a job or a tool that runs there (records.ts `bootRecords`): the records as they are kept, and its changes to them. */
+export interface PageRecords {
+  rows(table: string): AppRecord[];
+  save(changes: ReturnType<ReturnType<typeof jobTables>["changes"]>, onto: ReturnType<typeof jobTables>["onto"]): void;
+}
+
+/**
+ * What a run without a page saves of the app's records: each change over the record as it is by now, and what it made with its number.
+ * Serialised into the worker, for jobs and tools.
+ */
+export function pagelessChanges(tools: ReturnType<typeof recordTools>, numbering: ReturnType<typeof numberKeeper>) {
+  return async (ctx: WorkerCtx, cfg: { records: string; tables: TableSpec[] }, tables: ReturnType<typeof jobTables>, rows: Map<string, AppRecord[]>): Promise<{ put: Array<[string, AppRecord]>; gone: string[] }> => {
+    const put: Array<[string, AppRecord]> = [], gone: string[] = [];
+    const all = tables.changes();
+    for (const t of cfg.tables) {
+      const own = all.filter((c) => c.table === t.name), at = (id: string) => `${cfg.records}${t.name}:${id}`;
+      const made = own.filter((c) => c.record && !c.from).map((c) => c.record as AppRecord);
+      const numbers = await numbering(ctx, t, rows.get(t.name) ?? [], made);
+      for (let i = 0; i < own.length; i += 500) {
+        const part = own.slice(i, i + 500);
+        const now = ((await ctx.cap("storage.kv", "getMany", { keys: part.map((c) => at(c.id)) })) as { values?: Record<string, unknown> } | null)?.values ?? {};
+        for (const c of part) {
+          const r = tables.onto(c, tools.read(t, now[at(c.id)]));
+          if (r) put.push([at(c.id), numbers.get(c.id) ?? r]);
+          else if (r === null) gone.push(at(c.id));
+        }
+      }
+    }
+    return { put, gone };
+  };
 }
 
 export const KIT_LIMITS = { runs: JOB_LIMITS.runs, text: JOB_LIMITS.text, notes: JOB_LIMITS.notes };
@@ -588,10 +639,12 @@ export interface TableKit {
   tools: ReturnType<typeof recordTools>;
   over: typeof jobTables;
   store: typeof kvRecordStore;
+  /** What the worker saves of it. The page has its own way (`PageRecords`). */
+  keep?: ReturnType<typeof pagelessChanges>;
 }
 const tablesFor = (jobs: readonly AppJob[], html: string): TableSpec[] => (jobs.some((j) => TABLE_USE.test(j.body)) ? tablesOf(html) : []);
-export const tableKitSource = (tables: readonly TableSpec[], html: string): string =>
-  tables.length === 0 ? "null" : `{tools:${recordToolsSource(tables, workWords(html))},over:(${jobTables.toString()}),store:${recordStoreSource()}}`;
+export const tableKitSource = (tables: readonly TableSpec[], html: string, worker = false): string =>
+  tables.length === 0 ? "null" : `((tools)=>({tools,over:(${jobTables.toString()}),store:${recordStoreSource()}${worker ? `,keep:(${pagelessChanges.toString()})(tools,(${numberKeeper.toString()})(tools,${JSON.stringify(`ls:${NUMBERS_KEY}`)}))` : ""}}))(${recordToolsSource(tables, workWords(html))})`;
 
 export interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -605,7 +658,7 @@ export function jobWorkerSource(ns: string, name: string, html: string, ls: stri
   const tables = tablesFor(jobs, html);
   const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, tell: jobs.some((j) => uses(j.body, "notify")), jobs: jobs.map((j) => ({ id: j.id, title: j.title, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
-  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables, html)},(${mini}))`;
+  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables, html, true)},(${mini}))`;
 }
 
 /**
@@ -716,12 +769,9 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         const changes = over.changes();
         const sets = changes.filter((c): c is [string, string] => c[1] !== null);
         const gone = changes.filter((c) => c[1] === null).map(([k]) => cfg.ls + k);
-        const put: Record<string, unknown> = {};
-        for (const c of tables?.changes() ?? []) {
-          if (c.record) put[`${cfg.records}${c.table}:${c.id}`] = c.record;
-          else gone.push(`${cfg.records}${c.table}:${c.id}`);
-        }
-        const last = Object.entries(put).splice(0);
+        const own = tables && records?.keep ? await records.keep(ctx, cfg, tables, rows) : null;
+        const last: Array<[string, unknown]> = own?.put ?? [];
+        gone.push(...(own?.gone ?? []));
         // One write takes 500 keys; more records than that go first, a part at a time.
         while (last.length > 400) await ctx.cap("storage.kv", "setMany", { entries: Object.fromEntries(last.splice(0, 400)) });
         const run = { at: now, ok: true, text, ...asked, keys: changes.map(([k]) => k).slice(0, 20) };
@@ -899,11 +949,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const box = kit.noteBox();
       try {
         const mini = given();
-        // The records as the page has them, without the examples it shows until there are real ones.
-        type PageTable = Parameters<typeof kit.pageRows>[0] & { restore(record: unknown): unknown; remove(id: string): unknown };
-        const pageTable = (name: string) => (mini.table as (name: string) => PageTable)(name);
+        // The records as they are kept, without the examples the page shows until there are real ones.
+        const kept = mini.keptRecords as PageRecords;
         const rows = new Map<string, AppRecord[]>();
-        if (records) for (const t of cfg.tables) rows.set(t.name, kit.pageRows(pageTable(t.name)).filter((r) => r.demo !== true));
+        if (records) for (const t of cfg.tables) rows.set(t.name, kept.rows(t.name).filter((r) => r.demo !== true));
         const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
         const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use, webRead: mini.webRead, webCall: (mini as { webCall?: unknown }).webCall });
         const text = kit.clean(await body(over.storage, calls));
@@ -914,11 +963,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           if (v === null) local.removeItem(k);
           else local.setItem(k, v);
         }
-        for (const c of tables?.changes() ?? []) {
-          const to = pageTable(c.table);
-          if (!c.record) to.remove(c.id);
-          else to.restore(c.record);
-        }
+        if (tables) kept.save(tables.changes(), tables.onto);
         await mb.flush?.();
         if (queue.state().unsaved > 0) throw new Error("It ran, but what it made isn't saved yet.");
         for (const said of box.notes) await Promise.resolve((mini.notify as ((text: string) => unknown) | undefined)?.(said)).catch(() => undefined);
