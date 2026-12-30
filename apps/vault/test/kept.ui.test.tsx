@@ -82,6 +82,16 @@ it("says where a deleted item goes", async () => {
   expect(host.textContent).toContain("Mail is in Recently deleted.");
 });
 
+it("shows an item in the list again when it was deleted and brought back while Vault stays open", async () => {
+  await start();
+  await act(async () => must(host.querySelector<HTMLElement>(".item")).click()); await flush();
+  await press("Delete"); await press("Confirm delete"); await press("Delete now");
+  await press("More"); await press("Recently deleted"); await press("Bring back Mail");
+  expect(made("restore")).toEqual([["a"]]);
+  await press("Close recently deleted");
+  expect([...host.querySelectorAll(".item strong")].map(s => s.textContent)).toContain("Mail");
+});
+
 it("shows a login's earlier passwords by date only, and puts one back or forgets it after a question", async () => {
   mock.items = mock.items.map(i => ({ ...i, earlierPasswords: 1 })); mock.earlier = [{ since: Date.now() - 900 * DAY, until: Date.now() - 3 * DAY }];
   await start();

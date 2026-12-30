@@ -517,8 +517,11 @@ export function App() {
   const firstScore = useRef<number>();
   if (stands) firstScore.current ??= stands.score;
 
+  /** Deleted, as Mini said. A reading that began after that and still has one: it was brought back. */
+  const gone = useRef(new Set<string>()).current;
   async function refresh(selectId?: string) {
     const id = ++request.current;
+    const goneBefore = new Set(gone);
     try {
       await mini.ready();
       const result = await waitingOn(mini.vault.listStatus());
@@ -527,6 +530,7 @@ export function App() {
         reuse.current?.settle(next.items);
         if (result.locked) { dropChange(); setEditing(null); } else changeReturns(next.items);
         setVault(next);
+        for (const item of next.items) if (goneBefore.has(item.id)) { gone.delete(item.id); stays(item.id); }
         if (selectId && !result.locked) setDetail(next.items.find(item => item.id === selectId) ?? null);
       }
     } catch (error) {
@@ -879,14 +883,15 @@ export function App() {
     try {
       // Several go together: all of them or none.
       await waitingOn(one ? mini.vault.delete(ids[0] ?? "") : mini.vault.deleteMany(ids));
-      for (const id of ids) { reuse.current?.forget(id); forgetItem(id); }
+      for (const id of ids) { reuse.current?.forget(id); forgetItem(id); gone.add(id); }
       setSaid(keeps ? `${name} ${one ? "is" : "are"} in Recently deleted.` : `${name} deleted.`);
     } catch (error) {
       setMessage(`${name} ${one ? "is" : "are"} still in your vault. ${refusalMessage(error, `Could not delete ${one ? "it" : "them"}. Check that the vault is unlocked and try again.`)}`);
       for (const id of ids) stays(id);
     }
   }
-  // An id that is gone stays marked: a reading of the vault that began before the delete cannot bring it back on screen.
+  // An id that is gone stays marked: a reading of the vault that began before the delete cannot bring it back on screen. One that
+  // began after it can: the item was brought back from Recently deleted, here or in Settings.
   function stays(id: string) { setLeaving(ids => { const rest = new Set(ids); rest.delete(id); return rest; }); }
 
   const deleteLatest = useRef(deleteNow);
