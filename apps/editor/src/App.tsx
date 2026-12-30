@@ -1802,6 +1802,8 @@ export function App() {
     const current = activeSaveAs.current;
     if (!savingCopy.current && current?.token === token) setSaveAs({ ...current, name });
   };
+  /** The text of an open file for a copy of it: its lines end as the file's do. */
+  const asFile = (path: string, doc: Text): string => doc.toString().replaceAll("\n", indents.now()?.eol(path) ?? (crlf.current.has(path) ? "\r\n" : "\n"));
   const saveDraft = async (token: symbol) => {
     const reviewed = activeSaveAs.current;
     if (!reviewed || reviewed.token !== token || !reviewed.name.trim() || savingCopy.current) return;
@@ -1819,8 +1821,7 @@ export function App() {
       // Its file may be gone while its text is still here.
       if (!copy && desks.tab(path)) throw new Error(`${basename(path)} is open in another tab. Choose another name.`);
       // create refuses existing files, so a snippet never silently overwrites workspace content.
-      const eol = indents.now()?.eol(draftPath) ?? (crlf.current.has(draftPath) ? "\r\n" : "\n"); // a copy ends its lines as the file does
-      await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString().replaceAll("\n", eol), createDirs: true });
+      await mini.cap("host.fs", "create", { path: toHostPath(path), content: asFile(draftPath, state.doc), createDirs: true });
       noteSaved(path);
       if (seq !== contextSeq.current || activeSaveAs.current?.token !== token) return;
       void forgetMakers(new Set([path])); // the person made this file: a maker kept for a file once at this path is not its own
@@ -2558,7 +2559,7 @@ export function App() {
     open: () => {
       const p = activeRef.current, t = tabsRef.current.find((x) => x.path === p), st = p ? stateOf(p) : undefined;
       if (!p || !t || t.kind !== "text" || !st) return null;
-      return { path: t.draft ? null : p, name: t.name, lang: t.lang, text: st.doc.toString() };
+      return { path: t.draft ? null : p, name: t.name, lang: t.lang, text: asFile(p, st.doc) };
     },
     exists: async (path) => (await fsx.stat(path).catch((e: unknown) => { if ((e as { code?: string })?.code === "not_found") return { exists: false }; throw e; })).exists !== false,
     create: async (path, text) => { await mini.cap("host.fs", "create", { path: toHostPath(path), content: text, createDirs: true }); void forgetMakers(new Set([path])); },

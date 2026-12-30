@@ -84,3 +84,10 @@ it("removes the copy on discard only while it is unchanged, and never the origin
   expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(`${W}notes copy.md`);
   expect(disk.has("notes.md")).toBe(true);
 });
+
+it("ends the lines of the copy as the file does", async () => {
+  disk.set("run.bat", "one\r\ntwo\r\n");
+  await act(async () => { await (handlers.get("editor.open.v1") as (i: unknown) => unknown)({ path: "run.bat" }); }); await flush();
+  await call("view.duplicate", { params: null });
+  expect(disk.get("run copy.bat")).toBe("one\r\ntwo\r\n");
+});
