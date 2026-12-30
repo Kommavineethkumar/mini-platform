@@ -195,7 +195,8 @@ function asLeft(t: Thing, expected: unknown, now: object): void {
 
 export default defineWorker<Actions>({
   async "belongings.search.v1"(input, ctx) {
-    const { query, place, filter, limit = 50 } = input ?? {};
+    // An agent may write null for what it leaves out, and that reaches here.
+    const query = input?.query ?? undefined, place = input?.place ?? undefined, filter = input?.filter ?? undefined, limit = input?.limit ?? 50;
     if (filter !== undefined && !FILTERS.includes(filter)) throw problem("“filter” is warranty, lent, returnable or gone.");
     const day = today(), [all, { code }] = await Promise.all([readAll(ctx), currencyIn(ctx)]);
     const rows = all.map((t) => rowOf(t, day)).sort(compareNames), found = search(rows, { query, place, filter });

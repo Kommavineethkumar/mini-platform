@@ -161,13 +161,14 @@ export interface LendFields { to?: unknown; since?: unknown; back?: unknown }
  * is taken back.
  */
 export function lend(t: Thing, f: LendFields, change: boolean, today: string): Thing {
-  if (t.gone) throw problem(`“${t.name}” is marked sold or gone. Say you have it again first.`, "conflict");
   const to = line(f.to, LINE_MAX, "The name");
   if (!to) throw problem("Say who has it, like “Ana”.");
   const same = t.loan && fold(t.loan.to) === fold(to);
   if (t.loan && !same && !change) throw problem(`“${t.name}” is lent to ${t.loan.to}. Say it is back first.`, "conflict");
   const since = f.since === undefined || f.since === "" ? (t.loan?.since ?? today) : parsePast(f.since, today, "the day you lent it");
   const last = t.past[t.past.length - 1], goesOn = !t.loan && last?.since === since && fold(last.to) === fold(to);
+  // What was lent when it was marked sold or gone can be back by mistake, too: only a new loan is refused.
+  if (t.gone && !goesOn) throw problem(`“${t.name}” is marked sold or gone. Say you have it again first.`, "conflict");
   const back = f.back === undefined ? (goesOn ? last : t.loan)?.back : f.back === "" ? undefined : parseDay(f.back, today, "the day it should be back");
   if (back && back < since) throw problem("It cannot be back before the day you lent it. Check the two dates.");
   return { ...t, loan: { to, since, ...(back ? { back } : {}) }, past: goesOn ? t.past.slice(0, -1) : t.past };

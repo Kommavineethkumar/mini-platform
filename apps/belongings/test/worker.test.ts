@@ -123,6 +123,9 @@ describe("answering", () => {
     expect(await run("belongings.search.v1", { limit: 1 })).toMatchObject({ count: 2, things: [{ name: "Drill" }], places: ["Garage", "Kitchen"] });
     await expect(host.run(worker, "belongings.search.v1", { filter: "blue" })).rejects.toThrow("warranty, lent, returnable or gone");
   });
+  it("searches as if nothing was said where an agent writes null", async () => {
+    expect(await run("belongings.search.v1", { query: null, place: null, filter: null, limit: null } as never)).toEqual(await run("belongings.search.v1", {}));
+  });
   it("lists what is coming up, and goes on to the next day by itself", async () => {
     await add("Boots", { returnUntil: "2026-12-24" });
     expect((await run("belongings.coming.v1", {})).coming).toMatchObject([{ name: "Boots", kind: "return", text: "Return by today" }]);
@@ -163,6 +166,15 @@ describe("lending", () => {
     await undo(lent.undo);
     expect(host.kv.get(`thing:${id}`)).toEqual(before);
     await expect(run("belongings.lend.v1", { to: "Ana" })).rejects.toThrow("Say which thing");
+  });
+  it("takes “it’s back” back also for a thing that was marked gone while it was lent, and lends nothing else that is gone", async () => {
+    const { id } = await add("Drill");
+    await run("belongings.lend.v1", { id, to: "Ana", since: "2026-12-01", back: "2026-12-30" });
+    await run("belongings.gone.v1", { id });
+    await undo((await run("belongings.returned.v1", { id })).undo);
+    expect((await get(id)).lent).toEqual({ to: "Ana", since: "2026-12-01", back: "2026-12-30" });
+    await run("belongings.returned.v1", { id });
+    await expect(run("belongings.lend.v1", { id, to: "Ben" })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("marked sold or gone") });
   });
 });
 
