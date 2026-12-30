@@ -47,9 +47,11 @@ export function IconSwapButton(p: IconSwapButtonProps) {
 
   const press = async (e: MouseEvent) => {
     if (p.disabled) return;
-    let r: void | boolean | Promise<void | boolean>;
-    try { r = p.onClick?.(e); if (r instanceof Promise) r = await r; } catch { r = false; }
-    if (r === false || p.active !== undefined || !live.current) return;
+    try {
+      const result = p.onClick?.(e);
+      if ((result instanceof Promise ? await result : result) === false) return;
+    } catch { return; }
+    if (p.active !== undefined || !live.current) return;
     setOwn(true);
     if (timer.current) clearTimeout(timer.current);
     if (resetAfter > 0) timer.current = setTimeout(() => { if (live.current) setOwn(false); }, resetAfter);

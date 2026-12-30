@@ -104,11 +104,11 @@ describe("the script it was taken with", () => {
   // The list of these apps as it was before views, word for word; every one of them had this text.
   const shown = "  now.views.shown(found);\n";
   const LIST = /function drawList\([\s\S]*?\n\}\n[\s\S]*?function startList\([\s\S]*?\n\}\n/;
-  const before = (html: string) => { expect(html).toMatch(LIST); return html.replace(LIST, () => `const PART = 100;\n${old}`).replace("  savedViews.pin?.(table, id);\n", ""); };
+  const beforeListViews = (html: string) => { expect(html).toMatch(LIST); return html.replace(LIST, () => `const PART = 100;\n${old}`).replace("  savedViews.pin?.(table, id);\n", ""); };
   /** Taken before a list could be put in order by hand. */
   const unordered = (html: string) => (SCRIPT_STEPS.find((s) => s.key === "hand")?.lines ?? []).reduce((out, [gone, line]) => { expect(out.split(line)).toHaveLength(2); return out.replace(line, () => gone); }, html);
   it.each(SPECS.filter((s) => Object.values(s.views).some((v) => v.kind === "list")).map((s) => s.id))("%s gets views and selecting several, and has both once", (id) => {
-    const now = today(id), was = before(now);
+    const now = today(id), was = beforeListViews(now);
     expect(was).not.toContain("now.views");
     const got = gainedSince(was, now, name(id));
     expect(got?.idea.ask).toBe("Save a list's search and filters as a view, select several at once and order a list by hand");
@@ -125,7 +125,7 @@ describe("the script it was taken with", () => {
     expect(gainedSince(unordered(now), now, name(id))?.html).toBe(now);
   });
   it("is left alone where a line of it was changed, or it had them once", () => {
-    const was = before(today("desk"));
+    const was = beforeListViews(today("desk"));
     expect(gainedSince(was.replace("v.quick ? 15 : 4", "v.quick ? 15 : 0"), today("desk"), name("desk"))).toBeNull();
     expect(gainedSince(was, today("desk"), name("desk"), [today("desk")])).toBeNull();
   });

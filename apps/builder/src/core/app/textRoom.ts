@@ -89,7 +89,7 @@ export function bootTextRoom(win: Window & typeof globalThis, start?: number): v
       if (inner) walk(inner);
     }
   };
-  const fit = () => {
+  const fitText = () => {
     for (const el of Array.from(doc.querySelectorAll("style"))) {
       try { if (el.sheet) walk(el.sheet.cssRules); } catch { /* a sheet that cannot be read keeps its breakpoints */ }
     }
@@ -99,7 +99,7 @@ export function bootTextRoom(win: Window & typeof globalThis, start?: number): v
     const next = n > 1 && n <= 3 ? n : 1;
     if (next === scale) return;
     scale = next;
-    fit();
+    fitText();
     // What a script draws to size (the blocks' charts, a canvas) is drawn again, as after any change of the window.
     win.dispatchEvent(new win.Event("resize"));
   };
@@ -107,7 +107,7 @@ export function bootTextRoom(win: Window & typeof globalThis, start?: number): v
   if (typeof MutationObserver === "function") {
     new MutationObserver(read).observe(root, { attributes: true, attributeFilter: ["style"] });
     new MutationObserver((all) => {
-      if (scale !== 1 && all.some((m) => m.target.nodeName === "STYLE" || Array.from(m.addedNodes).some((n) => n.nodeName === "STYLE"))) fit();
+      if (scale !== 1 && all.some((m) => m.target.nodeName === "STYLE" || Array.from(m.addedNodes).some((n) => n.nodeName === "STYLE"))) fitText();
     }).observe(root, { childList: true, subtree: true });
   }
   // What opens or is chosen stays in sight: a menu is moved into the window, and a row of views scrolls to the one that is open.

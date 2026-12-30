@@ -195,7 +195,7 @@ export function sampleMaker(tools: Tools) {
       // A customer who has a company beside the name is a person.
       const person = plain.find((f) => isPerson(f, t)) ?? (titled && isFirm(titled, t) && plain.some((f) => !named(f) && isFirm(f, t)) ? titled : undefined);
       /** A number made up here, inside what the app says fits: a rating of 1 to 5 is no 11. */
-      const fit = (f: TableField, n: number) => {
+      const fitNumber = (f: TableField, n: number) => {
         let [low_, high] = [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY];
         for (const { op, to } of f.rules?.all ?? []) {
           if (!("number" in to)) continue;
@@ -227,9 +227,9 @@ export function sampleMaker(tools: Tools) {
               const most_ = Math.max(...nums);
               const step = [50, 5, 1, 0.5, 0.25].find((n) => nums.every((v) => v % n === 0)) ?? 0.01;
               const near = has ? Number(like) * (0.8 + ((i * 37) % 45) / 100) : least + (most_ - least) * (((i * 37) % 100) / 100);
-              return fit(f, Number((Math.round(Math.min(most_, Math.max(least, near)) / step) * step).toFixed(2)));
+              return fitNumber(f, Number((Math.round(Math.min(most_, Math.max(least, near)) / step) * step).toFixed(2)));
             }
-            return fit(f, f.unique ? 1001 + i : /price|amount|cost|value|total|budget|salary|fee/.test(w) ? 20 + ((i * 137) % 480) : /percent|progress/.test(w) ? (i * 37) % 101 : /score|rating|stars/.test(w) ? 1 + (i % 5) : 1 + ((i * 7) % 12));
+            return fitNumber(f, f.unique ? 1001 + i : /price|amount|cost|value|total|budget|salary|fee/.test(w) ? 20 + ((i * 137) % 480) : /percent|progress/.test(w) ? (i * 37) % 101 : /score|rating|stars/.test(w) ? 1 + (i % 5) : 1 + ((i * 7) % 12));
           }
           case "date":
           case "datetime": {

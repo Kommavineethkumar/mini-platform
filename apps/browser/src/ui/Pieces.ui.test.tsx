@@ -131,6 +131,32 @@ describe("the view the sidebar and a window show", () => {
     await press("Search"); expect(f.opened).toEqual([]);
     expect(f.shell).toContainEqual({ type: "pieces", open: { url: "https://search.example/search?q=a", profile: "project-a1" } });
   });
+  it.each([false, true])("retires a held sidebar read when the switch goes off (back on: %s)", async (again) => {
+    const old = { ...BAR, name: "Old search", place: { in: "side" } } as KeptPiece;
+    const fresh = { ...BAR, name: "Fresh search", place: { in: "side" } } as KeptPiece;
+    let answer!: (v: unknown) => void;
+    const read = vi.spyOn(f.kv, "get").mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+    try {
+      await show(<PiecesView params={undefined} />);
+      await act(async () => { piecesLabOn.value = true; }); await wait();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(answer).toBeTypeOf("function");
+      await act(async () => { piecesLabOn.value = false; }); await wait();
+      f.data.set(KV.pieces, [fresh]);
+      if (again) {
+        await act(async () => { piecesLabOn.value = true; }); await wait();
+        expect(root.querySelector(".spot")?.textContent).toBe("Fresh search");
+      } else expect(root.innerHTML).toBe("");
+      await act(async () => { answer([old, { ...old, id: "old2" }]); }); await wait();
+      expect(pieces.peek()).toEqual(again ? [fresh] : []);
+      expect(root.querySelector(".spot")?.textContent).toBe(again ? "Fresh search" : undefined);
+      expect(f.shell).not.toContainEqual(expect.objectContaining({ type: "pieces", side: 2 }));
+      if (!again) {
+        await act(async () => { piecesLabOn.value = true; }); await wait();
+        expect(root.querySelector(".spot")?.textContent).toBe("Fresh search");
+      }
+    } finally { read.mockRestore(); }
+  });
   it("moves one from the sidebar to a window", async () => {
     piecesLabOn.value = true; f.data.set(KV.pieces, [{ ...BAR, place: { in: "side" } }]);
     await show(<PiecesView params={undefined} />); f.menu.pick = "window"; await press("Search options");

@@ -46,7 +46,7 @@ export function useLaneLife({ on, board, shown, title, live, me }: LaneLifeOptio
   }, [board]);
 
   useEffect(() => {
-    if (!on) { seen.current = null; setUnseen(EMPTY); return; }
+    if (!on) { seen.current = null; setUnseen(EMPTY); setSaid(""); return; }
     const before = seen.current;
     if (!before) { seen.current = cardIdsOf(board); return; }
     const added = newCards(before, board, me).map((id) => ({ id, lane: where.get(id) ?? "" })).filter((a) => a.lane !== "");
@@ -77,5 +77,5 @@ export function useLaneLife({ on, board, shown, title, live, me }: LaneLifeOptio
     return out;
   }, [on, people, where, board, shown, unseen]);
 
-  return { lives, said };
+  return { lives, said: on ? said : "" };
 }

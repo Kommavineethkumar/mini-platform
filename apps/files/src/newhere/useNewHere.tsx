@@ -93,7 +93,11 @@ export function useNewHere(needs: NewNeeds): NewHere {
     let live = true;
     const offs = [mine.on(() => { if (live) setTurn((n) => n + 1); }), onOwn((own) => mine.own(own)), mine.onDid((dids) => { if (session.current) session.current = { ...session.current, folders: takeIn(session.current.folders, dids).folders }; })];
     void mine.load().then(() => { if (live) setKeep(mine); });
-    return () => { live = false; for (const off of offs) off(); mine.close(); setKeep(undefined); };
+    return () => {
+      live = false; for (const off of offs) off(); mine.close(); setKeep(undefined);
+      setInside((value) => value?.keep === mine ? undefined : value);
+      if (seeInside.current?.keep === mine) seeInside.current = undefined;
+    };
   }, [on, workspace]);
 
   const items = useMemo(() => on && listed ? itemsOf(listed) : undefined, [on, listed]);
@@ -158,23 +162,25 @@ export function useNewHere(needs: NewNeeds): NewHere {
   }, [keep, needs.opened, !!items]);
 
   // ---- folders inside: only the ones Files keeps already, each read once
-  const [inside, setInside] = useState<{ of: string; lists: ReadonlyMap<string, Items> }>(), insideAt = useRef(0);
-  const [again, setAgain] = useState(0), seeInside = useRef<string>();
+  const [inside, setInside] = useState<{ of: string; keep: Keep; lists: ReadonlyMap<string, Items> }>(), insideAt = useRef(0);
+  // A re-enabled lab has a new Keep, even when the folder and workspace are unchanged.
+  const currentInside = inside?.of === here && inside.keep === keep ? inside : undefined;
+  const [again, setAgain] = useState(0), seeInside = useRef<{ of: string; keep: Keep }>();
   useEffect(() => { if (on) return mini.on("visibility", (visible) => { if (visible && Date.now() - insideAt.current > INSIDE_OLD_MS) setAgain((n) => n + 1); }); }, [on]);
   useEffect(() => {
     if (!keep || !items || !keptUnder(keep.folders, folder).length) return;
     let live = true;
-    const wait = Math.max(350, inside?.of === here ? INSIDE_OLD_MS - (Date.now() - insideAt.current) : 0);
+    const wait = Math.max(350, currentInside ? INSIDE_OLD_MS - (Date.now() - insideAt.current) : 0);
     const timer = setTimeout(async () => {
       const todo = keptUnder(keep.folders, folder).slice(0, INSIDE).reverse(), lists = new Map<string, Items>();
       await Promise.all(Array.from({ length: AT_ONCE }, async () => {
         for (let path = todo.pop(); path !== undefined && live; path = todo.pop()) try { const { entries } = await api.list(path); if (Array.isArray(entries)) lists.set(path, itemsOf(entries)); } catch { /* it went, or can't be read: nothing is said of it */ }
       }));
-      insideAt.current = Date.now();
       if (!live) return;
+      insideAt.current = Date.now();
       // "Mark all as seen" was pressed before the folders inside had been looked into.
-      if (seeInside.current === here) { seeInside.current = undefined; seeAll(lists); }
-      setInside({ of: here, lists });
+      if (seeInside.current?.of === here && seeInside.current.keep === keep) { seeInside.current = undefined; seeAll(lists); }
+      setInside({ of: here, keep, lists });
     }, wait);
     return () => { live = false; clearTimeout(timer); };
   }, [keep, here, items, again]);
@@ -189,7 +195,7 @@ export function useNewHere(needs: NewNeeds): NewHere {
     const rec = keep?.folders.get(folder);
     if (!keep || !rec || !items) return undefined;
     const till = Date.now(), own = diffFolder(folder, itemsIn(rec), items, rec.at, till, keep.isMine);
-    const deeper = inside?.of === here ? [...inside.lists].flatMap(([path, list]) => { const was = keep.folders.get(path); return was ? diffFolder(path, itemsIn(was), list, was.at, till, keep.isMine) : []; }) : [];
+    const deeper = currentInside ? [...currentInside.lists].flatMap(([path, list]) => { const was = keep.folders.get(path); return was ? diffFolder(path, itemsIn(was), list, was.at, till, keep.isMine) : []; }) : [];
     const all = matchMoves([...own, ...deeper]), mine = all.filter((c) => parentPath(c.path) === folder), below = all.filter((c) => parentPath(c.path) !== folder);
     const words = new Map<string, string>(), counts = new Map<string, number>();
     for (const c of all) if (c.kind !== "gone") {
@@ -198,7 +204,7 @@ export function useNewHere(needs: NewNeeds): NewHere {
     }
     for (const [path, n] of counts) if (!words.has(path)) words.set(path, insideWords(n));
     return { at: rec.at, mine, below, words };
-  }, [keep, turn, folder, items, inside, here]);
+  }, [keep, turn, folder, items, currentInside, here]);
 
   if (!on) return { rows: [], any: false, panel: null, strip: null, dot: () => null, words: () => null, title: (path) => path, leave };
 
@@ -215,9 +221,9 @@ export function useNewHere(needs: NewNeeds): NewHere {
     // What was in a folder that is gone goes with it.
     const gone = keptUnder(keep.folders, folder).filter((path) => news.mine.some((c) => c.kind === "gone" && c.dir && (path === c.path || isUnder(path, c.path))));
     const lost = gone.flatMap((path) => { const was = keep.folders.get(path); return was ? diffFolder(path, itemsIn(was), new Map(), was.at, Date.now()) : []; });
-    seeAll(new Map([[folder, items], ...(inside?.of === here ? inside.lists : [])]));
+    seeAll(new Map([[folder, items], ...(currentInside?.lists ?? [])]));
     if (gone.length) keep.commitAll(new Map(), gone, lost, Date.now());
-    if (inside?.of !== here) seeInside.current = here;
+    if (!currentInside) seeInside.current = { of: here, keep };
     toList();
   };
   const host: NewHost | undefined = open && keep ? {

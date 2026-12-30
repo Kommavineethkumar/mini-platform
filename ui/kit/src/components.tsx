@@ -385,13 +385,13 @@ function useTrailingRoom(end: RefObject<HTMLElement>, on: boolean) {
     const el = end.current;
     const input = el?.parentElement?.querySelector<HTMLInputElement>(":scope > .inp");
     if (!on || !el || !input || typeof ResizeObserver === "undefined") return;
-    const fit = () => {
+    const fitTrailing = () => {
       input.style.paddingInlineEnd = "";
       const room = el.offsetWidth + 12;
       if (room > 12 && room > (parseFloat(getComputedStyle(input).paddingInlineEnd) || 0)) input.style.paddingInlineEnd = `${room}px`;
     };
-    fit();
-    const ro = new ResizeObserver(fit);
+    fitTrailing();
+    const ro = new ResizeObserver(fitTrailing);
     ro.observe(el);
     return () => { ro.disconnect(); input.style.paddingInlineEnd = ""; };
   }, [on]);

@@ -89,8 +89,8 @@ const LIST = /^\s*(?:[-*+]|\d{1,9}[.)])\s/, TABLE = /^\s*\|/;
 
 /** Which of the times it was written the lines are from: an undo in Notes, or an earlier version, brings an older one back. */
 function setOf(lines: readonly string[], sets: readonly RowSet[]): RowSet {
-  const here = new Set(lines), fit = (s: RowSet) => s.rows.reduce((n, r) => n + (here.has(r.line) ? 1 : -1), 0);
-  return [...sets].reverse().reduce((best, s) => (fit(s) > fit(best) ? s : best), sets.at(-1) ?? { rows: [], theirs: [] });
+  const here = new Set(lines), scoreRows = (s: RowSet) => s.rows.reduce((n, r) => n + (here.has(r.line) ? 1 : -1), 0);
+  return [...sets].reverse().reduce((best, s) => (scoreRows(s) > scoreRows(best) ? s : best), sets.at(-1) ?? { rows: [], theirs: [] });
 }
 
 /** The new rows in place of the old ones. A row the person changed, added or took out is left the way they have it. */

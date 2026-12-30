@@ -15,7 +15,7 @@ const press = async (on: Element, key: string, more: KeyboardEventInit = {}) => 
 };
 function List({ hidden = false }: { hidden?: boolean }) {
   const [q, setQ] = useState("");
-  return <main><button>Before</button><input aria-label="Name" /><input type="checkbox" /><div hidden={hidden}><SearchField label="Search your things" placeholder="Search" value={q} onInput={setQ} /></div><p>{q}</p></main>;
+  return <main><button type="button">Before</button><input aria-label="Name" /><input type="checkbox" /><div hidden={hidden}><SearchField label="Search your things" placeholder="Search" value={q} onInput={setQ} /></div><p>{q}</p></main>;
 }
 const type = async (v: string) => { await act(async () => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); }); };
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });

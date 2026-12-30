@@ -78,6 +78,27 @@ it("reads again only when the recent blocks changed", async () => {
   expect(section()?.textContent).toContain("From 11 finished blocks");
 });
 
+it("reads again after a recent block's time is corrected without changing its id", async () => {
+  host.state.settings = { [LAB]: true };
+  const list = enough();
+  save(list);
+  await mount();
+  await press("Show the numbers");
+  const rows = () => [...(section()?.querySelectorAll(".hours-table tbody tr") ?? [])].map((r) => [...r.children].map((c) => c.textContent));
+  const tuesday = new Date(2026, 5, 23).toLocaleDateString([], { weekday: "long" });
+  expect(rows()).toContainEqual([tuesday, "8 h"]);
+  expect(host.callsTo(READ)).toHaveLength(1);
+
+  // Another Focus view corrected the already-finished block, retaining its id (no timer or edit action here).
+  save(list.map((d) => d.id === "23-10" ? { ...d, completedAt: new Date(Date.parse(d.startedAt) + 30 * MIN).toISOString(), focusedMin: 30 } : d));
+  await act(async () => host.emit("storage.changed", { appId: "dev.mini.focus", workspace: "local:one", key: "focus.digests" })); await flush();
+  expect(host.callsTo(READ)).toHaveLength(2);
+  expect(rows()).toContainEqual([tuesday, "7 h 30 min"]);
+  expect(rows()).toContainEqual([`${hour(10)} to ${hour(11)}`, "3 h 30 min"]);
+  await act(async () => host.emit("visibility", true)); await flush();
+  expect(host.callsTo(READ)).toHaveLength(2);
+});
+
 it("says the true range when there are more blocks than one read answers", async () => {
   host.state.settings = { [LAB]: true };
   save(Array.from({ length: 120 }, (_, i) => digest(1 + Math.floor(i / 6), 8 + (i % 6))));
