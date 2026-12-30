@@ -54,8 +54,10 @@ export async function pickParts(tabId: string, o: PartsPickOptions): Promise<Par
   };
   let live = true, timer: ReturnType<typeof setTimeout> | undefined;
   const run = (script: string) => evalIn<unknown>(tabId, script).catch(() => null);
+  /** The same page may still show after it changed its address, and its outlines take every press until they are gone. */
+  const clear = () => { if (pages.peek()[tabId]?.wvId === page?.wvId) void run(PICKER_STOP); };
   const over = () => { live = false; clearTimeout(timer); release(); };
-  const end = (how: "done" | "stopped" | "gone", outline?: unknown) => { if (!live) return; over(); if (here()) void run(PICKER_STOP); if (outline === undefined) o.onEnd(how); else o.onEnd(how, outline); };
+  const end = (how: "done" | "stopped" | "gone", outline?: unknown) => { if (!live) return; over(); clear(); if (outline === undefined) o.onEnd(how); else o.onEnd(how, outline); };
   if ((await run(partsPickerScript(o))) !== true || !here()) { over(); return null; }
   let was = "";
   const look = async () => {
@@ -75,6 +77,6 @@ export async function pickParts(tabId: string, o: PartsPickOptions): Promise<Par
     widen: () => { if (live) void run(PICKER_WIDEN); },
     key: (k) => { if (live) void run(pickerKeyScript(k)); },
     outline: () => (live ? run(PICKER_OUTLINE) : Promise.resolve(null)),
-    stop: () => { if (!live) return; over(); if (here()) void run(PICKER_STOP); },
+    stop: () => { if (!live) return; over(); clear(); },
   };
 }

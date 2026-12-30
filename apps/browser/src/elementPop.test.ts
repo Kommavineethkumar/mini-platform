@@ -220,6 +220,26 @@ describe("popOutElement", () => {
     },
   );
 
+  it.each([["the page changed its own address", (): void => { tabs.value = { ...tabs.peek(), tabs: tabs.peek().tabs.map((t) => (t.id === "t1" ? { ...t, url: "https://example.com/a#next" } : t)) }; }],
+    ["the page finished loading", (): void => { pages.value = { ...pages.peek(), t1: { ...pages.peek().t1, loading: false, loadCompletion: 7 } }; }]])(
+    "takes the picker off the page when %s, so the page can be used again", async (_what, move) => {
+      const before = tabs.value, beforePages = pages.value;
+      // The page's own scripts run for real: the picker listens on this window until something stops it.
+      document.body.innerHTML = `<button id="buy">Buy</button>`;
+      const pressed = vi.fn(), buy = document.getElementById("buy") as HTMLElement;
+      buy.addEventListener("click", pressed);
+      h.answer = run;
+      try {
+        const pick = pop.pickElement("t1", { pollMs: 1 });
+        await settle();
+        move();
+        expect(await pick).toEqual({ state: "cancelled" });
+        await settle();
+        buy.click();
+        expect(pressed).toHaveBeenCalledTimes(1);
+      } finally { run(pop.PICK_CANCEL_SCRIPT); tabs.value = before; pages.value = beforePages; }
+    });
+
   it("is unavailable for private tabs, non-web pages, unknown tabs and pages that cannot be scripted", async () => {
     for (const id of ["p1", "n1", "nope"]) expect(await pop.popOutElement(id, { pollMs: 1 })).toBe("unavailable");
     expect(h.evals).toEqual([]);

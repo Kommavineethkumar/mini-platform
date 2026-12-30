@@ -218,21 +218,23 @@ export async function pickElement(tabId: string, opts: { tip?: string; timeoutMs
     return !!current && !current.private && !current.agent && current.url === tab.url &&
       live?.wvId === page?.wvId && live?.loadStart === page?.loadStart && live?.loadCompletion === page?.loadCompletion;
   };
+  /** The picker listens in the page until it is told to stop. A page that only changed its address, or finished loading, still has it. */
+  const letGo = async () => { if (pages.peek()[tabId]?.wvId === page?.wvId) await evalIn(tabId, PICK_CANCEL_SCRIPT).catch(() => {}); };
   picking = true;
   try {
     try { await evalIn(tabId, opts.tip === undefined ? PICK_SCRIPT : pickScript(opts.tip)); } catch { return { state: "unavailable" }; }
     const until = Date.now() + (opts.timeoutMs ?? PICK_TIMEOUT_MS);
     while (Date.now() < until) {
       await sleep(opts.pollMs ?? PICK_POLL_MS);
-      if (!stillPickedPage()) return { state: "cancelled" };
+      if (!stillPickedPage()) { void letGo(); return { state: "cancelled" }; }
       let reply: PickReply;
       try { reply = parsePickReply(await evalIn(tabId, PICK_POLL_SCRIPT)); } catch { return { state: "cancelled" }; } // the page went away
-      if (!stillPickedPage()) return { state: "cancelled" };
+      if (!stillPickedPage()) { if (reply.state === "picking") void letGo(); return { state: "cancelled" }; }
       if (reply.state === "picking") continue;
       if (reply.state === "cancelled") return { state: "cancelled" };
       return { state: "picked", selector: reply.selector, url: tab.url };
     }
-    if (stillPickedPage()) await evalIn(tabId, PICK_CANCEL_SCRIPT).catch(() => {});
+    await letGo();
     return { state: "cancelled" };
   } finally { picking = false; }
 }

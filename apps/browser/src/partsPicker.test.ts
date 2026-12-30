@@ -51,6 +51,12 @@ it("ends when the page moves on, and says nothing of the new one", async () => {
   await vi.waitFor(() => expect(o.onEnd).toHaveBeenCalledWith("gone"));
   expect(o.onChange).toHaveBeenCalledTimes(1);
 });
+it.each(["ends", "is stopped"])("takes its outlines away when the page changed its own address before the pick %s", async (how) => {
+  const o = opts(), p = await pickParts("t", o); await vi.waitFor(() => expect(o.onChange).toHaveBeenCalledTimes(1));
+  tabs.value = { tabs: tabs.peek().tabs.map((t) => (t.id === "t" ? { ...t, url: "https://a.example/#next" } : t)) };
+  if (how === "ends") await vi.waitFor(() => expect(o.onEnd).toHaveBeenCalledWith("gone")); else p!.stop();
+  expect(scripts()).toContain(PICKER_STOP);
+});
 it("starts nowhere it may not read, and never beside another pick", async () => {
   expect(await pickParts("p", opts())).toBeNull(); expect(await pickParts("g", opts())).toBeNull(); expect(evalIn).not.toHaveBeenCalled();
   taken = true; expect(await pickParts("t", opts())).toBeNull(); taken = false;
