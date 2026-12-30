@@ -67,7 +67,8 @@ or `{on: "download", match?}`. Its `schedule` is then `{ kind: "event" }`, as fo
 `calendarSlots`), and one entry per workspace, there only while such a routine is on, reads Schedule again every 10 minutes
 (`recipes.routine.arm.v1` with no id). When a minute comes, Recipes reads Schedule once more and starts only for what is due
 then: a moved or cancelled event starts nothing, each event and start time starts a routine once, and one made late starts at
-the next minute if it has not begun. One made less than 10 minutes before its turn can be missed; the screen says so. An event
+the next minute if it has not begun. Could Schedule not be read at that minute (Mini was locked, say), it is asked again each minute
+until the event begins, for at most 11 minutes. One made less than 10 minutes before its turn can be missed; the screen says so. An event
 Schedule says is not the person's is left out. If Schedule stays away for three looks, the routine is paused and says why.
 
 After the view has kept a routine with a `when`, it calls `recipes.routine.arm.v1 {id}`: the worker registers what is stored,

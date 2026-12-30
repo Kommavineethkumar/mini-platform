@@ -13,7 +13,7 @@ import { type Happened, type Meeting, askSchedule, countStart, dueMeetings, meet
 export const ARM_ACTION = "recipes.routine.arm.v1";
 /** The one host entry that reads Schedule again. No routine's id looks like it. */
 export const TICK = "when:schedule";
-const TICK_MINUTES = 10;
+const TICK_MINUTES = 10, MINUTE = 60_000;
 const EVENTS_LIST = "schedule.events.list.v1";
 /** Looks in a row that find no Schedule before its routines are paused: an update takes it away for a moment. */
 const MISSES = 3;
@@ -73,6 +73,15 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
     const entry = await set(ctx, r, slotArgs(slots));
     await d.set(ctx, KEY.slots + r.id, slots);
     return entry;
+  }
+
+  /**
+   * Schedule could not be read at the very minute an event was to start it, and by the next shared look that event may have begun: it
+   * is asked again a minute on, until then. The minutes kept stay the events' own, so this ends by itself.
+   */
+  async function askSoon(ctx: WorkerCtx, r: Waiting<"meeting">, now: number): Promise<void> {
+    const held = (await d.get<number[]>(ctx, KEY.slots + r.id)) ?? [], next = Math.floor(now / MINUTE) * MINUTE + MINUTE;
+    if (held.some((s) => s <= now && next <= s + Math.min(r.when.before, TICK_MINUTES) * MINUTE + MINUTE)) await set(ctx, r, slotArgs([next, ...held.filter((s) => s > next)]));
   }
 
   /** Keep the shared look at Schedule while a routine that needs it is on, and only then. */
@@ -203,8 +212,8 @@ export function whenHost<Entry extends { enabled: boolean }>(d: WhenDeps<Entry>)
     }
     const cur = await routineOf(ctx, r.id);
     if (cur?.enabled && waitsFor(cur, "meeting")) {
-      const now = Date.now();
-      await setSlots(ctx, cur, now - began > 30_000 ? await meetings(ctx, now).catch(() => null) : all, now).catch((e: unknown) => ctx.log("event minutes not set", codeOf(e)));
+      const now = Date.now(), seen = now - began > 30_000 ? await meetings(ctx, now).catch(() => null) : all;
+      await (seen || refresh ? setSlots(ctx, cur, seen, now) : askSoon(ctx, cur, now)).catch((e: unknown) => ctx.log("event minutes not set", codeOf(e)));
     }
     if (failed !== undefined) throw failed;
     return rec;

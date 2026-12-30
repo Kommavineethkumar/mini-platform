@@ -430,6 +430,26 @@ describe("an event on Schedule is about to start", () => {
     expect(f.sets()).toHaveLength(1);
     expect(f.store.get(`${KEY.slots}rt_1`)).toEqual([NOW + 50 * MIN]);
   });
+  it("one whose minute came while Schedule could not be read is not missed: it is asked again a minute on, until the event begins", async () => {
+    const agenda = agendaOf(event("a", NOW + 5 * MIN), event("b", NOW + 60 * MIN)), read = agenda.current, locked = { events: [], problem: "Mini is locked. Unlock it, then ask again." };
+    vi.setSystemTime(NOW - 30 * MIN);
+    const f = setup([brief({}, { on: "meeting", before: 5 })], { agenda });
+    await arm(f, "rt_1");
+    agenda.current = locked;
+    await wake(f, NOW);
+    expect(f.sets().at(-1).calendarSlots).toEqual([NOW + MIN, NOW + 55 * MIN]);
+    await wake(f, NOW + MIN);
+    agenda.current = read;
+    await wake(f, NOW + 2 * MIN);
+    expect(f.made()).toEqual(["Meeting a"]);
+    // Never read again: it stops asking once the event has begun.
+    const g = setup([brief({}, { on: "meeting", before: 5 })], { agenda: agendaOf(event("a", NOW + 15 * MIN)) });
+    vi.setSystemTime(NOW - 30 * MIN);
+    await arm(g, "rt_1");
+    g.ctx.invoke = async () => locked as never;
+    for (let i = 10; i < 30; i++) await wake(g, NOW + i * MIN);
+    expect(g.sets().at(-1).calendarSlots).toEqual([NOW + 16 * MIN]);
+  });
   it("no Schedule at all is said when it is saved, and pauses it when it stays away", async () => {
     const f = setup([brief()]);
     await expect(arm(f, "rt_1")).rejects.toThrow("Schedule is not available here");
