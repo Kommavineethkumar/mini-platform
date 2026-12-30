@@ -220,7 +220,8 @@ try {
       const said = await action(lee, verb, input).then((r) => JSON.stringify(r), (e) => e.message);
       must(/look at these records but not change them/.test(said), `${verb} answered ${said}`);
     }
-    must((await lee.people()) === "Kim Sam", `Lee is told ${await lee.people()}`);
+    // Others cannot choose Lee, who may only look. Lee's own page still knows who Lee is, to say what is Lee's.
+    must((await lee.people()) === "Kim Sam Lee*", `Lee is told ${await lee.people()}`);
     await sam.sees(["Acme · Won", "Beta · New"]);
   });
   await check("Kim has the app open twice: going back to Kim's own in one counts for both, and so does coming back", async () => {
