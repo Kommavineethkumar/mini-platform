@@ -48,6 +48,9 @@ const pageShows = (): boolean => {
   return over.every((r) => BESIDE.has(r)) && (over.length > 0 || !desktopHeld.peek());
 };
 
+/** The page of `view`, in front, may have the keyboard now: nothing is over it and no field of the shell's is being typed in. */
+export const pageTakesKeys = (view: string): boolean => focused.peek()?.id === view && pageShows() && !editable(document.activeElement);
+
 /** Run `then` once nothing is over the page and it is back on screen, unless the person pressed something meanwhile. */
 function settled(then: () => void, at = presses, until = Date.now() + WAIT_MS): void {
   if (presses !== at) return;

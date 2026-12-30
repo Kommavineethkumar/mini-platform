@@ -9,13 +9,13 @@ import { postDesktop } from "../state/occlusion";
 import { recordingChord } from "../state/shortcuts";
 import { focused, paletteOpen } from "../state/store";
 import { notifyView } from "./appCommand";
-import { leavePage, pageKeyed } from "./pageBack";
+import { leavePage, pageKeyed, pageTakesKeys } from "./pageBack";
 
 /** The page keeps the keyboard: nothing opens that is typed in, and the page stays where it is. */
 const STAYS: ReadonlySet<BrowserKey> = new Set(["reload", "back", "forward", "zoomIn", "zoomOut", "zoomReset", "bookmark", "savePdf", "readLater", "pinTab", "copyMarkdownLink", "inspect", "inspectPick"]);
 /** Another page comes to the front: it gets the keyboard, as in other browsers, so the arrows and Space scroll it. */
 const SWAPS = (key: BrowserKey): boolean => /^tab[1-9]$/.test(key) || key === "prevTab" || key === "nextTab" || key === "closeTab" || key === "reopenClosedTab";
-/** By then the page that came to the front is on screen. One that is not yet leaves the keyboard with the Browser, whose keys work too. */
+/** By then the page that came to the front is on screen, and what a key pressed since opened to type in is there. A page that is not yet leaves the keyboard with the Browser, whose keys work too. */
 export const SWAP_MS = 250;
 let swap: ReturnType<typeof setTimeout> | undefined;
 
@@ -31,6 +31,6 @@ export function runPageBrowserKey(key: unknown): boolean {
     leavePage();
   }
   void notifyView(view.id, `browser.${key}`);
-  if (SWAPS(key)) swap = setTimeout(() => { if (focused.peek()?.id === view.id) postDesktop({ type: "window", op: "pageKeyboard", instance: view.id }); }, SWAP_MS);
+  if (SWAPS(key)) swap = setTimeout(() => { if (pageTakesKeys(view.id)) postDesktop({ type: "window", op: "pageKeyboard", instance: view.id }); }, SWAP_MS);
   return true;
 }

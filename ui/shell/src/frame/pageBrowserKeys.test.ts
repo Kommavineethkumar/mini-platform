@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // The Browser's own keys pressed in one of its web pages (frame/pageBrowserKeys.ts): what reaches the Browser, and who has the keyboard after.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BROWSER_KEYS } from "@mini/types/shellKeys";
@@ -5,13 +6,13 @@ import { BROWSER_KEYS } from "@mini/types/shellKeys";
 const h = vi.hoisted(() => ({
   sig: <T,>(get: () => T) => ({ get value() { return get(); }, peek: get }),
   notify: vi.fn(async () => {}), post: vi.fn(), front: vi.fn(),
-  s: { focused: { appId: "dev.mini.browser", id: "it_1" } as { appId: string; id: string } | null, palette: false, launcher: false, edit: "off", recording: false, mode: "main", win: "win_2" },
+  s: { focused: { appId: "dev.mini.browser", id: "it_1" } as { appId: string; id: string } | null, palette: false, launcher: false, edit: "off", recording: false, mode: "main", win: "win_2", over: [] as string[] },
 }));
 vi.mock("../state/store", () => ({ focused: h.sig(() => h.s.focused), paletteOpen: h.sig(() => h.s.palette), get windowMode() { return { kind: h.s.mode }; } }));
 vi.mock("../state/launcher", () => ({ launcherOpen: h.sig(() => h.s.launcher) }));
 vi.mock("../state/layoutEdit", () => ({ phase: h.sig(() => h.s.edit) }));
 vi.mock("../state/shortcuts", () => ({ recordingChord: h.sig(() => h.s.recording) }));
-vi.mock("../state/occlusion", () => ({ postDesktop: h.post }));
+vi.mock("../state/occlusion", () => ({ postDesktop: h.post, occlusionReasons: h.sig(() => h.s.over), desktopHeld: h.sig(() => h.s.over.length > 0) }));
 vi.mock("../state/popWindows", () => ({ desktopWindowId: () => h.s.win }));
 vi.mock("./appCommand", () => ({ notifyView: h.notify }));
 vi.mock("./focusReturn", () => ({ focusFrontView: h.front }));
@@ -21,7 +22,7 @@ const page = { type: "window", op: "pageKeyboard", instance: "it_1" };
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
-  Object.assign(h.s, { focused: { appId: "dev.mini.browser", id: "it_1" }, palette: false, launcher: false, edit: "off", recording: false, mode: "main" });
+  Object.assign(h.s, { focused: { appId: "dev.mini.browser", id: "it_1" }, palette: false, launcher: false, edit: "off", recording: false, mode: "main", over: [] });
 });
 afterEach(() => { vi.runAllTimers(); vi.useRealTimers(); });
 
@@ -62,6 +63,19 @@ describe("runPageBrowserKey", () => {
     h.s.focused = { appId: "dev.mini.notes", id: "it_2" };
     vi.advanceTimersByTime(SWAP_MS);
     expect(h.post).not.toHaveBeenCalledWith(page);
+  });
+
+  it("leaves the keyboard with the address field that a key in the Browser's own frame opened right after the switch", () => {
+    // Once the page has given the keyboard away, the next key is read in the Browser's frame and does not come through here.
+    runPageBrowserKey("tab2");
+    h.s.over = ["address-backdrop"];
+    vi.advanceTimersByTime(SWAP_MS);
+    expect(h.post).not.toHaveBeenCalledWith(page);
+    // A notice beside the page is nothing to type in.
+    h.s.over = ["toast"];
+    runPageBrowserKey("tab2");
+    vi.advanceTimersByTime(SWAP_MS);
+    expect(h.post).toHaveBeenCalledWith(page);
   });
 
   it("takes the keyboard for the window the page is in", () => {
