@@ -81,3 +81,10 @@ it("goes to a line that was asked for, and to the end of a file that is shorter 
   disk["long.txt"] = "one\ntwo";
   try { await click('.trow[title="long.txt"]'); expect(at()).toEqual([2, 4]); } finally { disk["long.txt"] = was; }
 });
+
+it("shows the start of the lines of a file, however far to the side the last one was scrolled", async () => {
+  await click('.trow[title="long.txt"]');
+  view().scrollDOM.scrollLeft = 180;
+  await click('.trow[title="a.txt"]');
+  expect(view().scrollDOM.scrollLeft).toBe(0);
+});

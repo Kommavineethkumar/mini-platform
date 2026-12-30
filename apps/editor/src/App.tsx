@@ -833,6 +833,7 @@ export function App() {
       settling.current = Date.now() + 150;
       // The lines that were on screen when it was left; a file not opened before starts at its top.
       const top = v.state.doc.line(Math.min(left.of(path)?.top ?? 1, v.state.doc.lines));
+      v.scrollDOM.scrollLeft = 0; // one scroller for every file: the long lines of the last one left the start of these ones out of sight
       v.dispatch({ effects: core.EditorView.scrollIntoView(top.from, { y: "start", yMargin: top.number === 1 ? 24 : 0 }) });
       cbs.current.onSelection(v);
       if (at?.line) {
