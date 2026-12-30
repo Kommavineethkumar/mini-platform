@@ -167,6 +167,21 @@ describe("the board's keys", () => {
     expect(did()).toEqual([`setSelection(${JSON.stringify([A, B])})`]);
   });
 
+  it("a keyboard set to another script has the same keys: by their place, and only where it types no Latin letter", () => {
+    const type = (key: string, code: string, o: Partial<Chord> = {}) => { for (const a of Object.values(acts)) a.mockClear(); press({ key, code, ...o }); return did(); };
+    // Russian, Greek, Hebrew, Arabic, Hindi.
+    for (const key of ["я", "ζ", "ז", "ئ", "ॆ"]) expect(type(key, "KeyZ", { mod: true }), key).toEqual(['travel("undo")']);
+    expect(type("Я", "KeyZ", { mod: true, shift: true })).toEqual(['travel("redo")']);
+    expect(type("к", "KeyR")).toEqual(['setTool("rect")']);
+    expect(type("ф", "KeyA", { mod: true })).toEqual([`setSelection(${JSON.stringify([A, B])})`]);
+    // AZERTY has its Z where others have W, and Dvorak its R on the O key.
+    expect(type("w", "KeyZ", { mod: true })).toEqual([]);
+    expect(type("z", "KeyW", { mod: true })).toEqual(['travel("undo")']);
+    expect(type("r", "KeyO")).toEqual(['setTool("rect")']);
+    // Option types signs on a Mac, some of them Greek letters.
+    expect(type("Ω", "KeyZ", { mod: true, alt: true })).toEqual([]);
+  });
+
   it("' opens Cursor chat on the board when it is on, and is left alone otherwise", () => {
     expect(press({ key: "'" })).toBe(false);
     expect(did()).toEqual(["sayKey()"]);

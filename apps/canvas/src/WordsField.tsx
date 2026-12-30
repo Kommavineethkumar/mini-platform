@@ -4,6 +4,7 @@
 // is composing, the browser edits by itself and the words are read back from the field.
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { JSX } from "preact";
+import { letterKey } from "./letterKey";
 import { INK_TOKENS } from "./render";
 import type { ShapeId } from "./model";
 import { type WordDraft, wordsOf } from "./wordDraft";
@@ -213,7 +214,7 @@ export function WordsField(p: WordsFieldProps) {
       }}
       onKeyDown={(e) => {
         if (composing.current || e.isComposing || e.keyCode === 229) return;
-        const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+        const mod = e.metaKey || e.ctrlKey, k = letterKey(e);
         if (mod && !e.altKey && (k === "z" || k === "y")) { e.preventDefault(); if (k === "y" || e.shiftKey) p.words.again(); else p.words.back(); return; }
         const el = e.currentTarget, at = pickedIn(el), sign = e.key === "ArrowLeft" && !mod && !e.shiftKey && at && at.from === at.to ? pastSign(p.kind, p.text, at.from) : null;
         // Left of the first letter of an item is the end of the line above, not the dot.

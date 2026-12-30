@@ -6,6 +6,7 @@ import type { CanvasRoom } from "./collab";
 import type { Dir } from "./connectorOps";
 import type { ToolEntry } from "./kinds";
 import { isLocked, selectable, type LayerFlag } from "./layerFlags";
+import { letterKey } from "./letterKey";
 import { holdsWords, type ShapeId } from "./model";
 import { cardOf } from "./cards";
 import type { Layout } from "./spatial";
@@ -142,7 +143,7 @@ export function useBoardKeys(host: KeyHost): void {
       if (t?.closest?.('[aria-modal="true"]') || t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       const onStage = !t || t === document.body || t === canvasRef.current;
       const onCanvas = onStage || !!layersRef.current?.contains(t);
-      const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      const mod = e.metaKey || e.ctrlKey, k = letterKey(e);
       // Layers buttons own their native Space activation; only the drawing stage claims it for pan.
       if (e.key === " ") {
         if (onStage) {

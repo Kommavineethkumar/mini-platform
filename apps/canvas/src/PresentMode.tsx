@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, RollingTally, SETTLE_SM, useExit, useKeepAllClear, useSettle } from "@mini/kit";
 import { mini, type MiniPhone } from "@mini/sdk";
 import { keepChoice, readChoice } from "./deviceChoices";
+import { letterKey } from "./letterKey";
 import type { ShapeId } from "./model";
 import { PresenterNotes } from "./PresenterNotes";
 import { NOTES_SHOWN_KEY } from "./speakerNotes";
@@ -183,7 +184,7 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       if (t?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
       const inControl = !!t?.closest?.("button, a, input, [role=switch], [role=checkbox]");
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); live.current.onExit(); return; }
-      if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key.toLowerCase() !== "j") e.stopPropagation(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) { if (letterKey(e) !== "j") e.stopPropagation(); return; }
       if (e.key === "Tab") return;
       // Space and Enter on a control press it; everywhere else they go on.
       if (inControl && (e.key === " " || e.key === "Enter")) { e.stopPropagation(); return; }
@@ -198,7 +199,7 @@ export function PresentMode({ order, skipped, onSkip, skipPending, name, deckFra
       else if (BACK.has(e.key)) { e.preventDefault(); go(-1); }
       else if (e.key === "Home") { e.preventDefault(); jump(0); }
       else if (e.key === "End") { e.preventDefault(); jump(live.current.slides.length - 1); }
-      else if ((e.key === "n" || e.key === "N") && live.current.hasNotes && !e.repeat) { e.preventDefault(); live.current.toggleNotes(); }
+      else if (letterKey(e) === "n" && live.current.hasNotes && !e.repeat) { e.preventDefault(); live.current.toggleNotes(); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);

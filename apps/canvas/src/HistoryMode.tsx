@@ -14,6 +14,7 @@ import { ChangeList, type Against } from "./ChangeList";
 import { drawChanges } from "./changeDraw";
 import { boundsOfAll, fitViewport } from "./fit";
 import { type MomentId, type MomentInfo, type Timeline, unreadWords } from "./history";
+import { letterKey } from "./letterKey";
 import type { Doc, Rect, ShapeId } from "./model";
 import { readPalette } from "./palette";
 import { draw } from "./render";
@@ -200,7 +201,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       const t = e.target as HTMLElement | null, n = now.current;
       if (e.isComposing || t?.closest?.('[role="dialog"], [role="alertdialog"], form')) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") return;
+      if (mod && !e.altKey && !e.shiftKey && letterKey(e) === "j") return;
       if (!mod && !e.altKey && e.key === "/" && t?.tagName !== "INPUT" && t?.tagName !== "TEXTAREA") return;
       // The arrows belong to the list of versions and to the switches over it while the keys are there. They end at the
       // section (below), so none of them reaches the board either.

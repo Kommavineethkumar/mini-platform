@@ -17,6 +17,7 @@ import { boardCommands, frameCommands, registerAll, type BoardActions, type Pane
 import { CommandMenu } from "./CommandMenu";
 import { aboutSelection, commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
+import { letterKey } from "./letterKey";
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, LINK_NO_TEAM_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
@@ -402,7 +403,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.defaultPrevented) return;
       const mod = e.metaKey || e.ctrlKey, t = e.target as HTMLElement | null;
-      const chord = mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j";
+      const chord = mod && !e.altKey && !e.shiftKey && letterKey(e) === "j";
       const slash = !mod && !e.altKey && e.key === "/" && !isTyping(t) && !t?.closest?.('[role="dialog"], [role="alertdialog"]');
       if (!chord && !slash) return;
       e.preventDefault(); e.stopPropagation();

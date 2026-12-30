@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import { hintText } from "./CommandMenu";
 import type { ToolEntry } from "./kinds";
+import { letterKey } from "./letterKey";
 import { isTyping } from "./navigation";
 import { LayoutPicture } from "./LayoutPicture";
 import { FIRST_STARTERS, starterById, starterDrawing, STARTERS, type StarterId } from "./starters";
@@ -98,7 +99,7 @@ function usePasteAsked(show: boolean): boolean {
     if (!show) { setAsked(false); return; }
     let t: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "v" || isTyping(e.target as HTMLElement | null)) return;
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || letterKey(e) !== "v" || isTyping(e.target as HTMLElement | null)) return;
       clearTimeout(t);
       t = setTimeout(() => setAsked(true), PASTE_WAIT_MS);
     };

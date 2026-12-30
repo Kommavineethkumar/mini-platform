@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { hintText } from "./CommandMenu";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { isLocked } from "./layerFlags";
+import { letterKey } from "./letterKey";
 import type { BoxShape, DocOp, Fill, Shape, ShapeId } from "./model";
 import { copyText } from "./navigation";
 import { BAR_FILLS, fingerSized, inSight, placeBar, dockRoom, screenBounds } from "./recolour";
@@ -319,9 +320,9 @@ export function useTables(host: TablesHost): Tables {
       else if (e.key === "Tab" && !mod && !e.altKey) { stop(); if (y.spot) tab(t, here, e.shiftKey); else finish(); }
       return;
     }
-    if (mod && !e.altKey && e.key.toLowerCase() === "z") { stop(); live.current.travel(e.shiftKey ? "redo" : "undo"); return; }
-    if (mod && !e.altKey && e.key.toLowerCase() === "y") { stop(); live.current.travel("redo"); return; }
-    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") { stop(); go({ id: w.id, at: spotAt(t, 0, 0), to: spotAt(t, t.rows.length - 1, t.cols.length - 1) }); return; }
+    if (mod && !e.altKey && letterKey(e) === "z") { stop(); live.current.travel(e.shiftKey ? "redo" : "undo"); return; }
+    if (mod && !e.altKey && letterKey(e) === "y") { stop(); live.current.travel("redo"); return; }
+    if (mod && !e.altKey && !e.shiftKey && letterKey(e) === "a") { stop(); go({ id: w.id, at: spotAt(t, 0, 0), to: spotAt(t, t.rows.length - 1, t.cols.length - 1) }); return; }
     const step = ({ ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } as Record<string, [number, number]>)[e.key];
     if (step) {
       stop();

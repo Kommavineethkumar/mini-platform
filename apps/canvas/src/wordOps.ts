@@ -2,6 +2,7 @@
 // right-click menu and the command menu, all as one list of ops. Words chosen inside a shape are changed in the field they are
 // typed in (WordsField.tsx), by the same rules. Pure.
 import { isLocked } from "./layerFlags";
+import { letterKey } from "./letterKey";
 import { isBox, type BoxShape, type Doc, type DocOp, type ShapeId } from "./model";
 import { grows, heightFor, type Measure } from "./textFit";
 import { textPx } from "./textLayout";
@@ -103,7 +104,7 @@ export const LIST_KEYS: Record<ListKind, string> = { bullet: "Mod+Shift+8", numb
 /** The change a key press asks for, if any. Digits by the key's place, as Shift makes them another sign on most keyboards. */
 export function wordKeyOf(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): { mark: Mark } | { list: ListKind } | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
-  const k = e.key.toLowerCase();
+  const k = letterKey(e);
   if (!e.shiftKey) return k === "b" || k === "i" || k === "u" ? { mark: k } : null;
   if (k === "x") return { mark: "s" };
   if (e.code === "Digit8" || k === "8") return { list: "bullet" };
