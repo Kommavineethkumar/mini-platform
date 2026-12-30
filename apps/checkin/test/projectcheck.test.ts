@@ -602,3 +602,41 @@ describe("changing a check", () => {
     expect((await runCheck(fx.env, { checkId: fx.check.id, trigger: "manual" })).duplicate).toBe(true);
   });
 });
+
+describe("a digest the project can take", () => {
+  it("counts the column a board calls done as done, wherever it stands", async () => {
+    const now = { t: iso("2026-11-23T10:00:00Z") }, fx = fixture(now), { request } = fx.env.client;
+    fx.env.client.request = async (method, path, body) => path === "projects/prj_1/board"
+      ? { board: { columns: [{ id: "doing" }, { id: "review" }, { id: "done" }, { id: "archive" }], reviewWorkflow: { reviewColumn: "review", doneColumn: "done" } }, tasks: fx.f.tasks } as never
+      : request(method, path, body);
+    const p = await previewCheck(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN });
+    // "QA the onboarding flow" is done, and past its date.
+    expect(p.gathered.overdueTests.map(t => t.id)).toEqual(["t1"]);
+  });
+
+  it("stays within what an update holds, and says how many it left out", async () => {
+    const now = { t: iso("2026-11-23T10:00:00Z") }, fx = fixture(now);
+    const many = (n: number, more: Partial<Task>) => Array.from({ length: n }, (_, i): Task => ({ id: `x${i}${more.columnId}`, title: `${"Regression of a long name ".repeat(3)}${i}`, column: "x", ...more }));
+    fx.f.tasks = [...many(300, { columnId: "doing", labels: ["test"], due: "2026-11-01" }), ...many(2, { columnId: "review", updatedAt: iso("2026-11-01T00:00:00Z") })];
+    const { digest } = await previewCheck(fx.env, fx.ctx, { schedule: MONDAY_9_BERLIN });
+    expect([...digest.body].length).toBeLessThanOrEqual(10_000);
+    const [tests = "", reviews = ""] = digest.body.split("## Stale reviews");
+    const shown = tests.split("\n").filter(l => l.startsWith("- Regression")).length;
+    expect(shown).toBeGreaterThan(80);
+    expect(tests).toContain(`- And ${300 - shown} more on the board`);
+    expect(reviews.split("\n").filter(l => l.startsWith("- Regression"))).toHaveLength(2);
+    expect(digest.title).toContain("302 need attention");
+  });
+
+  it("gathers a new digest after the project turned one down for its words, instead of sending the same one for ever", async () => {
+    const now = { t: iso("2026-11-16T07:00:00Z") }, fx = await approvedFirst(now);
+    now.t += 7 * DAY;
+    fx.f.fail.set("POST projects/prj_1/check-digests", { status: 400, code: "invalid_input", message: "This digest contains what looks like a secret. Remove it before publishing." });
+    const { run } = await runCheck(fx.env, { checkId: fx.check.id });
+    expect(run).toMatchObject({ status: "failed", failure: { stage: "publish", retryable: true, message: expect.stringContaining("looks like a secret") } });
+    fx.f.fail.clear();
+    fx.f.tasks = fx.f.tasks.map(t => t.id === "t1" ? { ...t, title: "Run the payments tests" } : t);
+    expect((await runCheck(fx.env, { checkId: fx.check.id, trigger: "retry", retryPeriod: run?.period })).run?.status).toBe("published");
+    expect(fx.f.published.at(-1)?.body).toContain("Run the payments tests");
+  });
+});

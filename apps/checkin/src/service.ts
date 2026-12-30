@@ -55,9 +55,9 @@ export function guardedInvoke(
 }
 export const key = (c: Context, name: string) => `checkin:${scopeKey(c)}:${name}`;
 const base = (c: Context) => c.project ? `projects/${enc(bare(c.project))}` : `workspaces/${enc(bare(c.workspace))}`;
-type BoardAnswer = { board: { columns: Column[]; doneColumn?: unknown; reviewWorkflow?: { doneColumn?: unknown } | null; project?: { name?: unknown } | null; workspace?: { name?: unknown } | null }; tasks: Task[] };
+export type BoardAnswer = { board: { columns: Column[]; doneColumn?: unknown; reviewWorkflow?: { doneColumn?: unknown } | null; project?: { name?: unknown } | null; workspace?: { name?: unknown } | null }; tasks: Task[] };
 /** The column that means finished: the one the board says, else its last. */
-function doneOf({ columns, doneColumn, reviewWorkflow }: BoardAnswer["board"]): string {
+export function doneOf({ columns, doneColumn, reviewWorkflow }: BoardAnswer["board"]): string {
   const said = [doneColumn, reviewWorkflow?.doneColumn].find((id): id is string => columns.some(c => c.id === id));
   return said ?? columns.at(-1)?.id ?? "done";
 }

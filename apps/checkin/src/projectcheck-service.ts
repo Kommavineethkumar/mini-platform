@@ -2,13 +2,14 @@
 // owner's, on their host: the check and its run ledger in the app's storage, its timing in a host schedule entry. The
 // portal holds only what is shared: the published digest (once per period, `POST /projects/{p}/check-digests`) and who
 // opened it (`/project-updates/{id}/seen`).
-import { bare, personal, type Context, type Task } from "./core";
+import { bare, explain, personal, type Context, type Task } from "./core";
 import {
   canRun, checkKey, CHECK_KIND, describeSchedule, gatherInputs, hostEntry, isPerson, missedPeriods, mockProvider, normalizeFilters, periodOf,
   scopeHash, sortMembers, upsertRun, validateSchedule, widenedBy,
   type CheckFilters, type CheckRun, type CheckSchedule, type DigestProvider, type FailStage, type Member, type ProjectCheck,
 } from "./projectcheck";
-import type { Client } from "./service";
+import { wasRefused } from "./checkinReceipt";
+import { doneOf, type BoardAnswer, type Client } from "./service";
 
 export interface HostSchedule { set(entry: ReturnType<typeof hostEntry>): Promise<void>; remove(id: string): Promise<void> }
 export type Actor = { kind: string; appId?: string };
@@ -61,12 +62,12 @@ async function readProject(client: Client, project: string, withBoard: boolean):
   const [meRes, readersRes, boardRes] = await Promise.all([
     client.request<{ user: { id: string; name: string } }>("GET", "me"),
     client.request<{ readers: { userId: string; name: string }[] }>("GET", `projects/${enc(project)}/check-digests/audience`),
-    withBoard ? client.request<{ board: { columns: { id: string }[] }; tasks: Task[] }>("GET", `projects/${enc(project)}/board`) : Promise.resolve(null),
+    withBoard ? client.request<BoardAnswer>("GET", `projects/${enc(project)}/board`) : Promise.resolve(null),
   ]);
   const me = meRes.user;
   const audience = sortMembers(readersRes.readers.map(m => ({ userId: m.userId, name: m.name })));
   if (!boardRes) return { owner: { userId: me.id, name: me.name }, audience };
-  return { owner: { userId: me.id, name: me.name }, audience, tasks: boardRes.tasks, doneColumn: boardRes.board.columns.at(-1)?.id ?? "done" };
+  return { owner: { userId: me.id, name: me.name }, audience, tasks: boardRes.tasks, doneColumn: doneOf(boardRes.board) };
 }
 
 // ------------------------------------------------------------------------------------------------- preview and save
@@ -269,6 +270,11 @@ async function publish(env: CheckEnv, c: ProjectCheck, run: CheckRun, finish: (p
     if (accessLost(e)) {
       await pauseFor(env, c, "owner_access_lost");
       return finish({ status: "blocked_access", failure: { stage: "publish", message: `${c.owner.name} can no longer publish to the project: ${message(e)}`, retryable: false } });
+    }
+    // Read and turned down for what it says (a task's name that looks like a secret): the same digest would be turned down every
+    // time, so a retry gathers a new one.
+    if (wasRefused(e) && (e as { status?: number; code?: string }).status !== 429 && (e as { code?: string }).code !== "rate_limited") {
+      return finish({ status: "failed", failure: { stage: "publish", message: explain(e).slice(0, 300), retryable: true } });
     }
     // The answer may have been lost after the portal published: stay `publishing`, so a retry finishes the same period
     // (the portal returns the first update for it, never a second one).

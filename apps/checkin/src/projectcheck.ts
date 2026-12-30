@@ -242,15 +242,33 @@ export function gatherInputs(tasks: Task[], doneColumn: string, now: number, tim
 
 /** Writes the digest from what was gathered. The only provider today is a mock; a real model would sit behind this. */
 export interface DigestProvider { name: string; write(input: { check: ProjectCheck; period: string; gathered: GatheredInputs }): Promise<Digest> }
+/** What the lists of a digest may take together, well inside the 10,000 characters a project's update holds. */
+const LISTS_MAX = 9_000;
+/** As many lines as fit in `room`, and how many there are besides. */
+function linesWithin(items: readonly GatheredItem[], room: number): string {
+  if (!items.length) return "None";
+  const out: string[] = [];
+  let left = room;
+  for (const x of items) {
+    const line = `- ${x.title} (${x.detail})`;
+    left -= line.length + 1;
+    if (left < 0) break;
+    out.push(line);
+  }
+  const more = items.length - out.length;
+  return [...out, ...(more ? [`- And ${more} more on the board`] : [])].join("\n");
+}
 export class ProviderDown extends Error { constructor() { super("The digest provider is not answering."); this.name = "ProviderDown"; } }
 export function mockProvider(state: ProjectCheck["provider"] = "mock"): DigestProvider {
   return {
     name: state,
     async write({ check, period, gathered }) {
       if (state === "mock_down") throw new ProviderDown();
-      const lines = (xs: GatheredItem[]) => xs.length ? xs.map(x => `- ${x.title} (${x.detail})`).join("\n") : "None";
+      // Either list may take what the other leaves, and has half of the room for sure.
+      const kept = Math.min(LISTS_MAX / 2, linesWithin(gathered.staleReviews, LISTS_MAX).length + 1), tests = linesWithin(gathered.overdueTests, LISTS_MAX - kept);
+      const reviews = linesWithin(gathered.staleReviews, Math.max(kept, LISTS_MAX - tests.length));
       const n = gathered.overdueTests.length + gathered.staleReviews.length;
-      const body = `## Overdue test tasks\n${lines(gathered.overdueTests)}\n\n## Stale reviews (no change in ${check.scope.filters.staleDays}+ days)\n${lines(gathered.staleReviews)}\n\n_Weekly check ${period} for ${check.owner.name}. ${gathered.tasksRead} tasks read on ${gathered.today}._`;
+      const body = `## Overdue test tasks\n${tests}\n\n## Stale reviews (no change in ${check.scope.filters.staleDays}+ days)\n${reviews}\n\n_Weekly check ${period} for ${check.owner.name}. ${gathered.tasksRead} tasks read on ${gathered.today}._`;
       return { title: `Weekly check ${period}: ${n ? `${n} need attention` : "all clear"}`, body, health: gathered.overdueTests.length ? "at_risk" : n ? "at_risk" : "on_track" };
     },
   };
