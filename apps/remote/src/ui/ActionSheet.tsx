@@ -8,6 +8,9 @@ import { focusFree } from "./bits";
 import { draftOf, keepDraft } from "./drafts";
 import type { RemoteCtl, SheetRequest } from "./state";
 
+/** Where the keyboard starts in it: the first field, never the button above them that empties them. */
+export const FIRST_FIELD = ".sheet-fields :is(input, select, textarea, button):not([disabled])";
+
 export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetRequest; compact?: boolean }) {
   const fields = useMemo(() => schemaFields(req.action?.input).filter((f) => (req.only ? req.only.includes(f.key) : !(req.preset && f.key in req.preset))), [req]);
   const empty = useMemo(() => initialValues(fields), [fields]);
@@ -27,6 +30,7 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
 
   // Enter in a field asks for the confirmation, which takes the fields away: the keyboard goes on to Cancel, never to the yes.
   const actions = useRef<HTMLDivElement>(null);
+  const startOver = () => { setValues(empty); setErrors({}); setBack(false); actions.current?.closest("form")?.querySelector<HTMLElement>(FIRST_FIELD)?.focus(); };
   useLayoutEffect(() => { if (confirming && focusFree()) actions.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirming]);
 
   async function submit(e?: Event) {
@@ -52,7 +56,7 @@ export function ActionSheet({ ctl, req, compact }: { ctl: RemoteCtl; req: SheetR
         {req.action?.description && !compact && <span class="muted sheet-desc">{req.action.description}</span>}
       </div>
       {req.again && !confirming && <p class="sheet-confirm" role="alert">{req.again.say} What you typed is still here.</p>}
-      {back && !confirming && <p class="sheet-back muted" role="status">What you typed is back. <LinkButton size="inline" onClick={() => { setValues(empty); setErrors({}); setBack(false); }}>Start over</LinkButton></p>}
+      {back && !confirming && <p class="sheet-back muted" role="status">What you typed is back. <LinkButton size="inline" onClick={startOver}>Start over</LinkButton></p>}
       {!confirming && fields.length > 0 && (
         <div class="sheet-fields">
           {fields.map((f) => <FieldInput key={f.key} f={f} value={values[f.key]} error={errors[f.key]} onChange={(v) => set(f.key, v)} compact={compact} />)}

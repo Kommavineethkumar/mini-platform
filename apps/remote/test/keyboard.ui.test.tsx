@@ -54,6 +54,23 @@ it("opens the pairing dialog on its first choice, stays in it as sharing starts,
   expect(document.activeElement).toBe(must(".tb-btn.pair"));
 });
 
+it("comes back to a half-filled form on what was typed, not on the button that throws it away", async () => {
+  await open("pane");
+  const field = () => must(".sheet-modal .sheet-fields :is(input, textarea, select)") as HTMLInputElement;
+  const name = needsMore().textContent;
+  await press(needsMore());
+  await act(async () => { field().value = "Ask Ben for"; field().dispatchEvent(new Event("input", { bubbles: true })); });
+  await pressEscape();
+  await press(needsMore());
+  expect(needsMore().textContent).toBe(name);
+  expect(field().value).toBe("Ask Ben for");
+  expect(document.activeElement).toBe(field());
+  // Started over on purpose, the button goes and the first field is next.
+  await press(button("Start over"));
+  expect(field().value).toBe("");
+  expect(document.activeElement).toBe(field());
+});
+
 const needsMore = () => {
   const b = [...document.querySelectorAll<HTMLElement>(".tb-scrub .act.input")][0];
   if (!b) throw new Error("no action that asks for details");

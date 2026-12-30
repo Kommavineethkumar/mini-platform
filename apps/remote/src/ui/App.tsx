@@ -7,7 +7,7 @@ import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
 import { focusRefused, isObj, layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
-import { ActionSheet } from "./ActionSheet";
+import { ActionSheet, FIRST_FIELD } from "./ActionSheet";
 import { ConnBanner } from "./bits";
 import { NoticePill } from "./NoticePill";
 import { useAsked, type AskHost } from "../pages/keys/useAsked";
@@ -63,7 +63,7 @@ const readStrip = () => { try { return globalThis.localStorage?.getItem(STRIP_KE
 function SheetModal({ ctl, sheet, bottom }: { ctl: RemoteCtl; sheet: SheetRequest; bottom: boolean }) {
   const ref = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null);
   const close = () => ctl.setSheet(null);
-  useFocusScope(ref, { onEscape: close, trap: true });
+  useFocusScope(ref, { onEscape: close, trap: true, first: FIRST_FIELD });
   useExit(wrap);
   return (
     <div ref={wrap} class={`modal-wrap sheet-wrap${bottom ? " bottom" : ""}`}>

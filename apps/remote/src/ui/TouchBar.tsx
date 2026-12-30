@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
-import { ActionSheet } from "./ActionSheet";
+import { ActionSheet, FIRST_FIELD } from "./ActionSheet";
 import { notePocketUse } from "./pocketUse";
 import { AppGlyph, FeedbackIcon, FeedbackOver, Panel, Pops, focusFree, stripKeys, useNow } from "./bits";
 import { useAbout } from "./motion";
@@ -347,7 +347,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach,
     if (sub === was || !document.hasFocus() || (now && now !== document.body)) return;
     if (sub) {
       const bar = document.querySelector(".tb.sub");
-      (bar?.querySelector<HTMLElement>(":is(.tb-scrub, form) :is(button, input, select, textarea):not([disabled])") ?? bar?.querySelector<HTMLElement>(".close"))?.focus();
+      (bar?.querySelector<HTMLElement>(FIRST_FIELD) ?? bar?.querySelector<HTMLElement>(":is(.tb-scrub, form) :is(button, input, select, textarea):not([disabled])") ?? bar?.querySelector<HTMLElement>(".close"))?.focus();
     } else if (was) {
       const bar = document.querySelector(".tb");
       (bar?.querySelector<HTMLElement>(`[data-opens="${CSS.escape(was)}"]`) ?? bar?.querySelector<HTMLElement>('[aria-label="More"], .app-pill'))?.focus();
