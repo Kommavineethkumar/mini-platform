@@ -218,6 +218,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .panel-head { flex: none; display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); min-height: 34px; }
 /* In a slim sidebar the words of a button give way, not the icon at the edge. */
 .panel-head > .btn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; }
+.panel-head > .btn > svg { vertical-align: middle; margin-inline-end: var(--sp-15); }
 .panel-head > .ib { flex: none; }
 .panel-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .panel-add { padding: var(--sp-1) var(--sp-25) var(--sp-15); flex: none; }
