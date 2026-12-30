@@ -19,6 +19,8 @@ const EN = (JSON.parse(readFileSync(join(dir, "answers.json"), "utf8")) as { en:
 type Req = Parameters<TranslateDeps["translate"]>[0];
 let asked: Req[] = [], saved: unknown[] = [], answer: (r: Req) => Promise<TranslateResult>;
 const kv: { value: unknown } = { value: undefined };
+/** How many reads of what is kept fail before one works. */
+let unread = 0;
 const inPage = (_tab: string, s: string) => Promise.resolve(new Function(`return (${s})`)() as unknown);
 const scripts = vi.fn(inPage);
 const at = (id: string) => document.getElementById(id) as HTMLElement;
@@ -39,11 +41,11 @@ beforeEach(async () => {
     const y = this.closest(".far") ? 9000 : 100;
     return { x: 0, y, left: 0, top: y, right: 200, bottom: y + 20, width: 200, height: 20, toJSON() {} } as DOMRect;
   });
-  asked = []; saved = []; kv.value = undefined; answer = async (r) => say(r);
+  asked = []; saved = []; kv.value = undefined; unread = 0; answer = async (r) => say(r);
   scripts.mockReset(); scripts.mockImplementation(inPage);
   setTranslateForTests({
     evalIn: scripts, translate: (r) => { asked.push(r); return answer(r); }, languages: () => ["en-GB", "ta"], offline: () => false,
-    load: async () => kv.value, save: async (v) => { saved.push(v); }, remember: async () => {},
+    load: async () => { if (unread-- > 0) throw new Error("not now"); return kv.value; }, save: async (v) => { saved.push(v); kv.value = v; return true; }, remember: async () => {},
   });
   settings.value = { ...settings.peek(), labsTranslate: true, translateTo: "" };
   visible.value = true; cover.value = false;
@@ -234,10 +236,26 @@ describe("the quiet offer", () => {
     expect(translateOffer.value).toBeNull();
     show("<p>x</p>", "fr"); page({ loadStart: 2 }); await run(100);
     expect(translateOffer.value?.from).toBe("fr");
-    dismissOffer();
+    dismissOffer(); await run(0);
     expect(saved.at(-1)).toMatchObject({ quiet: ["fr"] });
     page({ loadStart: 3 }); await run(100);
     expect(translateOffer.value).toBeNull();
+  });
+  it("keeps what another window saved meanwhile: a language closed for good there is not offered again", async () => {
+    show("<p>Marées</p>"); await startTranslate(T); await run(1500);
+    // Another window of the Browser: the person closed the offer for Italian there.
+    kv.value = { quiet: ["it"], recent: ["ta"], tip: true };
+    await startTranslate(T, { to: "de" }); await run(1500);
+    expect(kv.value).toEqual({ quiet: ["it"], recent: ["de", "ta"], tip: true });
+    await stopTranslate(T);
+    show("<p>x</p>", "it"); page({ loadStart: 2 }); await run(100);
+    expect(translateOffer.value).toBeNull();
+  });
+  it("loses nothing that is kept when it could not be read at the start", async () => {
+    kv.value = { quiet: ["it"], recent: ["ta"] };
+    unread = 1;
+    show("<p>Marées</p>"); await startTranslate(T, { to: "de" }); await run(1500);
+    expect(kv.value).toEqual({ quiet: ["it"], recent: ["de", "ta"], tip: true });
   });
   it("goes when the person goes to another tab, and is there again when they come back", async () => {
     show("<p>x</p>"); startWatching(); await run(100); front(tab(), false);

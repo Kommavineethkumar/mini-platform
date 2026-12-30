@@ -68,7 +68,8 @@ export interface TranslateDeps {
   languages: () => readonly string[];
   offline: () => boolean;
   load: () => Promise<unknown>;
-  save: (v: Stored) => Promise<unknown>;
+  /** Save over `was`, what was read. False: another window saved something else since. */
+  save: (v: Stored, was: unknown) => Promise<boolean | undefined>;
   remember: (to: TranslateLanguage) => Promise<unknown>;
 }
 const real: TranslateDeps = {
@@ -77,7 +78,11 @@ const real: TranslateDeps = {
   languages: () => (typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language]),
   offline: () => typeof navigator !== "undefined" && navigator.onLine === false,
   load: () => mini.kv.get(KV.translate),
-  save: (v) => mini.kv.set(KV.translate, v),
+  save: async (v, was) => {
+    const swapped = await mini.kv.compareExchange?.(KV.translate, was, v);
+    if (swapped === undefined) await mini.kv.set(KV.translate, v);
+    return swapped;
+  },
   remember: (to) => mini.updateSettings({ translateTo: to }),
 };
 let deps = real;
@@ -88,27 +93,38 @@ let stored: Stored = { quiet: [], recent: [] };
 let loading: Promise<void> | null = null;
 export const recentLanguages = signal<TranslateLanguage[]>([]);
 const codes = (v: unknown, max: number): TranslateLanguage[] => (Array.isArray(v) ? [...new Set(v.map(languageOf).filter((l): l is TranslateLanguage => !!l))].slice(0, max) : []);
+function readStored(v: unknown): Stored {
+  const r = (v && typeof v === "object" ? v : {}) as Partial<Stored>;
+  return { quiet: codes(r.quiet, 80), recent: codes(r.recent, 4), ...(r.tip === true ? { tip: true } : {}) };
+}
+const hold = (s: Stored) => { stored = s; recentLanguages.value = s.recent; };
 function loadStored(): Promise<void> {
   if (loading) return loading;
-  loading = deps.load().then((v) => {
-    const r = (v && typeof v === "object" ? v : {}) as Partial<Stored>;
-    stored = { quiet: codes(r.quiet, 80), recent: codes(r.recent, 4), ...(r.tip === true ? { tip: true } : {}) };
-    recentLanguages.value = stored.recent;
-  }, () => { loading = null; });
+  loading = deps.load().then((v) => hold(readStored(v)), () => { loading = null; });
   return loading;
 }
-function store(patch: Partial<Stored>): void {
+let writes: Promise<unknown> = Promise.resolve(), changes = 0;
+/** Changes what is kept, over what another window may have kept since. Here it counts at once. */
+function store(fn: (s: Stored) => Stored): void {
   if (!translateOn.peek()) return;
-  stored = { ...stored, ...patch };
-  recentLanguages.value = stored.recent;
-  void deps.save(stored).catch(() => {});
+  const mine = ++changes;
+  hold(fn(stored));
+  writes = writes.then(async () => {
+    for (let i = 0; i < 3; i++) {
+      const was = await deps.load(), next = fn(readStored(was));
+      if (await deps.save(next, was) === false) continue;
+      // A later change is on its way too, and shows already.
+      if (mine === changes) hold(next);
+      return;
+    }
+  }).catch(() => {});
 }
 
 export const myLanguages = (): TranslateLanguage[] => personLanguages(deps.languages());
 /** The language to translate into: the last one used, else the device's. */
 const targetLanguage = (): TranslateLanguage => languageOf(settings.peek().translateTo) ?? myLanguages()[0] ?? "en";
 function rememberTarget(to: TranslateLanguage): void {
-  store({ recent: [to, ...stored.recent.filter((r) => r !== to)].slice(0, 4) });
+  store((s) => ({ ...s, recent: [to, ...s.recent.filter((r) => r !== to)].slice(0, 4) }));
   if (settings.peek().translateTo === to) return;
   settings.value = { ...settings.peek(), translateTo: to };
   void deps.remember(to).catch(() => {});
@@ -248,7 +264,7 @@ async function look(tabId: string): Promise<void> {
   const begun = r.state.done > 0;
   if (r.state.peeked) patch(tabId, { tip: false });
   patch(tabId, { kept: r.state.kept, begun: begun || (translations.peek()[tabId]?.begun ?? false) });
-  if (begun && !stored.tip) { store({ tip: true }); patch(tabId, { tip: true }); }
+  if (begun && !stored.tip) { store((s) => ({ ...s, tip: true })); patch(tabId, { tip: true }); }
   // A page that draws itself late gets a few looks before Mini says it has no words.
   if (reading && !r.state.found && !w.out && w.looks > 3) { patch(tabId, { busy: false, problem: nothingHere(r.state.noTranslate, r.state.frame) }); return; }
   settle(tabId, w, reading && r.more);
@@ -424,7 +440,7 @@ function docOf(tabId: string): string | null {
 export function dismissOffer(): void {
   const o = translateOffer.peek();
   translateOffer.value = null;
-  if (o && !stored.quiet.includes(o.from)) store({ quiet: [...stored.quiet, o.from] });
+  if (o) store((s) => ({ ...s, quiet: [...s.quiet.filter((q) => q !== o.from), o.from] }));
 }
 
 // ---------------------------------------------------------------- following the tabs
@@ -466,6 +482,6 @@ export function setTranslateForTests(d: Partial<TranslateDeps> | null): void {
   for (const w of works.values()) clearTimeout(w.timer);
   works.clear(); offered.clear(); cache.clear(); cached = 0;
   translations.value = {}; translateOffer.value = null;
-  stored = { quiet: [], recent: [] }; loading = null; recentLanguages.value = [];
+  stored = { quiet: [], recent: [] }; loading = null; writes = Promise.resolve(); recentLanguages.value = [];
   deps = d ? { ...real, ...d } : real;
 }
