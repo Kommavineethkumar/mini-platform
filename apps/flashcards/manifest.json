@@ -858,7 +858,7 @@
     {
       "id": "flashcards.cards.read.v1",
       "title": "Read flashcards from a note",
-      "description": "Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), and gives a deck name made from its title. Adds nothing: give the cards to flashcards.cards.add.v1.",
+      "description": "Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), or a sentence with {{c1::gaps}}, and gives a deck name made from its title. Adds nothing: give the cards to flashcards.cards.add.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -923,7 +923,7 @@
     {
       "id": "flashcards.cards.add.v1",
       "title": "Add flashcards",
-      "description": "Adds 1 to 200 cards to a deck at once, and makes the deck when there is none with that name. Use this for cards the person words themselves, and for a word list. To make cards from what a note, an article or a PDF says, use flashcards.cards.suggest.v1 instead: it keeps the way back to the source, and the person checks them first. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
+      "description": "Adds 1 to 200 cards to a deck at once, and makes the deck when there is none with that name. Use this for cards the person words themselves, and for a word list. To make cards from what a note, an article or a PDF says, use flashcards.cards.suggest.v1 instead: it keeps the way back to the source, and the person checks them first. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. To ask for words inside a sentence, put them in gaps on the front, like {{c1::France}} and {{c2::Paris}} in “The capital of France is Paris”: it makes one card for each number, with the whole sentence on the back, and needs no back. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -939,18 +939,17 @@
               "properties": {
                 "front": {
                   "type": "string",
-                  "description": "The question side: a word, a name, a term.",
+                  "description": "The question side: a word, a name, a term, or a sentence with gaps.",
                   "maxLength": 1000
                 },
                 "back": {
                   "type": "string",
-                  "description": "The answer side.",
+                  "description": "The answer side. May be left out for a sentence with gaps.",
                   "maxLength": 1000
                 }
               },
               "required": [
-                "front",
-                "back"
+                "front"
               ]
             },
             "minItems": 1,
@@ -1743,7 +1742,7 @@
           },
           "front": {
             "type": "string",
-            "description": "The new question side.",
+            "description": "The new question side. With one gap in it, like “The capital of {{c1::France}} is Paris”, the back gets the whole sentence.",
             "maxLength": 1000
           },
           "back": {

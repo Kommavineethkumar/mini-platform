@@ -18,7 +18,8 @@ export function cardsFromNote(text: string, title: string, max: number): NoteCar
   const { rows, bad, mark } = parseList(kept.join("\n"));
   // A colon or a comma is ordinary punctuation: a page of prose with a few of them is no list of cards.
   const sure = mark === "tab" || mark === "dash" || rows.length >= bad.length;
-  const cards = sure ? rows.slice(0, max).map(({ front, back }) => ({ front, back })) : [];
+  // Gaps are never there by chance, so those cards count in any text.
+  const cards = rows.filter((r) => sure || r.gap).slice(0, max).map(({ front, back }) => ({ front, back }));
   return { cards, count: cards.length, left: rows.length + bad.length - cards.length };
 }
 

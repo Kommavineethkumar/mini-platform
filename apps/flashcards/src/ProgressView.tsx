@@ -4,7 +4,7 @@ import { Button, Empty, ErrorNote, ListRow, Select, Skeleton, useDelayed, useKee
 import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
-import { call, words } from "./api";
+import { call, gapsSaved, saveCard, takeBack, words } from "./api";
 import { counted, grouped } from "./days";
 import { EditCard, editNote } from "./dialogs";
 import { Dots, More, Top, useEscape, Words } from "./parts";
@@ -170,8 +170,9 @@ export function ProgressView({ deck, fromDeck, library, stamp, team, tell, refre
           {whole && r.forgotten.total > forgotten.length && <p class="muted">{`And ${grouped(r.forgotten.total - forgotten.length)} more. These are the ones forgotten most.`}</p>}
         </section>
       )}
-      {editing && <EditCard card={editing} sub={forAll(editing) ? editNote(forAll(editing)?.where, undefined) : undefined} onClose={() => setEditing(null)} onSave={async (sides, changed) => {
-        await call("flashcards.cards.update.v1", { deck: editing.deck, card: editing.id, ...changed });
+      {editing && <EditCard card={editing} sub={forAll(editing) ? editNote(forAll(editing)?.where, undefined) : undefined} onClose={() => setEditing(null)} onSave={async (sides, changed, more) => {
+        const { undo } = await saveCard(editing.deck, editing, changed, more);
+        if (more.length) tell(gapsSaved(more.length), () => takeBack(undo));
         team?.did(linkOf(editing)?.id, "changed a card");
         setEditing(null); setSaved(`Saved: ${sides.front}`);
         await refresh();

@@ -4,7 +4,9 @@ import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { copyText, words } from "./api";
 import { counted } from "./days";
-import { type Card, type DeckRow, NAME_MAX, nameProblem, NEW_PER_DAY_MAX, type Pair, pairProblem, TEXT_MAX, tidy, tidyName } from "./decks";
+import { type Card, type DeckRow, NAME_MAX, nameProblem, NEW_PER_DAY_MAX, type Pair, tidy, tidyName } from "./decks";
+import { FrontField, GapCards } from "./GapField";
+import { type GapPair, ONE_GAP, readWritten } from "./gaps";
 import { focusField, SideField } from "./parts";
 import { deckText } from "./paste";
 
@@ -27,15 +29,23 @@ export function Ask({ title, sub, verb, typed, act, onClose, children }: { title
 /** Under the title, for a card that others have too. `who` wrote it last. */
 export const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
-export function EditCard({ card, sub, below, onSave, onClose }: { card: Pair; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; /** `changed`: only the sides that are other words now. The rest may have been changed elsewhere since. */ onSave: (p: Pair, changed: Partial<Pair>) => Promise<void>; onClose: () => void }) {
+export function EditCard({ card, sub, below, onSave, single, onClose }: { card: Pair; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; /** `changed`: only the sides that are other words now. The rest may have been changed elsewhere since. `more`: the cards of the other gaps in a sentence. */ onSave: (p: Pair, changed: Partial<Pair>, more: readonly GapPair[]) => Promise<void>; /** It stays one card, whatever its gaps. */ single?: boolean; onClose: () => void }) {
   const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back), [was] = useState(card);
-  const form = useRef<HTMLDivElement>(null), unfit = (side: string) => !tidy(side) || tidy(side).length > TEXT_MAX;
+  const form = useRef<HTMLDivElement>(null), written = readWritten({ front, back }), unfit = (side: "front" | "back") => written.side === side || !tidy(side === "front" ? front : back);
+  const save = () => {
+    const [pair, ...more] = written.cards;
+    if (!pair) return written.problem ?? "";
+    if (single && more.length) return ONE_GAP;
+    const { front, back } = pair;
+    return onSave({ front, back }, { ...(front === was.front ? {} : { front }), ...(back === was.back ? {} : { back }) }, more);
+  };
   return (
-    <Ask title="Edit card" sub={sub} verb="Save card" typed={[front, back]} onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair, { ...(pair.front === was.front ? {} : { front: pair.front }), ...(pair.back === was.back ? {} : { back: pair.back }) }); }}>
+    <Ask title="Edit card" sub={sub} verb="Save card" typed={[front, back]} onClose={onClose} act={save}>
       {(submit, wrong) => (
         <div class="form" ref={form}>
-          <SideField label="Front" {...wrong} invalid={wrong.invalid && unfit(front)} value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
-          <SideField label="Back" {...wrong} invalid={wrong.invalid && unfit(back)} value={back} onInput={setBack} rows={3} onEnter={submit} />
+          <FrontField {...wrong} invalid={wrong.invalid && unfit("front")} value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
+          <SideField label="Back" {...wrong} invalid={wrong.invalid && unfit("back")} value={back} onInput={setBack} rows={3} onEnter={submit} />
+          <GapCards cards={written.cards} />
           {below?.((p) => { setFront(p.front); setBack(p.back); focusField(form.current, 0); })}
         </div>
       )}

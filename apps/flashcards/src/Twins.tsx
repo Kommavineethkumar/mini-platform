@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { counted } from "./days";
 import { type CardRow, type Pair, pairKey, sameFront } from "./decks";
 import { EditCard } from "./dialogs";
+import type { GapPair } from "./gaps";
 import { Words } from "./parts";
 
 /** So long nothing more is typed: the first letters of a longer word can be a card too. */
@@ -43,10 +44,10 @@ export function Twins({ cards, who, onOpen }: { cards: readonly CardRow[]; who: 
 }
 
 /** The card that is there, to make it better rather than add a second one. `typed`: the answer the person had written so far. */
-export function EditTwin({ card, note, typed, onSave, onClose }: { card: CardRow; note?: string; typed: string; /** `done`: nothing the person typed is left out. */ onSave: (changed: Partial<Pair>, done: boolean) => Promise<void>; onClose: () => void }) {
+export function EditTwin({ card, note, typed, onSave, onClose }: { card: CardRow; note?: string; typed: string; /** `done`: nothing the person typed is left out. */ onSave: (changed: Partial<Pair>, done: boolean, more: readonly GapPair[]) => Promise<void>; onClose: () => void }) {
   const other = typed !== "" && pairKey({ front: card.front, back: typed }) !== pairKey(card);
   return (
-    <EditCard card={card} sub={note} onClose={onClose} onSave={(sides, changed) => onSave(changed, sides.back.includes(typed) || !other)} below={other ? (use) => (
+    <EditCard card={card} sub={note} onClose={onClose} onSave={(sides, changed, more) => onSave(changed, sides.back.includes(typed) || !other, more)} below={other ? (use) => (
       <section class="before" aria-label="What you wrote">
         <h3>What you wrote</h3>
         <div class="former">

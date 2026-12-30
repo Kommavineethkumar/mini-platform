@@ -2,13 +2,14 @@ import { Button, Empty, ErrorNote, IconButton, Kbd, motionLevel, Skeleton, useDe
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
-import { call, openSource, words } from "./api";
+import { call, gapsSaved, openSource, saveCard, takeBack, words } from "./api";
 import { AnswerWords, CheckBar, type Given, HowDialog, spokenVerdict, TypeBox, TypedLine, useAskedBy, useJudged } from "./AnswerView";
 import { AskCheck, CheckLine, sharedCard } from "./CheckView";
 import { isAsked } from "./checks";
 import { counted } from "./days";
 import { at, type Card, CARD_ANSWERED, CARD_GONE, type How, MORE_NEW } from "./decks";
 import { EditCard } from "./dialogs";
+import { answerOf } from "./gaps";
 import { AgainCount, CountDone, Counted, useChanged, useSettled } from "./motion";
 import { More, useEscape, Words } from "./parts";
 import { choiceOf, Choices } from "./roundParts";
@@ -299,7 +300,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
         {asked.way !== "pick" && asked.why && !shown && <p class="muted from">{asked.why}</p>}
         {early && <p class="muted from">Back early, because nothing else is left.</p>}
         <div class="side" id="card-front" data-size={sizeOf(card.front)} data-many={manyLines(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
-        {asked.way === "type" && !shown && <TypeBox key={onStage} back={card.back} text={writing.text} hints={writing.hints} onInput={(text) => setDraft({ ...writing, text })} onCheck={check} />}
+        {asked.way === "type" && !shown && <TypeBox key={onStage} back={answerOf(card)} text={writing.text} hints={writing.hints} onInput={(text) => setDraft({ ...writing, text })} onCheck={check} />}
         {shown && judged && <TypedLine judged={judged} />}
         {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
         {shown && <div class="side answer" role="group" aria-label={`${judged ? `${spokenVerdict(judged)}. ` : picked >= 0 ? (said?.ok ? "Right. " : "Not this time. ") : ""}Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} data-many={manyLines(card.back)} ref={answerText} tabIndex={-1}><AnswerWords judged={judged}>{card.back}</AnswerWords></div>}
@@ -332,7 +333,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
           </fieldset>
         ) : (
           <div class="reveal" ref={reveal}>
-            {asked.way === "type" ? <CheckBar back={card.back} text={writing.text} hints={writing.hints} onHint={() => { setDraft({ ...writing, hints: writing.hints + 1 }); stage.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} onCheck={check} />
+            {asked.way === "type" ? <CheckBar back={answerOf(card)} text={writing.text} hints={writing.hints} onHint={() => { setDraft({ ...writing, hints: writing.hints + 1 }); stage.current?.querySelector("textarea")?.focus({ preventScroll: true }); }} onCheck={check} />
               : <Button kind={asked.way === "pick" ? undefined : "primary"} size="lg" label="Show answer" describedBy="card-at card-front" shortcut="Space" onClick={() => show()}>Show answer <Kbd silent>Space</Kbd></Button>}
           </div>
         )}
@@ -341,11 +342,12 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
       {paging && there && ways && <SetPage card={there} front={card.front} ways={ways} onClose={() => setPaging(false)} onSet={(now, undo) => { setPaging(false); tell(now ? "Saved. Others can open it from the answer." : "Removed.", undo); }} />}
       {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
       {choosing && <HowDialog deck={item.deckName} value={item.how ?? "flip"} onChoose={answerAs} onClose={() => setChoosing(false)} />}
-      {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides, changed) => {
-        const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...changed });
+      {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides, changed, more) => {
+        const r = await saveCard(item.deck, card, changed, more);
         team?.did(library?.decks.find((d) => d.id === item.deck)?.team?.id, "changed a card");
         setSitting(change(sitting, r.card));
         setEditing(false);
+        if (more.length) tell(gapsSaved(more.length), async () => { await takeBack(r.undo); setSitting((s) => (s ? change(s, { ...r.card, front: card.front, back: card.back }) : s)); });
         setSaved(`Saved: ${sides.front}`);
       }} />}
       <p class="sr-only" role="status">{saved}</p>

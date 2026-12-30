@@ -112,7 +112,7 @@ export function SuggestView({ id, decks, tell, refresh, onTouched, onLeave, onKe
         <Button kind="ghost" onClick={() => finish(true)}>{adds ? "Discard all" : "Leave my cards as they are"}</Button>
         <ErrorNote error={error} />
       </div>
-      {editing && <EditCard card={editing} onClose={() => setEditing(null)} onSave={async (sides) => { setEdits(new Map(edits).set(editing.n, sides)); setOff(new Map(off).set(editing.n, true)); setEditing(null); }} />}
+      {editing && <EditCard card={editing} single onClose={() => setEditing(null)} onSave={async (sides) => { setEdits(new Map(edits).set(editing.n, sides)); setOff(new Map(off).set(editing.n, true)); setEditing(null); }} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 import { Button, Dialog, ListRow } from "@mini/kit";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { asAsked } from "./gaps";
 import { noMatch, pairsFor, type Row, timeWords } from "./match";
 import { type DeckMarks, halfwayOf, marks } from "./practiceMarks";
 import { answeredIn, type Halfway } from "./quiz";
@@ -9,14 +10,14 @@ import { answeredIn, type Halfway } from "./quiz";
 export type PractiseWay = "match" | "test";
 
 /** `cards`: those that are not paused. */
-export function Practise({ deck, cards, onStart, onClose }: { deck: { id: string; name: string }; cards: readonly Row[]; onStart: (way: PractiseWay) => void; onClose: () => void }) {
+export function Practise({ deck, cards: all, onStart, onClose }: { deck: { id: string; name: string }; cards: readonly Row[]; onStart: (way: PractiseWay) => void; onClose: () => void }) {
   const [own, setOwn] = useState<DeckMarks>({}), [halfway, setHalfway] = useState<Halfway | null>(null);
   useEffect(() => {
     let live = true;
     void Promise.all([marks(), halfwayOf(deck.id)]).then(([all, test]) => { if (live) { setOwn(all.decks[deck.id] ?? {}); setHalfway(test); } });
     return () => { live = false; };
   }, [deck.id]);
-  const pairs = useMemo(() => pairsFor(cards).length, [cards]), best = own.best?.[pairs], last = own.test;
+  const cards = useMemo(() => asAsked(all), [all]), pairs = useMemo(() => pairsFor(cards).length, [cards]), best = own.best?.[pairs], last = own.test;
   return (
     <Dialog title="Practise" sub={deck.name} width={440} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
       <div class="form">

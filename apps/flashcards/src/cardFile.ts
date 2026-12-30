@@ -9,6 +9,7 @@ import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { dayOrder, readDay } from "@mini/bring/day";
 import { htmlText } from "@mini/bring/html";
 import { type Card, cutTo, NAME_MAX, type Pair, pairProblem, tidy, tidyName } from "./decks";
+import { gapped } from "./gaps";
 import { parseList } from "./paste";
 import { cleanPlan, NEW_PLAN, type Plan } from "./schedule";
 
@@ -174,15 +175,6 @@ function listTable(text: string): CardTable {
 /** "Spanish::Food" is a deck inside a deck in Anki. Mini has one level, so both names stay in one. */
 export const deckName = (raw: string): string => cutTo(tidyName(raw.slice(0, 1000)).replace(/\s*::\s*/g, ": "), NAME_MAX).trim();
 
-const CLOZE = /\{\{c(\d{1,3})::((?:(?!\}\}|::)[\s\S])*)(?:::((?:(?!\}\})[\s\S])*))?\}\}/g;
-/** A sentence with gaps makes one card for each number, as it does in Anki: the gap on the front, the whole sentence on the back. */
-function gapped(text: string, extra: string): Pair[] | null {
-  const numbers = [...new Set(Array.from(text.matchAll(CLOZE), (m) => Number(m[1])))].sort((a, b) => a - b).slice(0, 20);
-  if (!numbers.length) return null;
-  const back = [text.replace(CLOZE, "$2"), extra].filter(Boolean).join("\n");
-  return numbers.map((n) => ({ front: text.replace(CLOZE, (_all, c: string, words: string, hint?: string) => (Number(c) === n ? `[${hint?.trim() || "..."}]` : words)), back }));
-}
-
 const SOUND = /\[(?:sound:|anki:play:)[^\][]{1,300}\]/g;
 const PICTURE = /<(?:img|audio|video|object)\b|\[(?:sound:|anki:play:)/i;
 
@@ -205,7 +197,8 @@ export function readCards(table: CardTable, front = table.front, back = table.ba
     if (seen) out.pictures = true;
     if (table.tagsAt >= 0 && cell(table.tagsAt).trim()) out.tags = true;
     const pair: Pair = { front: side(cell(front)), back: backs.map(side).filter(Boolean).join("\n") };
-    const pairs = (anki && pair.front.length <= CELL_MAX && gapped(pair.front, pair.back)) || [pair];
+    // A sentence with gaps makes one card for each number, as it does in Anki. Mini's own file has the cards as they are.
+    const pairs = (!own && pair.front.length <= CELL_MAX && gapped(pair.front, pair.back)?.map(({ front, back }) => ({ front, back }))) || [pair];
     const deck = own ? cutTo(tidyName(unguard(cell(table.deckAt))), NAME_MAX) : deckName(table.deckAt >= 0 ? cell(table.deckAt) : table.deck);
     for (const p of pairs) {
       const problem = pairProblem(p);

@@ -66,6 +66,12 @@ body { margin: 0; color: var(--ink); }
 /* Adding */
 .form { display: flex; flex-direction: column; gap: var(--sp-4); }
 .deck-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); }
+/* Beside the word Front, so that nothing moves when it comes. */
+.front-field { position: relative; }
+.gap-press { position: absolute; inset-block-start: calc(-1 * var(--sp-1)); inset-inline-end: 0; }
+.gap-cards { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); overflow-wrap: anywhere; }
+.gap-cards .muted { font-size: var(--fs-sm); }
+.gap-cards ul { display: grid; gap: var(--sp-1); }
 .do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .sticky { position: sticky; bottom: 0; padding: var(--sp-3) 0 calc(var(--sp-3) + var(--safe-bottom)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
 .said:empty { display: none; }

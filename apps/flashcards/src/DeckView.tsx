@@ -3,7 +3,7 @@ import { Button, EmptyPanel, ErrorNote, SearchField, ListRow, RemindMeDialog, Se
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { askAgent, AskAgent, updatePrompt } from "./AskAgent";
-import { call, openSource, takeBack, words } from "./api";
+import { call, gapsSaved, openSource, saveCard, takeBack, words } from "./api";
 import type { Undo } from "./worker";
 import { HowChoice } from "./AnswerView";
 import { AskCheck, AskedLine, SeeCheck, useAsked, useListed } from "./CheckView";
@@ -303,10 +303,11 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           {picks && <SeveralBar cards={chosen} of={found.length} busy={changing} onAll={() => setPicks(new Set([...picks, ...found.map((c) => c.id)]))} onMove={deck.team ? undefined : () => setOpen({ kind: "move", cards: chosen })} onPause={pauseSeveral} onDelete={removeSeveral} onDone={stopPicking} />}
         </>
       )}
-      {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} below={(use) => <Before former={earlier.of(open.card)} me={team?.me ?? ""} onUse={use} />} onClose={() => setOpen(null)} onSave={async (sides, changed) => {
-        await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...changed });
+      {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} below={(use) => <Before former={earlier.of(open.card)} me={team?.me ?? ""} onUse={use} />} onClose={() => setOpen(null)} onSave={async (sides, changed, more) => {
+        const { undo } = await saveCard(id, open.card, changed, more);
         team?.did(deck.team?.id, "changed a card");
         setOpen(null);
+        if (more.length) tell(gapsSaved(more.length), () => takeBack(undo));
         setSaved(`Saved: ${sides.front}`);
         await refresh();
       }} />}

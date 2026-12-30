@@ -6,6 +6,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { asAsked } from "./gaps";
 import { AddView, DeckView, ImportDialog, MatchView, ProgressView, ReviewView, TestView, RoundView, OwnRoundView, SuggestView, SetTime } from "./later";
 import { EMPTY_DRAFT } from "./AddView";
 import { DraftBox, halfWritten } from "./keepDraft";
@@ -229,7 +230,7 @@ export function App() {
   const toOwn = (id: string, name: string, from?: string) => go({ at: "own", id, name, from });
   /** A round takes its cards from the person's own copy, which is the workspace's while they are there. */
   const deal = async (d: DeckRow) => {
-    const asked = questions((await call("flashcards.deck.get.v1", { deck: d.id })).cards, newTag());
+    const asked = questions(asAsked((await call("flashcards.deck.get.v1", { deck: d.id })).cards), newTag());
     if (!asked.length) tell("A round needs at least four cards with different answers.");
     return asked;
   };

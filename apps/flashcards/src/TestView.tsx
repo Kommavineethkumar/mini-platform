@@ -8,6 +8,7 @@ import { AnswerWords, TypeBox, TypedLine } from "./AnswerView";
 import { call, words } from "./api";
 import { counted } from "./days";
 import type { Card } from "./decks";
+import { asAsked } from "./gaps";
 import { CountDone, Counted, useSettled } from "./motion";
 import { Top, useEscape, Words } from "./parts";
 import { halfwayOf, keepHalfway, keepScore, keepSetUp, marks, workspace } from "./practiceMarks";
@@ -46,7 +47,7 @@ export function TestView({ deck, goOn, tell, onLeave, onGoOn, onAgain, onMissed 
       if (!live) return;
       if (goOn && kept) change(kept);
       setHalfway(kept); setSetUp({ kinds: all.kinds, count: all.count, last: all.decks[deck]?.test });
-      setRead({ id: r.deck.id, name: r.deck.name, cards: r.cards.filter((c) => !c.paused) });
+      setRead({ id: r.deck.id, name: r.deck.name, cards: asAsked(r.cards.filter((c) => !c.paused)) });
     }, (e: unknown) => { if (live) setError(words(e)); });
     return () => { live = false; };
   }, [deck]);

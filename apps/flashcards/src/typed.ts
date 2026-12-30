@@ -5,6 +5,7 @@
 // word that is long enough to tell. A number has no slips, since 1944 is another year than 1945, and neither has writing where one
 // sign is a word (Chinese, Japanese). What stands in brackets may be left out, and of "car / automobile" one is enough.
 import type { Pair } from "./decks";
+import { gapWords } from "./gaps";
 import type { Answer } from "./schedule";
 
 export type Verdict = "right" | "near" | "part" | "wrong";
@@ -151,7 +152,9 @@ export function judge(typed: string, card: Pair, others: readonly Pair[] = []): 
     return { verdict: same ? "right" : "wrong", typed: typed ? [{ text: typed, is: same ? "same" : "off" }] : [], answer: [{ text: card.back, is: "same" }], missed: [] };
   }
   const list = /[,;、،\n]/.test(card.back);
-  const held = enough(card.back, all).map((some) => hold(said, some, list)).reduce((a, b) => (RANK[b.verdict] - RANK[a.verdict] || b.share - a.share) > 0 ? b : a);
+  // Of a sentence with a gap, the words of the gap are enough.
+  const gap = gapWords(card), inGap = all.filter((w) => gap.some(([from, to]) => w.from >= from && w.to <= to));
+  const held = [...enough(card.back, all), ...(inGap.length ? [inGap] : [])].map((some) => hold(said, some, list)).reduce((a, b) => (RANK[b.verdict] - RANK[a.verdict] || b.share - a.share) > 0 ? b : a);
   const key = joined(said), has = held.verdict === "right" ? undefined : others.filter((c) => joined(wordsOf(c.back)) === key);
   if (has?.some((c) => plain(c.front) === plain(card.front))) return { verdict: "right", note: "also", typed: [{ text: typed, is: "same" }], answer: [{ text: card.back, is: "same" }], missed: [] };
   // One letter from the answer, and the answer of another card: that is no slip.

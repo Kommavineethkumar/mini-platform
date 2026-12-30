@@ -5,6 +5,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { call, words } from "./api";
 import { counted } from "./days";
+import { asAsked } from "./gaps";
 import { clockWords, deal, finished, noMatch, pairsLeft, type Play, press, start, type Tile, timeWords, WRONG_MS } from "./match";
 import { CountDone, useSettled } from "./motion";
 import { Top, useEscape, Words } from "./parts";
@@ -56,13 +57,13 @@ export function MatchView({ deck, onLeave, onMissed }: { deck: string; onLeave: 
     busy.current = true;
     try {
       const r = await call("flashcards.deck.get.v1", { deck }), cards = r.cards.filter((c) => !c.paused);
-      const fresh = deal(cards, seen.current);
+      const asked = asAsked(cards), fresh = deal(asked, seen.current);
       // Every card was on a board: from here on they come again.
       if (fresh.cards.every((c) => seen.current.has(c.id))) seen.current = new Set();
       for (const c of fresh.cards) seen.current.add(c.id);
       items.current = new Map(cards.map((card) => [card.id, { deck: r.deck.id, deckName: r.deck.name, card, ...(r.deck.how ? { how: r.deck.how } : {}) }]));
       setName(r.deck.name); setError(""); setEnd(null);
-      setNone(fresh.cards.length ? "" : noMatch(cards));
+      setNone(fresh.cards.length ? "" : noMatch(asked));
       if (fresh.cards.length) { clock.reset(); setPlay(start(fresh)); setNth((n) => n + 1); }
     } catch (e) { setError(words(e)); } finally { busy.current = false; }
   };

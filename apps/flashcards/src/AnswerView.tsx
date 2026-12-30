@@ -4,6 +4,7 @@ import { Button, Dialog, Icon, Kbd, ListRow, Segmented, TextArea } from "@mini/k
 import { moveRows } from "@mini/kit/src/rowStops";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { Card, How } from "./decks";
+import { answerOf } from "./gaps";
 import { Words } from "./parts";
 import { pickFrom } from "./picks";
 import type { Question } from "./round";
@@ -51,7 +52,7 @@ export function useAskedBy(card: Card | undefined, how: How | undefined, cards: 
     if (how === "type") return { way: "type" };
     const question = cards && pickFrom(card, cards, seed);
     if (question) return { way: "pick", question };
-    const typed = card.back.length <= TYPE_INSTEAD && !card.back.includes("\n");
+    const back = answerOf(card), typed = back.length <= TYPE_INSTEAD && !back.includes("\n");
     return { way: typed ? "type" : "flip", why: `Nothing to choose from for this card, so ${typed ? "type the answer" : "turn it over"}.` };
   }, [card?.id, card?.front, card?.back, how, cards, seed]);
 }

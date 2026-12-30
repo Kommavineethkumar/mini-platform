@@ -11,6 +11,7 @@ import {
 } from "./decks";
 import { cutAgain, cutCards, inSteps, putCutBack, stepsFor } from "./cut";
 import { capital, counted, dateText } from "./days";
+import { type GapPair, hasGaps, ONE_GAP, readWritten } from "./gaps";
 import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
 import { keptList } from "./kept";
@@ -44,7 +45,7 @@ export type Actions = {
   "flashcards.progress.get.v1": { input: { deck?: string }; output: Report & { deck?: DeckName } };
   "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number; source?: Partial<SourceRef> }; output: { cards: FoundCard[]; total: number } };
   "flashcards.cards.read.v1": { input: { text: string; title?: string }; output: NoteCards & { deck: string } };
-  "flashcards.cards.add.v1": { input: { deck?: string; cards?: Pair[]; front?: string; back?: string; bothWays?: boolean; source?: Partial<SourceRef> }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
+  "flashcards.cards.add.v1": { input: { deck?: string; cards?: (Pick<Pair, "front"> & Partial<Pair>)[]; front?: string; back?: string; bothWays?: boolean; source?: Partial<SourceRef> }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
   "flashcards.cards.suggest.v1": { input: { source: Partial<SourceRef>; deck?: string; cards: (Pair & { quote: string; page?: number; replaces?: { deck: string; card: string } })[] }; output: Suggested };
   "flashcards.suggested.list.v1": { input: Record<string, never>; output: { waiting: Waiting[] } };
   "flashcards.suggested.get.v1": { input: { id: string }; output: Look };
@@ -115,16 +116,17 @@ const newTags = () => {
 };
 const oneBook = ([book]: Book[]): Book => { if (!book) throw new Refusal(DECK_GONE, "not_found"); return book; };
 
-function pairsOf(input: { cards?: unknown; front?: unknown; back?: unknown }): Pair[] {
+/** The cards of an input. A front with gaps, "The capital of {{c1::France}} is Paris", is one card for each gap. */
+function pairsOf(input: { cards?: unknown; front?: unknown; back?: unknown }): GapPair[] {
   const list: unknown[] = Array.isArray(input.cards) ? input.cards : [{ front: input.front, back: input.back }];
   if (!list.length || list.length > ADD_MAX) throw new Refusal(`Add 1 to ${ADD_MAX} cards at a time.`);
-  return list.map((c, i) => {
-    const { front, back } = (c ?? {}) as { front?: unknown; back?: unknown };
-    const pair = { front: tidy(front), back: tidy(back) };
-    const problem = pairProblem(pair);
+  const all = list.flatMap((c, i) => {
+    const { front, back } = (c ?? {}) as { front?: unknown; back?: unknown }, { cards, problem } = readWritten({ front: tidy(front), back: tidy(back) });
     if (problem) throw new Refusal(list.length > 1 ? `Card ${i + 1}: ${problem}` : problem);
-    return pair;
+    return cards;
   });
+  if (all.length > ADD_MAX) throw new Refusal(`These sentences make ${all.length} cards, one for each gap. Add up to ${ADD_MAX} cards at a time.`);
+  return all;
 }
 
 /** Never a shared one: a card goes to others only when its deck was named or chosen. */
@@ -209,7 +211,7 @@ export default defineWorker<Actions>({
     const done = await editBooks(ctx, [{ id: deck.id, ...(create ? { create: deck } : {}) }], (books) => {
       const book = oneBook(books);
       const plan = planAdd(new Set(allCards(book).map(pairKey)), pairs, input.bothWays === true);
-      return { ids: plan.add.map((p) => addCard(book, { ...p, ...(source ? { source, made: saidAs(p) } : {}) }).id), skipped: plan.skipped };
+      return { ids: plan.add.map(({ front, back }) => addCard(book, { front, back, ...(source ? { source, made: saidAs({ front, back }) } : {}) }).id), skipped: plan.skipped.map(({ front, back }) => ({ front, back })) };
     });
     const undo: Undo = { action: "flashcards.cards.delete.v1", input: { deck: deck.id, cards: done.ids, ...(create ? { emptyDeckToo: true } : {}) }, title: `Take ${counted(done.ids.length, "card")} back out of ${deck.name}` };
     return { deck: { ...named(deck), created: create }, added: done.ids.length, skipped: done.skipped, ...(done.ids.length ? { undo } : {}) };
@@ -237,8 +239,12 @@ export default defineWorker<Actions>({
       const left = input.expected;
       if (left && ((left.front ?? had.front) !== had.front || (left.back ?? had.back) !== had.back || (left.paused ?? paused) !== paused)) throw new Refusal("This card was changed since, so it was left as it is.", "conflict");
       const next = { ...was, front: input.front === undefined ? was.front : tidy(input.front), back: input.back === undefined ? was.back : tidy(input.back) }, pause = input.paused ?? paused;
-      const problem = pairProblem(next);
+      // A front that is written with a gap becomes the card of that gap. An undo puts back what was there, as it was.
+      const written = !left && input.front !== undefined && hasGaps(next.front) ? readWritten(next) : null, [gapCard, second] = written?.cards ?? [];
+      const problem = written ? written.problem : pairProblem(next);
       if (problem) throw new Refusal(problem);
+      if (second) throw new Refusal(`front: ${ONE_GAP} Add a card for each other gap with Add flashcards.`);
+      if (gapCard) { next.front = gapCard.front; next.back = gapCard.back; }
       const card = replaceCard(book, { ...next, ...(pause ? { paused: true } : {}) }), before: Sides = {}, now: Sides = {};
       if (card.front !== had.front) { before.front = had.front; now.front = card.front; }
       if (card.back !== had.back) { before.back = had.back; now.back = card.back; }

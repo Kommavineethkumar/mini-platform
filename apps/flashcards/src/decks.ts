@@ -105,14 +105,14 @@ export const turned = (p: Pair): Pair => ({ front: p.back, back: p.front });
 
 export interface AddPlan { add: Pair[]; skipped: Pair[] }
 
-/** Which of `pairs` are new to a deck that holds `have`. With `both`, each also makes the card with its sides swapped. */
-export function planAdd(have: ReadonlySet<string>, pairs: readonly Pair[], both: boolean): AddPlan {
+/** Which of `pairs` are new to a deck that holds `have`. With `both`, each also makes the card with its sides swapped, unless it is made from a gap (gaps.ts). */
+export function planAdd(have: ReadonlySet<string>, pairs: readonly (Pair & { gap?: true })[], both: boolean): AddPlan {
   const seen = new Set(have);
   const add: Pair[] = [], skipped: Pair[] = [];
   const take = (p: Pair) => { const key = pairKey(p); if (seen.has(key)) return false; seen.add(key); add.push(p); return true; };
   for (const p of pairs) {
     const front = take(p);
-    if (!(both && take(turned(p))) && !front) skipped.push(p);
+    if (!(both && !p.gap && take(turned(p))) && !front) skipped.push(p);
   }
   return { add, skipped };
 }

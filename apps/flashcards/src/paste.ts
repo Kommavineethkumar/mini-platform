@@ -3,7 +3,9 @@
 // The front and back of a line are split at a tab, a dash or an equals sign with space around it, a colon, a semicolon or a comma. A
 // tab, such a dash or such an equals sign splits any line that has one. A colon, semicolon or comma is ordinary punctuation too, so one of those counts only when
 // the list as a whole is written with it, and a comma only when every line has exactly one. Questions and answers on lines of their
-// own ("Q: …" and under it "A: …", or a line that ends in "?" and the line under it) are read as they stand.
+// own ("Q: …" and under it "A: …", or a line that ends in "?" and the line under it) are read as they stand. A sentence with gaps
+// ("The capital of {{c1::France}} is Paris") is one card for each gap, and needs no back: only a tab sets one apart from it.
+import { hasGaps, readWritten } from "./gaps";
 import { type Pair, pairProblem, TEXT_MAX, tidy } from "./decks";
 
 export type Mark = "tab" | "dash" | "equals" | "colon" | "semicolon" | "comma";
@@ -24,7 +26,7 @@ const STRONG: readonly Mark[] = ["tab", "dash", "equals"];
 /** Of two that split as many lines, the first: "Force: F = m a" is split at its colon. */
 const ORDER: readonly Mark[] = ["tab", "dash", "semicolon", "colon", "equals", "comma"];
 
-export interface ListRow extends Pair { line: number }
+export interface ListRow extends Pair { line: number; /** One of the cards of a sentence with gaps. */ gap?: true }
 export interface BadRow { line: number; text: string; why: string; /** Of a line that is only a front: what it asks. */ front?: string }
 export interface List { rows: ListRow[]; bad: BadRow[]; /** What split most of the lines, or null when nothing did. */ mark: Mark | null; /** The marks that split at least one line: what the person may choose from. */ marks: Mark[] }
 
@@ -145,7 +147,7 @@ function askedAbove(lines: readonly Row[], mark: Mark | null): Row[] {
   const strong = (l: Row): boolean => !!l.cells || STRONG.some((m) => split(l.text, m)), ends = (l: Row): boolean => /[?？]\s*$/.test(l.text);
   const by = (l: Row): boolean => !!mark && !l.cells && !!split(l.text, mark);
   const listed = lines.filter(by).length >= lines.filter((l) => ends(l) && !strong(l) && !by(l)).length;
-  const own = (l: Row): boolean => strong(l) || (listed && by(l)), out: Row[] = [];
+  const own = (l: Row): boolean => strong(l) || hasGaps(l.text) || (listed && by(l)), out: Row[] = [];
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] as Row, next = lines[i + 1];
     if (ends(l) && !own(l) && next && next.line === l.line + 1 && !own(next) && !ends(next)) { out.push({ line: l.line, text: `${l.text}\n${next.text}`, cells: [l.text, next.text] }); i++; } else out.push(l);
@@ -155,7 +157,7 @@ function askedAbove(lines: readonly Row[], mark: Mark | null): Row[] {
 
 /** Read a pasted list. `use` is the mark the person chose; without it the one that splits most lines is taken. */
 export function parseList(text: string, use?: Mark): List {
-  const all = withoutLead(askedAndAnswered(linesOf(text))), plain = all.filter((l) => !l.cells);
+  const all = withoutLead(askedAndAnswered(linesOf(text))), plain = all.filter((l) => !l.cells && !hasGaps(l.text));
   const hits = new Map(ORDER.map((mark) => [mark, plain.filter((l) => split(l.text, mark)).length]));
   const oneComma = plain.length > 0 && plain.every((l) => l.text.split(SPLIT.comma).length === 2);
   const marks = ORDER.filter((mark) => hits.get(mark));
@@ -164,7 +166,13 @@ export function parseList(text: string, use?: Mark): List {
   const mark = use ?? best, lines = askedAbove(all, mark);
   const rows: ListRow[] = [], bad: BadRow[] = [];
   for (const l of lines) {
-    const cells = l.cells?.map(tidy);
+    const cells = l.cells?.map(tidy) ?? (hasGaps(l.text) ? l.text.split("\t").map(tidy) : undefined);
+    if (cells && hasGaps(cells[0] ?? "")) {
+      const { cards, problem } = readWritten({ front: cells[0] ?? "", back: cells.slice(1).filter(Boolean).join("\n") });
+      if (problem) bad.push({ line: l.line, text: tidy(l.text.replace(/\t/g, " ")), why: problem });
+      else rows.push(...cards.map((c) => ({ line: l.line, ...c })));
+      continue;
+    }
     const pair = cells ? { front: cells[0] ?? "", back: cells.slice(1).filter(Boolean).join("\n") }
       : (mark && split(l.text, mark)) || (use ? null : STRONG.map((s) => split(l.text, s)).find(Boolean) ?? null);
     const why = pair ? pairProblem(pair) : NO_SIDES;

@@ -3,6 +3,7 @@
 // months, so more is looked at: a year stands among years, a name among names, and a word of the language that is asked for among
 // words of that language.
 import { type Card, orderOf, type Pair } from "./decks";
+import { asAsked } from "./gaps";
 import type { Question } from "./round";
 import { wobble } from "./schedule";
 import { judge } from "./typed";
@@ -47,7 +48,8 @@ function unlike(card: Row, back: string): number {
 }
 
 /** The card as a question, or null when its answer is too long to pick, or the deck has too few others that would do. */
-export function pickFrom(card: Row, cards: readonly Row[], seed: string): Question | null {
+export function pickFrom(of: Row, others: readonly Row[], seed: string): Question | null {
+  const [card = of] = asAsked([of]), cards = asAsked(others);
   if (card.back.length > BACK_MAX) return null;
   const all = cards.some((c) => c.id === card.id) ? cards : [...cards, card], side = sideOf(all), mine = side(card), front = plain(card.front);
   // A card that asks the same has a right answer too, and none of those may stand here as a wrong one.

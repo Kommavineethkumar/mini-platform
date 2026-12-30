@@ -666,3 +666,34 @@ it("keeps the words of the next card that are typed while the last one is being 
   expect((await deck("Italian")).map((c) => c.front)).toEqual(["il pane", "uno"]);
   expect([box("Front").value, box("Back").value]).toEqual(["due", ""]);
 });
+
+describe("a sentence with gaps", () => {
+  const select = async (from: number, to = from) => { const box = find("Front") as HTMLTextAreaElement; await act(async () => { box.focus(); box.setSelectionRange(from, to); }); };
+  it("is made while writing: one press hides a word, and one card comes for each", async () => {
+    await add("Capitals", ["uno"]); await open(); await press("Add cards");
+    await write("Front", "Paris");
+    expect(has("Hide a word")).toBe(false);
+    await write("Front", "The capital of France is Paris");
+    await select(15, 21); await press("Hide a word");
+    expect((find("Front") as HTMLTextAreaElement).value).toBe("The capital of {{c1::France}} is Paris");
+    expect(text()).toContain("This makes one card"); expect(focused()).toBe("Front");
+    await select(38); await key("g", { ctrlKey: true });
+    expect((find("Front") as HTMLTextAreaElement).value).toBe("The capital of {{c1::France}} is {{c2::Paris}}");
+    expect(has("Both ways")).toBe(false);
+    await press("Add 2 cards");
+    expect((await deck("Capitals")).slice(1).map((c) => c.front)).toEqual(["The capital of [...] is Paris", "The capital of France is [...]"]);
+    expect((find("Front") as HTMLTextAreaElement).value).toBe("");
+    await press(/^Take The capital/);
+    expect(await deck("Capitals")).toHaveLength(1);
+    expect((find("Front") as HTMLTextAreaElement).value).toBe("The capital of {{c1::France}} is {{c2::Paris}}");
+  });
+  it("can come of a card that is there: it becomes the first, the others are new, and Undo takes all of it back", async () => {
+    await add("Capitals", ["The capital of France is Paris"]); await open(); await press(/^Capitals/); await press(/^The capital of France is Paris/);
+    await write("Front", "The capital of {{c1::France}} is {{c2::Paris}}"); await write("Back", "France");
+    await press("Save card");
+    expect((await deck("Capitals")).map((c) => c.front)).toEqual(["The capital of [...] is Paris", "The capital of France is [...]"]);
+    expect(text()).toContain("Card saved, and one more card made for the other gap.");
+    await press("Undo");
+    expect((await deck("Capitals")).map((c) => c.front)).toEqual(["The capital of France is Paris"]);
+  });
+});
