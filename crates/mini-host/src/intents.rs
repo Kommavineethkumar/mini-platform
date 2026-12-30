@@ -125,7 +125,7 @@ pub fn list_json(state: &S, ctx: &Context, intent: Option<&str>, exclude: Option
 
 fn need_str(data: &Value, k: &str, intent: &str, max: usize) -> MiniResult<()> {
     match data.get(k).and_then(Value::as_str) {
-        Some(s) if !s.trim().is_empty() && s.len() <= max => Ok(()),
+        Some(s) if !s.trim().is_empty() && s.chars().count() <= max => Ok(()),
         Some(_) => Err(MiniError::invalid(format!("{intent}: {k} must be 1–{max} characters"))),
         None => Err(MiniError::invalid(format!("{intent} needs {k}"))),
     }
@@ -134,7 +134,7 @@ fn need_str(data: &Value, k: &str, intent: &str, max: usize) -> MiniResult<()> {
 fn opt_str(data: &Value, k: &str, intent: &str, max: usize) -> MiniResult<()> {
     match data.get(k) {
         None | Some(Value::Null) => Ok(()),
-        Some(Value::String(s)) if s.len() <= max => Ok(()),
+        Some(Value::String(s)) if s.chars().count() <= max => Ok(()),
         _ => Err(MiniError::invalid(format!("{intent}: {k} must be a string of at most {max} characters"))),
     }
 }
@@ -451,6 +451,10 @@ mod tests {
         assert!(validate_data("open.url", &json!({"url": "javascript:alert(1)"})).is_err());
         assert!(validate_data("open.url", &json!({"url": "not a url"})).is_err());
         assert!(validate_data("share.text", &json!({"text": ""})).is_err());
+        // A limit is in letters, as its message says: a title in Hindi or Japanese takes three bytes for each.
+        assert!(validate_data("share.url", &json!({"url": "https://a.example", "title": "नमस्ते दुनिया ".repeat(30)})).is_ok());
+        assert!(validate_data("create.task", &json!({"title": "会".repeat(500)})).is_ok());
+        assert!(validate_data("create.task", &json!({"title": "会".repeat(501)})).is_err());
         assert!(validate_data("create.task", &json!({"title": "T", "due": "2026-11-09"})).is_ok());
         assert!(validate_data("create.task", &json!({"title": "T", "due": [1]})).is_err());
         assert!(validate_data("ask.agent", &json!({"prompt": "why?", "attachments": [{"kind": "text", "title": "log", "text": "x"}]})).is_ok());
