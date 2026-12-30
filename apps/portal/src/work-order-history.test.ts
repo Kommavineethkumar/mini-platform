@@ -2158,7 +2158,7 @@ it.each(["decline", "withdraw"] as const)("can %s an exact handoff and check aft
   const actor = outgoing ? "lead" : "nominee";
   const projection = outgoing ? "outgoingAssignmentOffer" : "incomingAssignmentOffer";
   const offer = { id: "offer-one", workOrderId: "one", nomineeId: "nominee", proposedBy: "lead",
-    state: "offered", expiresAt: 1_798_640_000_000 };
+    state: "offered", expiresAt: Date.now() + 3_600_000 };
   const terminal = { ...offer, state: outgoing ? "withdrawn" : "declined" };
   const calls: string[] = [];
   let recorded = offer;
