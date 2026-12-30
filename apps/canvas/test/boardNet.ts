@@ -7,6 +7,8 @@ import { vi } from "vitest";
 import { coordsOf, readRoom, type CanvasRoom } from "../src/collab";
 import { boardEdits, type IncompleteEdit } from "../src/edits";
 import { validShape, type Shape, type ShapeId } from "../src/model";
+import { Layout } from "../src/spatial";
+import { keepStrays } from "../src/strays";
 import { fakeKv, merge, teamScope } from "./teamNet";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
@@ -67,6 +69,10 @@ export function boardNet() {
         doc, roomFor: () => true, current: () => room.status !== "closed", failed, incomplete,
         changed: (undo, redo) => { steps.undo = undo; steps.redo = redo; },
       });
+      // As the board on screen follows its room (App.tsx).
+      let layout = new Layout(doc());
+      const strays = keepStrays(room, { layout: () => layout, idle: () => true, settle: (ops) => edits.settle(ops) });
+      room.subscribe("change", (e) => { strays.leaving(e.removed); layout = new Layout(doc()); strays.changed(); });
       return {
         name, room, edits, doc, failed, incomplete, steps,
         async offline() { online = false; emit("portal.resync", { data: { orgId: scope.orgId } }); await vi.waitFor(() => { if (room.status !== "offline") throw new Error(room.status); }); },

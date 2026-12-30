@@ -1,5 +1,5 @@
 // Three people on one board, each losing the connection now and then and hearing the others late: whatever they do to the same
-// things, everyone ends with the same board. Seeded, so a run that fails repeats.
+// things, everyone ends with the same board, and nothing of it is out of reach. Seeded, so a run that fails repeats.
 import { describe, expect, it } from "vitest";
 import { frameAroundOps, unframeOps } from "../src/framing";
 import { isBox, moveOps, removeOps, reorder, topLevel, type DocOp, type ShapeId } from "../src/model";
@@ -59,5 +59,7 @@ describe("three people changing the same things", () => {
     const { net, people, story } = await run(seed, 120);
     const kept = net.doc();
     for (const p of people) expect(plain(p.doc()), `${p.name}\n${story.join("\n")}`).toEqual(plain(kept));
+    // Nothing sits in a frame that is not there: it would stand somewhere else than where it was put.
+    expect([...kept].filter(([, s]) => s.parent.id !== "root" && !kept.has(s.parent.id)).map(([id]) => id), story.join("\n")).toEqual([]);
   });
 });

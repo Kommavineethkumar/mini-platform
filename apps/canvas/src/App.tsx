@@ -52,6 +52,7 @@ import { connectorBetween, quickAddOps, reattachOps, type Dir } from "./connecto
 import { readPalette } from "./palette";
 import { selectionBounds, type Palette } from "./render";
 import { Layout } from "./spatial";
+import { keepStrays } from "./strays";
 import { orderOps, type OrderSide } from "./stacking";
 import { useBoardRoom } from "./useBoardRoom";
 import { movedBy, movedOnly } from "./glideSignal";
@@ -2055,11 +2056,13 @@ export function App() {
   useEffect(() => {
     if (!room) return;
     let wasOffline = room.status === "offline";
+    const strays = keepStrays(room, { layout: () => store.current, idle: () => mode.current.kind === "idle" && !gesture.current, settle: (ops) => edits.current?.settle(ops) ?? Promise.resolve(false) });
     const offs = [
       room.subscribe("change", (e) => {
         let doc: Doc;
         // What is taken off fades away from where it was drawn; one that went not long ago and comes back settles in.
         const was = store.current.doc;
+        strays.leaving(e.removed);
         if (e.removed.length) leave(e.removed.filter((id): id is ShapeId => was.has(id as ShapeId)));
         // An entry can come back in canvas coordinates too: a refused conversion puts back what the room holds.
         const coords = coordsOf(room.arrangement());
@@ -2076,6 +2079,7 @@ export function App() {
           }
         }
         store.current.update(doc);
+        strays.changed();
         rejoin(e.entries.flatMap((x) => (was.has(x.id as ShapeId) ? [] : [x.id as ShapeId])));
         if (e.removed.length && selRef.current.some((id) => !doc.has(id))) setSelection(selRef.current.filter((id) => doc.has(id)));
         const m = mode.current;
@@ -2106,7 +2110,7 @@ export function App() {
     // What changed between opening and listening (a teammate's write, how the conversion went) was not heard: read it.
     const doc = reread(room), was = store.current.doc;
     if (doc.size !== was.size || [...doc].some(([id, s]) => was.get(id) !== s)) { store.current.update(doc); invalidate(); }
-    return () => { for (const off of offs) off(); };
+    return () => { strays.stop(); for (const off of offs) off(); };
   }, [room]);
 
   const { surfaceApi, surf, selectedLink, selectedSticky, canPutHere, putInNotes, separateSticky, keepVersion } = useSurface({

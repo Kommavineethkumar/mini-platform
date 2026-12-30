@@ -272,6 +272,15 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     const doc = board.doc(), held = historyValue(expected.get(last)), beside = besideOthers(last, held, doc);
     const { step, values } = beside ?? { step: last, values: held };
     if (beside) { history[dir][history[dir].length - 1] = step; expected.set(step, values); }
+    // Taking back a frame that somebody has put something in since would take that with it: the frame stays, and the step is done with.
+    const takes = new Set(step.flatMap((op) => (op.op === "delete" || (op.op === "update" && op.patch.parent) ? [op.id] : []))), tree = step.some((op) => op.op === "delete" && doc.get(op.id)?.kind === "frame") ? buildTree(doc) : null;
+    if (tree && step.some((op) => op.op === "delete" && tree.children.get(op.id)?.some((id) => !takes.has(id)))) {
+      requested.length = 0;
+      history[dir].pop();
+      changed();
+      board.failed(new Error("Something was put in this frame since. The frame was kept."));
+      return;
+    }
     for (const op of step) {
       const current = doc.get(op.id), was = values.get(op.id);
       const replaced = op.op === "delete" && was && !ours(op.id);
