@@ -113,16 +113,20 @@ const MOMENTS = { jobs: { at: "time", promised: "datetime-local" } };
 const QUIET = { jobs: ["km", "keys", "came", "photos", "state", "skipped", "closedOn"], extras: ["job", "says", "by", "done"], orders: ["job", "here"], parts: ["line", "job", "on"], story: ["job", "on"] };
 /** "mb-204 x" and "MB 204X" are the same plate. */
 const plain = (plate) => (plate || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-const carWith = (plate) => rows("cars").find((c) => !c.demo && plain(c.plate) === plain(plate));
+/** The car with a plate, also one that was archived since it was here last. */
+const carWith = (plate) => [...rows("cars"), ...TABLES.cars.archived()].find((c) => !c.demo && plain(c.plate) === plain(plate));
 const more = (v) => (!(v.amount > 0) ? "Give how many, more than 0." : "");
 const paid = (v) => (v.price < 0 ? "A price is 0 or more." : "");
 const CHECK = {
-  cars: (v) => { const c = carWith(v.plate); return c && c.id !== editing.id ? `${c.plate} is already here.` : ""; },
-  jobs: (v) => (v.hours < 0 ? "Hours are 0 or more." : v.km < 0 ? "What is on the clock is 0 or more." : v.promised && v.promised.slice(0, 10) < v.day ? "It cannot be ready before it comes." : paid(v)),
+  cars: (v) => { const c = carWith(v.plate); return !c || c.id === editing.id ? "" : TABLES.cars.archivedAt(c.id) ? `${c.plate} was here before. Press Book a car to have it back.` : `${c.plate} is already here.`; },
+  jobs: (v) => (v.hours < 0 ? "Hours are 0 or more." : v.km < 0 ? "What is on the clock is 0 or more." : v.promised && v.promised.slice(0, 10) < (editing.came ? cameOn(v) : v.day) ? "It cannot be ready before it comes." : paid(v)),
   extras: paid, orders: more, parts: more,
 };
 
 //together
+
+/** The day a car came: today, when it was booked for a later one. */
+const cameOn = (j) => (j.day > today() ? today() : j.day);
 
 // ---- How a job stands ----
 const now = () => timeOf(new Date());
@@ -221,10 +225,10 @@ function drawJob(j) {
     j.details && make("div", "note", mini.long(j.details)), c.note && make("div", "note", mini.long(c.note)),
     make("div", `verdict ${["Told", "Gone"].includes(j.state) ? "done" : ""}`, make("div", "", make("h3", "", title), why && make("p", "sub", why), j.state === "Here" && left.map((x) => make("p", "wait", x)), isOpen(j) && j.skipped && ["Ready", "Told"].includes(j.state) && make("p", "bad", `Not looked at: ${j.skipped}`)), make("div", "toolbar", can ? acts() : [])),
     facts([["Agreed", agreed(j) > 0 && money(agreed(j))], ["On the clock", typeof j.km === "number" && `${j.km.toLocaleString()}`], ["Key", isOpen(j) && j.keys], ["Came with", j.came && mini.long(j.came)]]), files(j.photos),
-    j.state !== "Booked" && list("More work", [adder("I found something", "", "extras", () => edit("extras", { given: { job: j.id, says: "Found", who: me() }, title: "What did you find?", why: "Nothing is done before the customer says yes." }), "found")], "Nothing else was found.", extrasOf(j).map((x) => row(
-      x.says === "Yes" && ticker("extras", x, x.what), make("div", "grow", nameOf("extras", x, x.what), x.why && make("div", "sub", mini.long(x.why)), make("p", { No: "sub", Yes: "good" }[x.says] || "wait", { No: line("No", x.by), Yes: line("Yes", x.by), Asked: "Asked, no answer yet" }[x.says] || "The customer does not know yet"), files(x.photos)), typeof x.price === "number" && make("span", "price", money(x.price)),
+    j.state !== "Booked" && list("More work", [adder("I found something", "", "extras", () => edit("extras", { given: { job: j.id, says: "Found", who: me() }, title: "What did you find?", why: "Nothing is done before the customer says yes.", then: (n) => notReady(j, n.what) }), "found")], "Nothing else was found.", extrasOf(j).map((x) => row(
+      x.says === "Yes" && ticker("extras", x, x.what), make("div", "grow", nameOf("extras", x, x.what, costsMore), x.why && make("div", "sub", mini.long(x.why)), make("p", { No: "sub", Yes: "good" }[x.says] || "wait", { No: line("No", x.by), Yes: line("Yes", x.by), Asked: "Asked, no answer yet" }[x.says] || "The customer does not know yet"), files(x.photos)), typeof x.price === "number" && make("span", "price", money(x.price)),
       ...(["Yes", "No"].includes(x.says) ? [] : [x.says !== "Asked" && answer(x, "I asked", () => settle(j, x, { says: "Asked" }, `Asked about: ${x.what}`)), answer(x, "Yes", () => ask(j, "yes", x)), answer(x, "No", () => ask(j, "no", x))])))),
-    list("Parts", [adder("From the shelf", "", "parts", () => edit("parts", { given: { line: line(plateOf(j), j.what), job: j.id, amount: 1, van: load("shelf", null), who: me(), on: now() }, title: "A part from the shelf", why: "Branch stock can take it off there.", then: (p) => { if (p.van) save("shelf", p.van); } }), "part"), adder("Order one", "", "orders", () => edit("orders", { given: { job: j.id, amount: 1, due: inDays(1), who: me() }, title: "A part on its way" }), "order")], "No parts yet.",
+    list("Parts", [adder("From the shelf", "", "parts", () => edit("parts", { given: { line: line(plateOf(j), j.what), job: j.id, amount: 1, van: load("shelf", null), who: me(), on: now() }, title: "A part from the shelf", why: "Branch stock can take it off there.", then: (p) => { if (p.van) save("shelf", p.van); } }), "part"), adder("Order one", "", "orders", () => edit("orders", { given: { job: j.id, amount: 1, due: inDays(1), who: me() }, title: "A part on its way", then: (o) => notReady(j, o.what) }), "order")], "No parts yet.",
       [...ordersOf(j).map((o) => { const box = ticker("orders", { ...o, done: o.here }, o.what, () => settle(j, o, { here: !o.here }, o.here ? `Not here after all: ${o.what}` : `Here: ${o.what}`, "orders")); named(box, `It is here: ${o.what}`); return row(box, make("div", "grow", nameOf("orders", o, `${o.amount.toLocaleString()} × ${o.what}`), make("p", !o.here && o.due && o.due < today() ? "bad" : "sub", line(o.here ? "Here" : o.due ? `${o.due < today() ? "Was to come" : "Comes"} ${nearly(o.due)}` : "On its way", o.from)))); }),
         ...partsOf("parts", "job", j.id).sort(inTime).map((p) => row(make("div", "grow", nameOf("parts", p, `${p.amount.toLocaleString()} × ${p.part?.name || "a part"}`), make("p", "sub", line(p.van?.name ? `From ${p.van.name}` : "From the shelf", p.who)))))]),
     make("div", "", make("div", "head", make("h3", "grow", "What happened"), adder("Write something down", "quiet", "story", () => edit("story", { given: { job: j.id, on: today() }, title: short(j.what) }), "write")),
@@ -239,6 +243,16 @@ function note(j, done, words) {
 const change = (table, r, values, opened) => [table, TABLES[table].get(r.id), TABLES[table].update(r.id, values, opened)];
 const step = (j, values, words, opened, ...also) => note(j, [change("jobs", j, values, opened), ...also], words);
 const settle = (j, x, values, words, table = "extras") => note(j, [change(table, x, values, x)], words);
+/** What comes up once a car is ready takes it back into the workshop, before anybody hands it over. */
+function notReady(j, what) { const n = TABLES.jobs.get(j.id); if (["Ready", "Told"].includes(n?.state)) step(n, { state: "Here", skipped: "" }, `Not ready after all: ${what}`, n); }
+/** A yes is to a price. When more work costs more than that, the customer is asked again. */
+function costsMore(x, was) {
+  const j = TABLES.jobs.get(x.job);
+  if (was.says !== "Yes" || typeof was.price !== "number" || !(x.price > was.price) || !j || !isOpen(j)) return;
+  TABLES.extras.update(x.id, { says: "Found", by: "", done: false });
+  notReady(j, x.what);
+  undoToast(`Ask again: ${short(x.what)} costs more now`);
+}
 const first = (name) => $("editor-fields").querySelector(`[name="${name}"]`)?.focus();
 /** The form with only these fields in it. */
 function only(...names) {
@@ -248,7 +262,8 @@ function only(...names) {
 }
 /** The car stands in the yard: what is on the clock, where the key hangs, and how it looks, so that nobody argues later. */
 function arrive(j) {
-  edit("jobs", { id: j.id, title: `${plateOf(j)} is here`, why: "Walk round it with the customer. What was there before stands here with a photo.", then: (r) => { if (r.state === "Booked" || !r.state) step(r, { state: "Here" }, `The car is here${r.km ? `, ${r.km.toLocaleString()} on the clock` : ""}`); openOne("jobs", r.id); } });
+  edit("jobs", { id: j.id, title: `${plateOf(j)} is here`, why: "Walk round it with the customer. What was there before stands here with a photo.", then: (r) => { if (r.state === "Booked" || !r.state) step(r, { state: "Here", day: cameOn(r) }, `The car is here${r.km ? `, ${r.km.toLocaleString()} on the clock` : ""}`); openOne("jobs", r.id); } });
+  editing.came = true;
   only("km", "keys", "came", "photos", "promised");
 }
 /** What to send a customer. */
@@ -295,7 +310,7 @@ $("say-form").addEventListener("submit", (e) => {
     if (!plain(plate)) return sayError("Type the number plate, or a name for the car.");
     const c = carWith(plate);
     $("say").close();
-    if (c) book(c, x);
+    if (c) { if (TABLES.cars.archivedAt(c.id)) TABLES.cars.unarchive(c.id); book(c, x); }
     else edit("cars", { given: { plate }, title: "A car we do not know yet", why: "Whose is it, and how do we reach them?", then: (made) => book(made, x) }), first("kind");
     return;
   }

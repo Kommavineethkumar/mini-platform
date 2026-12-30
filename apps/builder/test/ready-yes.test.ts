@@ -4,6 +4,7 @@
 import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { composePage } from "../src/core/ready/made";
+import garage from "../src/core/ready/pages/garage";
 import signoffs from "../src/core/ready/pages/signoffs";
 import { openApp } from "./smokeRun";
 
@@ -99,6 +100,81 @@ describe("Sign-offs", { timeout: 60_000 }, () => {
       await drawn();
       await by.press("Copy a mail");
       expect(by.copied()).toContain("After this one there are 2 more rounds in the price.");
+    });
+  });
+});
+
+describe("Car workshop", { timeout: 60_000 }, () => {
+  /** A car that is here with one job, in the hands of Tom. */
+  const here = (by: ReturnType<typeof hands>, job: object = {}) => {
+    const c = table(by, "cars").add({ plate: "LK 42", owner: { name: "Kim Vale" } });
+    return table(by, "jobs").add({ car: c.id, what: "The horn is broken", day: day(0), hours: 2, price: 50, who: "Tom Reed", state: "Here", ...job });
+  };
+  const found = (by: ReturnType<typeof hands>, j: Row, more: object = {}) => table(by, "extras").add({ job: j.id, what: "New horn", price: 40, says: "Yes", by: "Kim Vale", done: true, ...more });
+  it("asks the customer again when more work costs more than they said yes to", async () => {
+    await use(garage, async (by) => {
+      const j = here(by), x = found(by, j), now = () => table(by, "extras").get(x.id);
+      await drawn();
+      // Less, or a better word for it, needs no new yes.
+      await by.press("Change New horn"); await by.fill({ what: "New horn, loud", price: "35" });
+      expect(now()).toMatchObject({ says: "Yes", by: "Kim Vale", done: true });
+      await by.press("Change New horn, loud"); await by.fill({ price: "400" });
+      expect(now()).toMatchObject({ says: "Found", by: "", price: 400 });
+      expect(by.text("#jobs .part")).toBe("Ask the customer");
+      expect(by.text("#job .facts")).toContain("Agreed50");
+      expect(by.can("It is ready")).toBe(false);
+    });
+  });
+  it("adds the price later to what was agreed without one, and leaves a job that is over alone", async () => {
+    await use(garage, async (by) => {
+      const j = here(by), x = found(by, j, { price: null });
+      await drawn();
+      await by.press("Change New horn"); await by.fill({ price: "40" });
+      expect(table(by, "extras").get(x.id)).toMatchObject({ says: "Yes", price: 40 });
+      table(by, "jobs").update(j.id, { state: "Gone", closedOn: day(0) });
+      await by.press("Cars"); await by.press("The horn is broken");
+      await by.press("Change New horn"); await by.fill({ price: "45" });
+      expect(table(by, "extras").get(x.id)).toMatchObject({ says: "Yes", price: 45 });
+    });
+  });
+  it("takes a car back into the workshop when something is found once it was ready", async () => {
+    await use(garage, async (by) => {
+      const j = here(by, { state: "Told" });
+      await drawn();
+      await by.press("I found something"); await by.fill({ what: "The tyre is flat", price: "80" });
+      expect(by.text("#jobs .part")).toBe("Ask the customer");
+      expect(by.can("Hand it back")).toBe(false);
+      expect(table(by, "jobs").get(j.id)?.state).toBe("Here");
+      await by.press("Undo");
+      expect(table(by, "jobs").get(j.id)?.state).toBe("Told");
+      await by.press("Order one"); await by.fill({ what: "Tyre" });
+      expect(table(by, "jobs").get(j.id)?.state).toBe("Here");
+    });
+  });
+  it("takes in a car that comes before its day, and counts its hours on the day it came", async () => {
+    await use(garage, async (by) => {
+      const j = here(by, { state: "Booked", day: day(3) });
+      await drawn();
+      await by.press("Bookings"); await by.press("LK 42");
+      await by.press("The car is here"); await by.fill({ km: "61200", promised: `${day(1)}T16:00` });
+      expect(by.text("#editor .form-error")).toBe("");
+      expect(table(by, "jobs").get(j.id)).toMatchObject({ state: "Here", day: day(0), promised: `${day(1)}T16:00` });
+      await by.press("Undo");
+      expect(table(by, "jobs").get(j.id)).toMatchObject({ state: "Booked", day: day(3) });
+    });
+  });
+  it("knows a car again that was archived, with all that was done", async () => {
+    await use(garage, async (by) => {
+      const j = here(by, { state: "Gone", closedOn: day(-400), day: day(-400) });
+      table(by, "cars").archive(j.car as string);
+      await drawn();
+      await by.press("Book a car"); await by.fill({ "say-plate": "lk-42" });
+      expect(by.text("#editor-name")).toBe("Book LK 42");
+      expect(by.text("#editor-why")).toBe("Kim Vale");
+      await by.fill({ what: "Yearly service", day: day(0) });
+      await by.press("Cars");
+      expect(by.text("#cars-sum")).toBe("1 car");
+      expect(by.text("#car")).toContain("The horn is broken");
     });
   });
 });

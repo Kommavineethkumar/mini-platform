@@ -18,7 +18,8 @@ FEATURES:
 - Tick what was looked at before a car is ready, tell the customer, and hand it back with what is due next and when
 - Undo on every step
 RULES:
-- More work counts in the price only with a yes. A car is not ready while an answer is missing, work with a yes is not done, or a part is on its way.
+- More work counts in the price only with a yes. A car is not ready while an answer is missing, work with a yes is not done, or a part is on its way. What is found once it was ready takes it back into the workshop.
+- A yes is to a price: when more work costs more than that, the customer is asked again.
 - What was not looked at before a car is ready stands on the job until it is handed back.
 - A car is to call when something is due in the next thirty days, or was, and it is neither here nor booked.
 - A plate is the same with or without spaces, and in small letters.
