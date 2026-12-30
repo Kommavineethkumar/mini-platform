@@ -2536,3 +2536,38 @@ it.each(["confirm", "refuse"] as const)("shows a current status while retrying P
     expect(world.calls.some(([kind]) => kind === "send" || kind === "mail.send")).toBe(false);
   } finally { release(); }
 });
+
+it("sends the next message right after one that is still on its way, and does not send the first words twice", async () => {
+  const waiting: (() => void)[] = [];
+  world.sendResult = (m) => new Promise((ok) => { const n = waiting.length + 2; waiting.push(() => ok(stored("c2", n, { body: m.body, from: me }))); });
+  await mount();
+  await open(/^Direct message: Bea Lund/);
+  const field = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+  const enter = () => act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  const sent = () => world.calls.filter(([call]) => call === "send").map(([, , m]) => (m as { body: string }).body);
+  await type(field, "One");
+  await enter();
+  await enter(); // the same words again: once is enough
+  await type(field, "OneTwo"); // written on behind the words that are still there
+  await enter();
+  expect(sent()).toEqual(["One"]);
+  await act(async () => { waiting[0]!(); });
+  await settle();
+  expect(sent()).toEqual(["One", "Two"]);
+  await type(field, "Two and a third, not finished");
+  await enter();
+  await type(field, "Two and a third, not finished yet");
+  await act(async () => { waiting[1]!(); });
+  await settle();
+  // Written on after Enter: it waits for the person.
+  expect(sent()).toEqual(["One", "Two"]);
+  expect(field.value).toBe("and a third, not finished yet");
+  // The box was emptied and something else written that only begins the same: all of it stays.
+  await type(field, "ok");
+  await enter();
+  await type(field, "");
+  await type(field, "okay then");
+  await act(async () => { waiting[2]!(); });
+  await settle();
+  expect(field.value).toBe("okay then");
+});

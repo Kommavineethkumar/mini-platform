@@ -1673,7 +1673,9 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
   // A reply keeps the thread's subject, so in a brief the field waits behind a button.
   const [withSubject, setWithSubject] = useState(!brief || !!subject);
   useEffect(() => { if (!brief) setWithSubject(true); }, [brief]);
-  const sending = useRef(false);
+  const sending = useRef(false), flight = useRef<Written>(), next = useRef<Written>();
+  /** Nothing before the end of the words on their way was touched, so what stands there now begins with them. */
+  const behind = useRef(false);
   const composing = useRef<HTMLInputElement | HTMLTextAreaElement>();
   const [unfinished, setUnfinished] = useState(false);
   const [query, showQuery] = useState<ReturnType<typeof mentionQuery>>(null);
@@ -1703,6 +1705,7 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
   const listId = "msg-people";
 
   const typed = (el: HTMLTextAreaElement) => {
+    if (flight.current && !el.value.startsWith(flight.current.draft)) behind.current = false;
     edit({ draft: el.value });
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
@@ -1724,13 +1727,22 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
   const submit = async (submitter?: HTMLElement | null, at?: number) => {
     const snapshot = currentDraft.current;
     const body = withItems(encodeMentions(snapshot.draft, snapshot.picked), snapshot.items);
-    if (!body || sending.current || composing.current) return;
+    if (!body || composing.current) return;
+    if (sending.current) {
+      // Enter on the next message while this one is still on its way: it goes right after, as long as nothing more was written.
+      if (at === undefined && snapshot !== flight.current) next.current = snapshot;
+      return;
+    }
     const field = input.current;
     sending.current = true;
+    flight.current = snapshot;
+    behind.current = true;
+    next.current = undefined;
     // Return focus from an about-to-disable Send button only at the deliberate press, never on a late result.
     if (field && submitter && field.ownerDocument.activeElement === submitter) field.focus();
     setConfirmedFor(null);
     setBusyFor(owner);
+    let then = false;
     try {
       const about = kind === "mail" ? snapshot.subject.trim() || undefined : undefined;
       const outcome = at !== undefined && onLater ? (await onLater(at, body, about, snapshot) ? "accepted" : "failed") : await onSend(body, about, snapshot);
@@ -1738,11 +1750,19 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
         edit({ draft: "", picked: [], subject: "", items: [] });
         setQuery(null);
         if (outcome === "confirmed") setConfirmedFor(owner);
+      } else if (outcome !== "failed" && currentOwner.current === owner && input.current === field) {
+        // Written on behind the words that were still in the box: those went, so only what is new stays.
+        const now = currentDraft.current, asked = next.current === now;
+        const went = behind.current && !!snapshot.draft && now.draft.startsWith(snapshot.draft);
+        if (went || snapshot.items.length) edit({ ...(went ? { draft: now.draft.slice(snapshot.draft.length).trimStart() } : {}), items: now.items.filter((i) => !snapshot.items.some((x) => sameItem(x, i))) });
+        then = asked;
       }
     } finally {
       sending.current = false;
+      flight.current = undefined;
       setBusyFor(null);
     }
+    if (then) void submit();
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || composing.current) return;
@@ -1808,6 +1828,7 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
           <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}
             role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
+            onBeforeInput={(e) => { if (flight.current && e.currentTarget.selectionStart < flight.current.draft.length) behind.current = false; }}
             onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
           {options.length > 0 && (
             <ul id={listId} class="msg-people" role="listbox" aria-label="People to mention">
