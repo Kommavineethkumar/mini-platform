@@ -146,7 +146,7 @@ it("reviews the latest Team Board task text before saving or closing", async () 
   await act(async () => { type("#ts-notes", "The latest task notes"); oldSave.click(); });
   expect(updateTask).not.toHaveBeenCalled();
   await act(async () => must(button("Save")).click());
-  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: "First draft", notes: "The latest task notes" });
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: "First draft", notes: "The latest task notes", base: { title: task.title, notes: task.notes } });
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
@@ -204,7 +204,7 @@ it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage 
   const input = document.querySelector<HTMLInputElement>('[aria-label="Task title"]')!;
   await act(() => { input.value = "Exactly this reviewed title"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { const save = button("Save")!; save.click(); save.click(); });
-  expect(update).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Exactly this reviewed title" });
+  expect(update).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Exactly this reviewed title", base: { title: task.title } });
   expect(button("Cancel")?.disabled).toBe(true);
   await act(() => {
     button("Cancel")!.click();
@@ -467,7 +467,7 @@ it.each(["confirmed", "refused"] as const)("locks draft editing until a pending 
   expect(column.disabled).toBe(false);
   await act(() => { title.value = "Draft being saved"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => must(button("Save")).click());
-  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Draft being saved" });
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Draft being saved", base: { title: task.title } });
   expect(title.readOnly).toBe(true);
   expect(notes.readOnly).toBe(true);
   expect(column.disabled).toBe(true);

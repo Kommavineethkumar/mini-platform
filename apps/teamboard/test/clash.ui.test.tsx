@@ -112,3 +112,55 @@ it("takes a teammate's choice, with nothing left to save", async () => {
   expect(button("Save")?.disabled).toBe(true);
   expect(stored.column).toBe(two?.id);
 });
+
+/** The person's own board, with a sheet open on its first task. */
+async function openOwn() {
+  act(() => render(null, root));
+  const store = new Map<string, unknown>();
+  const kv = { get: async <T,>(k: string) => structuredClone(store.get(k)) as T | undefined, set: async (k: string, v: unknown) => { store.set(k, structuredClone(v)); } };
+  const mine = personalApi(kv, { workspace: "local:own" }), other = personalApi(kv, { workspace: "local:own" }, Date.now, "agent");
+  const id = (await mine.board()).tasks[0]?.id as string;
+  await mine.updateTask(id, { title: "Order flour", notes: "Two bags\n\nFrom the mill" });
+  const now = async () => (await mine.board()).tasks.find((t) => t.id === id) as Task;
+  const board = await mine.board(), show = (task: Task) => render(<TaskSheet task={task} data={board} api={mine} today="2026-12-12" meId="me" agents={[]} onClose={close} onSaved={(t) => { saved(t); show(t); }} onCommented={() => {}} onDeleted={() => {}} />, root);
+  const first = await now();
+  await act(async () => { show(first); });
+  return { id, other, now, see: async () => { const t = await now(); await act(async () => { show(t); }); } };
+}
+
+const save = async (label = "Save") => { await press(label); await vi.waitFor(async () => { await act(async () => {}); expect(close.mock.calls.length > 0 || note().includes("Nothing is saved yet.")).toBe(true); }); };
+
+it("keeps what the Agent wrote in the notes of a person's own task beside what they type", async () => {
+  const { id, other, now } = await openOwn();
+  await put("#ts-notes", "Three bags\n\nFrom the mill");
+  await other.updateTask(id, { notes: "Two bags\n\nFrom the mill, which is open until 5" });
+  await save();
+  expect((await now()).notes).toBe("Three bags\n\nFrom the mill, which is open until 5");
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("asks before it saves over the same words on a person's own board", async () => {
+  const { id, other, now } = await openOwn();
+  await put("#ts-notes", "Three bags\n\nFrom the mill"); await put('[aria-label="Task title"]', "Order rye flour");
+  await other.updateTask(id, { notes: "One bag\n\nFrom the mill" });
+  await save();
+  expect(note()).toContain("The notes changed somewhere else too");
+  expect(note()).toContain("One bag");
+  expect(note()).not.toContain("teammate");
+  expect(await now()).toMatchObject({ title: "Order flour", notes: "One bag\n\nFrom the mill" });
+  await press("Use what is there"); await save();
+  expect(await now()).toMatchObject({ title: "Order rye flour", notes: "One bag\n\nFrom the mill" });
+});
+
+it("shows a new name of a person's own task while its sheet is open, and saves theirs over it when asked", async () => {
+  const { id, other, now, see } = await openOwn(), title = () => document.querySelector<HTMLInputElement>('[aria-label="Task title"]')?.value;
+  await other.updateTask(id, { title: "Order spelt" });
+  await see();
+  expect(title()).toBe("Order spelt");
+  await put('[aria-label="Task title"]', "Order rye");
+  await other.updateTask(id, { title: "Order oats" });
+  await save();
+  expect(note()).toContain("The title changed somewhere else too");
+  await save("Save yours");
+  expect((await now()).title).toBe("Order rye");
+});

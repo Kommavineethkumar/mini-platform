@@ -29,7 +29,7 @@ import { ReviewCoverage } from "./ReviewCoverage";
 import { coveragePending } from "./coveragePending";
 import { onTaskChanges } from "./taskRefresh";
 import { StepsList, StepsStart, useSteps } from "./StepsList";
-import { keepBreaks, onlySteps, stepsOf } from "./steps";
+import { NOTES_MAX, keepBreaks, onlySteps, stepsOf } from "./steps";
 import { CommentWriters, NotesTaken, TaskPeople, useSayWriting } from "./presence";
 import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { taskSeed } from "./makeAppFrom";
@@ -316,6 +316,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     if (!data.board.personal || !sheet.open || savingTask.current) return;
     // The person's own task changes elsewhere too: ticked done on the Dashboard, moved in Schedule, or its notes written by a bot.
     // What is untouched here follows; an edit under way stays.
+    if (!composingTaskText.current.has("title") && currentText.current.title === titleReview.current.value && task.title !== titleReview.current.value) { titleReview.current.value = task.title; setTitle(task.title); }
     if (!steps.ahead(task) && !composingTaskText.current.has("notes") &&
         currentText.current.notes === notesReview.current && task.notes !== notesReview.current) { notesReview.current = task.notes; setNotes(task.notes); }
     if (currentColumn.current === columnReview.current && task.column !== columnReview.current) { columnReview.current = task.column; setColumn(task.column); }
@@ -632,7 +633,16 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     };
     try {
       const sharedBase = data.board.personal ? undefined : patchBase(patch);
-      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(sharedBase ? {base:sharedBase}:{}), ...(force?{force:true}:{}) });
+      /** On the person's own board: what the parts were that it checks (personal.ts, `unlessChanged`). */
+      const ownBase = (): Partial<Task> => { const was = patchBase(patch); return Object.fromEntries((["title", "notes", "column", "due", "assignee"] as const).flatMap((k) => (patch[k] === undefined ? [] : [[k, was[k] ?? null]]))); };
+      const send = (p: TaskPatch, base: Partial<Task>) => api.updateTask(task.id, { ...p, ...(p.column ? { workflowRevision } : {}), base, ...(force?{force:true}:{}) });
+      const t = await (sharedBase ? send(patch, sharedBase) : send(patch, ownBase()).catch((e) => {
+        // The person's own board joins no notes itself. A bot, the Agent or another window that wrote on other lines keeps its words, as on a team's board.
+        const c = clashOf(e), theirs = c?.field === "notes" && typeof c.theirs === "string" ? c.theirs : null;
+        const both = theirs === null || patch.notes === undefined ? null : mergeText(notesBase, patch.notes, theirs);
+        if (theirs === null || both === null || both.length > NOTES_MAX) throw e;
+        return send({ ...patch, notes: both }, { ...ownBase(), notes: theirs });
+      }));
       if (!currentSave()) return;
       if (sharedBase && patch.column !== undefined && (t?.id !== task.id || t.boardId !== task.boardId || t.column !== patch.column)) {
         throw new Error("Board could not confirm this status change. Your edit is still here. Check the task before trying again.");
@@ -665,7 +675,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     } catch (e) {
       if (!currentSave()) return;
       // a blocked task leaving the first column: ask before starting it anyway (refused when the override itself was turned down)
-      const gate = blockedGate(e), first = personal ? null : clashOf(e);
+      const gate = blockedGate(e), first = clashOf(e);
       if (gate) { setHeld(gate.blockers); setForceRefused(force); } else if (first) setClash(first); else setError(explain(e));
       setSaving(false);
     } finally { savingTask.current = false; }
@@ -686,9 +696,13 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     void save();
   };
   /** Takes what the teammate chose for one part. Anything else edited here stays. */
+  const personal = !!data.board.personal;
   const takeTheirs = (() => {
     const v = clash?.theirs ?? null, text = typeof v === "string" ? v : "";
     const put = clash?.field === "due" ? () => { dueReview.current = text; setDue(text); }
+      // Words are compared side by side on a team's board (ReviewedTaskEdits.tsx).
+      : personal && clash?.field === "title" && text ? () => { titleReview.current.value = text; setTitle(text); }
+      : personal && clash?.field === "notes" ? () => { notesReview.current = text; setNotes(text); }
       : clash?.field === "column" && text ? () => { columnReview.current = text; setColumn(text); }
       : clash?.field === "milestoneId" ? () => { base.current = { ...base.current, milestoneId: text || null }; setMilestoneId(text); }
       : clash?.field === "assignee" && (v === null || text.startsWith("user:")) ? () => { base.current = { ...base.current, assignee: v as Task["assignee"], assigneeLabel: null }; setAssignee(text); }
@@ -696,7 +710,6 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
     // The board has it too, so the sheet does not go back to what was there before.
     return put && clash ? () => { put(); setClash(null); onSaved({ ...task, [clash.field]: v }); } : undefined;
   })();
-  const personal = !!data.board.personal;
   const gate = agentGate(task, personal);
   const decide = async (step: "request" | "approve") => {
     if (!sheet.open || decisionInFlight.current || approvalScope.unconfirmed || words.busy()) return;
@@ -1413,7 +1426,7 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, cover = nul
             : <WorkDecisionsPanel task={task} api={api} tasks={data.tasks} canEdit={canEdit} offline={!!talk?.offline} />)}
 
           <ErrorNote error={error} />
-          {clash && canEdit && dirty && <ClashNote clash={clash} edited={Object.keys(patch.fields ?? {})} agent={task.assignee ? undefined : task.assigneeLabel ?? undefined} data={data} milestones={milestones} defs={defs} busy={saving || !!reviewDraft || !!discard}
+          {clash && canEdit && dirty && <ClashNote clash={clash} own={personal} edited={Object.keys(patch.fields ?? {})} agent={task.assignee ? undefined : task.assigneeLabel ?? undefined} data={data} milestones={milestones} defs={defs} busy={saving || !!reviewDraft || !!discard}
             onCompare={api.readTaskReview && !unfinishedTaskText ? () => { if (sheet.open && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); } : undefined}
             onMine={saveOver} onTheirs={takeTheirs} />}
 
