@@ -46,6 +46,7 @@
 .bd-dv-rows > .bd-dv-line[aria-selected="true"], .bd-dv-rows > .bd-dv-line[data-open] { background: color-mix(in srgb, var(--ink) 6%, var(--raised)); }
 .bd-dv-line > [data-name] { font-weight: var(--fw-medium); }
 .bd-dv-line > [role="gridcell"] > :is(span:not([class]), .num, .muted) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-dv-line > [role="gridcell"] > .bd-dv-old { flex: none; margin-left: var(--sp-2); font-weight: var(--fw-regular); }
 .bd-dv-line > [data-at] { box-shadow: inset 0 0 0 2px var(--focus-ring); /* style-ok: the ring inside a cell */ }
 .bd-dv-check { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .bd-dv-open { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--faint); cursor: pointer; }

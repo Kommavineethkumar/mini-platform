@@ -5,7 +5,7 @@
 import { Icon, rowRange } from "@mini/kit";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppRecord, TableField, TableSpec } from "../core/app/records";
-import { type Bulk, label, nameOf, titled } from "../core/savedData";
+import { type Bulk, label, nameOf, titled, tools } from "../core/savedData";
 import { CellBox, MENU_MOST, type Named, type Typed, Value } from "./DataCell";
 
 const HEAD = 34;
@@ -162,7 +162,7 @@ export function DataGrid({ t, rows, bulk, named, ticked, onTicked, sort, onSort,
                           if (then === "next") go(n, c + 1);
                           return "";
                         }} />
-                    ) : <Value t={t} f={f} r={r} bulk={bulk} />}
+                    ) : <><Value t={t} f={f} r={r} bulk={bulk} />{c === 0 && tools.old(r) && <span class="muted small bd-dv-old">Archived</span>}</>}
                   </span>
                 );
               })}

@@ -2,8 +2,8 @@
 // app in Mini is the real worker's actions over a pretend storage.
 import { describe, expect, it } from "vitest";
 import { askedActions } from "./asked-actions";
-import { type AppRecord, kvRecordStore, type Move, RECORD_LIMITS, recordTools, recordWorkerConfig, tablesOf } from "../src/core/app/records";
-import { applyToKv, groupsOf, type Kv, makeRecord, type PlainValue, readRows, readValues, savedAs, undoMoves, withLeaf } from "../src/core/savedData";
+import { type AppRecord, type Move, recordWorkerConfig, tablesOf } from "../src/core/app/records";
+import { applyToKv, groupsOf, type Kv, makeRecord, type PlainValue, readRows, readValues, savedAs, tools, undoMoves, withLeaf } from "../src/core/savedData";
 import { layOut, mapped, planImport } from "../src/core/savedImport";
 import { MiniData } from "../src/core/savedMini";
 import { readSheetText } from "../src/core/sheet";
@@ -91,7 +91,7 @@ describe("what is kept outside the lists", () => {
 });
 
 describe("data in your Mini", () => {
-  function mini() {
+  function mini(of = tables) {
     const kv = new Map<string, unknown>();
     const ctx = { cap: async (_c: string, op: string, a: Record<string, unknown> = {}) => {
       if (op === "get") return { value: kv.get(String(a.key)) ?? null };
@@ -104,10 +104,10 @@ describe("data in your Mini", () => {
       if (op === "getMany") return { values: Object.fromEntries((a.keys as string[]).map((k) => [k, kv.get(k)])) };
       return {};
     } };
-    const id = "local.jobs", actions = askedActions(recordWorkerConfig(id, tables, "Jobs"));
+    const id = "local.jobs", actions = askedActions(recordWorkerConfig(id, of, "Jobs"));
     const called: string[] = [];
     const call = async (action: string, input: unknown) => { called.push(action); const h = actions[action]; if (!h) throw new Error(`no ${action}`); return h(input as never, ctx as never); };
-    return { data: new MiniData(call, id, tables), kv, called };
+    return { data: new MiniData(call, id, of), kv, called };
   }
   const read = async (d: MiniData) => new Map(await Promise.all(tables.map(async (t) => [t.name, await d.load(t)] as const)));
 
@@ -127,5 +127,40 @@ describe("data in your Mini", () => {
     await data.apply(undone.moves);
     expect([...(await read(data)).values()].flat()).toEqual([]);
     expect(called.every((a) => a.startsWith("local.jobs."))).toBe(true);
+  });
+
+  it("shows archived records and numbers, and a record that is put back has its own again", async () => {
+    const of = tablesOf(`<script type="application/json" data-mini-tables>{"bills":{"one":"bill","title":"client","fields":{"number":"numbered: B-01","client":"text!","amount":"number"}}}</script>`);
+    const [t] = of as [(typeof of)[number]];
+    const { data, kv } = mini(of);
+    const bill = (id: string, n: number, more = {}) => kv.set(`tb:bills:${id}`, { id, client: id, amount: n, createdAt: n, updatedAt: n, "~:no": `B-0${n}`, ...more });
+    bill("oak", 1, { "~:old": { at: 5, by: "" } });
+    bill("elm", 2);
+    const rows = await data.load(t);
+    // An archived record is no reason to say that they are shared, which would lock the whole list.
+    expect(data.shared).toBe("");
+    expect(rows.map((r) => [t.fields.map((f) => tools.work(t, r)[f.name]), !!tools.old(r)])).toEqual([[["B-01", "oak", 1], true], [["B-02", "elm", 2], false]]);
+    const gone = await data.apply(rows.map((r) => move("bills", r, null)));
+    expect(await data.load(t)).toEqual([]);
+    const back = await data.apply(undoMoves(of, gone.moves, new Map([["bills", []]])).moves);
+    expect(back.left).toEqual([]);
+    expect((await data.load(t)).map((r) => [tools.numberOf(t, r), r.client, !!tools.old(r)])).toEqual([["B-01", "oak", true], ["B-02", "elm", false]]);
+    // The next new one goes on after the highest.
+    await data.apply([move("bills", null, makeRecord(of, t, { client: "Ash" }, null, new Map()))]);
+    expect((await data.load(t)).map((r) => tools.numberOf(t, r))).toEqual(["B-01", "B-02", "B-03"]);
+  });
+  it("a record goes into an app that was made before it took a number along", async () => {
+    const { kv } = mini();
+    const calls: unknown[] = [];
+    const old = new MiniData(async (action, input) => {
+      if (!action.includes(".import.")) return { items: [], total: 0 };
+      const { records } = input as { records: Record<string, unknown>[] };
+      calls.push(records);
+      return { problems: records.flatMap((r, i) => ("~:pin" in r ? [{ row: i + 1, message: 'There is no "~:pin" on the clients. A field you can set is one of name.' }] : [])) };
+    }, "local.jobs", tables);
+    const to = { ...makeRecord(tables, clients, { name: "Harbor Dental" }, null, new Map()), "~:pin": true };
+    const done = await old.apply([move("clients", null, to)]);
+    expect([done.left, done.moves.length, calls]).toEqual([[], 1, [[{ name: "Harbor Dental", "~:pin": true }], [{ name: "Harbor Dental" }]]]);
+    expect(kv.size).toBe(0);
   });
 });

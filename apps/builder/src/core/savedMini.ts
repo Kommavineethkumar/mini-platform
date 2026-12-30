@@ -2,6 +2,7 @@
 // takes none: it reads and changes them through the actions the app itself offers (records.ts `recordManifestActions`: list, add,
 // change, remove, bring in many), so Mini's rules, its approvals and its activity log apply to each call, and the app's own checks to
 // each value. Pure: no DOM, no Preact.
+import { ARCHIVED, isArchived } from "@mini/types/archivedRecords";
 import { IMPORT_ROWS } from "./app/bring";
 import { type AppRecord, type Move, RECORD_LIMITS, recordActionIds, type TableSpec } from "./app/records";
 import { namespaceOf } from "./app/surfaces";
@@ -17,6 +18,8 @@ const PART_MAX = 700_000;
 
 /** A record of another app as an action takes it: its ref with its name behind it, or the name alone. */
 const otherSaid = (v: unknown) => (v && typeof v === "object" ? `${(v as { ref?: string }).ref ?? ""} ${(v as { name?: string }).name ?? ""}`.trim() : v);
+/** What a record has beside its fields that belongs to it: its number, that it is archived, its place, a pin, the steps that are done. */
+const beside = (r: AppRecord) => Object.fromEntries(Object.entries(r).filter(([k, v]) => v && (k === ARCHIVED ? isArchived(r) : /^~:(?:no|at|pin|s\..{1,60})$/.test(k))));
 const said = (e: unknown) => (e instanceof Error && e.message ? e.message : "Mini did not answer.");
 async function each<T>(list: readonly T[], run: (x: T) => Promise<void>): Promise<void> {
   let at = 0;
@@ -35,6 +38,10 @@ export class MiniData {
     if (!item || typeof item !== "object") return null;
     const given = item as Record<string, unknown>;
     const out: Record<string, unknown> = { id: given.id, createdAt: given.createdAt, updatedAt: given.updatedAt };
+    // What stands beside the fields goes along: a number, and that it is archived.
+    const no = t.fields.find((f) => f.works?.op === "numbered");
+    if (no && typeof given[no.name] === "string" && given[no.name]) out[tools.noMark] = given[no.name];
+    if (given.archived === true && !t.fields.some((f) => f.name === "archived")) out[ARCHIVED] = { at: Number(given.updatedAt) || 0, by: "" };
     for (const f of t.fields) if (!f.works && given[f.name] !== undefined) out[f.name] = f.type === "record" && given[`${f.name}Ref`] ? { ref: given[`${f.name}Ref`], name: given[f.name] } : given[f.name];
     return tools.read(t, out);
   }
@@ -49,9 +56,11 @@ export class MiniData {
   async load(t: TableSpec, part?: (rows: AppRecord[], total: number) => void, live: () => boolean = () => true): Promise<AppRecord[]> {
     const rows = new Map<string, AppRecord>();
     for (let skip = 0; live(); ) {
-      const answer = (await this.call(this.ids(t.name).list, { limit: RECORD_LIMITS.pageMax, skip })) as { items?: unknown; total?: unknown; note?: unknown } | null;
+      // The archived ones too: this is what the app has, and what a copy, an export and a look at what is there already are made from.
+      const answer = (await this.call(this.ids(t.name).list, { limit: RECORD_LIMITS.pageMax, skip, [ARCHIVED]: true })) as { items?: unknown; total?: unknown; note?: unknown } | null;
       const items = Array.isArray(answer?.items) ? answer.items : [];
-      if (skip === 0) this.shared = typeof answer?.note === "string" ? answer.note : "";
+      // A note may be about something else, as that archived ones are left out.
+      if (skip === 0) this.shared = typeof answer?.note === "string" && / shared with /.test(answer.note) ? answer.note : "";
       for (const item of items) { const r = this.record(t, item); if (r) rows.set(r.id, r); }
       skip += items.length;
       const total = typeof answer?.total === "number" ? answer.total : skip;
@@ -137,31 +146,36 @@ export class MiniData {
     done.left.push({ name, message: said(e) });
   }
 
-  private async add(t: TableSpec, adds: Move[], values: (t: TableSpec, r: AppRecord) => Record<string, unknown>, done: Applied, tick: (k?: number) => void) {
+  private async add(t: TableSpec, adds: Move[], values: (t: TableSpec, r: AppRecord) => Record<string, unknown>, done: Applied, tick: (k?: number) => void, bare = false) {
     for (let at = 0; at < adds.length; ) {
       const part: Move[] = [];
       const records: Record<string, unknown>[] = [];
       let size = 0;
       while (at < adds.length && part.length < IMPORT_ROWS && (size < PART_MAX || part.length === 0)) {
         const m = adds[at++] as Move;
-        const v = values(t, m.to as AppRecord);
+        const v = { ...values(t, m.to as AppRecord), ...(bare ? {} : beside(m.to as AppRecord)) };
         size += JSON.stringify(v).length;
         part.push(m);
         records.push(v);
       }
       // With a name of its own a part goes in once, and its records get ids that are known: Undo finds them by those.
-      const once = `saved-${tools.id()}`;
+      // One with something beside its fields goes in as a record of a copy does, which the app takes that from (records.ts, import).
+      const once = `${records.some((v) => Object.keys(v).some((k) => k.startsWith("~:"))) ? "copy" : "saved"}-${tools.id()}`;
       const answer = (await this.call(this.ids(t.name).import, { records, once })) as { problems?: { row?: unknown; message?: unknown }[] } | null;
       const odd = new Map((Array.isArray(answer?.problems) ? answer.problems : []).map((p) => [Number(p.row), String(p.message ?? "It did not fit.")]));
+      const plainly: Move[] = [];
       part.forEach((m, i) => {
         const r = m.to as AppRecord;
         const why = odd.get(i + 1);
+        // The app in Mini was made before it took a number: then the record goes in without.
+        if (!bare && why?.startsWith('There is no "~:')) { plainly.push(m); return; }
         if (why !== undefined) { done.left.push({ name: nameOf(t, r), message: why }); return; }
         const id = `${once}-${i + 1}`;
         done.ids.set(r.id, id);
         done.moves.push({ table: t.name, from: null, to: { ...r, ...Object.fromEntries(t.fields.filter((f) => f.type === "link" && r[f.name]).map((f) => [f.name, done.ids.get(String(r[f.name])) ?? r[f.name]])), id } });
       });
-      tick(part.length);
+      tick(part.length - plainly.length);
+      if (plainly.length > 0) await this.add(t, plainly, values, done, tick, true);
     }
   }
 

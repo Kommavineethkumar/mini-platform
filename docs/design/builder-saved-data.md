@@ -17,7 +17,8 @@ through it, changes it, brings a spreadsheet in, takes one out, and takes each o
   empties it, and can be taken back.
 - **In your Mini** shows once the app is added. It reads the version people have, not the draft, and goes only through that app's own
   list, add, update, remove and import actions, with the permission Builder already has (`actions.invoke`). Mini's rules about them
-  hold: one that asks or says no does so here too. Records shared with a workspace can be looked at, and changed only in the app.
+  hold: one that asks or says no does so here too. Archived records are in the lists as
+  well and say so, and a record that is put back or copied has its number, its place and that it is archived again. Records shared with a workspace can be looked at, and changed only in the app.
 
 Neither is written into the other without a press that says so. `Copy to your Mini`, for the ticked records or the whole list, looks
 at what is there first and says how many are added and how many are there already by name, which are skipped. Records they link to come
