@@ -235,6 +235,26 @@ describe("liveSession", () => {
     expect(s.snapshot()).toMatchObject({ canControl: false, hostHere: true, state: { host: nova } });
   });
 
+  it("does not make somebody who can only look the host", async () => {
+    const room = fakeRoom();
+    const s = liveSession(room);
+    await s.start({ title: "x", kind: "review" });
+    room.join({ ...peer(nova), role: "viewer" });
+    expect(s.snapshot().people.find((p) => p.id === nova.id)).toMatchObject({ onlyLooks: true });
+    expect(await s.passHost(nova.id)).toEqual({ ok: false, reason: "only_looks" });
+    expect(s.snapshot()).toMatchObject({ canControl: true, state: { host: rico } });
+  });
+
+  it("lets someone take over from a host who can only look by now", async () => {
+    const room = fakeRoom(nova);
+    const s = liveSession(room);
+    room.remote(live());
+    room.join({ ...peer(rico), role: "viewer" });
+    expect(s.snapshot()).toMatchObject({ hostHere: true, canTakeOver: true });
+    expect(await s.takeOver()).toEqual({ ok: true });
+    expect(s.snapshot()).toMatchObject({ canControl: true, state: { host: nova } });
+  });
+
   it("sets and clears a countdown", async () => {
     const room = fakeRoom();
     const s = liveSession(room);

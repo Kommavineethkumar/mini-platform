@@ -430,6 +430,9 @@ describe("LivePeople", () => {
     expect(s.session.passHost).toHaveBeenCalledWith("amy");
     expect(root.querySelector('[role="alert"]')).toBeNull();
 
+    s.publish(hosting({ people: [{ ...me, host: true }, { ...nova, host: false }, { ...amy, onlyLooks: true }] }));
+    expect(button("Make Amy the host"), "she can only look").toBeUndefined();
+
     s.session.passHost.mockResolvedValueOnce({ ok: false, reason: "not_here" });
     click(button("Make Nova the host"));
     await settle();

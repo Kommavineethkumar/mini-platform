@@ -13,7 +13,7 @@
 //
 // Times are each writer's own clock. Reactions are therefore timed from when they *arrive*, and a countdown can differ
 // between two machines by as much as their clocks do.
-import type { CollabPeer } from "@mini/types";
+import { type CollabPeer, capabilitiesFor } from "@mini/types";
 import { isRecord } from "./protocol";
 
 /** The arrangement key holding a room's `LiveState`, and the key inside presence `live` holding a `LiveSignal`. */
@@ -68,6 +68,8 @@ export interface LivePerson extends LivePersonRef {
   /** The reaction on screen for this person at the moment, or null. */
   reaction: LiveReaction | null;
   focus: string | null;
+  /** Somebody else whose role only lets them look: they cannot run a session, so they are not made its host. */
+  onlyLooks?: true;
 }
 
 /** One reaction on screen. `key` is new for every reaction, so a view can animate each one once. */
@@ -88,11 +90,11 @@ export interface LiveSnapshot {
   canStart: boolean;
   /** I may end it, hand it over, set the countdown and the spotlight: I am the host. */
   canControl: boolean;
-  /** The host has left a running session and I may become the host. */
+  /** The host has left a running session, or may only look by now, and I may become the host. */
   canTakeOver: boolean;
 }
 
-export type LiveRefusal = "read_only" | "invalid" | "not_live" | "already_live" | "not_host" | "host_here" | "not_here" | "failed";
+export type LiveRefusal = "read_only" | "invalid" | "not_live" | "already_live" | "not_host" | "host_here" | "not_here" | "only_looks" | "failed";
 export type LiveResult = { ok: true } | { ok: false; reason: LiveRefusal; error?: unknown };
 
 /**
@@ -117,9 +119,9 @@ export interface LiveSession {
   /** Start a session with me as host. Refused while someone else's is running; mine is retitled instead. */
   start(input: { title: string; kind: string }): Promise<LiveResult>;
   end(): Promise<LiveResult>;
-  /** Become the host of a running session whose host has left. */
+  /** Become the host of a running session whose host has left, or may only look by now. */
   takeOver(): Promise<LiveResult>;
-  /** Make someone who is here the host. */
+  /** Make someone who is here the host. Refused for a person who can only look: nobody could end the session then. */
   passHost(id: string): Promise<LiveResult>;
   setTimer(minutes: number, label?: string): Promise<LiveResult>;
   clearTimer(): Promise<LiveResult>;
@@ -213,17 +215,17 @@ export function livePeople(input: {
   const { self, mine, peers, state } = input;
   const hostId = livePhase(state) === "live" ? state!.host.id : null;
   const byId = new Map<string, LivePerson>();
-  const add = (ref: LivePersonRef, hue: number | null, me: boolean, signal: LiveSignal) => {
+  const add = (ref: LivePersonRef, hue: number | null, me: boolean, signal: LiveSignal, onlyLooks = false) => {
     const had = byId.get(ref.id);
     if (!had) {
-      byId.set(ref.id, { id: ref.id, name: ref.name, hue, me, host: ref.id === hostId, hand: signal.hand ?? null, reaction: input.reactions?.get(ref.id) ?? null, focus: signal.focus ?? null });
+      byId.set(ref.id, { id: ref.id, name: ref.name, hue, me, host: ref.id === hostId, hand: signal.hand ?? null, reaction: input.reactions?.get(ref.id) ?? null, focus: signal.focus ?? null, ...(onlyLooks ? { onlyLooks: true as const } : {}) });
       return;
     }
     if (signal.hand !== undefined) had.hand = had.hand === null ? signal.hand : Math.min(had.hand, signal.hand);
     had.focus ??= signal.focus ?? null;
   };
   add(self, null, true, mine);
-  for (const p of peers) add({ id: p.id, name: p.name }, p.hue, false, parseLiveSignal(p.live?.[LIVE_KEY]));
+  for (const p of peers) add({ id: p.id, name: p.name }, p.hue, false, parseLiveSignal(p.live?.[LIVE_KEY]), !capabilitiesFor(p.role, "project").canArrange);
   const rank = (p: LivePerson) => (p.host ? 0 : p.hand !== null ? 1 : 2);
   return [...byId.values()].sort((a, b) =>
     rank(a) - rank(b) || (a.hand ?? 0) - (b.hand ?? 0) || a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -348,7 +350,7 @@ export function liveSession(room: LiveRoom): LiveSession {
       hostHere,
       canStart: canArrange && !live,
       canControl: canArrange && host,
-      canTakeOver: canArrange && live && !hostHere,
+      canTakeOver: canArrange && live && !people.some((p) => p.host && !p.onlyLooks),
     };
     return cached;
   };
@@ -377,7 +379,7 @@ export function liveSession(room: LiveRoom): LiveSession {
       if (!room.capabilities.canArrange) return no("read_only");
       const s = running();
       if (!s) return no("not_live");
-      if (snapshot().hostHere) return no("host_here");
+      if (!snapshot().canTakeOver) return no("host_here");
       return write({ ...s, host: self() });
     },
 
@@ -386,6 +388,7 @@ export function liveSession(room: LiveRoom): LiveSession {
       if (!isState(s)) return s;
       const to = snapshot().people.find((p) => p.id === id);
       if (!to) return no("not_here");
+      if (to.onlyLooks) return no("only_looks");
       return write({ ...s, host: { id: to.id, name: to.name } });
     },
 

@@ -29,6 +29,8 @@ export interface LivePersonLike {
   hand: number | null;
   reaction: LiveReactionLike | null;
   focus: string | null;
+  /** Their role only lets them look, so they are not offered the host's seat. */
+  onlyLooks?: true;
 }
 
 export interface LiveBurstLike { key: string; kind: LiveReactionLike; id: string; name: string; hue: number | null; me: boolean }
@@ -120,6 +122,7 @@ export function liveRefusalText(reason: string): string {
     case "not_host": return "Only the host can do that.";
     case "host_here": return "The host is still here.";
     case "not_here": return "That person has left the session.";
+    case "only_looks": return "That person can only look here, so they cannot run the session.";
     default: return "That did not go through. Try again.";
   }
 }
@@ -281,7 +284,7 @@ export function LiveBar(p: LiveBarProps): JSX.Element | null {
   const react = (kind: LiveReactionLike): void => { setReacting(null); setLastReaction(kind); session.react(kind); };
 
   const kind = kindLabels?.[state.kind] ?? state.kind;
-  const host = snap.me.host ? "You are hosting" : snap.hostHere ? `Hosted by ${state.host.name}` : "The host has left";
+  const host = snap.canControl ? "You are hosting" : snap.hostHere ? `Hosted by ${state.host.name}` : "The host has left";
   const timerName = state.timer?.label.trim() || "Timer";
   const hands = liveHandsText(snap.hands);
 
@@ -466,7 +469,7 @@ interface LivePersonRowProps {
 
 /** Each snapshot brings new person objects; a row is the same while what it shows is. */
 function samePerson(a: LivePersonLike, b: LivePersonLike): boolean {
-  return a === b || (a.id === b.id && a.name === b.name && a.hue === b.hue && a.me === b.me && a.host === b.host && a.hand === b.hand && a.reaction === b.reaction && a.focus === b.focus);
+  return a === b || (a.id === b.id && a.name === b.name && a.hue === b.hue && a.me === b.me && a.host === b.host && a.hand === b.hand && a.reaction === b.reaction && a.focus === b.focus && a.onlyLooks === b.onlyLooks);
 }
 
 function sameRow(a: LivePersonRowProps, b: LivePersonRowProps): boolean {
@@ -506,7 +509,7 @@ const LivePersonRow = memo(function LivePersonRow({ person, phase, since, doorwa
       )}
       {person.hand !== null && <Pill kind="warn" icon="hand">Hand up</Pill>}
       {person.host && <Pill kind="neutral" icon="star">Host</Pill>}
-      {canControl && !person.me && (
+      {canControl && !person.me && !person.onlyLooks && (
         <Button size="sm" kind="ghost" label={`Make ${name} the host`} onClick={() => onPass(person.id)}>Make host</Button>
       )}
     </li>
