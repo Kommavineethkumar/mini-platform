@@ -1,5 +1,5 @@
 // The listener between a tab and what was heard: put into each new page once, one site at a time, and gone when it stops.
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Listener } from "./listen";
 
 const noted = (n: number, over: object = {}) => ({ n, t: n, from: "act", method: "GET", origin: "https://shop.example", path: ["api", "orders"], query: [], headers: [], cookies: "same-origin", places: {}, hid: [], status: 200, type: "application/json", json: "{\"orders\":[1]}", ...over });
@@ -49,4 +49,17 @@ it("leaves out who counts visitors, and asks nothing of a page that is not on th
   expect(ear.heard()?.calls).toHaveLength(1);
   go("about:blank");
   expect(await ear.listen()).toBe(false);
+});
+
+it("puts nothing into the page once it was told to stop, also when it was about to", async () => {
+  const { t, run } = tab();
+  let may: ((yes: boolean) => void) | undefined;
+  // Whether Mini may listen here is read from what is kept, and the person closes the panel (or the Agent stops) meanwhile.
+  const ear = new Listener(run, () => () => false, () => new Promise<boolean>((done) => { may = done; }));
+  const asking = ear.listen();
+  await vi.waitFor(() => expect(may).toBeDefined());
+  await ear.stop();
+  may?.(true);
+  expect(await asking).toBe(false);
+  expect(t.on).toBe(false);
 });
