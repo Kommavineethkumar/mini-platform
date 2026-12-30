@@ -22,3 +22,23 @@ describe("the day a note was made", () => {
     expect(readFrontMatter("---\ndate: 2026-01-05\n---\nwords")).toMatchObject({ createdAt: on(2026, 1, 5), rest: "" });
   });
 });
+
+describe("what else stands in the block at the top of a file", () => {
+  const read = (block: string) => readFrontMatter(`---\n${block}\n---\nwords`);
+  it("keeps its comments, and uses the values beside them", () => {
+    const got = read("# Ask Priya before this goes out\ntitle: \"Plan\" # working title\nstatus: draft   # not yet\ntags: [work, home] # from the old wiki\ncreated: 2026-01-01 # about\n#\nroom:\n  - blue # the big one\n  - red\n# last");
+    expect(got).toMatchObject({ title: "Plan", tags: ["work", "home"], createdAt: on(2026, 1, 1), body: "words" });
+    expect(got.rest).toBe("status: draft\nroom: blue, red\n\n```yaml\n# Ask Priya before this goes out\n# title: working title\n# status: not yet\n# tags: from the old wiki\n# created: about\n# room: the big one\n# last\n```");
+  });
+  it("keeps every line of a longer text, those that begin with # and the empty ones too", () => {
+    expect(read("summary: |\n  First.\n\n  # Not a comment\n  Last.\nstatus: done").rest).toBe("status: done\n\n```yaml\nsummary: |\n  First.\n\n  # Not a comment\n  Last.\n```");
+  });
+  it("takes no # inside a word, an address or quotes for a comment, and says nothing of before where nothing is different", () => {
+    const got = read('channel: a#b\nlink: https://example.com/#top\nsaid: "one # two"');
+    expect(got.rest).toBe("channel: a#b\nlink: https://example.com/#top\nsaid: one # two");
+    expect(got).not.toHaveProperty("before");
+  });
+  it("knows what earlier versions made of it", () => {
+    expect(read("# note\ndate: 2026-01-05\ncreated: 2025-12-30").before).toEqual([{ rest: "date: 2026-01-05", tags: [] }, { rest: "", tags: [] }]);
+  });
+});

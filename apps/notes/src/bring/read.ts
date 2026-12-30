@@ -23,6 +23,8 @@ export interface Draft {
   tags: string[];
   /** One Notes wrote itself: nothing is added to its text. */
   exact?: true;
+  /** The same file as earlier versions of Notes brought it in, where they read its properties another way. */
+  before?: { text: string; tags: string[] }[];
   /** The same text with a place for each of its pictures (pictures.ts), when they come along and it has any. */
   shown?: string;
 }
@@ -64,7 +66,7 @@ function titled(title: string, text: string, said = text): string {
 const plain = (text: string): string => text.replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
 const opensWithHeading = (text: string): boolean => /^\s*#{1,6}[ \t]+\S/.test(text);
 
-interface Waiting { path: string; group: number; rawFolders: string[]; name: string; draft: Draft; body: string; title: string; links: boolean; /** Places that stand after its words. */ tail?: string }
+interface Waiting { path: string; group: number; rawFolders: string[]; name: string; draft: Draft; body: string; title: string; links: boolean; /** Places that stand after its words. */ tail?: string; /** Its words and tags as earlier versions had them (frontMatter.ts). */ before?: { body: string; tags: string[] }[] }
 
 export interface ReadOptions {
   /** How many notes were read so far, for the window to say. */
@@ -183,10 +185,11 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       const wikis = /\[\[[^[\]\n]+\]\]/.test(body);
       linked ||= wikis && many && !notion;
       // A title that another line takes the place of is kept with the other properties.
-      if (head.title && (wikis || opensWithHeading(body)) && ![titleOf(body), bare(name)].some((t) => loose(t) === loose(head.title ?? ""))) head.rest = `title: ${head.title}${head.rest ? `\n${head.rest}` : ""}`;
+      if (head.title && (wikis || opensWithHeading(body)) && ![titleOf(body), bare(name)].some((t) => loose(t) === loose(head.title ?? ""))) for (const h of [head, ...(head.before ?? [])]) h.rest = `title: ${head.title}${h.rest ? `\n${h.rest}` : ""}`;
+      const under = (rest: string): string => (rest ? (opensWithHeading(body) ? body.replace(/^(\s*#[^\n]*\n?)/, (h) => `${h.trimEnd()}\n\n${rest}\n\n`).trimEnd() : `${rest}\n\n${body}`.trimEnd()) : body);
       put(notion ? "notion" : "files", {
         path: p.path, group: p.group, rawFolders: foldersOf(p), name, title: head.title ?? "", links: true, tags: head.tags, note,
-        body: head.rest ? (opensWithHeading(body) ? body.replace(/^(\s*#[^\n]*\n?)/, (h) => `${h.trimEnd()}\n\n${head.rest}\n\n`).trimEnd() : `${head.rest}\n\n${body}`.trimEnd()) : body,
+        body: under(head.rest), ...(head.before ? { before: head.before.map((h) => ({ body: under(h.rest), tags: h.tags })) } : {}),
       });
     } else if (PAGE.test(p.name)) {
       // Keep writes each note as a page too: the JSON beside it says more.
@@ -252,7 +255,9 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   for (const w of waiting) {
     if (w.draft.exact) continue;
     // In a folder whose files link to each other by name, the name is the title: `[[Plan]]` then still finds Plan.
-    w.body = titled(linked && MARKDOWN.test(w.name) ? bare(w.name) : opensWithHeading(w.body) ? "" : w.title || bare(w.name), w.body, words(w.body));
+    const topped = (body: string): string => titled(linked && MARKDOWN.test(w.name) ? bare(w.name) : opensWithHeading(body) ? "" : w.title || bare(w.name), body, words(body));
+    for (const old of w.before ?? []) old.body = topped(old.body);
+    w.body = topped(w.body);
     w.title = titleOf(words(w.body));
   }
   const find = finder([...waiting, ...later.map((l) => ({ path: l.piece.path.replace(/_all(\.csv)$/i, "$1"), name: l.title, title: l.title }))]);
@@ -263,10 +268,14 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
   }
   const drafts: Draft[] = [], groups = new Map<Draft, number>();
   for (const w of waiting) {
-    let text = w.body;
     if (w.links) lookFrom(w, w.rawFolders);
-    if (w.links) text = mapLinks(text, w.rawFolders, find, seen);
-    if (notion) text = text.replace(/^<\/?aside>[ \t]*\n?/gm, "").trimEnd();
+    const linkedUp = (body: string, count: Mentions): string => {
+      const text = w.links ? mapLinks(body, w.rawFolders, find, count) : body;
+      return notion ? text.replace(/^<\/?aside>[ \t]*\n?/gm, "").trimEnd() : text;
+    };
+    let text = linkedUp(w.body, seen);
+    // What it was before says nothing of its own about what comes along.
+    if (w.before) w.draft.before = w.before.map((old) => ({ text: words(linkedUp(old.body, { ...seen })), tags: old.tags }));
     const marked = w.tail ? `${text}\n\n${w.tail}` : text;
     text = words(text);
     if (text.length > MAX_TEXT) { left.push({ name: w.title, reason: TOO_LONG }); continue; }

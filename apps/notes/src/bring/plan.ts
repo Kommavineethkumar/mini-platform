@@ -10,8 +10,8 @@ export interface Ready {
   note: NewNote;
   title: string;
   mark: string;
-  /** Its mark with the other answer about the folder's tag: the same note, brought in before with that one. */
-  other?: string;
+  /** Its marks with the other answer about the folder's tag, and as earlier versions of Notes read it: the same note, brought in before that way. */
+  others?: string[];
   /** Its text with a place for each picture, when it has any. */
   shown?: string;
 }
@@ -33,13 +33,14 @@ export function prepare(reading: Reading, folderTags: boolean): Prepared {
       inFolders++;
       if (folder) example ??= folder; else without.add(d.folders.join("/"));
     }
-    const tagged = (on: boolean): string => (d.exact ? d.note.text : withTags(d.note.text, on && folder ? [...d.tags, folder] : d.tags));
+    const tagged = (on: boolean, of: { text: string; tags: string[] } = { text: d.note.text, tags: d.tags }): string => (d.exact ? of.text : withTags(of.text, on && folder ? [...of.tags, folder] : of.tags));
     const text = tagged(folderTags);
     const title = titleOf(text), mark = markOf(text);
     if (text.length > MAX_TEXT) { left.push({ name: title, reason: TOO_LONG }); continue; }
     if (twins.has(mark)) { left.push({ name: title, reason: "The same note is in these files more than once" }); continue; }
     twins.set(mark, title);
-    notes.push({ note: { ...d.note, text }, title, mark, ...(folder ? { other: markOf(tagged(!folderTags)) } : {}),
+    const ways = folder ? [folderTags, !folderTags] : [folderTags], others = [...ways.slice(1).map((on) => markOf(tagged(on))), ...(d.before ?? []).flatMap((was) => ways.map((on) => markOf(tagged(on, was))))];
+    notes.push({ note: { ...d.note, text }, title, mark, ...(others.length ? { others } : {}),
       // The tags stand after the words, and after the pictures the same way.
       ...(d.shown === undefined ? {} : { shown: d.shown + text.slice(d.note.text.trimEnd().length) }) });
   }
@@ -49,7 +50,7 @@ export function prepare(reading: Reading, folderTags: boolean): Prepared {
 /** The mark a note was added with, by the mark its words have in the export: they differ where it came with pictures (keepPictures.ts). */
 export type AddedAs = ReadonlyMap<string, string>;
 const allMarks = (n: Ready, was: AddedAs): string[] => {
-  const own = n.other === undefined ? [n.mark] : [n.mark, n.other];
+  const own = [n.mark, ...(n.others ?? [])];
   return [...new Set([...own, ...own.flatMap((m) => was.get(m) ?? [])])];
 };
 /** The marks to ask about for these notes. */

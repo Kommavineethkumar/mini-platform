@@ -10,10 +10,16 @@ export interface FrontMatter {
   updatedAt?: number;
   /** An icon and a cover Notes can show; any other stays in `rest`. */
   look?: NoteLook;
-  /** Everything else in it, as Markdown for the note, or "". */
+  /** Everything else in it, as Markdown for the note, or "". Comments stand in it as they were written. */
   rest: string;
   body: string;
+  /** What earlier versions of Notes made of the same header, where it was something else: a note they brought in is known again by it. */
+  before?: Pick<FrontMatter, "rest" | "tags">[];
 }
+
+/** How the header is read. 0: a second date was dropped. 1: comments were dropped. */
+type As = 0 | 1 | 2;
+const NOW: As = 2;
 
 const BLOCK = /^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/;
 const KEY = /^([^\s:#\-[{"'][^:]{0,80}|"[^"]{1,80}"|'[^']{1,80}'):(?:[ \t]+(.*))?$/;
@@ -30,6 +36,15 @@ function unquote(raw: string): string {
   // Looked for from the "#" back, so that a line of nothing but blank space cannot hold the window up.
   const note = v.search(/\s#/);
   return note < 0 ? v : v.slice(0, note).trimEnd();
+}
+
+/** A value without the comment behind it, which begins at a "#" after a space outside quotes. */
+function split(raw: string): { value: string; remark: string } {
+  const v = raw.trim(), whole = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|\[[^\]]*\])\s+#/.exec(v)?.[1];
+  const said = (at: number): string => v.slice(at).replace(/^[\s#]+/, "").trim();
+  if (whole !== undefined) return { value: whole, remark: said(whole.length) };
+  const at = /^["'[]/.test(v) ? -1 : v.search(/\s#/);
+  return at < 0 ? { value: v, remark: "" } : { value: v.slice(0, at).trimEnd(), remark: said(at) };
 }
 
 /** `[a, "b, c"]` as its values, or null when it is not such a list. */
@@ -54,24 +69,59 @@ export function timeOf(raw: string | undefined): number | undefined {
 }
 
 export function readFrontMatter(text: string): FrontMatter {
+  const now = read(text, NOW);
+  if (now.body === text) return now;
+  const same = (a: Pick<FrontMatter, "rest" | "tags">, b: Pick<FrontMatter, "rest" | "tags">): boolean => a.rest === b.rest && a.tags.join("\n") === b.tags.join("\n");
+  const before: Pick<FrontMatter, "rest" | "tags">[] = [];
+  for (const as of [1, 0] as const) {
+    const { rest, tags } = read(text, as);
+    if (![now, ...before].some((o) => same(o, { rest, tags }))) before.push({ rest, tags });
+  }
+  return before.length ? { ...now, before } : now;
+}
+
+function read(text: string, as: As): FrontMatter {
   const none: FrontMatter = { tags: [], rest: "", body: text };
   const m = BLOCK.exec(text);
   if (!m) return none;
   const props: { name: string; raw: string[]; values: string[]; plain: boolean }[] = [];
+  /** The comments, by the property they stand above or behind. */
+  const remarks = new Map<number, string[]>();
+  const remember = (at: number, remark: string): void => { if (remark) remarks.set(at, [...(remarks.get(at) ?? []), remark]); };
+  const parted = (raw: string): { value: string; remark: string } => (as === NOW ? split(raw) : { value: raw.trim(), remark: "" });
+  /** One behind a value says whose it was: "# status: not yet". */
+  const behind = (name: string, remark: string): string => remark && `# ${name}: ${remark}`;
+  let gap = 0;
   for (const line of (m[1] ?? "").split("\n")) {
-    if (!line.trim() || /^\s*#/.test(line)) continue;
-    const pair = KEY.exec(line), last = props.at(-1);
+    if (!line.trim()) { gap++; continue; }
+    const last = props.at(-1);
+    // Inside a longer text ("summary: |") a line that begins with "#" is words of it, and an empty one parts them.
+    const inText = as === NOW && !!last && !last.plain && /^\s/.test(line);
+    if (inText) last.raw.push(...Array<string>(gap).fill(""));
+    gap = 0;
+    if (/^\s*#/.test(line) && !inText) {
+      if (as === NOW && /[^\s#]/.test(line)) remember(props.length, line.trim());
+      continue;
+    }
+    const pair = KEY.exec(line);
     if (pair) {
-      const value = pair[2]?.trim() ?? "";
+      const { value, remark } = parted(pair[2] ?? "");
       const list = listOf(value);
-      props.push({ name: unquote(pair[1] ?? ""), raw: [line], values: list ?? (value ? [unquote(value)] : []), plain: !/^[|>&*{!]/.test(value) });
+      const name = unquote(pair[1] ?? ""), simple = !/^[|>&*{!]/.test(value);
+      // The lines of any other are kept whole, with what stands behind them.
+      if (simple) remember(props.length, behind(name, remark));
+      props.push({ name, raw: [line], values: list ?? (value ? [unquote(value)] : []), plain: simple });
       continue;
     }
     // Ordinary words between two rules are not properties, and stay as they are.
     if (!last) return none;
     last.raw.push(line);
     const item = ITEM.exec(line);
-    if (item && !KEY.test((item[1] ?? "").trim())) last.values.push(unquote(item[1] ?? ""));
+    if (item && !KEY.test((item[1] ?? "").trim())) {
+      const { value, remark } = parted(item[1] ?? "");
+      last.values.push(unquote(value));
+      remember(props.length - 1, behind(last.name, remark));
+    }
     else last.plain = false;
   }
   if (!props.length) return none;
@@ -85,15 +135,17 @@ export function readFrontMatter(text: string): FrontMatter {
   const made = props.find((p) => isTime(p, CREATED) && keyOf(p.name) !== "date") ?? props.find((p) => isTime(p, CREATED)), changed = props.find((p) => isTime(p, UPDATED));
   out.createdAt = timeOf(made?.values[0]);
   out.updatedAt = timeOf(changed?.values[0]);
-  for (const p of props) {
+  for (const [i, p] of props.entries()) {
     const key = keyOf(p.name), value = p.values[0];
+    odd.push(...(remarks.get(i) ?? []));
     if (p.plain && key === "title" && value) out.title = value;
     else if (p.plain && out.look && LOOK_KEYS.includes(p.name)) continue;
     else if (p.plain && (key === "tags" || key === "tag")) out.tags.push(...p.values.flatMap((v) => (p.values.length === 1 && !/^\s*"/.test(p.raw[0]?.split(":")[1] ?? "") ? v.split(/[,\s]+/) : [v])).filter(Boolean));
-    else if (p === made || p === changed) continue;
+    else if (p === made || p === changed || (as === 0 && (isTime(p, CREATED) || isTime(p, UPDATED)))) continue;
     else if (!p.plain) odd.push(...p.raw);
     else if (p.values.length) lines.push(`${p.name}: ${p.values.join(", ")}`);
   }
+  odd.push(...(remarks.get(props.length) ?? []));
   const block = odd.length ? ["```yaml", ...odd.map((l) => l.replace(/^(\s*)`{3,}/, "$1")), "```"].join("\n") : "";
   out.rest = [lines.join("\n"), block].filter(Boolean).join("\n\n");
   return out;

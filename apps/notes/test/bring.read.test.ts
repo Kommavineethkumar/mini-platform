@@ -4,7 +4,8 @@ import { zipFile } from "@mini/bring/zip";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_TEXT, extractTags, type Note } from "../src/core";
 import { miniFile, readMiniFile } from "../src/bring/miniFile";
-import { behindWords, planImport, prepare } from "../src/bring/plan";
+import { markOf } from "../src/bring/model";
+import { behindWords, marksOf, planImport, prepare } from "../src/bring/plan";
 import { readNotes, type Reading } from "../src/bring/read";
 import { allNotes } from "../src/bring/desk";
 import { enex, enml, EVERNOTE, file, KEEP, NOTION, OBSIDIAN, PNG, zip } from "./bring.files";
@@ -220,6 +221,19 @@ describe("hostile files", () => {
   });
   it("never shows a picture as text", async () => {
     expect((await readNotes([file("p.png", PNG)])).behind.pictures).toBe(1);
+  });
+});
+
+describe("a file that was brought in by an earlier version of Notes", () => {
+  it("is known again, though its properties are read more fully now", async () => {
+    const pages = [file("Work/Trip.md", "---\n# ask Ben\ndate: 2026-01-05\ncreated: 2025-12-30\nstatus: draft # not yet\ntags: [travel]\n---\n# Trip\nTickets, see [[Costs]]"), file("Work/Home/Costs.md", "---\ndate: 2026-01-05\ncreated: 2025-12-30\n---\n120")];
+    const now = prepare(await readNotes(pages), true).notes;
+    expect(now.map((n) => n.note.text)).toEqual(["# Trip\n\ndate: 2026-01-05\nstatus: draft\n\n```yaml\n# ask Ben\n# status: not yet\n```\n\nTickets, see [[Costs]]\n\n#travel", "# Costs\n\ndate: 2026-01-05\n\n120\n\n#Home"]);
+    // The texts of these two files from before the second date was kept, and from before the comments were.
+    for (const was of [["# Trip\n\nstatus: draft\n\nTickets, see [[Costs]]\n\n#travel", "# Costs\n\n120\n\n#Home"], ["# Trip\n\ndate: 2026-01-05\nstatus: draft\n\nTickets, see [[Costs]]\n\n#travel", "# Costs\n\n120"]]) {
+      const here = new Set(was.map(markOf).filter((m) => marksOf(now).includes(m)));
+      expect(planImport(now, here, false)).toMatchObject({ adds: [], known: 2 });
+    }
   });
 });
 
