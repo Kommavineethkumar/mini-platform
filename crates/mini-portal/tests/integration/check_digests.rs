@@ -45,6 +45,26 @@ fn a_digest_never_sets_the_projects_health_or_latest_check_in() {
     assert_eq!(s["latestUpdate"]["body"], "We are stuck");
 }
 
+/// However many digests came since, what somebody last wrote themselves is still the project's latest check-in.
+#[test]
+fn a_check_in_is_found_behind_a_year_of_digests() {
+    let p = start();
+    let c = crew(&p);
+    assert_eq!(p.post(&format!("/projects/{}/updates", c.w.project), &c.rahul, json!({"health": "at_risk", "body": "Waiting for parts", "syncProjectHealth": false})).0, 201);
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute("UPDATE project_updates SET created_at = created_at - 400 * 86400000", []).unwrap();
+    for week in 0..52 {
+        p.ok(p.post(&format!("/projects/{}/check-digests", c.w.project), &c.rahul, digest(&format!("w{week}"))));
+    }
+    let one = p.ok(p.get(&format!("/projects/{}/summary", c.w.project), &c.rahul))["summary"].clone();
+    let all = p.ok(p.get(&format!("/workspaces/{}/projects/summary", c.w.eng), &c.rahul))["projects"].clone();
+    let listed = all.as_array().unwrap().iter().find(|x| x["project"]["id"] == json!(c.w.project)).unwrap();
+    for s in [&one, listed] {
+        assert_eq!((&s["effectiveHealth"], &s["latestUpdate"]["body"]), (&json!("at_risk"), &json!("Waiting for parts")), "{s}");
+    }
+}
+
 #[test]
 fn the_audience_is_everyone_who_can_open_the_project() {
     let p = start();

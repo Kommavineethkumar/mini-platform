@@ -4216,11 +4216,18 @@ impl SqliteTx<'_> {
     ) -> MiniResult<Vec<(String, i64)>> {
         self.many("SELECT p.id, COUNT(pm.user_id) FROM projects p LEFT JOIN project_members pm ON pm.project_id = p.id WHERE p.workspace_id = ?1 GROUP BY p.id", [workspace_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
-    pub fn project_updates_for_workspace(
-        &mut self,
-        workspace_id: &str,
-    ) -> MiniResult<Vec<ProjectUpdate>> {
-        self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE workspace_id = ?1 ORDER BY created_at DESC, id DESC"), [workspace_id], project_update_row)
+    /// The newest check-in a person wrote in each project of a workspace, or in one project. The digest of a recurring check is
+    /// a report and none of them, however many came since.
+    pub fn latest_checkins(&mut self, workspace_id: &str, project_id: Option<&str>) -> MiniResult<Vec<ProjectUpdate>> {
+        self.many(
+            &format!(
+                "SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE id IN (SELECT (SELECT u.id FROM project_updates u \
+                 WHERE u.project_id = p.id AND NOT EXISTS (SELECT 1 FROM p34_check_publications c WHERE c.update_id = u.id) \
+                 ORDER BY u.created_at DESC, u.id DESC LIMIT 1) FROM projects p WHERE p.workspace_id = ?1 AND (?2 IS NULL OR p.id = ?2))"
+            ),
+            params![workspace_id, project_id],
+            project_update_row,
+        )
     }
     pub fn project_summary_dependency_edges(
         &mut self,

@@ -48,9 +48,6 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    pub fn is_check_digest(&mut self, update_id: &str) -> MiniResult<bool> {
-        Ok(self.one("SELECT 1 FROM p34_check_publications WHERE update_id = ?1 LIMIT 1", [update_id], |r| r.get::<_, i64>(0))?.is_some())
-    }
     pub fn update_view_put(&mut self, update_id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec("INSERT OR IGNORE INTO p34_update_views(update_id, user_id, seen_at) VALUES (?1,?2,?3)", params![update_id, user_id, at])? > 0)
     }

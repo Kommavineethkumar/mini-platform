@@ -583,16 +583,13 @@ fn rollup_data(tx: &mut Tx<'_>, workspace: &Workspace) -> MiniResult<RollupData>
                 .push(milestone);
         }
     }
-    for update in tx.project_updates_for_workspace(&workspace.id)? {
-        // A recurring check's digest (Prompt 34) is a report, not a person's check-in: it never sets the health.
-        if tx.is_check_digest(&update.id)? {
-            continue;
-        }
-        data.latest_update_by_project
-            .entry(update.project_id.clone())
-            .or_insert(update);
-    }
+    data.latest_update_by_project = latest_checkins(tx, &workspace.id, None)?;
     Ok(data)
+}
+
+/// A recurring check's digest (Prompt 34) is a report, not a person's check-in: it never sets the health.
+fn latest_checkins(tx: &mut Tx<'_>, workspace_id: &str, project_id: Option<&str>) -> MiniResult<HashMap<String, ProjectUpdate>> {
+    Ok(tx.latest_checkins(workspace_id, project_id)?.into_iter().map(|u| (u.project_id.clone(), u)).collect())
 }
 
 fn project_summary(
@@ -716,13 +713,7 @@ fn rollup_data_for_project(tx: &mut Tx<'_>, project: &Project) -> MiniResult<Rol
         .collect();
     data.milestones_by_project
         .insert(project.id.clone(), tx.milestones_for_project(&project.id)?);
-    for update in tx.project_updates(&project.id, 50)? {
-        if tx.is_check_digest(&update.id)? {
-            continue;
-        }
-        data.latest_update_by_project.insert(project.id.clone(), update);
-        break;
-    }
+    data.latest_update_by_project = latest_checkins(tx, &project.workspace_id, Some(&project.id))?;
     Ok(data)
 }
 
