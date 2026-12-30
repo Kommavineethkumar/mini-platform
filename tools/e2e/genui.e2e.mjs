@@ -402,7 +402,7 @@ try {
     const draftsBefore = await builderDrafts();
     await say("DRAFTCUE please");
     // The host asks the person first: the action writes to another app, so the Agent's own approval mode does not cover it.
-    const approve = page.getByRole("button", { name: /^(Approve|Review to allow or deny)$/ }).first();
+    const approve = agent.getByRole("button", { name: /^(Approve|Review to allow or deny)$/ }).first();
     await approve.waitFor();
     await page.getByText(/wants to start an app draft \(Builder\)/).first().waitFor();
     assert.equal((await builderDrafts()).length, draftsBefore.length, "nothing is written before the person approves");
