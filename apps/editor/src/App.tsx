@@ -95,7 +95,8 @@ import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, Open
 import { type DirState, Tree } from "./Tree";
 import { useKeepFocus, useTabRow } from "./keyboard";
 import { movedTo, useTabMoves } from "./tabMoves";
-import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
+import { copyPath, makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
+import { bytesOf, isOldText, LOOK_BYTES, oldText } from "./oldText";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { AddOnMenuItem } from "@mini/types/extensionPoints";
@@ -304,7 +305,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -840,6 +841,14 @@ export function App() {
     if (restoreOwed.current) { restoreOwed.current = false; void act.current.restoreTabs(true).then(() => act.current.workBack()).catch(() => {}); }
   }, []);
 
+  /** A copy of a text that is not UTF-8 opens as one with no file yet; the file stays as it is. */
+  const openOldText = async (t: Tab) => {
+    const seq = contextSeq.current;
+    try {
+      const text = oldText(bytesOf(await fsx.readBytes(t.path)));
+      if (live(seq)) openDraft({ text, title: t.name, saveAs: copyPath(t.path, 1) });
+    } catch (e) { if (live(seq)) setError(`Could not open a copy of ${t.name}: ${explain(e)}`); }
+  };
   /** `mark`: Mini hands the same text to this view again after a restart. Once it is kept here, that one is not wanted (lastWork.ts). */
   const openDraft = (input: unknown, mark?: string) => {
     if (!input || typeof input !== "object") return;
@@ -985,6 +994,11 @@ export function App() {
     checkContext();
     twice = already();
     if (twice !== undefined) return twice; // opened twice at once
+    const old = text === null && await fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b)), () => false);
+    checkContext();
+    twice = already();
+    if (twice !== undefined) return twice;
+    if (old) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", old, note: "This text is in an older form, so it can’t be edited here. A copy of it can." });
     if (text === null || looksBinary(text)) return unavailable({ path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: text?.startsWith("%PDF-") ? "This is a PDF, and the Editor shows only text." : "This looks like a binary file, so it is not shown." });
     const core = loadedEditorCore() ?? await coreLoad;
     // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
@@ -3509,7 +3523,7 @@ export function App() {
           {isPic && shown === "edit" && <LazyFilePicture key="file" path={tab.path} name={tab.name} stamp={tab.mtime} pictures={pictures} />}
           {two.second && <LazySecondFile file={two.second} two={two} front={active} onSwap={() => void two.swap(openFile)} onClose={() => { two.close(); view.current?.focus(); gridLink.focus(); }} />}
           {tab && tab.kind !== "text" && !isPic && shown !== "log" && shown !== "database" && <div class="center"><Empty icon={fileIcon(tab.name)} title={tab.name} sub={tab.note}
-            action={<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Show in Files</Button>} /></div>}
+            action={<>{tab.old && <Button size="sm" onClick={() => void openOldText(tab)}>Open a copy</Button>}<Button size="sm" icon="folder" onClick={() => void mini.intents.send({ intent: "show.file", data: { path: toHostPath(tab.path) } }).catch(() => {})}>Show in Files</Button></>} /></div>}
           {!tab && !desks.coming && (
             <div class="center"><div class="mini-empty welcome">
               <Tile icon="code" size={48} color="var(--ink2)" bg="var(--raised)" radius={14} />

@@ -13,6 +13,8 @@ export const fsx = {
   /** A new file from its bytes, never over one that is there (`conflict`). */
   createBytes: (rel: string, base64: string) => mini.cap("host.fs", "create", { path: toHostPath(rel), content: base64, encoding: "base64", createDirs: true }),
   readBytes: (rel: string) => mini.fs.read(toHostPath(rel), { encoding: "base64" }),
+  /** The first bytes of a file. */
+  readStart: async (rel: string, length: number) => (await mini.fs.read(toHostPath(rel), { offset: 0, length, encoding: "base64" })).data,
   stat: (rel: string) => mini.fs.stat(toHostPath(rel)),
 };
 

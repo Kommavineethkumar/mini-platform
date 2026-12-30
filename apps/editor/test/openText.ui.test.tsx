@@ -255,3 +255,22 @@ it("brings unsaved edits back though another pane's tabs were the ones remembere
   expect(text()).toBe("one\nmine");
   expect(root.querySelectorAll(".tabs li")).toHaveLength(2);
 });
+
+it("offers a copy of a text in an older form, and leaves the file as it is", async () => {
+  const read = mocks.read.getMockImplementation(), bytes = { "notes.txt": "caf\xe9 \x93yes\x94\r\n", "other.txt": "\x89PNG\x00\x01\xe9" } as Record<string, string>;
+  mocks.read.mockImplementation(async (p: string, o?: { encoding?: string; length?: number }) => {
+    if (o?.encoding !== "base64") throw Object.assign(new Error('file is not valid UTF-8 text; read it with encoding "base64"'), { code: "invalid_input" });
+    return o.length ? { data: btoa((bytes[name(p)] ?? "").slice(0, o.length)) } : btoa(bytes[name(p)] ?? "");
+  });
+  try {
+    await click('.trow[title="other.txt"]');
+    expect(root.textContent).toContain("This looks like a binary file");
+    expect(button("Open a copy")).toBeUndefined();
+    await click('.trow[title="notes.txt"]');
+    await press("Open a copy");
+    await vi.waitFor(() => expect(text()).toBe("caf\u00e9 \u201cyes\u201d\n"));
+    await press("Save");
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("notes copy.txt");
+    expect(mocks.write).not.toHaveBeenCalled();
+  } finally { mocks.read.mockImplementation(read as never); }
+});
