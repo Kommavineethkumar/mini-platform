@@ -1128,6 +1128,9 @@ async fn start(
         let _ = std::fs::set_permissions(svcs.data_dir(app_id), std::fs::Permissions::from_mode(0o700));
     }
     // An app held to its own files runs on Node.js or Python as Mini brings them, when the computer has none to rely on.
+    if confined && std::env::var_os(mini_caps::confine::TRIAL_PORTS).is_none() {
+        mini_caps::confine::possible()?; // said before a language is downloaded for nothing
+    }
     let language = mini_caps::runtimes::for_command(command).filter(|_| confined);
     if let Some(r) = language.and_then(|_| mini_caps::runtimes::missing(command)) {
         bring(r, ready_ms).await?;

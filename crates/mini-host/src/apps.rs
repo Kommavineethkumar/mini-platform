@@ -1076,6 +1076,9 @@ pub fn review_json(r: &PendingReview) -> Value {
         // An update: `added` are the permissions the new version asks for that the installed one did not (the shell marks them).
         out["update"] = json!({ "from": u.from, "to": m.version, "added": u.added, "via": u.via });
     }
+    if let Some(said) = crate::service_data::cannot_run(m, mini_caps::confine::possible().is_ok()) {
+        out["warning"] = json!(said);
+    }
     if let Some(prev) = &r.replaces {
         out["replaces"] = prev.clone();
         out["warning"] = json!(format!(

@@ -33,9 +33,18 @@ pub fn has_own_data(m: &Manifest) -> bool {
     m.capabilities.iter().any(|c| c.id == crate::service::CAPABILITY && c.constraints.get("confined").and_then(Value::as_bool) == Some(true))
 }
 
+/// What the install review says first when this app's own server can't start on this computer: such an app adds without a word, and then
+/// never opens. `can`: whether this computer holds a program ([`mini_caps::confine::possible`]).
+pub fn cannot_run(m: &Manifest, can: bool) -> Option<String> {
+    (!can && has_own_data(m)).then(|| format!("{} can't work on this computer. It brings its own server, and Mini runs one only on a Mac or on Linux 6.12 or newer.", m.name))
+}
+
 /// The languages this app's own server needs that Mini would download, once the person has said yes in the install review.
 pub fn downloads(m: &Manifest) -> Vec<&'static mini_caps::runtimes::Runtime> {
     let mut out: Vec<&'static mini_caps::runtimes::Runtime> = Vec::new();
+    if mini_caps::confine::possible().is_err() {
+        return out; // the server would not start with it either
+    }
     for c in m.capabilities.iter().filter(|_| has_own_data(m)).filter(|c| c.id == crate::service::CAPABILITY) {
         for r in c.constraints.get("commands").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter_map(mini_caps::runtimes::missing) {
             if !out.iter().any(|o| o.id == r.id) {
@@ -213,4 +222,24 @@ pub fn put_back(svcs: &Services, app_id: &str, copy: &Path, now_version: &str) -
 
 pub fn forget(profile: &Path, app_id: &str) {
     let _ = std::fs::remove_dir_all(copies_root(profile, app_id));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_app_whose_server_cannot_start_here_is_named_before_it_is_added() {
+        let app = |confined: bool| -> Manifest {
+            serde_json::from_value(json!({
+                "schema": "mini.app/v1", "id": "dev.test.stock", "name": "Stock", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"},
+                "capabilities": [{"id": "host.service", "commands": ["python3"], "confined": confined}]
+            }))
+            .unwrap()
+        };
+        let said = cannot_run(&app(true), false).unwrap();
+        assert!(said.starts_with("Stock can't work on this computer."), "{said}");
+        assert_eq!(cannot_run(&app(true), true), None);
+        assert_eq!(cannot_run(&app(false), false), None, "a helper that is not held starts everywhere");
+    }
 }

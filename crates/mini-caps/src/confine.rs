@@ -77,6 +77,16 @@ fn cannot(why: &str) -> MiniError {
         .with_detail(serde_json::json!({ "reason": "cannot_confine" }))
 }
 
+/// Whether [`command`] can hold a program here at all, asked before anything is downloaded or promised. The error is what the person reads.
+pub fn possible() -> MiniResult<()> {
+    #[cfg(target_os = "linux")]
+    return if linux::version() >= 6 { Ok(()) } else { Err(cannot("It needs Linux 6.12 or newer with Landlock turned on.")) };
+    #[cfg(target_os = "macos")]
+    return if Path::new("/usr/bin/sandbox-exec").is_file() { Ok(()) } else { Err(cannot("It needs sandbox-exec.")) };
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    Err(cannot("This works on Linux today, and is written for macOS."))
+}
+
 /// A command that runs `program` inside `limits`. An error means nothing runs: the limits are never dropped quietly.
 pub fn command(program: &Path, limits: &Confine) -> MiniResult<Command> {
     #[cfg(target_os = "linux")]
