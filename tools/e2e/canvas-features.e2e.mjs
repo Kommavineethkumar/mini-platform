@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { arrange, layerNames, layerRow, moreRow, shapeMenu, showLayers } from "./canvas-rig.mjs";
 import { check, done, setup } from "./lib.mjs";
 
 // Canvas's newer features in the real app: connectors and the new shape kinds, snapping and tidy, export, the command
@@ -75,6 +76,8 @@ try {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const canvasOf = (f) => f.getByRole("application", { name: /^Canvas with/ });
   const canvas = canvasOf(frame);
+  const bar = frame.locator(".bar");
+  const until = async (what, ask, ms = 8000) => { const by = Date.now() + ms; while (!(await ask())) { if (Date.now() > by) throw new Error(`waited in vain for: ${what}`); await page.waitForTimeout(100); } };
   const label = async (f = frame) => (await canvasOf(f).getAttribute("aria-label")) ?? "";
   const waitLabel = async (re, f = frame) => {
     try { await f.waitForFunction((src) => new RegExp(src).test(document.querySelector("canvas")?.getAttribute("aria-label") ?? ""), re.source, { timeout: 10000 }); }
@@ -93,11 +96,7 @@ try {
   const click = async (x, y) => { const b = await box(); await page.mouse.click(b.x + x, b.y + y); };
   /** Draw a shape with the tool on key `k`. */
   const draw = async (k, x1, y1, x2, y2) => { await canvas.focus(); await page.keyboard.press(k); await drag(x1, y1, x2, y2); };
-  const layers = async () => {
-    if (!(await frame.locator("ul.layers").count())) await frame.getByRole("button", { name: "Layers", exact: true }).click();
-    await frame.locator("ul.layers").waitFor();
-    return frame.locator("ul.layers li button").allTextContents();
-  };
+  const layers = async () => { await showLayers(frame); return layerNames(frame); };
   const clear = async () => {
     await canvas.focus();
     await page.keyboard.press("Escape");
@@ -144,10 +143,10 @@ try {
     await frame.getByRole("combobox", { name: "Search commands" }).waitFor({ state: "detached" });
   };
   const history = frame.locator("section.canvas-history");
-  const openHistory = async () => { await frame.getByRole("button", { name: "Board history", exact: true }).click(); await history.waitFor(); };
+  const openHistory = async () => { await moreRow(frame, "Board history"); await history.waitFor(); };
   const closeHistory = async () => { await frame.getByRole("button", { name: "Close history" }).click(); await history.waitFor({ state: "detached" }); };
 
-  await frame.getByText("Pick a tool and drag on the canvas to draw.").waitFor();
+  await frame.getByRole("region", { name: "Start your board" }).waitFor();
   await waitLabel(/^Canvas with 0 shapes$/);
   // The shell keeps placing the app's frame for about a tenth of a second after the view opens (it follows the pane
   // as it opens, then settles by a pixel). Chrome hands a press made within a few milliseconds of such a move to the
@@ -187,7 +186,7 @@ try {
     const b = await past.boundingBox();
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); // the moment's one shape, centred by Fit
     await history.getByRole("button", { name: "Copy 1 to board" }).click();
-    if (await history.count()) await closeHistory();
+    await history.waitFor({ state: "detached" }); // it closes by itself, to show the copies on the board
     await waitLabel(/with 3 shapes/);
   });
 
@@ -199,15 +198,19 @@ try {
     assert.match(await label(), /with 3 shapes/, "nothing is restored before the person confirms");
     await ask.getByRole("button", { name: "Restore", exact: true }).click();
     await waitLabel(/^Canvas with 1 shape/);
-    if (await history.count()) await closeHistory();
-    await frame.getByRole("button", { name: "Undo", exact: true }).first().click(); // the bar's; the notice has one too
+    await history.waitFor({ state: "detached" });
+    await bar.getByRole("button", { name: "Undo", exact: true }).click(); // the bar's; the notice has one too
     await waitLabel(/with 3 shapes/);
   });
 
   await check("shapes: diamond, pill, hexagon, cylinder and sticky are tools with keys, and each draws its kind", async () => {
     await clear();
     const tabs = await frame.getByRole("tablist", { name: "Tool" }).getByRole("tab").allTextContents();
-    for (const name of ["Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note", "Connector"]) assert.ok(tabs.some((x) => x.trim() === name), `${name} tool is in the toolbar (${tabs.join(", ")})`);
+    for (const name of ["Sticky note", "Connector"]) assert.ok(tabs.some((x) => x.trim() === name), `${name} tool is in the toolbar (${tabs.join(", ")})`);
+    const { names } = await shapeMenu(frame);
+    for (const name of ["Diamond", "Pill", "Hexagon", "Cylinder"]) assert.ok(names.includes(name), `${name} is in Pick a shape (${names.join(", ")})`);
+    await page.keyboard.press("Escape");
+    await frame.getByRole("menu", { name: "Shapes" }).waitFor({ state: "detached" });
     let x = 40;
     for (const k of ["d", "p", "h", "y", "s"]) { await draw(k, x, 120, x + 110, 200); x += 150; }
     await waitLabel(/with 5 shapes/);
@@ -260,13 +263,13 @@ try {
     await canvas.focus();
     await page.keyboard.press(`${MOD}+a`);
     await waitLabel(/3 selected/);
-    await frame.getByRole("button", { name: "Align top", exact: true }).click();
+    await arrange(frame, "Align top");
     const top = rects(await svgOf());
     assert.equal(new Set(top.map((r) => r.y)).size, 1, `tops are equal: ${JSON.stringify(top)}`);
-    await frame.getByRole("button", { name: "Distribute horizontally", exact: true }).click();
+    await arrange(frame, "Distribute horizontally");
     const [p, q, r] = rects(await svgOf()).sort((m, n) => m.x - n.x);
     assert.ok(Math.abs((q.x - (p.x + p.w)) - (r.x - (q.x + q.w))) <= 1, `gaps are equal: ${JSON.stringify([p, q, r])}`);
-    await frame.getByRole("button", { name: "Undo", exact: true }).click();
+    await bar.getByRole("button", { name: "Undo", exact: true }).click();
     assert.deepEqual(rects(await svgOf()), top, "one Undo takes the distribute back");
   });
 
@@ -287,7 +290,7 @@ try {
     await canvas.focus();
     await page.keyboard.press("Escape");
     await click(120, 120); // one of them: wherever the tidy left it, select by the layer list instead if this misses
-    if (!/1 selected/.test(await label())) { await layers(); await frame.locator("ul.layers li button").first().click(); }
+    if (!/1 selected/.test(await label())) { await layers(); await layerRow(frame, /./).first().click(); }
     await waitLabel(/1 selected/);
     const one = await exported(/^Download SVG/, /^Selection/);
     assert.equal(one.name, "canvas-selection.svg");
@@ -327,12 +330,15 @@ try {
 
   await check("present: frames are slides, arrows step through them, and fullscreen is offered only where the frame may have it", async () => {
     await clear();
-    const show = frame.getByRole("button", { name: "Present frames as slides" });
-    assert.equal(await show.isDisabled(), true, "nothing to present without a frame");
+    await bar.getByRole("button", { name: "More", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "Command menu" }).waitFor();
+    assert.equal(await frame.getByRole("menuitem", { name: "Present frames as slides" }).count(), 0, "nothing to present without a frame");
+    await page.keyboard.press("Escape");
+    await frame.getByRole("menuitem", { name: "Command menu" }).waitFor({ state: "detached" });
     await draw("f", 60, 80, 360, 300);
     await draw("f", 420, 80, 720, 300);
     await waitLabel(/with 2 shapes/);
-    await show.click();
+    await moreRow(frame, "Present frames as slides");
     const deck = frame.locator('[data-mini-region="presentation"]');
     await deck.waitFor();
     const slide = async (n) => {
@@ -401,7 +407,7 @@ try {
 
   await check("mind map: New mind map, then Tab adds a child and Enter (once to finish the text, once more) a sibling", async () => {
     await clear();
-    await frame.getByRole("button", { name: "New mind map", exact: true }).click();
+    await moreRow(frame, "New mind map");
     await frame.getByRole("textbox", { name: "Text" }).waitFor();
     await page.keyboard.type("Root");
     await page.keyboard.press("Tab");
@@ -424,7 +430,7 @@ try {
   await check("describe a diagram (Labs): the person's model is asked once, streamed, previewed, and inserted only on Insert", async () => {
     await clear();
     model.asked.length = 0;
-    await frame.getByRole("button", { name: "Describe a diagram", exact: true }).click();
+    await moreRow(frame, "Describe a diagram");
     const dialog = frame.getByRole("dialog", { name: "Describe a diagram" });
     await dialog.getByRole("textbox", { name: "Describe the diagram" }).fill("How a release goes from plan to ship");
     await dialog.getByRole("button", { name: "Generate", exact: true }).click();
@@ -444,9 +450,15 @@ try {
     // Rotation is typed in Inspect, which is a Labs panel: on for this case, as Settings would set it, and off again after.
     await api("PUT", `apps/${APP}/settings`, { labsDiagram: true, labsReviewRound: true });
     try {
-      const inspect = frame.getByRole("button", { name: /^Inspect: edit the selected shape/ });
-      await inspect.waitFor();
-      if ((await inspect.getAttribute("aria-pressed")) !== "true") await inspect.click();
+      await until("Inspect in More", async () => {
+        await bar.getByRole("button", { name: "More", exact: true }).click();
+        await frame.getByRole("menuitem", { name: "Command menu" }).waitFor();
+        const there = await frame.getByRole("menuitem", { name: "Inspect" }).count();
+        await page.keyboard.press("Escape");
+        await frame.getByRole("menuitem", { name: "Command menu" }).waitFor({ state: "detached" });
+        return there;
+      });
+      if (!(await frame.locator('[data-mini-region="inspect"]').count())) await moreRow(frame, "Inspect");
       await clear();
       await draw("r", 300, 200, 420, 260);
       await waitLabel(/with 1 shape/);
@@ -520,7 +532,7 @@ try {
     model.asked.length = 0;
     model.stall.on = true;
     try {
-      await frame.getByRole("button", { name: "Describe a diagram", exact: true }).click();
+      await moreRow(frame, "Describe a diagram");
       const dialog = frame.getByRole("dialog", { name: "Describe a diagram" });
       await dialog.getByRole("textbox", { name: "Describe the diagram" }).fill("A model that stops answering");
       await dialog.getByRole("button", { name: "Generate", exact: true }).click();
