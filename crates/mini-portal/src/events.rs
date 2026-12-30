@@ -401,6 +401,19 @@ impl MembershipDelta {
             | Self::ConvSetFloor { org_id, .. } => org_id.as_deref(),
         }
     }
+
+    /// Whose streams hear something else from now on.
+    fn user_id(&self) -> Option<&str> {
+        match self {
+            Self::OrgMember { user_id, .. }
+            | Self::ScopeAdd { user_id, .. }
+            | Self::ScopeRemove { user_id, .. }
+            | Self::RemoveUserFromOrgScopes { user_id, .. }
+            | Self::ConvAdd { user_id, .. }
+            | Self::ConvSetFloor { user_id, .. } => Some(user_id),
+            Self::ProjectCreated { .. } => None,
+        }
+    }
 }
 
 /// Number of staggered keepalive phase buckets across all live streams (1 shared timer task total).
@@ -1732,7 +1745,11 @@ pub struct EventHub {
     keepalive_started: std::sync::atomic::AtomicBool,
     keepalive_changed: tokio::sync::Notify,
     scale: std::sync::OnceLock<Arc<crate::scale::AdaptiveScaleHub>>,
+    /// Counts the changes to what a person's streams hear, by a hash of the person ([`EventHub::hears_version`]).
+    hears: [AtomicU64; HEARS_SHARDS],
 }
+
+const HEARS_SHARDS: usize = 256;
 
 impl Default for EventHub {
     fn default() -> Self {
@@ -1758,7 +1775,20 @@ impl EventHub {
             keepalive_started: std::sync::atomic::AtomicBool::new(false),
             keepalive_changed: tokio::sync::Notify::new(),
             scale: std::sync::OnceLock::new(),
+            hears: std::array::from_fn(|_| AtomicU64::new(0)),
         }
+    }
+
+    fn hears(&self, user_id: &str) -> &AtomicU64 {
+        use std::hash::BuildHasher;
+        &self.hears[crate::scale::BuildFxHasher.hash_one(user_id) as usize % HEARS_SHARDS]
+    }
+
+    /// Changes when somebody joins or leaves what this person's streams hear. A stream reads what it hears from the database
+    /// and puts it in place a moment later: with another version by then, it reads again, or it would put back what was before
+    /// and never hear the conversation that somebody was added to in between.
+    fn hears_version(&self, user_id: &str) -> u64 {
+        self.hears(user_id).load(Ordering::SeqCst)
     }
 
     /// Attaches a unified [`crate::scale::AdaptiveScaleHub`] that automatically adapts from
@@ -2014,6 +2044,10 @@ impl EventHub {
     pub(crate) fn apply_membership_deltas(&self, deltas: &[MembershipDelta], global_perm_dirty: bool) {
         if deltas.is_empty() && !global_perm_dirty {
             return;
+        }
+        // Before the streams are told, so that one which put older scopes in place after that sees the difference.
+        for user in deltas.iter().filter_map(MembershipDelta::user_id) {
+            self.hears(user).fetch_add(1, Ordering::SeqCst);
         }
         let needs_all_orgs = global_perm_dirty || deltas.iter().any(|d| d.org_id().is_none());
         let buses: Vec<(String, Arc<OrgBus>)> = if needs_all_orgs {
@@ -2524,10 +2558,14 @@ impl EventHub {
         }
     }
 
-    fn update_stream_scopes(&self, org_id: &str, conn_id: u32, scopes: &StreamScopes) {
+    /// `read_at`: the [`Self::hears_version`] from before `scopes` were read.
+    fn update_stream_scopes(&self, org_id: &str, conn_id: u32, conn: &StreamConn, scopes: &StreamScopes, read_at: u64) {
         if let OrgSlot::Live(bus) = self.slot(org_id) {
             let mut topics = bus.topics.write().unwrap_or_else(|e| e.into_inner());
             topics.replace_scopes(conn_id, scopes);
+        }
+        if self.hears_version(&conn.user_id) != read_at {
+            conn.set_scopes_dirty();
         }
     }
 
@@ -3444,6 +3482,7 @@ impl EventStream {
         let org_id = self.org_id.clone();
         let user = self.user.clone();
         let conn_id = self.conn_id;
+        let conn = self.conn.clone();
         let digest = self.conn.token_digest;
         self.pending = Some(Box::pin(async move {
             let Ok((caller, _, _)) = retry_busy_read(|| store.authenticate_digest_cached(&digest)).await else {
@@ -3455,13 +3494,14 @@ impl EventStream {
             let org = org_id.to_string();
             let uid = user.id.clone();
             let is_op = user.is_operator;
+            let read_at = hub.hears_version(&user.id);
             let Ok(scopes) = read_patiently(&store, move |tx| tx.user_stream_scopes(&org, &uid, is_op)).await else {
                 return PendingResult::Close;
             };
             if !scopes.active {
                 return PendingResult::Close;
             }
-            hub.update_stream_scopes(&org_id, conn_id, &scopes);
+            hub.update_stream_scopes(&org_id, conn_id, &conn, &scopes, read_at);
             PendingResult::Frame(Some(KEEPALIVE_FRAME.clone()))
         }));
     }
@@ -3473,12 +3513,14 @@ impl EventStream {
         let uid = self.user.id.clone();
         let is_op = self.user.is_operator;
         let conn_id = self.conn_id;
+        let conn = self.conn.clone();
         self.pending = Some(Box::pin(async move {
             let org = org_id.to_string();
+            let read_at = hub.hears_version(&uid);
             let Ok(scopes) = read_patiently(&store, move |tx| tx.user_stream_scopes(&org, &uid, is_op)).await else {
                 return PendingResult::Close;
             };
-            hub.update_stream_scopes(&org_id, conn_id, &scopes);
+            hub.update_stream_scopes(&org_id, conn_id, &conn, &scopes, read_at);
             PendingResult::ScopesRefreshed(scopes.active)
         }));
     }
@@ -3679,6 +3721,7 @@ pub async fn stream(
     };
     let perm_ver_before = store.perm_version();
     let user_perm_ver_before = store.user_perm_version(&user.id);
+    let hears_before = hub.hears_version(&user.id);
     let mut conv_vers = HashMap::new();
     for ev in &peek_events {
         if let Audience::Message(cid, _) | Audience::Conversation(cid) = &ev.audience {
@@ -3735,9 +3778,13 @@ pub async fn stream(
     // If a permission/membership change raced with initial registration, refresh scopes once.
     if replay_perm_ver != perm_ver_before || replay_user_perm_ver != user_perm_ver_before {
         let (o2, u2, op2) = (org_id.clone(), user.id.clone(), user.is_operator);
-        if let Ok(fresh) = read_patiently(&store, move |tx| tx.user_stream_scopes(&o2, &u2, op2)).await {
-            hub.update_stream_scopes(&org_id, conn_id, &fresh);
+        let read_at = hub.hears_version(&user.id);
+        match read_patiently(&store, move |tx| tx.user_stream_scopes(&o2, &u2, op2)).await {
+            Ok(fresh) => hub.update_stream_scopes(&org_id, conn_id, &conn, &fresh, read_at),
+            Err(_) => conn.set_scopes_dirty(),
         }
+    } else if hub.hears_version(&user.id) != hears_before {
+        conn.set_scopes_dirty();
     }
 
     if !delta_raw.is_empty() && visible_res.is_ok() {

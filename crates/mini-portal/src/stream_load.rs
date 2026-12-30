@@ -542,3 +542,38 @@ async fn replay_without_access_changes_does_not_enqueue_a_read_per_message() {
         "expected a replay batch and a token read, got {reads}"
     );
 }
+
+/// Somebody is added to a conversation while their stream is reading what they may hear (an admin's change makes every stream
+/// read it again, and a stream that opens reads it first). What it read is older than the addition, and must not undo it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_is_added_while_their_stream_reads_its_scopes_hears_the_conversation() {
+    use crate::service::messages;
+    let w = perf_bench::world_of(3, 2, "mail").await;
+    let (conv, u0) = (w.conv.clone(), w.users[0].clone());
+    let stream = crate::events::stream(w.store.clone(), w.users[2].clone(), "o".into(), w.tokens[2].clone(), None).await;
+    tokio::pin!(stream);
+    assert!(stream.next().await.unwrap().unwrap().starts_with(b"event: ready"));
+    w.store.events().apply_membership_deltas(&[], true);
+    // The first poll sends the read off; its answer waits until the stream is polled again.
+    let waits = std::future::poll_fn(|cx| std::task::Poll::Ready(stream.poll_next_unpin(cx).is_pending())).await;
+    assert!(waits);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let add: messages::MembersIn = serde_json::from_value(json!({"add": ["user:u2"]})).unwrap();
+    w.store
+        .write(move |tx| messages::members(tx, &u0, "acme", &conv, add, &crate::federation::FedCtx::off()))
+        .await
+        .unwrap();
+    // The stream puts what it read in place before the message is sent.
+    let _ = tokio::time::timeout(Duration::from_millis(300), stream.next()).await;
+    let cursor = w.store.events().head("o");
+    perf_bench::send(&w, 0, "Welcome").await;
+    let heard = async {
+        loop {
+            let frame = stream.next().await.unwrap().unwrap();
+            if frame.starts_with(b"event: message.created") && String::from_utf8_lossy(&frame).contains(&format!("id: {}\n", cursor + 1)) {
+                break;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), heard).await.expect("the new member hears the conversation");
+}
