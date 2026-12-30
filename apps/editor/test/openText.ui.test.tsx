@@ -90,3 +90,12 @@ it("offers the edits back after the disk version was loaded over them, and Undo 
   expect(text()).toBe("one\nmine");
   expect(host.disk["notes.txt"]).toBe("theirs\n");
 });
+
+it("does not call a file changed when only its time did", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "one\n");
+  await back();
+  expect(root.textContent).not.toContain("changed on disk");
+  await press("Save");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+});

@@ -1202,9 +1202,10 @@ export function App() {
   /** The file is there again: what it says now is compared with the text here like any file that changed on disk. */
   const noteFound = useCallback((path: string, disk: string, mtime?: number) => {
     const core = loadedEditorCore();
+    const same = !desks.tab(path)?.external && saved.current.get(path)?.toString() === disk.replace(/\r\n?/g, "\n");
     if (!saved.current.has(path) && core) saved.current.set(path, core.Text.of(disk.split(/\r\n?|\n/)));
     noteEnding(path, disk);
-    patchTab(path, { missing: false, unavailable: false, external: true, ...(mtime === undefined ? {} : { mtime }) });
+    patchTab(path, { missing: false, unavailable: false, external: !same, ...(mtime === undefined ? {} : { mtime }) });
   }, [patchTab]);
 
   const save = useCallback(async (closeAfter = false, autoPath?: string, asked = false) => {
@@ -1508,6 +1509,16 @@ export function App() {
     } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError(explain(e)); }
   }, [patchTab, saver, noteMissing]);
 
+  /** What an open file reads on the disk now: the same text (written again, or by our own Save) is no change, a new one goes in unless there are edits here. */
+  const follow = useCallback(async (path: string, text: string, mtime: number, seq: number): Promise<void> => {
+    const now = desks.tab(path); // as it is after the wait: saved, edited or closed meanwhile
+    if (seq !== contextSeq.current || !now) return;
+    const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
+    if (what === "same") { if (mtime !== now.mtime) patchTab(path, { mtime }); }
+    else if (what === "changed") patchTab(path, { external: true, mtime });
+    else await reload(path, true);
+  }, [patchTab, reload]);
+
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. `fresh`: other tabs are on screen now, so it runs once more. */
   const checkExternal = useCallback((fresh = false): Promise<void> => {
     if (takenRef.current.includes(FOLDER_CAP)) return Promise.resolve(); // nothing is read from a folder taken back on the map
@@ -1526,11 +1537,11 @@ export function App() {
           if (st.exists === false) { if (!now.missing && (now.dirty || isEdited(now.path))) patchTab(now.path, { missing: true }); return; }
           if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
           if (st.mtime === now.mtime) return;
-          if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
+          await follow(now.path, await fsx.read(now.path), st.mtime, seq);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
     }, { fresh, stale: () => seq !== contextSeq.current });
-  }, [flights, patchTab, reload, noteFound]);
+  }, [flights, patchTab, follow, noteFound]);
 
   useEffect(() => {
     diskReviewRequest.current++;
@@ -2901,14 +2912,8 @@ export function App() {
       const targets = desks.every().filter((t) => t.kind === "text" && !t.draft && !t.unavailable);
       await Promise.all(targets.map(async (t) => {
         try {
-          const [text, st] = await Promise.all([fsx.read(t.path), fsx.stat(t.path)]);
-          if (!live(seq) || takenRef.current.includes(FOLDER_CAP)) return;
-          const now = desks.tab(t.path); // as it is after the wait: saved, edited or closed meanwhile
-          if (!now) return;
-          const what = afterComeBack(text, saved.current.get(now.path)?.toString(), now.dirty || isEdited(now.path));
-          if (what === "same") { if (st.mtime !== now.mtime) patchTab(now.path, { mtime: st.mtime }); }
-          else if (what === "changed") patchTab(now.path, { external: true, mtime: st.mtime });
-          else await reload(now.path, true);
+          const st = await fsx.stat(t.path), text = await fsx.read(t.path);
+          if (live(seq) && !takenRef.current.includes(FOLDER_CAP)) await follow(t.path, text, st.mtime, seq);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
     }, { fresh: true, stale: () => seq !== contextSeq.current });
