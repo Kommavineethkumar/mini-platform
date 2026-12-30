@@ -134,7 +134,9 @@ export function DishForm({ id, paste, name, sent, tags, unsaved, onSaved, onBack
     setBusy(true);
     setError("");
     try {
-      const r = id ? await call("cookbook.dish.update.v1", { id, ...fields }) : await call("cookbook.dish.add.v1", fields);
+      // What was not touched here may have been changed elsewhere since: only the rest is sent.
+      const was = fieldsOf(start), changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k as keyof DishFields])));
+      const r = id ? await call("cookbook.dish.update.v1", { id, ...changed }) : await call("cookbook.dish.add.v1", fields);
       done(() => onSaved(r.dish, r.message, r.undo, !id));
     } catch (e) { setError(words(e)); setBusy(false); }
   }

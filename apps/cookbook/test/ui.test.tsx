@@ -177,6 +177,14 @@ describe("dishes", () => {
     await press("Save dish");
     expect(h1()).toBe("Plain toast");
   });
+  it("saves only what was changed in the form, so that what the Agent changed meanwhile stays", async () => {
+    const { dish: { id } } = await h.host.run(worker, "cookbook.dish.add.v1", { name: "Dal", ingredients: ["For the pan", "1 onion"], steps: ["Fry."], notes: "old" }) as { dish: { id: string } };
+    await open(); await press(/^Dal/); await press("More"); await press("Edit dish");
+    await write("Name", "Dal fry");
+    await h.host.run(worker, "cookbook.dish.update.v1", { id, notes: "from Asha", steps: ["Fry slowly."], ingredients: ["For the pan", "2 onions"] });
+    await press("Save dish");
+    expect(h.host.kv.get(`dish:${id}`)).toMatchObject({ name: "Dal fry", notes: "from Asha", steps: ["Fry slowly."], ingredients: ["For the pan", "2 onions"] });
+  });
   it("asks before it loses what was typed", async () => {
     await open();
     await press("Add dish");
