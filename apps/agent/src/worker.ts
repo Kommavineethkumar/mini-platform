@@ -34,6 +34,7 @@ import {
   MAX_IDEMPOTENCY_KEY,
   parseTriggerPayload,
   previewScheduleRuns,
+  sameTimeBefore,
   scheduleDayFits,
   queueTriggerIdempotency,
   readBotRuntime,
@@ -139,8 +140,8 @@ import widgetActions, { runsNow } from "./widget-worker";
 import { botAddress, botPictureSrc, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
-import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
-import { BOT_CLOCKS_KEY, botClocksOf, botScheduleId, syncBotSchedules, type ScheduleCap, zoneOffsetMinutes, zonesOf } from "./core/bot-schedules";
+import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun, windowMarked } from "./core/schedule-queue";
+import { BOT_CLOCKS_KEY, type BotClocks, botClocksOf, botScheduleId, syncBotSchedules, type ScheduleCap, zoneOffsetMinutes, zonesOf } from "./core/bot-schedules";
 import { desiredWakeSchedules, isWakeTriggerId, markWakeFired, readAllWakes, readBotWakes, removeBotWake, wakeWindowFits, withWakeTrigger, type BotWake } from "./core/bot-wakes";
 import { STREAM_SWEEP_EVENT, STREAM_TOPIC, readPayload } from "./core/stream/companions";
 import { entriesFrom, NOTES_LIST_LIMIT } from "./core/stream/entries";
@@ -1267,6 +1268,13 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       await markWindow(kv, window.mark, window.scheduledAt);
       return withAliases({ ...tagged, reason: "not_due" });
     }
+    // and a time that comes twice in the night the clocks go back has one run
+    const { timeZone } = trigger, here = !timeZone && botClocksOf(await kv.get<unknown>(BOT_CLOCKS_KEY))?.here;
+    const first = sameTimeBefore(trigger.scheduleHint ?? trigger.label, window.scheduledAt, (t) => timeZone ? zoneOffsetMinutes(timeZone, t, offset) : here ? -new Date(t).getTimezoneOffset() : offset);
+    if (first !== undefined && await windowMarked(kv, window.mark, first)) {
+      await markWindow(kv, window.mark, window.scheduledAt);
+      return duplicate();
+    }
   }
   const eventTag = typeof input.event === "string" ? input.event.trim() : "";
   const source = o.replayOf ? `replay:${o.replayOf}` : trigger ? `trigger:${trigger.id}` : eventTag ? `event:${eventTag}` : input.kind ?? "trigger";
@@ -1766,7 +1774,7 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
   // what the times above went by, for the sweep that follows a change of the clocks (`followClocks`)
   if (!unread.size) {
     const was = await kv.get<unknown>(BOT_CLOCKS_KEY);
-    const next = { here: said === undefined ? botClocksOf(was)?.here ?? stored === undefined : said === -new Date().getTimezoneOffset(), zones: zonesOf(bots) };
+    const next: BotClocks = { ...(r.later ? { later: true } : {}), here: said === undefined ? botClocksOf(was)?.here ?? stored === undefined : said === -new Date().getTimezoneOffset(), zones: zonesOf(bots) };
     if (JSON.stringify(was) !== JSON.stringify(next)) await kv.set(BOT_CLOCKS_KEY, next);
   }
   // Stream's sweep: one entry of the Agent's own, while the lab is on and a companion is awake (core/stream/wake.ts)
@@ -1800,7 +1808,7 @@ async function followClocks(ctx: WorkerCtx, store: AgentStore): Promise<void> {
   if (!clocks) return;
   const now = Date.now(), here = -new Date(now).getTimezoneOffset();
   const moved = clocks.here && (await store.kv.get<number>(DEVICE_TZ_KEY)) !== here;
-  if (moved || Object.entries(clocks.zones).some(([zone, was]) => zoneOffsetMinutes(zone, now, was) !== was)) await syncSchedules(ctx, store, moved ? here : undefined);
+  if (moved || clocks.later || Object.entries(clocks.zones).some(([zone, was]) => zoneOffsetMinutes(zone, now, was) !== was)) await syncSchedules(ctx, store, moved ? here : undefined);
 }
 
 /** Labs (Wake me later): a run's wake tools, and the host sync after one of them changed a bot's wake-ups. */

@@ -168,7 +168,7 @@ const MARK_AHEAD_MS = 5_000;
 const coversWindow = (mark: unknown, at: number, now: number) => typeof mark === "number" && mark >= at && mark <= now + MARK_AHEAD_MS;
 
 /** A mark stranded in the future after a clock correction does not cover real windows. */
-async function windowMarked(kv: KvStore, key: string, at: number): Promise<boolean> {
+export async function windowMarked(kv: KvStore, key: string, at: number): Promise<boolean> {
   return coversWindow(await kv.get(key), at, Date.now());
 }
 

@@ -931,6 +931,50 @@ describe("Bot · schedules", () => {
         expect(f.kv.get("device-tz")).toBe(-240);
       });
 
+      it("a time that comes twice in the night the clocks go back has one run, in a named zone and in this computer's own", async () => {
+        at("2026-10-31T12:00:00Z");
+        device = -240;
+        deviceSays();
+        const first = Date.parse("2026-11-01T05:30:00Z"), again = first + 3_600_000; // 01:30 in New York, then 01:30 once more
+        const f = fakeCtx();
+        const zoned = await makeBot(f.ctx, { title: "Zoned", triggers: [sched("t", "Every day at 01:30", { timeZone: "America/New_York" })] });
+        const here = await makeBot(f.ctx, { title: "Here", triggers: [sched("t", "Every day at 01:30")] });
+        const round = await makeBot(f.ctx, { title: "Round the clock", triggers: [sched("t", "every 30 minutes", { timeZone: "America/New_York" })] });
+        const missed = await makeBot(f.ctx, { title: "Closed the first time", triggers: [sched("t", "Every day at 01:30", { timeZone: "America/New_York" })] });
+        await work(f.ctx, { op: "schedules", tzOffsetMinutes: -240 });
+        at("2026-11-01T05:30:01Z");
+        for (const id of [zoned, here, round]) expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: first }), id).toMatchObject({ fired: true });
+        vi.mocked(Date.prototype.getTimezoneOffset).mockImplementation(function (this: Date) { return this.getTime() < Date.parse("2026-11-01T06:00:00Z") ? 240 : 300; });
+        at("2026-11-01T06:05:00Z");
+        await sweep(f);
+        expect(new Set(offsets(f))).toEqual(new Set([-300]));
+        at("2026-11-01T06:30:01Z");
+        for (const id of [zoned, here]) expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: again }), id).toMatchObject({ fired: false, reason: "duplicate" });
+        for (const id of [round, missed]) expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: again }), id).toMatchObject({ fired: true });
+        at("2026-11-02T06:30:01Z");
+        for (const id of [zoned, here]) expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: again + 86_400_000 }), id).toMatchObject({ fired: true });
+      });
+
+      it("a time the clocks skip going forward still has its run that day: the entry moves once it has run", async () => {
+        at("2026-03-07T12:00:00Z");
+        device = 330;
+        deviceSays();
+        const f = fakeCtx();
+        await makeBot(f.ctx, { triggers: [sched("t", "Every day at 02:30", { timeZone: "America/New_York" })] });
+        await work(f.ctx, { op: "schedules", tzOffsetMinutes: 330 });
+        const entry = () => [...f.host.values()].find((e) => e.id.startsWith("bt."))! as { nextAt?: number; tzOffsetMinutes?: number };
+        entry().nextAt = Date.parse("2026-03-08T07:30:00Z"); // 02:30 by the old clock, 03:30 by the new one
+        at("2026-03-08T07:05:00Z");
+        await sweep(f);
+        expect(entry().tzOffsetMinutes).toBe(-300);
+        await sweep(f);
+        expect(entry().tzOffsetMinutes).toBe(-300);
+        entry().nextAt = Date.parse("2026-03-09T07:30:00Z"); // it ran
+        at("2026-03-08T08:05:00Z");
+        await sweep(f);
+        expect(entry().tzOffsetMinutes).toBe(-240);
+      });
+
       it("leaves the time of a person who is elsewhere as their view said it", async () => {
         at("2026-03-07T12:00:00Z");
         device = -300;

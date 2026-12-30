@@ -1683,6 +1683,20 @@ export function scheduleDayFits(scheduleHint: string | undefined, at: number, of
 }
 
 /**
+ * When the clocks go back, an hour comes twice, and a time in it with it. The window of the same time an hour before `at`, for a
+ * schedule that names its hours: one a day is meant, not two. Undefined for every other window, and for a schedule that runs all
+ * round the clock, which goes on through both hours. `offsetAt`: minutes ahead of UTC at an instant, where the schedule is kept.
+ */
+export function sameTimeBefore(scheduleHint: string | undefined, at: number, offsetAt: (t: number) => number): number | undefined {
+  const spec = parseScheduleHint(scheduleHint ?? "");
+  if (!spec || "everyMs" in spec || spec.hours.length >= 24) return undefined;
+  const now = offsetAt(at), back = offsetAt(at - 3 * 3_600_000) - now;
+  if (!(back > 0 && back <= 120)) return undefined;
+  const before = at - back * 60_000;
+  return offsetAt(before) === now + back ? before : undefined;
+}
+
+/**
  * The next `count` times a schedule hint would fire after `now`, as epoch ms. Understands `every N minutes/hours`,
  * `hourly`, `daily at HH:MM`, `every weekday at 8am`, `every Friday afternoon`, `weekends at 10:00`, `every 2 days`, `every 2
  * weeks on Monday`, `monthly on the 15th`, `first Monday of the month`, `last day of the month`, `quarterly`, and 5-field cron

@@ -49,11 +49,11 @@ export function zoneOffsetMinutes(timeZone: string, at = Date.now(), fallback = 
  * computer's own (else the person's view is somewhere else, and only a view can say), and the offset each named zone had.
  */
 export const BOT_CLOCKS_KEY = "bot-clocks";
-export interface BotClocks { here: boolean; zones: Record<string, number> }
+export interface BotClocks { here: boolean; zones: Record<string, number>; /** An entry still has to be moved (`SyncResult.later`). */ later?: true }
 
 export function botClocksOf(raw: unknown): BotClocks | undefined {
   const c = raw as Partial<BotClocks> | null | undefined;
-  return c && typeof c === "object" && typeof c.here === "boolean" && c.zones && typeof c.zones === "object" ? { here: c.here, zones: c.zones } : undefined;
+  return c && typeof c === "object" && typeof c.here === "boolean" && c.zones && typeof c.zones === "object" ? { here: c.here, zones: c.zones, ...(c.later ? { later: true } : {}) } : undefined;
 }
 
 export function zonesOf(bots: readonly Conversation[], now = Date.now()): Record<string, number> {
@@ -160,7 +160,17 @@ export function sameSchedule(have: HostEntry, want: HostScheduleArgs): boolean {
 
 export type ScheduleCap = (op: "list" | "set" | "remove", args: Record<string, unknown>) => Promise<unknown>;
 
-export interface SyncResult { set: string[]; removed: string[]; kept: number; entries: HostEntry[]; failed: { id: string; error: string }[] }
+export interface SyncResult { set: string[]; removed: string[]; kept: number; entries: HostEntry[]; failed: { id: string; error: string }[]; /** An entry is moved to the new clock after its next run. */ later?: true }
+
+/**
+ * The clocks went forward and the entry's next run, at the old clock, is still ahead, while the same time by the new clock is
+ * already past (or was skipped): moved now, that day would have no run. It stays as it is until it has run, up to an hour late.
+ */
+function runsBeforeMove(have: HostEntry, want: HostScheduleArgs, now: number): boolean {
+  const ahead = (want.tzOffsetMinutes - (have.tzOffsetMinutes ?? 0)) * 60_000;
+  return ahead > 0 && ahead <= 7_200_000 && want.enabled && /^\d+ \d+ /.test(want.cron ?? "") && typeof have.nextAt === "number"
+    && have.nextAt > now && have.nextAt - ahead <= now && sameSchedule({ ...have, tzOffsetMinutes: want.tzOffsetMinutes }, want);
+}
 
 /**
  * Make the host's bot schedules match the bots' triggers: set what is new or changed, remove what no bot asks for any more,
@@ -194,7 +204,9 @@ export async function syncBotSchedules(cap: ScheduleCap, bots: readonly Conversa
   // one the host refuses (too many, a schedule it cannot keep) does not stop the others
   for (const w of want) {
     const cur = have.get(w.id);
-    if (cur && sameSchedule(cur, w)) {
+    const later = !!cur && runsBeforeMove(cur, w, now);
+    if (later) out.later = true;
+    if (cur && (later || sameSchedule(cur, w))) {
       out.kept++;
       out.entries.push(cur);
       continue;
