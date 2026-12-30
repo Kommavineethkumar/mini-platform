@@ -134,6 +134,17 @@ describe("stickers and stamps", () => {
     expect(document.querySelector('[aria-label="Sticker sheet"]')).toBeNull();
   });
 
+  it("takes the keyboard as it opens, so Escape puts the sheet away", async () => {
+    await open({ labsStickers: true });
+    await click(named("More"));
+    await click(row("Sticker sheet"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(document.activeElement?.closest('[aria-label="Sticker sheet"]')).toBeTruthy();
+    await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[aria-label="Sticker sheet"]')).toBeNull();
+    expect(document.activeElement).toBe(named("More"));
+  });
+
   it("lets people who can only read see the stickers, not change them", async () => {
     await open({ labsStickers: true }, true);
     expect(card("Hack week")?.querySelectorAll(".stk-layer .stk")).toHaveLength(2);

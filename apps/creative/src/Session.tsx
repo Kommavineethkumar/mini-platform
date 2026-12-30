@@ -6270,7 +6270,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       )}
       {room && keysLine && <p class="keys-line muted">{rs.readOnly ? READ_KEYS : CARD_KEYS}</p>}
       {signalRoom && live && playOn && <PlayTray live={live} room={signalRoom} me={me.id} />}
-      {room && sheetOpen && <StickerSheet host={lanesRef} onStamp={onStamp} onClose={() => setSheetOpen(false)} />}
+      {room && sheetOpen && <StickerSheet host={lanesRef} onStamp={onStamp} onClose={() => { setSheetOpen(false); screen.current?.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]')?.focus(); }} />}
       {room && live && playOn && <PlaySayBox live={live} />}
       {room && (playOn || occasionsOn) && <PlayMoments entries={rs.entries} cards={board.cards} here={hereIds} hues={hereHues} veiled={veiled} ready={loaded && rs.room === room}
         base={playOn} extra={occasionMoments} />}

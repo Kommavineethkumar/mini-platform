@@ -213,6 +213,12 @@ export function StickerSheet({ host, onStamp, onClose }: {
   const stamp = useRef(onStamp);
   stamp.current = onStamp;
   const sheet = useRef<HTMLDivElement>(null);
+  // It opens from a menu, which hands the keyboard back as it closes: after that the sheet takes it, so the arrows pick a
+  // sticker and Escape puts the sheet away without a press on it first.
+  useEffect(() => {
+    const t = setTimeout(() => sheet.current?.querySelector<HTMLButtonElement>("button[data-kind]")?.focus({ preventScroll: true }), 0);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     const root = host.current?.closest<HTMLElement>(".creative-app") ?? host.current;
@@ -270,7 +276,7 @@ export function StickerSheet({ host, onStamp, onClose }: {
           {STICKERS.map((k) => (
             <button
               key={k} type="button" class={`stk-sheet-pick${isStamp(k) ? " stamp" : ""}${held === k ? " held" : ""}`} data-kind={k} aria-pressed={held === k}
-              title={held === k ? "Put it back" : `Pick up ${STICKER_NAME[k]}`} onClick={() => setHeld(held === k ? null : k)}
+              title={held === k ? "Put it back" : `Pick up ${STICKER_NAME[k]}`} onClick={() => setHeld(held === k ? null : k)} onKeyDown={pickKeys}
             >
               <StickerArt kind={k} size={isStamp(k) ? 18 : 26} />
               <span class="sr-only">{STICKER_NAME[k]}</span>
