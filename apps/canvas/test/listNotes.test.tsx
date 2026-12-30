@@ -7,8 +7,9 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   copyListWords, gridCols, groupFill, headingOf, LIST_GAP, LIST_NOTE, LIST_NOTES_MAX, listNotesLab, listNotesOps,
-  listNotesWords, listText, noteWords, readList, type ListRead,
+  listNotesWords, listText, mapAsNotesOps, noteWords, readList, type ListRead,
 } from "../src/listNotes";
+import { outlineOps } from "../src/mindOps";
 import type { BoxShape, Doc, DocOp, Shape, ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { type ListNotesHost, takenElsewhere, useListNotes } from "../src/useListNotes";
@@ -16,6 +17,7 @@ import { type ListNotesHost, takenElsewhere, useListNotes } from "../src/useList
 const id = (s: string) => s as ShapeId;
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const counter = () => { let n = 0; return () => id(`n:${++n}`); };
+const counter2 = () => { let n = 0; return () => id(`m:${++n}`); };
 const empty = () => new Layout(new Map() as Doc);
 const created = (ops: readonly DocOp[]): Map<ShapeId, BoxShape> =>
   new Map(ops.map((o) => { if (o.op !== "create") throw new Error("not a create"); return [o.id, o.shape as BoxShape]; }));
@@ -89,6 +91,31 @@ describe("Notes from a list: reading", () => {
     expect(takenElsewhere("flowchart TD\nA-->B")).toBe(true);
     expect(takenElsewhere("Plan\n- one\n- two")).toBe(true);
     expect(takenElsewhere("one\ntwo")).toBe(false);
+  });
+});
+
+describe("Notes from a list: a list with bullets, which the board makes a mind map of", () => {
+  const text = "# To do\n- Book the hall\n- Print badges\n\n# Done\n- Choose the date";
+  const map = () => {
+    const l = empty(), out = must(outlineOps(text, { doc: l.doc, tree: l.tree, parent: "root", anchor: { x: 400, y: 300 }, nextId: counter() }));
+    if (!out.placed.ok) throw new Error(out.placed.message);
+    const doc = created(out.placed.ops);
+    return { made: [...doc.keys()], layout: new Layout(doc as unknown as Doc) };
+  };
+
+  it("becomes sticky notes in the map's place, in one step", () => {
+    const { made, layout } = map(), out = must(mapAsNotesOps(text, made, layout, counter2()));
+    expect(out.ops.filter((o) => o.op === "delete").map((o) => o.id).sort()).toEqual([...made].sort());
+    const shapes = out.ops.flatMap((o) => (o.op === "create" ? [o.shape as BoxShape] : []));
+    expect(shapes.filter((s) => s.kind === "frame").map((s) => s.text)).toEqual(["To do", "Done"]);
+    expect(shapes.filter((s) => s.kind === "sticky").map((s) => s.text)).toEqual(["Book the hall", "Print badges", "Choose the date"]);
+    expect(out.top).toHaveLength(2);
+  });
+
+  it("stays a map once somebody took a part of it away", () => {
+    const { made, layout } = map(), doc = new Map(layout.doc);
+    doc.delete(must(made.at(-1)));
+    expect(mapAsNotesOps(text, made, new Layout(doc as Doc), counter2())).toBeNull();
   });
 });
 

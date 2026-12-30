@@ -235,7 +235,7 @@ import { READER_APP, keepStudyLinks, linksFor, readStudyArrival, readStudyLinks,
 import { treeToBoard } from "./graphBoard";
 import { anyVotes, colourCount, lineUpLab, lineUpOps, lineUpWords, planLineUp, putBackOps, tidyScope, LINE_UP_MAX, type LineUpPlan, type LineUpWay } from "./lineup";
 import type { LineUpNoteProps } from "./LineUpNote";
-import { listNotesLab } from "./listNotes";
+import { listNotesLab, mapAsNotesOps, readList } from "./listNotes";
 import { useListNotes } from "./useListNotes";
 import { outAndBackLab } from "./copies";
 import { useCopies } from "./useCopies";
@@ -1035,6 +1035,29 @@ export function App() {
     const t = setTimeout(() => setPasted(null), 2 * DELETE_NOTICE_MS);
     return () => clearTimeout(t);
   }, [pasted, editing]);
+  /** Notes from a list (Labs): a pasted list with bullets is a mind map, as without the lab, and a notice offers it as sticky notes. */
+  const [mapped, setMapped] = useState<{ text: string; made: ShapeId[]; notes: number; room: CanvasRoom | null } | null>(null);
+  useEffect(() => setMapped((m) => (m && (m.room !== room || editing || !listNotesOn) ? null : m)), [room, editing, listNotesOn]);
+  useEffect(() => {
+    if (!mapped) return;
+    const t = setTimeout(() => setMapped(null), 2 * DELETE_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [mapped]);
+  const inView = (top: ShapeId[]) => {
+    const b = selectionBounds(store.current, new Map(), top), st = stageRef.current, v = vpRef.current;
+    if (b && st && (b.x < v.x || b.y < v.y || b.x + b.w > v.x + st.clientWidth / v.zoom || b.y + b.h > v.y + st.clientHeight / v.zoom)) easeTo(viewToShow(b, st.clientWidth, st.clientHeight, v, ZOOM_MIN, ZOOM_MAX));
+  };
+  const mapToNotes = () => {
+    const m = mapped;
+    setMapped(null);
+    if (!m || readOnly || m.room !== roomRef.current || mode.current.kind !== "idle") return;
+    canvasRef.current?.focus({ preventScroll: true });
+    const out = mapAsNotesOps(m.text, m.made, store.current, nextId);
+    if (!out) { setToast("The mind map has changed since, so it stays as it is."); return; }
+    if (!fits(Math.max(0, out.ops.filter((op) => op.op === "create").length - m.made.length)) || !commit(out.ops)) return;
+    setSelection(out.top);
+    inView(out.top);
+  };
   const splitPasted = () => {
     const p = pasted;
     setPasted(null);
@@ -1046,8 +1069,7 @@ export function App() {
     if (!made || !fits(made.ops.length)) return;
     if (!commit(made.ops)) return;
     setSelection(made.top);
-    const b = selectionBounds(store.current, new Map(), made.top), st = stageRef.current, v = vpRef.current;
-    if (b && st && (b.x < v.x || b.y < v.y || b.x + b.w > v.x + st.clientWidth / v.zoom || b.y + b.h > v.y + st.clientHeight / v.zoom)) easeTo(viewToShow(b, st.clientWidth, st.clientHeight, v, ZOOM_MIN, ZOOM_MAX));
+    inView(made.top);
   };
   const besideNote = useRef(nextNote);
   besideNote.current = nextNote;
@@ -1582,6 +1604,7 @@ export function App() {
     ready: !!room && rs.status !== "loading", readOnly, get selection() { return selRef.current; }, layout: () => store.current,
     copyTarget: readableCopyTarget,
     pasteTarget,
+    pasted: (text, made) => { const notes = listNotesOn ? readList(text)?.notes ?? 0 : 0; setMapped(notes > 1 ? { text, made, notes, room: roomRef.current } : null); },
     stage: () => stageRef.current, viewport: () => vpRef.current, nextId: () => nextId(), fits,
     shared: () => roomRef.current?.scope.kind !== "personal",
     pasteNoticeTarget: () => {
@@ -2262,7 +2285,7 @@ export function App() {
   useListNotes({
     on: listNotesOn, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection: () => selRef.current,
     layout: () => store.current, stage: () => stageRef.current, viewport: () => vpRef.current, nextId, fits,
-    commit: (ops) => commit(ops), setSelection, copyTarget: readableCopyTarget, pasteTarget, say: sayDone,
+    commit: (ops) => commit(ops), setSelection: (ids) => { setSelection(ids); inView(ids); }, copyTarget: readableCopyTarget, pasteTarget, say: sayDone,
   });
   // Speaker notes (useSpeakerNotes.tsx, Labs): notes written for each slide, read by the presenter alone.
   const speakerNotes = useSpeakerNotes({
@@ -3663,7 +3686,7 @@ export function App() {
   });
   partsRef.current = parts;
   return (<>
-    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} library={library} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} library={library} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted ? pasteOffer(pasted.text) : mapped && { words: "Your list is a mind map now.", make: `Make ${mapped.notes} notes` }} takePasteOffer={pasted ? splitPasted : mapToNotes} dropPasteOffer={() => { setPasted(null); setMapped(null); }} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

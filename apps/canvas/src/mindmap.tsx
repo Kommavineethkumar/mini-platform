@@ -34,6 +34,8 @@ export interface MindMapHost {
   /** The board is loaded. */
   ready: boolean;
   readOnly: boolean;
+  /** An outline has become a map: the text, and every shape made of it. */
+  pasted?: (text: string, made: ShapeId[]) => void;
   /** Retain only the readable board that owned an outline copy. */
   copyTarget(): (() => boolean) | null;
   /** Retain only the destination that was open when an asynchronous clipboard read began. */
@@ -202,6 +204,7 @@ export function useMindMap(host: MindMapHost): MindMap {
     if (shared && current()) setNoticeState({ current, status: "pending" });
     h.setSelection(placed.top);
     if (!shared) h.say(added, true);
+    h.pasted?.(text, placed.ops.flatMap((op) => (op.op === "create" ? [op.id] : [])));
     return true;
   }, []);
 

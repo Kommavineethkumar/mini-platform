@@ -9,7 +9,7 @@
 import { between } from "./fractional";
 import { DEFAULT_FILL } from "./kinds";
 import { readRows } from "./lineup";
-import { edgePos, isConnector, MAX_TEXT, textOf, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
+import { edgePos, isBox, isConnector, MAX_TEXT, removeOps, textOf, toLocal, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
 import { quoteStickyHeight } from "./seams";
 import type { Layout } from "./spatial";
 import { textPx, type TextSize } from "./textLayout";
@@ -273,4 +273,19 @@ export function listText(layout: Pick<Layout, "doc" | "tree" | "visible">, ids: 
 /** What is said once the list is copied. */
 export function copyListWords(notes: number, groups: number): string {
   return `Copied ${plural(notes, "note")} as a list${groups > 1 ? ` in ${groups} groups` : ""}. Paste it into a message or a doc, or back onto a board.`;
+}
+
+/**
+ * A pasted list that became a mind map, as sticky notes in the map's place: one step takes the map off and puts them there. Null when
+ * the list makes fewer than two notes, or when the map is no longer the shapes that were made (`made`): then it is somebody's work.
+ */
+export function mapAsNotesOps(text: string, made: readonly ShapeId[], l: Layout, nextId: () => ShapeId): { ops: DocOp[]; top: ShapeId[] } | null {
+  const read = readList(text), boxes = made.map((id) => l.doc.get(id)).filter(isBox);
+  if (!read || read.notes < 2 || !boxes.length || made.some((id) => !l.doc.has(id))) return null;
+  const all = made.flatMap((id) => { const b = isBox(l.doc.get(id)) ? l.bounds(id) : undefined; return b ? [b] : []; });
+  const x = Math.min(...all.map((b) => b.x)), y = Math.min(...all.map((b) => b.y));
+  const middle = { x: (x + Math.max(...all.map((b) => b.x + b.w))) / 2, y: (y + Math.max(...all.map((b) => b.y + b.h))) / 2 };
+  const root = made.find((id) => isBox(l.doc.get(id))) as ShapeId, parent = l.tree.parents.get(root) ?? "root";
+  const placed = listNotesOps(read, { doc: l.doc, tree: l.tree, parent, anchor: toLocal(l, parent, middle), nextId });
+  return { ops: [...removeOps(l.doc, l.tree, [...made]), ...placed.ops], top: placed.top };
 }
