@@ -596,7 +596,8 @@ impl Cron {
     /// First matching local minute strictly after `after` (minutes since the epoch, local time).
     fn next_local_minute(&self, after: i64) -> Option<i64> {
         let mut t = after + 1;
-        let limit = after + 400 * 24 * 60;
+        // 29 February is up to eight years away (1896 to 1904, 2096 to 2104). Days and months that do not match are passed in one step.
+        let limit = after + (8 * 366 + 1) * 24 * 60;
         while t <= limit {
             let days = t.div_euclid(1440);
             let (_, month, mday) = civil_from_days(days);
@@ -1630,14 +1631,22 @@ fn title_of(e: &Entry) -> String {
     e.label.clone().unwrap_or_else(|| e.action.clone())
 }
 
-/// The entry's context as it is now and its app there, or why the entry has nothing left to run.
-fn visible(state: &HostState, e: &Entry) -> Result<(Context, InstalledApp), &'static str> {
-    match dispatch::known_context(state, &e.context) {
-        Ok(Some(ctx)) => match apps::visible_app(state, &ctx, &e.app_id) {
-            Ok(Some(app)) => Ok((ctx, app)),
-            _ => Err("the app is no longer installed in this workspace"),
-        },
-        _ => Err("the workspace no longer exists"),
+/// Why an entry cannot run now.
+enum NotHere {
+    /// What it ran in is gone for good, so the entry goes too.
+    Gone(&'static str),
+    /// It could not be read. That says nothing about what is there: the entry stays for the next time.
+    Unknown(String),
+}
+
+/// The entry's context as it is now and its app there, or why not.
+fn visible(state: &HostState, e: &Entry) -> Result<(Context, InstalledApp), NotHere> {
+    let unknown = |e: MiniError| NotHere::Unknown(e.message);
+    let ctx = dispatch::known_context(state, &e.context).map_err(unknown)?.ok_or(NotHere::Gone("the workspace no longer exists"))?;
+    match apps::visible_app(state, &ctx, &e.app_id).map_err(unknown)? {
+        Some(app) => Ok((ctx, app)),
+        None if state.store.apps_unreadable().map_err(unknown)?.contains(&e.app_id) => Err(NotHere::Unknown("the app's record cannot be read".into())),
+        None => Err(NotHere::Gone("the app is no longer installed in this workspace")),
     }
 }
 
@@ -1670,9 +1679,16 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value
     let actor = Actor::App { app_id: e.app_id.clone() };
     let key = e.key();
     // The app or the workspace may be gone: drop the schedule instead of running it elsewhere.
-    if let Err(why) = visible(state, &e) {
-        remove_gone(state, &e, why);
-        return None;
+    match visible(state, &e) {
+        Ok(_) => {}
+        Err(NotHere::Gone(why)) => {
+            remove_gone(state, &e, why);
+            return None;
+        }
+        Err(NotHere::Unknown(why)) => {
+            tracing::warn!(app = %e.app_id, schedule = %e.id, error = %why, "a schedule was not run: its app or workspace could not be read");
+            return None;
+        }
     }
     if on_hold(state, &e).is_some() {
         return None;
@@ -1977,6 +1993,35 @@ mod tests {
         // kept across wake-ups, none did; the bound leaves room for a loaded machine.
         let n = ticks.load(std::sync::atomic::Ordering::SeqCst);
         assert!(n >= 3, "only {n} ticks in 3 s of 400 ms periods under a steady stream of events");
+    }
+
+    /// "Uninstalled" takes a schedule away for good, so nothing less may look like it.
+    #[test]
+    fn a_schedule_waits_for_an_app_whose_record_cannot_be_read_and_goes_with_one_that_was_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None };
+        apps::begin_install(state, apps::local_package_bytes("dev.mini.notes").unwrap(), scope, "local", false, true).unwrap();
+        let mut e = durable(Missed::Once, None, MON);
+        (e.app_id, e.context) = ("dev.mini.notes".into(), state.current_context().unwrap());
+        assert!(visible(state, &e).is_ok());
+        let sql = |sql: &str| {
+            rusqlite::Connection::open(dir.path().join("mini.db")).unwrap().execute(sql, []).unwrap();
+            state.store.invalidate_app_cache();
+        };
+        sql("UPDATE apps SET manifest_json = '{}' WHERE id = 'dev.mini.notes'");
+        assert!(matches!(visible(state, &e), Err(NotHere::Unknown(_))));
+        sql("DELETE FROM apps WHERE id = 'dev.mini.notes'");
+        assert!(matches!(visible(state, &e), Err(NotHere::Gone(_))));
+    }
+
+    #[test]
+    fn a_leap_day_comes_again_and_a_day_that_never_comes_is_none() {
+        let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap().as_millisecond();
+        let leap = Spec::Cron { expr: "0 9 29 2 *".into() };
+        assert_eq!(next_after(&leap, 0, at("2028-02-29T09:00:00Z")), Some(at("2032-02-29T09:00:00Z")));
+        assert_eq!(next_after(&Spec::Cron { expr: "0 9 30 2 *".into() }, 0, MON), None);
     }
 
     #[test]

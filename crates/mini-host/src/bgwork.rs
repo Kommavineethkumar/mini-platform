@@ -138,6 +138,8 @@ struct Tr {
     next_at: Option<i64>,
     startup_done: bool,
     running: bool,
+    /// The person started the run that is going on: a pause that was there before does not end it.
+    manual: bool,
     abort: Option<AbortHandle>,
     last_at: Option<i64>,
     last_status: Option<String>,
@@ -414,7 +416,19 @@ fn next_local(spec: &schedule::Spec, now: i64, offset_at: impl Fn(i64) -> i32) -
     if there == off {
         return Some(first);
     }
-    schedule::next_after(spec, there, now)
+    // The clock changes between now and then, so `first` is off by the size of the change. The right time is that close to it: looking
+    // from now with the later offset would also find today's run, which has been.
+    let change = i64::from((there - off).abs()) * 60_000 + 60_000;
+    schedule::next_after(spec, there, now.max(first - change))
+}
+
+/// The time a waiting trigger should run at, now that the clock says `now`. The computer may have moved to another time zone, or its
+/// clock may have been put right, since `at` was worked out.
+fn still_due(t: &BackgroundTrigger, at: i64, now: i64) -> i64 {
+    // The slack: a run that started a moment early is not due again.
+    let Some(fresh) = next_for(t, now + DUE_SLACK_MS) else { return at };
+    let by_the_clock = matches!(schedule_args(t).and_then(|a| schedule::parse_spec(&a).ok()), Some(schedule::Spec::Daily { .. } | schedule::Spec::Cron { .. }));
+    if by_the_clock { fresh } else { at.min(fresh) }
 }
 
 fn next_for(t: &BackgroundTrigger, now: i64) -> Option<i64> {
@@ -504,7 +518,7 @@ fn reconcile(state: &HostState, now: i64) -> Vec<Work> {
             let stop_runs = matches!(idle, Some(Idle::AppOff | Idle::Blocked | Idle::Off | Idle::Paused));
             for tr in rt.trig.values_mut() {
                 tr.next_at = None;
-                if stop_runs {
+                if stop_runs && !(tr.manual && matches!(idle, Some(Idle::Paused))) {
                     if let Some(a) = tr.abort.take() {
                         a.abort();
                     }
@@ -540,6 +554,9 @@ pub fn tick(state: &S, now: i64) -> Vec<JoinHandle<()>> {
                         due.push((i, t.id.clone(), Why::Startup));
                     }
                     "schedule" | "interval" => {
+                        if let Some(at) = tr.next_at.filter(|n| *n > now + DUE_SLACK_MS) {
+                            tr.next_at = Some(still_due(t, at, now));
+                        }
                         if let Some(at) = tr.next_at.filter(|n| *n <= now + DUE_SLACK_MS) {
                             // Move on before running, so a slow run never fires it twice.
                             tr.next_at = match t.type_name() {
@@ -697,6 +714,7 @@ impl Drop for RunGuard {
         let mut inner = self.state.bgwork.lock();
         if let Some(t) = inner.svcs.get_mut(&self.app).and_then(|r| r.trig.get_mut(&self.trigger)) {
             t.running = false;
+            t.manual = false;
             t.abort = None;
         }
         drop(inner);
@@ -743,6 +761,7 @@ fn begin(state: &S, w: &Work, tid: &str, why: Why) -> Result<JoinHandle<()>, Ski
             tr.last_event_at = now;
         }
         tr.running = true;
+        tr.manual = manual;
     }
     state.emit(Event::new("running.changed", json!({ "appId": w.app.id })));
     let st = state.clone();
@@ -937,6 +956,10 @@ pub fn pause(state: &S, app_id: &str) -> MiniResult<Value> {
     if w.saved.paused.is_none() {
         w.saved.paused = Some(Paused { by: "person".into(), reason: "Paused by you".into(), detail: None, at: now_ms() });
         save(state, app_id, &w.saved);
+    }
+    // Pressing Pause ends what is running, also a run the person started.
+    if let Some(rt) = state.bgwork.lock().svcs.get_mut(app_id) {
+        rt.trig.values_mut().for_each(|tr| tr.manual = false);
     }
     let _ = reconcile(state, now_ms());
     changed(state, app_id);
@@ -1277,9 +1300,33 @@ mod tests {
         let ny = |at: i64| if at >= t("2026-03-08T07:00:00Z") && at < t("2026-11-01T06:00:00Z") { -240 } else { -300 };
         assert_eq!(next_local(&daily, t("2026-03-07T20:00:00Z"), ny), Some(t("2026-03-08T12:30:00Z")), "08:30 in summer time");
         assert_eq!(next_local(&daily, t("2026-10-31T20:00:00Z"), ny), Some(t("2026-11-01T13:30:00Z")), "08:30 in winter time");
+        // Right after a run, on the day before the change: tomorrow, not the same day again an hour later.
+        assert_eq!(next_local(&daily, t("2026-10-31T12:30:00Z"), ny), Some(t("2026-11-01T13:30:00Z")));
+        assert_eq!(next_local(&daily, t("2026-03-07T13:30:00Z"), ny), Some(t("2026-03-08T12:30:00Z")));
+        let monthly = schedule::parse_spec(&json!({ "cron": "30 8 1 * *" })).unwrap();
+        assert_eq!(next_local(&monthly, t("2026-10-01T12:30:00Z"), ny), Some(t("2026-11-01T13:30:00Z")));
         // An offset in the manifest is still taken as written.
         let fixed = BackgroundTrigger { id: "a".into(), on: "schedule".into(), action: "a.b.v1".into(), schedule: Some(json!({ "daily": "08:30", "tzOffsetMinutes": 0 })), ..Default::default() };
         assert_eq!(next_for(&fixed, t("2026-12-24T01:00:00Z")), Some(t("2026-12-24T08:30:00Z")));
+    }
+
+    #[test]
+    fn a_time_worked_out_under_another_clock_is_worked_out_again() {
+        let t = |s: &str| s.parse::<jiff::Timestamp>().unwrap().as_millisecond();
+        let trigger = |on: &str, schedule: Option<Value>, every: Option<u32>| BackgroundTrigger { id: "a".into(), on: on.into(), action: "a.b.v1".into(), schedule, every_sec: every, ..Default::default() };
+        let now = t("2026-12-24T01:00:00Z");
+        // Worked out while the clock was ten days ahead.
+        let every = trigger("interval", None, Some(60));
+        assert_eq!(still_due(&every, now + 864_000_000, now), now + DUE_SLACK_MS + 60_000);
+        assert_eq!(still_due(&every, now + 20_000, now), now + 20_000, "a time that is near stays");
+        let hourly = trigger("schedule", Some(json!({ "every": "1h" })), None);
+        assert!(still_due(&hourly, now + 864_000_000, now) <= now + 3_660_000);
+        // Worked out in another time zone: it follows this computer's clock.
+        let daily = trigger("schedule", Some(json!({ "daily": "08:30" })), None);
+        assert_eq!(Some(still_due(&daily, now + 5_000_000, now)), next_for(&daily, now));
+        // The run that started half a second early is not found again.
+        let due = next_for(&daily, now).unwrap();
+        assert!(still_due(&daily, due + 86_400_000, due - 500) > due);
     }
 
     #[test]

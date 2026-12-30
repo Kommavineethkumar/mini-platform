@@ -190,7 +190,7 @@ pub struct Candidate {
     pub app_id: Option<String>,
     pub app_name: Option<String>,
     pub priority: Priority,
-    /// Identifies the thing, so it is announced once (`req:<id>`, `act:<app>/<id>`).
+    /// Identifies the thing, so it is announced once (`req:<id>`, `act:<app>/<id>:<when it started>`).
     pub key: String,
     /// The text `Full` may show (request summary, toast text, activity title). Never shown at `Glance`.
     pub detail: Option<String>,
@@ -598,6 +598,9 @@ impl Engine {
 
 // ---------------------------------------------------------------- events to candidates
 
+/// A card started again under its own id within this time is the same card.
+const SAME_CARD_MS: i64 = 10 * 60_000;
+
 /// An activity the runtime is following, to know a long one ended.
 #[derive(Debug, Clone)]
 struct Followed {
@@ -678,11 +681,14 @@ impl Tracker {
                 let priority = Priority::parse(a.get("priority").and_then(Value::as_str));
                 let title = a.get("title").and_then(Value::as_str).unwrap_or("").to_string();
                 let subtitle = a.get("subtitle").and_then(Value::as_str).unwrap_or("");
-                let mut f = Followed { started: now, title: title.clone(), kind: kind.clone(), priority, notified: false };
-                if priority >= Priority::High && !NOT_ANNOUNCED_KINDS.contains(&kind.as_str()) {
+                // An app that starts its card again (its page loaded anew) is still showing the same one. One that ended, or that was left
+                // behind long ago, is a new one: an app may use the same id every day.
+                let same = self.followed.get(&key).is_some_and(|f| f.notified && now - f.started < SAME_CARD_MS);
+                let mut f = Followed { started: now, title: title.clone(), kind: kind.clone(), priority, notified: same };
+                if !same && priority >= Priority::High && !NOT_ANNOUNCED_KINDS.contains(&kind.as_str()) {
                     f.notified = true;
                     let detail = if subtitle.is_empty() { title } else { format!("{title}: {subtitle}") };
-                    out.push(mk(Source::Activity, priority, Some(detail), format!("act:{key}")));
+                    out.push(mk(Source::Activity, priority, Some(detail), format!("act:{key}:{now}")));
                 }
                 self.followed.insert(key, f);
                 if self.followed.len() > 256 {
@@ -703,7 +709,7 @@ impl Tracker {
                         f.priority = np;
                         if raised && !f.notified && !NOT_ANNOUNCED_KINDS.contains(&f.kind.as_str()) {
                             f.notified = true;
-                            out.push(mk(Source::Activity, np, Some(f.title.clone()), format!("act:{key}")));
+                            out.push(mk(Source::Activity, np, Some(f.title.clone()), format!("act:{key}:{}", f.started)));
                         }
                     }
                 }
@@ -1120,7 +1126,8 @@ impl Delivery {
             "island.activity" | "island" => {
                 if ev.payload.get("op").and_then(Value::as_str) == Some("end") {
                     let key = format!("act:{}/{}", ev.payload.get("appId").and_then(Value::as_str).unwrap_or(""), ev.payload.get("id").and_then(Value::as_str).unwrap_or(""));
-                    inner.waiting.retain(|(_, c)| c.key != key);
+                    let of_it = |k: &str| k.strip_prefix(&key).and_then(|rest| rest.strip_prefix(':')).is_some_and(|at| at.parse::<i64>().is_ok());
+                    inner.waiting.retain(|(_, c)| !of_it(&c.key));
                 }
                 for c in inner.tracker.activity(ev, &names) {
                     // Ending is settled at once (the person was told the work was running); starting waits to see if they look.

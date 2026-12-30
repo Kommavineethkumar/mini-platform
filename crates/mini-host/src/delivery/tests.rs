@@ -363,6 +363,23 @@ fn high_and_urgent_activities_are_candidates_but_not_recordings() {
     assert!(t.activity(&up, &names).is_empty(), "not twice");
 }
 
+/// An app may use one id for its card every day (a reminder does). Each day's is told; the same card, started again by a page that
+/// loaded anew, is not.
+#[test]
+fn a_card_with_the_same_id_the_next_day_is_told_again() {
+    const DAY: i64 = 86_400_000;
+    let (mut t, mut e) = (Tracker::default(), Engine::new());
+    let first = t.activity(&start("reminder", "generic", "high", T0), &names).remove(0);
+    assert!(matches!(e.decide(&first, &on(), &away(T0)), Decision::Deliver(_)));
+    assert!(t.activity(&start("reminder", "generic", "high", T0 + 5_000), &names).is_empty(), "the same card");
+    t.activity(&end("reminder", T0 + 60_000), &names);
+    let second = t.activity(&start("reminder", "generic", "high", T0 + DAY), &names).remove(0);
+    assert!(matches!(e.decide(&second, &on(), &away(T0 + DAY)), Decision::Deliver(_)));
+    // One that only ran out never said that it ended.
+    let third = t.activity(&start("reminder", "generic", "high", T0 + 2 * DAY), &names).remove(0);
+    assert!(matches!(e.decide(&third, &on(), &away(T0 + 2 * DAY)), Decision::Deliver(_)));
+}
+
 #[test]
 fn a_long_activity_ending_is_a_finished_task() {
     let mut t = Tracker::default();

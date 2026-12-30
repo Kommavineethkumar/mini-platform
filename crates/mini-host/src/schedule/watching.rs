@@ -169,12 +169,11 @@ fn sync_locked(state: &S, inner: &mut Inner) {
         let app = match visible(state, &e) {
             Ok((ctx, app)) if app.enabled => Some((ctx, app)),
             Ok(_) => None,
-            Err(why) => {
-                if sweep {
-                    remove_gone(state, &e, why);
-                }
+            Err(NotHere::Gone(why)) if sweep => {
+                remove_gone(state, &e, why);
                 None
             }
+            Err(_) => None,
         };
         let Some((ctx, app)) = app else {
             inner.armed.remove(&key);

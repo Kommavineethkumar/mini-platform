@@ -380,6 +380,28 @@ async fn going_over_budget_slows_down_then_pauses_with_a_reason_until_resumed() 
     let _ = t.host.stop().await;
 }
 
+/// Run now is how the person tries paused work again. Whatever makes the host look at its background work meanwhile must not end it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_run_the_person_starts_on_paused_work_goes_on_to_its_end() {
+    let t = start().await;
+    let slow = format!("{}.slow.v1", prefix(A));
+    t.install(A, json!([{ "id": "iv", "on": "interval", "everySec": 60, "action": slow }])).await;
+    t.act(A, "enable", json!({})).await;
+    t.act(A, "pause", json!({})).await;
+    let ((_, r), _) = tokio::join!(t.act(A, "run", json!({ "wait": true })), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        t.host.run_background(mini_contract::now_ms()).await
+    });
+    assert_eq!((r["finished"].as_bool(), t.row(A).await["lastStatus"].as_str()), (Some(true), Some("ok")), "{r}");
+    // Pause, pressed while it runs, does end it.
+    let ((_, _), _) = tokio::join!(t.act(A, "run", json!({ "wait": true })), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        t.act(A, "pause", json!({})).await
+    });
+    assert_eq!(t.activity("background.run").await.len(), 1, "the second run was ended");
+    let _ = t.host.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_person_can_pause_and_global_pause_stops_every_turn() {
     let t = start().await;
