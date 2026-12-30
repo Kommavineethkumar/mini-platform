@@ -115,7 +115,13 @@ async function change(ctx: WorkerCtx, id: string, make: (c: Chore) => Chore): Pr
 }
 
 /** Writes and removals that happen together or not at all: a chore is never in neither place. */
-const batch = (ctx: WorkerCtx, entries: Record<string, unknown>, deleteKeys: string[] = []) => ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries, deleteKeys });
+const batch = async (ctx: WorkerCtx, entries: Record<string, unknown>, deleteKeys: string[] = [], checks: Record<string, unknown> = {}): Promise<boolean> =>
+  (await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys })).swapped;
+/** Moves chores as they are now. One that was marked done in the same moment is read again, so that is not lost. */
+async function moving<T>(work: () => Promise<T | null>): Promise<T> {
+  for (let i = 0; i < 5; i++) { const out = await work(); if (out) return out; }
+  throw problem("Your chores are being changed somewhere else. Try again in a moment.", "conflict");
+}
 
 const undoAdd = (added: readonly Chore[]): Undo => ({
   action: "chores.delete.v1", input: { ids: added.map((c) => c.id) }, title: added.length === 1 && added[0] ? `Remove “${added[0].name}” again` : `Remove these ${added.length} chores again`,
@@ -267,19 +273,25 @@ export default defineWorker<Actions>({
   },
 
   async "chores.delete.v1"(input, ctx) {
-    const day = today(), [kept, gone] = await Promise.all([prefix(ctx, KEY), readGone(ctx)]);
-    const chores = pick(kept.flatMap((e) => readChore(e.value) ?? []), input ?? {}), stored = new Map(kept.map((e) => [e.key, e.value]));
-    const old = gone.filter((g) => daysBetween(g.on, day) <= GONE_DAYS).sort((a, b) => (a.on < b.on ? 1 : -1)).slice(0, Math.max(0, GONE_MAX - chores.length));
-    const drop = gone.filter((g) => !old.includes(g)).map((g) => GONE + g.chore.id);
-    await batch(ctx, Object.fromEntries(chores.map((chore) => [GONE + chore.id, { on: day, chore: stored.get(KEY + chore.id) ?? chore }])), [...chores.map((c) => KEY + c.id), ...drop]);
+    const day = today();
+    const chores = await moving(async () => {
+      const [kept, gone] = await Promise.all([prefix(ctx, KEY), readGone(ctx)]);
+      const some = pick(kept.flatMap((e) => readChore(e.value) ?? []), input ?? {}), stored = new Map(kept.map((e) => [e.key, e.value])), as = (c: Chore) => stored.get(KEY + c.id) ?? c;
+      const old = gone.filter((g) => daysBetween(g.on, day) <= GONE_DAYS).sort((a, b) => (a.on < b.on ? 1 : -1)).slice(0, Math.max(0, GONE_MAX - some.length));
+      const drop = gone.filter((g) => !old.includes(g)).map((g) => GONE + g.chore.id);
+      const ok = await batch(ctx, Object.fromEntries(some.map((chore) => [GONE + chore.id, { on: day, chore: as(chore) }])), [...some.map((c) => KEY + c.id), ...drop], Object.fromEntries(some.map((c) => [KEY + c.id, { present: true, value: as(c) }])));
+      return ok ? some : null;
+    });
     return { deleted: named(chores), undo: { action: "chores.restore.v1", input: { ids: chores.map((c) => c.id) }, title: `Bring back ${nameList(chores)}` } };
   },
 
   async "chores.restore.v1"(input, ctx) {
-    const [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
-    const chores = pick(gone.map((g) => g.chore), input ?? {});
-    full(all.length, chores.length);
-    await batch(ctx, Object.fromEntries(gone.filter((g) => chores.includes(g.chore)).map((g) => [KEY + g.chore.id, g.kept])), chores.map((c) => GONE + c.id));
+    const chores = await moving(async () => {
+      const [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]), some = pick(gone.map((g) => g.chore), input ?? {});
+      full(all.length, some.length);
+      // Never over one that came back a moment ago, and may have been done since.
+      return await batch(ctx, Object.fromEntries(gone.filter((g) => some.includes(g.chore)).map((g) => [KEY + g.chore.id, g.kept])), some.map((c) => GONE + c.id), Object.fromEntries(some.map((c) => [KEY + c.id, { present: false }]))) ? some : null;
+    });
     return { restored: named(chores), undo: undoAdd(chores) };
   },
 

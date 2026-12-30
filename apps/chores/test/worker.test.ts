@@ -172,6 +172,18 @@ describe("changing", () => {
     expect((await run("chores.restore.v1", { name: "mattress" })).restored).toEqual([{ id, name: "Turn the mattress" }]);
     await expect(run("chores.restore.v1", { id })).rejects.toThrow("not there any more");
   });
+  it("keeps a time it was marked done while it was being deleted", async () => {
+    const { id } = await add("Turn the mattress", "6 months", { lastDone: "2026-08-01" });
+    let once = false;
+    const ctx = { ...host.ctx, cap: async (cap: string, op: string, args: unknown) => {
+      // The other window's tick lands after this one has read the chores, and before it moves this one.
+      if (!once && op === "compareExchangeMany") { once = true; await run("chores.done.v1", { id }); }
+      return host.ctx.cap(cap, op, args);
+    } } as WorkerCtx;
+    await worker["chores.delete.v1"]({ id }, ctx);
+    await run("chores.restore.v1", { id });
+    expect((await run("chores.last.v1", { id })).history).toEqual([{ date: "2026-12-24" }, { date: "2026-08-01" }]);
+  });
   it("lets go of deleted chores after 30 days", async () => {
     await run("chores.delete.v1", { id: (await add("Old")).id });
     host.clock.advance(31 * 86_400_000);
