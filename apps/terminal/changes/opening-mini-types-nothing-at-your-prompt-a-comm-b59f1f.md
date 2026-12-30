@@ -1,0 +1,1 @@
+patch: Opening Mini types nothing at your prompt, a command that was allowed runs as it was allowed, snippets, profiles, history and tabs are never lost to another Terminal, and more passwords are covered
