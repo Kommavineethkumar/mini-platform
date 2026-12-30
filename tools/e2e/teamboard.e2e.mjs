@@ -35,7 +35,7 @@ try {
     await frame.getByLabel("Task title").fill("Buy oat milk");
     await frame.locator("summary", { hasText: "More details" }).click(); // priority is folded away until a task has one
     await frame.getByRole("button", { name: "Urgent" }).click();
-    await frame.getByPlaceholder("Add details, links or acceptance criteria").fill("two cartons");
+    await frame.getByPlaceholder("Add details or links").fill("two cartons");
     await frame.locator("select").filter({ has: frame.locator("option", { hasText: "Doing" }) }).first().selectOption({ label: "Doing" });
     await frame.getByRole("button", { name: "Save" }).click();
     await frame.getByText("Buy oat milk").first().waitFor({ timeout: 10000 });
@@ -47,7 +47,7 @@ try {
     await reopen();
     await frame.getByText("Buy oat milk").first().waitFor({ timeout: 20000 });
     await openCard("Buy oat milk");
-    assert.equal(await frame.getByPlaceholder("Add details, links or acceptance criteria").inputValue(), "two cartons");
+    assert.equal(await frame.getByPlaceholder("Add details or links").inputValue(), "two cartons");
     await frame.getByRole("button", { name: "Close" }).first().click();
   });
 
@@ -72,7 +72,7 @@ try {
   await check("Table and Timeline views show the tasks", async () => {
     await frame.getByLabel("Search tasks").waitFor();
     await frame.getByRole("tab", { name: "Table" }).click();
-    await frame.getByRole("table").first().waitFor({ timeout: 10000 });
+    await frame.getByRole("grid").first().waitFor({ timeout: 10000 }); // cells can be edited in place, so it is a grid
     assert.match(await body(), /Buy oat milk/);
     await snap(page, "teamboard-table");
     await frame.getByRole("tab", { name: "Timeline" }).click();
@@ -83,7 +83,7 @@ try {
 
   await check("deleting a task removes it, and stays removed after a reload", async () => {
     await openCard("Buy oat milk");
-    await frame.getByRole("button", { name: "Delete" }).click();
+    await frame.getByRole("button", { name: "Delete", exact: true }).click(); // a comment has a Delete of its own
     const confirm = frame.getByRole("button", { name: /^(Delete|Yes|Confirm)/ });
     if (await confirm.count()) await confirm.last().click().catch(() => {});
     await frame.locator("[data-task]", { hasText: "Buy oat milk" }).waitFor({ state: "detached", timeout: 10000 }); // its name is still in the line with Undo
