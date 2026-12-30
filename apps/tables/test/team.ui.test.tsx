@@ -240,6 +240,17 @@ describe("one table, several people", () => {
     expect(rows()).toEqual(["Dal Asha", "Rice ", "Cake Vic"]);
   });
 
+  it("puts a row where it was asked for though the keys there ran out, and keeps what a teammate types meanwhile", async () => {
+    lunch(); team.put("table-lunch", "asha", "r:rice", { o: `a${"0".repeat(196)}11`, c0: "Rice" }); await mount(); await open();
+    team.state.first = () => team.put("table-lunch", "asha", "r:rice", { ...row("rice"), c1: "Asha" });
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Duplicate row"); await wait(40);
+    expect(rows()).toEqual(["Dal Asha", "Dal Asha", "Rice Asha", "Cake Vic"]);
+    expect(row("rice").o.length).toBeLessThan(61);
+    await key("z", grid(), { ctrlKey: true }); await wait(40);
+    expect(rows()).toEqual(["Dal Asha", "Rice Asha", "Cake Vic"]);
+  });
+
   it("leaves a row that a teammate brings back, or types in, just as Undo is pressed", async () => {
     lunch(); await mount(); await open();
     await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();

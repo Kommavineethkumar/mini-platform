@@ -117,6 +117,26 @@ export function betweenMany(a: string, b: string, n: number): string[] {
 export interface Placed { id: string; row: TeamRow }
 export const inOrder = (a: Placed, b: Placed): number => (a.row.o < b.row.o ? -1 : a.row.o > b.row.o ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/** Every row put in at one spot makes the keys there longer, and a room takes 200 characters (`ORDER`). Past `long` the rows around it are laid out anew, down to `short`. */
+const LENGTH = { long: 150, short: 60 };
+/**
+ * Keys for `n` rows that come before the one at `i` (its length: at the end). Where the keys there have run out, because they became too
+ * long or two people's rows got the same one, the nearest rows that will do are given new ones: `moved`, in an order in which no
+ * row is out of its place at any moment, however few of them have got through.
+ */
+export function makeRoom(placed: readonly Placed[], i: number, n: number): { places: string[]; moved: Placed[] } {
+  const o = (k: number): string => placed[k]?.row.o ?? "", a = o(i - 1), b = o(i), fits = (keys: readonly string[], most: number): boolean => keys.every((k) => k.length <= most);
+  if (!b || a < b) { const places = betweenMany(a, b, n); if (fits(places, LENGTH.long)) return { places, moved: [] }; }
+  for (let side = 2; ; side *= 2) {
+    const from = Math.max(0, i - side), to = Math.min(placed.length, i + side), all = !from && to === placed.length, low = from ? o(from - 1) : "", high = o(to);
+    if (!all && high && low >= high) continue;
+    const keys = all ? spread(to - from + n) : betweenMany(low, high, to - from + n);
+    if (!all && !fits(keys, LENGTH.short)) continue;
+    const old = placed.slice(from, to), places = keys.splice(i - from, n), now = old.map((p, k): Placed => ({ id: p.id, row: { ...p.row, o: keys[k] ?? "z" } })), up = (_: Placed, k: number): boolean => now[k].row.o > old[k].row.o;
+    return { places, moved: [...now.filter(up).reverse(), ...now.filter((p, k) => !up(p, k) && p.row.o !== old[k].row.o)] };
+  }
+}
+
 // ---------------------------------------------------------------- sharing one
 /** A table's name as it goes to the team, on one line. "" when nothing is left of it. */
 export const nameFor = (v: string): string => clean(v, MAX.name);

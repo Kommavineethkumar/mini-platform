@@ -10,7 +10,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { dayFirst } from "./api";
 import { newKey, text as cleaned } from "./made";
 import { find, newTable, order, withChanges } from "./parts";
-import { badRemoved, badRow, betweenMany, CAP, idOf, inOrder, type Listed, pastOf, type Placed, roomOf, rowFits, rowKey, type TeamRow, toKeep, withCell } from "./teamTables";
+import { badRemoved, badRow, betweenMany, CAP, idOf, inOrder, type Listed, pastOf, type Placed, makeRoom, roomOf, rowFits, rowKey, type TeamRow, toKeep, withCell } from "./teamTables";
 import { codeOf, roomWords, useTeamRoom } from "./useTeamRoom";
 
 type Cell = { id: string; col: string; was: string; now: string };
@@ -130,6 +130,13 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     catch (e) { if (codeOf(e) !== "collab_conflict" || rows.some((r) => !nowOf(r.id))) throw e; }
     return true;
   };
+  /** Keys for `n` rows before the one at `i`, after making room for them there where there is none left. */
+  const placesAt = async (i: number, n: number): Promise<string[]> => {
+    const { room, placed } = now.current, { places, moved } = makeRoom(placed, i, n), was = new Map(placed.map((p) => [p.id, p.row]));
+    // Only where a row stands changes: what a teammate types in it meanwhile stays.
+    if (room && moved.length) await room.batch(moved.map((p) => ({ op: "set" as const, id: rowKey(p.id), value: p.row, base: was.get(p.id) as TeamRow })));
+    return places;
+  };
   const wordsIn = (row: TeamRow): string => now.current.table.columns.map((c) => row[c.id]).filter(Boolean).join(", ");
   const asRow = (cells: TeamRow) => ({ label: "Add it as a row", act: () => { const row = { id: newKey(), row: { ...cells, o: betweenMany(last(), "", 1)[0] ?? "z" } }; track(add([row]).then((ok) => { if (ok) { did({ kind: "cells", cells: [], added: [row] }); say.did("added a row"); } }, (e) => lose({ title: roomWords(e), words: wordsIn(cells) }))); } });
 
@@ -173,7 +180,7 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       } else {
         const byRow = new Map<string, TeamRow>();
         for (const c of step.cells) { const row = byRow.get(c.id) ?? nowOf(c.id); if (row && (row[c.col] ?? "") === c.now) { byRow.set(c.id, withCell(row, c.col, c.was)); done++; } }
-        const added = step.added.filter((r) => { const v = nowOf(r.id); return v && equal(v, r.row); });
+        const added = step.added.filter((r) => { const v = nowOf(r.id); return v && equal({ ...v, o: "" }, { ...r.row, o: "" }); });
         done += added.length;
         const ops = [...[...byRow].map(([id, value]) => ({ op: "set" as const, id: rowKey(id), value, base: nowOf(id) as TeamRow })), ...added.map((r) => { const e = room.get(rowKey(r.id)); return { op: "del" as const, id: rowKey(r.id), ...(e && !e.pending ? { ifSeq: e.seq } : {}) }; })];
         if (ops.length) await room.batch(ops);
@@ -224,8 +231,9 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
     insertRow: (beside: number, below: boolean): Promise<number | null> => track((async () => {
       const id = ids.current.get(beside), i = now.current.placed.findIndex((p) => p.id === id);
       if (i < 0) return null;
-      const o = (k: number) => now.current.placed[k]?.row.o ?? "", row = { id: newKey(), row: { o: betweenMany(below ? o(i) : o(i - 1), below ? o(i + 1) : o(i), 1)[0] ?? "z" } };
-      try { if (!(await add([row]))) return null; } catch (e) { say.toast(`${roomWords(e)} The row was not added.`); return null; }
+      if (full(1)) return null;
+      const row = { id: newKey(), row: { o: "z" } };
+      try { row.row.o = (await placesAt(below ? i + 1 : i, 1))[0] ?? "z"; if (!(await add([row]))) return null; } catch (e) { say.toast(`${roomWords(e)} The row was not added.`); return null; }
       did({ kind: "cells", cells: [], added: [row] });
       say.did("added a row");
       return numberOf(row.id);
@@ -235,8 +243,9 @@ export function useTeamRows(team: CollabScope, table: Listed, say: Said) {
       const some = numbers.flatMap((n) => { const id = ids.current.get(n), row = id && nowOf(id); return row ? [{ id: id as string, row }] : []; });
       const i = now.current.placed.findIndex((p) => p.id === some.at(-1)?.id);
       if (i < 0) return null;
-      const places = betweenMany(now.current.placed[i]?.row.o ?? "", now.current.placed[i + 1]?.row.o ?? "", some.length), rows = some.map((r, k): Placed => ({ id: newKey(), row: { ...r.row, o: places[k] ?? "z" } }));
-      try { if (!(await add(rows))) return null; } catch (e) { say.toast(`${roomWords(e)} Nothing was added.`); return null; }
+      if (full(some.length)) return null;
+      const rows = some.map((r): Placed => ({ id: newKey(), row: { ...r.row } }));
+      try { for (const [k, o] of (await placesAt(i + 1, some.length)).entries()) rows[k].row.o = o; if (!(await add(rows))) return null; } catch (e) { say.toast(`${roomWords(e)} Nothing was added.`); return null; }
       did({ kind: "cells", cells: [], added: rows });
       say.did(`added ${many(rows.length, "row")}`);
       return numberOf(rows[0]?.id ?? "");

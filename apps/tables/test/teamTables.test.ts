@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { badRemoved, badRow, badTable, between, betweenMany, CAP, copyOf, inOrder, mayTakeOff, removedWords, spread, toKeep, toShare, withCell, type Ready } from "../src/teamTables";
+import { describe, expect, it } from "vitest";
+import { badRemoved, badRow, badTable, between, betweenMany, CAP, copyOf, inOrder, mayTakeOff, type Placed, makeRoom, removedWords, spread, toKeep, toShare, withCell, type Ready } from "../src/teamTables";
 
 const by = { id: "asha", name: "Asha" };
 const made = (rows: string[][], columns = ["Dish", "Who"]) => toShare({ name: "Lunch", columns, rows }, by, 5);
@@ -79,4 +79,46 @@ it("names removed rows by what the first one says", () => {
   const cols = [{ id: "c0", name: "Dish" }, { id: "c1", name: "Who" }], row = { id: "aaaa", row: { o: "5", c0: "Dal", c1: "Asha" } };
   expect([removedWords([row], cols), removedWords([row, row], cols), removedWords([row, row, row], cols)]).toEqual([{ title: "Dal, Asha" }, { title: "Dal, Asha", line: "with 1 more row" }, { title: "Dal, Asha", line: "with 2 more rows" }]);
   expect(removedWords([{ id: "aaaa", row: { o: "5", c0: "x".repeat(200) } }], cols).title).toBe(`${"x".repeat(80)}…`);
+});
+
+describe("room for a row", () => {
+  const rows = (keys: string[]): Placed[] => keys.map((o, i) => ({ id: `row${i.toString(36).padStart(4, "0")}`, row: { o, c0: String(i) } }));
+  /** The table once a row was put in before the one at `i`; the rows that made room for it are there one by one, and none is ever out of its place. */
+  const put = (table: Placed[], i: number, id: string): Placed[] => {
+    const { places, moved } = makeRoom(table, i, 1), said = table.map((p) => p.id), now = new Map(table.map((p) => [p.id, p]));
+    for (const p of moved) { now.set(p.id, p); expect([...now.values()].sort(inOrder).map((x) => x.id)).toEqual(said); expect(badRow(`r:${p.id}`, p.row)).toBeNull(); }
+    const one: Placed = { id, row: { o: places[0] } };
+    expect(badRow(`r:${id}`, one.row)).toBeNull();
+    return [...now.values(), one].sort(inOrder);
+  };
+
+  it("never runs out at one spot, and moves few rows for it", () => {
+    for (const at of [(_: number) => 3, (n: number) => 3 + n, (n: number) => 3 + (n >> 1)]) {
+      let table = rows(spread(20)), moved = 0;
+      for (let n = 0; n < 1_500; n++) {
+        const i = at(n), want = table.map((p) => p.id), id = `new${n.toString(36).padStart(4, "0")}`;
+        const had = makeRoom(table, i, 1).moved.length;
+        moved += had;
+        if (had || n % 50 === 0) table = put(table, i, id); else table = [...table.slice(0, i), { id, row: { o: makeRoom(table, i, 1).places[0] } }, ...table.slice(i)];
+        want.splice(i, 0, id);
+        expect(table[i].id).toBe(id);
+        if (had) expect(table.map((p) => p.id)).toEqual(want);
+      }
+      expect([...table].sort(inOrder).map((p) => p.id)).toEqual(table.map((p) => p.id));
+      expect(moved).toBeLessThan(3_000);
+    }
+  });
+
+  it("puts a row between two that got the same key", () => {
+    for (const keys of [["b", "b"], ["a", "b", "b", "b", "c"], ["b", "b", "b", "b", "b", "b", "b", "b", "b"]]) for (let i = 1; i < keys.length; i++) {
+      const table = rows(keys), want = table.map((p) => p.id);
+      want.splice(i, 0, "fresh");
+      expect(put(table, i, "fresh").map((p) => p.id)).toEqual(want);
+    }
+  });
+
+  it("leaves the others alone where there is room", () => {
+    const table = rows(spread(30));
+    for (let i = 0; i <= 30; i++) { const { places, moved } = makeRoom(table, i, 3); expect([moved.length, places.length]).toEqual([0, 3]); }
+  });
 });
