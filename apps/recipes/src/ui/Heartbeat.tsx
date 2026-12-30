@@ -11,19 +11,23 @@ import { BurstLine, type WhenKind, WhenSwitch } from "./EventWhen";
 import { EventTrigger } from "./parts";
 import { PausedNote, pausedToast } from "./PauseAll";
 import { eventCooldown, eventWhen } from "../events";
+import { copyOf } from "./routineCopy";
 import { ScheduleFields, ScheduleMoreControls, useActiveSheet, useScheduleFields } from "./scheduleFields";
 
 /**
  * `initialSchedule` is a schedule in words (Bot Studio's suggestion, a Portal hint) and `initialMode` the bot's own mode,
  * so a bot that asks before acting keeps doing so. A heartbeat never runs in Full: it is clamped to Ask.
  */
-export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved, onHeld }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: (made?: string) => void; onHeld?: (held: boolean) => void }) {
+export function HeartbeatSheet({ routine, like, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved, onHeld }: { routine?: RoutineRow; /** "Make a copy": a new one that begins as this one is. */ like?: RoutineRow | undefined; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: (made?: string) => void; onHeld?: (held: boolean) => void }) {
+  /** What the form begins as. */
+  const [copied] = useState(() => (routine || !like ? undefined : copyOf(like)));
+  const begin = routine ?? copied;
   const [read] = useState(() => parseSchedulePreset(initialSchedule)); // once: where the weeks start does not move while this is open
-  const sug: ScheduleForm = routine?.schedule ?? read ?? { kind: "weekdays", at: "09:00" };
+  const sug: ScheduleForm = begin?.schedule ?? read ?? { kind: "weekdays", at: "09:00" };
   /** A time in words that cannot be set from here by itself: said above the choice, which would else pass for what was suggested. */
-  const unread = !routine && !read && typeof initialSchedule === "string" ? initialSchedule.replace(/\s+/g, " ").trim().slice(0, 120) : "";
-  const [label, setLabel] = useState(routine?.label ?? initialLabel ?? "");
-  const [chat, paintChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
+  const unread = !begin && !read && typeof initialSchedule === "string" ? initialSchedule.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  const [label, setLabel] = useState(begin?.label ?? initialLabel ?? "");
+  const [chat, paintChat] = useState(begin?.heartbeat?.conversationId ?? presetChat ?? "");
   const currentChat = useRef(chat);
   const setChat = (id: string) => { currentChat.current = id; paintChat(id); };
   const [conversations, setConversations] = useState<{ id: string; title: string; bot?: boolean }[] | null>(null);
@@ -35,12 +39,12 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const [botTitle, setBotTitle] = useState("");
   const [botRole, setBotRole] = useState("");
   const [botInstructions, setBotInstructions] = useState("");
-  const [catchUp, setCatchUp] = useState<boolean | undefined>(routine?.catchUp);
-  const [respectFocus, setRespectFocus] = useState(routine?.respectFocus === true);
-  const [trigger, setTrigger] = useState(routine?.triggerOnEvent ?? "");
-  const [cooldown, setCooldown] = useState(String(routine?.cooldownSec ?? 30));
-  const [perDay, setPerDay] = useState(routine?.perDay === undefined ? "" : String(routine.perDay));
-  const [when, setWhen] = useState<WhenKind>(routine?.schedule.kind === "event" ? "event" : "schedule");
+  const [catchUp, setCatchUp] = useState<boolean | undefined>(begin?.catchUp);
+  const [respectFocus, setRespectFocus] = useState(begin?.respectFocus === true);
+  const [trigger, setTrigger] = useState(begin?.triggerOnEvent ?? "");
+  const [cooldown, setCooldown] = useState(String(begin?.cooldownSec ?? 30));
+  const [perDay, setPerDay] = useState(begin?.perDay === undefined ? "" : String(begin.perDay));
+  const [when, setWhen] = useState<WhenKind>(begin?.schedule.kind === "event" ? "event" : "schedule");
   const onEvent = when === "event";
   const other = useRef("");
   const pickWhen = (next: WhenKind) => {
@@ -77,10 +81,10 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     } catch (e) { if (active.current) setError(explain(e)); }
     finally { postingBot.current = false; if (active.current) setBotPending(false); }
   };
-  const [prompt, setPrompt] = useState(routine?.heartbeat?.prompt ?? initialPrompt ?? "");
-  const sched = useScheduleFields(sug, routine, { every: 60, at: "09:00" });
+  const [prompt, setPrompt] = useState(begin?.heartbeat?.prompt ?? initialPrompt ?? "");
+  const sched = useScheduleFields(sug, begin, { every: 60, at: "09:00" });
   const { kind, every, unit, at, days, cron, form, tz } = sched;
-  const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
+  const startMode = begin?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
   const words = JSON.stringify([label, chat, prompt, kind, every, unit, at, days, cron, sched.cal.words, mode, catchUp, respectFocus, trigger, cooldown, perDay, when, botTitle, botRole, botInstructions]);
@@ -109,12 +113,13 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     const schedule: ScheduleForm = onEvent ? { kind: "event" } : form;
     const bad = sheetProblem(routine, schedule, tz, now);
     if (bad) { setError(bad); return; }
-    const previous = routine?.heartbeat;
+    const previous = begin?.heartbeat;
     const chatTitle = previous && previous.conversationId !== conversationId
       ? conversations?.find(c => c.id === conversationId)?.title
       : previous?.chatTitle;
     const r: Routine = keepOnce(routine, {
-      ...(routine ?? {}),
+      // A copy keeps what this sheet does not show too: the Bot it starts after a run, and which page it waits for.
+      ...(routine ?? { ...(begin?.botTrigger ? { botTrigger: begin.botTrigger } : {}), ...(begin?.watch && trigger === begin.triggerOnEvent ? { watch: begin.watch } : {}) }),
       id: routine?.id ?? newId("rt", now),
       kind: "heartbeat",
       recipeId: "",
@@ -132,7 +137,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       triggerOnEvent: trigger.trim() || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       perDay: trigger && Number(perDay) > 0 ? perDayOf({ perDay: Number(perDay) }) : undefined,
-      notify: routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
+      notify: begin?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
       allow: [],
       enabled: routine?.enabled ?? true,
       createdAt: routine?.createdAt ?? now,
@@ -162,7 +167,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
           { value: "", label: "Select a Bot or chat" },
           ...(conversations ?? []).filter((c) => c.bot).map((c) => ({ value: c.id, label: `${c.title} · Bot` })),
           ...(conversations ?? []).filter((c) => !c.bot).map((c) => ({ value: c.id, label: c.title })),
-          ...(chat && !conversations?.some((c) => c.id === chat) ? [{ value: chat, label: (routine?.heartbeat?.conversationId === chat ? routine.heartbeat.chatTitle : undefined) ?? chat }] : []),
+          ...(chat && !conversations?.some((c) => c.id === chat) ? [{ value: chat, label: (begin?.heartbeat?.conversationId === chat ? begin.heartbeat.chatTitle : undefined) ?? chat }] : []),
           { value: "+create", label: "+ Create a new Bot" },
         ]}
         onChange={(value) => { if (value === "+create") setCreating(true); else setChat(value); }} />}

@@ -100,4 +100,24 @@ describe("from a routine", () => {
     expect(search().value).toBe("");
     expect(root.querySelector(".rc-row.made")?.textContent).toContain("Board digest (copy)");
   });
+  it("makes a copy of one that continues a chat, with its message, months and mode, and none of its runs or pauses", async () => {
+    const schedule = { kind: "monthly", on: "first monday", at: "09:00", every: 3, date: "2027-01-01" } as const;
+    const chat = row(1, "Quarter review", {
+      kind: "heartbeat", recipeId: "", heartbeat: { conversationId: "c_ops", prompt: "What changed this quarter?", chatTitle: "Ops" }, mode: "read", createdBy: "agent", schedule, notify: "island", respectFocus: true,
+      enabled: false, pausedReason: "Paused after 5 failed runs", skipUntil: 5, failures: 3, nextSlot: 7, ranOnce: 9, stands: { was: 1, now: 2 }, botTrigger: { botId: "b_1", event: "x.y" },
+    } as never);
+    data.routines = [chat, row(2, "A note", { kind: "note", recipeId: "note-x", note: { noteId: "n_1", title: "A note", text: "" } } as never)]; await act(async () => { data.redraw(); });
+    const kept: Routine[] = [];
+    vi.spyOn(api, "saveRoutine").mockImplementation(async (r) => { kept.push(r); return undefined; });
+    await press("More for Quarter review"); await press("Make a copy…");
+    expect(must(document.querySelector('[role="dialog"]')).textContent).toContain("Continue a chat on a schedule");
+    await press("Save"); await wait(80);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ kind: "heartbeat", label: "Quarter review (copy)", heartbeat: { conversationId: "c_ops", prompt: "What changed this quarter?", chatTitle: "Ops" }, mode: "read", createdBy: "you", schedule, notify: "island", respectFocus: true, enabled: true, botTrigger: { botId: "b_1", event: "x.y" } });
+    expect(kept[0]?.id).not.toBe("rt_1");
+    for (const k of ["pausedReason", "skipUntil", "failures", "nextSlot", "ranOnce", "stands", "history", "host"]) expect(kept[0], k).not.toHaveProperty(k);
+    // A recipe note keeps one schedule, set in Notes.
+    await press("More for A note");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent)).not.toContain("Make a copy…");
+  });
 });

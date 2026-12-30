@@ -32,6 +32,7 @@ import type { Team } from "./useTeam";
 import { WhenDo, WhenMatch } from "./When";
 import { useWhenTry } from "./WhenTry";
 import { CoverDoes, CoverWhen, coverRoutine, coveringOf, runsLeft } from "./CoverSheet";
+import { copyOf } from "./routineCopy";
 import { showHere } from "./showHere";
 
 export { tzName };
@@ -39,14 +40,13 @@ export { tzName };
 const WHEN_LINE = "You hear from it only when it needs you. Change “When done” under More options.";
 const NONE: readonly Recipe[] = [];
 const NO_ROWS: readonly RoutineRow[] = [];
-const copyName = (label: string): string => `${label.slice(0, 73).trimEnd()} (copy)`;
 
 export function RoutineSheet({ recipe, routine, like, fixing: opened, presetInputs, start, idea, ready, onKeep, cover, team, recipes = NONE, routines = NO_ROWS, actions, installed, catalogue, onClose, onSaved, onDeleted, onHeld }: {
   recipe: Recipe; routine?: RoutineRow; /** "Make a copy": a new one that begins as this one is. */ like?: RoutineRow | undefined; /** Opened to change the answer its last run stopped at (FixIt.tsx). */ fixing?: Fixing | undefined; presetInputs?: Record<string, string>; /** What a link filled in for a new routine: a name, and when. */ start?: RoutineStart; /** An idea of Recipes (../madeIdeas.ts), not kept yet. */ idea?: boolean; /** A ready-made one to begin from (../ready/starts.ts). */ ready?: Start; /** Before the routine is saved: keep its recipe, when it is not there yet. Answers how to take that back. */ onKeep?: (r: Routine) => Promise<() => Promise<unknown>>; /** A teammate's ask for cover that this one answers: its times and its end are theirs. */ cover?: Cover; /** Whose shared recipes say who already runs this one. */ team?: Team | null; /** Every recipe and routine there is: what it can run after, and what runs after it. */ recipes?: readonly Recipe[]; routines?: readonly RoutineRow[]; actions: ActionInfo[]; installed: Set<string>; catalogue?: CatalogueStatus; onClose: () => void; /** `made`: the id of one that is new. */ onSaved: (made?: string) => void; /** Told before `onSaved` when the routine was deleted, for the toast's Undo. */ onDeleted?: (id: string) => void; onHeld?: (held: boolean) => void;
 }) {
   const covering = useMemo(() => coveringOf(cover, routine), [cover, routine]);
   /** What the form begins as. A copy has none of the other one's runs, pauses or skipped days. */
-  const [begin] = useState((): RoutineRow | undefined => routine ?? (like && { ...like, label: copyName(like.label), enabled: true, history: [], host: undefined, nextSlot: undefined, skipUntil: undefined, failures: undefined, pausedReason: undefined, cover: undefined, held: undefined }));
+  const [begin] = useState((): RoutineRow | undefined => routine ?? (like && copyOf(like)));
   const [label, paintLabel] = useState(begin?.label ?? (cover ? `${recipe.title}, for ${cover.by}`.slice(0, 80) : start?.label) ?? ready?.title ?? recipe.title);
   const currentLabel = useRef(label);
   const composingName = useRef(false);
