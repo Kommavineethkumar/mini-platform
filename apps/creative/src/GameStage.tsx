@@ -16,6 +16,7 @@ import {
   type Build, type Flavour, type Game, type GameMode, type Pick, type Slot, type Tally,
 } from "./games";
 import { oneLine, type Board, type Entry, type Item, type Person } from "./model";
+import { roomNow } from "./roomClock";
 import type { Room } from "./rooms";
 import "./games.css";
 
@@ -51,11 +52,11 @@ const personOf = (p: Person): Person => ({ id: p.id, name: p.name });
 
 /** The clock, drawn again only while a game is on. */
 function useNow(on: boolean, every = 250): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => roomNow());
   useEffect(() => {
     if (!on) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), every);
+    setNow(roomNow());
+    const t = setInterval(() => setNow(roomNow()), every);
     return () => clearInterval(t);
   }, [on, every]);
   return now;
@@ -102,7 +103,7 @@ export function GameStage(props: GameStageProps) {
   const write = useCallback((g: Game) => { track(room.update(GAME_ID, g as unknown as Item)).catch(failed(GAME_FAILED)); }, [room, track, failed]);
 
   const start = useCallback((mode: GameMode, ids: readonly string[]) => {
-    const g = newGame(mode, ids, personOf(me), Date.now());
+    const g = newGame(mode, ids, personOf(me), roomNow());
     const ops = [{ op: "set" as const, id: GAME_ID, value: g as unknown as Item }, ...leftoversOf(entries).map((id) => ({ op: "del" as const, id }))];
     track(room.batch(ops)).catch(failed(GAME_FAILED));
     setSmall(false);
@@ -114,14 +115,14 @@ export function GameStage(props: GameStageProps) {
     if (!g || gameDone(g)) return;
     const pair = matchOf(g);
     const winner = pair ? winnerOf(g, pair, tallyOf(picks.get(g.step), pair)) : null;
-    write(closeStep(g, winner, personOf(me), Date.now()));
+    write(closeStep(g, winner, personOf(me), roomNow()));
   }, [picks, me, write]);
-  const end = useCallback(() => { const g = gameNow.current; if (g) write(putAway(g, personOf(me), Date.now())); }, [me, write]);
+  const end = useCallback(() => { const g = gameNow.current; if (g) write(putAway(g, personOf(me), roomNow())); }, [me, write]);
 
   const pick = useCallback((card: string) => {
     const g = gameNow.current;
     if (!g || readOnly || gameDone(g)) return;
-    const p: Pick = { t: "pick", game: g.starts, step: g.step, card, by: personOf(me), at: Date.now() };
+    const p: Pick = { t: "pick", game: g.starts, step: g.step, card, by: personOf(me), at: roomNow() };
     track(room.update(pickId(g.starts, g.step, me.id), p as unknown as Item)).catch(failed(PICK_FAILED));
   }, [room, me, readOnly, track, failed]);
 
@@ -129,7 +130,7 @@ export function GameStage(props: GameStageProps) {
     const g = gameNow.current;
     const card = g?.cards[g.step];
     if (!g || !card || readOnly || gameDone(g)) return;
-    const b: Build = { t: "build", game: g.starts, card, text: text.trim().slice(0, BUILD_MAX), by: personOf(me), at: Date.now() };
+    const b: Build = { t: "build", game: g.starts, card, text: text.trim().slice(0, BUILD_MAX), by: personOf(me), at: roomNow() };
     track(room.update(`${BUILD_PREFIX}${g.starts}:${Math.random().toString(36).slice(2, 10)}`, b as unknown as Item)).catch(failed(BUILD_FAILED));
   }, [room, me, readOnly, track, failed]);
 
@@ -139,7 +140,7 @@ export function GameStage(props: GameStageProps) {
   const moverHere = mover !== null && here.includes(mover);
   const autoMove = shown && game !== null && !readOnly && (mover === me.id || (canRun && !moverHere));
   const stepPicks = game ? picks.get(game.step) : undefined;
-  const wait = autoMove && game ? dueIn(game, stepPicks, here, Date.now()) : null;
+  const wait = autoMove && game ? dueIn(game, stepPicks, here, roomNow()) : null;
   useEffect(() => {
     if (wait === null) return;
     const extra = mover === me.id ? 0 : STAND_IN_MS;
@@ -169,7 +170,7 @@ export function GameStage(props: GameStageProps) {
     const winner = game.won[before.step] ?? "";
     const flavour = flavourOf(game, pair, tally, winner);
     const reduced = motionLevel() !== "full";
-    setSettled({ step: before.step, pair, tally, winner, flavour, until: Date.now() + (reduced ? 900 : SETTLE_MS) });
+    setSettled({ step: before.step, pair, tally, winner, flavour, until: roomNow() + (reduced ? 900 : SETTLE_MS) });
     let line = closedText(winner === "" ? null : oneLine(textOf(winner), 60), tally, flavour);
     if (gameDone(game)) {
       if (game.mode === "bracket") { const champ = bracketOf(game.cards, game.won).champion; if (champ) line += ` “${oneLine(textOf(champ), 60)}” wins the bracket.`; }
@@ -179,7 +180,7 @@ export function GameStage(props: GameStageProps) {
   }, [game?.starts, game?.step, game?.over]);
   useEffect(() => {
     if (!settled) return;
-    const t = setTimeout(() => setSettled(null), Math.max(0, settled.until - Date.now()));
+    const t = setTimeout(() => setSettled(null), Math.max(0, settled.until - roomNow()));
     return () => clearTimeout(t);
   }, [settled]);
 

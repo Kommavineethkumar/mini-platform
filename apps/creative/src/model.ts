@@ -333,7 +333,8 @@ export const MAX_BUDGET = 20;
 export interface VoteRules { votes: number; hidden: boolean }
 export const FREE_VOTES: VoteRules = { votes: 0, hidden: false };
 
-export interface Entry<T> { id: string; value: T }
+/** `at`: when the portal last took it, where the room says. */
+export interface Entry<T> { id: string; value: T; at?: number }
 
 // ---------------------------------------------------------------- validation
 

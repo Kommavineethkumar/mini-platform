@@ -10,6 +10,7 @@
 // Only the person who started a game moves it on by itself (when time is up, or everyone here has picked); anyone who
 // runs the session can press Next or end it.
 import type { Board, CardView, Entry, Item, Person } from "./model";
+import { inRoomTime } from "./roomTime";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const GAMES_SETTING = "labsGames";
@@ -245,7 +246,7 @@ export const gameDone = (g: Game): boolean => g.step >= totalOf(g);
 
 /** The session's game, read from its room: null when there is none or it cannot be read. */
 export function gameOf(entries: Iterable<Entry<Item>>): Game | null {
-  for (const e of entries) if (e.id === GAME_ID && (e.value as { t?: unknown }).t === "game") return e.value as unknown as Game;
+  for (const e of entries) if (e.id === GAME_ID && (e.value as { t?: unknown }).t === "game") return inRoomTime(e.value as unknown as Game, e.at);
   return null;
 }
 

@@ -12,6 +12,7 @@ import {
 } from "./breakout";
 import { focusLost } from "./keepFocus";
 import type { Board, Entry, Item, Person } from "./model";
+import { roomNow } from "./roomClock";
 import "./breakout.css";
 
 
@@ -28,12 +29,12 @@ const MAX_WAIT = 2 ** 31 - 1;
 /** Whether the tables are on, drawn again only when they start or end: the bar's own clock ticks without the board. */
 export function useBreakoutLive(b: Breakout | null): boolean {
   const [, tick] = useState(0);
-  const now = Date.now();
+  const now = roomNow();
   const live = breakoutOn(b, now);
   const next = b === null ? null : now < b.starts ? b.starts : now < b.ends ? b.ends : null;
   useEffect(() => {
     if (next === null) return;
-    const t = setTimeout(() => tick((n) => n + 1), Math.min(MAX_WAIT, Math.max(0, next - Date.now()) + 20));
+    const t = setTimeout(() => tick((n) => n + 1), Math.min(MAX_WAIT, Math.max(0, next - roomNow()) + 20));
     return () => clearTimeout(t);
   }, [next]);
   return live;
@@ -57,7 +58,7 @@ export function useCameBack(live: boolean, ready: boolean): number | null {
     const before = was.current;
     was.current = live;
     if (live) setAt(null);
-    else if (before === true) setAt(Date.now());
+    else if (before === true) setAt(roomNow());
   }, [live, ready]);
   return at;
 }
@@ -179,9 +180,9 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
   view: TableView; canRun: boolean; hueOf: (id: string) => number | undefined;
   onView: (v: TableView) => void; onJoin: (group: string) => void; onAddTime: () => void; onNote: (text: string) => void; onBack: () => void;
 }) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => roomNow());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const t = setInterval(() => setNow(roomNow()), 1000);
     return () => clearInterval(t);
   }, []);
   const ref = useRef<HTMLElement>(null);
@@ -211,7 +212,7 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
     heard.current = { note: b.note?.at ?? null };
     let text = "";
     if (before === null) {
-      if (Date.now() - b.starts < 5000) text = startText(b, seat, seat ? people.get(seat.id) ?? [] : [], me.id, floating);
+      if (roomNow() - b.starts < 5000) text = startText(b, seat, seat ? people.get(seat.id) ?? [] : [], me.id, floating);
     } else if (b.note && b.note.at !== before.note) text = `Note to every table: ${b.note.text}`;
     if (!text) return;
     setSaid("");
@@ -501,7 +502,7 @@ export function BreakoutHere({ bo, entries, board, here, me, canRun, ready, lane
   }, [lit]);
 
   const [closed, setClosed] = useState<number | null>(null);
-  const backShown = b !== null && !live && b.ends <= Date.now() && Date.now() - b.ends < BACK_KEEP_MS && closed !== b.starts && fills.size > 0;
+  const backShown = b !== null && !live && b.ends <= roomNow() && roomNow() - b.ends < BACK_KEEP_MS && closed !== b.starts && fills.size > 0;
   useTableMarks(lanes, live || backShown ? tables : null, arriving, lit);
 
   // What each table brought: its best card is the one with the most votes, else the first it wrote.
@@ -521,10 +522,10 @@ export function BreakoutHere({ bo, entries, board, here, me, canRun, ready, lane
 
   const start = (groups: Group[], minutes: number, question: string) => {
     onSetupClose();
-    write(BREAKOUT_ID, newBreakout(groups, minutes, me, Date.now(), question), BREAKOUT_FAILED);
+    write(BREAKOUT_ID, newBreakout(groups, minutes, me, roomNow(), question), BREAKOUT_FAILED);
   };
   const change = (next: (b: Breakout) => Breakout) => { if (b) write(BREAKOUT_ID, next(b), BREAKOUT_FAILED); };
-  const join = (group: string) => write(joinId(me.id), { t: "bjoin", group, by: { id: me.id, name: me.name }, at: Date.now() }, JOIN_FAILED);
+  const join = (group: string) => write(joinId(me.id), { t: "bjoin", group, by: { id: me.id, name: me.name }, at: roomNow() }, JOIN_FAILED);
 
   return (
     <>
@@ -532,13 +533,13 @@ export function BreakoutHere({ bo, entries, board, here, me, canRun, ready, lane
       {live && b && (
         <BreakoutBar b={b} seat={bo.seat} people={bo.people} fills={fills} me={me} view={bo.view} canRun={canRun} hueOf={hueOf}
           onView={bo.visit} onJoin={join}
-          onAddTime={() => change((x) => addTime(x, me, Date.now()))}
-          onNote={(text) => change((x) => withNote(x, text, me, Date.now()))}
-          onBack={() => change((x) => bringBack(x, me, Date.now()))} />
+          onAddTime={() => change((x) => addTime(x, me, roomNow()))}
+          onNote={(text) => change((x) => withNote(x, text, me, roomNow()))}
+          onBack={() => change((x) => bringBack(x, me, roomNow()))} />
       )}
       {backShown && b && (
         <BreakoutBack key={b.starts} b={b} brought={brought} fills={fills} fresh={cameBack !== null} hueOf={hueOf}
-          onLight={(group) => setLit({ group, at: Date.now() })} onClose={() => setClosed(b.starts)} />
+          onLight={(group) => setLit({ group, at: roomNow() })} onClose={() => setClosed(b.starts)} />
       )}
     </>
   );

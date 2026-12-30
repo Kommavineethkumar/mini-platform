@@ -12,6 +12,7 @@
 //   the order they were written, and the session hears it once: "The round is over. 7 cards from 3 people turned over."
 // Face down is a courtesy, not a lock: the cards are in the session as always, and anyone with the lab off sees them.
 import type { Card, Entry, Item, Person } from "./model";
+import { inRoomTime, writtenAt } from "./roomTime";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const ROUND_SETTING = "labsRound";
@@ -42,7 +43,7 @@ export function roundProblem(x: Record<string, unknown>): string | null {
 
 /** The session's round, read from its room: null when there is none or it cannot be read. */
 export function roundOf(entries: Iterable<Entry<Item>>): Round | null {
-  for (const e of entries) if (e.id === ROUND_ID && e.value.t === "round") return e.value;
+  for (const e of entries) if (e.id === ROUND_ID && e.value.t === "round") return inRoomTime(e.value, e.at);
   return null;
 }
 
@@ -57,10 +58,11 @@ export const finished = (r: Round, by: Person, now: number): Round => ({ t: "rou
 
 /** A card someone else wrote while the round is on: it stays face down for this person until the round is over. A card an
  *  app wrote is not anyone's writing, and a card written before the round (even if edited during it) was already read. */
-export function isFaceDown(card: Card, r: Round, me: string, mine = false): boolean {
+export function isFaceDown(card: Card, r: Round, me: string, mine = false, taken?: number): boolean {
   // Names off (Labs): a card with no name is someone's writing too; `mine` says it is this person's own.
   const others = card.by !== undefined ? card.by.id !== me : card.anon === true && !mine;
-  return others && card.at >= r.starts && card.at < r.ends;
+  const at = writtenAt(card.at, taken);
+  return others && at >= r.starts && at < r.ends;
 }
 
 /** One face-down card, as much as the pile may tell: its lane, who wrote it and when. Never its words. */
@@ -75,7 +77,7 @@ export function downOf(entries: Iterable<Entry<Item>>, r: Round | null, me: stri
   const out: Down[] = [];
   for (const e of entries) {
     const v = e.value;
-    if (v.t === "card" && isFaceDown(v, r, me, mine?.has(e.id))) out.push({ id: e.id, lane: v.lane, by: v.by?.name ?? "", at: v.at });
+    if (v.t === "card" && isFaceDown(v, r, me, mine?.has(e.id), e.at)) out.push({ id: e.id, lane: v.lane, by: v.by?.name ?? "", at: v.at });
   }
   return out.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

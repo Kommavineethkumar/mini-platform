@@ -10,6 +10,7 @@ import {
 } from "./hostPlan";
 import { useLanes } from "./lanesHere";
 import type { Kind, Person } from "./model";
+import { roomNow } from "./roomClock";
 import "./SessionPlan.css";
 
 /** Creative's `labsHostPlan` setting, followed live; off when Creative is not hosted. */
@@ -27,11 +28,11 @@ export function calledLane(plan: Plan | null): string | null {
 
 /** The time now, once a second while `on`. */
 function useSecond(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => roomNow());
   useEffect(() => {
     if (!on) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    setNow(roomNow());
+    const t = setInterval(() => setNow(roomNow()), 1000);
     return () => clearInterval(t);
   }, [on]);
   return now;
@@ -70,7 +71,7 @@ export function HostPlan({ live, plan, kind, me, write }: HostPlanProps): JSX.El
   const snap = useLiveSession(live);
   const running = snap?.phase === "live";
   const host = !!snap?.canControl;
-  const w = plan ? whereOf(plan, Date.now()) : null;
+  const w = plan ? whereOf(plan, roomNow()) : null;
   const now = useSecond(running && !!w?.step);
   const said = useMovedSaid(running ? plan : null);
   const [editing, setEditing] = useState(false);
@@ -97,7 +98,7 @@ export function HostPlan({ live, plan, kind, me, write }: HostPlanProps): JSX.El
         <Button size="sm" icon="list" onClick={() => setEditing(true)}>Plan the steps</Button>
         <span class="muted">Lay the session out in a few steps, then move everyone through them.</span>
         {editing && <PlanEditor kind={kind} steps={usualSteps(kind)} fresh onClose={() => setEditing(false)}
-          onSave={(steps) => { setEditing(false); write(newPlan(steps, me, Date.now())); }} />}
+          onSave={(steps) => { setEditing(false); write(newPlan(steps, me, roomNow())); }} />}
       </section>
     );
   }
@@ -105,7 +106,7 @@ export function HostPlan({ live, plan, kind, me, write }: HostPlanProps): JSX.El
   const where = whereOf(plan, now);
   const total = plan.steps.reduce((n, s) => n + s.minutes, 0);
   const move = (index: number, from: Plan = plan): void => {
-    const next = goTo(from, index, me, Date.now());
+    const next = goTo(from, index, me, roomNow());
     write(next);
     const step = next.steps[next.now];
     // The step's clock is the live session's countdown, so the live bar shows it where it always shows the time left.
@@ -115,7 +116,7 @@ export function HostPlan({ live, plan, kind, me, write }: HostPlanProps): JSX.El
   // live bar's countdown) starts again, or stops when the plan has run out of steps.
   const save = (steps: PlanStep[]): void => {
     setEditing(false);
-    const next = withSteps(plan, steps, me, Date.now());
+    const next = withSteps(plan, steps, me, roomNow());
     const was = plan.steps[plan.now];
     const step = next.steps[next.now];
     if (step && (next.since !== plan.since || step.minutes !== was?.minutes)) { move(next.now, next); return; }

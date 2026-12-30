@@ -19,6 +19,7 @@
 // One entry under `WARMUP_ID` holds the warm-up; each person's answer is an entry of its own, under an id made of the
 // warm-up's key and the person, so two people answering at once never collide and answering again changes your answer.
 import type { Card, Entry, Kind, Person } from "./model";
+import { inRoomTime } from "./roomTime";
 
 /** Creative's own Labs switch, in its manifest (default off). */
 export const WARMUP_SETTING = "labsWarmups";
@@ -125,7 +126,7 @@ export const answerAt = (id: string, a: { key: string; by: Person; n?: number })
 
 /** The session's warm-up, read from its room: null when there is none. */
 export function warmupOf(entries: Iterable<Entry<{ t: string }>>): Warmup | null {
-  for (const e of entries) if (e.id === WARMUP_ID && e.value.t === "warmup") return e.value as Warmup;
+  for (const e of entries) if (e.id === WARMUP_ID && e.value.t === "warmup") return inRoomTime(e.value as Warmup, e.at);
   return null;
 }
 

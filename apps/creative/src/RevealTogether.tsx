@@ -6,6 +6,7 @@ import { Button, Icon, motionLevel, peerHue, peerInitials } from "@mini/kit";
 import { mini, type LiveSession } from "@mini/sdk";
 import { liveExtra, setLiveExtra } from "./liveExtra";
 import type { Entry, Item, Person } from "./model";
+import { roomNow } from "./roomClock";
 import type { Room } from "./rooms";
 import type { Round } from "./round";
 import {
@@ -138,14 +139,14 @@ const MAX_WAIT = 2 ** 31 - 1;
 /** The shared count over the board in a round's last three seconds. Everyone counts to the stored end, so the numbers
  *  change together on every screen. */
 export function RevealCount({ round }: { round: Round }) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => roomNow());
   const n = countAt(round, now);
   useEffect(() => {
-    const left = round.ends - Date.now();
+    const left = round.ends - roomNow();
     if (left <= 0) return;
     // Sleep until the count starts, then wake a few times a second until the end.
     const wait = n === null ? Math.min(MAX_WAIT, Math.max(0, left - 3000)) : 100;
-    const t = setTimeout(() => setNow(Date.now()), wait);
+    const t = setTimeout(() => setNow(roomNow()), wait);
     return () => clearTimeout(t);
   }, [round, now, n]);
   if (n === null) return null;

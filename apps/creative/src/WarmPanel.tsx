@@ -8,6 +8,7 @@ import { mini, type LiveSession } from "@mini/sdk";
 import { clockText, leftText } from "./round";
 import { useLanes } from "./lanesHere";
 import type { Kind } from "./model";
+import { roomNow } from "./roomClock";
 import {
   answeredText, cloudOf, deal, endOf, foldWord, dealProblem, GAME_HINT, GAME_ICON, GAME_NAME, GAME_OPTIONS, GAME_SECONDS, leanOf, namesText,
   penOf, RESULT_LANE, resultBody, resultCardId, sprintOf, tallyOf, TURN_MS, WARM_LIMITS, warmOn, warmupLab, withMe, withMeText, type Game, type WarmAnswer, type Warmup,
@@ -28,13 +29,13 @@ const MAX_WAIT = 2 ** 31 - 1;
  *  Pass the pen ends with its last turn, which its lines can bring sooner than its time. */
 export function useWarmLive(w: Warmup | null, answers: readonly WarmAnswer[] = []): boolean {
   const [, tick] = useState(0);
-  const now = Date.now();
+  const now = roomNow();
   const end = w === null ? 0 : endOf(w, answers);
   const live = warmOn(w, now, end);
   const next = w === null ? null : now < w.starts ? w.starts : now < end ? end : null;
   useEffect(() => {
     if (next === null) return;
-    const t = setTimeout(() => tick((n) => n + 1), Math.min(MAX_WAIT, Math.max(0, next - Date.now()) + 20));
+    const t = setTimeout(() => tick((n) => n + 1), Math.min(MAX_WAIT, Math.max(0, next - roomNow()) + 20));
     return () => clearTimeout(t);
   }, [next]);
   return live;
@@ -42,14 +43,14 @@ export function useWarmLive(w: Warmup | null, answers: readonly WarmAnswer[] = [
 
 /** The time now, once a second while `on`. */
 function useNow(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => roomNow());
   useEffect(() => {
     if (!on) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    setNow(roomNow());
+    const t = setInterval(() => setNow(roomNow()), 1000);
     return () => clearInterval(t);
   }, [on]);
-  return on ? now : Date.now();
+  return on ? now : roomNow();
 }
 
 // ---------------------------------------------------------------- dealing one

@@ -11,6 +11,7 @@
 // - the host moves on with one button that says where to ("Next: Decide"), and the room hears the move once.
 // "Only the host moves it" is a courtesy, as everything about the host is in the live layer: nothing hangs on it.
 import { isLaneId } from "./laneItems";
+import { inRoomTime } from "./roomTime";
 import { LANES, type Entry, type Item, type Kind, type Lane, type Person } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
@@ -63,7 +64,7 @@ export function planProblem(x: Record<string, unknown>): string | null {
 
 /** The session's plan, read from its room: null when there is none. */
 export function planOf(entries: Iterable<Entry<Item>>): Plan | null {
-  for (const e of entries) if (e.id === PLAN_ID && e.value.t === "plan") return e.value;
+  for (const e of entries) if (e.id === PLAN_ID && e.value.t === "plan") return inRoomTime(e.value, e.at);
   return null;
 }
 

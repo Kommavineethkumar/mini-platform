@@ -194,6 +194,7 @@ import { CARD_GONE, takeLanding } from "./landing";
 import { useKeepCameTo } from "./cameTo";
 import { useLanding, useLooked } from "./WaitingLine";
 import { lateIn, lookedTo, numbered } from "./late";
+import { roomNow, useRoomClock } from "./roomClock";
 import { lookedAt } from "./waitingFor";
 import { ASK_TO_LOOK, CardLooks, SessionLooks, useAskToLook } from "./CardLooks";
 import { LooksProvider, useLooks } from "./useLooks";
@@ -2869,6 +2870,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [launchOpen, setLaunchOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const inkOn = useInkLab();
+  // Rounds, tables, games and cards go by one clock, whatever the clock of this computer says (roomClock.ts).
+  useRoomClock(room, me.id, rs.entries, saveState);
   const round = useMemo(() => (roundLabOn ? roundOf(rs.entries) : null), [roundLabOn, rs.entries]);
   // Game modes (Labs; games.ts): the game being played, and the sheet that starts one.
   const gamesOn = useGamesLab();
@@ -2883,7 +2886,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const { mine: mineAnon, remember: rememberAnon } = useMineAnon(opening.session);
   const mineAnonRef = useRef(mineAnon);
   mineAnonRef.current = mineAnon;
-  const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, Date.now(), mineAnon) : NO_DOWN), [roundLive, rs.entries, round, me.id, mineAnon]);
+  const down = useMemo(() => (roundLive ? downOf(rs.entries, round, me.id, roomNow(), mineAnon) : NO_DOWN), [roundLive, rs.entries, round, me.id, mineAnon]);
   // Keep the room calm (Labs for the host's tools; calm.ts, CalmRoom.tsx): what the host hid or paused is left out of the
   // board on every screen, and a lane the host locked takes no changes from anyone else.
   const calm = useCalm({ room, entries: rs.entries, live, me, readOnly: rs.readOnly });
@@ -2959,10 +2962,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const warmWaiting = useLiveWaiting(warmLabOn ? live : null, opening.starts !== undefined);
   // An over warm-up's result stays above the board for a while, then goes by itself.
   const [, warmTick] = useState(0);
-  const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || Date.now() < warmEnd + RESULT_MS);
+  const warmShown = warm !== null && warmClosed !== warm.key && (warmLive || roomNow() < warmEnd + RESULT_MS);
   useEffect(() => {
     if (!warm || warmLive || !warmShown) return;
-    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warmEnd + RESULT_MS - Date.now()) + 20);
+    const t = setTimeout(() => warmTick((n) => n + 1), Math.max(0, warmEnd + RESULT_MS - roomNow()) + 20);
     return () => clearTimeout(t);
   }, [warm, warmEnd, warmLive, warmShown]);
   // While a session runs, everyone sees the lanes of the kind it was started as.
@@ -4144,7 +4147,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     // A card about a part keeps it only while a lab that offers it is on (the chip that offered it is gone otherwise): Trail's,
     // or in a build session Build an app together's, whose stage points at parts too.
     const keep = about && (() => { try { return trailLab(mini.settings) || (togetherHere.current && togetherLab(mini.settings)); } catch { return false; } })();
-    const at = Math.max(Date.now(), lastAdd.current + 1);
+    const at = Math.max(roomNow(), lastAdd.current + 1);
     lastAdd.current = at;
     // Words that are only the link to a record of this workspace are that record.
     const linked = given || media || from || r.scope.kind === "personal" || r.scope.sharedFrom || !sharedHere() ? null : pastedRecord(said, r.scope.workspaceId);
@@ -4736,7 +4739,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const bringLast = () => {
     const r = room, from = last.offer;
     if (!r || r.readOnly || !from || from.cards.length === 0 || r.get(LAST_ID)) return;
-    const at = Math.max(Date.now(), lastAdd.current + 1), scope = r.scope.key, into = opening.session;
+    const at = Math.max(roomNow(), lastAdd.current + 1), scope = r.scope.key, into = opening.session;
     const made = broughtCards(from, me, at), old = new Map(made.map((m, i) => [m.id, from.cards[i]?.id ?? ""]));
     lastAdd.current = at + made.length;
     // On a phone the lane they go to is brought into sight.
@@ -4914,7 +4917,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setBringing(false);
     const r = room, self = r?.scope.self ?? ctxRef.current.me;
     if (!r || r.readOnly || cards.length === 0) return;
-    const at = Math.max(Date.now(), lastAdd.current + 1);
+    const at = Math.max(roomNow(), lastAdd.current + 1);
     lastAdd.current = at + cards.length;
     // Names off (Labs): they go in with no name, as a card written here would.
     const off = namesOffIn(ctxRef.current.entries);
@@ -5324,7 +5327,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r) return;
     track(r.update(LOOK_ID, newLook(look, ctxRef.current.me, Date.now()))).then(() => retried(LOOK_ID, LOOK_FAILED), failed(LOOK_FAILED, LOOK_ID));
   }, [failed, retried, track]);
-  const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, Date.now()));
+  const startRound = (minutes: number) => setRound(newRound(minutes, ctxRef.current.me, roomNow()));
   // Breakout groups (Labs): the breakout is one entry written whole by whoever runs the session; a person moving to a
   // table writes their own entry.
   const [boSetup, setBoSetup] = useState(false);
@@ -5410,21 +5413,21 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const warmOfferPeople = useMemo(() => [...new Map(peers.filter((p) => p.id && p.id !== me.id).map((p) => [p.id, { id: p.id, name: p.name, hue: p.hue }])).values()], [peers, me.id]);
   const startWarm = useCallback((game: Game, ask: string, options: string[]) => {
     setWarmDealing(null);
-    setWarm(newWarmup(game, ask, options, ctxRef.current.me, Date.now(), warmKey(Math.random(), Math.random()), warmHere));
+    setWarm(newWarmup(game, ask, options, ctxRef.current.me, roomNow(), warmKey(Math.random(), Math.random()), warmHere));
   }, [setWarm, warmHere]);
-  const finishWarm = useCallback(() => { if (warm) setWarm(finishedWarm(warm, ctxRef.current.me, Date.now())); }, [warm, setWarm]);
+  const finishWarm = useCallback(() => { if (warm) setWarm(finishedWarm(warm, ctxRef.current.me, roomNow())); }, [warm, setWarm]);
   const answerWarm = useCallback((a: WarmGive) => {
     const { room: r, me: self } = ctxRef.current;
     if (!r || !warm) return;
     // A line of Pass the pen is kept under its turn, so each line its writer gives is an entry of its own.
     const id = answerId(warm.key, self.id, "n" in a ? a.n : undefined);
-    track(r.update(id, { t: "warm", key: warm.key, ...a, by: self, at: Date.now() }))
+    track(r.update(id, { t: "warm", key: warm.key, ...a, by: self, at: roomNow() }))
       .then(() => retried(id, WARM_ANSWER_FAILED), failed(WARM_ANSWER_FAILED, id));
   }, [warm, failed, retried, track]);
   const landWarm = useCallback(() => {
     const { room: r, me: self } = ctxRef.current;
     if (!r || !warm || warm.landed) return;
-    const now = Date.now();
+    const now = roomNow();
     track(r.batch([
       { op: "set" as const, id: resultCardId(warm.key), value: resultCard(warm, warmAnswers, kind, self, now) },
       { op: "set" as const, id: WARMUP_ID, value: landedWarm(warm, now) },
@@ -5434,14 +5437,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // started it, or, if they have gone, a little later by whoever runs the session now.
   const landNow = useRef(landWarm);
   landNow.current = landWarm;
-  const warmOver = warm !== null && !warmLive && Date.now() >= warmEnd;
+  const warmOver = warm !== null && !warmLive && roomNow() >= warmEnd;
   // One that nobody answered has no result, so it leaves no card behind.
   const warmGave = warmAnswers.length > 0;
   useEffect(() => {
-    if (!ready || !warm || !warmOver || !warmGave || warm.landed || rs.readOnly || Date.now() > warmEnd + RESULT_MS) return;
+    if (!ready || !warm || !warmOver || !warmGave || warm.landed || rs.readOnly || roomNow() > warmEnd + RESULT_MS) return;
     const starter = warm.by.id === me.id;
     if (!starter && !canRun) return;
-    const t = setTimeout(() => landNow.current(), Math.max(0, warmEnd + (starter ? LATE_MS : LATE_MS * 3) - Date.now()));
+    const t = setTimeout(() => landNow.current(), Math.max(0, warmEnd + (starter ? LATE_MS : LATE_MS * 3) - roomNow()));
     return () => clearTimeout(t);
   }, [ready, warm, warmEnd, warmOver, warmGave, rs.readOnly, me.id, canRun]);
   // A warm-up starting or ending is said once to everyone. One already on or over when the board loaded is not news.
@@ -5460,14 +5463,14 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     return () => clearTimeout(t);
   }, [warm?.key, warmLive, ready, warmLabOn]);
   const finishRound = useCallback(() => {
-    if (round) setRound(revealOn ? endSoon(round, ctxRef.current.me, Date.now()) : finished(round, ctxRef.current.me, Date.now()));
+    if (round) setRound(revealOn ? endSoon(round, ctxRef.current.me, roomNow()) : finished(round, ctxRef.current.me, roomNow()));
   }, [round, setRound, revealOn]);
   // Reveal together: when everyone here is done, one window (see finisherOf) ends the round on the shared count.
   const everyoneDone = revealOn && roundLive && allDone(drafters);
   useEffect(() => {
     if (!everyoneDone || !round || !canRun || finisherOf(drafters, round) !== me.id) return;
-    if (round.ends - Date.now() <= COUNT_MS + 250) return;
-    setRound(endSoon(round, ctxRef.current.me, Date.now()));
+    if (round.ends - roomNow() <= COUNT_MS + 250) return;
+    setRound(endSoon(round, ctxRef.current.me, roomNow()));
   }, [everyoneDone, round, canRun, me.id]);
   // Rewind: opens at the start of the session, so Play or the arrow keys walk it forward from the first card.
   const openRewind = () => {
@@ -5755,7 +5758,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       app: () => { void handoffNow.current.makeApp(null); },
       full: () => setFull((f) => !f),
       keys: () => openKeys(),
-      round: (n) => setRound(newRound(n, ctxRef.current.me, Date.now())),
+      round: (n) => setRound(newRound(n, ctxRef.current.me, roomNow())),
       finishRound: () => finishRound(),
     };
   }, [act, addHere, bring.open, finishRound, host, laneField, openKeys, reach, setRound, showPeopleList, showVotes, start]);
@@ -5805,7 +5808,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       canRun && rules.hidden && { key: "show-votes", rank: 1, row: <MenuItem icon="eye" onClick={menuDo(showVotes)}>{SHOW_VOTES}</MenuItem> },
       // What is running now, and its way out.
       canRun && roundLabOn && roundLive && { key: "round-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(finishRound)}>Finish the writing round</MenuItem> },
-      canRun && bo.lab && bo.live && !!bo.b && { key: "groups-end", rank: 1, row: <MenuItem icon="users" onClick={menuDo(() => { if (bo.b) writeBreakout(BREAKOUT_ID, bringTablesBack(bo.b, ctxRef.current.me, Date.now()), BREAKOUT_FAILED); })}>Bring everyone back</MenuItem> },
+      canRun && bo.lab && bo.live && !!bo.b && { key: "groups-end", rank: 1, row: <MenuItem icon="users" onClick={menuDo(() => { if (bo.b) writeBreakout(BREAKOUT_ID, bringTablesBack(bo.b, ctxRef.current.me, roomNow()), BREAKOUT_FAILED); })}>Bring everyone back</MenuItem> },
       canRun && !!sizing.round.table && { key: "size-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(sizing.round.finish)}>{STOP_SIZING}</MenuItem> },
       canRun && warmLabOn && warmLive && { key: "warm-end", rank: 1, row: <MenuItem icon="check" onClick={menuDo(finishWarm)}>Finish the warm-up</MenuItem> },
       !!live && huddleOn && inHuddle(live) && { key: "huddle-end", rank: 1, row: <MenuItem icon="logout" onClick={menuDo(() => { if (live) leaveHuddle(live); })}>Leave the huddle</MenuItem> },
