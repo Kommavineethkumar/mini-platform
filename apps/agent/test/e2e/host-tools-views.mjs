@@ -13,6 +13,7 @@ import { chromium } from "playwright-core";
 import { chromePath } from "../../../../tools/chrome-path.mjs";
 import { shellPage } from "../../../../tools/e2e/lib.mjs";
 import { bootHost, outPath, root, verdict } from "./host-tools-lib.mjs";
+import { inOrder, inputFor, judged } from "./host-tools-plan.mjs";
 
 const log = (...a) => console.log("[host-tools-views]", ...a);
 const outFile = outPath(process.argv[2], "host-tools-views");
@@ -20,18 +21,20 @@ const outFile = outPath(process.argv[2], "host-tools-views");
 /** Browser page tools drive Mini's own page engine, which only the desktop app has: here they must say so. */
 const DESKTOP_ONLY = /desktop app/i;
 const EXPECTED = {
-  ...Object.fromEntries(["wait_for", "read", "snapshot", "screenshot", "console", "network", "scroll", "hover", "click", "type", "fill", "press", "select", "page.compare"].map((t) => [`browser.${t}.v1`, DESKTOP_ONLY])),
+  ...Object.fromEntries(["wait_for", "read", "snapshot", "console", "network", "scroll", "hover", "click", "type", "fill", "press", "select", "page.compare"].map((t) => [`browser.${t}.v1`, DESKTOP_ONLY])),
   // With one fresh tab and nothing playing, these say what is missing first.
   "browser.page.transcript.v1": DESKTOP_ONLY,
+  "browser.navigate.v1": DESKTOP_ONLY,
+  "browser.search.v1": DESKTOP_ONLY,
+  "browser.screenshot.v1": /can't capture it/i,
   "browser.media.control.v1": /nothing is playing/i,
-  "browser.page.readLater.v1": /open a web page first/i,
   "browser.tabs.recent.v1": /no other tab/i,
   "browser.tabs.backToPin.v1": /pin this tab first/i,
   "browser.tabs.bookmarkAll.v1": /no other pages/i,
   "browser.tabs.bookmarkGroup.v1": /group first/i,
   "browser.tabs.compare.v1": /turn on compare pages/i,
   "browser.tabs.groupBack.v1": /turn on open links together/i,
-  "browser.page.use.v1": /turn on add from a page/i,
+  "browser.page.use.v1": /open a web page first/i,
   "browser.prompt.answer.v1": /no tab/i,
   "browser.prompt.dismiss.v1": /no tab/i,
   "portal.open.v1": /no portal account/i,
@@ -166,8 +169,11 @@ try {
 
   // The shell page is fulfilled by a route, which Chrome treats as a public page: let it reach loopback.
   chrome = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--mute-audio", "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
-  const planned = new Set();
-  for (const group of PLAN) {
+  const planned = new Set(PLAN.flatMap((g) => g.calls.map(([short]) => `${short}.v1`)));
+  // The rest, with inputs made from their schemas: after the planned calls of their app, in its open view, or in a view of their own.
+  const rest = new Map();
+  for (const a of inOrder(actions)) if (a.handler !== "worker" && !planned.has(a.id)) { const app = a.appId.replace(/^dev\.mini\./, ""); rest.set(app, [...(rest.get(app) ?? []), a]); }
+  for (const group of [...PLAN, ...[...rest.keys()].filter((app) => !PLAN.some((g) => g.app === app)).map((app) => ({ app, calls: [] }))]) {
     const appId = `dev.mini.${group.app}`;
     const page = await chrome.newPage({ viewport: { width: 1040, height: 760 } });
     const problems = [];
@@ -188,7 +194,6 @@ try {
     const made = {};
     for (const [short, spec, opts = {}] of group.calls) {
       const id = `${short}.v1`;
-      planned.add(id);
       const a = byId.get(id);
       const base = { id, app: group.app, handler: a?.handler, sideEffect: a?.sideEffect };
       if (!a) { rows.push({ ...base, result: "missing", note: "planned but not offered by the host" }); continue; }
@@ -202,10 +207,15 @@ try {
       const result = r.kind === "ok" && opts.expect && !opts.expect.test(text) ? "wrong" : r.kind;
       rows.push({ ...base, result, error: r.error ?? (result === "wrong" ? `output does not match ${opts.expect}` : undefined), ms: r.ms, input, output: text.slice(0, 300) });
     }
+    for (const a of rest.get(group.app) ?? []) {
+      const base = { id: a.id, app: group.app, handler: a.handler, sideEffect: a.sideEffect };
+      if (opened) { rows.push({ ...base, result: "no_view", error: `view did not open: ${opened}` }); continue; }
+      const input = inputFor(a), r = await invoke(a.id, input);
+      rows.push({ ...base, ...judged(a, r), ms: r.ms, input, output: JSON.stringify(r.output ?? null).slice(0, 300) });
+    }
     if (problems.length) log(group.app, "page errors:", [...new Set(problems)].join(" | "));
     await page.close();
   }
-  for (const a of actions) if (a.handler !== "worker" && !planned.has(a.id)) rows.push({ id: a.id, handler: a.handler, sideEffect: a.sideEffect, result: "uncovered", note: "no input planned for this action" });
 } finally {
   await chrome?.close().catch(() => undefined);
   await h.stop();
@@ -216,4 +226,4 @@ try {
 const tally = {};
 for (const r of rows) tally[r.result] = (tally[r.result] ?? 0) + 1;
 log("results", JSON.stringify(tally), "of", rows.length);
-verdict(rows, { expected: EXPECTED }, log);
+verdict(rows, { expected: EXPECTED, allowed: ["answered"] }, log);

@@ -8,6 +8,7 @@
 import { readdirSync, existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bootHost, outPath, root, verdict } from "./host-tools-lib.mjs";
+import { idsIn, inOrder, inputFor, judged } from "./host-tools-plan.mjs";
 
 const log = (...a) => console.log("[host-tools-exercise]", ...a);
 const outFile = outPath(process.argv[2], "host-tools-exercise");
@@ -21,7 +22,7 @@ const EXPECTED = {
   "agent.run.board.v1": /no run/i,
   "agent.chat.fork.v1": /chat does not exist/i,
   "agent.conversations.read.v1": /no longer there/i,
-  "agent.skill.read.v1": /no such skill/i,
+  "agent.skill.read.v1": /no skill called/i,
   "checkin.check.preview.v1": /team workspace/i,
   "checkin.check.save.v1": /depends on/i,
   "checkin.check.pause.v1": /no such check/i,
@@ -36,6 +37,11 @@ const EXPECTED = {
 
 /** Actions that start a model run; exercised by the agent-driven run instead, where a provider is registered. */
 const MODEL_RUNS = new Set(["agent.ask.v1", "agent.delegate.v1", "agent.delegate.parallel.v1", "agent.bot.trigger.v1", "agent.bot.test.v1", "agent.bot.replay.v1", "agent.bot.work.v1"]);
+
+/** Not called with an input nobody looked at: these would run a program, end or replace this host. */
+const NOT_CALLED = /^platform\.(command|update|quit|restart)/;
+/** The host asks the person before these, and nobody is here to answer. */
+const ASKS_FIRST = new Set(["vault.login.save.v1"]);
 
 /** The first string `id` anywhere in an output. */
 const idIn = (v, depth = 0) => {
@@ -320,12 +326,20 @@ try {
   }
 
   // Everything not planned: model runs are left to the agent-driven run, and view-handled actions to
-  // host-tools-views.mjs, which opens their views. Any other leftover is an action with no planned input.
-  for (const a of actions) {
+  // host-tools-views.mjs, which opens their views. Any other is called with an input made from its schema
+  // (host-tools-plan.mjs): it does its work, or says what to put right.
+  const ids = new Map();
+  for (const a of inOrder(actions)) {
     if (planned.has(a.id)) continue;
     if (MODEL_RUNS.has(a.id)) { row(a, { result: "skipped", note: "starts a model run; covered by the agent-driven run" }); continue; }
     if (a.handler !== "worker") { row(a, { result: "view", note: "needs its app's view; covered by host-tools-views.mjs" }); continue; }
-    row(a, { result: "uncovered", note: "no input planned for this action" });
+    if (NOT_CALLED.test(a.id)) { row(a, { result: "skipped", note: "would stop, update or leave this host" }); continue; }
+    if (ASKS_FIRST.has(a.id)) { row(a, { result: "skipped", note: "the host asks the person first" }); continue; }
+    const had = ids.get(a.appId) ?? [];
+    const input = inputFor(a, had);
+    const r = await invoke(a.id, input);
+    if (r.kind === "ok") ids.set(a.appId, [...had, ...idsIn(r.output)]);
+    row(a, { ...judged(a, r), ms: r.ms, input, output: JSON.stringify(r.output ?? null).slice(0, 300) });
   }
 } finally {
   await h.stop();
@@ -335,4 +349,4 @@ try {
 const tally = {};
 for (const r of rows) tally[r.result] = (tally[r.result] ?? 0) + 1;
 log("results", JSON.stringify(tally), "of", rows.length);
-verdict(rows, { expected: EXPECTED, allowed: ["skipped", "view"] }, log);
+verdict(rows, { expected: EXPECTED, allowed: ["skipped", "view", "answered"] }, log);

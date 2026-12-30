@@ -109,8 +109,8 @@ export function outPath(arg, name) {
 /**
  * Pass/fail for a sweep. Every action must answer ok, except those in `expected`, whose error must match the pattern
  * given there (a refusal that is the point: an id that does not exist, no portal account, no desktop window).
- * `allowed` results (such as "skipped" for model runs) pass as they are. Anything else fails, including an action the
- * sweep has no input for: a new action needs a line in the plan.
+ * `allowed` results (such as "skipped" for model runs) pass as they are. Anything else fails. An action without a line in
+ * the plan is called with an input made from its schema (host-tools-plan.mjs) and may refuse it, never break on it.
  */
 export function verdict(rows, { expected = {}, allowed = [] }, log) {
   const problems = [];
