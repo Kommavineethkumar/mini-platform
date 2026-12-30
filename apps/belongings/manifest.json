@@ -1220,6 +1220,10 @@
       "input": {
         "type": "object",
         "properties": {
+          "on": {
+            "type": "string",
+            "description": "The day it went: YYYY-MM-DD, “today” (the default) or “yesterday”"
+          },
           "id": {
             "type": "string",
             "description": "The thing's id, when you have it from another answer"
@@ -1890,6 +1894,11 @@
       "input": {
         "type": "object",
         "properties": {
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For Undo only: where the photo stood before, counted from 0"
+          },
           "id": {
             "type": "string",
             "description": "The thing's id, when you have it from another answer"

@@ -214,6 +214,50 @@ describe("photos", () => {
   });
 });
 
+describe("an undo puts back all of it", () => {
+  it("the order of the photos, after another one was shown first", async () => {
+    const { id } = await add("Fridge"), ids: string[] = [], photos = () => (host.kv.get(`thing:${id}`) as { photos: string[] }).photos;
+    for (const m of ["A1", "B2", "C3"]) ids.push((await addPhoto(id, m)).photo);
+    const [a = "", b = "", c = ""] = ids, first = await run("belongings.photo.first.v1", { id, photo: c });
+    expect(photos()).toEqual([c, a, b]);
+    const back = await run("belongings.photo.first.v1", first.undo?.input as never);
+    expect([photos(), cover(id)]).toEqual([[a, b, c], "1s"]);
+    await undo(back.undo);
+    expect([photos(), cover(id)]).toEqual([[c, a, b], "3s"]);
+  });
+  it("the day something was sold, when “I have it again” is taken back later", async () => {
+    const { id } = await add("TV"); await run("belongings.gone.v1", { id });
+    const was = await get(id);
+    host.clock.advance(9 * 86_400_000);
+    await undo((await run("belongings.gone.v1", { id, gone: false })).undo);
+    expect((await get(id)).gone).toBe(was.gone);
+  });
+  it("a loan that was taken off something marked as gone", async () => {
+    const { id } = await add("Drill"); await run("belongings.lend.v1", { id, to: "Ana" }); await run("belongings.gone.v1", { id });
+    const was = await get(id);
+    await undo((await run("belongings.returned.v1", { id, mistake: true })).undo);
+    expect(await get(id)).toEqual(was);
+    await run("belongings.returned.v1", { id });
+    await expect(run("belongings.lend.v1", { id, to: "Bo" })).rejects.toThrow("marked sold or gone");
+  });
+  it("but not a loan over the next one to the same person", async () => {
+    const { id } = await add("Drill"); await run("belongings.lend.v1", { id, to: "Ana", since: "2026-12-20" });
+    const back = await run("belongings.returned.v1", { id });
+    host.clock.advance(5 * 86_400_000);
+    await run("belongings.lend.v1", { id, to: "Ana" });
+    const now = await get(id);
+    await expect(undo(back.undo)).rejects.toThrow("was changed again since");
+    expect(await get(id)).toEqual(now);
+  });
+  it("a price with the cents it had, after the currency changed to one without", async () => {
+    const { id } = await add("Lamp", { price: 12.5 }); await run("belongings.currency.set.v1", { currency: "JPY" });
+    const was = await get(id);
+    await undo((await run("belongings.update.v1", { id, price: 3000 })).undo);
+    expect(await get(id)).toEqual(was);
+    await expect(run("belongings.update.v1", { id, price: 12.5 })).rejects.toThrow("Give the price as a number");
+  });
+});
+
 describe("a photo that is brought back", () => {
   it("stands where it was, and one removed before its place was kept stands at the end", async () => {
     const { id } = await add("Fridge"), ids: string[] = [];

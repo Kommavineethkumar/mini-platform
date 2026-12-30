@@ -11,6 +11,7 @@ import { thingDates } from "./forSchedule";
 import { comingWidget, findScreen } from "./glances";
 import { addPart, addPhoto, imports, PART_MAX, takeBackImport } from "./importRun";
 import { insuranceList, type InsuranceList } from "./insurance";
+import { FINEST } from "./money";
 import type { GivenThing } from "./listFile";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
@@ -19,7 +20,7 @@ import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type SharedList, sharedList, type TeamCopy, teamLinks } from "./teamGlance";
 import {
-  borrowersOf, compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
+  borrowersOf, compareNames, findByName, giveBack, lend, newThing, parsePast, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -38,12 +39,12 @@ export type Actions = {
   "belongings.update.v1": { input: ThingFields & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "belongings.lend.v1": { input: Which & LendFields & { change?: boolean; expected?: Record<string, unknown> }; output: Changed };
   "belongings.returned.v1": { input: Which & { on?: string; mistake?: boolean; /** For a widget's button: the loan its row showed. */ loan?: { to: string; since: string } }; output: Changed };
-  "belongings.gone.v1": { input: Which & { gone?: boolean }; output: Changed };
+  "belongings.gone.v1": { input: Which & { gone?: boolean; /** The undo's: since when it was gone. */ on?: string }; output: Changed };
   "belongings.delete.v1": { input: Which; output: { name: string; undo: Undo } };
   "belongings.insurance.v1": { input: Record<string, never>; output: InsuranceList & { currency: string } };
   "belongings.list.v1": { input: Record<string, never>; output: ThingList };
   "belongings.photo.add.v1": { input: { id: string; photo: string; thumb: string }; output: Changed & { photo: string } };
-  "belongings.photo.first.v1": { input: PhotoOf; output: Changed };
+  "belongings.photo.first.v1": { input: PhotoOf & { /** The undo's: where it stood, counted from 0. */ at?: number }; output: Changed };
   "belongings.photo.remove.v1": { input: PhotoOf; output: Changed };
   "belongings.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
   "belongings.restore.v1": { input: { id: string }; output: { name: string; undo: Undo } };
@@ -228,13 +229,13 @@ export default defineWorker<Actions>({
 
   async "belongings.update.v1"(input, ctx) {
     const day = today(), { id, expected, ...fields } = input ?? {}, { code } = await currencyIn(ctx);
-    const { before, after } = await change(ctx, id, (t) => { asLeft(t, expected, fieldsBefore(t, fields, day)); return withFields(t, fields, day, code); });
+    const { before, after } = await change(ctx, id, (t) => { asLeft(t, expected, fieldsBefore(t, fields, day)); return withFields(t, fields, day, expected === undefined ? code : FINEST); });
     return { thing: rowOf(after, day), undo: { action: "belongings.update.v1", input: { id, ...fieldsBefore(before, fields, day), expected: leftAs(fieldsBefore(after, fields, day)) }, title: `Change ${quoted(before.name)} back` } };
   },
 
   async "belongings.lend.v1"(input, ctx) {
     const day = today();
-    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => { asLeft(t, input.expected, t.loan ?? {}); return lend(t, input, input.change === true, day); });
+    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => { asLeft(t, input.expected, t.loan ?? {}); return lend(t, input, input.change === true, day, input.expected !== undefined && !t.loan); });
     const { id, name, loan } = after;
     return {
       thing: rowOf(after, day),
@@ -252,15 +253,15 @@ export default defineWorker<Actions>({
       if (shown && t.loan && (t.loan.to !== shown.to || t.loan.since !== shown.since)) throw problem(`${quoted(t.name)} was lent out again since, so it stays lent.`, "conflict");
       return giveBack(t, input.on, input.mistake === true, day);
     });
-    return { thing: rowOf(after, day), undo: { action: "belongings.lend.v1", input: { id: after.id, ...before.loan }, title: `${quoted(after.name)} is still lent to ${before.loan?.to}` } };
+    return { thing: rowOf(after, day), undo: { action: "belongings.lend.v1", input: { id: after.id, ...before.loan, expected: { to: null } }, title: `${quoted(after.name)} is still lent to ${before.loan?.to}` } };
   },
 
   async "belongings.gone.v1"(input, ctx) {
-    const day = today(), gone = input?.gone !== false;
-    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => { const { gone: was, ...rest } = t; return gone ? { ...rest, gone: was ?? day } : rest; });
+    const day = today(), gone = input?.gone !== false, on = input?.on === undefined ? day : parsePast(input.on, day, "the day it went");
+    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => { const { gone: was, ...rest } = t; return gone ? { ...rest, gone: was ?? on } : rest; });
     return {
       thing: rowOf(after, day),
-      ...(!!before.gone === gone ? {} : { undo: { action: "belongings.gone.v1", input: { id: after.id, gone: !gone }, title: gone ? `You still have ${quoted(after.name)}` : `${quoted(after.name)} is sold or gone` } }),
+      ...(!!before.gone === gone ? {} : { undo: { action: "belongings.gone.v1", input: { id: after.id, gone: !gone, ...(gone ? {} : { on: before.gone }) }, title: gone ? `You still have ${quoted(after.name)}` : `${quoted(after.name)} is sold or gone` } }),
     };
   },
 
@@ -302,11 +303,10 @@ export default defineWorker<Actions>({
   async "belongings.photo.first.v1"(input, ctx) {
     const { before, after } = await change(ctx, input?.id, async (t) => {
       if (!t.photos.includes(input.photo)) throw problem("That photo is not there any more.", "not_found");
-      const photos = [input.photo, ...t.photos.filter((p) => p !== input.photo)];
+      const others = t.photos.filter((p) => p !== input.photo), at = Number.isInteger(input.at) && Number(input.at) > 0 ? Number(input.at) : 0, photos = [...others.slice(0, at), input.photo, ...others.slice(at)];
       return [{ ...t, photos }, await coverFor(ctx, t, photos)];
     });
-    const [was] = before.photos;
-    return { thing: rowOf(after, today()), undo: { action: "belongings.photo.first.v1", input: { id: after.id, photo: was }, title: `Show the photo of ${quoted(after.name)} from before` } };
+    return { thing: rowOf(after, today()), undo: { action: "belongings.photo.first.v1", input: { id: after.id, photo: input.photo, at: before.photos.indexOf(input.photo) }, title: `Show the photo of ${quoted(after.name)} from before` } };
   },
 
   async "belongings.photo.remove.v1"(input, ctx) {

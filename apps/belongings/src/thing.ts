@@ -158,9 +158,9 @@ export interface LendFields { to?: unknown; since?: unknown; back?: unknown }
 /**
  * Lends it, or corrects who has it and since when. With `change` false, someone else having it is refused, so a second loan never
  * hides the first. Lending again to the person who gave it back, from the same day, goes on with that loan: this is how "It's back"
- * is taken back.
+ * is taken back. `again`: a loan that was taken off is put back, whatever was marked before.
  */
-export function lend(t: Thing, f: LendFields, change: boolean, today: string): Thing {
+export function lend(t: Thing, f: LendFields, change: boolean, today: string, again = false): Thing {
   const to = line(f.to, LINE_MAX, "The name");
   if (!to) throw problem("Say who has it, like “Ana”.");
   const same = t.loan && fold(t.loan.to) === fold(to);
@@ -168,7 +168,7 @@ export function lend(t: Thing, f: LendFields, change: boolean, today: string): T
   const since = f.since === undefined || f.since === "" ? (t.loan?.since ?? today) : parsePast(f.since, today, "the day you lent it");
   const last = t.past[t.past.length - 1], goesOn = !t.loan && last?.since === since && fold(last.to) === fold(to);
   // What was lent when it was marked sold or gone can be back by mistake, too: only a new loan is refused.
-  if (t.gone && !goesOn) throw problem(`“${t.name}” is marked sold or gone. Say you have it again first.`, "conflict");
+  if (t.gone && !goesOn && !again) throw problem(`“${t.name}” is marked sold or gone. Say you have it again first.`, "conflict");
   const back = f.back === undefined ? (goesOn ? last : t.loan)?.back : f.back === "" ? undefined : parseDay(f.back, today, "the day it should be back");
   if (back && back < since) throw problem("It cannot be back before the day you lent it. Check the two dates.");
   return { ...t, loan: { to, since, ...(back ? { back } : {}) }, past: goesOn ? t.past.slice(0, -1) : t.past };

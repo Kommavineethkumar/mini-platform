@@ -6,6 +6,8 @@ import { currencyOf, isCurrency, timesUsual } from "@mini/types/currencies";
 
 export const SCALE = 3;
 const ONE = 10 ** SCALE;
+/** A currency that writes every decimal that is kept. An undo reads a price in it: it may be from before the currency changed. */
+export const FINEST = "KWD";
 /** Below this many whole units, so the total of a full list still adds up exactly. */
 export const MAX_WHOLE = 1_000_000_000;
 
