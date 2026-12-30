@@ -370,7 +370,7 @@ export function loadAhead(decks: readonly Deck[], now: At, limit: number, days: 
   for (const d of decks) {
     let left = d.fresh;
     for (let i = 0; i < days; i++) {
-      const fresh = i === 0 ? newLeft(d, now, limit) : Math.min(left, newADay(d, { ...now, day: now.day + i }, limit));
+      const fresh = i === 0 ? newLeft(d, now, limit) : Math.min(left, newADay({ ...d, fresh: left }, { ...now, day: now.day + i }, limit));
       left -= fresh;
       add(i, fresh, 2); add(i + 1, fresh);
     }

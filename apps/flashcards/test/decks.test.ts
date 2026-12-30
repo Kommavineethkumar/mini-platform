@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   byName,
   addCard, allCards, at, begin, type Book, type Card, cardIn, chunkOf, chunksFor, CHUNK_CARDS, cleanCards, cleanDeck, type Deck, DECK_CARDS_MAX, findCards, learnMore, newDeck,
-  newLeft, nextText, nextUp, pairKey, perDay, pickDeck, planAdd, readyCards, readyIn, removeCard, replaceCard, returnCard, tidy,
+  loadAhead, newLeft, nextText, nextUp, pairKey, perDay, pickDeck, planAdd, readyCards, readyIn, removeCard, replaceCard, returnCard, tidy,
 } from "../src/decks";
 import { answered, ANSWERS, isReady, learnReady, NEW_PLAN } from "../src/schedule";
 
@@ -163,5 +163,16 @@ describe("the order of decks", () => {
     expect(sorted(["Week 10", "week 2", "Week 1", "Week 02", "Week"])).toEqual(["Week", "Week 1", "week 2", "Week 02", "Week 10"]);
     expect(sorted(["Zoology", "3 a day", "Art", "12 verbs", "artist"])).toEqual(["3 a day", "12 verbs", "Art", "artist", "Zoology"]);
     expect(sorted([`Part ${"9".repeat(400)}`, `Part ${"9".repeat(401)}`, "Part 1"]).map((n) => n.length)).toEqual([6, 405, 406]);
+  });
+});
+
+describe("the cards of the days to come", () => {
+  it("a deck to be known by a day is spread evenly, as it will be shown, and tomorrow is what “Next” says", () => {
+    const { deck } = filled(100);
+    deck.by = now.day + 9;
+    const load = loadAhead([deck], now, LIMIT, 12);
+    // Ten new ones a day for ten days, and from the second day on those of the day before once more.
+    expect(load.map((d) => d.cards)).toEqual([10, 20, 20, 20, 20, 20, 20, 20, 20, 20, 10, 0]);
+    expect(loadAhead([filled(5).deck], now, LIMIT, 3).map((d) => d.cards)).toEqual([5, 5, 0]);
   });
 });
