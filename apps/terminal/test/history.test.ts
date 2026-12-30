@@ -5,6 +5,10 @@ describe("isSecretLine", () => {
   it("flags secret assignments, flags, headers and URL credentials", () => {
     for (const l of ["GITHUB_TOKEN=x", "export AWS_SECRET_ACCESS_KEY=abc", "db_password=1", "API_KEY = z", "mysql --password hunter2", "cli --token=abc", "x --api-key k", "curl -H 'Authorization: Basic abc'", "curl -H 'x: Bearer abc'", "git clone https://me:pw@github.com/a/b"]) expect(isSecretLine(l), l).toBe(true);
   });
+  it("flags a password that a command takes without a name for it, and a key that says what it is", () => {
+    for (const l of ["curl -u ava:hunter2 https://api.example", "curl --user=ava:hunter2 https://api.example", "mysql -uroot -phunter2 shop", "sshpass -p hunter2 ssh box", "gh auth login --with-token <<< ghp_abcdefghijklmnopqrstuvwxyz0123456789", "export GH=ghp_abcdefghijklmnopqrstuvwxyz0123456789", "aws configure set k AKIAIOSFODNN7EXAMPLE", "cli --pass hunter2", "openssl pkcs12 -passphrase hunter2"]) expect(isSecretLine(l), l).toBe(true);
+    for (const l of ["curl -u ava https://api.example", 'curl -u "$NAME:$PASS" https://api.example', "mysql -p shop", "mysql -u root -p", "mysql -P3306 -h db shop", "mkdir -p src/app", "ssh -p 2222 box", "git commit -m 'fix token: refresh it'", "docker run -p 80:80 web", "pass show mail"]) expect(isSecretLine(l), l).toBe(false);
+  });
   it("leaves ordinary commands alone", () => {
     for (const l of ["ls -la", "git push origin main", "echo token", "cat tokens.txt", "curl https://github.com/a/b", "git clone git@github.com:a/b"]) expect(isSecretLine(l), l).toBe(false);
   });
@@ -13,6 +17,8 @@ describe("isSecretLine", () => {
 describe("isSecretPrompt", () => {
   it("recognises echo-off prompts", () => {
     for (const l of ["Password:", "[sudo] password for v:  ", "Enter passphrase for key '/a/b':", "Verification code:", "PIN: ", "Token:"]) expect(isSecretPrompt(l), l).toBe(true);
+    // sudo, ssh and passwd in the language of the computer.
+    for (const l of ["[sudo] Passwort für ava: ", "[sudo] Mot de passe de ava : ", "[sudo] contraseña para ava: ", "[sudo] senha para ava:", "[sudo] password di ava: ", "[sudo] ava 的密码：", "[sudo] ava のパスワード:", "[sudo] пароль для ava: ", "[sudo] hasło użytkownika ava: ", "[sudo] ava के लिए पासवर्ड:", "[sudo] ava 암호:"]) expect(isSecretPrompt(l), l).toBe(true);
     for (const l of ["$ ls", "Password ok", "user@host:~$"]) expect(isSecretPrompt(l), l).toBe(false);
   });
 });
