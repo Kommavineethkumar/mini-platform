@@ -14,10 +14,15 @@ import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { safeEntryPath } from "../kept";
 import { Panel } from "../moves";
+import type { LiveScope } from "../live";
 import { heldBack, knowledgeRequestFor, SECRET_WORDS, usedWords } from "../useShared";
 
 const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
+
+// Who may read here changes with the people and the places. While that is checked the text is out of sight, so it is not checked
+// for every task that somebody moves.
+const READERS: LiveScope[] = ["members", "tree"];
 
 // A pending or refused read must not reveal text from an older Knowledge response.
 function currentRead<T>(res: Resource<T>): Resource<T> {
@@ -45,7 +50,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
   const typed = useDebounced(q);
   const term = q.trim() === "" ? null : searchTerm(typed);
 
-  const tree = useResource(() => api.knowledgeTree(org, path), [org, path]);
+  const tree = useResource(() => api.knowledgeTree(org, path), [org, path], false, READERS);
   // Only the owners and admins may read the repository status; the server refuses everyone else.
   const status = useResource(() => api.knowledgeRepo(org), [org], !manage);
   const syncing = status.data?.syncing === true;
@@ -232,7 +237,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
 function Results({ account, org, term, settling, tick, now, labels, onOpen }: { account: string; org: string; term: string; settling: boolean; tick: number; now: number; labels: Record<string, string>; onOpen: (path: string) => void }) {
   const initialTick = useRef(tick).current;
   const res = useResource(() => tick === initialTick ? api.knowledgeSearch(org, term)
-    : api.checkKnowledgeSearch(account, org, term), [account, org, term, tick]);
+    : api.checkKnowledgeSearch(account, org, term), [account, org, term, tick], false, READERS);
   if (settling) return <><p class="muted" role="status">Preparing your search…</p><SaysFound text="" /></>;
   const found = currentRead(res).data?.results.length;
   return (<>
@@ -301,7 +306,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
     const result = await api.withFreshPortalReads(() => api.knowledgeEntry(org, path));
     if (result.entry && result.entry.path !== path) throw new Error("Portal did not return the selected Knowledge entry.");
     return result;
-  }, [org, path, tick]);
+  }, [org, path, tick], false, READERS);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><Button class="pt-flush" icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>

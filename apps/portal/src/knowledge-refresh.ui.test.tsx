@@ -495,3 +495,20 @@ it.each(["nested","root"] as const)("opens only the current Knowledge entry's co
     readTree.mockRestore();
   }
 });
+
+it("keeps the open entry on the page while teammates change other things, and checks it when the people change", async () => {
+  const path = "org/long-read.md";
+  fx.trees = [tree([entry(path, 1)])];
+  fx.readEntry.mockResolvedValue({ entry: normEntry({ entry: { ...entry(path, 1), text: "A long read." } }), stamp: { commit: "synthetic", syncedAt: Date.now() } });
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent?.includes(path)), "entry").click());
+  await settle();
+  const changed = (scope: string) => act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: [scope] } })); });
+  // The portal is slow to answer from now on.
+  fx.readEntry.mockReturnValue(new Promise(() => {}));
+  await changed("tasks");
+  expect(root.textContent).toContain("A long read.");
+  await changed("members");
+  expect(root.textContent).not.toContain("A long read.");
+});
