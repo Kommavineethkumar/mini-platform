@@ -118,7 +118,7 @@ function lampOf(e: RichEntry, state: ShopState): string {
   if (state === "closed") return "Closed for now";
   if (e.updateAvailable) return "Update waiting";
   if (e.installed) return "You have this";
-  return "Open";
+  return "Not installed";
 }
 
 type LaneKind = "builtin" | "public" | "private";

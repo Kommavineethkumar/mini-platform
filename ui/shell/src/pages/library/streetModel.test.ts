@@ -99,7 +99,7 @@ describe("a shop's state", () => {
 
   it("offers Add only to an open shop you don't have, and lights the lamp for one you do", () => {
     const open = shopOf(entry({ name: "Focus" }), TREE);
-    expect([open.canAdd, open.lamp, open.plaque]).toEqual([true, "Open", "Approved by Halcyon Works"]);
+    expect([open.canAdd, open.lamp, open.plaque]).toEqual([true, "Not installed", "Approved by Halcyon Works"]);
     const mine = shopOf(entry({ name: "Focus", installed: true }), TREE);
     expect([mine.canAdd, mine.lamp]).toEqual([false, "You have this"]);
     const update = shopOf(entry({ name: "Focus", installed: true, updateAvailable: true }), TREE);
