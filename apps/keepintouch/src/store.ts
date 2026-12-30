@@ -148,7 +148,7 @@ async function trying<T>(work: () => Promise<T | null>): Promise<T> {
 
 /** Ids end in the part their card is in. */
 export const newId = (n = 0): string => `${Date.now().toString(36)}${n.toString(36).padStart(2, "0")}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}${Math.floor(Math.random() * 16).toString(16)}`;
-const partOf = (id: string): string => { const c = id.slice(-1); return CARDS + (/[0-9a-f]/.test(c) ? c : "0"); };
+const partOf = (id: string): string => { const c = String(id).slice(-1); return CARDS + (/[0-9a-f]/.test(c) ? c : "0"); };
 const shard = (people: readonly unknown[]) => ({ v: 1, people });
 
 const allCards = async (ctx: WorkerCtx): Promise<unknown[]> => (await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: CARDS, limit: 16 })).entries.flatMap((e) => inShard(e.value));

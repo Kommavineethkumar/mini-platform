@@ -36,6 +36,13 @@ describe("the manifest", () => {
   });
 });
 
+it("says that nobody is there when a change comes without anyone's id", async () => {
+  await add("Ravi");
+  const id = null as unknown as string;
+  for (const change of [run("keepintouch.note.update.v1", { id, note: "n", text: "Tea" }), run("keepintouch.gift.update.v1", { id, gift: "g" }), run("keepintouch.promise.update.v1", { id, promise: "p" }), run("keepintouch.talk.update.v1", { id, talk: "t" }), run("keepintouch.entry.remove.v1", { id, entry: "e" })])
+    await expect(change).rejects.toMatchObject({ code: "not_found" });
+});
+
 it("takes along one person, one note or one field it cannot read, also through deleting and bringing back", async () => {
   const { id } = await add("Ravi", { note: "Children: Meera" }), part = `cards:${id.slice(-1)}`, page = `page:${id}`;
   const person = { id: `odd${id.slice(-1)}`, fullName: "Priya" }, note = { id: "n_odd", rich: ["Allergic to nuts"] }, birthday = { month: 3, day: 9 }, gifts = { ideas: ["Tea"] };
