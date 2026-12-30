@@ -284,6 +284,19 @@ describe("what is kept, and the copy", () => {
     const out = Buffer.from(input.data, "base64"), before = must(fx.disk.get(PATH));
     expect(out.subarray(0, before.length).equals(Buffer.from(before))).toBe(true); expect(out.length).toBeGreaterThan(before.length);
   });
+  it("says which marks are on pages the PDF no longer has: they are kept and listed, and not in the copy", async () => {
+    const box = (page: number) => packMark(shapeOf("box", page, { colour: "red", width: 2 }, { x: 50, y: 400 }, { x: 90, y: 440 }));
+    fx.kv.set(KEY, { v: 1, marks: [box(1), box(500)] });
+    await open(); await begin();
+    await press(byName("More for drawing")); await press(all('[role="menuitem"]').find((b) => words(b) === "Marked pages…"));
+    expect(all(".draw-pages button").map((b) => [words(b), (b as HTMLButtonElement).disabled])).toEqual([["Page 11 box", false], ["Page 5001 box · this PDF no longer has this page", true]]);
+    await press(all(".draw-dialog button").find((b) => words(b) === "Done"));
+    await press(byName("More for drawing")); await press(all('[role="menuitem"]').find((b) => words(b) === "Save a marked copy…"));
+    await wait(() => words(q(".draw-dialog")).includes("no longer has"));
+    expect(words(q(".draw-dialog"))).toContain("1 mark on 1 page");
+    expect(words(q(".draw-dialog"))).toContain("One mark is on a page this PDF no longer has. It is kept, but is not in the copy.");
+    expect(kept()).toHaveLength(2);
+  });
   it("says so when storage refuses, and the marks are still there", async () => {
     await open(); await begin(); fx.refuse = true;
     await drag([on(100, 100), on(200, 140)]); await settle();

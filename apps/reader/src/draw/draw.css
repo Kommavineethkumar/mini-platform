@@ -96,7 +96,8 @@
 .draw-pages { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .draw-pages li + li { border-top: 1px solid var(--hair); }
 .draw-pages button { display: grid; grid-template-columns: 76px 1fr auto; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-2) var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: 1.4; text-align: start; cursor: pointer; }
-.draw-pages button:hover { background: var(--hover); }
+.draw-pages button:disabled { cursor: default; }
+.draw-pages button:hover:not(:disabled) { background: var(--hover); }
 .draw-pages button[aria-current] { background: var(--sel); }
 .draw-pages b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .draw-pages span { min-width: 0; }

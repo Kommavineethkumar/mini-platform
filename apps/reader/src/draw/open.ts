@@ -27,6 +27,8 @@ export interface CopyTo {
   /** The folder in words, or null for a PDF that is not in the workspace, whose copy is downloaded. */
   folder: string | null;
   name: string;
+  /** How many pages the PDF has now: a mark past them was made before another program took pages out. */
+  pages: number;
   /** What stands in the way, or is good to know first. */
   check(): Promise<{ stop?: string; signed?: boolean }>;
   save(name: string, download?: boolean): Promise<{ name: string; path: string | null }>;
@@ -38,6 +40,7 @@ export function copyTo(session: ReaderSession, desk: DrawDesk): CopyTo {
   return {
     folder: inFolder ? (path.includes("/") ? path.slice(0, path.lastIndexOf("/")).split("/").at(-1) ?? "" : "") : null,
     name: markedName(name),
+    pages: session.state.pages,
     async check() {
       const { doc } = session, whole = session.wholeBytes();
       if (!doc) return {};

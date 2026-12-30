@@ -129,19 +129,19 @@ export function DrawUi({ desk, session, labels, refocus, onClose }: { desk: Draw
         <MenuItem icon="trash" disabled={!desk.marks.length} onClick={pick(() => desk.clear())}>Erase all marks</MenuItem>
       </Popover>}
       {desk.shown === "save" && <SaveCopy desk={desk} to={to} onClose={() => desk.show(null)} />}
-      {desk.shown === "pages" && <MarkedPages desk={desk} page={session.state.page} labels={labels} onClose={() => desk.show(null)} />}
+      {desk.shown === "pages" && <MarkedPages desk={desk} page={session.state.page} of={session.state.pages} labels={labels} onClose={() => desk.show(null)} />}
     </>
   );
 }
 
 /** Every page with something on it. A press goes there. */
-function MarkedPages({ desk, page, labels, onClose }: { desk: DrawDesk; page: number; labels: readonly string[] | null; onClose(): void }) {
+function MarkedPages({ desk, page, of, labels, onClose }: { desk: DrawDesk; page: number; of: number; labels: readonly string[] | null; onClose(): void }) {
   const pages = markedPages(desk.marks);
   return (
     <Dialog title="Marked pages" width={440} onClose={onClose} class="draw-dialog" footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       {pages.length ? <ul class="draw-pages">{pages.map((p) => (
-        <li key={p.page}><button type="button" aria-current={p.page === page ? "page" : undefined} onClick={() => { onClose(); desk.goTo(p.page); }}>
-          <b>Page {labels?.[p.page - 1] || p.page}</b><span><span class="muted">{p.what}</span>{p.note && <span class="draw-quote">{p.note}</span>}</span><Icon name="right" size={13} /></button></li>
+        <li key={p.page}><button type="button" disabled={p.page > of} aria-current={p.page === page ? "page" : undefined} onClick={() => { onClose(); desk.goTo(p.page); }}>
+          <b>Page {labels?.[p.page - 1] || p.page}</b><span><span class="muted">{p.what}{p.page > of && " · this PDF no longer has this page"}</span>{p.note && <span class="draw-quote">{p.note}</span>}</span><Icon name="right" size={13} /></button></li>
       ))}</ul> : <p class="draw-none">Nothing is marked yet. Pages you draw or write on are listed here.</p>}
     </Dialog>
   );
