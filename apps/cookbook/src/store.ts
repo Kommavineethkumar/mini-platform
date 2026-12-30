@@ -6,11 +6,12 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { COOKED_MAX, type Cooked, newestFirst, readOne } from "./cooked";
 import { isKnown } from "./costs";
 import { monthOf } from "./days";
-import { type Dish, type DishRow, LIMITS, readDish, readRow, rowOf } from "./dish";
+import { type Dish, type DishRow, flat, LIMITS, readDish, readRow, rowOf } from "./dish";
 import { WORDS_MAX as AVOID_MAX } from "./notEaten";
-import { readPantry, readThing, type Thing } from "./pantry";
+import { PANTRY_MAX, readPantry, readThing, type Thing } from "./pantry";
 import { inOrder, type Meal, readMeals } from "./plan";
-import { LINES_MAX, linesOf, readBasics, readShopping, type Shopping } from "./shopping";
+import { lineBack, listBack, valueBack } from "./putBack";
+import { BASICS_MAX, LINES_MAX, linesOf, readBasics, readShopping, type Shopping } from "./shopping";
 
 const SHELF = "shelf", SHOPPING = "shopping", BASICS = "basics", AVOID = "avoid", PANTRY = "pantry", COOKED = "cooked", UNDO = "undo", DISH = "dish:", PLAN = "plan:";
 const TRIES = 5;
@@ -94,7 +95,9 @@ export async function plannedFrom(ctx: WorkerCtx, day: string): Promise<Set<stri
 
 /** Records as they were before a change: `null` for one that was not there. */
 interface Before { dishes: Records; meals: Records; lines: Records; shopped: Records; groups: Records; known?: Records; basics?: string[]; avoid?: string[]; pantry?: Thing[]; cooked?: Records }
-interface Kept { id: string; at: number; before: Before; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[]; /** It was undone: `before` is what the undo replaced, so the change can be made again. */ undone?: true }
+/** The same after the change: only what of it still stands so is put back (putBack.ts). Not there in what was kept before version 0.48. */
+type Made = Pick<Before, "lines" | "shopped" | "groups" | "known" | "basics" | "avoid" | "pantry">;
+interface Kept { id: string; at: number; before: Before; made?: Made; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[]; /** It was undone: `before` is what the undo replaced, so the change can be made again. */ undone?: true }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 export function mark(v: unknown): string {
@@ -114,10 +117,15 @@ function keep(id: string, at: number, was: State, now: State): Kept {
     dishes: replaced(was.dishes, now.dishes), meals: replaced(was.meals, now.meals), lines: replaced(was.shopping.lines, now.shopping.lines), shopped: replaced(was.shopping.meals, now.shopping.meals),
     groups: replaced(was.shopping.groups, now.shopping.groups), ...(same(was.shopping.known, now.shopping.known) ? {} : { known: replaced(was.shopping.known, now.shopping.known) }), ...(same(was.basics, now.basics) ? {} : { basics: was.basics }), ...(same(was.avoid, now.avoid) ? {} : { avoid: was.avoid }), ...(same(was.pantry, now.pantry) ? {} : { pantry: was.pantry }), ...(same(was.cooked, now.cooked) ? {} : { cooked: replaced(was.cooked, now.cooked) }),
   };
+  const left = (of: Records, now: Records): Records => Object.fromEntries(Object.keys(of).map((k) => [k, now[k] ?? null]));
+  const made: Made = {
+    lines: left(before.lines, now.shopping.lines), shopped: left(before.shopped, now.shopping.meals), groups: left(before.groups, now.shopping.groups), ...(before.known ? { known: left(before.known, now.shopping.known) } : {}),
+    ...(before.basics ? { basics: now.basics } : {}), ...(before.avoid ? { avoid: now.avoid } : {}), ...(before.pantry ? { pantry: now.pantry } : {}),
+  };
   const after: Kept["after"] = {}, days = new Set<string>();
   for (const d of Object.keys(before.dishes)) after[d] = mark(now.dishes[d]);
   for (const m of Object.keys(before.meals)) { after[m] = mark(now.meals[m]); for (const x of [was.meals[m], now.meals[m]]) if (x) days.add(x.date); }
-  return { id, at, before, after, days: [...days] };
+  return { id, at, before, made, after, days: [...days] };
 }
 const readKept = (v: unknown): Kept[] => (isObj(v) && Array.isArray(v.items) ? v.items.filter((k): k is Kept => isObj(k) && typeof k.id === "string" && typeof k.at === "number" && isObj(k.before) && isObj(k.after) && Array.isArray(k.days)) : []);
 
@@ -135,12 +143,21 @@ export async function takeBack(ctx: WorkerCtx, id: string, again = false): Promi
   await write(ctx, { dishes: Object.keys(kept.before.dishes), days: kept.days, shopping: true, cooked: !!kept.before.cooked }, (s, all) => {
     const k = all.find(is);
     if (!k) throw gone;
-    const was = copyOf(s), b = k.before, put = <T>(to: Record<string, T>, from: Records | undefined): void => { for (const [key, v] of Object.entries(from ?? {})) if (v === null) delete to[key]; else to[key] = v as T; };
+    const was = copyOf(s), b = k.before, m = k.made;
+    /** Without `made` a record goes back as it was, whatever became of it since. */
+    const put = <T>(to: Record<string, T>, from: Records | undefined, left?: Records, one: (was: T | undefined, made: T | undefined, now: T | undefined) => T | undefined = valueBack): void => {
+      for (const [key, v] of Object.entries(from ?? {})) { const next = left ? one((v ?? undefined) as T | undefined, (left[key] ?? undefined) as T | undefined, to[key]) : (v as T | null) ?? undefined; if (next === undefined) delete to[key]; else to[key] = next; }
+    };
+    const whole = <T>(old: T[], left: T[] | undefined, now: T[], max: number, key: (t: T) => string, name = key): T[] => {
+      const all = left ? listBack(old, left, now, key, name) : old;
+      if (all.length > max && all.length > now.length) throw refuse("There is no room to put it back. Take something off first.", "conflict");
+      return all;
+    };
     for (const [key, was] of Object.entries(k.after)) if (mark(s.dishes[key] ?? s.meals[key]) !== was) throw refuse("It was changed again since, so it was left as it is.", "conflict");
-    put(s.dishes, b.dishes); put(s.meals, b.meals); put(s.shopping.lines, b.lines); put(s.shopping.meals, b.shopped); put(s.shopping.groups, b.groups); put(s.shopping.known, b.known); put(s.cooked, b.cooked);
-    if (b.basics) s.basics = b.basics;
-    if (b.avoid) s.avoid = b.avoid;
-    if (b.pantry) s.pantry = b.pantry;
+    put(s.dishes, b.dishes); put(s.meals, b.meals); put(s.shopping.lines, b.lines, m?.lines, lineBack); put(s.shopping.meals, b.shopped, m?.shopped); put(s.shopping.groups, b.groups, m?.groups); put(s.shopping.known, b.known, m?.known); put(s.cooked, b.cooked);
+    if (b.basics) s.basics = whole(b.basics, m?.basics, s.basics, BASICS_MAX, flat);
+    if (b.avoid) s.avoid = whole(b.avoid, m?.avoid, s.avoid, AVOID_MAX, flat);
+    if (b.pantry) s.pantry = whole(b.pantry, m?.pantry, s.pantry, PANTRY_MAX, (t) => t.id, (t) => flat(t.name));
     return { undo: all.map((x) => (x === k ? { ...keep(id, k.at, was, s), ...(again ? {} : { undone: true as const }) } : x)) };
   });
 }
