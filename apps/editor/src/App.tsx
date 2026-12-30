@@ -1256,6 +1256,8 @@ export function App() {
   /** The file is there again: what it says now is compared with the text here like any file that changed on disk. */
   const noteFound = useCallback((path: string, disk: string, mtime?: number) => {
     const core = loadedEditorCore();
+    const ours = oursOn(path, disk);
+    if (ours) { patchTab(path, { missing: false, unavailable: false }); heldAs(path, ours, disk, mtime); return; }
     const same = !desks.tab(path)?.external && saved.current.get(path)?.toString() === disk.replace(/\r\n?/g, "\n");
     if (!saved.current.has(path) && core) saved.current.set(path, core.Text.of(disk.split(/\r\n?|\n/)));
     noteEnding(path, disk);
@@ -1326,7 +1328,7 @@ export function App() {
           if (!isEdited(p)) { if (!auto) setSavedSaid((s) => ({ name: t.name, n: s.n + 1 })); return true; }
           base = ours; same = true;
         }
-        if (!base || (missing && !same)) { noteFound(p, disk); return keepDraft(); }
+        if (!base || (missing && !same)) { noteFound(p, disk); return desks.tab(p)?.external ? keepDraft() : !isEdited(p); }
         if (!same || (currentTab()?.external && !missing)) return keepDraft();
         wrote = true;
         // Every file keeps the line endings it had on disk, which the document does not hold; in a table (Labs, grid/) a break inside a cell is its own kind.

@@ -333,3 +333,13 @@ it("keeps this pane's unsaved text once the other pane, whose draft was in its p
   expect((host.kv[key] as { text?: string } | undefined)?.text).toBe("one\nmine");
   expect(root.textContent).not.toContain("Could not save a recovery draft");
 });
+
+it("a file that is back with the very text that is here is saved, as after a copy of it under its own name", async () => {
+  await open("notes.txt"); await type("mine");
+  delete host.disk["notes.txt"]; await back();
+  expect(root.textContent).toContain(GONE);
+  await press("Save a copy"); await field("notes.txt"); await pressDialog("Create copy");
+  await back();
+  expect(root.textContent).not.toContain("moved or deleted"); expect(root.textContent).not.toContain("changed on disk");
+  expect(root.querySelector(".sb.unsaved")).toBeNull();
+});
