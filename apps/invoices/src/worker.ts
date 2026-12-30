@@ -360,8 +360,8 @@ export default defineWorker<Actions>({
   },
 
   async "invoices.setup.v1"(_input, ctx) {
-    const now = today(), [{ book, rows }, list, quotes] = await Promise.all([read(ctx, now), clients(ctx), setupOfQuotes(ctx, now)]);
-    return setupOut({ book, clients: list }, upcoming(book.next, yearOf(now), new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes);
+    const now = today(), all = read(ctx, now), [{ book, rows }, list, quotes] = await Promise.all([all, clients(ctx), setupOfQuotes(ctx, now, all.then((a) => a.book.currency))]);
+    return setupOut({ book, clients: list }, upcoming(book.next, now, book.currency, new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes);
   },
 
   async "invoices.setup.save.v1"(input, ctx) {
@@ -373,7 +373,6 @@ export default defineWorker<Actions>({
       kept = newId("l");
       await keepLogo(ctx, kept, given.logo);
     }
-    const quotes = await setupOfQuotes(ctx, now);
     return change(ctx, now, async (d) => {
       const { details: was, dueDays, currency, next } = d.book;
       const details: Details = {
@@ -395,7 +394,7 @@ export default defineWorker<Actions>({
         all.book.next = nextQuote;
         all.write();
       }
-      const token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}) });
+      const quotes = await setupOfQuotes(ctx, now, code), token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}) });
       return { setup: setupOut(d, d.upcoming(), d.rows().length, all ? { ...quotes, nextNumber: all.upcoming() } : quotes), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
     });
   },

@@ -112,7 +112,7 @@ export class Quotes {
   /** The number of a new one is in use: the next goes on from it. */
   count(q: Quote): void { this.book.next = nextAfter(q.number, this.book.next, this.rows().every((r) => r.id === q.id)); this.settleNext(); }
   /** What the next quote gets today. */
-  upcoming(): string { return upcoming(this.book.next, yearOf(this.draft.today), this.used()); }
+  upcoming(): string { return upcoming(this.book.next, this.draft.today, this.draft.book.currency, this.used()); }
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }
 
   /** Takes a quote away and says what becomes of its number, by the same rule as for an invoice. */

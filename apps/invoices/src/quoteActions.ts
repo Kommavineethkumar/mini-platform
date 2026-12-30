@@ -4,7 +4,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import type { InvoiceOut } from "./answers";
 import { invoiceOut } from "./answers";
 import { type Around, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
-import { dayOf, daysBetween, shortDay, yearOf } from "./days";
+import { dayOf, daysBetween, shortDay } from "./days";
 import { type Client, type Invoice, type Link, matcher, type Party, type Row } from "./invoice";
 import { toDecimal } from "./money";
 import { numberKey, upcoming } from "./numbers";
@@ -52,11 +52,11 @@ const whichOf = ({ id, number }: Which): Which => ({ ...(id === undefined ? {} :
 const gone = (): Error => refuse("That quote is not here any more.", "not_found");
 
 /** What a new quote starts with. A number with a year in it moves on with the year, as those of invoices do. */
-export const quoteSetup = ({ book, rows }: { book: Quotes["book"]; rows: readonly QuoteRow[] }, now: string): QuoteSetup =>
-  ({ count: rows.length, nextNumber: upcoming(book.next, yearOf(now), new Set([...rows.map((q) => numberKey(q.number)), ...book.gone])), holdDays: book.days, terms: book.terms, showHowToPay: book.pay });
+export const quoteSetup = ({ book, rows }: { book: Quotes["book"]; rows: readonly QuoteRow[] }, now: string, currency: string): QuoteSetup =>
+  ({ count: rows.length, nextNumber: upcoming(book.next, now, currency, new Set([...rows.map((q) => numberKey(q.number)), ...book.gone])), holdDays: book.days, terms: book.terms, showHowToPay: book.pay });
 /** For the details, which are read before anything is shown: quotes that cannot be read are told about in their own place, and the invoices still open. */
-export const setupOfQuotes = async (ctx: WorkerCtx, now: string): Promise<QuoteSetup> =>
-  readQuotes(ctx).then((q) => quoteSetup(q, now), () => ({ count: 0, nextNumber: "Q-0001", holdDays: HOLD_DAYS, terms: "", showHowToPay: false }));
+export const setupOfQuotes = async (ctx: WorkerCtx, now: string, currency: string | Promise<string>): Promise<QuoteSetup> =>
+  Promise.all([readQuotes(ctx), currency]).then(([q, code]) => quoteSetup(q, now, code), () => ({ count: 0, nextNumber: "Q-0001", holdDays: HOLD_DAYS, terms: "", showHowToPay: false }));
 
 /** Notes that a draft was printed or copied, so its number is not given again. */
 export async function quoteHanded(ctx: WorkerCtx, id: string): Promise<{ ok: boolean }> {

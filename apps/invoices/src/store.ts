@@ -178,7 +178,7 @@ export class Draft {
   drop(inv: Invoice): void { this.unlist(inv.id); this.now.set(inv.id, null); }
 
   /** What the next invoice gets today. */
-  upcoming(): string { return upcoming(this.book.next, yearOf(this.today), this.used()); }
+  upcoming(): string { return upcoming(this.book.next, this.today, this.book.currency, this.used()); }
 
   /** The next number is one that nothing has. */
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }

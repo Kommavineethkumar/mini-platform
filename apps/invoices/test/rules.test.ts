@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dueText, isDay, overdueText } from "../src/days";
 import { byUrgency, readInvoice, readRows, type Row, stateOf, waitingOf } from "../src/invoice";
-import { after, freeFrom, inYear, nextAfter } from "../src/numbers";
+import { after, freeFrom, inYear, nextAfter, onDay } from "../src/numbers";
 import { breakRows, paperHtml, paperName, paperPage } from "../src/paper";
 import { invoiceText, overdueSum, plainWriter, reminderText, type Sheet, standsText, waitingText } from "../src/words";
 import { entriesOf, yearCsv, yearsOf, yearSums } from "../src/year";
@@ -16,6 +16,11 @@ describe("numbers", () => {
   });
   it("starts again at 1 with a new year in it, and leaves other numbers alone", () => {
     expect([inYear("2026-041", 2027), inYear("INV/2026/0007", 2028), inYear("INV-012", 2027), inYear("2026-041", 2025), inYear("2026", 2027)]).toEqual(["2027-001", "INV/2028/0001", "INV-012", "2026-041", "2026"]);
+  });
+  it("knows a year that goes over two, and the month it starts in", () => {
+    expect([["2026-27/009", "2027-03-31"], ["2026-27/009", "2027-04-01"], ["2026/2027-09", "2027-06-30"], ["2026–2027 7", "2027-05-01"], ["2099-00/7", "2100-04-02"], ["2026-27", "2027-05-01"], ["2026-12/7", "2027-01-05"]].map(([n = "", day = ""]) => onDay(n, day, "INR")))
+      .toEqual(["2026-27/009", "2027-28/001", "2027/2028-01", "2027–2028 1", "2100-01/1", "2027-01", "2027-12/1"]);
+    expect([onDay("2026-27/009", "2027-05-01", "AUD"), onDay("2026-27/009", "2027-07-01", "AUD")]).toEqual(["2026-27/009", "2027-28/001"]);
   });
   it("skips what is used, however it was typed", () => { expect(freeFrom("INV-1", new Set(["inv-1", "inv-2"]))).toBe("INV-3"); });
   it("follows a higher number of the same row, and lets a stranger pass", () => {

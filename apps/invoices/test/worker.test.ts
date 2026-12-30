@@ -166,6 +166,19 @@ describe("numbers", () => {
     expect((await run("invoices.setup.v1", {})).nextNumber).toBe("2027-002");
     expect((await run("invoices.delete.v1", { id: out.id })).detail).toBe("Its number stays used. The next invoice is 2027-002.");
   });
+  it("keeps a year that goes over two until it ends, and then starts again", async () => {
+    const on = (y: number, m: number, d: number): void => { restore(); host.clock.set(new Date(y, m - 1, d, 9)); restore = host.clock.install(); };
+    await create("A", { number: "INV/2026-27/041" });
+    on(2027, 1, 4);
+    expect((await run("invoices.setup.v1", {})).nextNumber).toBe("INV/2026-27/042");
+    expect((await create()).number).toBe("INV/2026-27/042");
+    on(2027, 3, 31);
+    expect((await create()).number).toBe("INV/2026-27/043");
+    on(2027, 4, 1);
+    expect([(await create()).number, (await create()).number]).toEqual(["INV/2027-28/001", "INV/2027-28/002"]);
+    on(2029, 2, 1);
+    expect((await create()).number).toBe("INV/2028-29/001");
+  });
   it("gives the number of an untouched draft again, and that of one that went out never", async () => {
     await create();
     const draft = await create();
