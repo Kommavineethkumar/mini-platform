@@ -916,6 +916,19 @@ async fn watch_reports_file_and_folder_changes_and_unwatch_stops_them() {
     assert!(f.env.events_of("fs.changed").is_empty());
 }
 
+/// A page can outlive the Mini that gave it its watch: the next Mini must not give another view the same id.
+#[tokio::test]
+async fn a_watch_id_is_not_one_that_an_earlier_run_gave_out() {
+    let f = fx();
+    let now = mini_contract::now_ms() as u64;
+    let w = f.call("watch", json!({"path": "."})).await.unwrap();
+    let id = w["watchId"].as_str().unwrap().to_string();
+    f.call("unwatch", json!({"watchId": id})).await.unwrap();
+    let n: u64 = id.strip_prefix("fsw_").unwrap().parse().unwrap();
+    // Counted from when this run began. An earlier one would have had to give out a thousand ids for each millisecond since.
+    assert!(n >> 10 > now - 60 * 60 * 1000, "{id}");
+}
+
 #[tokio::test]
 async fn watch_refuses_paths_outside_roots_and_missing_paths() {
     let f = fx();

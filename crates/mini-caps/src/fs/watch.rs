@@ -259,9 +259,15 @@ pub(super) fn start(
     Ok(json!({ "watchId": watch_id(id), "pollMs": POLL_MS }))
 }
 
+/// The next watch's number. It counts on from the time Mini started, not from 1: a page that outlived the Mini before this one
+/// still knows its ids from then, and must neither hear of another view's folder under one of them nor end that view's watch.
+fn next_id() -> u64 {
+    static NEXT: OnceLock<AtomicU64> = OnceLock::new();
+    NEXT.get_or_init(|| AtomicU64::new((now_ms().max(0) as u64) << 10)).fetch_add(1, Ordering::Relaxed)
+}
+
 fn add(sink: Sink, path: PathBuf) -> MiniResult<u64> {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    let id = next_id();
     let first = snapshot(&path, sink.is_host());
     let h = hub();
     {
