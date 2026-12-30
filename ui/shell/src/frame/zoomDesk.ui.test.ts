@@ -14,7 +14,7 @@ import { emptyHistory } from "../state/layoutHistory";
 import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, leaveRoom, roomsState, saveAsRoom } from "../state/roomsStore";
 import { apps, layout, layoutHistory, toasts, winW } from "../state/store";
 import { pictureKey } from "../state/zoomDesk";
-import { __resetDeskForTests, deskCarry, deskOpen, deskPictures, openDesk } from "../state/zoomDeskStore";
+import { __resetDeskForTests, deskCarry, deskOpen, deskPictures, moveDeskPane, openDesk } from "../state/zoomDeskStore";
 import { DESK_HIDDEN, DESK_PICTURES, ZoomDeskMount } from "./ZoomDesk";
 
 const v = (id: string, appId: string): ViewItem => ({ id, appId, viewId: "main", slot: "pane" });
@@ -306,6 +306,18 @@ describe("the desk", () => {
     const write = card("Write");
     drag(write, "DragOver");
     expect(write.classList.contains("over")).toBe(false);
+  });
+
+  it("keeps the keyboard when the button pressed goes with its own press: Escape still leaves after Undo move", () => {
+    act(() => { openDesk(); });
+    mount();
+    act(() => { moveDeskPane(ids.write, "c1", ids.run); });
+    const undo = [...root.querySelectorAll<HTMLButtonElement>(".zd-bar .zd-btn")].find((b) => b.textContent === "Undo move");
+    undo?.focus();
+    act(() => { undo?.click(); });
+    expect(root.contains(document.activeElement)).toBe(true);
+    key(document.activeElement ?? document.body, "Escape");
+    expect(deskOpen.value).toBe(false);
   });
 
   it("moves between rooms with the arrows", () => {

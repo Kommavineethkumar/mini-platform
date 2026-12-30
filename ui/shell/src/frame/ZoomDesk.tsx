@@ -103,6 +103,13 @@ function ZoomDesk() {
     w.style.transformOrigin = `${r.left + r.width / 2 - b.left}px ${r.top + r.height / 2 - b.top}px`;
     w.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
   }, []);
+  // A button that goes with its own press (Save as room, Undo move) drops the keyboard on the page behind, where Escape and the
+  // arrows no longer reach the desk: the room it was on takes it.
+  useLayoutEffect(() => {
+    const el = document.activeElement;
+    if (el && el !== document.body) return;
+    (root.current?.querySelector<HTMLElement>('.zd-card[tabindex="0"]') ?? root.current?.querySelector<HTMLElement>(".zd-btn.primary"))?.focus({ preventScroll: true });
+  });
   // Back in: focus returns where it was.
   useEffect(() => () => {
     const el = returnTo.current;
@@ -191,7 +198,7 @@ function ZoomDesk() {
   };
 
   return (
-    <div ref={root} class="zd" role="dialog" aria-modal="true" aria-labelledby="zd-t" aria-describedby="zd-help" data-mle-ui="" onKeyDown={onKey} onWheel={onWheel}>
+    <div ref={root} class="zd" role="dialog" aria-modal="true" tabIndex={-1} aria-labelledby="zd-t" aria-describedby="zd-help" data-mle-ui="" onKeyDown={onKey} onWheel={onWheel}>
       <header class="zd-bar">
         <h2 id="zd-t" class="zd-title">The desk</h2>
         <span class="zd-count">{cards.length} {cards.length === 1 ? "room" : "rooms"}</span>
