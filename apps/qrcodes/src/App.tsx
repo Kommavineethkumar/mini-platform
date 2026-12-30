@@ -80,7 +80,13 @@ export function App() {
   const onParams = (params: unknown) => {
     const p = (params ?? {}) as Params, text = givenText(params);
     if (typeof p.code === "string" && p.code) void open(p.code);
-    else if (text) { setLarge(null); setSaving(false); setEditing(null); setDraft((d) => ({ kind: "text", fields: { text }, design: d.design })); focusForm(); }
+    else if (text) {
+      // What stood half written in the form, or was being changed, gives way to what came, and one press brings it back.
+      const was = { draft, editing }, busy = editing !== null || (!isBlank(draft.kind, draft.fields) && draft.fields.text !== text);
+      setLarge(null); setSaving(false); setEditing(null); setDraft({ kind: "text", fields: { text }, design: draft.design });
+      if (busy) say("What was sent is in the form now.", () => { setDraft(was.draft); setEditing(was.editing); });
+      focusForm();
+    }
     else if (p.new) focusForm();
   };
   const latest = useRef(onParams);

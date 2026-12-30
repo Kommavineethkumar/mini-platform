@@ -204,6 +204,15 @@ describe("saved codes", () => {
     await act(async () => send("params", { intent: "share.text", from: "dev.mini.notes", data: { text: "Table 4\n" } })); await settle();
     expect(field("Link or text").value).toBe("Table 4");
   });
+  it("gives back the code that was half written, or being changed, when another app sends something", async () => {
+    const sent = async (text: string) => { await act(async () => send("params", { intent: "share.text", from: "dev.mini.notes", data: { text } })); await settle(); };
+    await mount();
+    await type("What it is for", "wifi"); await type("Network name", "Cafe guest");
+    await sent("Table 4");
+    expect(field("Link or text").value).toBe("Table 4");
+    await press("Undo");
+    expect(field("Network name").value).toBe("Cafe guest");
+  });
   it("shows a code saved somewhere else, without losing what is being typed", async () => {
     await mount(); await type("Link or text", "half");
     await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "x" });
