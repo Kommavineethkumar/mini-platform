@@ -290,7 +290,8 @@ log.
 Then **Car workshop** (`garage.ts`: which cars are here and what each one waits for, a customer's yes to more work with its price, parts on
 their way, the hours still free in the next seven days, and each car with what was done, what its owner turned down and what is due next), for
 whoever repairs cars, vans or bikes that come in. How far a car is, is worked out from what is still open, so nobody keeps a stage by hand; work
-found on the way counts only once somebody wrote down who said yes, and a car can't be ready while that is open. Parts taken from the shelf have
+found on the way counts only once somebody wrote down who said yes, and a car can't be ready while that is open. That yes is to a price: when the
+work costs more, the customer is asked again. Parts taken from the shelf have
 the fields Field jobs has, so Branch stock takes them off the same way; a part on its way is a record of its own and leaves no stock. Lifts and
 bays are rooms: Rooms books them. Field jobs stays the place for work at the customer's.
 
