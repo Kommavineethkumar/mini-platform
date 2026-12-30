@@ -5425,13 +5425,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const landNow = useRef(landWarm);
   landNow.current = landWarm;
   const warmOver = warm !== null && !warmLive && Date.now() >= warmEnd;
+  // One that nobody answered has no result, so it leaves no card behind.
+  const warmGave = warmAnswers.length > 0;
   useEffect(() => {
-    if (!ready || !warm || !warmOver || warm.landed || rs.readOnly || Date.now() > warmEnd + RESULT_MS) return;
+    if (!ready || !warm || !warmOver || !warmGave || warm.landed || rs.readOnly || Date.now() > warmEnd + RESULT_MS) return;
     const starter = warm.by.id === me.id;
     if (!starter && !canRun) return;
     const t = setTimeout(() => landNow.current(), Math.max(0, warmEnd + (starter ? LATE_MS : LATE_MS * 3) - Date.now()));
     return () => clearTimeout(t);
-  }, [ready, warm, warmEnd, warmOver, rs.readOnly, me.id, canRun]);
+  }, [ready, warm, warmEnd, warmOver, warmGave, rs.readOnly, me.id, canRun]);
   // A warm-up starting or ending is said once to everyone. One already on or over when the board loaded is not news.
   const heardWarm = useRef<{ key: string; live: boolean } | null>(null);
   useEffect(() => {

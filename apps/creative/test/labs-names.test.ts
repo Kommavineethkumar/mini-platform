@@ -22,3 +22,10 @@ it("gives every movement a name of its own: with two of one name, both move as t
   expect(all.length).toBeGreaterThan(200);
   expect(all.filter((n, i) => all.indexOf(n) !== i)).toEqual([]);
 });
+
+it("gives a warm-up's panel no class that one of its parts has: a word, a pair and a pen are drawn inside it", () => {
+  const panel = readFileSync(join(SRC, "WarmPanel.tsx"), "utf8"), css = readFileSync(join(SRC, "styles.css"), "utf8");
+  const parts = ["pair", "poll", "word", "sprint", "pen"].filter((g) => css.includes(`.warm-${g} `));
+  expect(parts.length).toBeGreaterThan(2);
+  expect(panel).not.toMatch(/<section[^>]*warm-\$\{/);
+});

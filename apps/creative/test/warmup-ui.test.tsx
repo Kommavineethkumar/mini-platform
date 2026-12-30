@@ -148,6 +148,27 @@ describe("warm-ups", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("leaves no card behind when nobody answered", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const now = Date.now();
+      const room = await open({ labsWarmups: true }, [warmRow({ starts: now - 40_000, ends: now - 10_000 })]);
+      expect(root.querySelector(".warm")?.classList.contains("over")).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(12_000); await Promise.resolve(); });
+      expect(room.batch).not.toHaveBeenCalled();
+      expect(root.querySelector(".warm-landed")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("starts Idea sprint with one press too", async () => {
+    const room = await open({ labsWarmups: true }, [cardRow("c1", "Hack week", 10)]);
+    await menu("Warm up");
+    await act(() => { items().find((i) => i.textContent?.includes("Idea sprint"))?.click(); });
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>(".warm-deal button")].find((b) => b.textContent?.includes("Start for everyone"))?.click(); });
+    expect(room.update.mock.calls.at(-1)).toMatchObject([WARMUP_ID, { t: "warmup", game: "sprint", goal: expect.any(Number) }]);
+    expect(root.querySelector(".warm-deal")).toBeNull();
+  });
+
   it("finishes early from the panel, for whoever runs the session", async () => {
     const room = await open({ labsWarmups: true }, [warmRow()]);
     const finish = [...root.querySelectorAll<HTMLButtonElement>(".warm button")].find((b) => b.textContent === "Finish now");

@@ -78,7 +78,7 @@ export function WarmDeal({ game, kind, from = 0, onStart, onCancel }: {
   const go = () => { setTried(true); if (problem === null) onStart(ask, options); };
   const max = GAME_OPTIONS[game].max;
   return (
-    <section class={`warm warm-deal warm-${game}`} aria-label={`New warm-up: ${GAME_NAME[game]}`}
+    <section class="warm warm-deal" data-game={game} aria-label={`New warm-up: ${GAME_NAME[game]}`}
       onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onCancel(); } }}>
       <header class="warm-head">
         <span class="warm-badge"><Icon name={GAME_ICON[game]} size={13} />{GAME_NAME[game]}</span>
@@ -197,7 +197,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
     return () => clearTimeout(t);
   }, [flying]);
   return (
-    <section ref={panel} tabIndex={-1} class={`warm warm-${warm.game}${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}${fold ? " folded" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
+    <section ref={panel} tabIndex={-1} data-game={warm.game} class={`warm${live ? " on" : " over"}${left <= 5000 && live ? " last" : ""}${fold ? " folded" : ""}`} aria-label={`Warm-up: ${GAME_NAME[warm.game]}`}>
       <header class="warm-head">
         <span class="warm-badge"><Icon name={GAME_ICON[warm.game]} size={13} />{GAME_NAME[warm.game]}</span>
         <span class="muted warm-count">{live ? countText(warm, answers, pen) : `Over · ${countText(warm, answers, pen)}`}</span>
@@ -228,7 +228,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
           {warm.game === "sprint" && <SprintBody warm={warm} answers={answers} me={me} can={can} live={live} lane={lane} onIdea={onIdea} />}
           {pen && <PenBody warm={warm} pen={pen} me={me} can={can} live={live} onAnswer={onAnswer} />}
           {!pen && warm.game !== "sprint" && <p class="warm-you muted" aria-live="polite">{withMeText(warm, mine, others)}</p>}
-          {!live && (
+          {!live && (warm.landed || answers.length > 0) && (
             <p class="warm-landed">
               {warm.landed
                 ? <><Icon name="check" size={13} />{`On the board, in ${lane}`}</>

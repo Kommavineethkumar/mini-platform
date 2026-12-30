@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { validEntry } from "../src/model";
 import {
-  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, endOf, finishedWarm, landedWarm, leanOf, newWarmup, nextDeal, penOf, penTurns, promptsFor, resultBody, resultCard,
+  answerId, answerProblem, answersOf, cloudOf, deal, dealProblem, endOf, finishedWarm, GAMES, landedWarm, leanOf, newWarmup, nextDeal, penOf, penTurns, promptsFor, resultBody, resultCard,
   resultCardId, resultText, sprintGoal, sprintOf, tallyOf, TURN_MS, warmKey, warmOn, warmupLab, warmupOf, warmupProblem, WARMUP_ID, withMe, withMeText,
   type WarmAnswer, type Warmup,
 } from "../src/warmup";
@@ -147,6 +147,8 @@ describe("dealing", () => {
     expect(dealProblem("pair", "Coffee or tea?", ["Coffee", ""])).toBe("Give 2 answers to pick from.");
     expect(dealProblem("poll", "", ["A", "B"])).toBe("Ask something in up to 120 characters.");
     expect(dealProblem("poll", "Which?", ["A", "B", "", ""])).toBeNull();
+    // Every game can start: what the start itself fills in is no reason to hold it back.
+    for (const game of GAMES) for (const p of promptsFor(game, "brainstorm")) expect(dealProblem(game, p.ask, p.options), game).toBeNull();
   });
 });
 

@@ -1364,7 +1364,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Dealing one: the prompt turns over like a dealt card on each Shuffle. */
 .creative-app .warm-hint { font-size: var(--fs-meta); }
 .creative-app .warm-dealt { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); animation: creative-warm-deal var(--dur-slow) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0; }
-.creative-app .warm-ask-field { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+/* The question is read whole before it is asked. */
+.creative-app .warm-ask-field { width: 100%; min-width: min(100%, 30rem); box-sizing: border-box; font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .creative-app .warm-deal-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-2); }
 .creative-app .warm-foot { display: flex; align-items: center; gap: var(--sp-2); }
 .creative-app .warm-problem { margin: 0; font-size: var(--fs-sm); color: var(--danger); }

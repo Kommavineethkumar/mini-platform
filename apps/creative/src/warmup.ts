@@ -431,5 +431,8 @@ export function nextDeal(game: Game, kind: Kind, ask: string): number {
 export function dealProblem(game: Game, ask: string, options: readonly string[]): string | null {
   const probe: Record<string, unknown> = { t: "warmup", key: "aaaaaa", game, ask: ask.trim(), starts: 0, ends: 1 };
   if (GAME_OPTIONS[game].max > 0) probe.options = options.map((o) => o.trim()).filter(Boolean);
+  // What the start itself fills in, whatever the person wrote: a sprint's goal, and who holds the pen.
+  if (game === "sprint") probe.goal = SPRINT_GOAL.min;
+  if (game === "pen") probe.turns = Array.from({ length: PEN_TURNS.min }, () => ({ id: "a", name: "A" }));
   return warmupProblem(probe);
 }
