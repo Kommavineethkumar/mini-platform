@@ -910,3 +910,21 @@ describe("a form that was open while something else changed the same thing", () 
     expect((await now(trip)).packing.groups[0]?.items[0]).toMatchObject({ name: "Warm socks", amount: 5 });
   });
 });
+
+describe("a line typed quickly", () => {
+  it("keeps the next thing that is typed while the last one is being added", async () => {
+    const trip = await tuscany();
+    await mount({ trip });
+    const call = shell.call;
+    let let_go = () => {};
+    shell.call = async (action, input) => { if (action === "trips.plan.add.v1") await new Promise<void>((r) => { let_go = r; }); return call(action, input); };
+    await press("Add to Friday 14 May");
+    await type("Add to Friday 14 May", "Uffizi");
+    await key(field("Add to Friday 14 May"), "Enter");
+    await type("Add to Friday 14 May", "Uffizi Lunch at Mario");
+    let_go();
+    await settle(20);
+    expect(field("Add to Friday 14 May").value).toBe("Lunch at Mario");
+    expect(part("Friday 14 May")).toContain("Uffizi");
+  });
+});

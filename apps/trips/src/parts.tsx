@@ -71,7 +71,9 @@ const unsent = new Map<string, string>();
  *  A list pasted into it keeps its lines, in a box that shows them, and each line is added as a thing of its own. */
 function AddLine({ label, placeholder, reads, splits, keep, quiet, onAdd, onClose }: { /** The things in one line, where several can be written with commas. */ splits?: (text: string) => string[]; /** Where what is typed waits while the line is out of sight. */ keep?: string; /** There again by itself: the keyboard stays where it is. */ quiet?: boolean; label: string; placeholder: string; reads?: (text: string) => string; onAdd: (text: string) => Promise<unknown>; onClose: (back: boolean) => void }) {
   const [text, show] = useState(() => (keep && unsent.get(keep)) || "");
-  const setText = (v: string) => { if (keep) { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); } show(v); };
+  /** What stands in the line now, also while the last thing is being added. */
+  const typed = useRef(text);
+  const setText = (v: string) => { typed.current = v; if (keep) { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); } show(v); };
   const [error, setError] = useState(""), errorId = useFieldId("tr-error");
   /** For a screen reader only: the line below shows it, and the focus stays here. */
   const [said, setSaid] = useState("");
@@ -90,7 +92,10 @@ function AddLine({ label, placeholder, reads, splits, keep, quiet, onAdd, onClos
     for (const thing of things) try { await onAdd(thing); } catch (e) { left.push(thing); wrong ||= explain(e); }
     const added = things.length - left.length;
     if (added) setSaid(things.length === 1 ? `Added: ${text.trim()}` : `Added ${added} of ${things.length}`);
-    setText(left.join(several || !splits ? "\n" : ", ")); setError(wrong);
+    // What was typed after it meanwhile is the next thing, and stays.
+    const then = typed.current, more = then.startsWith(text) ? then.slice(text.length).trimStart() : then;
+    if (added) setText([...left, ...(more ? [more] : [])].join(several || !splits ? "\n" : ", "));
+    setError(wrong);
     entry()?.focus();
     busy.current = false;
   }
