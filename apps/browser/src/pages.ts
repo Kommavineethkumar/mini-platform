@@ -85,6 +85,8 @@ export interface PageInfo {
   unanswered?: boolean;
   /** Where the tab was before the address that has not answered yet; what a file's address gives back (see `fileInstead`). */
   before?: string;
+  /** Why that address had not opened either, so a file's address gives the note back too, not the engine's own page of an error. */
+  beforeFailed?: Pick<PageInfo, "failed" | "failedEngine">;
   /** The person stopped an address before its site answered, so nothing of it is open. */
   stopped?: boolean;
   /** When the current load began (ms) and the host's own progress 0..1 when it reports one. */
@@ -241,7 +243,7 @@ const writePage = (tabId: string, patch: Partial<PageInfo>) => {
   // A load starting drops the old page's colour with it, so it never shows on the next site (brief D3).
   if (patch.loading === true && !pages.value[tabId]?.loading) { loads.begin(tabId); patch = { ...patch, color: undefined }; }
   // The end of a load settles whether its address answered, unless Stop ended it (control says so itself); a new load drops a stop.
-  if (patch.loading === false && !("unanswered" in patch) && pages.value[tabId]?.unanswered) patch = { ...patch, unanswered: undefined, before: undefined };
+  if (patch.loading === false && !("unanswered" in patch) && pages.value[tabId]?.unanswered) patch = { ...patch, unanswered: undefined, before: undefined, beforeFailed: undefined };
   if (patch.loading === true && pages.value[tabId]?.stopped) patch = { ...patch, stopped: undefined };
   const prev = pages.value[tabId];
   const next: PageInfo = { ...prev, loading: prev?.loading ?? false, ...patch };
@@ -256,7 +258,7 @@ const writePage = (tabId: string, patch: Partial<PageInfo>) => {
 /** The site sent something for the address it was asked for. */
 function answered(tabId: string) {
   const p = pages.value[tabId];
-  if (p?.unanswered || p?.stopped) setPage(tabId, { unanswered: undefined, before: undefined, stopped: undefined });
+  if (p?.unanswered || p?.stopped) setPage(tabId, { unanswered: undefined, before: undefined, beforeFailed: undefined, stopped: undefined });
 }
 
 /** Host progress ticks are quantised and written at most once per frame per tab; see progressGate.ts. */
@@ -2352,7 +2354,8 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   if (isInternal(url)) { forgetBlocked(tabId); forgetWarned(tabId); return; }
   // Checked before the engine is asked for the new address, so nothing was sent to it (Pre-mended's card, core/policyBlock.ts).
   if (stopTab(t, orgPolicy.value, { before: true, from: tab.url })) { if (pages.value[tabId]?.wvId || iframeSrc.value[tabId]) await closePage(tabId); return; }
-  if (pages.value[tabId]?.failed) setPage(tabId, { failed: undefined });
+  const { failed, failedEngine } = pages.value[tabId] ?? {};
+  if (failed) setPage(tabId, { failed: undefined });
   // `mini serve` has no native views, so Built-in pages are frames; an engine that streams its pages (Chromium) still runs through the host.
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
     const failure = iframeIsolationError(t);
@@ -2377,7 +2380,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     bumpLoad(info.wvId);
     const version = loadVersion.get(info.wvId);
     // The address already open stays open while it is asked for again, so only another one waits for an answer.
-    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, before: info.before ?? (url !== tab.url ? tab.url : undefined), loadStart: Date.now(), progress: undefined });
+    setPage(tabId, { loading: true, unanswered: info.unanswered || info.stopped || !!info.failed || url !== tab.url || undefined, before: info.before ?? (url !== tab.url ? tab.url : undefined), beforeFailed: info.beforeFailed ?? (failed && url !== tab.url ? { failed, failedEngine } : undefined), loadStart: Date.now(), progress: undefined });
     loadBegan.set(tabId, Date.now());
     const loadVer = loads.begin(tabId);
     const pending = beginLoad(info.wvId);
@@ -3038,18 +3041,18 @@ function fileInstead(tabId: string) {
   if (p?.wvId) { bumpLoad(p.wvId); pendingLoads.delete(p.wvId); }
   void dispatch({ type: "update", id: tabId, patch: { url: p?.before ?? NEW_TAB, ...(p?.before ? {} : { title: "" }) } });
   loads.finish(tabId, false);
-  setPage(tabId, { loading: false, progress: undefined });
+  setPage(tabId, { loading: false, progress: undefined, ...p?.beforeFailed });
 }
 
 const sameAddress = (a: string, b: string) => { try { return new URL(a).href === new URL(b).href; } catch { return a === b; } };
 /**
  * WebKitGTK ends a load that brought nothing (a file, an empty answer) as if it had finished, at the address the page still has, or
- * at none in a page that was never anywhere. One that brought a document said "loading" when that began to arrive.
+ * at none in a page that was never anywhere; or the page is back at the address it had with nothing loading. One that brought a document said "loading" when that began to arrive.
  */
 function broughtNothing(e: WebviewEvent, tab: Tab): boolean {
   const p = pages.value[tab.id];
   return !!p?.unanswered && isBuiltIn(p) && typeof e.url === "string" && isWebUrl(tab.url)
-    && (!e.url || (e.event === "loaded" && !sameAddress(e.url, tab.url)));
+    && (!e.url || (e.event === "loaded" && !sameAddress(e.url, tab.url)) || (e.loading === false && !!p.before && sameAddress(e.url, p.before)));
 }
 
 /**
@@ -3116,8 +3119,9 @@ function onDownload(e: WebviewEvent, tab: Tab) {
 /** How long after a new address the built-in engine may take to say that a document comes with it. It says both at once. */
 export const MOVED_WITHIN_MS = 300;
 /**
- * A press on Back, or an address that is another part of the same page, moves within the page: the built-in engine loads nothing and
- * tells only the new address, so the load that was asked for ends here. Otherwise the page would say it is loading until it is left.
+ * A press on Back, or an address that is another part of the same page, moves within the page and loads nothing. WebKit says so
+ * (`loading: false`); WebView2 tells only the new address, so the load that was asked for ends here when no document comes with it.
+ * Otherwise the page would say it is loading until it is left.
  */
 function endIfWithin(tabId: string, wvId: string) {
   bumpLoad(wvId);
@@ -3172,13 +3176,27 @@ function onEvent(e: WebviewEvent) {
   // Labs, Ask from where it asked (askPopup.ts `followPopupEvent`): a pop-up still opening follows its own redirects, so its mark stays.
   if (askWhereOn.peek()) followPopupEvent(tabId, e);
   switch (e.event) {
+    case "starting":
+      // A link to a site that has not answered yet: the page on screen is still the old one, and so is the address.
+      if (pages.value[tabId]?.loading) break;
+      loads.begin(tabId);
+      loadBegan.set(tabId, Date.now());
+      setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+      break;
     case "navigated":
+      // The built-in engine opens nothing at a port that web pages may not use, and says so only by an empty page: no other answer
+      // to an address is one. The address stays the one that was asked for, under a note.
+      if (e.url === "about:blank" && e.loading === undefined && pages.value[tabId]?.unanswered && isBuiltIn(pages.value[tabId]) && isWebUrl(tab.url)) {
+        bumpLoad(e.id); pendingLoads.delete(e.id);
+        setPage(tabId, { loading: false, progress: undefined, failed: "net::ERR_UNSAFE_PORT" });
+        break;
+      }
       if ((e.url === "about:blank" && e.loading === false && isWebUrl(tab.url)) || broughtNothing(e, tab)) { fileInstead(tabId); break; }
       answered(tabId);
       // The page came after all, by itself: Chromium asks again when the network is back. So the note over it goes.
       if (e.opened && e.url && isWebUrl(e.url) && pages.value[tabId]?.failed) setPage(tabId, { failed: undefined, failedEngine: undefined });
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
-      else if (isBuiltIn(pages.value[tabId]) && pendingLoads.has(e.id)) endIfWithin(tabId, e.id);
+      else if (e.loading === undefined && isBuiltIn(pages.value[tabId]) && pendingLoads.has(e.id)) endIfWithin(tabId, e.id);
       if (typeof e.canGoBack === "boolean" || typeof e.canGoForward === "boolean") setPage(tabId, { canBack: e.canGoBack, canForward: e.canGoForward });
       if (e.url && e.url !== tab.url) {
         void dispatch({ type: "update", id: tabId, patch: { url: e.url } }).then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tabId); if (fresh && !blockedTabs.value[tabId] && !pendingCommits.has(tabId)) void followEngineRule(fresh); });
@@ -3186,13 +3204,16 @@ function onEvent(e: WebviewEvent) {
         if (isWebUrl(e.url) && stopTab({ id: tabId, url: e.url, agent: tab.agent })) { void closePage(tabId); dropTabPrompts(tabId); break; }
         if (isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); }
         leaveQuestions(tabId, tab.url, e.url);
-      } else if (e.url && isWebUrl(e.url)) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); leaveQuestions(tabId, tab.url, e.url); }
+      } else if (e.url && isWebUrl(e.url) && !(e.loading === false && isBuiltIn(pages.value[tabId]))) { firstVisit.set(tabId, e.id); noteVisit(tab, e.url); leaveQuestions(tabId, tab.url, e.url); }
       break;
     case "title":
-      answered(tabId);
+      // The built-in engine first says that the old page's title is gone, which is no answer yet.
+      if (e.title) answered(tabId);
       if (e.title != null) { void dispatch({ type: "update", id: tabId, patch: { title: e.title } }); noteTitle(tab, e.url ?? tab.url, e.title); iconMayChange(tabId); }
       break;
     case "loading": {
+      // The page the engine was at already came again under an address that leads to it, so its address did not change for the engine.
+      if (isBuiltIn(pages.value[tabId]) && e.url && isWebUrl(e.url) && e.url !== tab.url && !pages.value[tabId]?.failed) onEvent({ ...e, event: "navigated", loading: undefined });
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;

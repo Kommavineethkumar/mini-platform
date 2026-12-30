@@ -24,7 +24,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use webview2_com::{take_pwstr, BasicAuthenticationRequestedEventHandler, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, PermissionRequestedEventHandler, ScriptDialogOpeningEventHandler};
+use webview2_com::{take_pwstr, BasicAuthenticationRequestedEventHandler, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, ScriptDialogOpeningEventHandler};
 use windows::core::{Interface, HSTRING, PWSTR};
 
 type Done = Box<dyn FnOnce(Result<Value, String>)>;
@@ -247,6 +247,27 @@ pub fn attach(view: &wry::WebView, shared: &Rc<Shared>, page: &str) -> Page {
     attach_prompts(&wv, shared, page);
     attach_file_chooser(view, &wv, shared, page);
     p
+}
+
+/// Tell when the process that draws `view` ended: WebView2 puts its own error page there, which the Browser's note covers. A frame's own
+/// process, the graphics process and a page that is only slow are no reason to say that the page stopped.
+pub fn on_process_ended(view: &wry::WebView, tell: impl Fn() + 'static) {
+    use wry::WebViewExtWindows as _;
+    let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        // SAFETY: a COM call on the live event arguments, on the UI thread.
+        unsafe { args.ProcessFailedKind(&mut kind) }?;
+        if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+            tell();
+        }
+        Ok(())
+    }));
+    let mut token = Default::default();
+    // SAFETY: as above; the registration keeps the handler alive for as long as the page.
+    if let Err(error) = unsafe { view.webview().add_ProcessFailed(&handler, &mut token) } {
+        tracing::warn!("a page that stops will not say so: {error}");
+    }
 }
 
 /// `Page.fileChooserOpened` → a `fileChooser` prompt → (the person picks) → the system dialog → `DOM.setFileInputFiles`.

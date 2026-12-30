@@ -38,6 +38,7 @@ pub mod notifications; // P3d: native OS notifications
 pub mod mackeys;
 pub mod occlusion;
 pub mod ops;
+pub mod page_watch; // what a page does between its load events: on its way, moved within itself, stayed
 pub mod picker;
 pub mod quit_prompt;
 pub mod registry;

@@ -1320,6 +1320,31 @@ describe("pop-ups, downloads, prompts", () => {
       expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "https://a.example/" }]);
     });
 
+    it("shows the note of a page that had not opened again, not the engine's own words for it", async () => {
+      await open("a", "https://gone.example/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      emit({ type: "webview.event", id: "wv1", event: "loadError", url: "https://gone.example/", error: "Name or service not known" });
+      const { failed } = P.pages.value.a ?? {};
+      expect(failed).toBeTruthy();
+      await P.navigate("a", file);
+      expect(P.pages.value.a?.failed).toBeUndefined();
+      emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://gone.example/", loading: false });
+      emit({ ...started, id: "wv1", path: "/dl/film.zip", filename: "film.zip" });
+      expect(P.pages.value.a).toMatchObject({ loading: false, failed });
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "https://gone.example/" }]);
+    });
+
+    it("says so when the engine refuses to open an address, and keeps that address", async () => {
+      await open("a", "http://a.example:9/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      emit({ type: "webview.event", id: "wv1", event: "title", title: "" });
+      emit({ type: "webview.event", id: "wv1", event: "navigated", url: "about:blank" });
+      emit({ type: "webview.event", id: "wv1", event: "loading", url: "about:blank" });
+      emit({ type: "webview.event", id: "wv1", event: "loaded", url: "about:blank", title: "" });
+      expect(S.tabs.value.tabs).toMatchObject([{ id: "a", url: "http://a.example:9/" }]);
+      expect(P.pages.value.a?.failed).toBeTruthy();
+    });
+
     it("leaves a new tab where the tab was opened at the file, never one called about:blank", async () => {
       await open("a", file);
       await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
@@ -1722,6 +1747,45 @@ describe("a lost load event does not leave the spinner spinning", () => {
     emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://b.example/start" });
     await new Promise((r) => setTimeout(r, P.MOVED_WITHIN_MS + 50));
     expect(P.pages.value.a?.loading).toBe(true);
+  });
+
+  it("goes on for as long as the site takes, also when the web view names the new address at once", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    await P.navigate("a", "https://slow.example/");
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://slow.example/", loading: true });
+    await new Promise((r) => setTimeout(r, P.MOVED_WITHIN_MS + 50));
+    expect(P.pages.value.a?.loading).toBe(true);
+    // Another part of the page that is open: nothing loads, and the web view says that.
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    await P.navigate("a", "https://slow.example/#two");
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://slow.example/#two", loading: false });
+    expect(P.pages.value.a?.loading).toBe(false);
+  });
+
+  it("shows the address a site leads to, also when that page was open already", async () => {
+    await open("a", "https://mail.example/inbox");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    await P.navigate("a", "https://mail.example/");
+    // The engine is at the same address as before, so it tells of no new one.
+    emit({ type: "webview.event", id: "wv1", event: "loading", url: "https://mail.example/inbox" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://mail.example/inbox" });
+    expect(S.tabs.value.tabs[0]?.url).toBe("https://mail.example/inbox");
+  });
+
+  it("starts when a link is followed to a site that has not answered yet, and ends where the page stays when nothing came of it", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "starting", url: "https://slow.example/" });
+    expect(P.pages.value.a?.loading).toBe(true);
+    expect(S.tabs.value.tabs[0]?.url).toBe("https://a.example/");
+    const visits = S.history.value.length;
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/", loading: false });
+    expect(P.pages.value.a?.loading).toBe(false);
+    expect(S.history.value.length).toBe(visits);
   });
 
   it("finishes a page that has said loading for a while once the host reports it idle", async () => {

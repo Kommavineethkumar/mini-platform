@@ -119,6 +119,16 @@ pub fn on_not_opened(view: &wry::WebView, tell: impl Fn(&str, &str) + 'static) {
     });
 }
 
+/// Tell when the process that draws `view` ended by itself: it crashed, or took more memory than the system gives it. What was drawn
+/// stays on screen, so without a word nobody can tell why nothing in it answers.
+pub fn on_process_ended(view: &wry::WebView, tell: impl Fn() + 'static) {
+    view.webview().connect_web_process_terminated(move |_, why| {
+        if why != webkit2gtk::WebProcessTerminationReason::TerminatedByApi {
+            tell();
+        }
+    });
+}
+
 fn not_opened(at: webkit2gtk::LoadEvent, error: &gtk::glib::Error) -> bool {
     use webkit2gtk::{LoadEvent, NetworkError, PolicyError};
     matches!(at, LoadEvent::Started | LoadEvent::Redirected)

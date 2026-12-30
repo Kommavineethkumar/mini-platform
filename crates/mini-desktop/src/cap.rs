@@ -288,6 +288,7 @@ impl Core {
                         url: url.clone(),
                         title: String::new(),
                         loading,
+                        load_events: 0,
                         visible,
                     },
                 )?;

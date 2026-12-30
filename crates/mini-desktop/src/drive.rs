@@ -406,6 +406,7 @@ mod tests {
                 url: "https://a.test/".into(),
                 title: String::new(),
                 loading: false,
+                load_events: 0,
                 visible: true,
             },
         )

@@ -65,7 +65,6 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     let nav_host = host_url.clone();
     let ext_host = host_url.clone();
     let ipc_check = ipc_nonce;
-    #[cfg(target_os = "macos")]
     let (gone_note, gone_win) = (notify.clone(), window_id.clone());
     let reload_note = notify;
     let builder = {
@@ -174,8 +173,9 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     };
     // macOS ends a web content process to take its memory back (and one can crash). The web view is then an empty pane
     // with no page left to ask for anything, so native is told and loads the shell again ([`NativeNote::ShellGone`]).
+    let gone = move || gone_note(NativeNote::ShellGone { win: gone_win.clone() });
     #[cfg(target_os = "macos")]
-    let builder = builder.with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone { win: gone_win.clone() }));
+    let builder = builder.with_on_web_content_process_terminate_handler(gone);
     // An app frame saves a file with a Blob and `<a download>`. With no handler, WebKit (macOS and Linux) saves nothing while
     // the app believes it did, so it goes to Downloads under a name no file there has yet (as pages' downloads do).
     #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -219,7 +219,12 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
             (step, _) => anyhow::bail!("shell build step {step:?} out of order"),
         }
     }
-    built.ok_or_else(|| anyhow::anyhow!("the shell webview was not built"))
+    let built = built.ok_or_else(|| anyhow::anyhow!("the shell webview was not built"))?;
+    #[cfg(target_os = "linux")]
+    crate::auto_gtk::on_process_ended(&built.0, gone);
+    #[cfg(windows)]
+    crate::auto_win::on_process_ended(&built.0, gone);
+    Ok(built)
 }
 
 /// Platform chrome of a freshly built window: macOS autoresizing, no content insets, glass and traffic lights

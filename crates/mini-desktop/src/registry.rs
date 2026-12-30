@@ -65,6 +65,8 @@ pub struct Entry {
     pub url: String,
     pub title: String,
     pub loading: bool,
+    /// How many times the page has said that a document began to arrive, was in, or did not come (`page_watch.rs`).
+    pub load_events: u32,
     pub visible: bool,
 }
 
@@ -357,6 +359,7 @@ impl Registry {
     pub fn set_loading(&self, id: &str, loading: bool) {
         if let Some(e) = self.lock().get_mut(id) {
             e.loading = loading;
+            e.load_events = e.load_events.wrapping_add(1);
         }
     }
 
@@ -404,6 +407,7 @@ pub(crate) mod tests {
             url: "about:blank".into(),
             title: String::new(),
             loading: false,
+            load_events: 0,
             visible: true,
         }
     }

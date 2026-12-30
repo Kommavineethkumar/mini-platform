@@ -3,11 +3,31 @@ use super::*;
 use crate::geometry::PageCorners;
 
 impl Native {
-    pub(super) fn note_url(&self, id: &str, url: &str) {
-        if self.registry.set_url(id, url) {
-            if let Some(e) = self.registry.get(id) {
-                Emitter { sink: self.sink.clone(), app_id: e.app_id, id: id.to_string() }.emit("navigated", json!({ "url": url }));
+    /// Tell what the page did that no load event says (`page_watch.rs`). True when there was something to tell.
+    pub(super) fn look_at_page(&mut self, id: &str) -> bool {
+        use crate::page_watch::Tell;
+        let (Some(c), Some(page)) = (self.children.get_mut(id), self.registry.get(id)) else { return false };
+        let url = current_url(&c.view).unwrap_or_default();
+        let (event, fields) = match c.watch.look(&page, &url, is_loading(&c.view)) {
+            Tell::Nothing => return false,
+            Tell::Starting => ("starting", json!({ "url": url })),
+            Tell::Moved { loading } => {
+                self.registry.set_url(id, &url);
+                ("navigated", loading.map_or_else(|| json!({ "url": url }), |l| json!({ "url": url, "loading": l })))
             }
+            Tell::Stayed => ("navigated", json!({ "url": url, "loading": false })),
+        };
+        if fields["loading"] == json!(false) {
+            self.registry.set_loading(id, false);
+        }
+        Emitter { sink: self.sink.clone(), app_id: page.app_id, id: id.to_string() }.emit(event, fields);
+        true
+    }
+
+    /// Mini sent the page somewhere: how that ends is told also when no document comes of it.
+    fn page_sent(&mut self, id: &str) {
+        if let (Some(c), Some(page)) = (self.children.get_mut(id), self.registry.get(id)) {
+            c.watch.sent(&page);
         }
     }
 
@@ -184,6 +204,7 @@ impl Native {
                     eprintln!("[MINI_PAGE_PERF] navigate id={id} load_call={}us url={url}", t0.elapsed().as_micros());
                 }
                 self.registry.set_loading(&id, true);
+                self.page_sent(&id);
                 self.mark_active(&id);
                 Ok(json!({}))
             }
@@ -217,21 +238,28 @@ impl Native {
             NativeCmd::Back { id } => {
                 let view = &self.child(&id)?.view;
                 let navigated = view.can_go_back().map_err(to_mini)?;
-                if navigated { view.go_back().map_err(to_mini)?; }
+                if navigated {
+                    view.go_back().map_err(to_mini)?;
+                    self.page_sent(&id);
+                }
                 Ok(json!({ "navigated": navigated }))
             }
             NativeCmd::Forward { id } => {
                 let view = &self.child(&id)?.view;
                 let navigated = view.can_go_forward().map_err(to_mini)?;
-                if navigated { view.go_forward().map_err(to_mini)?; }
+                if navigated {
+                    view.go_forward().map_err(to_mini)?;
+                    self.page_sent(&id);
+                }
                 Ok(json!({ "navigated": navigated }))
             }
             NativeCmd::Reload { id } => {
                 self.child(&id)?.view.reload().map_err(to_mini)?;
+                self.page_sent(&id);
                 Ok(json!({}))
             }
             NativeCmd::Stop { id } => {
-                self.child(&id)?.view.evaluate_script("window.stop()").map_err(to_mini)?;
+                stop_loading(&self.child(&id)?.view)?;
                 Ok(json!({}))
             }
             NativeCmd::Close { id } => {
@@ -471,6 +499,10 @@ impl Native {
             .ok_or_else(|| MiniError::internal("Could not find the native page container."))?;
         #[cfg(target_os = "macos")]
         let first = Bounds { x: 0.0, y: 0.0, ..first };
+        // WebKitGTK says "finished" for a load that another one replaced, with the new one's address: only the view knows that the new
+        // one is still on its way.
+        #[cfg(target_os = "linux")]
+        let made: Rc<std::cell::OnceCell<gtk::glib::WeakRef<webkit2gtk::WebView>>> = Rc::default();
         // The builder borrows `self.contexts` (Linux); everything else is a clone or a disjoint field.
         // Do NOT pass `.with_url(url)` here: load the URL only after Desktop mode, exact bounds,
         // WebKitGTK cache/DNS/GPU settings, delegates, and content rules are installed.
@@ -497,6 +529,8 @@ impl Native {
             .with_on_page_load_handler({
                 let (em, reg, active, id, load_t0) = (em.clone(), reg.clone(), active.clone(), id.to_string(), load_t0.clone());
                 let (keys, shared, window, notify) = (keys_event.is_some().then(|| keys.clone()), shared.clone(), win.to_string(), self.notify.clone());
+                #[cfg(target_os = "linux")]
+                let made = made.clone();
                 move |event, url| match event {
                     PageLoadEvent::Started => {
                         if page_perf_enabled() {
@@ -514,6 +548,8 @@ impl Native {
                         }
                         em.emit("loading", json!({ "url": url }));
                     }
+                    #[cfg(target_os = "linux")]
+                    PageLoadEvent::Finished if made.get().and_then(|w| w.upgrade()).is_some_and(|w| webkit2gtk::WebViewExt::is_loading(&w)) => {}
                     PageLoadEvent::Finished => {
                         if page_perf_enabled() {
                             let dt = load_t0.lock().unwrap_or_else(|e| e.into_inner()).elapsed().as_millis();
@@ -559,16 +595,18 @@ impl Native {
         #[cfg(not(target_os = "linux"))]
         let _ = way_out;
 
-        // macOS ends a background page's web content process to take its memory back (and one can crash). Without a
-        // word the page stays a blank rectangle; `loadError` lets the Browser show its note with a way to reload.
-        #[cfg(target_os = "macos")]
-        let builder = builder.with_on_web_content_process_terminate_handler({
+        // macOS ends a background page's web content process to take its memory back (and one can crash, everywhere). Without a
+        // word the page stays a blank rectangle, or a picture that answers nothing; `loadError` lets the Browser show its note with a
+        // way to reload.
+        let ended = {
             let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
             move || {
                 reg.set_loading(&id, false);
                 em.emit("loadError", json!({ "crashed": true, "reason": "crashed", "error": "This page stopped. Reload to bring it back." }));
             }
-        });
+        };
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_on_web_content_process_terminate_handler(ended);
 
         // Whole pages the person reads and uses, in the Browser and on a board in Canvas: they get what a browser's page gets.
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -650,6 +688,12 @@ impl Native {
         let _ = page_menu;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
         #[cfg(target_os = "linux")]
+        let _ = made.set(gtk::glib::clone::Downgrade::downgrade(&view.webview()));
+        #[cfg(target_os = "linux")]
+        crate::auto_gtk::on_process_ended(&view, ended);
+        #[cfg(windows)]
+        crate::auto_win::on_process_ended(&view, ended);
+        #[cfg(target_os = "linux")]
         if store == Store::Agent {
             crate::gtk_window::full_screen_key(&view);
         }
@@ -701,6 +745,7 @@ impl Native {
             last_window_height: 0.0,
             last_corners: None,
             last_native_visible: std::cell::Cell::new(Some(shown)),
+            watch: Default::default(),
         };
         apply_policy(&child, third_party.unwrap_or_else(|| shared.policy(store)), Box::new(|_| {}));
         self.children.insert(id.to_string(), child);
@@ -713,6 +758,7 @@ impl Native {
         // and content rules are all active.
         if !url.is_empty() {
             self.children[id].view.load_url(url).map_err(to_mini)?;
+            self.page_sent(id);
         }
         if let (Some(t0), Some(tb), Some(tc)) = (perf_t0, perf_after_build, perf_after_cfg) {
             let now = Instant::now();
@@ -911,6 +957,33 @@ pub(super) fn current_url(view: &WebView) -> Option<String> {
     {
         view.url().ok()
     }
+}
+
+/// Whether the web view is loading, from the moment it is sent somewhere. WebView2 does not say.
+fn is_loading(view: &WebView) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    return Some(unsafe { view.webview().isLoading() });
+    #[cfg(target_os = "linux")]
+    return Some(webkit2gtk::WebViewExt::is_loading(&view.webview()));
+    #[cfg(windows)]
+    {
+        let _ = view;
+        None
+    }
+}
+
+/// Stop the load itself. `window.stop()` in the page is not enough: a page that is still waiting for its first site has no document
+/// to run it in, and the new document of a site that has not answered is not the one that would run it.
+fn stop_loading(view: &WebView) -> MiniResult<()> {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        view.webview().stopLoading();
+    }
+    #[cfg(target_os = "linux")]
+    webkit2gtk::WebViewExt::stop_loading(&view.webview());
+    #[cfg(windows)]
+    unsafe { view.webview().Stop() }.map_err(|e| MiniError::internal(format!("Could not stop the page: {e}")))?;
+    Ok(())
 }
 
 /// In-page search. macOS 11+: `WKWebView.findString`. Otherwise `window.find`.

@@ -78,7 +78,7 @@ const TLS = /\bERR_SSL_[A-Z_]+\b|\bERR_BAD_SSL_CLIENT_AUTH_CERT\b|secure connect
 const PROXY = /\bERR_PROXY_[A-Z_]+\b|\bERR_TUNNEL_CONNECTION_FAILED\b/;
 const REDIRECTS = /\bERR_TOO_MANY_REDIRECTS\b|too many redirects/i;
 const BLOCKED = /\bERR_BLOCKED_BY_(?:CLIENT|ADMINISTRATOR|RESPONSE)\b/;
-const INVALID = /\bERR_(?:INVALID_URL|UNKNOWN_URL_SCHEME|DISALLOWED_URL_SCHEME|ADDRESS_INVALID|FILE_NOT_FOUND|INVALID_REDIRECT)\b|unsupported URL/i;
+const INVALID = /\bERR_(?:INVALID_URL|UNKNOWN_URL_SCHEME|DISALLOWED_URL_SCHEME|ADDRESS_INVALID|UNSAFE_PORT|FILE_NOT_FOUND|INVALID_REDIRECT)\b|unsupported URL/i;
 
 /** A private, agent or project tab where Mini runs without its desktop app (pages.ts `iframeIsolationError`). */
 const NEEDS_APP = /only in the Mini desktop app/;

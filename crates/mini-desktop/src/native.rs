@@ -23,7 +23,6 @@ mod piece;
 mod shell;
 mod stores;
 
-use pages::current_url;
 use shell::{build_shell, native_frame, snapshot, window_chrome};
 use browser::{builder_for, store_supported, apply_policy, attach_automation, capture_view, eval_agent, inspect_view, native_input, print_view, set_blocked, set_view_devtools, AutoPage};
 use crate::platform::{Backend, Current, on_screen};
@@ -297,6 +296,8 @@ struct Child {
     last_corners: Option<geometry::PageCorners>,
     /// Last native visibility applied to the OS webview, to skip redundant IPC on repeated show/hide calls.
     last_native_visible: std::cell::Cell<Option<bool>>,
+    /// What the page does between its load events.
+    watch: crate::page_watch::PageWatch,
 }
 
 impl Child {
@@ -2518,17 +2519,10 @@ impl Native {
     /// noticed: within a tick when it follows a press or a command, within [`URL_POLL_IDLE`] otherwise.
     pub fn tick(&mut self) {
         let now = Instant::now();
-        let on_screen: Vec<&String> = self.children.iter().filter(|(_, c)| self.window_on_screen(&c.window)).map(|(id, _)| id).collect();
+        let on_screen: Vec<String> = self.children.iter().filter(|(_, c)| self.window_on_screen(&c.window)).map(|(id, _)| id.clone()).collect();
         if !on_screen.is_empty() && self.url_poll.wanted(now) {
-            let changed: Vec<(String, String)> = on_screen
-                .into_iter()
-                .filter_map(|id| current_url(&self.children[id].view).filter(|u| !u.is_empty()).map(|u| (id.clone(), u)))
-                .filter(|(id, url)| self.registry.get(id).is_some_and(|e| &e.url != url))
-                .collect();
-            self.url_poll.looked(now, !changed.is_empty());
-            for (id, url) in changed {
-                self.note_url(&id, &url);
-            }
+            let told = on_screen.iter().filter(|id| self.look_at_page(id)).count();
+            self.url_poll.looked(now, told > 0);
         }
         let mut open_changed = false;
         for w in self.windows.values_mut() {
@@ -2899,8 +2893,11 @@ mod tests {
     #[test]
     fn every_shell_web_view_reports_its_process_ending() {
         // One place builds a shell web view (main window and pop-outs); it must hand the ending to native, which reloads.
-        let builds = include_str!("native/shell.rs").matches(".with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone").count();
-        assert_eq!(builds, 1, "the shell builder");
+        let shell = include_str!("native/shell.rs");
+        assert_eq!(shell.matches("let gone = move || gone_note(NativeNote::ShellGone").count(), 1, "the shell builder");
+        for each in ["terminate_handler(gone)", "auto_gtk::on_process_ended(&built.0, gone)", "auto_win::on_process_ended(&built.0, gone)"] {
+            assert!(shell.contains(each), "{each}");
+        }
         assert!(include_str!("native/overlays.rs").contains("if let Err(error) = w.main.reload() {"), "ShellGone must load the shell again");
     }
 
@@ -2922,7 +2919,9 @@ mod tests {
     fn every_native_page_reports_its_process_ending() {
         // A page whose web content process ends must say so, or it stays a blank rectangle with no way to reload.
         let pages = include_str!("native/pages.rs");
-        assert_eq!(pages.matches(".with_on_web_content_process_terminate_handler(").count(), 1, "the page builder");
+        for each in ["terminate_handler(ended)", "auto_gtk::on_process_ended(&view, ended)", "auto_win::on_process_ended(&view, ended)"] {
+            assert_eq!(pages.matches(each).count(), 1, "{each}");
+        }
         assert!(pages.contains(r#"em.emit("loadError", json!({ "crashed": true"#), "the ending must reach the Browser as loadError");
     }
 

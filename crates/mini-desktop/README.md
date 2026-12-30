@@ -242,10 +242,12 @@ Delivered as host events `{type:"webview.event", appId, id, event, …}` to the 
 
 | event | fields |
 | --- | --- |
-| `navigated` | `url` (main frame URL changed; also catches single-page-app navigation within about 0.5 s) |
+| `navigated` | `url` (main frame URL changed; also catches single-page-app navigation within about 0.5 s), `loading` when no load event told it (`false`: it moved within the page, or an address that was asked for brought no document; not on Windows) |
+| `starting` | `url` (the page set out by itself, by a link or a form, and its site has not answered: the old page is still shown; not on Windows) |
 | `title` | `title` |
 | `loading` | `url` (a load committed) |
 | `loaded` | `url`, `title` |
+| `loadError` | `url`, `error` (the page did not open; Linux), or `crashed: true` (the process that draws the page ended) |
 | `newWindow` | `url` (a `window.open` or `target=_blank`; no native window is opened, the Browser app opens a tab) |
 | `download` | `state` (`started`, `completed`, `failed`), `url`, `path`, `filename` (saved to `~/Downloads`) |
 | `closed` | |
