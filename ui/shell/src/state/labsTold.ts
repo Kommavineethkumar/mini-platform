@@ -50,7 +50,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Builder: under the current change, and in What changed",
   },
   appdates: {
-    sentence: "Trips, the days bills are paid, chores, birthdays, countdowns and planned dinners show beside your events, from the apps you pick, and when you ask the command bar about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
+    sentence: "Trips, bills, chores, birthdays, countdowns and planned dinners show beside your events, from the apps you pick, and when you ask the command bar about a day. An event says when it falls on a trip, and one note in the morning can name the day's dates. Press a date to open it in its app. Only you see them.",
     where: "Schedule, More menu: Dates from your apps…; the command bar: \"friday\", \"next week\"",
   },
   appnotes: {
