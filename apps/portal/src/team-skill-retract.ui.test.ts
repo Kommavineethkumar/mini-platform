@@ -8,11 +8,11 @@ import { Shared } from "./sections/Shared";
 
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
-const fx = vi.hoisted(() => ({ retract: vi.fn(), base: "fixture", list: vi.fn(async () => [{ name: "release-guide", version: 1, body: "Fixture instructions", publishedAt: 1 }]),
+const fx = vi.hoisted(() => ({ workspaces: [] as { id: string; name: string; role: string; projects: never[] }[], retract: vi.fn(), base: "fixture", list: vi.fn(async () => [{ name: "release-guide", version: 1, body: "Fixture instructions", publishedAt: 1 }]),
   versions: vi.fn(async (): Promise<{ version: number; description: string; publishedAt: number }[]> => []), read: vi.fn() }));
 vi.mock("./session", () => ({ useSession: () => ({
   account: fx.base, role: "admin", nav: { params: { tab: "skills" } },
-  me: { user: { id: "viewer" } }, org: { id: "org", name: "Fixture", workspaces: [] },
+  me: { user: { id: "viewer" } }, org: { id: "org", name: "Fixture", workspaces: fx.workspaces },
 }), useLive: () => {} }));
 vi.mock("./portal", async original => ({
   ...await original<typeof import("./portal")>(),
@@ -190,5 +190,26 @@ it("keeps a chosen historical skill revision through a same-skill publication", 
     fx.list.mockReset().mockResolvedValue([skill(1)]);
     fx.versions.mockReset().mockResolvedValue([]);
     fx.read.mockReset();
+  }
+});
+
+it("never shows the skills of the place before as those of the one that was picked", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  setAccount(fx.base);
+  fx.workspaces = [{ id: "ws1", name: "Studio", role: "admin", projects: [] }];
+  const rows = () => root.querySelectorAll(".portal-rowbtn").length;
+  try {
+    await act(() => render(h(Shared, {}), root));
+    await vi.waitFor(() => expect(rows()).toBe(1));
+    fx.list.mockRejectedValue(Object.assign(new Error("The portal is restarting."), { code: "internal", status: 503 }));
+    await act(async () => { [...root.querySelectorAll<HTMLElement>('[role="radio"], button')].find(b => b.textContent === "Workspace")?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("The portal is restarting."));
+    expect(rows()).toBe(0);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    fx.workspaces = [];
+    fx.list.mockReset();
   }
 });

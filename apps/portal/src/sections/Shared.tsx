@@ -524,7 +524,9 @@ function Skills() {
   const changeKind = (k: ScopeKind) => { setKind(k); setScopeId(defaultScopeId(s, k)); };
   const scope: SkillScope | null = kind === "org" ? { kind: "org" } : scopeId ? { kind, id: scopeId } : null;
   const scopeKey = scope ? `${scope.kind}:${scope.kind === "org" ? "" : scope.id}` : "none";
-  const res = useResource(async () => (scope ? api.scopedSkills(org, scope) : []), [org, scopeKey]);
+  const read = useResource(async () => ({ scopeKey, skills: scope ? await api.scopedSkills(org, scope) : [] }), [org, scopeKey]);
+  // The skills of the place before are not this one's, also while these are read or cannot be.
+  const res = { ...read, set: () => {}, data: read.data?.scopeKey === scopeKey ? read.data.skills : undefined };
   useLive(["policy"], () => res.reload());
   const [q, setQ] = useState("");
   const [openName, setOpenName] = useState<string | null>(null);
