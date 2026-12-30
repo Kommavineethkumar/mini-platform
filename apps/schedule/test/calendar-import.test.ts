@@ -35,8 +35,17 @@ describe("what other calendars write in an .ics file", () => {
     // With weeks that start on Sunday, a Sunday belongs to the week that follows.
     expect(start("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=WE,SU")).toEqual([7, 18]);
     expect(start("FREQ=WEEKLY;INTERVAL=2;WKST=MO;BYDAY=WE,SU")).toEqual([7, 11]);
-    // How many times is shared between the days, so it cannot be split.
-    expect(start("FREQ=WEEKLY;COUNT=5;BYDAY=MO,WE")).toEqual([]);
+  });
+
+  it("shares a number of times between the days, the first ones first", () => {
+    const days = (rule: string) => {
+      const { events, skipped } = read(calendar(...vevent("UID:x", "DTSTART:20240207T090000", "DURATION:PT1H", `RRULE:${rule}`, "SUMMARY:x")));
+      return skipped.map((s) => s.reason).concat(expandEvents(events.map((e) => ({ ...e, private: true, readOnly: false })), { start: 0, end: Date.UTC(2025, 0, 1) }).map((o) => o.day).sort());
+    };
+    expect(days("FREQ=WEEKLY;COUNT=5;BYDAY=MO,WE")).toEqual(["2024-02-07", "2024-02-12", "2024-02-14", "2024-02-19", "2024-02-21"]);
+    expect(days("FREQ=WEEKLY;COUNT=2;BYDAY=MO,WE,FR")).toEqual(["2024-02-07", "2024-02-09"]);
+    // It begins on a day the rule does not name: calendars do not agree on whether that one counts.
+    expect(days("FREQ=WEEKLY;COUNT=5;BYDAY=MO,FR")).toEqual(["It repeats in a way Schedule cannot show."]);
   });
 
   it("puts a date that was moved or cancelled by itself where it belongs", () => {

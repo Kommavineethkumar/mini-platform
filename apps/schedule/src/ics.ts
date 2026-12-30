@@ -398,8 +398,8 @@ function weekdayOf(value: string): string {
 }
 
 /**
- * "Every Monday and Wednesday" as one weekly series for each of its days, which Schedule can keep. Null for any other rule, and
- * for one that ends after a number of times, since that number is shared between the days.
+ * "Every Monday and Wednesday" as one weekly series for each of its days, which Schedule can keep: a number of times is shared out
+ * between them. Null for any other rule, and for a number of times that begins on a day the rule does not name.
  */
 function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number }[] | null {
   const rules = lines.filter((l) => l.name === "RRULE");
@@ -409,7 +409,8 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
   const parts = rule.value.trim().toUpperCase().split(";").filter(Boolean);
   const part = (key: string) => parts.find((p) => p.startsWith(`${key}=`))?.slice(key.length + 1);
   const days = part("BYDAY")?.split(",") ?? [];
-  if (part("FREQ") !== "WEEKLY" || part("COUNT") !== undefined || days.length < 2 || days.length > 7 || !days.every((d) => WEEKDAY_CODES.includes(d))) return null;
+  const times = part("COUNT") === undefined ? null : /^[1-9]\d*$/.test(part("COUNT") ?? "") ? Number(part("COUNT")) : Number.NaN;
+  if (part("FREQ") !== "WEEKLY" || Number.isNaN(times) || (times !== null && !days.includes(weekdayOf(start.value))) || days.length < 2 || days.length > 7 || !days.every((d) => WEEKDAY_CODES.includes(d))) return null;
   if ([...days].sort().join(",") === WORKDAYS && Number(part("INTERVAL") ?? 1) === 1) {
     let at: Moment | null = null;
     try { at = momentOf(start.value, start.params); } catch { /* a zone nobody here knows: the event itself says so */ }
@@ -419,13 +420,14 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
   const every = Number(part("INTERVAL") ?? 1), from = Math.max(0, WEEKDAY_CODES.indexOf(part("WKST") ?? "MO"));
   const place = (code: string) => (WEEKDAY_CODES.indexOf(code) - from + 7) % 7;
   const first = place(weekdayOf(start.value));
-  const plain = parts.filter((p) => !p.startsWith("BYDAY=")).join(";");
-  return [...new Set(days)].map((code) => ({
-    code,
-    // A day before the first one in its week comes round in the next week that counts.
-    shift: place(code) - first + (place(code) < first ? 7 * every : 0),
-    lines: lines.map((l) => (l === rule ? { ...l, value: plain } : l)),
-  }));
+  const plain = parts.filter((p) => !p.startsWith("BYDAY=") && !p.startsWith("COUNT=")).join(";");
+  // A day before the first one in its week comes round in the next week that counts.
+  const shiftOf = (code: string) => place(code) - first + (place(code) < first ? 7 * every : 0);
+  const inOrder = [...new Set(days)].sort((a, b) => shiftOf(a) - shiftOf(b));
+  return [...new Set(days)].flatMap((code, _, all) => {
+    const i = inOrder.indexOf(code), count = times === null ? null : Math.floor(times / all.length) + (i < times % all.length ? 1 : 0);
+    return count === 0 ? [] : [{ code, shift: shiftOf(code), lines: lines.map((l) => (l === rule ? { ...l, value: count === null ? plain : `${plain};COUNT=${count}` } : l)) }];
+  });
 }
 
 /** One VEVENT's lines as an event, or why it cannot be kept. */
