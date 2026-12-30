@@ -88,3 +88,9 @@ it("gives Kin reopening the same saved pinned place without taking focus", async
   expect(await reopenKinTab("t_ring")).toMatchObject({ ids: ["t_ring"] });
   expect(s.dispatch[0]).toMatchObject({ type: "open", pinned: true, home, activate: false });
 });
+
+it("keeps the name the person gave the tab, and the engine they chose for it", async () => {
+  kv.set(KV.closed, [rec({ name: "Queue notes", engine: "chromium" })]);
+  await reopenKinTab("t_ring");
+  expect(s.dispatch[0]).toMatchObject({ type: "open", title: "Ring buffers", name: "Queue notes", engine: "chromium" });
+});
