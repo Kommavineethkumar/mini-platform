@@ -5,7 +5,7 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, FOUND_WORKOUTS, type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
-import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
+import { addExercise, bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
 import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
 import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
@@ -125,6 +125,20 @@ function join(d: Draft, e: Exercise): Exercise {
   d.addExercise(made);
   return made;
 }
+/** What a deleted exercise is called by now, for sets that come back: itself, the one that took its name and is written down in the same way, or
+ *  itself again beside that one. Sets are never left with an exercise that is not in the list. */
+function again(d: Draft, e: Exercise): string {
+  const there = d.exercise(e.id) ?? d.exercises.find((x) => nameKey(x.name) === nameKey(e.name) && x.kind === e.kind);
+  if (!there) addExercise(d, e);
+  return there?.id ?? e.id;
+}
+/** The same for one that is only known by its id: it was deleted after what comes back now. */
+function known(d: Draft, id: string): string {
+  if (d.exercise(id)) return id;
+  const gone = d.trash.find((t) => t.kind === "exercise" && t.id === id), e = gone?.kind === "exercise" ? gone.exercise : COMMON.find((c) => c.id === id);
+  return e ? again(d, { id: e.id, name: e.name, kind: e.kind }) : id;
+}
+const withKnown = <I extends { ex: string }>(d: Draft, items: readonly I[]): I[] => items.map((i) => ({ ...i, ex: known(d, i.ex) }));
 
 function setsGiven(v: unknown, units: Units): SetVals[] {
   if (!Array.isArray(v) || !v.length) throw refuse("Each exercise needs sets, like [{\"weight\": 60, \"reps\": 8}].");
@@ -327,23 +341,23 @@ export default defineWorker<Actions>({
     return change(ctx, months.map(monthOf), (d) => {
       const back = d.fromTrash(id);
       if (!back) throw late;
-      if (back.kind === "workout") { d.put(back.workout); return { message: `Brought back ${out(d, back.workout).title}.` }; }
+      if (back.kind === "workout") { const w = { ...back.workout, items: withKnown(d, back.workout.items) }; d.put(w); return { message: `Brought back ${out(d, w).title}.` }; }
       if (back.kind === "plan") {
-        d.plans.splice(Math.min(back.index, d.plans.length), 0, back.plan);
+        d.plans.splice(Math.min(back.index, d.plans.length), 0, { ...back.plan, items: withKnown(d, back.plan.items) });
         return { message: `Brought back ${back.plan.name}.` };
       }
       if (back.kind === "current") {
         if (d.current) throw refuse("Another workout is under way. Finish it first.", "conflict");
         const finished = d.find(back.current.id);
         if (finished) d.take(finished);
-        d.current = { ...back.current, rev: back.current.rev + 1 };
+        d.current = { ...back.current, items: withKnown(d, back.current.items), rev: back.current.rev + 1 };
         return { message: "The workout goes on." };
       }
-      const e = join(d, back.exercise);
-      for (const w of back.gone) d.put(w);
-      for (const p of back.taken) { const w = d.find(p.workout); if (w) d.replace(w, { ...w, items: [...w.items.slice(0, p.index), { ex: e.id, sets: p.sets }, ...w.items.slice(p.index)] }); }
-      for (const p of back.plans) { const plan = d.plans.find((x) => x.id === p.id); if (plan) plan.items.splice(p.index, 0, p.item); }
-      return { message: `Brought back ${e.name}.` };
+      const ex = again(d, back.exercise);
+      for (const w of back.gone) d.put({ ...w, items: w.items.map((i) => ({ ...i, ex })) });
+      for (const p of back.taken) { const w = d.find(p.workout); if (w) d.replace(w, { ...w, items: [...w.items.slice(0, p.index), { ex, sets: p.sets }, ...w.items.slice(p.index)] }); }
+      for (const p of back.plans) { const plan = d.plans.find((x) => x.id === p.id); if (plan) plan.items.splice(p.index, 0, { ...p.item, ex }); }
+      return { message: `Brought back ${d.exercise(ex)?.name ?? back.exercise.name}.` };
     });
   },
 

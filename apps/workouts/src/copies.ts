@@ -74,7 +74,7 @@ export async function listCopies(ctx: WorkerCtx): Promise<CopyOut[]> {
 }
 
 /** An exercise as it was. One made since may have its name: two with one name could not be told apart. */
-function addExercise(d: Draft, e: Exercise): void {
+export function addExercise(d: Draft, e: Exercise): void {
   const taken = d.exercises.some((x) => nameKey(x.name) === nameKey(e.name)), earlier = " (earlier)";
   d.addExercise(taken ? { ...e, name: e.name.slice(0, NAME_MAX - earlier.length) + earlier } : e);
 }

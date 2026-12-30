@@ -403,3 +403,34 @@ describe("workouts.linked.items.v1", () => {
   });
   it("refuses another app", async () => { await expect(ask({ query: "run" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
+
+describe("what comes back after more was changed", () => {
+  it("puts the sets of a deleted exercise under the one that has its name by now", async () => {
+    await log("cable crunch 30 kg 3x10");
+    await run("workouts.plan.save.v1", { name: "Core", exercises: [{ name: "Cable crunch", sets: 3 }] });
+    const gone = await run("workouts.exercise.delete.v1", { name: "Cable crunch" });
+    await log("cable crunch 35 kg 3x10");
+    await undo(gone.undo);
+    expect(await recent()).toEqual(["12-23 Cable crunch: 35 kg × 10, 10, 10", "12-23 Cable crunch: 30 kg × 10, 10, 10"]);
+    expect((await run("workouts.plan.list.v1", {})).plans[0]?.text).toBe("Cable crunch 3 sets");
+    expect((await run("workouts.exercise.list.v1", {})).exercises).toHaveLength(1);
+  });
+  it("keeps its weights where the new one of that name has none", async () => {
+    await log("cable crunch 30 kg 3x10");
+    const gone = await run("workouts.exercise.delete.v1", { name: "Cable crunch" });
+    await log("cable crunch 3x12");
+    await undo(gone.undo);
+    expect(await recent()).toEqual(["12-23 Cable crunch: 12, 12, 12 reps", "12-23 Cable crunch (earlier): 30 kg × 10, 10, 10"]);
+  });
+  it("brings a workout, a plan or the one under way back with an exercise deleted after it", async () => {
+    const w = await run("workouts.delete.v1", { id: await log("cable crunch 30 kg 3x10") });
+    const { plan } = await run("workouts.plan.save.v1", { name: "Core", exercises: [{ name: "Cable crunch", sets: 3 }] });
+    await run("workouts.start.v1", { plan: plan.id });
+    const open = await run("workouts.discard.v1", {}), p = await run("workouts.plan.delete.v1", { id: plan.id });
+    await run("workouts.exercise.delete.v1", { name: "Cable crunch" });
+    await undo(w.undo); await undo(p.undo); await undo(open.undo);
+    expect(await recent()).toEqual(["12-23 Cable crunch: 30 kg × 10, 10, 10"]);
+    expect((await run("workouts.plan.list.v1", {})).plans[0]?.text).toBe("Cable crunch 3 sets");
+    expect((await run("workouts.current.get.v1", {})).exercises.map((e) => e.name)).toEqual(["Cable crunch"]);
+  });
+});
