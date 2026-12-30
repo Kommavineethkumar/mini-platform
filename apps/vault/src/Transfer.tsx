@@ -70,7 +70,7 @@ const SAVE_EVERY_MS = 1000;
 
 const kindsWord = (words: string[]): string => words.join(" and ").replace(/^./, (c) => c.toUpperCase());
 
-export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create, onAdded, onClose, undo }: {
+export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create, tag, onAdded, onClose, undo }: {
   items: Item[];
   /** A file chosen before the card opened (the person brought it into Mini): read at once, as if chosen here. */
   file?: File | null;
@@ -81,6 +81,8 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
   /** Changes each time the app is hidden: a file waiting for review is dropped then. */
   hideSignal: number;
   create: (item: NewItem) => Promise<Made>;
+  /** Put a tag on what was just added: a folder of the file. */
+  tag: (ids: string[], name: string) => Promise<unknown>;
   /** Called once with what was saved; answers how many of them share a password with another login. */
   onAdded: (created: ImportOutcome["created"]) => Promise<number> | number;
   onClose: () => void;
@@ -147,7 +149,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
       keptAt = Date.now();
       writing = true;
       keeping = undo.save(record).finally(() => { writing = false; });
-    });
+    }, tag);
     // One write at a time: an earlier one that is slow must not land on top of the whole record.
     await keeping;
     if (record.items.length) { await undo.save(record); keepLast(record); }
@@ -221,6 +223,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
         <SkippedRows skipped={plan.skipped} word={plan.word} />
       </>}
       {plan.extrasInNotes > 0 && <p class="transfer-text">{`${count(plan.extrasInNotes, "login has", "logins have")} extra addresses, sign-in names or fields. Vault keeps them in the login's notes.`}</p>}
+      {plan.tags.length > 0 && <p class="transfer-text">{plan.tags.length === 1 ? `The folder or tag “${plan.tags[0]}” comes along as a tag.` : `${plan.tags.length} folders or tags come along as tags.`}</p>}
       {plan.leftBehind.length > 0 && <p class="transfer-text">{`${kindsWord(plan.leftBehind)} do not come along.`}</p>}
       {items.length > 0 && <p class="transfer-note">A login counts as already in your vault when its site and username match.</p>}
       <div class="form-actions">
@@ -240,6 +243,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
         <SkippedRows skipped={stage.outcome.skipped} word={stage.outcome.word} />
       </>}
       {stage.outcome.withoutTotp.length > 0 && <p class="transfer-text">{count(stage.outcome.withoutTotp.length, "login was", "logins were")} saved without a 2FA setup key, because Mini could not read the key in the file: {stage.outcome.withoutTotp.slice(0, 10).join(", ")}{stage.outcome.withoutTotp.length > 10 ? " and more" : ""}.</p>}
+      {stage.outcome.withoutTags > 0 && <p class="transfer-text">{`${count(stage.outcome.withoutTags, "item was", "items were")} saved without the tag of ${stage.outcome.withoutTags === 1 ? "its" : "their"} folder, because Mini could not add it.`}</p>}
       {stage.outcome.added > 0 && (last?.logins ?? 0) > 0 && <p class="transfer-text">{stage.reused > 0
         ? `${stage.reused} of the added logins share a password with another one. They are marked “Reused password” in the list while Vault stays open.`
         : "None of the added logins share a password with each other."}{items.length > stage.outcome.added && " Logins you saved earlier are not checked, because Vault can't read their passwords."}</p>}

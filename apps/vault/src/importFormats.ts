@@ -3,6 +3,7 @@
 // transferCore.ts. The column names and the JSON shape are written from memory of each tool's export, so a file is read
 // by the names it has and never by the place of a column.
 import { parseCsv } from "./csv";
+import { TAG_MAX, TAGS_MAX, sameTag, typedTag } from "./orderCore";
 
 export type ImportFormat = "chrome" | "firefox" | "apple" | "bitwarden" | "1password" | "lastpass" | "dashlane" | "keepass" | "proton" | "nordpass" | "other";
 
@@ -20,6 +21,8 @@ export interface FileEntry {
   notes: string;
   /** Lines that have no field of their own in Vault, such as a second sign-in name. They go into the notes. */
   extras: string[];
+  /** The folders, groups or tags it was in, as Vault writes a tag. */
+  tags: string[];
   /** Its cells do not stand under the column names, so none of them can be trusted. */
   misread?: boolean;
 }
@@ -30,7 +33,7 @@ export interface FileRead {
   entries: FileEntry[];
   /** A quoted field that never closes: the line it starts on. What comes after it was not read. */
   unclosedAt?: number;
-  /** What the file has that Vault does not keep, in words: "folders". */
+  /** What the file has that Vault does not keep, in words: "passkeys". */
   leftBehind: string[];
 }
 export type FileResult = { ok: true; file: FileRead } | { ok: false; error: string };
@@ -44,6 +47,20 @@ const LABEL: Record<ImportFormat, string> = {
   lastpass: "LastPass", dashlane: "Dashlane", keepass: "KeePass", proton: "Proton Pass", nordpass: "NordPass", other: "a CSV file",
 };
 export const formatLabel = (format: ImportFormat): string => LABEL[format];
+
+// ------------------------------------------------------------------ folders
+
+/** What a tool calls the place that holds everything, or nothing: it says nothing about an item. */
+const NO_FOLDER = /^(?:root|\(none\)|no folder|none)$/i;
+/** A folder as a tag: "Work/Email" with the folders it is in, or its own name alone where that is too long. */
+export function folderTag(path: string): string {
+  const parts = path.split(/[\\/]/).map((p) => typedTag(p)).filter(Boolean);
+  if (parts[0] && NO_FOLDER.test(parts[0])) parts.shift();
+  const whole = parts.join("/");
+  return whole.length <= TAG_MAX ? whole : parts.at(-1) ?? "";
+}
+/** Each once, and no more than an item can have. */
+const tagsOf = (names: readonly string[]): string[] => names.map(folderTag).filter((t, i, all) => t && all.findIndex((o) => sameTag(o, t)) === i).slice(0, TAGS_MAX);
 
 // ------------------------------------------------------------------ CSV
 
@@ -121,16 +138,17 @@ export function readPasswordCsv(text: string): FileResult {
   const read = new Set<string>([...BOOKKEEPING, ...COLUMNS.folder, ...(Object.keys(at) as Column[]).flatMap((c) => names[at[c]] ?? []), ...({ bitwarden: ["fields"], proton: ["email"], nordpass: ["additional_urls"], dashlane: ["username2", "username3"] } as Partial<Record<ImportFormat, string[]>>)[format] ?? []]);
   const others = names.flatMap((name, i) => (read.has(name) || names.indexOf(name) !== i ? [] : [i]));
 
-  let folders = false;
+  const folders = COLUMNS.folder.map((c) => names.indexOf(c)).filter((i) => i >= 0);
   const entries: FileEntry[] = [];
   for (const [r, row] of csv.rows.entries()) {
     if (r === 0) continue;
     const cell = (column: Column): string => (at[column] >= 0 ? row[at[column]] ?? "" : "");
     const named = (name: string): string => row[names.indexOf(name)] ?? "";
-    const e: FileEntry = { line: csv.lines[r] ?? r + 1, kind: "login", name: cell("name").trim(), sites: [cell("site").trim()].filter(Boolean), username: cell("username").trim(), password: cell("password"), totp: cell("totp").trim(), notes: cell("notes").trim(), extras: [] };
+    const e: FileEntry = { line: csv.lines[r] ?? r + 1, kind: "login", name: cell("name").trim(), sites: [cell("site").trim()].filter(Boolean), username: cell("username").trim(), password: cell("password"), totp: cell("totp").trim(), notes: cell("notes").trim(), extras: [], tags: [] };
     if (row.length > names.length && row.slice(names.length).some((c) => c.trim())) e.misread = true;
     const type = cell("type").trim().toLowerCase();
-    if (cell("folder").trim()) folders = true;
+    // A tool may have both a folder and tags. Several tags stand in one cell.
+    e.tags = tagsOf(folders.flatMap((i) => (names[i] === "tags" || names[i] === "category" ? (row[i] ?? "").split(/[;,]/) : [row[i] ?? ""])));
     if (format === "bitwarden" || format === "proton") {
       e.sites = addresses(cell("site"));
       if (type && !LOGIN_TYPES.includes(type)) e.kind = NOTE_TYPES.includes(type) ? "note" : "other";
@@ -143,7 +161,7 @@ export function readPasswordCsv(text: string): FileResult {
     }
     if (format === "nordpass") {
       // A NordPass folder has a row of its own, with a name and nothing else.
-      if (type === "folder") { folders = true; continue; }
+      if (type === "folder") continue;
       e.sites.push(...addresses(named("additional_urls")));
       if (type) e.kind = LOGIN_TYPES.includes(type) ? "login" : NOTE_TYPES.includes(type) ? "note" : "other";
       else if (named("cardnumber").trim() || named("full_name").trim()) e.kind = "other";
@@ -162,7 +180,7 @@ export function readPasswordCsv(text: string): FileResult {
     }
     entries.push(e);
   }
-  return { ok: true, file: { format, word: "row", entries, ...(csv.unclosedAt ? { unclosedAt: csv.unclosedAt } : {}), leftBehind: folders ? ["folders"] : [] } };
+  return { ok: true, file: { format, word: "row", entries, ...(csv.unclosedAt ? { unclosedAt: csv.unclosedAt } : {}), leftBehind: [] } };
 }
 
 // ------------------------------------------------------------------ Bitwarden JSON
@@ -183,9 +201,12 @@ export function readBitwardenJson(json: string): FileResult {
   if (!items.length) return { ok: false, error: Array.isArray(own(root, "items")) ? "This file has no items in it." : "This does not look like a Bitwarden export. Vault can read a JSON file from Bitwarden only; from anywhere else, choose CSV." };
   if (items.length > MAX_ENTRIES) return { ok: false, error: TOO_MANY };
   const left = new Set<string>();
+  // An item says the ids of its folder and collections; the names are in lists of their own.
+  const places = new Map([...list(root, "folders"), ...list(root, "collections")].map(record).map((f): [string, string] => [text(f, "id"), text(f, "name")]));
   const entries = items.map((raw, i): FileEntry => {
     const item = record(raw), login = record(own(item, "login")), type = own(item, "type");
-    if (text(item, "folderId") || list(item, "collectionIds").length) left.add("folders");
+    const inside = [own(item, "folderId"), ...list(item, "collectionIds")].filter((id): id is string => typeof id === "string" && !!id);
+    if (inside.some((id) => !places.get(id))) left.add("folders");
     if (list(login, "fido2Credentials").length) left.add("passkeys");
     return {
       line: i + 1,
@@ -194,6 +215,7 @@ export function readBitwardenJson(json: string): FileResult {
       sites: list(login, "uris").map((u) => text(record(u), "uri").trim()).filter(Boolean),
       username: text(login, "username").trim(), password: text(login, "password"), totp: text(login, "totp").trim(), notes: text(item, "notes").trim(),
       extras: list(item, "fields").map(record).filter((f) => text(f, "value")).map((f) => `${text(f, "name") || "Field"}: ${text(f, "value")}`),
+      tags: tagsOf(inside.map((id) => places.get(id) ?? "")),
     };
   });
   return { ok: true, file: { format: "bitwarden", word: "item", entries, leftBehind: [...left].sort() } };

@@ -31,16 +31,16 @@ describe("reading a password export", () => {
     const b = plan(bitwarden);
     expect(b.format).toBe("bitwarden");
     expect(b.logins).toEqual([
-      { line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "bw-pass", totpSecret: "JBSWY3DPEHPK3PXP", notes: "two\nlines" },
+      { line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "bw-pass", totpSecret: "JBSWY3DPEHPK3PXP", notes: "two\nlines", tags: ["Work"] },
       { line: 5, name: "Bank", site: "https://bank.example", username: "ava", password: "bank-pass", notes: "Other addresses: https://bank2.example" },
     ]);
     expect(b.notes).toEqual([{ line: 4, name: "Door code", text: "1234" }]);
     expect(b.skipped).toEqual([]);
-    expect(b.leftBehind).toEqual(["folders"]);
+    expect(b.leftBehind).toEqual([]);
 
     const o = plan(onePassword);
     expect(o.format).toBe("1password");
-    expect(o.logins).toEqual([{ line: 2, name: "Forum", site: "https://forum.example", username: "ava", password: "1p-pass", totpSecret: "otpauth://totp/Forum?secret=JBSWY3DPEHPK3PXP", notes: "Joined 2020" }]);
+    expect(o.logins).toEqual([{ line: 2, name: "Forum", site: "https://forum.example", username: "ava", password: "1p-pass", totpSecret: "otpauth://totp/Forum?secret=JBSWY3DPEHPK3PXP", notes: "Joined 2020", tags: ["social"] }]);
   });
 
   it("finds the columns by their header, whatever their order or letter case", () => {

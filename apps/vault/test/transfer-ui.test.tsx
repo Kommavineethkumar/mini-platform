@@ -11,6 +11,7 @@ const mock = vi.hoisted(() => ({
   items: [] as Meta[],
   create: vi.fn(),
   remove: vi.fn(),
+  organise: vi.fn(),
   listStatus: vi.fn(),
   kv: new Map<string, string>(),
   handlers: {} as Record<string, (value?: unknown) => void>,
@@ -28,13 +29,14 @@ vi.mock("@mini/sdk", () => ({ mini: {
     listStatus: (...args: unknown[]) => mock.listStatus(...args),
     create: (...args: unknown[]) => mock.create(...args),
     delete: (...args: unknown[]) => mock.remove(...args),
+    organise: (...args: unknown[]) => mock.organise(...args),
     totpCode: () => Promise.reject(new Error("unused")),
   },
 } }));
 
 const host = document.createElement("div");
 document.body.append(host);
-const flush = async () => act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); });
+const flush = async () => act(async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); });
 const found = <T,>(what: string, value: T | null | undefined): T => { if (value === null || value === undefined) throw new Error(`no ${what}`); return value; };
 const card = () => found("card", host.querySelector(".transfer-card"));
 const cardText = () => card().textContent ?? "";
@@ -67,7 +69,7 @@ beforeEach(() => {
   mock.locked = false;
   mock.items = [];
   mock.kv.clear();
-  mock.create.mockReset(); mock.remove.mockReset(); mock.listStatus.mockReset();
+  mock.create.mockReset(); mock.remove.mockReset(); mock.organise.mockReset(); mock.organise.mockResolvedValue({ items: [] }); mock.listStatus.mockReset();
   mock.listStatus.mockImplementation(() => Promise.resolve({ items: mock.items, locked: mock.locked }));
   let n = 0;
   mock.create.mockImplementation(async (item: Sent) => {
@@ -353,11 +355,26 @@ it("reads Bitwarden's JSON with its secure notes, and turns away the encrypted o
     { type: 2, name: "Door", notes: "Code 1234", secureNote: { type: 0 } },
   ] }), "bitwarden.json");
   expect(cardText()).toContain("1 login and 1 secure note to add, from Bitwarden");
-  expect(cardText()).toContain("Folders do not come along.");
+  expect(cardText()).toContain("The folder or tag “Home” comes along as a tag.");
   await press("Add 2 items");
+  expect(mock.organise.mock.calls).toEqual([[["new-1"], { addTags: ["Home"] }]]);
+  expect(cardText()).not.toContain("saved without the tag");
   expect(mock.create.mock.calls[1]?.[0]).toEqual({ kind: "note", name: "Door", text: "Code 1234" });
   expect(cardText()).toContain("Added 2 of 2 items");
   expect(cardText()).not.toContain("1234");
+});
+
+it("puts the folders of a file on as tags once the logins are there, and says so when Mini takes none", async () => {
+  mock.organise.mockRejectedValue(Object.assign(new Error("vault is locked"), { code: "forbidden" }));
+  await start();
+  await choose("Import…");
+  await pick("url,username,password,totp,extra,name,grouping,fav\nhttps://a.example,rosa,INVENTED-1,,,A,Work,0\nhttps://b.example,rosa,INVENTED-2,,,B,Home,0\nhttps://c.example,rosa,INVENTED-3,,,C,work,0\nhttps://d.example,rosa,INVENTED-4,,,D,,0\n");
+  expect(cardText()).toContain("2 folders or tags come along as tags.");
+  await press("Add 4 logins");
+  // Asked once: a vault that locked takes none of the rest either.
+  expect(mock.organise.mock.calls).toEqual([[["new-1", "new-3"], { addTags: ["Work"] }]]);
+  expect(cardText()).toContain("Added 4 of 4 rows");
+  expect(cardText()).toContain("3 items were saved without the tag of their folder");
 });
 
 it("can take back what a window closed half way had added: the record is there from the first item on", async () => {

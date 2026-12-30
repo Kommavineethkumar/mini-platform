@@ -10,11 +10,12 @@
 import { kindLabel, type Item } from "./core";
 import { toCsv } from "./csv";
 import { formatLabel, readPasswordFile, type FileEntry, type ImportFormat } from "./importFormats";
+import { sameTag } from "./orderCore";
 
 export { formatLabel, type ImportFormat };
 export type SkipReason = "no_password" | "no_site" | "odd_site" | "not_login" | "empty_note" | "repeat" | "in_vault" | "note_in_vault" | "too_long" | "misread" | "unreadable" | "refused" | "not_tried";
-export interface ImportLogin { line: number; name: string; site: string; username: string; password: string; totpSecret?: string; notes?: string }
-export interface ImportNote { line: number; name: string; text: string }
+export interface ImportLogin { line: number; name: string; site: string; username: string; password: string; totpSecret?: string; notes?: string; tags?: string[] }
+export interface ImportNote { line: number; name: string; text: string; tags?: string[] }
 /** A row that is not imported: where it is in the file, a name to recognise it by (never a secret), and why. */
 export interface Skipped { line: number; label: string; reason: SkipReason }
 export interface ImportPlan {
@@ -26,10 +27,12 @@ export interface ImportPlan {
   logins: ImportLogin[];
   notes: ImportNote[];
   skipped: Skipped[];
-  /** What the file has and Vault does not keep: "folders". */
+  /** What the file has and Vault does not keep: "passkeys". */
   leftBehind: string[];
   /** How many logins have something added to their notes that Vault has no field for. */
   extrasInNotes: number;
+  /** The different folders and tags that what is added was in. Each becomes a tag. */
+  tags: string[];
 }
 export type ReadResult = { ok: true; plan: ImportPlan } | { ok: false; error: string };
 
@@ -74,12 +77,13 @@ export function readLoginFile(text: string, existing: Item[]): ReadResult {
   const taken = new Set(existing.flatMap(item => (item.kind === "login" && item.site ? [loginKey(item.site, item.username ?? "")] : [])));
   const takenNotes = new Set(existing.flatMap(item => (item.kind === "note" ? [item.name.trim().toLowerCase()] : [])));
   const seen = new Set<string>();
-  const plan: ImportPlan = { format, word, total: 0, logins: [], notes: [], skipped: [], leftBehind, extrasInNotes: 0 };
+  const plan: ImportPlan = { format, word, total: 0, logins: [], notes: [], skipped: [], leftBehind, extrasInNotes: 0, tags: [] };
   for (const entry of entries) {
     const reason = entry.misread ? "misread" : entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, seen) : "not_login";
     if (reason) plan.skipped.push({ line: entry.line, label: shortLabel(entry.name || hostOf(entry.sites[0] ?? "") || (entry.sites[0] ?? "")), reason });
   }
   if (unclosedAt) plan.skipped.push({ line: unclosedAt, label: "", reason: "unreadable" });
+  for (const tag of [...plan.logins, ...plan.notes].flatMap(e => e.tags ?? [])) if (!plan.tags.some(t => sameTag(t, tag))) plan.tags.push(tag);
   plan.total = plan.logins.length + plan.notes.length + plan.skipped.length;
   return { ok: true, plan };
 }
@@ -101,7 +105,7 @@ function planLogin(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen:
   if (seen.has(exact)) return "repeat";
   seen.add(exact);
   if (extras.length) plan.extrasInNotes++;
-  plan.logins.push({ line, name, site, username, password, ...(totp ? { totpSecret: totp } : {}), ...(notes ? { notes } : {}) });
+  plan.logins.push({ line, name, site, username, password, ...(totp ? { totpSecret: totp } : {}), ...(notes ? { notes } : {}), ...(entry.tags.length ? { tags: entry.tags } : {}) });
   return null;
 }
 
@@ -114,7 +118,7 @@ function planNote(entry: FileEntry, plan: ImportPlan, taken: Set<string>, seen: 
   const exact = `note\n${name}\n${text}`;
   if (seen.has(exact)) return "repeat";
   seen.add(exact);
-  plan.notes.push({ line: entry.line, name, text });
+  plan.notes.push({ line: entry.line, name, text, ...(entry.tags.length ? { tags: entry.tags } : {}) });
   return null;
 }
 
@@ -162,6 +166,8 @@ export interface ImportOutcome {
   skipped: Skipped[];
   /** Names of logins saved without their 2FA setup key, because Mini did not accept the key. */
   withoutTotp: string[];
+  /** How many items were saved without the tag of their folder, because Mini did not take it. */
+  withoutTags: number;
   /** Why the import ended early (the vault locked, the person said no, the vault is full): the error as thrown. */
   stopped?: unknown;
   /** The logins that were saved, for the reused-password marker. The caller fingerprints these and lets them go. */
@@ -174,9 +180,32 @@ const isInvalid = (error: unknown) => typeof error === "object" && error !== nul
  * Save the plan's logins and notes one at a time. An entry Mini calls invalid is skipped and the import carries on; any
  * other failure stops it, because the next one would fail the same way. Either way `added + skipped.length === total`.
  * `onMade` hears of each saved item at once, so that what was added is known even when this never gets to its end.
+ * `tag` puts a tag on items once they are all there. One it cannot put on costs nobody an item: it is counted.
  */
-export async function runImport(plan: ImportPlan, create: (item: NewItem) => Promise<Made>, onProgress?: (done: number, of: number) => void, onMade?: (made: Made, kind: NewItem["kind"]) => void): Promise<ImportOutcome> {
-  const out: ImportOutcome = { total: plan.total, added: 0, word: plan.word, skipped: [...plan.skipped], withoutTotp: [], created: [] };
+export async function runImport(plan: ImportPlan, create: (item: NewItem) => Promise<Made>, onProgress?: (done: number, of: number) => void, onMade?: (made: Made, kind: NewItem["kind"]) => void, tag?: (ids: string[], name: string) => Promise<unknown>): Promise<ImportOutcome> {
+  const tagged = new Map<string, { name: string; ids: string[] }>();
+  const out = await addAll(plan, create, onProgress, (made, entry) => {
+    for (const name of entry.tags ?? []) {
+      const at = tagged.get(name.toLowerCase());
+      if (at) at.ids.push(made.id); else tagged.set(name.toLowerCase(), { name, ids: [made.id] });
+    }
+    onMade?.(made, "text" in entry ? "note" : "login");
+  });
+  const without = new Set<string>();
+  let open = true; // a vault that locked takes none of the rest either
+  if (tag) for (const { name, ids } of tagged.values()) {
+    for (let i = 0; i < ids.length; i += TAG_AT_ONCE) {
+      const some = ids.slice(i, i + TAG_AT_ONCE);
+      try { if (open) { await tag(some, name); continue; } } catch (error) { open = isInvalid(error); }
+      for (const id of some) without.add(id);
+    }
+  }
+  return { ...out, withoutTags: without.size };
+}
+const TAG_AT_ONCE = 200;
+
+async function addAll(plan: ImportPlan, create: (item: NewItem) => Promise<Made>, onProgress: ((done: number, of: number) => void) | undefined, onMade: (made: Made, entry: ImportLogin | ImportNote) => void): Promise<ImportOutcome> {
+  const out: ImportOutcome = { total: plan.total, added: 0, word: plan.word, skipped: [...plan.skipped], withoutTotp: [], withoutTags: 0, created: [] };
   const all = [...plan.logins, ...plan.notes];
   for (const [i, entry] of all.entries()) {
     try {
@@ -196,7 +225,7 @@ export async function runImport(plan: ImportPlan, create: (item: NewItem) => Pro
         out.created.push({ id: made.id, password });
       }
       out.added++;
-      onMade?.(made, "text" in entry ? "note" : "login");
+      onMade(made, entry);
     } catch (error) {
       if (!isInvalid(error)) {
         out.stopped = error;

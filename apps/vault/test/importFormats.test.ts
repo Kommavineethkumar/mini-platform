@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "../src/core";
-import { MAX_ENTRIES } from "../src/importFormats";
+import { folderTag, MAX_ENTRIES } from "../src/importFormats";
 import { addMade, importWords, newImport, readLastImport, sortOut, takeBack, takenBackWords } from "../src/importUndo";
 import { itemWords, readLoginFile, skipSummary, type ImportPlan } from "../src/transferCore";
 
@@ -26,9 +26,10 @@ describe("each tool's own file", () => {
   it("LastPass, with its secure notes", () => {
     const p = plan(`url,username,password,totp,extra,name,grouping,fav\nhttps://mail.example,ava,"p,w",${KEY},line one,Mail,Work\\Mail,1\nhttp://sn,,,,"NoteType:Server\nHostname:h1",Server,,0\n`);
     expect(p.format).toBe("lastpass");
-    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "p,w", totpSecret: KEY, notes: "line one" }]);
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "p,w", totpSecret: KEY, notes: "line one", tags: ["Work/Mail"] }]);
     expect(p.notes).toEqual([{ line: 3, name: "Server", text: "NoteType:Server\nHostname:h1" }]);
-    expect(p.leftBehind).toEqual(["folders"]);
+    expect(p.tags).toEqual(["Work/Mail"]);
+    expect(p.leftBehind).toEqual([]);
   });
 
   it("Dashlane, whose other sign-in names go into the notes", () => {
@@ -44,7 +45,7 @@ describe("each tool's own file", () => {
   it("KeePassXC", () => {
     const p = plan(`"Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"\n"Root/Web","Mail","ava","pw ""1""","https://mail.example","","otpauth://totp/x?secret=${KEY}&period=30&digits=6","0","2026-01-01T00:00:00Z","2026-01-01T00:00:00Z"\n`);
     expect(p.format).toBe("keepass");
-    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: 'pw "1"', totpSecret: `otpauth://totp/x?secret=${KEY}&period=30&digits=6` }]);
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: 'pw "1"', totpSecret: `otpauth://totp/x?secret=${KEY}&period=30&digits=6`, tags: ["Web"] }]);
   });
 
   it("KeePass, whose older CSV writes quotes and backslashes with a backslash", () => {
@@ -59,10 +60,10 @@ describe("each tool's own file", () => {
     const p = plan(`type,name,url,email,username,password,note,totp,createTime,modifyTime,vault\nlogin,Mail,"https://mail.example, https://webmail.example",ava@example.com,,pw-1,,otpauth://totp/M?secret=${KEY},1700000000,1700000000,Personal\nlogin,Both,https://b.example,ava@example.com,ava,pw-2,,,1,1,Personal\nnote,Door,,,,,Code 12,,1,1,Personal\nalias,Alias,,x@alias.example,,,,,1,1,Personal\ncreditCard,Card,,,,,,,1,1,Personal\n`);
     expect(p.format).toBe("proton");
     expect(p.logins).toEqual([
-      { line: 2, name: "Mail", site: "https://mail.example", username: "ava@example.com", password: "pw-1", totpSecret: `otpauth://totp/M?secret=${KEY}`, notes: "Other addresses: https://webmail.example" },
-      { line: 3, name: "Both", site: "https://b.example", username: "ava", password: "pw-2", notes: "Email: ava@example.com" },
+      { line: 2, name: "Mail", site: "https://mail.example", username: "ava@example.com", password: "pw-1", totpSecret: `otpauth://totp/M?secret=${KEY}`, notes: "Other addresses: https://webmail.example", tags: ["Personal"] },
+      { line: 3, name: "Both", site: "https://b.example", username: "ava", password: "pw-2", notes: "Email: ava@example.com", tags: ["Personal"] },
     ]);
-    expect(p.notes).toEqual([{ line: 4, name: "Door", text: "Code 12" }]);
+    expect(p.notes).toEqual([{ line: 4, name: "Door", text: "Code 12", tags: ["Personal"] }]);
     expect(skipSummary(p.skipped).map((s) => s.text)).toEqual(["2 rows are cards, identities or other things Vault does not keep"]);
   });
 
@@ -78,16 +79,16 @@ describe("each tool's own file", () => {
       row({ name: "Old note", note: "x" }),
     ].join("\n"));
     expect(p.format).toBe("nordpass");
-    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "pw-1", notes: "Other addresses: https://m.example" }]);
+    expect(p.logins).toEqual([{ line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "pw-1", notes: "Other addresses: https://m.example", tags: ["Home"] }]);
     expect(p.notes.map((n) => n.name)).toEqual(["Door", "Old note"]);
     expect(p.skipped.map((s) => s.label)).toEqual(["Visa", "Old card"]);
-    expect(p.leftBehind).toEqual(["folders"]);
+    expect(p.leftBehind).toEqual([]);
   });
 
   it("another tool: a column Vault has no field for goes into the notes, and what the tool only counts for itself does not", () => {
     const p = plan('Name,Url,Login,Password,Email,Security question,Recovery codes,Favorite,timeCreated,Tags\nMail,https://mail.example,ava,pw-1,ava@mail.example,First pet?,"11-22\n33-44",1,1700000000,Work\nShop,https://shop.example,bo,pw-2,,,,,,\n');
     expect(p.logins).toEqual([
-      { line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "pw-1", notes: "Email: ava@mail.example\nSecurity question: First pet?\nRecovery codes: 11-22\n33-44" },
+      { line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "pw-1", notes: "Email: ava@mail.example\nSecurity question: First pet?\nRecovery codes: 11-22\n33-44", tags: ["Work"] },
       { line: 4, name: "Shop", site: "https://shop.example", username: "bo", password: "pw-2" },
     ]);
     expect(p.extrasInNotes).toBe(1);
@@ -119,6 +120,29 @@ describe("each tool's own file", () => {
     expect(p).toMatchObject({ format: "bitwarden", word: "item", total: 4, leftBehind: ["folders", "passkeys"], extrasInNotes: 1 });
     expect(p.logins).toEqual([{ line: 1, name: "Mail", site: "https://mail.example", username: "ava", password: " pw ", totpSecret: KEY, notes: "Other addresses: androidapp://com.mail\nPIN: 12" }]);
     expect(skipSummary(p.skipped, p.word).map((s) => s.text)).toEqual(["1 item has no site address", "1 item is a card, an identity or something else Vault does not keep"]);
+  });
+});
+
+describe("folders", () => {
+  it("come along as tags: with the folders they are in, each once, and none for the place that holds everything", () => {
+    const keepass = plan('"Group","Title","Username","Password","URL","Notes"\n"Root/Work/Email","Mail","ava","pw-1","https://mail.example",""\n"Root","Shop","ava","pw-2","https://shop.example",""\n');
+    expect(keepass.logins.map((l) => l.tags)).toEqual([["Work/Email"], undefined]);
+    const one = plan("Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nMail,https://mail.example,ava,pw-1,,false,false,Work;Clients;work,\n");
+    expect(one.logins[0]?.tags).toEqual(["Work", "Clients"]);
+    expect(one.tags).toEqual(["Work", "Clients"]);
+    expect(folderTag("Projects/A very long name for a folder/Another long one")).toBe("Another long one");
+    expect(folderTag("x".repeat(60))).toHaveLength(40);
+    expect(folderTag("Shops, food")).toBe("Shops food");
+  });
+  it("Bitwarden JSON says them by id, and a name of a folder or collection is looked up", () => {
+    const p = plan(JSON.stringify({ folders: [{ id: "f1", name: "Home/Bills" }], collections: [{ id: "c1", name: "Shared" }], items: [
+      { type: 1, name: "Power", folderId: "f1", collectionIds: ["c1"], login: { uris: [{ uri: "https://power.example" }], username: "ava", password: "x" } },
+      { type: 2, name: "Door", folderId: "f1", notes: "Code 12" },
+      { type: 2, name: "Gate", folderId: null, notes: "Code 13" },
+    ] }));
+    expect(p.logins[0]?.tags).toEqual(["Home/Bills", "Shared"]);
+    expect(p.notes.map((n) => n.tags)).toEqual([["Home/Bills"], undefined]);
+    expect(p.leftBehind).toEqual([]);
   });
 });
 
