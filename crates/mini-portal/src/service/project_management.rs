@@ -592,6 +592,12 @@ fn latest_checkins(tx: &mut Tx<'_>, workspace_id: &str, project_id: Option<&str>
     Ok(tx.latest_checkins(workspace_id, project_id)?.into_iter().map(|u| (u.project_id.clone(), u)).collect())
 }
 
+/// The earliest day it still is somewhere: the clocks of the world are up to 12 hours behind. A date is over once it is over
+/// for everybody, so nobody is told their task is overdue on the day it is due.
+fn earliest_today(now: i64) -> String {
+    tasks::date_after(now - 12 * 3_600_000, 0)
+}
+
 fn project_summary(
     tx: &mut Tx<'_>,
     user: &User,
@@ -682,7 +688,7 @@ pub fn workspace_project_summaries(
         Perm::ViewWorkspace,
         &Target::Workspace(workspace.id.clone()),
     )?;
-    let today = tasks::date_after(now_ms(), 0);
+    let today = earliest_today(now_ms());
     let projects = tx.projects_for_workspace(&workspace.id)?;
     let data = rollup_data(tx, &workspace)?;
     let mut summaries = Vec::new();
@@ -726,6 +732,19 @@ pub fn project_summary_by_id(tx: &mut Tx<'_>, user: &User, project_id: &str) -> 
         &Target::Project(project.id.clone()),
     )?;
     let data = rollup_data_for_project(tx, &project)?;
-    let today = tasks::date_after(now_ms(), 0);
+    let today = earliest_today(now_ms());
     Ok(json!({"summary": project_summary(tx, user, &project, &data, &today)?}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// At noon UTC the day before ends in the last place that still had it.
+    #[test]
+    fn a_day_is_over_once_it_is_over_everywhere() {
+        const HOUR: i64 = 3_600_000;
+        assert_eq!(earliest_today(48 * HOUR + 11 * HOUR), "1970-01-02");
+        assert_eq!(earliest_today(48 * HOUR + 12 * HOUR), "1970-01-03");
+    }
 }
