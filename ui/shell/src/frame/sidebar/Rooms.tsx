@@ -185,7 +185,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <Icon name="kanban" size={12} />Lanes
           </button>
         )}
-        {labLanes.value && !showsLanes(cur) && (cur.layout.panes.length > 1 || paneLanesMode.value !== "off") && (
+        {labLanes.value && !showsLanes(cur) && ((cur.layout.panes?.length ?? 0) > 1 || paneLanesMode.value !== "off") && (
           // Lanes by pane (flow TAB-19): one lane per pane, each that pane's own trail, or the room as the usual list. A room of one
           // pane has nothing to split; in a narrow sidebar the word gives its place to the room's name.
           <button type="button" class="rm-ghost rm-panes-tgl" aria-pressed={paneLanesMode.value !== "off"} onClick={() => setPaneLanes(paneLanesMode.peek() === "off" ? "lanes" : "off")}
