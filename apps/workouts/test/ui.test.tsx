@@ -404,6 +404,24 @@ describe("looking back", () => {
     await press("Undo");
     expect(all(".done .mini-lr-sub")[0]?.textContent).toBe("60 kg × 8, 8, 8");
   });
+  it("keeps what was changed elsewhere while a workout is open for correcting, and never writes over the same thing", async () => {
+    await open();
+    await act(async () => { all(".rows li")[1]?.querySelector("button")?.click(); });
+    await settle();
+    await press("Edit");
+    const [, w] = (await run("workouts.recent.v1", {})).workouts;
+    await run("workouts.update.v1", { id: w?.id ?? "", note: "Slept badly" });
+    await type("Bench press, set 3, reps", "6");
+    await press("Save");
+    expect((await run("workouts.get.v1", { id: w?.id ?? "" })).workout).toMatchObject({ note: "Slept badly", exercises: [{ text: "60 kg × 8, 8, 6" }, {}] });
+    await press("Edit");
+    await run("workouts.update.v1", { id: w?.id ?? "", exercises: [{ name: "Bench press", sets: [{ weight: 70, reps: 5 }] }] });
+    await type("Bench press, set 1, reps", "9");
+    await press("Save");
+    expect(told()).toContain("was changed again since, so it was left as it is.");
+    expect(value("Bench press, set 1, reps")).toBe("9");
+    expect((await run("workouts.get.v1", { id: w?.id ?? "" })).workout.exercises.map((e) => e.text)).toEqual(["70 kg × 5"]);
+  });
   it("asks before changes are left behind", async () => {
     await open();
     await act(async () => { all(".rows li")[1]?.querySelector("button")?.click(); });
@@ -528,6 +546,17 @@ describe("plans", () => {
     await type("Name", "Long run");
     await press("Save plan");
     expect((await run("workouts.plan.list.v1", {})).plans[0]?.exercises[0]?.each).toEqual({ distance: 5, distanceUnit: "km" });
+  });
+  it("keeps the exercises that were added to a plan elsewhere while it is given another name", async () => {
+    const { plan } = await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Run" }] });
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("A: Run. Edit");
+    await run("workouts.plan.save.v1", { id: plan.id, exercises: [{ name: "Run" }, { name: "Plank", sets: 3 }] });
+    await type("Name", "Morning");
+    await press("Save plan");
+    expect(all(".plans .mini-lr-title").map((s) => s.textContent)).toEqual(["Morning"]);
+    expect(all(".plans .mini-lr-sub").map((s) => s.textContent)).toEqual(["Run, Plank 3 sets"]);
   });
   it("puts back an exercise taken out of a plan, with its sets and where it stood", async () => {
     await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank", sets: 3 }, { name: "Run" }] });

@@ -3,7 +3,7 @@ import { BusyButton, Button, Chip, EmptyPanel, ErrorNote, Field, Icon, IconButto
 import { dumbbellGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut } from "./answers";
-import { call, type Desk, messageOf } from "./api";
+import { call, changedIn, type Desk, messageOf } from "./api";
 import { COMMON, type Exercise, nameKey, STARTERS } from "./exercises";
 import { LeaveDialog, More, Top, useEscape, useLinkable, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
@@ -101,7 +101,7 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
     }
     setBusy(true);
     try {
-      const r = await call("workouts.plan.save.v1", { ...(plan.id ? { id: plan.id } : {}), name: form.name, exercises });
+      const r = await call("workouts.plan.save.v1", plan.id ? { id: plan.id, ...changedIn({ name: plan.name, exercises: plan.exercises.map(({ id, sets, each }) => ({ id, sets, each })) }, { name: form.name, exercises }) } : { name: form.name, exercises });
       await desk.refresh();
       onSaved();
       desk.tell(r.message, r.undo);

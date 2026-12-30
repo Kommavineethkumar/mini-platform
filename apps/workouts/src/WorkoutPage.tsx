@@ -2,7 +2,7 @@
 import { BusyButton, Button, ListRow, Skeleton, useUnsaved, Waiting } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { WorkoutOut } from "./answers";
-import { call, type Desk, isGone, lastMap, messageOf } from "./api";
+import { call, changedIn, type Desk, isGone, lastMap, messageOf } from "./api";
 import { dayTitle } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
@@ -64,7 +64,10 @@ export function EditWorkout({ desk, workout: w, onSaved, onBack }: { desk: Desk;
     if (open.begun) { desk.fail(new Error(`${counted(open.begun, "set")} ${open.begun === 1 ? "has" : "have"} no reps or time yet. Fill ${open.begun === 1 ? "it" : "them"} in, or clear the weight.`)); return; }
     setBusy(true);
     try {
-      const r = await call("workouts.update.v1", { id: w.id, name: form.name, date: form.date, note: form.note, exercises: open.items.map((i) => ({ id: i.ex, sets: i.sets })) });
+      const r = await call("workouts.update.v1", { id: w.id, ...changedIn(
+        { name: w.name, date: w.date, note: w.note, exercises: w.exercises.map((e) => ({ id: e.id, sets: e.sets })) },
+        { name: form.name, date: form.date, note: form.note, exercises: open.items.map((i) => ({ id: i.ex, sets: i.sets })) },
+      ) });
       await desk.refresh();
       onSaved();
       desk.tell("Workout saved.", r.undo);

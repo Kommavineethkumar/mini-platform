@@ -1,5 +1,6 @@
 // What the parts of the view share: the calls to the worker, what App does for them, and getting text out of the window.
 import { mini } from "@mini/sdk";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import type { WorkoutOut } from "./answers";
 import type { Units } from "./sets";
 import type { Actions, CurrentOut, ExerciseOut, LastOut, PlanItemInput, SetupOut, Undo } from "./worker";
@@ -13,6 +14,13 @@ export const messageOf = (e: unknown): string => (e as { message?: string } | nu
 /** What was asked for is not there any more: asking again would not help. */
 export const isGone = (e: unknown): boolean => (e as { code?: string } | null)?.code === "not_found";
 export const lastMap = (last: readonly LastOut[]): Map<string, Last> => new Map(last.map((l) => [l.exercise, l]));
+
+/** What a form changed, with what it showed before: a change made elsewhere meanwhile stays, and the same thing changed twice is said, never written over. */
+export function changedIn<T extends object>(was: T, now: T): Partial<T> & { expected?: Record<string, unknown> } {
+  const pick = (of: T): Partial<T> => Object.fromEntries(Object.entries(of).filter(([k]) => !isStill(leftAs({ [k]: was[k as keyof T] }), { [k]: now[k as keyof T] }))) as Partial<T>;
+  const changed = pick(now);
+  return Object.keys(changed).length ? { ...changed, expected: leftAs(pick(was)) } : {};
+}
 
 /** Exercises asked about after one workout, and the most named. */
 const ASK_MAX = 12, NAME_MOST = 3;
