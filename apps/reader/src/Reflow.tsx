@@ -77,24 +77,26 @@ function BlockView({ block, query, lit, uses, notes, team, own, onTable }: { own
     // A line beside the block, for what cannot be underlined (code, a table, or words that Find or a term marks already).
     "data-noted": notes ? (notes.marks.some((m) => m.key === notes.current) ? "current" : "") : undefined,
     "data-kept": own?.[0]?.hue, "data-teamed": team ? "" : undefined, "data-peer-hue": team?.[0]?.peer.hue };
+  // Each passage runs the way its own words do: Arabic and Hebrew from the right.
+  const words = { ...common, dir: "auto" } as const;
   switch (block.type) {
     case "heading": {
       const Tag = HEADING[block.level];
-      return <Tag class={`rh rh${block.level}`} {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} notes={notes} team={team} own={own} /></Tag>;
+      return <Tag class={`rh rh${block.level}`} {...words} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} notes={notes} team={team} own={own} /></Tag>;
     }
-    case "paragraph": return <p {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></p>;
-    case "small": return <p class="small" {...common} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></p>;
-    case "quote": return <blockquote {...common}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></blockquote>;
+    case "paragraph": return <p {...words}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></p>;
+    case "small": return <p class="small" {...words} style={{ fontSize: `${block.scale}em` }}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></p>;
+    case "quote": return <blockquote {...words}><Run spans={block.spans} query={query} uses={uses?.[0]} notes={notes} team={team} own={own} /></blockquote>;
     case "equation": return <div class="eq" role="math" aria-label={block.text} {...common}><Spans spans={[{ t: block.text }]} query={query} /></div>;
     case "code": return <pre tabIndex={0} aria-label="Code" {...common}><code><Spans spans={[{ t: block.code }]} query={query} /></code></pre>;
     case "list": {
       const Tag = block.ordered ? "ol" : "ul";
       // Room for the longest number: the page clips what stands left of it (`content-visibility`), and a list may start at 98.
       const digits = block.ordered ? String(Math.max(block.items.length, ...(block.numbers ?? []))).length : undefined;
-      return <Tag {...common} style={digits ? { "--digits": digits } : undefined}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} notes={notes} team={team} own={own} /></li>)}</Tag>;
+      return <Tag {...words} style={digits ? { "--digits": digits } : undefined}>{block.items.map((it, i) => <li key={i} value={block.numbers?.[i]}><Run spans={it} query={query} uses={uses?.[i]} notes={notes} team={team} own={own} /></li>)}</Tag>;
     }
     case "table": {
-      const table = <section class="tablewrap" tabIndex={0} aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i}><Spans spans={c.spans} query={query} /></th> : <td key={i}><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></section>;
+      const table = <section class="tablewrap" tabIndex={0} aria-label="Table" {...common}><table><tbody>{block.rows.map((row, r) => <tr key={r}>{row.map((c, i) => (c.header ? <th scope="col" key={i} dir="auto"><Spans spans={c.spans} query={query} /></th> : <td key={i} dir="auto"><Spans spans={c.spans} query={query} /></td>))}</tr>)}</tbody></table></section>;
       return onTable ? <>{table}<div class="tbl-under"><Button size="sm" icon="copy" onClick={() => onTable(block)}>Copy table</Button></div></> : table;
     }
   }
@@ -165,7 +167,7 @@ export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHe
   const lastIdx = model.pages.length - 1;
   return (
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
-      <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
+      <h1 class={titleBlock ? "sr" : "rtitle"} dir="auto">{title}</h1>
       {model.pages.map((page, i) => [
         beside?.(page.pageNumber),
         <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} lit={lit && page.blocks.some((b) => b.id === lit) ? lit : null} terms={terms} onTable={onTable}

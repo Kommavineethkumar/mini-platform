@@ -332,13 +332,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reflow ul, .reflow ol { margin: 0 0 1em; padding-inline-start: 1.4em; }
 .reflow ol { padding-inline-start: calc(var(--digits, 1) * 1ch + 1.2em); } /* style-ok: as wide as the list's own numbers, in the text's size */
 .reflow li { margin: .2em 0; }
-.reflow blockquote { margin: 1em 0; padding: .1em 0 .1em 1em; border-left: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
+.reflow blockquote { margin: 1em 0; padding: .1em 0; padding-inline-start: 1em; border-inline-start: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
 .reflow pre { margin: 1em 0; padding: .8em 1em; overflow: auto; border-radius: var(--r-md); background: var(--code-bg); font: .8em/1.5 var(--mono); hyphens: none; tab-size: 2; }
 .reflow pre code { font: inherit; white-space: pre; }
 .reflow .eq { margin: 1em 0; text-align: center; font-family: "STIX Two Text", "Cambria Math", serif; font-style: italic; overflow-x: auto; }
 .reflow .tablewrap { margin: 1em 0; overflow-x: auto; border-radius: var(--r-md); }
 .reflow table { border-collapse: collapse; font: .85em/1.4 var(--sans); min-width: 100%; }
-.reflow th, .reflow td { padding: .35em .7em; text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.reflow th, .reflow td { padding: .35em .7em; text-align: start; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .reflow th { font-weight: var(--fw-semibold); border-bottom-width: 2px; }
 .reflow tbody tr:last-child > td { border-bottom: 0; }
 .reflow mark.hit { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }

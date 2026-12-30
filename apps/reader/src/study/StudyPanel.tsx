@@ -267,7 +267,7 @@ function StudyCard(p: {
         else if (k === "ArrowLeft" && ev.altKey) { ev.preventDefault(); if (!p.found) p.onBack(); }
         else if (k === "Delete" || k === "Backspace") { ev.preventDefault(); p.onRemove(); }
       }}>
-      <blockquote class="study-quote">{e.quote}</blockquote>
+      <blockquote class="study-quote" dir="auto">{e.quote}</blockquote>
       {e.from && <p class="study-from">Kept from {e.from}</p>}
       {(writing || note || p.focused) && (
         <textarea ref={own} class="study-note" rows={1} value={note} maxLength={STUDY_LIMITS.note} placeholder="Add your own words…" aria-label="Your words on this excerpt"
