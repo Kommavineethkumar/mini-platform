@@ -13,6 +13,7 @@ import { movedViews, VIEWS_KEY } from "./views/keep";
 import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { type HandleActions, handles } from "./handle/handles";
 import { type AnyActions, byRule, recorder } from "./history/record";
+import { halfName, mendHalfRenamed } from "./halfRenamed";
 import { type HistoryActions, takeBackActions } from "./history/takeBack";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
@@ -574,7 +575,8 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   async "files.list.v1"(input, ctx) {
     const path = requireOutsideTrash(input?.path ?? "");
     if (path) { const folder = await stat(ctx, path); if (!folder.exists || folder.kind !== "dir") throw coded(folder.exists ? "invalid_input" : "not_found", `${path} is not an accessible folder.`); }
-    const wire = await listWire(ctx, path);
+    let wire = await listWire(ctx, path);
+    if (await mendHalfRenamed(ctx, wire, (name) => hostPath(joinPath(path, name)))) wire = await listWire(ctx, path);
     const entries = wire.filter((entry) => input?.includeHidden || !entry.name.startsWith("."))
       .filter((entry) => input?.includeGit || entry.name !== ".git")
       .filter((entry) => path || !inTrash(entry.name))
@@ -789,16 +791,19 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     if (taken) throw Object.assign(new Error(`"${name}" already exists in this folder.`), { code: "conflict" });
     if (caseOnly) {
       // The host never replaces a folder and treats the lowercase twin as existing, so hop through a temporary name.
-      const temp = joinPath(parentPath(from), `.rename-${crypto.randomUUID()}`);
-      await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(temp) });
+      const half = await halfName(ctx, leafOf(from)), temp = joinPath(parentPath(from), half.temp);
+      try { await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(temp) }); } catch (e) { await half.done(); throw e; }
       try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(to) }); }
       catch (e) {
         try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }); }
         catch {
+          // What was written down stays: a later look at the folder tries once more (halfRenamed.ts).
           throw new Error(`Files could not finish or roll back the rename. Your item may still be under the temporary name “${temp}”. Check it before trying again.`);
         }
+        await half.done();
         throw e;
       }
+      await half.done();
     } else {
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }

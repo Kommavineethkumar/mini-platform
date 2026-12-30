@@ -564,6 +564,34 @@ describe("Files actions", () => {
       }
     });
 
+    it.each([false, true])("gives a file its name back when Mini stopped halfway through a rename of its capitals (name taken since: %s)", async (taken) => {
+      const { ctx, files, store, flags } = fakeCtx({ "docs/a.txt": "Original content" });
+      flags.caseInsensitive = true;
+      const cap = ctx.cap.bind(ctx);
+      let stopped = false;
+      ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+        if (stopped) throw new Error("Mini stopped");
+        const out = await cap<T>(capability, op, args);
+        if (op === "rename") stopped = true; // right after the first of the two steps
+        return out;
+      };
+      await expect(worker["files.rename.v1"]({ path: "docs/a.txt", name: "A.txt" }, ctx)).rejects.toThrow();
+      stopped = false; ctx.cap = cap as typeof ctx.cap;
+      const hidden = [...files.keys()].find((path) => path.startsWith("docs/.rename-"));
+      expect(files.get(hidden ?? "")?.content).toBe("Original content");
+      if (taken) files.set("docs/a.txt", { content: "Another one", kind: "file", mtime: 5 });
+      // It may still be under way.
+      await worker["files.list.v1"]({ path: "docs", includeHidden: true }, ctx);
+      expect(files.has(hidden ?? "")).toBe(true);
+      const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+      const listed = await worker["files.list.v1"]({ path: "docs", includeHidden: true }, ctx);
+      now.mockRestore();
+      expect(listed.entries.map((e) => e.name).sort()).toEqual(taken ? ["a 2.txt", "a.txt"] : ["a.txt"]);
+      expect(files.get(taken ? "docs/a 2.txt" : "docs/a.txt")?.content).toBe("Original content");
+      if (taken) expect(files.get("docs/a.txt")?.content).toBe("Another one");
+      expect([...store.keys()].filter((key) => key.startsWith("files:half-renamed:"))).toEqual([]);
+    });
+
     it("refuses to create inside a blocked folder with a plain message", async () => {
       const { ctx, files } = fakeCtx({ ".ssh/id": "k" });
       await expect(worker["files.create.v1"]({ path: ".ssh/new.txt" }, ctx)).rejects.toThrow(/blocked|credential|private/i);
