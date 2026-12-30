@@ -6,11 +6,11 @@ import type { NoticeAnswer } from "./core/notices";
 import type { Tab } from "./core/types";
 
 const store = new Map<string, unknown>(), toast = vi.fn(), set = vi.fn();
-const fake = vi.hoisted(() => ({ get: async (_k: string): Promise<unknown> => undefined }));
+const fake = vi.hoisted(() => ({ heard: [] as ((e: unknown) => void)[], get: async (_k: string): Promise<unknown> => undefined }));
 vi.mock("./mini", async (real) => {
   const m = await real<typeof import("./mini")>();
   const mine: Record<string, unknown> = {
-    context: { workspace: "w" }, on: () => () => {}, ui: { toast, toastError: vi.fn() },
+    app: { id: "dev.mini.browser" }, context: { workspace: "w" }, on: (event: string, f: (e: unknown) => void) => { if (event === "storage.changed") fake.heard.push(f); return () => { fake.heard = fake.heard.filter((x) => x !== f); }; }, ui: { toast, toastError: vi.fn() },
     kv: { get: (k: string) => fake.get(k), set: async (k: string, v: unknown) => { set(k, v); store.set(k, v); } },
   };
   return { ...m, mini: new Proxy(m.mini, { get: (t, k) => (typeof k === "string" && k in mine ? mine[k] : Reflect.get(t, k)) }) };
@@ -51,6 +51,18 @@ beforeEach(() => {
   front(tab()); load(); lab(true); N.startNotices();
 });
 afterEach(async () => { N.resetNotices(); lab(false); await go(10); P.pages.value = {}; tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 }; vi.useRealTimers(); });
+
+it("a site turned off in another window is left alone in this one too", async () => {
+  front(tab(), false);
+  await go(100);
+  store.set("browser.notices", { answered: 0, off: ["news.example"], told: true });
+  for (const f of fake.heard) f({ appId: "dev.mini.browser", workspace: "w", key: "browser.notices" });
+  await go(100);
+  expect(N.noticesHere(tab())).toBe(false);
+  front(tab());
+  await go(20_000);
+  expect(installed).toBe(0);
+});
 
 describe("which page is watched", () => {
   it("the one in front: the script goes in once, is asked a few times, and then no more", async () => {

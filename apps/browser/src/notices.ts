@@ -92,6 +92,14 @@ async function load(): Promise<void> {
   loaded.value = true;
 }
 
+async function follow(): Promise<void> {
+  const mine = ++reads;
+  try {
+    const next = readNoticeStore(await mini.kv.get<unknown>(KV.notices), isSite);
+    if (mine === reads && JSON.stringify(next) !== JSON.stringify(noticeStore.peek())) noticeStore.value = next;
+  } catch { /* as before */ }
+}
+
 // ---------------------------------------------------------------- a site, on or off
 
 /** Whether Mini answers notices on this tab's site. */
@@ -264,7 +272,9 @@ export function startNotices(): void {
   ];
   let ws = mini.context?.workspace;
   const offContext = mini.on("context", () => { if (mini.context?.workspace !== ws) { ws = mini.context?.workspace; noticeStore.value = emptyNotices(); void load(); } });
-  stop = () => { offContext(); for (const off of offs) off(); };
+  // A site turned off (or on again) in another window counts for the pages of this one.
+  const offStored = mini.on("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => { if (e.key === KV.notices && e.appId === mini.app?.id && e.workspace === ws && loaded.peek()) void follow(); });
+  stop = () => { offContext(); offStored(); for (const off of offs) off(); };
 }
 /** The switch went off: the script stops where it is, and what was in memory goes. What was kept stays until it is on again. */
 export function resetNotices(): void {
