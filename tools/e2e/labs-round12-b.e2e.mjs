@@ -102,7 +102,8 @@ try {
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const watchPage = (p, name) => {
     const note = (kind, text) => { if (!/favicon|\.map\b/.test(text)) errors.push(`${name} ${kind}: ${text}`); };
-    p.on("console", (m) => { if (m.type() === "error") note("console", `${m.text()} ${m.location()?.url ?? ""}`); });
+    // The Agent looks for a folder of commands (.mini/commands) as it starts; the host's plain "not found" is no fault.
+    p.on("console", (m) => { if (m.type() === "error" && !(/404/.test(m.text()) && /\/actions\/invoke$/.test(m.location()?.url ?? ""))) note("console", `${m.text()} ${m.location()?.url ?? ""}`); });
     p.on("pageerror", (e) => note("page", e.message));
     p.on("response", async (r) => { if (process.env.LABS_DEBUG && (r.request().method() === "POST" || r.status() >= 400)) console.log(`debug ${name}: ${r.status()} ${r.url().replace(host.url, "").slice(0, 90)} ${r.request().postData()?.slice(0, 220) ?? ""} -> ${(await r.text().catch(() => "")).slice(0, 160)}`); });
   };
@@ -131,7 +132,7 @@ try {
   /** Flip one lab in the side window's Labs page (left open between flips). */
   const setLab = async (id, on, p = side) => {
     const sw = labSwitch(id, p);
-    if (!(await sw.count())) await openLabs(p);
+    if (!(await sw.isVisible())) await openLabs(p);
     await sw.scrollIntoViewIfNeeded();
     await until(`the ${id} switch can be pressed`, async () => !(await sw.isDisabled()));
     assert.equal(await sw.getAttribute("aria-checked"), String(!on), `the ${id} switch already reads ${on}`);
@@ -507,9 +508,11 @@ try {
   });
 
   await check("remote hand: it cannot end or widen its own pairing from the Remote pane (Stop sharing is refused), but the keyboard can move and click", async () => {
-    remote = await until("the Remote pane", async () => appFrame(REMOTE) ?? (await openApp(REMOTE, "Remote")));
+    if (!appFrame(REMOTE)) await openApp(REMOTE, "Remote");
+    // The bar in the dock has the button too; the dialog it opens is in the pane.
+    if (!(await frameWithButton(page, REMOTE, "Stop sharing", 500).catch(() => undefined))) await (await frameWithButton(page, REMOTE, /^(Connect a phone|Connected phones)$/)).getByRole("button", { name: /^(Connect a phone|Connected phones)$/ }).first().click();
+    remote = await frameWithButton(page, REMOTE, "Stop sharing");
     const stop = remote.getByRole("button", { name: "Stop sharing" }).first();
-    if (!(await stop.count())) await remote.getByRole("button", { name: /^(Connect a phone|Connected phones)$/ }).first().click();
     await stop.waitFor().catch(async (e) => { await snap(page, "r12b-debug-stop"); throw e; });
     await stop.scrollIntoViewIfNeeded();
     await pointAt(...(await centre(stop)));
@@ -531,6 +534,7 @@ try {
     await page.locator('.sb-foot button[aria-label="Settings"]').click();
     await openLabsTab(page);
     await labSwitch("remotehand", page).scrollIntoViewIfNeeded();
+    await pointAt(700, 450); // it fades when it has not moved for a while, and opening the page takes one
     assert.equal(await hand.count(), 1, "the cursor left before the lab was turned off");
     await setLab("remotehand", false, page);
     await until("the cursor goes", async () => (await hand.count()) === 0, 5000);

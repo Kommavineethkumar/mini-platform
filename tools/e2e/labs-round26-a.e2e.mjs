@@ -72,10 +72,7 @@ try {
   };
   const switchOf = (id) => page.locator(`[data-setting="lab-${id}"] button[role="switch"]:not([disabled])`);
   const openLabs = async (id) => {
-    if (!(await switchOf(id).count())) {
-      await settingsButton.click();
-      await openLabsTab(page);
-    }
+    if (!(await switchOf(id).isVisible())) await openLabsTab(page);
     await switchOf(id).waitFor();
   };
   const isOn = async (id) => (await switchOf(id).getAttribute("aria-checked")) === "true";

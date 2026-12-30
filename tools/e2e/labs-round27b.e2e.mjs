@@ -110,7 +110,8 @@ try {
   browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ["--no-sandbox"] });
   const watchPage = (p, name) => {
     const note = (kind, text) => { if (!/favicon|\.map\b/.test(text)) errors.push(`${name} ${kind}: ${text}`); };
-    p.on("console", (m) => { if (m.type() === "error") note("console", `${m.text()} ${m.location()?.url ?? ""}`); });
+    // The Agent looks for a folder of commands (.mini/commands) as it starts; the host's plain "not found" is no fault.
+    p.on("console", (m) => { if (m.type() === "error" && !(/404/.test(m.text()) && /\/actions\/invoke$/.test(m.location()?.url ?? ""))) note("console", `${m.text()} ${m.location()?.url ?? ""}`); });
     p.on("pageerror", (e) => note("page", e.message));
   };
   const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -133,7 +134,7 @@ try {
   };
   const setLab = async (id, on, p = side) => {
     const sw = labSwitch(id, p);
-    if (!(await sw.count())) await openLabs(p);
+    if (!(await sw.isVisible())) await openLabs(p);
     await sw.scrollIntoViewIfNeeded();
     await until(`the ${id} switch can be pressed`, async () => !(await sw.isDisabled()));
     assert.equal(await sw.getAttribute("aria-checked"), String(!on), `the ${id} switch already reads ${on}`);

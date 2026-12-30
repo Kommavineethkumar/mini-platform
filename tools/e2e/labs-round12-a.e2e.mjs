@@ -25,7 +25,8 @@ const watch = (p, who) => {
   p.on("pageerror", (e) => errors.push(`${who} page: ${e.message}`));
   p.on("crash", () => errors.push(`${who} page crashed`));
   p.on("response", (r) => { if (r.status() === 404 && process.env.LABS_DEBUG) console.log(`       debug: ${who} 404 ${r.url().replace(/^https?:\/\/[^/]+/, "")}`); });
-  p.on("console", (m) => { if (m.type() === "error" && !noise.test(m.text())) errors.push(`${who} console: ${m.text()}`); });
+  // The Agent looks for a folder of commands (.mini/commands) as it starts; the host's plain "not found" is no fault.
+  p.on("console", (m) => { if (m.type() === "error" && !noise.test(m.text()) && !(/404/.test(m.text()) && /\/actions\/invoke$/.test(m.location()?.url ?? ""))) errors.push(`${who} console: ${m.text()}`); });
 };
 watch(page, "mac");
 if (process.env.LABS_DEBUG) page.on("websocket", (ws) => ws.on("framereceived", (f) => { const t = String(f.payload); if (t.includes("remote.command")) console.log(`       debug: mac ws ${t.slice(0, 600)}`); }));
