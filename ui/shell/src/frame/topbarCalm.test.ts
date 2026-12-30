@@ -38,6 +38,10 @@ describe("top bar visual calm", () => {
     }
   });
 
+  it("lifts the bar over the pane dividers while the island's card hangs over the panes", () => {
+    expect(Number(decl(".topband:has(.island-card)", "z-index"))).toBeGreaterThan(Number(decl(".grip", "z-index")));
+  });
+
   it("lets the pill's words fill the room it has between the buttons in a narrow window", () => {
     const words = STYLE_RULES.filter((r) => r.selector.endsWith('.island-wrap[data-presenter="builtin"] > .island'));
     expect(words).toHaveLength(1);

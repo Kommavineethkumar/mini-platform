@@ -194,6 +194,8 @@ a.btn { text-decoration: none; }
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
+/* The card hangs from the bar over the panes, so the bar goes over the pane dividers (.grip, 6) while it is open: they drew through it. */
+.topband:has(.island-card) { z-index: 7; }
 /* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
 /* The notch's own `.isl-more` (pages/island/island.css) is a link; here it is a count that stands in the middle of the pill. */
 .island .isl-more { align-self: center; text-decoration: none; display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
