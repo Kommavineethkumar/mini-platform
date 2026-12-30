@@ -702,7 +702,9 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
 }
 
 /// Precomputed HTTP `Link` preload header for embedded shell `index.html`: preloads versioned `/shared/v1/kit.css`
-/// plus Vite's entry module JS (`rel=modulepreload`) and entry CSS (`rel=preload; as=style`) on the first RTT.
+/// plus Vite's entry module JS (`rel=modulepreload`) and entry CSS (`rel=preload; as=style`) on the first RTT. Vite links
+/// its stylesheet with `crossorigin`, so the preload says so too: without it the browser counts the two as different
+/// requests, asks for the file twice and warns about it in the console.
 fn shell_preload_link(file: ShellFileRef) -> Option<&'static str> {
     static LINK: OnceLock<Option<String>> = OnceLock::new();
     LINK.get_or_init(|| {
@@ -718,7 +720,7 @@ fn shell_preload_link(file: ShellFileRef) -> Option<&'static str> {
                 if path.ends_with(".js") {
                     links.push(format!("</assets/{path}>; rel=modulepreload"));
                 } else if path.ends_with(".css") {
-                    links.push(format!("</assets/{path}>; rel=preload; as=style"));
+                    links.push(format!("</assets/{path}>; rel=preload; as=style; crossorigin"));
                 }
                 rest = &after[end + 1..];
                 if links.len() >= 6 {
@@ -1431,6 +1433,22 @@ mod tests {
         // Every other file is the build's own.
         let other = all_shell_files().into_iter().find(|file| file.path != "index.html").unwrap();
         assert_eq!(shell_entry(other.path).unwrap().etag, other.etag);
+    }
+
+    /// A preload is used only by a request made the same way: each stylesheet the header names says `crossorigin` when,
+    /// and only when, the page's own link to it does.
+    #[test]
+    fn the_shell_preloads_each_stylesheet_the_way_its_page_asks_for_it() {
+        let page = shell_entry("index.html").unwrap();
+        let html = std::str::from_utf8(page.plain().unwrap()).unwrap();
+        let mut seen = 0;
+        for link in shell_preload_link(page).unwrap().split(", ").filter(|link| link.contains("as=style")) {
+            let path = link.trim_start_matches('<').split('>').next().unwrap();
+            let tag = html.split('<').find(|tag| tag.starts_with("link ") && tag.contains(&format!("href=\"{path}\""))).unwrap();
+            assert_eq!(link.contains("; crossorigin"), tag.contains(" crossorigin"), "{link} for <{tag}");
+            seen += 1;
+        }
+        assert!(seen >= 2, "the kit's stylesheet and the shell's own");
     }
 
     /// Minifying drops comments and spare whitespace only: a nested block keeps both of its closing braces, and
