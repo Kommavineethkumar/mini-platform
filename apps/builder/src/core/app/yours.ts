@@ -147,8 +147,9 @@ export function yourRecords(tools: ReturnType<typeof recordTools>, say: Say = ((
   };
   /** Whether a word of a choice ends it. */
   const ends = (word: string, f: Pick<TableField, "options" | "was"> = {}): boolean => called(word, f).some((as) => {
-    const v = state(as), all = (f.options ?? []).map(state);
-    return OVER.test(v) && !(YES.test(v) && all.slice(all.indexOf(state(word)) + 1).some((o) => END.test(o)));
+    const v = state(as), all = f.options ?? [];
+    // What comes after it may have another word too: "Ready" is no end where "Published" is now called "On the site".
+    return OVER.test(v) && !(YES.test(v) && all.slice(all.map(state).indexOf(state(word)) + 1).some((o) => says(END, o, f)));
   });
   const finished = (t: TableSpec, k: Means, r: AppRecord): boolean => {
     if (t.repeats && t.repeats.done.includes(r[t.repeats.status] as string)) return true;

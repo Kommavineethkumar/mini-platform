@@ -367,4 +367,9 @@ describe("after an option got another word", () => {
     const own = (all: object[]) => yourRecords(recordTools(RECORD_LIMITS)).list({ tables: renamed, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: () => all.map((r, i) => ({ id: `${i}`, createdAt: i, updatedAt: i, ...r }) as AppRecord) }, new Date(2027, 0, 10));
     expect(own([{ what: "Roof", owner: "Tom Reed", status: "Open" }, { what: "Fence", owner: "Tom Reed", status: "Wrapped up" }]).map((y) => y.title)).toEqual(["Roof"]);
   });
+  it("a yes is no end while more comes after it, whatever the end is called now", () => {
+    const posts = tablesOf(`<script type="application/json" data-mini-tables>${JSON.stringify({ posts: { one: "post", title: "what", was: { status: { Published: "On the site" } }, fields: { what: "text!", owner: "text", status: "choice: Idea | Ready | On the site" } } })}</script>`);
+    const own = yourRecords(recordTools(RECORD_LIMITS)).list({ tables: posts, people: () => [{ name: "Tom Reed", me: true }], asks: () => false, rows: () => [{ id: "1", createdAt: 1, updatedAt: 1, what: "Spring menu", owner: "Tom Reed", status: "Ready" }, { id: "2", createdAt: 2, updatedAt: 2, what: "New oven", owner: "Tom Reed", status: "On the site" }] as AppRecord[] }, new Date(2027, 0, 10));
+    expect(own.map((y) => y.title)).toEqual(["Spring menu"]);
+  });
 });
