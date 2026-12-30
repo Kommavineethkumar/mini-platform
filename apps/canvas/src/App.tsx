@@ -107,7 +107,7 @@ import { recallStickyColour } from "./stickyColour";
 import { boardTalkLab } from "./boardAsk";
 import { focusLab, focusTarget, peopleIn, type FocusLook, FOCUS_PAD, FOCUS_ZOOM_MAX } from "./focus";
 import { FocusPill } from "./FocusPill";
-import { cursorSayLab, hueOfId, sayStickyRect } from "./cursorSay";
+import { cursorSayLab, hueOfId, sayClearRect, sayStickyRect } from "./cursorSay";
 import { CHEER_GAP_MS, CHEER_HOLD_MS, cheerLab } from "./cheer";
 import { CheerBursts, CheerPicker, type BurstHandle, type CheerHandle } from "./CheerLayer";
 import { peekLab } from "./peek";
@@ -2005,7 +2005,8 @@ export function App() {
   const keepSay = (text: string, at: { x: number; y: number }): boolean => {
     if (readOnly || mode.current.kind !== "idle") return false;
     const v = vpRef.current, world = { x: v.x + at.x / v.zoom, y: v.y + at.y / v.zoom };
-    return create("sticky", sayStickyRect(world, DEFAULT_SIZE.sticky), text) !== null;
+    const l = store.current, taken = [...l.doc].flatMap(([id, s]) => { const b = isBox(s) && s.kind !== "frame" ? l.visible(id) : undefined; return b ? [b] : []; });
+    return create("sticky", sayClearRect(sayStickyRect(world, DEFAULT_SIZE.sticky), taken), text) !== null;
   };
   /** The view keys (keymap.ts): step in or out, fit the board, 100%, or fit the selection. */
   const zoomKey = (what: ZoomKey) => {

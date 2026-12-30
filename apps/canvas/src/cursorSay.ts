@@ -42,3 +42,20 @@ export function hueOfId(id: string): number {
 export function sayStickyRect(at: { x: number; y: number }, size: { w: number; h: number }): { x: number; y: number; w: number; h: number } {
   return { x: Math.round(at.x - size.w / 2), y: Math.round(at.y - size.h / 2), w: size.w, h: size.h };
 }
+
+const SAY_GAP = 16;
+const meets = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Where a kept note goes when others stand at the pointer: beside them, in the nearest spot that covers none; where it was with nothing in the way. */
+export function sayClearRect<R extends { x: number; y: number; w: number; h: number }>(rect: R, others: readonly { x: number; y: number; w: number; h: number }[]): R {
+  let tries: R[] = [rect];
+  const far = (r: R) => Math.hypot(r.x - rect.x, r.y - rect.y), seen = new Set<string>();
+  for (let i = 0; i < 200 && tries.length; i++) {
+    tries.sort((a, b) => far(a) - far(b));
+    const [at, ...rest] = tries as [R, ...R[]], hit = others.find((o) => meets(o, at));
+    if (!hit) return at;
+    const next = [{ ...at, x: hit.x + hit.w + SAY_GAP }, { ...at, y: hit.y + hit.h + SAY_GAP }, { ...at, x: hit.x - at.w - SAY_GAP }, { ...at, y: hit.y - at.h - SAY_GAP }];
+    tries = [...rest, ...next.filter((r) => { const k = `${r.x},${r.y}`; return !seen.has(k) && !!seen.add(k); })];
+  }
+  return rect;
+}

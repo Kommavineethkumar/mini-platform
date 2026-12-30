@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 // Cursor chat (Labs, cursorSay.ts, SayBubble.tsx): the words that ride beside a pointer, what travels in presence, and
 // the composer's keys: typing sends as you go, Enter lets go and lingers, Mod+Enter keeps a sticky, Escape takes it down.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isApplePlatform } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { liveOf } from "../src/collab";
-import { SAY_FADE_MS, SAY_LINGER_MS, SAY_MAX, cleanSay, cursorSayLab, hueOfId, liveSay, sayStickyRect } from "../src/cursorSay";
+import { SAY_FADE_MS, SAY_LINGER_MS, SAY_MAX, cleanSay, cursorSayLab, hueOfId, liveSay, sayClearRect, sayStickyRect } from "../src/cursorSay";
 import { PeerSay, SAY_OFFSET, SayComposer, type SayHandle } from "../src/SayBubble";
 
 /** The thing, or a failed test that names what was missing. */
@@ -32,6 +34,20 @@ describe("Cursor chat: the words", () => {
     expect(liveSay({ live: { say: { text: "   " } } })).toBeNull();
     expect(liveSay({ live: { say: { text: "over here\n", done: "yes" } } })).toEqual({ text: "over here", done: false });
     expect(liveSay({ live: { say: { text: "done", done: true } } })).toEqual({ text: "done", done: true });
+  });
+  it("keeps a note beside the ones at the pointer, never over them", () => {
+    const own = { x: 0, y: 0, w: 160, h: 160 };
+    expect(sayClearRect(own, [{ x: 400, y: 0, w: 160, h: 160 }])).toBe(own);
+    expect(sayClearRect(own, [{ x: -60, y: 0, w: 160, h: 160 }])).toEqual({ ...own, x: 116 });
+    // A row of three: the nearest free place is over or under it, and it touches none of them.
+    const row = [-184, 0, 184].map((x) => ({ x, y: 10, w: 160, h: 160 })), at = sayClearRect(own, row);
+    expect(row.every((r) => at.y + at.h <= r.y || at.y >= r.y + r.h)).toBe(true);
+  });
+  it("lets the pointer through its field, and comes in at its place, so the writer's pointer never leaves the board", () => {
+    const css = readFileSync(join(__dirname, "..", "src", "styles.css"), "utf8");
+    expect(/^\.canvas-app input\.say-input \{([^}]*)\}/m.exec(css)?.[1]).not.toMatch(/pointer-events/);
+    expect(/^\.canvas-app \.say-bubble \{([^}]*)\}/m.exec(css)?.[1]).toMatch(/pointer-events: none/);
+    expect(/@keyframes canvas-say-in \{(.*)\}/.exec(css)?.[1]).not.toMatch(/scale/);
   });
   it("travels with a drag and a presentation in one live, and goes when nothing is left", () => {
     expect(liveOf({ say: { text: "hi", done: false } })).toEqual({ say: { text: "hi", done: false } });
