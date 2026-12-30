@@ -7,6 +7,7 @@ import { parseCapture } from "../src/capture/capture";
 import { parseIntentBack } from "@mini/sdk";
 import { wayOfCreate } from "../src/capture/keptWay";
 import { waysOf } from "../src/wayBack";
+import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -21,6 +22,15 @@ describe("the way back of a note an app made", () => {
     const { id, note } = await worker["notes.create.v1"](input, ctx);
     expect(note.text).toBe("Harbours\n\n- quay\n\n> — Source: My space · via Canvas");
     expect(waysOf(store.get(`way:${id}`))).toEqual([{ app: "dev.mini.canvas", name: "Canvas", title: "My space", ...BACK }]);
+  });
+  it("comes through the hand-off that makes a note at once, and is called by the note's title when the app gives no name", async () => {
+    // Mini hands on only what the manifest's map names: without `back` there, every way back was dropped before Notes saw it.
+    expect(manifest.intents.find((i) => i.intent === "create.note")?.map).toMatchObject({ back: "$.back" });
+    const { ctx, store } = fakeCtx(), back = { view: "main", params: { ref: "f_0123456789abcdef" } };
+    ctx.actor = { kind: "app", appId: "dev.mini.files" } as never;
+    const { id, note } = await worker["notes.create.v1"]({ text: "Price list.pdf", back }, ctx);
+    expect(note.text).toBe("Price list.pdf");
+    expect(waysOf(store.get(`way:${id}`))).toEqual([{ app: "dev.mini.files", name: "Files", title: "Price list.pdf", ...back }]);
   });
   it("is not kept for a person, an agent's run, Notes itself, or when it does not read", async () => {
     for (const actor of [{ kind: "user" }, { kind: "agent", appId: "dev.mini.agent" }, { kind: "app", appId: "dev.mini.notes" }, { kind: "app" }, null]) expect(wayOfCreate(input, actor)).toBeNull();

@@ -670,7 +670,7 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   else if (!await swapNote(ctx, null, note, input.expectedWorkspace)) return null;
   ctx.log("created", note.id);
   // The way back to what an app made it of. Never a reason for the note not to be there.
-  const way = wayOfCreate(input, ctx.actor);
+  const way = wayOfCreate(input, ctx.actor, titleOf(text));
   if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
   await publishSidebar(ctx);
   // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
