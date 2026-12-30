@@ -6638,6 +6638,15 @@
           "again": {
             "type": "boolean",
             "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
+          },
+          "spent": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "type": "string",
+              "maxLength": 10
+            },
+            "description": "The days of the payments that the change took out of Spending. Only as the undo of that change gives it"
           }
         },
         "required": [

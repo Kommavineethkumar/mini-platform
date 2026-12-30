@@ -31,7 +31,7 @@ import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type TeamCopy, teamLinks, teamList, type TeamSubs } from "./teamGlance";
 import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
 import { readWas, stepFor, turned, withStep } from "./steps";
-import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
+import { follow, putBack, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -60,7 +60,7 @@ export type Actions = FileActions & {
   "bills.price.changed.v1": { input: { event: Record<string, unknown> }; output: { ours: boolean } };
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
-  "bills.restore.v1": { input: { id: string; change?: number; again?: boolean }; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
+  "bills.restore.v1": { input: { id: string; change?: number; again?: boolean; spent?: string[] }; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
   "bills.currency.set.v1": { input: { currency: string; expected?: Record<string, unknown> }; output: { currency: CurrencyOut; undo: Undo | null } };
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
@@ -165,8 +165,11 @@ function sentence(b: BillOut, cash: Cash): string {
   const stands = b.waiting ? b.when : b.next ? `next ${b.when}` : b.when;
   return `${sayIn(cash)(b.amount, b.changesEachTime)} ${b.howOften}${stands ? `, ${stands}` : ""}.`;
 }
-/** What became of a changed bill's entries in Spending, as a field of the answer and the end of its message. */
-const followed = async (ctx: WorkerCtx, b: Bill, cash: Cash): Promise<{ spending?: string }> => { const spending = await follow(ctx, b, cash); return spending ? { spending } : {}; };
+/** What became of a changed bill's entries in Spending, as a field of the answer and the end of its message, and the undo that brings back those that went. */
+const followed = async (ctx: WorkerCtx, b: Bill, cash: Cash): Promise<{ more: { spending?: string }; bringing: (undo: Undo) => Undo }> => {
+  const { says, out } = await follow(ctx, b, cash);
+  return { more: says ? { spending: says } : {}, bringing: (undo) => (out.length && undo.action === "bills.restore.v1" ? { ...undo, input: { ...undo.input, spent: out } } : undo) };
+};
 const said = (message: string, { spending }: { spending?: string }): string => (spending ? `${message} ${spending}` : message);
 const taken = (b: Bill, name: string): Error => problem(`You already have a bill called “${b.name}”. Give this one another name, like “${name}, Sam”.`, "conflict");
 
@@ -257,8 +260,8 @@ export default defineWorker<Actions & OffersData>({
       if (had) throw taken(had, next.name);
       return next;
     });
-    const bill = billOut(after, cash, today()), more = await followed(ctx, after, cash);
-    return { bill, ...more, message: said(`Saved ${after.name}: ${sentence(bill, cash)}`, more), undo: undo(`Change “${before.name}” back`) };
+    const bill = billOut(after, cash, today()), { more, bringing } = await followed(ctx, after, cash);
+    return { bill, ...more, message: said(`Saved ${after.name}: ${sentence(bill, cash)}`, more), undo: bringing(undo(`Change “${before.name}” back`)) };
   },
 
   async "bills.paid.v1"(input, ctx) {
@@ -275,8 +278,8 @@ export default defineWorker<Actions & OffersData>({
     const one = given.date !== undefined && given.amount === undefined && given.paid !== false && before.log[given.date]?.paid === undefined;
     const title = given.paid === false ? `Mark “${after.name}” as paid again` : `Take back what was marked for “${after.name}”`;
     const back: Undo = one ? { action: "bills.paid.v1", input: { id: after.id, date: given.date, paid: false }, title } : undo(title);
-    const more = await followed(ctx, after, cash);
-    return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}.`, more), undo: so ? null : back };
+    const { more, bringing } = await followed(ctx, after, cash);
+    return { bill: billOut(after, cash, day), dates, ...more, message: said(`${did}: ${after.name}, ${which}.`, more), undo: so ? null : bringing(back) };
   },
 
   async "bills.keep.v1"(input, ctx) {
@@ -298,8 +301,8 @@ export default defineWorker<Actions & OffersData>({
   },
 
   async "bills.price.use.v1"(input, ctx) {
-    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash, day) => answerPrice(b, input.amount, true, cash, day)), bill = billOut(after, cash, today()), more = await followed(ctx, after, cash);
-    return { bill, ...more, message: said(`Saved the new price of ${after.name}: ${sentence(bill, cash)}`, more), undo: undo(`Give “${after.name}” its old price back`) };
+    const { after, cash, undo } = await change(ctx, await idOf(ctx, input), (b, cash, day) => answerPrice(b, input.amount, true, cash, day)), bill = billOut(after, cash, today()), { more, bringing } = await followed(ctx, after, cash);
+    return { bill, ...more, message: said(`Saved the new price of ${after.name}: ${sentence(bill, cash)}`, more), undo: bringing(undo(`Give “${after.name}” its old price back`)) };
   },
 
   async "bills.price.stays.v1"(input, ctx) {
@@ -354,9 +357,10 @@ export default defineWorker<Actions & OffersData>({
     const wasAdded = !next && !again, there = wasAdded ? await written(ctx, id) : [];
     const entries = { [WAS + id]: turned(was, step, now && asStored(seen[key], now), today()), ...(next ? { [key]: asStored(kept, next) } : {}) };
     if (!(await swap(ctx, seen, [key, WAS + id], entries, [...(next ? [] : [key]), ...(wasAdded ? [SPENT + id] : [])]))) throw elsewhere();
-    const name = next?.name ?? now?.name ?? "The bill", gone = wasAdded ? await takeAway(ctx, id, there) : undefined, more = next ? await followed(ctx, next, cash) : gone ? { spending: gone } : {};
+    const name = next?.name ?? now?.name ?? "The bill", gone = wasAdded ? await takeAway(ctx, id, there) : undefined, after = next ? await followed(ctx, next, cash) : undefined;
+    const back = next && Array.isArray(input.spent) ? await putBack(ctx, next, cash, input.spent, today()) : undefined, says = [after?.more.spending, back, gone].filter(Boolean).join(" "), more = says ? { spending: says } : {};
     const undo = undoOf(id, step.after, !again)(again ? `Put “${name}” back as it was` : step.gone ? `Delete “${name}” again` : next ? `Change “${name}” again` : `Add “${name}” again`);
-    return { id, name, ...more, message: said(next ? (again ? `${name} is changed again.` : `${name} is as it was before.`) : `${name} is removed again.`, more), undo };
+    return { id, name, ...more, message: said(next ? (again ? `${name} is changed again.` : `${name} is as it was before.`) : `${name} is removed again.`, more), undo: after?.bringing(undo) ?? undo };
   },
 
   async "bills.currency.set.v1"(input, ctx) {

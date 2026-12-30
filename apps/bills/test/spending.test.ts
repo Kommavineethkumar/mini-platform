@@ -45,6 +45,28 @@ describe("a bill paid by hand", () => {
     await put(id);
     expect(await spending.rows()).toHaveLength(1);
   });
+  it("comes back into Spending when “not paid” is taken back, and goes again when that is made again", async () => {
+    const id = await rent();
+    await run("bills.paid.v1", { id }); await put(id);
+    const not = await run("bills.paid.v1", { id, date: "2026-12-20", paid: false });
+    expect(not.spending).toBe("It is taken out of Spending too.");
+    expect(await spending.rows()).toEqual([]);
+    const back = await run("bills.restore.v1", not.undo!.input as { id: string });
+    expect(back.message).toBe("Rent is as it was before. It is in Spending again too.");
+    expect(await spending.rows()).toEqual(["2026-12-24 Rent 25000 Bills"]);
+    const off = await run("bills.restore.v1", back.undo!.input as { id: string });
+    expect(off.spending).toBe("It is taken out of Spending too.");
+    expect(await spending.rows()).toEqual([]);
+    await undo(off.undo);
+    expect(await spending.rows()).toHaveLength(1);
+  });
+  it("says so when Spending is away while “not paid” is taken back", async () => {
+    const id = await rent();
+    await run("bills.paid.v1", { id }); await put(id);
+    const not = await run("bills.paid.v1", { id, date: "2026-12-20", paid: false });
+    spending.app.on = false;
+    expect((await undo(not.undo)).message).toBe("Rent is as it was before. It is not in Spending again. Spending is not installed here, or it is turned off.");
+  });
   it("writes each of several payments that waited", async () => {
     const id = await add("Tea", 50, { payMyself: true, howOften: "1 week", next: "2026-12-24" });
     at(1, 8, 2027);

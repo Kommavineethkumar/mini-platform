@@ -131,16 +131,17 @@ export async function takeOut(ctx: WorkerCtx, id: string, dates: readonly string
 
 /**
  * After a change to a bill: what was written for its payments follows. One that is not paid after all is taken out, one that came
- * to something else is changed. Answers a sentence when there is something to say about it.
+ * to something else is changed. Answers a sentence when there is something to say about it, and the payments that were taken out,
+ * for the undo of the change to bring back.
  */
-export async function follow(ctx: WorkerCtx, b: Bill, cash: Cash): Promise<string | undefined> {
-  const { done } = await marksOf(ctx, b.id), marks: Record<string, number | null> = {}, said = new Set<string>();
+export async function follow(ctx: WorkerCtx, b: Bill, cash: Cash): Promise<{ says?: string; out: string[] }> {
+  const { done } = await marksOf(ctx, b.id), marks: Record<string, number | null> = {}, said = new Set<string>(), out: string[] = [];
   for (const [date, was] of Object.entries(done)) {
     const unpaid = byHand(b, date) && !paidOn(b, date), now = paymentOn(b, date), amount = now && toDecimal(now.amount, cash);
     if (!unpaid && (amount === undefined || amount === was)) continue;
     try {
       const r = await updateThere(ctx, b.id, date, unpaid ? { remove: true } : { amount, currency: cash.code });
-      if (r === "removed") said.add(OUT_TOO);
+      if (r === "removed") { said.add(OUT_TOO); out.push(date); }
       if (r === "changed") said.add("Spending is changed too.");
       if (r === "kept") said.add(unpaid ? STAYS : "Spending stays as it is, because you changed the entry there.");
       marks[date] = unpaid ? null : amount ?? was;
@@ -150,7 +151,14 @@ export async function follow(ctx: WorkerCtx, b: Bill, cash: Cash): Promise<strin
     }
   }
   await mark(ctx, b.id, marks);
-  return said.size ? [...said].join(" ") : undefined;
+  return { ...(said.size ? { says: [...said].join(" ") } : {}), out };
+}
+
+/** After a change that took payments out of Spending was itself taken back: those that are paid again go back in. */
+export async function putBack(ctx: WorkerCtx, b: Bill, cash: Cash, dates: readonly string[], today: string): Promise<string | undefined> {
+  const paid = dates.filter((d) => isDay(d) && paymentOn(b, d) && paidOn(b, d));
+  if (!paid.length) return undefined;
+  try { return (await putThere(ctx, b, cash, paid, today)).fresh.length ? "It is in Spending again too." : undefined; } catch (e) { return `It is not in Spending again. ${(e as Error).message}`; }
 }
 
 /** What is still to be written for the bills with the switch on, oldest first: since it was turned on, up to today. */
