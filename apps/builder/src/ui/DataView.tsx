@@ -94,12 +94,13 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
   const values = useMemo(() => (here === "try" ? readValues(kv) : []), [kv, here]);
   const source = useMemo(() => (inMini && saved?.call ? new MiniData((a, i) => { const call = savedRef.current?.call; return call ? call(a, i) : Promise.reject(new Error("Mini is not answering. Try again.")); }, saved.id, miniTables) : null), [inMini, saved?.id, miniTables]);
   const [mini, setMini] = useState<MiniState>({ rows: new Map(), loading: null, problem: "", shared: "" });
-  const reading = useRef(0);
+  const reading = useRef(0), underway = useRef(0);
   const readMini = useCallback(async (quiet = false) => {
     if (!source) return;
     const mine = ++reading.current, live = () => mine === reading.current;
     if (!quiet) setMini({ rows: new Map(), loading: { table: source.tables[0]?.name ?? "", of: 0 }, problem: "", shared: "" });
     const rows = new Map<string, AppRecord[]>();
+    underway.current = mine;
     try {
       for (const t of source.tables) {
         rows.set(t.name, await source.load(t, quiet ? undefined : (part, of) => { if (live()) setMini((m) => ({ ...m, rows: new Map(rows).set(t.name, part), loading: { table: t.name, of } })); }, live));
@@ -109,6 +110,8 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
     } catch (e) {
       // Looking again by itself says nothing when it fails: what was read stays on screen, and the next act says what is wrong.
       if (live() && !quiet) setMini((m) => ({ ...m, loading: null, problem: said(e) }));
+    } finally {
+      if (underway.current === mine) underway.current = 0;
     }
   }, [source]);
   useEffect(() => { if (here === "mini") void readMini(); return () => { reading.current++; }; }, [here, readMini]);
@@ -118,7 +121,8 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
   const few = [...mini.rows.values()].reduce((n, l) => n + l.length, 0) <= 400;
   useEffect(() => {
     if (here !== "mini") return;
-    const look = () => { if (document.visibilityState !== "hidden" && !busyRef.current && !loadingRef.current) void readMini(true); };
+    // One look after the other: a long list that takes longer than the time between two would never be read to its end.
+    const look = () => { if (document.visibilityState !== "hidden" && !busyRef.current && !loadingRef.current && !underway.current) void readMini(true); };
     window.addEventListener("focus", look);
     // The app may be open beside Builder, or still saving what was typed in it a moment ago. A long list is read less often.
     const again = setInterval(look, few ? 20_000 : 60_000);
@@ -128,7 +132,7 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
   const opened = here === "mini" && mini.loading === null && mini.problem === "";
   useEffect(() => {
     if (!opened) return;
-    const soon = setTimeout(() => { if (document.visibilityState !== "hidden" && !busyRef.current && !loadingRef.current) void readMini(true); }, 2500);
+    const soon = setTimeout(() => { if (document.visibilityState !== "hidden" && !busyRef.current && !loadingRef.current && !underway.current) void readMini(true); }, 2500);
     return () => clearTimeout(soon);
   }, [opened, readMini]);
   const rows: Rows = here === "mini" ? mini.rows : own.rows;

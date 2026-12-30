@@ -3146,6 +3146,8 @@ export interface RecordWorkerConfig {
   rows: number;
   page: number;
   pageMax: number;
+  /** Characters of records in one answer to Builder's Data, which asks for more than `pageMax` at a time. */
+  answer: number;
   preview: number;
   /** Where a record says which ones it was joined from (joined.ts). */
   joined: string;
@@ -3173,6 +3175,7 @@ export function recordWorkerConfig(ns: string, tables: readonly TableSpec[], app
     rows: RECORD_LIMITS.rows,
     page: RECORD_LIMITS.page,
     pageMax: RECORD_LIMITS.pageMax,
+    answer: 2_000_000,
     preview: RECORD_LIMITS.preview,
     joined: JOINED_FROM,
     importRows: IMPORT_ROWS,
@@ -3438,8 +3441,17 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       else if (q.descending === true) out = out.slice().reverse();
       const count = (v: unknown, or: number, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), max) : or);
       const skip = count(q.skip, 0, cfg.rows);
-      const limit = Math.max(1, count(q.limit, cfg.page, cfg.pageMax));
-      return { items: out.slice(skip, skip + limit).map((r) => show(r, linked, false)), total: out.length, ...fresh, ...more };
+      // Builder's Data shows every record. In pages of 200, a table of 5,000 would be read from storage and sorted 25 times.
+      const all = q["~:many"] === true;
+      const limit = Math.max(1, count(q.limit, cfg.page, all ? cfg.rows : cfg.pageMax));
+      const items: Record<string, unknown>[] = [];
+      let size = 0;
+      for (const r of out.slice(skip, skip + limit)) {
+        const item = show(r, linked, false);
+        if (all && items.length > 0 && (size += JSON.stringify(item).length) > cfg.answer) break;
+        items.push(item);
+      }
+      return { items, total: out.length, ...fresh, ...more };
     };
 
     /** An input field this table does not have is said, not dropped: the caller may think it was kept. */

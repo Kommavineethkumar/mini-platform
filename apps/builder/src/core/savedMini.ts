@@ -52,12 +52,12 @@ export class MiniData {
     return (Array.isArray(answer?.items) ? answer.items : []).flatMap((item) => this.record(t, item) ?? []);
   }
 
-  /** Every record of a table, a page at a time, oldest first. */
+  /** Every record of a table, as many at a time as the app gives, oldest first. One made before it gave more at once gives 200. */
   async load(t: TableSpec, part?: (rows: AppRecord[], total: number) => void, live: () => boolean = () => true): Promise<AppRecord[]> {
     const rows = new Map<string, AppRecord>();
     for (let skip = 0; live(); ) {
       // The archived ones too: this is what the app has, and what a copy, an export and a look at what is there already are made from.
-      const answer = (await this.call(this.ids(t.name).list, { limit: RECORD_LIMITS.pageMax, skip, [ARCHIVED]: true })) as { items?: unknown; total?: unknown; note?: unknown } | null;
+      const answer = (await this.call(this.ids(t.name).list, { limit: RECORD_LIMITS.rows, skip, [ARCHIVED]: true, "~:many": true })) as { items?: unknown; total?: unknown; note?: unknown } | null;
       const items = Array.isArray(answer?.items) ? answer.items : [];
       // A note may be about something else, as that archived ones are left out.
       if (skip === 0) this.shared = typeof answer?.note === "string" && / shared with /.test(answer.note) ? answer.note : "";

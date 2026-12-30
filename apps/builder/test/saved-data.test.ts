@@ -149,6 +149,17 @@ describe("data in your Mini", () => {
     await data.apply([move("bills", null, makeRecord(of, t, { client: "Ash" }, null, new Map()))]);
     expect((await data.load(t)).map((r) => tools.numberOf(t, r))).toEqual(["B-01", "B-02", "B-03"]);
   });
+  it("reads a long list in few calls, and page by page from an app that was made before", async () => {
+    const { data, kv, called } = mini();
+    const words = "x".repeat(500);
+    for (let i = 0; i < 5000; i++) kv.set(`tb:clients:${i}`, { id: String(i), name: `${words}${i}`, createdAt: i, updatedAt: i });
+    const rows = await data.load(clients);
+    expect([rows.length, rows[4999]?.name, called.length]).toEqual([5000, `${words}4999`, 2]);
+    // The Agent still gets a page at most.
+    const asked: unknown[] = [];
+    const older = new MiniData(async (_action, input) => { const { skip } = input as { skip: number }; asked.push(skip); return { items: rows.slice(skip, skip + 200), total: rows.length }; }, "local.jobs", tables);
+    expect([(await older.load(clients)).length, asked.length]).toEqual([5000, 25]);
+  });
   it("a record goes into an app that was made before it took a number along", async () => {
     const { kv } = mini();
     const calls: unknown[] = [];
