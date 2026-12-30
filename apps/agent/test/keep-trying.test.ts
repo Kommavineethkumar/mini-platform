@@ -55,7 +55,7 @@ describe("a model that does not answer", () => {
     p.emit = (e) => { if (e.type === "run") seen.push(e.run.segments.map((s) => (s.type === "text" ? s.text : s.type)).join("|")); emit(e); };
     const { r } = await play(p);
     expect(r.text).toBe("The whole answer.");
-    expect(r.run.segments.filter((s) => s.type === "text" || s.type === "notice")).toEqual([{ type: "text", text: "The whole answer." }]);
+    expect(r.run.segments.filter((s) => s.type === "text" || s.type === "notice")).toEqual([{ type: "notice", kind: "info", text: "The model stopped mid-reply, so it was asked again." }, { type: "text", text: "The whole answer." }]);
     // until then the half stays in view, with why
     expect(seen).toContain("Half an ans|notice");
 

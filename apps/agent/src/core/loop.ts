@@ -2189,11 +2189,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let shrinkThresholdActive = false;
   let lastUsage: Usage | undefined;
 
-  /** Half a reply whose line broke, with the notice under it: shown until the next try has words of its own, which take its place. */
-  let halfReply: Run["segments"] = [];
+  /** Half a reply whose line broke, with the notice under it: shown until the next try has words of its own, which take its place. One line stays, that says it was asked again. */
+  let halfReply: Run["segments"] = [], askedAgain: Run["segments"][number] | undefined;
   const dropHalfReply = () => {
     if (!halfReply.length) return;
-    run.segments = run.segments.filter((s) => !halfReply.includes(s));
+    const last = halfReply[halfReply.length - 1];
+    run.segments = run.segments.filter((s) => s === last || (s !== askedAgain && !halfReply.includes(s)));
+    if (last?.type === "notice") last.text = "The model stopped mid-reply, so it was asked again.";
+    askedAgain = last;
     halfReply = [];
     saveRunSoon();
   };
