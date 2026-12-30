@@ -394,3 +394,45 @@ async fn mini_mcp_follows_mini_to_another_port() {
     write_runtime(profile.path(), port);
     assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
 }
+
+/// The client is told of every change since the list it was given, not only of those after Mini's first look at it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_added_right_after_the_first_list_is_announced() {
+    let host = Arc::new(Host::default());
+    host.valid_tokens.lock().unwrap().push("tok".into());
+    let (port, _stop) = serve(&host).await;
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    saved(profile.path(), "codex", "tok");
+    let mut client = Client::start(profile.path(), "Codex");
+    // The first look comes only once the client is ready, so this list is older than it for certain.
+    client.ask("initialize", json!({"protocolVersion": "2025-06-18", "capabilities": {}})).await;
+    assert!(!client.tools().await.contains(&"tables__read__v1".to_string()));
+    *host.tables.lock().unwrap() = true;
+    client.initialize().await;
+    client.until_list_changed().await;
+    assert!(client.tools().await.contains(&"tables__read__v1".to_string()));
+}
+
+/// A client that asked for the tools while Mini was closed got the core ones. When Mini is back it is told to ask again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_list_asked_for_while_mini_was_closed_is_announced_once_mini_is_back() {
+    let host = Arc::new(Host::default());
+    host.valid_tokens.lock().unwrap().push("tok".into());
+    let (port, stop) = serve(&host).await;
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    saved(profile.path(), "codex", "tok");
+    let mut client = Client::start(profile.path(), "Codex");
+    client.initialize().await;
+    assert!(client.tools().await.contains(&"notes__create__v1".to_string()));
+    drop(stop);
+    std::fs::remove_file(profile.path().join("runtime.json")).unwrap();
+    let away = client.tools().await;
+    assert!(away.contains(&"mini_list_actions".to_string()) && !away.contains(&"notes__create__v1".to_string()), "{away:?}");
+
+    let (port, _stop) = serve(&host).await;
+    write_runtime(profile.path(), port);
+    client.until_list_changed().await;
+    assert!(client.tools().await.contains(&"notes__create__v1".to_string()));
+}

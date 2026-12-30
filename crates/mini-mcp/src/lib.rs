@@ -203,9 +203,20 @@ pub struct McpServer {
     pending: Mutex<HashMap<String, PendingCall>>,
     initialized: AtomicBool,
     changed: tokio::sync::Notify,
+    /// The tool list the client was last given, as [`names_mark`]; [`NO_LIST`] when Mini could not be asked for it.
+    given: Mutex<Option<u64>>,
     /// Requests still being answered, so `notifications/cancelled` can stop one (see [`InFlight`]).
     in_flight: Mutex<HashMap<CallKey, InFlight>>,
     next_call: AtomicU64,
+}
+
+/// The mark of a list that could not be read: no list has it, so the client is told once there is one.
+const NO_LIST: u64 = 0;
+
+/// Tells one set of tool names from another (FNV-1a over the sorted names).
+pub(crate) fn names_mark(sorted: &[String]) -> u64 {
+    let bytes = sorted.iter().flat_map(|n| n.bytes().chain([b'\n']));
+    bytes.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
 /// Who sent a request and under which id: a cancel only reaches a request from the same actor and session.
@@ -269,6 +280,12 @@ impl RpcError {
 
 fn rpc_error(id: Value, e: RpcError) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": e.to_value() })
+}
+
+fn no_actions(e: MiniError) -> RpcError {
+    let mut r = RpcError::new(INTERNAL_ERROR, format!("Could not list Mini actions: {}", e.message));
+    r.data = Some(json!({ "code": e.code }));
+    r
 }
 
 fn rpc_result(id: Value, result: Value) -> Value {
@@ -529,6 +546,7 @@ impl McpServer {
             pending: Mutex::new(HashMap::new()),
             initialized: AtomicBool::new(false),
             changed: tokio::sync::Notify::new(),
+            given: Mutex::new(None),
             in_flight: Mutex::new(HashMap::new()),
             next_call: AtomicU64::new(0),
         }
@@ -546,6 +564,11 @@ impl McpServer {
 
     pub(crate) async fn tools_changed(&self) {
         self.changed.notified().await
+    }
+
+    /// What the client was given since the last call of this, for [`serve_io`] to compare the list with.
+    pub(crate) fn take_given(&self) -> Option<u64> {
+        self.given.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     /// Lets `mini_wait_request` long-poll approval requests.
@@ -711,11 +734,7 @@ impl McpServer {
 
     /// The actions `actor` may call, straight from the gateway.
     async fn fetch_actions(&self, actor: &Actor) -> Result<Vec<ActionInfo>, RpcError> {
-        self.gateway.list_actions(actor.clone()).await.map_err(|e| {
-            let mut r = RpcError::new(INTERNAL_ERROR, format!("Could not list Mini actions: {}", e.message));
-            r.data = Some(json!({ "code": e.code }));
-            r
-        })
+        self.gateway.list_actions(actor.clone()).await.map_err(no_actions)
     }
 
     fn remember(&self, actor: &Actor, targets: HashMap<String, ToolTarget>, after_miss: bool) {
@@ -773,7 +792,12 @@ impl McpServer {
     }
 
     async fn tools_list(&self, actor: &Actor) -> Result<Value, RpcError> {
-        let actions = self.fetch_actions(actor).await?;
+        // Mini is closed or starting: the client gets the core tools, as before its approval, and hears of the rest later.
+        let (actions, reached) = match self.gateway.list_actions(actor.clone()).await {
+            Ok(actions) => (actions, true),
+            Err(e) if e.code == ErrorCode::UpstreamError => (vec![], false),
+            Err(e) => return Err(no_actions(e)),
+        };
         let core = core_tools();
         let mut tools = Vec::with_capacity(core.len() + actions.len() + 1);
         tools.extend_from_slice(core);
@@ -799,10 +823,20 @@ impl McpServer {
                 },
             }));
         }
-        if self.compact {
+        let mark = if self.compact {
             tools.push(call_tool().clone());
+            names_mark(&self.compact_names())
+        } else if reached {
+            let mut names: Vec<String> = actions.iter().map(|a| tool_name(&a.def.id)).collect();
+            names.sort();
+            names_mark(&names)
+        } else {
+            NO_LIST
+        };
+        *self.given.lock().unwrap_or_else(|e| e.into_inner()) = Some(mark);
+        if reached {
+            self.remember(actor, map, false);
         }
-        self.remember(actor, map, false);
         Ok(json!({ "tools": tools }))
     }
 
