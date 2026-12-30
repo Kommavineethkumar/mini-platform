@@ -946,6 +946,9 @@ button.reader-at:hover { background: var(--hover); }
 .fill-offer .tool { color: var(--ink); }
 .fill-offer .tool:hover { background: var(--hover); }
 @media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) .fill-offer { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: calc(100% - var(--pad-l) - var(--pad-r) - 24px); } }
+/* Where the two would meet, the reading progress stands over the offer. */
+.reader:has(.side:not(:where([data-exit]))):has(.fill-offer) .readleft { bottom: calc(var(--sp-3) + 42px + env(safe-area-inset-bottom)); }
+@media (max-width: 960px) { .reader:has(.fill-offer) .readleft { bottom: calc(var(--sp-3) + 42px + env(safe-area-inset-bottom)); } }
 /* One thing at the foot of the pages: the offer waits while something else is there. */
 .reader:has(:is(.notices, .aloud-bar, .follow-strip, .recall-bar, .draw-bar, .cover-tools, .cut-bar, .cut-tray):not(:where([data-exit]))) .fill-offer { display: none; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .fill-offer { animation: jump-back-in var(--dur-base) var(--ease) both; } }
