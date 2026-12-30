@@ -149,6 +149,13 @@ describe("Mini's own files", () => {
     expect(await say("![a](Pictures/a.png) ![b](Pictures/b.png)", "again ![a](Pictures/a.png)\n![Talk](Recordings/Talk.webm)")).toBe("2 pictures and 1 voice recording stay in your Pictures and Recordings folders.");
     expect((await allNotes({ exportAll: vi.fn() }, [{ id: "n_1", text: "# Plan", pinned: false, createdAt: T, updatedAt: T, look: { cover: "Pictures/top.png" } }]))?.stays).toBe("1 picture stays in your Pictures folder.");
   });
+  it("say how many could not be read, and are never called none", async () => {
+    const page = (n: number, notRead: number, cursor?: string) => ({ files: Array.from({ length: n }, (_, i) => ({ name: `N${i}.md`, content: "x" })), count: n, text: "", ...(notRead ? { notRead } : {}), ...(cursor ? { cursor } : {}) });
+    const all = async (...pages: ReturnType<typeof page>[]) => allNotes({ exportAll: async () => { const p = pages.shift(); if (!p) throw new Error("asked too often"); return p; } });
+    expect((await all(page(2, 1, "c"), page(1, 2)))).toMatchObject({ count: 3, stays: "3 notes could not be read, so they are not here. They stay in Mini." });
+    await expect(all(page(0, 1))).rejects.toThrow("1 note could not be read, so it is not here. It stays in Mini.");
+    expect(await all(page(0, 0))).toBeNull();
+  });
   it("come back exactly as they were", async () => {
     const out = await allNotes({ exportAll: vi.fn() }, NOTES);
     expect(out).toMatchObject({ count: 4, name: expect.stringMatching(/^Notes \d{4}-\d\d-\d\d\.zip$/) });

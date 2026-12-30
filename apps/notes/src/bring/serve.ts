@@ -12,8 +12,8 @@ import { CALL_NOTES, CHECK_MARKS, IMPORT_NOTES, LAST_KEY, MARK, TOOLS, callBytes
 export interface BringStore {
   /** Every stored note, Trash included, a window at a time in the order of the ids. */
   each: (look: (notes: Note[]) => void) => Promise<void>;
-  /** Every live note after this id, in the order of the ids, until `take` says stop. */
-  after: (id: string | undefined, take: (note: Note) => boolean) => Promise<void>;
+  /** Every live note after this id, in the order of the ids, until `take` says stop. `pass` is given what stands there and can't be read as a note. */
+  after: (id: string | undefined, take: (note: Note) => boolean, pass: (value: object | string | number | boolean) => void) => Promise<void>;
   read: (keys: string[]) => Promise<Map<string, unknown>>;
   publish: () => Promise<void>;
 }
@@ -167,6 +167,6 @@ export async function importUndo(input: UndoInput, ctx: WorkerCtx, store: BringS
 /** Every note as a file that `readMiniFile` reads back exactly, a piece at a time as `notes.backup.v1` answers (Trash left out). */
 export async function exportAll(input: BackupInput | undefined, store: BringStore): Promise<BackupAnswer> {
   const ask = backupAsk(input, Date.now()), page = backupPage(ask, miniFile);
-  await store.after(ask.cursor, (n) => n.updatedAt < ask.since || page.offer(n));
+  await store.after(ask.cursor, (n) => n.updatedAt < ask.since || page.offer(n), page.passOver);
   return page.answer();
 }

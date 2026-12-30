@@ -16,7 +16,7 @@ const CHANGED: Readonly<Record<BackupChanged, number>> = { anyTime: 0, last7Days
 export type BackupChanged = "anyTime" | "last7Days" | "last30Days";
 export interface BackupInput { sinceMs?: number; changed?: BackupChanged; limit?: number; cursor?: string; /** Adds a file that says so when not all of them fit, for a caller that asks once. */ sayWhatIsLeft?: boolean }
 export interface BackupFile { name: string; content: string }
-export interface BackupAnswer { files: BackupFile[]; count: number; text: string; cursor?: string }
+export interface BackupAnswer { files: BackupFile[]; count: number; text: string; cursor?: string; /** Notes passed over in this answer because their words can't be read (cut short, or written by a newer Notes). Left out when there are none. */ notRead?: number }
 export interface BackupAsk { since: number; limit: number; cursor?: string; sayLeft?: true }
 /** Named so that it stands first in the folder. */
 export const LEFT_FILE = "0 Not all notes are here.md";
@@ -58,12 +58,20 @@ function freeName(name: string, taken: Set<string>): string {
   return free;
 }
 
+/** What to say of the notes that are not among the files because they can't be read, or "". */
+export const notReadWords = (n: number): string => (!n ? "" : n === 1 ? "1 note could not be read, so it is not here. It stays in Mini." : `${n} notes could not be read, so they are not here. They stay in Mini.`);
+
 /** Takes notes in turn until the answer is full; `offer` says false for the first one that has to wait for the next call. */
 export function backupPage(ask: BackupAsk, fileOf: (note: Note) => BackupFile = backupFile) {
   const files: BackupFile[] = [], names = new Set<string>();
   const room = ask.limit > BACKUP_MOST ? BACKUP_ALL_BYTES : BACKUP_BYTES;
-  let bytes = 0, last = "", more = false;
+  let bytes = 0, last = "", more = false, passed = 0, notRead = 0;
   return {
+    /** Something is kept where a note stands and its words can't be read. In Trash, or last changed before the time asked for, it was not to be here anyway. */
+    passOver(value: object | string | number | boolean): void {
+      const { trashedAt, updatedAt } = value as { trashedAt?: unknown; updatedAt?: unknown };
+      if (typeof trashedAt !== "number" && !(typeof updatedAt === "number" && updatedAt < ask.since)) passed++;
+    },
     offer(note: Note): boolean {
       const file = fileOf(note);
       const size = byteLength(file.content);
@@ -71,14 +79,19 @@ export function backupPage(ask: BackupAsk, fileOf: (note: Note) => BackupFile = 
       files.push({ ...file, name: freeName(file.name, names) });
       bytes += size;
       last = note.id;
+      notRead += passed; passed = 0;
       return true;
     },
     answer(): BackupAnswer {
       const n = files.length;
-      const text = !n ? (ask.since ? "No notes changed since then." : ask.cursor ? "No more notes." : "There are no notes to back up.")
-        : `${n} ${n === 1 ? "note" : "notes"} as Markdown files.${more ? " There are more: ask again with the cursor." : ""}`;
-      const says: BackupFile[] = more && ask.sayLeft ? [{ name: LEFT_FILE, content: `This folder holds ${n} notes, as many as one backup takes. There are more notes in Mini that are not here.\n` }] : [];
-      return { files: [...says, ...files], count: n, text, ...(more ? { cursor: last } : {}) };
+      // Those after the last note given are met again by the call that goes on from it.
+      if (!more) { notRead += passed; passed = 0; }
+      const gone = notReadWords(notRead);
+      const text = !n ? gone || (ask.since ? "No notes changed since then." : ask.cursor ? "No more notes." : "There are no notes to back up.")
+        : `${n} ${n === 1 ? "note" : "notes"} as Markdown files.${more ? " There are more: ask again with the cursor." : ""}${gone && ` ${gone}`}`;
+      const left = [...(more ? [`This folder holds ${n} notes, as many as one backup takes. There are more notes in Mini that are not here.`] : []), ...(gone ? [gone] : [])];
+      const says: BackupFile[] = left.length && ask.sayLeft ? [{ name: LEFT_FILE, content: `${left.join("\n\n")}\n` }] : [];
+      return { files: [...says, ...files], count: n, text, ...(more ? { cursor: last } : {}), ...(notRead ? { notRead } : {}) };
     },
   };
 }

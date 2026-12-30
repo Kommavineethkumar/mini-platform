@@ -589,11 +589,17 @@ const besideStore = (ctx: WorkerCtx): BesideStore => ({
 /** What bringing notes in and taking all of them out reads and writes through (bring/serve.ts). */
 const bringStore = (ctx: WorkerCtx): BringStore => ({
   each: async (look) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => look(rows.map((row) => row.value).filter(isNote))),
-  after: async (id, take) => {
+  after: async (id, take, pass) => {
     const read = manyReader(ctx), keys = (await listKeys(ctx)).filter((key) => key > KEY_PREFIX + (id ?? "")).sort();
     for (let i = 0; i < keys.length; i += SEARCH_WINDOW) {
       const window = keys.slice(i, i + SEARCH_WINDOW), got = await read(window);
-      for (const n of liveIn(window.map((key) => ({ key, value: got.get(key) })))) if (!take(n)) return;
+      for (const key of window) {
+        const n = got.get(key);
+        // Gone since the keys were listed: nothing is there.
+        if (n === undefined || n === null) continue;
+        if (!isNote(n)) pass(n);
+        else if (!isTrashed(n) && !take(n)) return;
+      }
     }
   },
   read: (keys) => readMany(ctx, keys),
@@ -1262,17 +1268,8 @@ const worker: WorkerActions<NotesActions & MoveActions & OffersData> = withWhole
   // note edited between two calls is neither missed nor given twice. Read only; notes in Trash are left out.
   async "notes.backup.v1"(input, ctx) {
     const ask = backupAsk(input, Date.now());
-    const from = ask.cursor === undefined ? "" : KEY_PREFIX + ask.cursor;
-    const keys = (await listKeys(ctx)).filter((key) => key > from).sort();
-    const read = manyReader(ctx);
     const page = backupPage(ask);
-    for (let i = 0, room = true; room && i < keys.length; i += SEARCH_WINDOW) {
-      const window = keys.slice(i, i + SEARCH_WINDOW);
-      const got = await read(window);
-      for (const n of liveIn(window.map((key) => ({ key, value: got.get(key) })))) {
-        if (n.updatedAt >= ask.since && !page.offer(n)) { room = false; break; }
-      }
-    }
+    await bringStore(ctx).after(ask.cursor, (n) => n.updatedAt < ask.since || page.offer(n), page.passOver);
     return page.answer();
   },
 

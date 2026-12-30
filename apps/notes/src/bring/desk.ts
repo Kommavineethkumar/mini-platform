@@ -2,6 +2,7 @@
 import { dayStamp, uniqueNames } from "@mini/bring/text";
 import { zipFile, type ZipItem } from "@mini/bring/zip";
 import type { api } from "../api";
+import { notReadWords } from "../backup";
 import type { Note } from "../core";
 import { stayWords } from "../stays";
 import { miniFile, readMiniFile } from "./miniFile";
@@ -106,15 +107,19 @@ export function restWords({ pictures, stopped }: Added): string {
   ].join(" ");
 }
 
-/** Every note as a ZIP of Markdown files, or null when there are none. `mine`: the notes at hand, where the worker does not keep them (a team's). */
+/** Every note as a ZIP of Markdown files, or null when there are none; rejects when there are some and not one can be read. `mine`: the notes at hand, where the worker does not keep them (a team's). */
 export async function allNotes(a: Pick<Api, "exportAll">, mine?: readonly Note[]): Promise<{ name: string; count: number; bytes: Uint8Array<ArrayBuffer>; /** What is not in it, or "". */ stays: string } | null> {
   const items: ZipItem[] = [], unique = uniqueNames(), shown: { text: string; look?: Note["look"] }[] = [];
   const put = (f: { name: string; content: string }): void => { const n = f.content.includes("![") || f.content.includes("cover") ? readMiniFile(f.content) : null; if (n) shown.push(n); items.push([`${unique(f.name.replace(/\.md$/, ""))}.md`, f.content]); };
+  let notRead = 0;
   if (mine) for (const n of mine) put(miniFile(n));
   else for (let cursor: string | undefined, first = true; first || cursor; first = false) {
     const page = await a.exportAll(cursor);
     for (const f of page.files) put(f);
+    notRead += page.notRead ?? 0;
     cursor = page.cursor;
   }
-  return items.length ? { name: `Notes ${dayStamp()}.zip`, count: items.length, bytes: zipFile(items), stays: stayWords(shown) } : null;
+  const gone = notReadWords(notRead);
+  if (!items.length && gone) throw new Error(gone);
+  return items.length ? { name: `Notes ${dayStamp()}.zip`, count: items.length, bytes: zipFile(items), stays: [gone, stayWords(shown)].filter(Boolean).join(" ") } : null;
 }

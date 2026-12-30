@@ -78,6 +78,37 @@ describe("notes.backup.v1", () => {
     expect((await worker["notes.backup.v1"]({}, fakeCtx().ctx)).text).toBe("There are no notes to back up.");
   });
 
+  it.each(["notes.backup.v1", "notes.export.all.v1"] as const)("%s counts the notes it could not read once each, and says so", async (action) => {
+    const { ctx, store } = fakeCtx();
+    for (let i = 0; i < 5; i++) await make(`Note ${i}`, ctx);
+    expect(await worker[action]({}, ctx)).not.toHaveProperty("notRead");
+    store.set("note:a0", "cut sh"); store.set("note:n_", { id: "n_", blocks: [], updatedAt: 1 }); store.set("note:zz", { id: "zz", text: { rich: 1 } });
+    // In Trash, or changed before the time asked for: it was not to be here anyway.
+    store.set("note:zy", { id: "zy", blocks: [], trashedAt: 5 });
+    let sum = 0, files = 0, calls = 0;
+    for (let cursor = ""; ;) {
+      const got = await worker[action]({ limit: 2, cursor }, ctx);
+      calls++; sum += got.notRead ?? 0; files += got.files.length;
+      if (!got.cursor) break;
+      cursor = got.cursor;
+    }
+    expect({ sum, files, calls }).toEqual({ sum: 3, files: 5, calls: 3 });
+    expect(await worker[action]({}, ctx)).toMatchObject({ count: 5, notRead: 3, text: "5 notes as Markdown files. 3 notes could not be read, so they are not here. They stay in Mini." });
+    expect((await worker[action]({ sinceMs: 500 }, ctx)).notRead).toBe(2);
+    const only = fakeCtx();
+    only.store.set("note:a0", null); only.store.set("note:a1", 7);
+    expect(await worker[action]({}, only.ctx)).toEqual({ files: [], count: 0, notRead: 1, text: "1 note could not be read, so it is not here. It stays in Mini." });
+  });
+
+  it("puts what could not be read in the folder too, for a caller that asks once", async () => {
+    const { ctx, store } = fakeCtx();
+    await make("Plan", ctx); store.set("note:a0", "cut sh");
+    const got = await worker["notes.backup.v1"]({ limit: 2000, sayWhatIsLeft: true }, ctx);
+    expect(got).toMatchObject({ count: 1, notRead: 1 });
+    expect(got.files.map((f) => f.name)).toEqual(["0 Not all notes are here.md", "Plan.md"]);
+    expect(got.files[0]?.content).toBe("1 note could not be read, so it is not here. It stays in Mini.\n");
+  });
+
   it("says what is wrong with bad input", async () => {
     const { ctx } = fakeCtx();
     await expect(worker["notes.backup.v1"]({ cursor: "../x" }, ctx)).rejects.toThrow('"cursor" must be the cursor of the answer before');

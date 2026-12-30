@@ -2169,6 +2169,10 @@
           "cursor": {
             "type": "string",
             "description": "Only when there are more notes"
+          },
+          "notRead": {
+            "type": "number",
+            "description": "Only when some notes could not be read: how many are not among the files. They stay in Mini"
           }
         },
         "required": [
@@ -4094,6 +4098,10 @@
           "cursor": {
             "type": "string",
             "description": "Only when there are more notes"
+          },
+          "notRead": {
+            "type": "number",
+            "description": "Only when some notes could not be read: how many are not among the files. They stay in Mini"
           }
         },
         "required": [
