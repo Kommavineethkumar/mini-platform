@@ -27,6 +27,7 @@ interface Fixture {
   kv: Map<string, unknown>;
   hostEntries: Map<string, ReturnType<typeof hostEntry>>;
 }
+const tick = () => new Promise<void>(done => { setTimeout(done, 0); });
 function fixture(now: { t: number }): { env: CheckEnv; f: Fixture; ctx: Context } {
   const f: Fixture = {
     me: { id: "usr_owner", name: "Olive" },
@@ -46,8 +47,17 @@ function fixture(now: { t: number }): { env: CheckEnv; f: Fixture; ctx: Context 
     return undefined;
   };
   const client: Client = {
-    get: async <T,>(k: string) => (f.kv.get(k) as T) ?? null,
-    set: async (k, v) => { f.kv.set(k, structuredClone(v)); },
+    get: async <T,>(k: string) => { await tick(); return (f.kv.get(k) as T) ?? null; },
+    set: async (k, v) => { await tick(); f.kv.set(k, structuredClone(v)); },
+    history: async (op, args) => {
+      await tick();
+      if (op === "getMany") return { values: Object.fromEntries((args.keys as string[]).filter(k => f.kv.has(k)).map(k => [k, structuredClone(f.kv.get(k))])) };
+      const { key, expected, replacement } = args as { key: string; expected: { present: boolean; value?: unknown }; replacement: { value: unknown } };
+      const is = f.kv.has(key) ? { present: true, value: f.kv.get(key) } : { present: false };
+      if (JSON.stringify(is) !== JSON.stringify(expected)) return { swapped: false };
+      f.kv.set(key, JSON.parse(JSON.stringify(replacement.value)));
+      return { swapped: true };
+    },
     invoke: async () => { throw new Error("no actions in this fixture"); },
     request: async <T,>(method: "GET" | "POST", path: string, body?: any): Promise<T> => {
       if (method === "POST" && path === "projects/prj_1/check-digests") {
@@ -681,5 +691,51 @@ describe("a digest the project can take", () => {
     fx.f.tasks = fx.f.tasks.map(t => t.id === "t1" ? { ...t, title: "Run the payments tests" } : t);
     expect((await runCheck(fx.env, { checkId: fx.check.id, trigger: "retry", retryPeriod: run?.period })).run?.status).toBe("published");
     expect(fx.f.published.at(-1)?.body).toContain("Run the payments tests");
+  });
+});
+
+describe("two windows, or a window and a wake of the host, at the same moment", () => {
+  it("a week that is woken and run by hand at once is run by one of them, and stays recorded", async () => {
+    const now = { t: iso("2026-11-16T07:00:00Z") }, fx = await approvedFirst(now), posts = fx.f.posts;
+    now.t += 7 * DAY;
+    const both = await Promise.all([runCheck(fx.env, { checkId: fx.check.id }), runCheck(fx.env, { checkId: fx.check.id, trigger: "manual" })]);
+    expect(both.filter(r => r.duplicate)).toHaveLength(1);
+    expect(fx.f.posts - posts).toBe(1);
+    expect((await loadRuns(fx.env, fx.check.id)).map(r => [r.period, r.status, r.duplicateWakes])).toEqual([["2026-W48", "published", 1], ["2026-W47", "published", 0]]);
+  });
+
+  it("opening Check-ins writes down the missed weeks without taking the record of a week that ran meanwhile", async () => {
+    const now = { t: iso("2026-11-16T07:00:00Z") }, fx = await approvedFirst(now);
+    now.t += 21 * DAY;
+    await Promise.all([listChecks(fx.env), runCheck(fx.env, { checkId: fx.check.id }), listChecks(fx.env)]);
+    expect((await loadRuns(fx.env, fx.check.id)).map(r => [r.period, r.status])).toEqual([["2026-W50", "published"], ["2026-W49", "missed"], ["2026-W48", "missed"], ["2026-W47", "published"]]);
+  });
+
+  it("a run that hung and failed at last does not take back the week that was run again", async () => {
+    const now = { t: iso("2026-11-16T07:00:00Z") }, fx = await approvedFirst(now), id = fx.check.id;
+    now.t += 7 * DAY;
+    let fail = (_: Error) => {}, begun = () => {};
+    const asked = new Promise<void>(done => { begun = done; });
+    const hung = runCheck({ ...fx.env, provider: () => ({ name: "mock", write: () => new Promise((_, no) => { fail = no; begun(); }) }) as never }, { checkId: id });
+    await asked;
+    now.t += 60 * 60_000;
+    expect((await runCheck(fx.env, { checkId: id })).run?.status).toBe("published");
+    fail(new Error("too late"));
+    await hung;
+    expect((await loadRuns(fx.env, id))[0]).toMatchObject({ period: "2026-W48", status: "published", attempts: 2 });
+  });
+
+  it.each(["paused", "removed"] as const)("a check that is %s while another window tells the host its time stays so", async (how) => {
+    const now = { t: iso("2026-10-14T00:00:00Z") }, fx = await scheduled(now), id = fx.check.id, { set } = fx.env.schedule!;
+    // Berlin's clocks have changed since, so opening Check-ins sets the entry again.
+    now.t = iso("2026-10-27T00:00:00Z");
+    let once = true;
+    const slow: CheckEnv = { ...fx.env, schedule: { ...fx.env.schedule!, set: async (e) => {
+      if (once) { once = false; await (how === "paused" ? setPaused(fx.env, id, true) : removeCheck(fx.env, id)); }
+      await set(e);
+    } } };
+    await listChecks(slow);
+    expect((await loadCheck(fx.env, id))?.status).toBe(how === "paused" ? "paused" : undefined);
+    expect([...fx.f.hostEntries.values()].filter(e => e.enabled)).toEqual([]);
   });
 });
