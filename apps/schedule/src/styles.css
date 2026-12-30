@@ -1278,7 +1278,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- repeat a week (Labs: labsRepeatWeek) */
 .repeat-week { display: flex; flex-direction: column; gap: var(--sp-3); }
 /* The week copied into is named with its year where that changes, so it has the wider half. */
-.repeat-week .rw-weeks { display: grid; grid-template-columns: 2fr 3fr; gap: var(--sp-2); }
+.repeat-week .rw-weeks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 @media (max-width: 480px) { .repeat-week .rw-weeks { grid-template-columns: 1fr; } }
 .repeat-week :is(h3, h4, p, ul) { margin: 0; }
 .repeat-week .rw-days { display: flex; flex-direction: column; gap: var(--sp-3); }
