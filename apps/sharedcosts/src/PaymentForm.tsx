@@ -14,20 +14,22 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   desk: Desk; group: GroupFull; entry?: EntryOut; onSave: (fields: PaymentFields) => Promise<void>; onDelete?: () => void; onClose: () => void;
 }) {
   const [next] = g.payments, write = (n: number): string => n.toFixed(decimalsToShow(minorOf(n, g.currency), g.currency));
-  const [from, setFrom] = useState(entry?.from ?? next?.from ?? g.people[0]?.name ?? ""), [to, setTo] = useState(entry?.to ?? next?.to ?? g.people[1]?.name ?? "");
+  // Held by their ids: somebody may be called something else while the form is open.
+  const idOf = (name: string | undefined): string | undefined => personCalled(g, name)?.id, nameOf = (id: string): string => g.people.find((p) => p.id === id)?.name ?? "";
+  const [fromId, setFrom] = useState(idOf(entry?.from ?? next?.from) ?? g.people[0]?.id ?? ""), [toId, setTo] = useState(idOf(entry?.to ?? next?.to) ?? g.people[1]?.id ?? ""), from = nameOf(fromId), to = nameOf(toId);
   const [amount, setAmount] = useState(entry ? write(entry.amount) : next ? write(next.amount) : ""), [date, setDate] = useState(entry?.date ?? desk.today), [note, setNote] = useState(entry?.note ?? "");
   /** What `f` is to give `t` by the group's own sums, as it is typed; empty when that is nothing. */
   const owed = (f: string, t: string): string => { const p = g.payments.find((x) => x.from === f && x.to === t); return p ? write(p.amount) : ""; };
   /** The amount the form put in itself: it follows the two people until another one is typed. */
   const [offered, setOffered] = useState(entry ? null : amount);
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving(), form = useRef<HTMLFormElement>(null);
-  const fields: PaymentFields = { from: personCalled(g, from)?.id, to: personCalled(g, to)?.id, amount, date, note };
+  const fields: PaymentFields = { from: fromId, to: toId, amount, date, note };
   const [asOpened] = useState(fields);
   const read = paymentFrom(fields, within(g), desk.today, { id: "", at: 0 });
 
   /** Each one's balance once this is written down. A payment being changed no longer counts as it was. */
   const left = (name: string, way: 1 | -1): string => {
-    const p = personCalled(g, name), was = !entry ? 0 : entry.from === name ? entry.amount : entry.to === name ? -entry.amount : 0;
+    const p = personCalled(g, name), was = !entry ? 0 : asOpened.from === p?.id ? entry.amount : asOpened.to === p?.id ? -entry.amount : 0;
     return `${called(p)} ${stateWords(minorOf((p?.balance ?? 0) - was, g.currency) + ("ok" in read ? way * read.ok.amount : 0), !!p?.me, g.currency, desk.say)}`;
   };
   async function save(): Promise<void> {
@@ -42,7 +44,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   }
   /** Nobody pays themselves: picking the other one turns the two round. */
   function between(f: string, t: string): void {
-    setProblem(null); setFrom(f); setTo(t);
+    setProblem(null); setFrom(idOf(f) ?? ""); setTo(idOf(t) ?? "");
     if (offered !== null && amount === offered) { setAmount(owed(f, t)); setOffered(owed(f, t)); }
   }
   const change = (run: () => void): void => { setProblem(null); run(); };
@@ -50,7 +52,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   const after = "ok" in read ? `${capital(`after this ${left(from, 1)}`)}; ${left(to, -1)}.` : "", said = useSaid(problem ? "" : after);
   const people = g.people.map((p) => ({ value: p.name, label: p.me ? ME : p.name }));
   return (
-    <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} typed={[from, to, amount, date, note]} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} typed={[fromId, toId, amount, date, note]} onClose={onClose} footer={
       <>
         <p id="payment-says" class="sentence" data-problem={problem ? "" : undefined}>{problem?.help ?? after}</p>
         <p class="sr-only" role="status">{said}</p>

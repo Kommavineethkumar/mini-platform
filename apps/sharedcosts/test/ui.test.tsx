@@ -1338,3 +1338,15 @@ it("starts a budget for each month again when the month turns while the group is
   expect(page()).toContain("The budget for January is ₹5,000");
   expect(page()).not.toContain("₹1,000 left");
 });
+
+it("keeps who paid whom in the form when somebody is called something else meanwhile", async () => {
+  const group = await goa();
+  await run("cost.add", { group, what: "Dinner", amount: 400, paidBy: "Ana" });
+  await open({ group });
+  await press("More"); await press("Record a payment", "[role=menuitem]");
+  await run("person.save", { group, person: "Ana", name: "Anna" });
+  await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.sharedcosts" }); }); await settle(150);
+  await type("Note", "Cash"); await enter();
+  expect(document.querySelector(".mini-dialog")).toBeNull();
+  expect(told()).toContain("You paid Anna");
+});
