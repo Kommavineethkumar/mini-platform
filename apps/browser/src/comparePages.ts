@@ -21,10 +21,11 @@ import { mayCompare, nameCompareTab, compareOn } from "./compareOpen";
 import { validSelector } from "./elementView";
 import { quietToast } from "./live";
 import { mini } from "./mini";
-import { ensurePage, evalIn, iframeSrc, pages, setTabMuted, sleepTab, visible, waitLoaded } from "./pages";
+import { ensurePage, evalIn, iframeSrc, pages, sleepTab, visible, waitLoaded } from "./pages";
 import { askPage, readPage } from "./siteCards";
 import { dispatch, tabs, uid } from "./state";
 import { activate, openTab, openToolTab } from "./tabActions";
+import { setQuiet } from "./unseen";
 
 /** How often the open pages of the comparison in front are read again; it slows down while nothing changes. */
 export const AGAIN_MS = 15_000;
@@ -130,9 +131,9 @@ export async function readTab(tabId: string): Promise<PageFacts | null> {
 
 /** Open a sleeping tab's page for one look, without sound, and put it back. The person asked for it. */
 async function readAsleep(tabId: string): Promise<PageFacts | null> {
-  const muted = tabOf(tabId)?.muted, away = () => tabs.peek().activeId !== tabId;
+  const away = () => tabs.peek().activeId !== tabId;
   try {
-    if (!muted) await setTabMuted(tabId, true);
+    setQuiet(tabId, true);
     await dispatch({ type: "wake", id: tabId });
     const t = tabOf(tabId);
     if (!mayCompare(t)) return null;
@@ -144,7 +145,7 @@ async function readAsleep(tabId: string): Promise<PageFacts | null> {
     return (await readTab(tabId)) ?? first;
   } catch { return null; } finally {
     if (away() && tabOf(tabId)) await sleepTab(tabId, away).catch(() => {});
-    if (!muted && tabOf(tabId)?.muted) await setTabMuted(tabId, false).catch(() => {});
+    setQuiet(tabId, false);
   }
 }
 

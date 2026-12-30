@@ -3,9 +3,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixture, pageFrom, type FixtureName, type FixturePage } from "./test-support/comparePages";
 
-const fx = vi.hoisted(() => ({ run: new Map<string, (s: string) => unknown>(), evalIn: vi.fn(), wake: vi.fn(), sleep: vi.fn(), mute: vi.fn(), pick: vi.fn() }));
+const fx = vi.hoisted(() => ({ run: new Map<string, (s: string) => unknown>(), evalIn: vi.fn(), wake: vi.fn(), sleep: vi.fn(), pick: vi.fn() }));
 vi.mock("./pages", async (orig) => ({
-  ...(await orig<typeof import("./pages")>()), evalIn: fx.evalIn, waitLoaded: async () => true, ensurePage: fx.wake, sleepTab: fx.sleep, setTabMuted: fx.mute,
+  ...(await orig<typeof import("./pages")>()), evalIn: fx.evalIn, waitLoaded: async () => true, ensurePage: fx.wake, sleepTab: fx.sleep,
 }));
 vi.mock("./elementPop", () => ({ pickElement: fx.pick }));
 
@@ -18,6 +18,7 @@ import { mini, ready as init } from "./mini";
 import { pages, visible } from "./pages";
 import { dispatch, settings, tabs } from "./state";
 import { toasts } from "./live";
+import { quiet } from "./unseen";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("nothing there"); return v; };
 const open = new Map<string, FixturePage>();
@@ -105,10 +106,14 @@ describe("making one", () => {
   it("opens a sleeping page for one look, without sound, and puts it back", async () => {
     await setTabs(tab("a"), tab("b", { sleeping: true }));
     const { b: _b, ...rest } = pages.peek(); pages.value = rest as never;
-    fx.wake.mockImplementation(async () => { show("b", fixture("shop-nimbus", url("b"))); });
+    // What is stored of the tab while its page is open: Mini may close at any moment.
+    let stored: boolean | undefined, silent = false;
+    fx.wake.mockImplementation(async () => { stored = tabs.value.tabs.find((t) => t.id === "b")?.muted; silent = quiet.value.has("b"); show("b", fixture("shop-nimbus", url("b"))); });
     const id = must(await makeComparison(["a", "b"])), stop = followComparison(id);
     await vi.waitFor(() => expect(text(id, "price")).toEqual(["€1,199.00", "1.049,00 €"]));
-    await vi.waitFor(() => expect(fx.mute.mock.calls[0]).toEqual(["b", true]));
+    expect(stored).toBeFalsy();
+    expect(silent).toBe(true);
+    await vi.waitFor(() => expect(quiet.value.has("b")).toBe(false));
     expect(fx.sleep).toHaveBeenCalledWith("b", expect.any(Function));
     expect(fx.wake).toHaveBeenCalledTimes(1);
     stop();
