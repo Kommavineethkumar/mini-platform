@@ -181,8 +181,11 @@ try {
     return false;
   });
   const priv = await act("browser.navigate.v1", { url: `${pageBase}/zebrafish-hidden`, incognito: true, newTab: true });
-  assert(priv.status === 200, `private tab opened (${priv.status})`);
+  // Without the desktop app no page can be kept private, so Mini says so and never loads it. The tab with its address stays,
+  // which is what must not reach the history or the Agent; a private page that did load needs the desktop app to check.
+  assert(priv.status === 422 && priv.body?.error?.code === "unsupported_role", `a private page is not opened here, and Mini says why (${priv.status} ${JSON.stringify(priv.body)?.slice(0, 300)})`);
   await sleep(1500);
+  assert(!hits.has("/zebrafish-hidden"), "the private page was never loaded where it could not be kept private");
   const hitsBefore = new Map(hits);
 
   // The Browser fills the first window, so the Agent gets a window of its own on the same host.
@@ -193,14 +196,14 @@ try {
   const af = await openApp("dev.mini.agent", "Agent");
   const input = af.locator("#ag-input");
   await input.waitFor({ timeout: 15_000 });
-  // The host asks before the Agent may search the Browser's history: a request with "Approve" and "Deny" (the "N requests need
+  // The host asks before the Agent may search the Browser's history: a request with "Allow once" and "Don't allow" (the "N requests need
   // you" pill opens the same list). The script answers only the request about the history, as a person would.
   const allowed = [];
-  const asks = () => page.locator("*").filter({ hasText: /wants to search history/ }).filter({ has: page.getByRole("button", { name: "Approve", exact: true }) });
+  const asks = () => page.locator("*").filter({ hasText: /wants to search history/ }).filter({ has: page.getByRole("button", { name: "Allow once", exact: true }) });
   const approve = async () => {
     const ask = asks().last();
     if (await ask.count()) {
-      await ask.getByRole("button", { name: "Approve", exact: true }).first().click().catch(() => undefined);
+      await ask.getByRole("button", { name: "Allow once", exact: true }).first().click().catch(() => undefined);
       allowed.push(Date.now());
     }
   };
