@@ -98,6 +98,20 @@ describe("Notices", () => {
       expect(by.text("#rest h3")).toBe("Who brings a cake?");
     }, { people: ["Asha", "Ben", "Mina", "Tom"] });
   });
+  it("an answer is to the round it was given in: read again, it is asked again", async () => {
+    await use(async (by) => {
+      const lunch = by.kept.notices.add({ title: "Lunch on Friday", answers: "Yes, No", by: "Asha", round: 1 });
+      await drawn();
+      await by.press("Yes: Lunch on Friday");
+      expect(by.text(".foot")).not.toContain("not answered");
+      // Asha moves it to Saturday, and asks everybody to read it again.
+      (by.kept.notices as unknown as { update(id: string, v: object): void }).update(lunch.id, { title: "Lunch on Saturday", round: 2 });
+      await drawn();
+      await by.press("I have read it: Lunch on Saturday");
+      expect(by.text(".foot")).toContain("You have not answered yet");
+      expect(by.kept.readers.all().at(-1)?.notes).toBe(`${lunch.id} 2`);
+    }, { people: ["Tom", "Asha"] });
+  });
   it("shows somebody who comes back what is new, all of it read with one press, and one record for each person", async () => {
     await use(async (by) => {
       for (const title of ["One", "Two", "Three"]) by.kept.notices.add({ title, by: "Asha", round: 1 });

@@ -110,7 +110,8 @@ const isFresh = (n) => !isOver(n) && !isMine(n) && !myLine(n) && !(quietly()[n.i
 function say(told, words) {
   if (!canSay()) { save("read", { ...quietly(), ...Object.fromEntries(told.map(([n]) => [n.id, roundOf(n)])) }); return redraw(); }
   const r = mineOf().at(-1), all = new Map(myLines()), known = new Set(rows("notices").map((n) => n.id));
-  for (const [n, answer] of told) all.set(n.id, { round: roundOf(n), answer: answer ?? all.get(n.id)?.answer ?? "" });
+  // An answer from an earlier round was to other words: "I have read it" does not repeat it.
+  for (const [n, answer] of told) all.set(n.id, { round: roundOf(n), answer: answer ?? myLine(n)?.answer ?? "" });
   const notes = [...all].filter(([id]) => known.has(id)).map(([id, l]) => `${id} ${l.round} ${l.answer}`.trim()).join("\n");
   if (r) return changeAll("readers", [[r.id, { notes }]], words);
   if (told[0][0].demo) { TABLES.readers.examples([...rows("readers"), { id: "me", who: myself(), notes }]); return redraw(); }
