@@ -2,6 +2,7 @@
 import { signal } from "@preact/signals";
 import { CLOSED_CAP, closedEntry, closedGroups, closedIds, closedToday, isTabId, keptClosedIds, popClosed, pushClosed, pushClosedBatch, readClosed, tabsBefore, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { projectTabOf, withOpenNeighbour, type ProjectTab } from "./core/projectTabs";
+import { onForgetClosed } from "./forgetClosed";
 import { projectTabIds, rememberProjectTabs } from "./projectTabs";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { stillGiven } from "./core/across";
@@ -277,6 +278,13 @@ export const changeRing = (fn: (list: ClosedTab[]) => ClosedTab[]): Promise<void
   await mini.kv.set(KV.closed, next);
   keepClosed(next);
 });
+/** Clear history, a time of it, or a project's profile: those closed tabs go, also from a ring that holds something unreadable. */
+onForgetClosed((gone) => closedSerial(async () => {
+  const list = await readStored(), left = list.filter((r) => !gone(r));
+  if (left.length === list.length) return;
+  await mini.kv.set(KV.closed, left);
+  keepClosed(left);
+}));
 /** The person closed this tab; it is in the list only until its page is gone. */
 export const isClosing = (id: string): boolean => pagesClosing.has(id);
 

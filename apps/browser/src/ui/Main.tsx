@@ -924,6 +924,8 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
     const offStorage = mini.on("storage.changed", (event) => {
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && (event.key === KV.tabs || event.key === KV.private)) live.invalidate();
       if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.profiles) void refreshProfiles();
+      // Another view closed or reopened a tab, or cleared history: what this one offers to reopen follows.
+      if (event.appId === mini.app.id && event.workspace === mini.context.workspace && event.key === KV.closed) void loadClosed().catch(() => {});
     });
     const offHello = mini.on("hello", () => live.invalidate());
     const offLag = mini.on("events.lagged", () => live.invalidate());

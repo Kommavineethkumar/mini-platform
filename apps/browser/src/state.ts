@@ -14,7 +14,7 @@ import { unseen } from "./unseen";
 import { isInternal, isWebUrl, parseCustomSearch, parseInput, parseUrl, searchName } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms, quietToast } from "./live";
-import { forgetProjectTabs } from "./projectTabs";
+import { forgetClosed } from "./forgetClosed";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
 import { forgetTrailSince, forgetTrailVisits, forgetTrails, noteTrailVisit, restoreTrail, type TrailTaken } from "./projectTrail";
 import { loadThumbs } from "./thumbs";
@@ -721,7 +721,7 @@ function requireHistoryWorkspace(workspace: string | undefined) {
 /**
  * Delete browsing data from the Browser: with no `pred`, everything here and on the host (the same as Settings, Privacy and
  * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids. The
- * notes of which pages belong to a project (projectTrail.ts) lose the same pages.
+ * notes of which pages belong to a project (projectTrail.ts) and the closed tabs that can be reopened lose the same pages.
  */
 export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   const workspace = historyWorkspace();
@@ -739,8 +739,7 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
     await mini.kv.set(KV.history, next, workspace);
     requireHistoryWorkspace(workspace);
     history.value = next;
-    // What is kept of a project's closed pages is history too (projectTabs.ts).
-    await forgetProjectTabs((r) => !pred || pred({ url: r.url, title: r.title, visitedAt: r.closedAt, ...(r.profile ? { profile: r.profile } : {}) } as HistoryEntry));
+    await forgetClosed((r) => !pred || pred({ url: r.url, title: r.title, visitedAt: r.closedAt, ...(r.profile ? { profile: r.profile } : {}) } as HistoryEntry));
     if (!pred) {
       const forgotten = await forgetTrails().then(() => true, () => false);
       try {
@@ -815,7 +814,7 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
     history.value = next;
     let trail: TrailTaken | undefined;
     try { trail = await forgetTrailSince(since); } catch { /* said with the answer below */ }
-    await forgetProjectTabs((r) => r.closedAt >= since);
+    await forgetClosed((r) => r.closedAt >= since);
     try {
       const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
       requireHistoryWorkspace(workspace);
@@ -862,7 +861,7 @@ export function clearWorkspaceHistory(since?: number): Promise<RangeClear & { le
     let trail: TrailTaken | undefined;
     try { if (since === undefined) await forgetTrails(); else trail = await forgetTrailSince(since); }
     catch { return { ok: false, removed, host: null, left: false }; }
-    await forgetProjectTabs((r) => r.closedAt >= from);
+    await forgetClosed((r) => r.closedAt >= from);
     return { ok: true, removed, host: typeof reply?.host === "number" ? reply.host : null, left: typeof reply?.left === "number" && reply.left > 0, ...(trail?.size ? { trail } : {}) };
   });
 }
