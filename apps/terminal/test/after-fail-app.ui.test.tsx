@@ -232,6 +232,9 @@ it("answers Mini's bar for the person only, and only while Terminal is in sight"
   expect(by('[role="tab"][aria-selected="true"]', "Second")).toBeDefined();
   expect(f.openView).toHaveBeenLastCalledWith({ view: "main", params: { sessionId: "two" } });
   expect(await call("terminal.show.v1", me, { sessionId: "gone" })).toBe("That session has closed");
+  // Each no carries a code: without one an agent reads that Terminal itself is broken.
+  await expect(f.handlers.get("terminal.show.v1")?.({ sessionId: "gone" }, me)).rejects.toMatchObject({ code: "not_found" });
+  await expect(f.handlers.get("terminal.last.run.v1")?.({}, { task: "t" })).rejects.toMatchObject({ code: "forbidden" });
 });
 
 // ------------------------------------------------------------------ Labs: What to do after a command fails

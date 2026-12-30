@@ -5,6 +5,7 @@ import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { textScaleNow } from "@mini/kit/src/textScale";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
 import { tookOf } from "./cmdLog";
+import { refusal } from "./refusal";
 import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -1764,14 +1765,14 @@ export function App() {
     // Terminal or Chat from Mini's bar: the same switch as the one in the toolbar, for the named session or the one in front.
     const offView = mini.handle("terminal.view.v1", async (input: { view?: string; sessionId?: string } | undefined) => {
       const id = input?.sessionId ?? activeRef.current;
-      if (!id || !live.current.has(id)) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
+      if (!id || !live.current.has(id)) throw refusal("not_found", id ? `Session ${id} is not open in this view` : "No terminal session is open");
       const on = input?.view === "chat" || (input?.view !== "terminal" && !chatPanesRef.current.has(id));
       setChatRef.current(id, on);
       return { sessionId: id, view: on ? "chat" : "terminal" };
     });
     const offClear = mini.handle("terminal.clear.v1", async () => {
       const s = activeRef.current ? live.current.get(activeRef.current) : undefined;
-      if (!s) throw new Error("No terminal session is open");
+      if (!s) throw refusal("conflict", "No terminal session is open");
       s.clear();
       return { cleared: true };
     });
@@ -1779,23 +1780,23 @@ export function App() {
     const offOut = mini.handle("terminal.output.v1", async (input: { sessionId?: string; lines?: number } | undefined) => {
       const id = input?.sessionId ?? activeRef.current;
       const s = id ? live.current.get(id) : undefined;
-      if (!id || !s) throw new Error(id ? `Session ${id} is not open in this view` : "No terminal session is open");
+      if (!id || !s) throw refusal("not_found", id ? `Session ${id} is not open in this view` : "No terminal session is open");
       return { sessionId: id, title: sessionsRef.current.find((x) => x.id === id)?.title ?? id, text: s.text(Math.min(2000, Math.max(1, input?.lines ?? 200))) };
     });
     // The last command from Mini's bar. Only the person's own press: an agent has terminal.run.v1, which asks.
     const own = (ctx: Parameters<typeof byPerson>[0]) => {
-      if (!byPerson(ctx)) throw new Error("Only the person using Mini can do this");
-      if (!lookingRef.current) throw new Error("Open Terminal first, so you can see the command");
+      if (!byPerson(ctx)) throw refusal("forbidden", "Only the person using Mini can do this");
+      if (!lookingRef.current) throw refusal("conflict", "Open Terminal first, so you can see the command");
     };
     const offAgain = mini.handle("terminal.last.run.v1", async (_input: unknown, ctx) => {
       own(ctx);
       const why = await last.again();
-      if (why) throw new Error(why);
+      if (why) throw refusal("conflict", why);
       return { ok: true };
     });
     const offAsk = mini.handle("terminal.last.ask.v1", async (_input: unknown, ctx) => {
       own(ctx);
-      if (!last.ask()) throw new Error("Run a command first, then you can ask about it");
+      if (!last.ask()) throw refusal("conflict", "Run a command first, then you can ask about it");
       return { ok: true };
     });
     checks.current = checksLink({ same, session: (id) => live.current.get(id), title: (id) => sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal" });
@@ -1810,7 +1811,7 @@ export function App() {
       const id = input?.sessionId ?? "";
       const open = sessionsRef.current.some((x) => x.id === id);
       if (open) (byPerson(ctx) ? select : focusPane)(id);
-      if (!open && initialized) throw new Error("That session has closed");
+      if (!open && initialized) throw refusal("not_found", "That session has closed");
       if (byPerson(ctx)) mini.ui.openView({ view: "main", params: { sessionId: id } });
       return { sessionId: id };
     });

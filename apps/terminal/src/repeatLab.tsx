@@ -6,6 +6,7 @@ import { Button, Icon, MenuItem, Pill } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { shortCommand } from "./cmdLog";
+import { refusal as no } from "./refusal";
 import type { cmdPill } from "./cmdStatus";
 import { byPerson, type LastActions } from "./lastActions";
 import type { LiveSession } from "./live";
@@ -139,12 +140,12 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
   // From Mini's bar: the person's own press only, with Terminal in sight.
   useEffect(() => mini.handle(ACTION, async (_input: unknown, ctx) => {
     const { activeId: id, looking, settings } = now.current;
-    if (!byPerson(ctx)) throw new Error("Only the person using Mini can do this");
-    if (!settings().labsRepeat) throw new Error("Turn on “Run again when you save” in Settings › Advanced › Labs first");
-    if (!looking() || !id) throw new Error("Open Terminal first, so you can see the command");
+    if (!byPerson(ctx)) throw no("forbidden", "Only the person using Mini can do this");
+    if (!settings().labsRepeat) throw no("conflict", "Turn on “Run again when you save” in Settings › Advanced › Labs first");
+    if (!looking() || !id) throw no("conflict", "Open Terminal first, so you can see the command");
     if (all.get(id)) { all.stop(id); return { repeats: false }; }
     const why = await latest.current(id);
-    if (why) throw new Error(why);
+    if (why) throw no("conflict", why);
     return { repeats: true };
   }), [all]);
 

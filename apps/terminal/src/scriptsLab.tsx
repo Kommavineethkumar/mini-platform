@@ -9,6 +9,7 @@ import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { quoteFor, shellKind } from "./drop";
+import { refusal } from "./refusal";
 import { shortcutLabel } from "./keys";
 import { byPerson } from "./lastActions";
 import type { LiveSession } from "./live";
@@ -164,9 +165,9 @@ export function useScripts(d: ScriptsDeps): ScriptsLab {
 
   // From Mini's bar. Only the person's press: it opens the list, and what runs is what they pick there.
   useEffect(() => mini.handle(SCRIPTS_ACTION, async (_input: unknown, ctx) => {
-    if (!byPerson(ctx)) throw new Error("Only the person using Mini can do this");
-    if (!now.current.settings().labsScripts) throw new Error("Turn on “Run a project's scripts” in Settings › Advanced › Labs first");
-    if (mini.visible === false || !now.current.activeId) throw new Error("Open a terminal first");
+    if (!byPerson(ctx)) throw refusal("forbidden", "Only the person using Mini can do this");
+    if (!now.current.settings().labsScripts) throw refusal("conflict", "Turn on “Run a project's scripts” in Settings › Advanced › Labs first");
+    if (mini.visible === false || !now.current.activeId) throw refusal("conflict", "Open a terminal first");
     await showNow.current();
     return { ok: true };
   }), []);
