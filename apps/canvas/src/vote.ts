@@ -77,14 +77,21 @@ export function togglePick(picks: readonly ShapeId[], id: ShapeId, dots: number)
 /** Whether a shape of this kind takes a dot: anything on the board but a frame or a connector. */
 export const votable = (kind: string | undefined): boolean => !!kind && kind !== "frame" && kind !== "connector" && kind !== "drawing";
 
-/** Everyone's dots in a vote, as one list of voters: mine first, then each peer's ballot for that vote. */
-export function voters(run: Running, mine: { hue: number; picks: readonly ShapeId[] }, peers: readonly Peer[]): { hue: number; picks: readonly ShapeId[] }[] {
-  const all = [{ hue: mine.hue, picks: mine.picks.slice(0, run.dots) }];
+/**
+ * Everyone's dots in a vote, as one list of voters: mine first, then each other person's. Somebody who has the board open twice, on two
+ * computers, is one voter with one person's dots, and every screen leaves out the same ones when there are more.
+ */
+export function voters(run: Running, mine: { hue: number; picks: readonly ShapeId[] }, peers: readonly Peer[], self?: string): { hue: number; picks: readonly ShapeId[] }[] {
+  const me = { hue: mine.hue, given: [mine.picks] }, people = new Map<string, { hue: number; given: (readonly ShapeId[])[] }>();
   for (const p of peers) {
     const b = liveBallot(p);
-    if (b && b.v === run.key) all.push({ hue: p.hue ?? 0, picks: b.picks.slice(0, run.dots) });
+    if (!b || b.v !== run.key) continue;
+    const who = p.id === self ? me : people.get(p.id);
+    if (who) who.given.push(b.picks);
+    else people.set(p.id, { hue: p.hue ?? 0, given: [b.picks] });
   }
-  return all;
+  const one = (given: readonly (readonly ShapeId[])[]) => { const had = given.filter((g) => g.length); return (had.length < 2 ? had[0] ?? [] : [...new Set(had.flat())].sort()).slice(0, run.dots); };
+  return [me, ...people.values()].map(({ hue, given }) => ({ hue, picks: one(given) }));
 }
 
 /** How many people have given at least one dot. */

@@ -56,6 +56,21 @@ describe("Dot vote: rules", () => {
     expect(votable(undefined)).toBe(false);
   });
 
+  it("counts somebody with the board open on two computers as one voter, the same on every screen", () => {
+    const run: Running = { key: "u2:1", by: "u2", who: "Ana", hue: 2, mine: false, s: 1, dots: 3, shown: true };
+    const ballot = (who: string, picks: string[]) => peer({ id: who, hue: 1, live: { ballot: { v: "u2:1", picks } } });
+    const laptop = ["d:1", "a:1", "b:1"], room = ["c:1", "a:1"];
+    const seen = [
+      voters(run, { hue: 5, picks: [id("a:1")] }, [ballot("ben", laptop), ballot("ben", room)], "me"),
+      voters(run, { hue: 5, picks: laptop.map(id) }, [ballot("ben", room), ballot("me", ["a:1"])], "ben"),
+      voters(run, { hue: 5, picks: room.map(id) }, [ballot("ben", laptop), ballot("me", ["a:1"])], "ben"),
+    ];
+    for (const all of seen) {
+      expect(votedCount(all)).toBe(2);
+      expect(Object.fromEntries(voteMarks(run, all, () => true).map((m) => [m.id, m.count]))).toEqual({ "a:1": 2, "b:1": 1, "c:1": 1 });
+    }
+  });
+
   it("shows only my dots until the votes are shown, then everyone's, with counts and the leaders", () => {
     const run = (shown: boolean): Running => ({ key: "u2:1", by: "u2", who: "Ana", hue: 2, mine: false, s: 1, dots: 3, shown });
     const peers = [

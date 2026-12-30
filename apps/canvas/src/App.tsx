@@ -1807,7 +1807,7 @@ export function App() {
   const votePeers = voteOn && room && room.scope.kind !== "personal" ? rs.peers : [];
   const running = voteOn ? runningVote(myVote, voteSelf, votePeers) : null;
   const myDots = running && myPicks?.v === running.key ? myPicks.picks : [];
-  const votedBy = running ? voters(running, { hue: voteSelf.hue, picks: myDots }, votePeers) : [];
+  const votedBy = running ? voters(running, { hue: voteSelf.hue, picks: myDots }, votePeers, voteSelf.key) : [];
   const marks = running ? voteMarks(running, votedBy, (id) => store.current.doc.has(id)) : null;
   voteDrawn.current = marks;
   voteTaking.current = !!running && !running.shown;
