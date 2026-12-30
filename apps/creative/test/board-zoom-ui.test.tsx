@@ -125,6 +125,19 @@ describe("zoom and board map", () => {
     expect(level()).toBe("100%");
   });
 
+  it("tells what is drawn over the cards that they moved, and keeps the Comment pill off the board that zooms", async () => {
+    await open({ labsBoardMap: true, labsPins: true }, rows);
+    await settle();
+    const moved = vi.fn();
+    root.querySelector(".board-world > .lanes")?.addEventListener("scroll", moved);
+    await press("Zoom out (−)");
+    await settle();
+    expect(moved).toHaveBeenCalled();
+    expect(root.querySelector(".pins-layer")?.closest(".board-world")).not.toBeNull();
+    expect(root.querySelector(".pin-dock")).not.toBeNull();
+    expect(root.querySelector(".pin-dock")?.closest(".board-world")).toBeNull();
+  });
+
   it("follows the switch live", async () => {
     await open({}, rows);
     expect(root.querySelector(".board-zoom")).toBeNull();

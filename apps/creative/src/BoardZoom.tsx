@@ -41,6 +41,9 @@ function keepMapOn(on: boolean): void {
 
 /** The map's box in CSS pixels. */
 const MAP_W = 184, MAP_H = 124;
+/** What floats over the foot of the board, in CSS pixels: the zoom pill, and the map with its faces while it shows. The board can be scrolled
+ *  that much further, so the last card and the field under it are never stuck behind them. */
+const PILL_FOOT = 44, MAP_FOOT = MAP_H + 52;
 /** A press that moves less than this is a press, not a drag (on the board and on the map). */
 const SLOP = 4;
 /** What a press on the board may never start a pan from: anything you can press, type in or drag. */
@@ -79,6 +82,7 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
   const zoomAnim = useRef<SpringAnimator | null>(null), flight = useRef<SpringAnimator | null>(null);
   const anchor = useRef<{ x: number; y: number } | null>(null);
   const throwFrame = useRef<number | null>(null);
+  const foot = useRef(PILL_FOOT);
   const sayRef = useRef(onSay);
   sayRef.current = onSay;
 
@@ -87,11 +91,14 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
   const apply = useCallback((next: number) => {
     const w = world.current, s = size.current;
     if (!w || !s) return;
+    const moved = zRef.current !== next;
     zRef.current = next;
     w.style.transform = `scale(${next})`;
     w.style.setProperty("--board-z", String(next));
     s.style.width = `${w.offsetWidth * next}px`;
-    s.style.height = `${w.offsetHeight * next}px`;
+    s.style.height = `${w.offsetHeight * next + foot.current}px`;
+    // To what is drawn over the cards this is a scroll: every card is somewhere else now, so it measures them again.
+    if (moved) w.querySelector(":scope > .lanes")?.dispatchEvent(new Event("scroll"));
   }, []);
   /** Zoom to `next` keeping the board point under (`x`, `y`) on screen where it is (the view's middle by default). */
   const zoomAt = useCallback((next: number, x?: number, y?: number) => {
@@ -173,14 +180,14 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
   const remeasure = useCallback(() => { if (measureFrame.current === null) measureFrame.current = requestAnimationFrame(measure); }, [measure]);
   useEffect(() => () => { if (measureFrame.current !== null) cancelAnimationFrame(measureFrame.current); stopAll(); }, [stopAll]);
 
-  // The board is as wide as the view and at least as tall, so at 100% it looks as it does without the lab. Its size and
-  // the scroll area follow the view and the board's content.
+  // The board is as wide as the view and at least as tall down to the zoom pill, so at 100% it looks as it does without the
+  // lab. Its size and the scroll area follow the view and the board's content.
   useLayoutEffect(() => {
     const v = view.current, w = world.current;
     if (!v || !w) return;
     const fitView = () => {
       w.style.setProperty("--board-vw", `${v.clientWidth}px`);
-      w.style.setProperty("--board-vh", `${v.clientHeight}px`);
+      w.style.setProperty("--board-vh", `${Math.max(0, v.clientHeight - PILL_FOOT)}px`);
       apply(zRef.current);
       remeasure();
     };
@@ -236,7 +243,7 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
   const fitWhole = useCallback(() => {
     const v = view.current, w = world.current;
     if (!v || !w) return;
-    const target = fitZoom({ w: w.offsetWidth, h: w.offsetHeight }, { w: v.clientWidth, h: v.clientHeight });
+    const target = fitZoom({ w: w.offsetWidth, h: w.offsetHeight }, { w: v.clientWidth, h: v.clientHeight - PILL_FOOT });
     flyTo({ x: w.offsetWidth / 2, y: w.offsetHeight / 2 }, target, () => sayRef.current(`Whole board, ${zoomSaid(target).toLowerCase()}`));
   }, [flyTo]);
   const step = useCallback((dir: 1 | -1) => zoomTo(stepZoom(zoomAnim.current?.moving ? (zoomAnim.current.targets[0] ?? zRef.current) : zRef.current, dir), undefined, undefined, true), [zoomTo]);
@@ -353,7 +360,7 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
   const onDblClick = (e: JSX.TargetedMouseEvent<HTMLDivElement>) => {
     const t = e.target as Element | null, v = view.current, w = world.current;
     if (!t || t.closest(NOT_PAN) || !v || !w) return;
-    const whole = fitZoom({ w: w.offsetWidth, h: w.offsetHeight }, { w: v.clientWidth, h: v.clientHeight });
+    const whole = fitZoom({ w: w.offsetWidth, h: w.offsetHeight }, { w: v.clientWidth, h: v.clientHeight - PILL_FOOT });
     if (Math.abs(zRef.current - whole) < 0.02 && whole < 0.98) zoomTo(1, e.clientX, e.clientY, true);
     else fitWhole();
   };
@@ -369,7 +376,8 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
   }, [centreOn, flyTo, layout, stopAll]);
   const toggleMap = () => setMapOn((was) => { keepMapOn(!was); sayRef.current(was ? "Map hidden" : "Map shown"); return !was; });
 
-  const beyond = !!layout && !!seen && beyondView(layout, seen.size, z);
+  const beyond = !!layout && !!seen && beyondView(layout, seen.size, z), mapShown = mapOn && beyond;
+  useLayoutEffect(() => { foot.current = mapShown ? MAP_FOOT : PILL_FOOT; apply(zRef.current); }, [mapShown, apply]);
   return (
     <div class="board-frame">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: drags on the board's empty space pan it; the zoom pill and the keys do the same */}
@@ -393,7 +401,7 @@ function ZoomFrame({ live, board, onSay, children }: Omit<BoardZoomProps, "on">)
         <button type="button" class="board-zoom-fit" title="Show the whole board (Shift+1)" onClick={fitWhole}>Fit</button>
         <IconButton icon="map" size={14} label={mapOn ? "Hide map" : "Show map"} pressed={mapOn} onClick={toggleMap} />
       </div>
-      {mapOn && beyond && layout && seen && (
+      {mapShown && layout && seen && (
         <BoardMapPanel layout={layout} view={seen.view} warmth={warmth} busy={busy} people={people} hover={hover} onHover={setHover}
           onPoint={goToPoint} onPerson={(p) => goToCard(p.card, p)} onBusy={() => { if (busy) goToCard(busy.id, null); }} />
       )}

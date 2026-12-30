@@ -44,9 +44,11 @@ export function fitZoom(world: Size, view: Size, pad = 24): number {
   return clampZoom(Math.min(1, (view.w - pad) / world.w, (view.h - pad) / world.h));
 }
 
-/** Whether some of a `world` drawn at `z` is out of a `view`, by more than about a pixel. */
+/** The part of the view's own size that may be out of sight before a map helps: less is a short scroll away, and the map would only cover cards. */
+export const BEYOND = 0.1;
+/** Whether enough of a `world` drawn at `z` is out of a `view` for a map to help. */
 export function beyondView(world: Size, view: Size, z: number): boolean {
-  return world.w * z > view.w + 1 || world.h * z > view.h + 1;
+  return world.w * z > view.w * (1 + BEYOND) || world.h * z > view.h * (1 + BEYOND);
 }
 
 /** From world to map pixels: `p * scale + offset`, centred in the map's box. */

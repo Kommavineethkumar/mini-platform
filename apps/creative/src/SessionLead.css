@@ -14,6 +14,8 @@
 .creative-app .lead-who { font-weight: var(--fw-semibold); }
 
 /* On the board: absolutely placed in the lanes' own box, above the cards and below the reactions in the air. */
+/* Over the lanes, from their corner: the ring is placed from there. */
+.creative-app .lead-layer { position: absolute; inset: 0; pointer-events: none; }
 .creative-app .lead-mark, .creative-app .lead-ripple { position: absolute; top: 0; left: 0; z-index: 1; box-sizing: border-box; border-radius: var(--c-card-r, var(--r-sm)); pointer-events: none; } /* style-ok: local stacking, over the cards of these lanes only */
 .creative-app .lead-mark { border: 2px solid var(--peer, var(--accent)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--peer, var(--accent)) 18%, transparent); transition: opacity var(--dur-slow) var(--ease); /* style-ok: the host's halo round the card */ }
 .creative-app .lead-mark.gliding { transition: transform calc(var(--dur-slow) * 2) var(--ease), width calc(var(--dur-slow) * 2) var(--ease), height calc(var(--dur-slow) * 2) var(--ease), opacity var(--dur-slow) var(--ease); }

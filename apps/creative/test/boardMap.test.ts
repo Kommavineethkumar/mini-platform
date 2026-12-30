@@ -44,6 +44,8 @@ describe("zoom", () => {
   it("knows when some of the board is out of view", () => {
     expect(beyondView({ w: 1000, h: 1200 }, { w: 1000, h: 800 }, 1)).toBe(true);
     expect(beyondView({ w: 1000, h: 1200 }, { w: 1000, h: 800 }, 0.6)).toBe(false);
+    // A board that is only a little taller than the pane is one short scroll away; the map would cover more than it shows.
+    expect(beyondView({ w: 1000, h: 840 }, { w: 1000, h: 800 }, 1)).toBe(false);
   });
 });
 

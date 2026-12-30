@@ -5,6 +5,7 @@
 // a card is placed from the card as it is drawn, so it follows the card when it moves lane, and a pin on a spot keeps its
 // place in its lane. Pins closer than a fingertip gather into one round bubble that fans them out when pressed.
 import type { JSX, RefObject } from "preact";
+import { createPortal } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ErrorNote, Icon, IconButton, motionLevel, peerInitials, Popover, type CollabPeerLike } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -215,7 +216,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
       if (!lane?.dataset.lane) return null;
       const r = lane.getBoundingClientRect();
       const fx = r.width > 0 ? (e.clientX - r.left) / r.width : 0;
-      return { area: lane.dataset.lane, x: Math.min(1, Math.max(0, Math.round(fx * 1000) / 1000)), y: Math.min(PIN_LIMITS.maxY, Math.max(0, Math.round(e.clientY - r.top))) };
+      return { area: lane.dataset.lane, x: Math.min(1, Math.max(0, Math.round(fx * 1000) / 1000)), y: Math.min(PIN_LIMITS.maxY, Math.max(0, Math.round((e.clientY - r.top) / zoomOf(lane, r)))) };
     };
     const stop = (e: Event) => { if (!(e.target instanceof Element && e.target.closest(".pins-layer, .pin-dock"))) { e.preventDefault(); e.stopPropagation(); } };
     const click = (e: MouseEvent) => {
@@ -434,7 +435,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
         {placing && <span ref={ghost} class="pin-ghost" data-peer-hue={hueOf(me)} aria-hidden="true"><span class="pin-ghost-face">{peerInitials(me.name)}</span></span>}
       </div>
 
-      {room && (open.length > 0 || canWrite) && (
+      {room && (open.length > 0 || canWrite) && outOfZoom(layer, (
         <div ref={dock} class={`pin-dock${placing ? " placing" : ""}`} role="toolbar" aria-label="Comments">
           {placing ? (
             <>
@@ -458,7 +459,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
             </>
           )}
         </div>
-      )}
+      ))}
 
       {draft && (
         <Popover key={draft.key} x={beside(draftEl)?.x ?? 80} y={beside(draftEl)?.y ?? 80} width={300} role="dialog" label="New comment"
@@ -500,6 +501,16 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
     </>
   );
 }
+
+/** The Comment pill stands in the pane's corner. On a board that zooms (Labs) a fixed place would be one on the board, under the map and
+ *  as small as the cards, so there it is drawn in the session itself. */
+const outOfZoom = (lanes: HTMLElement | null, pill: JSX.Element) => {
+  const app = lanes?.closest(".board-world") ? lanes.closest<HTMLElement>(".creative-app") : null;
+  return app ? createPortal(pill, app) : pill;
+};
+
+/** How large a lane is drawn: 1, or the board's zoom (Zoom and board map, Labs). A pin's height in its lane is kept as at 100%. */
+const zoomOf = (lane: HTMLElement, r: DOMRect): number => (lane.offsetHeight > 0 && r.height > 0 ? r.height / lane.offsetHeight : 1);
 
 /** Where a pin is, in a few words: "On “Ship the smallest version”", "In Ideas". */
 function onText(on: PinAnchor, lanes: HTMLElement | null): string {
@@ -543,7 +554,7 @@ function usePlaces(lanesRef: RefObject<HTMLElement>, sites: readonly Site[]): Re
         if (!lane || lane.hidden) continue;
         const r = lane.getBoundingClientRect();
         if (r.width === 0) continue;
-        const y = Math.min(s.on.y, Math.max(0, r.height - 8));
+        const y = Math.min(s.on.y * zoomOf(lane, r), Math.max(0, r.height - 8));
         next.set(s.key, { x: r.left + s.on.x * r.width - box.left, y: r.top + y - box.top });
       }
     }

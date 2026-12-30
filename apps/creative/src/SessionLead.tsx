@@ -217,7 +217,7 @@ export function LeadMark({ live, lead, host: board }: { live: LiveSession; lead:
   const hue = host.hue === null ? undefined : peerHue(host.hue);
   const at = (b: Box) => ({ transform: `translate(${b.x}px, ${b.y}px)`, width: `${b.w}px`, height: `${b.h}px` }) as JSX.CSSProperties;
   return (
-    <>
+    <div class="lead-layer" aria-hidden="true">
       {box && (
         <span class={`lead-mark${gliding ? " gliding" : ""}${box.shown ? "" : " out"}`} data-peer-hue={hue} style={at(box)} aria-hidden="true">
           <span class="lead-tag">{name}</span>
@@ -226,6 +226,6 @@ export function LeadMark({ live, lead, host: board }: { live: LiveSession; lead:
       {ripple && rippleBox && (
         <span key={ripple.n} class="lead-ripple" data-peer-hue={hue} style={at(rippleBox)} aria-hidden="true" onAnimationEnd={() => setRipple(null)} />
       )}
-    </>
+    </div>
   );
 }
