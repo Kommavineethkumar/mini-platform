@@ -137,6 +137,22 @@ fn a_task_that_becomes_high_risk_waits_for_approval_until_it_is_not() {
 }
 
 #[test]
+fn somebody_outside_the_org_is_not_told_that_a_task_waits_for_approval() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title": "Deploy", "risk": "high"})))["task"].clone();
+    let (stranger, _) = p.register("who@else.test", "Who", None);
+    for decide in ["approve", "reject"] {
+        let path = format!("/tasks/{}/{decide}", task["id"].as_str().unwrap());
+        let (real, made_up) = (p.post(&path, &stranger, json!({})), p.post(&format!("/tasks/tsk_none/{decide}"), &stranger, json!({})));
+        assert_eq!((real.0, &real.1), (404, &made_up.1));
+        for colleague in [&c.rahul, &c.lena, &c.outsider] {
+            assert_eq!(p.post(&path, colleague, json!({})).0, 403, "a colleague is told who decides");
+        }
+    }
+}
+
+#[test]
 fn high_risk_tasks_require_approval_and_edits_invalidate_it() {
     let p = start();
     let c = crew(&p);
@@ -698,7 +714,7 @@ fn a_task_or_a_comment_sent_again_after_its_answer_was_lost_is_there_once() {
 
     // A reaction that says which way it goes is not undone by the same request.
     let react = format!("{comments}/{}/reactions", one["id"].as_str().unwrap());
-    let marks = |body: Value| p.ok(p.post(&react, &c.priya, body))["reactions"].as_array().unwrap().len();
+    let marks = |body: serde_json::Value| p.ok(p.post(&react, &c.priya, body))["reactions"].as_array().unwrap().len();
     assert_eq!([marks(json!({"emoji": "👍", "on": true})), marks(json!({"emoji": "👍", "on": true}))], [1, 1]);
     assert_eq!([marks(json!({"emoji": "👍", "on": false})), marks(json!({"emoji": "👍", "on": false}))], [0, 0]);
     assert_eq!([marks(json!({"emoji": "👍"})), marks(json!({"emoji": "👍"}))], [1, 0], "older Minis turn it round");

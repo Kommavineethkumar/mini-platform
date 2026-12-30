@@ -398,6 +398,10 @@ pub fn decide_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalIn
         return Err(MiniError::forbidden("A person decides an approval; an agent or app writing for them cannot."));
     }
     if !can_decide(tx, user, &t)? {
+        // Outside the organisation nobody learns that the task is there. In it, whoever was asked is told who decides.
+        if !perm::can(tx, user, Perm::ReadOrg, &Target::Org(t.org_id.clone()))? {
+            return Err(MiniError::not_found("Task not found."));
+        }
         return Err(MiniError::forbidden("Only an organisation owner, admin or approver, workspace admin, or project manager can decide task approval."));
     }
     if t.risk != Risk::High || t.approval_status != "pending" {
