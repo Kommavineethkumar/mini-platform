@@ -148,7 +148,8 @@ export default defineWorker<Actions>({
     const day = today();
     const [all, gone] = await Promise.all([readAll(ctx), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: GONE })]);
     const rows = all.map((c) => rowOf(c, day)).sort(compareRows);
-    const { filter = "all", place } = input ?? {};
+    const { place } = input ?? {}, filter = input?.filter || "all";
+    if (!["due", "soon", "all"].includes(filter)) throw problem("“filter” is due, soon or all.");
     const wanted = place?.trim().toLowerCase();
     return {
       today: day, summary: summaryText(rows, day),

@@ -371,3 +371,10 @@ describe("how often in a year", () => {
     await expect(run("chores.year.v1", { year: 26 })).rejects.toThrow("four digits");
   });
 });
+
+it("a list asked for by a word it does not know is refused, not answered with what is due", async () => {
+  await add("Descale the kettle");
+  await expect(run("chores.list.v1", { filter: "later" as never })).rejects.toMatchObject({ code: "invalid_input", message: "“filter” is due, soon or all." });
+  // Left out, empty or null, it is everything.
+  for (const filter of [undefined, null, "", "all"]) expect((await run("chores.list.v1", { filter: filter as never })).chores, String(filter)).toHaveLength(1);
+});
