@@ -308,11 +308,17 @@ function goOut(r) {
   const done = [];
   const put = (table, one, values) => done.push([table, one, TABLES[table].update(one.id, values)]);
   put("releases", r, { state: "Live", outBy: me(), outOn: today() });
-  for (const i of ready) put("items", i, { stage: "Live", done: true, outOn: today(), reason: "" });
+  for (const i of ready) if (i.stage !== "Live") put("items", i, { stage: "Live", done: true, outOn: today(), reason: "" });
   for (const i of left) put("items", i, { release: next ? next.id : null });
   save("open", r.id);
   redraw();
   undoToast(line(`${short(r.name)} is out`, left.length && `${left.length} not finished ${left.length === 1 ? "goes" : "go"} ${next ? `into ${short(next.name)}` : "back to the roadmap"}`), () => takeBack(done));
+}
+/** Said to be out by mistake: it is planned again, and what went out with it is finished again. What was moved to another release stays there. */
+function notOut(r) {
+  const went = inIt(r).filter((i) => i.stage === "Live" && i.outOn === r.outOn), put = (table, one, values) => [table, one, TABLES[table].update(one.id, values)];
+  const done = [put("releases", r, { state: "Planned", outBy: "", outOn: "" }), ...went.map((i) => put("items", i, { stage: "Now", done: true, outOn: "" }))];
+  undoToast(`${short(r.name)} is not out yet`, () => takeBack(done));
 }
 function notesOf(r) {
   const all = inIt(r).filter((i) => r.state === "Live" ? i.stage === "Live" : true);
@@ -336,7 +342,7 @@ function drawReleases() {
   $("release").replaceChildren(
     make("section", "panel next", make("div", "", make("h2", "", r.name), make("p", `sub${!out && daysTo(r.day) < 0 ? " bad" : ""}`, dayWords(r)), r.about && make("div", "why", mini.long(r.about))),
       !out && items.length > 0 && bar, !out && make("p", "", farOf(r)),
-      make("div", "toolbar", !out && ready > 0 && changer("It is out", "primary", "releases", r.id, () => goOut(TABLES.releases.get(r.id)), "out"), out && wait > 0 && button(`Tell ${count(wait, "customer")}`, "primary", () => show("tell"), "go tell"), items.length > 0 && button("Release notes", "", () => copyText(`Notes for ${r.name}`, notesOf(r)), "notes"), make("span", "grow"), talk("releases", r), changer("Change", "quiet", "releases", r.id, () => edit("releases", { id: r.id }), "change"))),
+      make("div", "toolbar", !out && ready > 0 && changer("It is out", "primary", "releases", r.id, () => goOut(TABLES.releases.get(r.id)), "out"), out && wait > 0 && button(`Tell ${count(wait, "customer")}`, "primary", () => show("tell"), "go tell"), items.length > 0 && button("Release notes", "", () => copyText(`Notes for ${r.name}`, notesOf(r)), "notes"), make("span", "grow"), out && changer("Not out yet", "quiet", "releases", r.id, () => notOut(TABLES.releases.get(r.id)), "back"), talk("releases", r), changer("Change", "quiet", "releases", r.id, () => edit("releases", { id: r.id }), "change"))),
     make("section", "panel", make("div", "head", make("h2", "grow", out ? "What was in it" : "What is in it"), !out && free.length > 0 && may("edit", "items", free[0].id) && put),
       items.length ? make("ul", "list", ...upTo("in", items, (i) => make("li", "asked", !out && ticker("items", i, i.title), make("div", "grow", named(button(i.title, "press", () => openItem(i.id), `open ${i.id}`), `Open ${i.title}`), make("p", "sub", line(i.note ? short(i.note.replace(/\s+/g, " ")) : !out && "Nothing written for customers yet"))), asked(i), (!out || i.who) && takeIt(i), !out && named(changer("Take out", "quiet", "items", i.id, () => changeAll("items", [[i.id, { release: null }]], `Not in ${short(r.name)}: ${short(i.title)}`), `off ${i.id}`), `Take out: ${i.title}`)))) : make("p", "sub", out ? "Nothing was written down for it." : "Put in what should go out that day.")));
   $("all").replaceChildren(...upTo("all", all, (x) => { const li = make("li", "item", make("div", "grow", button(x.name, "press", () => { save("open", x.id); redraw(); scrollTo(0, 0); }, `release ${x.id}`), make("p", "sub", dayWords(x))), make("span", `state ${x.state === "Live" ? "good" : "none"}`, x.state === "Live" ? "Live" : farOf(x))); if (x.id === r.id) li.setAttribute("aria-current", "true"); return li; }));

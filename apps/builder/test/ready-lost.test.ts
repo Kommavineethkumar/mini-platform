@@ -3,7 +3,10 @@
 import type { Window } from "happy-dom";
 import { expect, it } from "vitest";
 import { composePage } from "../src/core/ready/made";
+import hotel from "../src/core/ready/pages/hotel";
+import jobs from "../src/core/ready/pages/jobs";
 import oncall from "../src/core/ready/pages/oncall";
+import roadmap from "../src/core/ready/pages/roadmap";
 import { openApp } from "./smokeRun";
 
 type Row = Record<string, unknown> & { id: string; demo?: boolean };
@@ -15,7 +18,7 @@ const at = (hours: number) => { const d = new Date(Date.now() + hours * 3600000)
 const later = (when: string, days: number) => { const d = new Date(when); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}${when.slice(10)}`; };
 
 async function use(page: Parameters<typeof composePage>[0], as: (by: ReturnType<typeof hands>) => Promise<void>, seed: Record<string, unknown> = {}) {
-  const { win, close } = await openApp(composePage(page).html.replace(/^const TABLES = .*;$/m, (line) => `${line}\nwindow.kept = TABLES;`), Object.fromEntries(Object.entries({ "app:me": "Tom Reed", ...seed }).map(([k, v]) => [k, JSON.stringify(v)])));
+  const { win, close } = await openApp(composePage(page).html.replace(/^const TABLES = .*;$/m, (line) => `${line}\nwindow.kept = TABLES;`).replace("mini.handed?.(", "((fn) => { window.give = fn; })("), Object.fromEntries(Object.entries({ "app:me": "Tom Reed", ...seed }).map(([k, v]) => [k, JSON.stringify(v)])));
   try { await as(hands(win)); } finally { await close(); }
 }
 function hands(win: Window) {
@@ -26,6 +29,7 @@ function hands(win: Window) {
     win, tell, every: (sel: string) => every(sel).filter(shown),
     text: (sel: string) => every(sel).filter(shown).map((el) => (el.textContent ?? "").trim()).join("|"),
     kept: (win as unknown as { kept: Record<string, Kept> }).kept as Record<string, Kept>,
+    give: (table: string, id: string, to: string | null) => (win as unknown as { give(t: string, i: string, w: string | null): void }).give(table, id, to),
     async press(words: string) {
       const el = every("button, input[type=checkbox]").find((b) => shown(b) && (b.textContent?.trim() === words || b.getAttribute("aria-label") === words));
       if (!el) throw new Error(`Nothing to press: ${words}`);
@@ -63,4 +67,58 @@ it("On call: a plan that ended weeks ago goes on from now, not in the past", () 
   expect(added).toHaveLength(3);
   for (const s of added) expect(String(s.end) > at(0)).toBe(true);
   for (const s of added) expect(String(s.start) < at(8 * 24)).toBe(true);
+}));
+
+it("Guest rooms: a room handed over before the day is planned keeps the name, also once it is planned", () => use(hotel, async (by) => {
+  const rooms = by.kept.rooms as Kept, room = rooms.add({ room: "101", plan: "Stays", planFor: at(-24).slice(0, 10), state: "Ready", who: "Ana Costa" });
+  await drawn();
+  by.give("rooms", room.id, "Ben Hall");
+  await drawn();
+  expect(by.text("#room")).toContain("Ben Hall cleans it");
+  await by.press("Plan today");
+  const form = by.every("#say-form")[0] as HTMLElement, box = (name: string) => form.querySelector(`[name="${name}"]`) as HTMLTextAreaElement;
+  box("stay").value = ""; box("out").value = "101";
+  by.tell(form, "submit");
+  await drawn();
+  expect(rooms.get(room.id)).toMatchObject({ plan: "Leaves", who: "Ben Hall" });
+  // Taken back in Mini: nobody has it today, whoever had it yesterday.
+  by.give("rooms", room.id, null);
+  expect(rooms.get(room.id)?.who).toBe("");
+}));
+
+it("Field jobs: a Done that was a mistake can be removed, and the job is open again", () => use(jobs, async (by) => {
+  const all = by.kept.jobs as Kept, job = all.add({ what: "Mend the tap", who: "Tom Reed", day: at(0).slice(0, 10) });
+  await drawn();
+  await by.press("I am here: Mend the tap");
+  await by.press("Done: Mend the tap");
+  await by.fill({ text: "New seal" });
+  expect(all.get(job.id)?.done).toBe(true);
+  await by.press("Finished");
+  await by.press("Open Mend the tap");
+  by.every("#log button")[0]?.click();
+  await drawn();
+  await by.press("Remove");
+  expect(all.get(job.id)?.done).toBe(false);
+  expect(by.text("#job")).toContain("Tom Reed there since");
+  await by.press("Undo");
+  expect(all.get(job.id)?.done).toBe(true);
+  expect(by.text("#job")).toContain("Done");
+}));
+
+it("Product roadmap: a release said to be out by mistake can be taken back later", () => use(roadmap, async (by) => {
+  const releases = by.kept.releases as Kept, items = by.kept.items as Kept;
+  const r = releases.add({ name: "Spring", day: at(48).slice(0, 10) });
+  const [done, early, left] = [items.add({ title: "Dark mode", stage: "Now", done: true, release: r.id }), items.add({ title: "Faster start", stage: "Live", done: true, outOn: "2026-01-05", release: r.id }), items.add({ title: "Export", stage: "Now", release: r.id })];
+  await drawn();
+  await by.press("Releases");
+  await by.press("It is out");
+  expect(items.get(early.id)?.outOn).toBe("2026-01-05");
+  by.win.document.querySelector("[data-mini-toast]")?.remove();
+  await by.press("Not out yet");
+  expect(releases.get(r.id)).toMatchObject({ state: "Planned", outOn: "", outBy: "" });
+  expect(items.get(done.id)).toMatchObject({ stage: "Now", done: true, outOn: "" });
+  expect(items.get(early.id)).toMatchObject({ stage: "Live", outOn: "2026-01-05" });
+  expect(items.get(left.id)).toMatchObject({ stage: "Now", release: null });
+  await by.press("It is out");
+  expect(items.get(done.id)?.stage).toBe("Live");
 }));
