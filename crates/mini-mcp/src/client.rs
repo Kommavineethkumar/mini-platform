@@ -13,6 +13,9 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 const SHORT: Duration = Duration::from_secs(15);
+/// How long an action may run once it started: the most a manifest's `timeoutMs` may say, and a minute for the answer's way
+/// back. Giving up earlier would tell the agent that the call failed while it still runs.
+const LONGEST_ACTION: Duration = Duration::from_secs(10 * 60 + 60);
 const CONNECT_POLL: Duration = Duration::from_secs(1);
 const CONNECT_MAX: Duration = Duration::from_secs(5 * 60);
 
@@ -231,7 +234,7 @@ impl ActionGateway for HttpGateway {
     }
 
     fn invoke(&self, _actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
-        let timeout = Duration::from_millis(request.wait_ms) + Duration::from_secs(60);
+        let timeout = Duration::from_millis(request.wait_ms) + LONGEST_ACTION;
         let body = serde_json::to_value(&request).unwrap_or(Value::Null);
         let f = self.call("POST", "/api/v1/actions/invoke".into(), Some(body), timeout);
         Box::pin(async move {

@@ -60,6 +60,11 @@ async fn invoke(State(h): State<Arc<Host>>, headers: HeaderMap, Json(req): Json<
         let _gone = Gone(h.gone.clone());
         std::future::pending::<()>().await;
     }
+    if req.action == "recipes.run.v1" {
+        // The longest an action may take (`timeoutMs` in a manifest), after a yes that came at the last moment.
+        tokio::time::sleep(Duration::from_millis(req.wait_ms) + Duration::from_secs(599)).await;
+        return (StatusCode::OK, Json(json!({"status": "ok", "output": {"done": true}, "invocation": "inv_2"})));
+    }
     match req.action.as_str() {
         "notes.create.v1" => (StatusCode::OK, Json(json!({"status": "ok", "output": {"id": "n_1", "waitMs": req.wait_ms}, "invocation": "inv_1"}))),
         "notes.purge.v1" => (StatusCode::ACCEPTED, Json(json!({"status": "pending", "request": "req_1", "expiresAt": 99}))),
@@ -253,4 +258,19 @@ async fn a_cancelled_call_closes_its_connection_to_mini() {
         }
     });
     assert!(left.await.is_ok(), "Mini still holds the call the client gave up on");
+}
+
+/// An action may run for ten minutes. A client that gives up before that tells the agent "cannot reach Mini", and the
+/// agent runs it a second time.
+#[tokio::test(start_paused = true)]
+async fn a_call_waits_as_long_as_an_action_may_take() {
+    let (host, port) = start_host().await;
+    host.valid_tokens.lock().unwrap().push("tok".into());
+    let gw = HttpGateway::new(format!("http://127.0.0.1:{port}"), "tok");
+    let actor = Actor::External { agent_id: "claude-code".into(), name: "Claude Code".into() };
+    let request: InvokeRequest = serde_json::from_value(json!({"action": "recipes.run.v1", "input": {}, "waitMs": 120_000})).unwrap();
+    match gw.invoke(actor, request).await {
+        Ok(InvokeResponse::Ok { output, .. }) => assert_eq!(output, json!({"done": true})),
+        other => panic!("{other:?}"),
+    }
 }

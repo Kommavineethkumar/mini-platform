@@ -20,6 +20,8 @@ tracing = { workspace = true }
 anyhow = { workspace = true }
 
 [dev-dependencies]
+# test-util: a paused clock, for calls that take minutes.
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 # Already in the lock file through axum; used only to drive the router in tests.
 tower = { version = "0.5", default-features = false, features = ["util"] }
