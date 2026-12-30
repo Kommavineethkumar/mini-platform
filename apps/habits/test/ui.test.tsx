@@ -633,4 +633,19 @@ describe("fewer steps", () => {
     await act(async () => { control("How much more").focus(); }); await key("Enter");
     expect((await list())[0]?.today.amount).toBe(50);
   });
+  it("adds more to what was counted elsewhere while the amount was typed", async () => {
+    await run("habits.add.v1", { name: "Piano", amount: 60, unit: "minutes" }); await run("habits.tick.v1", { name: "Piano", amount: 30 });
+    await open(); await press("More for Piano"); await press("Enter an amount…"); await press("Add it to the 30 so far"); await type("How much more", "20");
+    await run("habits.tick.v1", { name: "Piano", add: 5 }); await changed();
+    await act(async () => { control("How much more").focus(); }); await key("Enter");
+    expect((await list())[0]?.today.amount).toBe(55);
+  });
+  it("Undo of what another app ticked keeps what was added since, and skips a skipped day again", async () => {
+    host = createTestHost({ manifest, now: new Date(2026, 11, 24, 9, 0), caps: plan.caps, actions: { "focus.digest.list.v1": () => ({ digests: [{ title: "Any", focusedMin: 20, completedAt: new Date().toISOString() }] }) } });
+    await run("habits.add.v1", { name: "Write", amount: 60, unit: "minutes", ticksWith: { app: "focus" } }); await run("habits.add.v1", { name: "Draw", ticksWith: { app: "focus" } }); await run("habits.skip.v1", { name: "Draw" });
+    await open();
+    expect((await list()).map((h) => h.today)).toMatchObject([{ amount: 20 }, { state: "done" }]);
+    await press("Add one to Write"); await press("Undo");
+    expect((await list()).map((h) => h.today)).toMatchObject([{ amount: 1 }, { state: "skipped" }]);
+  });
 });

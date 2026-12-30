@@ -207,13 +207,14 @@ export function App() {
   };
   const takeBack = (undo: Undo | null) => (undo ? () => run(undo.action as "habits.daysoff.set.v1", undo.input) : undefined);
 
-  async function count(amount: number) {
+  /** `more`: only that is added, so what was counted while the dialog was open stays. */
+  async function count(amount: number, more?: number) {
     if (!counting) return;
     const { habit: h, date } = counting;
-    await send("habits.tick.v1", { id: h.id, date, amount });
+    const { habit: now } = await send("habits.tick.v1", { id: h.id, date, ...(more === undefined ? { amount } : { add: more }) });
     await load();
     setCounting(null);
-    setSaid(`${h.name}: ${amount} of ${h.amount} on ${longDate(parseDate(date) ?? today, today)}.`);
+    setSaid(`${h.name}: ${more === undefined ? amount : now.recent.find((d) => d.date === date)?.amount ?? amount} of ${h.amount} on ${longDate(parseDate(date) ?? today, today)}.`);
   }
 
   const update = (h: HabitView, details: { paused?: boolean; pausedFrom?: string; pausedUntil?: string; stopped?: boolean }) => run("habits.update.v1", { id: h.id, ...details });

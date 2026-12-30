@@ -7,7 +7,7 @@ import { explain } from "./useHabits";
 
 const DAY_MAX = 9999;
 
-export function AmountDialog({ habit, was, day, today, onSave, onClose }: { habit: HabitView; was: number; day: number; today: number; onSave: (amount: number) => Promise<void>; onClose: () => void }) {
+export function AmountDialog({ habit, was, day, today, onSave, onClose }: { habit: HabitView; was: number; day: number; today: number; /** `more`: when it is added to what was there. */ onSave: (amount: number, more?: number) => Promise<void>; onClose: () => void }) {
   // Nothing yet: the whole amount is the likeliest answer, and Enter takes it.
   const [amount, setAmount] = useState<number | null>(was || habit.amount), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -20,7 +20,7 @@ export function AmountDialog({ habit, was, day, today, onSave, onClose }: { habi
     if (busy) return;
     if (amount === null) { setError("Give a whole number, or 0 for none."); return; }
     setBusy(true); setError("");
-    try { await onSave(total); } catch (e) { setError(explain(e)); setBusy(false); }
+    try { await (adding ? onSave(total, total - was) : onSave(total)); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
     <Dialog title={habit.name} sub={longDate(day, today)} width={340} typed={[amount, adding]} onClose={onClose}
