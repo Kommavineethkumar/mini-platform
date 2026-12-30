@@ -84,6 +84,11 @@ describe("Porthole: what the card says", () => {
     expect(placeOf(r)).toEqual({ app: "browser", label: "x.com", icon: "globe", url: "https://x.com/LukeW/status/1", title: "LukeW on X", stepId: "c", tabId: "t1" });
     expect(placeOf(run([step({ id: "t", action: "terminal.run.v1" })]))).toMatchObject({ app: "terminal", label: "Terminal", icon: "term" });
     expect(placeOf(run([step({ id: "m", kind: "model" })]))).toBeUndefined();
+    // The Agent's own tools (helpers, a checklist) are not an app it went to; the app before them stays the place.
+    const own = [step({ id: "h", action: "delegate_parallel", virtual: "delegate" }), step({ id: "l", action: "todo" })];
+    expect(placeOf(run(own))).toBeUndefined();
+    expect(wakeOf(run(own)).stops).toEqual([]);
+    expect(placeOf(run([step({ id: "t", action: "terminal.run.v1" }), ...own]))?.label).toBe("Terminal");
     expect(hostOf("file:///etc/passwd")).toBeUndefined();
     expect(hostOf("not a url")).toBeUndefined();
   });

@@ -73,3 +73,12 @@ it("does not show a later Crew's conclusion under an earlier Crew with no lead s
     expect(first?.querySelector(".crew-sbody")?.textContent).not.toContain(laterSummary);
   });
 });
+
+it("calls a helper by the name the agent gave it for the person, and by its task when it has none", async () => {
+  const cedar = completeCrew("cedar", "Cedar");
+  const [first] = cedar.children ?? [];
+  if (first) first.title = "Draft labels";
+  await cards([cedar], [{ type: "step", stepId: cedar.id }], (root) => {
+    expect([...root.querySelectorAll(".crew-mtitle")].map((t) => t.textContent)).toEqual(["Draft labels", "Cedar review"]);
+  });
+});

@@ -116,14 +116,22 @@ export function hostOf(url: string | undefined): string | undefined {
 
 const appName = (id: string): string => id.replace(/[-_]/g, " ").replace(/^./, (x) => x.toUpperCase());
 
+/**
+ * The app a step went to. An app's action has the app's name before a dot. A tool of the Agent's own (a checklist, helpers, a
+ * question) has none, and its own actions (its memory, its chats) are not a place it went to.
+ */
+function appOf(s: Step | undefined): string | undefined {
+  if (s?.kind !== "tool" || !s.action?.includes(".")) return undefined;
+  const app = s.action.split(".")[0];
+  return app && app !== "agent" ? app : undefined;
+}
+
 export function placeOf(run: Run): Place | undefined {
   const steps = run.steps ?? [];
   for (let i = steps.length - 1; i >= 0; i--) {
     const s = steps[i];
-    if (s?.kind !== "tool" || !s.action) continue;
-    const app = s.action.split(".")[0];
-    // The Agent's own actions (its memory, its chats) are not a place it went to.
-    if (!app || app === "agent") continue;
+    const app = appOf(s);
+    if (!s || !app) continue;
     if (app !== "browser") return { app, label: appName(app), icon: APP_ICON[app] ?? "box", stepId: s.id };
     // The Browser: the address and title the step reported, else the one it was asked to open. Earlier browser steps fill
     // in what this one did not say (a click reports no address; the page is the one opened before it).
@@ -149,12 +157,11 @@ export interface WakeStop { key: string; label: string; icon: string; stepIds: s
 
 /** Where a single tool step was, by itself: the site for a Browser step that names one, else the app. */
 function stopOf(s: Step, lastHost: string | undefined): { label: string; icon: string } | undefined {
-  if (s.kind !== "tool" || !s.action) return undefined;
-  const app = s.action.split(".")[0];
-  if (!app || app === "agent") return undefined;
+  const app = appOf(s);
+  if (!app) return undefined;
   if (app !== "browser") return { label: appName(app), icon: APP_ICON[app] ?? "box" };
   const out = asRecord(s.output);
-  const host = hostOf(str(out?.url) ?? (s.action.startsWith("browser.navigate") ? str(asRecord(s.input)?.url) : undefined)) ?? lastHost;
+  const host = hostOf(str(out?.url) ?? (s.action?.startsWith("browser.navigate") ? str(asRecord(s.input)?.url) : undefined)) ?? lastHost;
   return { label: host ?? "Browser", icon: "globe" };
 }
 

@@ -58,7 +58,7 @@ function CrewMember({ child, stepId, index, c, lead, table, masked }: { child: F
   const t = child.tokens ?? sub?.tokens;
   const tokens = t ? t.inputTokens + t.outputTokens : 0;
   const cost = sub?.cost ?? (t ? usageCost(model, t, table) : undefined);
-  const title = crewTitle(child.task);
+  const title = child.title?.trim() || crewTitle(child.task);
   const line = phase === "working" || phase === "retrying" ? child.lastAction || PHASE_LABEL[phase] : PHASE_LABEL[phase];
   const who = agentName(c?.state?.convs, child.role);
   const view = useContext(AgentViewContext);
