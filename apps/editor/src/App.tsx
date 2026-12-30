@@ -323,6 +323,8 @@ const BRING_BACK = "Bring back";
 /** The same, on the line that says a file was renamed. */
 const UNDO_RENAME = "Undo";
 /** The same, on the line that says the edits not saved were taken out. */
+/** Files with unsaved edits brought back at the start beside the remembered tabs. */
+const MOST_LEFT = 20;
 const EDITS_BACK = "Bring edits back";
 /** How many recent files the welcome screen lists. */
 const WELCOME_RECENT = 5;
@@ -835,7 +837,7 @@ export function App() {
   /** Called once the editor chunk is in: brings back what an earlier failed load left waiting, the hand-offs first and then the remembered tabs, behind whatever is being opened now. */
   const owed = useCallback(() => {
     for (const d of owedDrafts.current.splice(0)) act.current.openDraft(d);
-    if (restoreOwed.current) { restoreOwed.current = false; void act.current.restoreTabs(true); }
+    if (restoreOwed.current) { restoreOwed.current = false; void act.current.restoreTabs(true).then(() => act.current.workBack()).catch(() => {}); }
   }, []);
 
   /** `mark`: Mini hands the same text to this view again after a restart. Once it is kept here, that one is not wanted (lastWork.ts). */
@@ -870,9 +872,22 @@ export function App() {
     });
   };
 
-  /** The texts with no file yet that were open when the Editor last went away come back as they were, behind the files. */
-  const snippetsBack = async () => {
+  /**
+   * Unsaved work the remembered tabs do not lead to comes back behind them: files whose edits were neither saved nor given up (two
+   * panes share one list of tabs, and it holds only so many), then the texts with no file yet, as they were.
+   */
+  const workBack = async () => {
     const ws = wsRef.current, seq = contextSeq.current;
+    // With projects each has a list of its own, and brings its files back when it is gone to.
+    const left = desks.word || desks.idNow() !== null || folderTaken() || takenRef.current.includes(STORAGE_CAP) ? [] : (await store.files(ws).catch(() => [])).filter((p) => !desks.tab(p)).slice(0, MOST_LEFT);
+    for (const path of left) {
+      const t = await loadTabRecord(path, seq, true).catch(() => null);
+      if (!live(seq)) return;
+      if (!t || tabsRef.current.some((x) => x.path === path)) continue;
+      if (!t.dirty) { states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path); continue; } // it read as the file does
+      tabsRef.current = [...tabsRef.current, t]; setTabs(tabsRef.current);
+      if (activeRef.current === null) activate(path, undefined, true);
+    }
     const kept = takenRef.current.includes(STORAGE_CAP) ? [] : (await store.snippets(ws)).filter((s) => !desks.tab(s.path));
     const core = kept.length ? loadedEditorCore() ?? await loadEditorCore() : undefined;
     if (!core || !live(seq)) return;
@@ -2562,8 +2577,8 @@ export function App() {
   const todoHere = moreMenu && modeRef.current === "edit" ? codeTodos.desk?.row() : null;
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, snippetsBack });
-  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, snippetsBack };
+  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, workBack });
+  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, workBack };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2774,7 +2789,7 @@ export function App() {
     // Mini hands it over again after a restart. By then it is among the kept texts, with what was typed in it, or it was saved or closed.
     const had = (draft || shared) && mini.kv ? lastWork.askedIn(wsRef.current, mark) : null;
     if (draft) { if (had) void had.then((was) => { if (!was && mounted.current) act.current.openParams(launch); }); else act.current.openParams(launch); }
-    const tabsBack = Promise.all([loadDir(""), had]).then(([, was]) => desks.restore(draft && !was)).then(() => act.current.snippetsBack()).catch(() => {});
+    const tabsBack = Promise.all([loadDir(""), had]).then(([, was]) => desks.restore(draft && !was)).then(() => act.current.workBack()).catch(() => {});
     // Mini keeps what a view was opened for and says it again after a restart. The Editor went there then; now the person goes
     // back to where they were in the file since (leftAt.ts), unless tabs do not come back at all.
     launched.current = tabsBack.then(async () => {
@@ -2852,7 +2867,7 @@ export function App() {
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
       seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from
-      void loadDir("").then(() => desks.restore(false)).then(() => act.current.snippetsBack()).catch(() => {}).finally(() => void act.current.refreshPlaces());
+      void loadDir("").then(() => desks.restore(false)).then(() => act.current.workBack()).catch(() => {}).finally(() => void act.current.refreshPlaces());
     });
     // open.file, and open.url with a file: URL (CONTRACT § 3.8): open it here when it is inside the workspace folder.
     let atLaunch = (launch as { intent?: unknown } | null | undefined)?.intent === "open.file", atLaunchText = shared;

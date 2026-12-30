@@ -12,7 +12,7 @@ const listeners = vi.hoisted(() => new Map<string, Set<(data: unknown) => void>>
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   get settings() { return host.settings; }, fs: mocks, cap: vi.fn(async (_c: string, op: string, a: { path?: string; content?: string }) => { if (op === "create" && a.path) host.disk[a.path.split("/").pop() ?? ""] = a.content ?? ""; return {}; }),
-  kv: { getPrefix: async (prefix: string) => Object.entries(host.kv).filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })), get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
+  kv: { list: async (prefix: string) => Object.keys(host.kv).filter((k) => k.startsWith(prefix)), getPrefix: async (prefix: string) => Object.entries(host.kv).filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })), get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
     compareExchange: async (k: string, was: unknown, next: unknown) => { if (JSON.stringify(host.kv[k]) !== JSON.stringify(was)) return false; if (next == null) delete host.kv[k]; else host.kv[k] = JSON.parse(JSON.stringify(next)); return true; } }, context: { workspace: "ws-auto" }, view: { params: {} }, handle: () => () => {},
   ui: { setTitle: () => {}, toast: (t: string) => { host.toasts.push(t); } },
   on: (event: string, cb: (data: unknown) => void) => { const set = listeners.get(event) ?? new Set(); listeners.set(event, set); set.add(cb); return () => { set.delete(cb); }; },
@@ -239,4 +239,19 @@ it.each([" notes.txt", "notes.txt ", ".notes", "a#b%20c?.txt", "cafe\u0301 \u{1F
   expect(host.disk).toEqual({ "notes.txt": "another\n", [odd]: "one\nmine" });
   await restart();
   await vi.waitFor(() => expect([...root.querySelectorAll(".tabs li")].map((t) => t.getAttribute("data-tab"))).toEqual([odd]));
+});
+
+it("brings unsaved edits back though another pane's tabs were the ones remembered, and nothing that was saved", async () => {
+  await open("notes.txt"); await type("mine"); await wait(700);
+  act(() => render(null, root)); await flush();
+  // The other pane wrote its own list of tabs last, and a draft that reads as its file does was left behind.
+  const key = Object.keys(host.kv).find((k) => k.startsWith("mini.editor.open.v1:")) ?? "";
+  host.kv[key] = { paths: ["other.txt"], active: "other.txt" };
+  host.disk["third.txt"] = "three\n"; host.kv["mini.editor.fileDraft.v2:third.txt"] = { text: "three\n", mtime: 1, at: 1 };
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect([...root.querySelectorAll(".tabs li")].map((t) => t.getAttribute("data-tab"))).toEqual(["other.txt", "notes.txt"])); await flush();
+  expect(root.querySelector('.tabs li[data-on="true"]')?.getAttribute("data-tab")).toBe("other.txt");
+  await act(async () => { root.querySelector<HTMLElement>('.tab[data-tab="notes.txt"] button')?.click(); }); await flush();
+  expect(text()).toBe("one\nmine");
+  expect(root.querySelectorAll(".tabs li")).toHaveLength(2);
 });

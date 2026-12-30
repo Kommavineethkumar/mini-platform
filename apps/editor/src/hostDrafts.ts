@@ -5,6 +5,7 @@ import type { SessionKv } from "./session";
 import { notReached, whenBack } from "@mini/kit/src/whenBack";
 
 interface HostKv extends SessionKv {
+  list?(prefix?: string, expectedWorkspace?: string): Promise<string[]>;
   getPrefix?<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string): Promise<Array<{ key: string; value: T }>>;
   compareExchange?(key: string, expected: unknown, next: unknown, workspace?: string): Promise<boolean | undefined>;
 }
@@ -21,9 +22,9 @@ export function baseRevision(text: string): string {
   for (let i = 0; i < normalized.length; i++) hash = Math.imul(hash ^ normalized.charCodeAt(i), 16777619);
   return `${normalized.length}/${(hash >>> 0).toString(16)}`;
 }
-const SNIPPET = "draft:", SNIPPET_PREFIX = "mini.editor.snippet.v1:";
+const SNIPPET = "draft:", SNIPPET_PREFIX = "mini.editor.snippet.v1:", FILE_PREFIX = "mini.editor.fileDraft.v2:";
 /** A file's draft goes by its path, and a text with no file yet by the id its tab has. */
-export const fileDraftKey = (path: string) => path.startsWith(SNIPPET) ? `${SNIPPET_PREFIX}${path.slice(SNIPPET.length)}` : `mini.editor.fileDraft.v2:${path}`;
+export const fileDraftKey = (path: string) => path.startsWith(SNIPPET) ? `${SNIPPET_PREFIX}${path.slice(SNIPPET.length)}` : `${FILE_PREFIX}${path}`;
 const entry = (ws: string, path: string) => JSON.stringify([ws, path]);
 const valid = (v: unknown): v is FileDraft => {
   if (!v || typeof v !== "object") return false;
@@ -102,6 +103,9 @@ export class HostDraftStore {
   save(ws: string, path: string, text: string, mtime: number, external = false, base?: string, about?: SnippetAbout) {
     this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(base ? { base } : {}), ...(external ? { external: true } : {}), ...(about ? { about } : {}) });
   }
+
+  /** The files that have a draft: each holds edits that were neither saved nor given up. */
+  async files(ws: string): Promise<string[]> { return (await this.kv?.list?.(FILE_PREFIX, ws) ?? []).map((key) => key.slice(FILE_PREFIX.length)); }
 
   /** The texts with no file yet that were open when the Editor went away, oldest first. What can't be read is left where it is. */
   async snippets(ws: string): Promise<KeptSnippet[]> {
