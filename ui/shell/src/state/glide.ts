@@ -43,6 +43,30 @@ export function glideItems(l: ShellLayout, frontId: string | null | undefined, m
   return out;
 }
 
+/** The most cards on the canvas when open apps out of sight join it: the rail of icons still fits a small window. */
+export const GLIDE_MAX = 12;
+const OPEN_ID = "open:";
+/** The id a card has when its app is open but none of its views is in a pane now (the sidebar's Open apps lists it too). */
+export const isOpenAppItem = (i: Pick<ViewItem, "id">): boolean => i.id.startsWith(OPEN_ID);
+
+/**
+ * The canvas with the apps that are open but out of sight among the views of the panes, each where it was last in front. With one
+ * pane, opening an app puts the one before it out of sight, so without these there would be nothing to glide to. `apps`: the open
+ * apps with when each was last in front; one that has a view in `l` already is not added again.
+ */
+export function withOpenApps(items: readonly ViewItem[], l: ShellLayout, apps: readonly { appId: string; at: number }[]): ViewItem[] {
+  const here = new Set(l.items.filter((i) => i.slot !== "sidebar-panel").map((i) => i.appId));
+  const at = new Map(apps.map((a) => [a.appId, a.at] as const));
+  const out = [...items];
+  const away = apps.filter((a) => !here.has(a.appId)).sort((a, b) => b.at - a.at).slice(0, Math.max(0, GLIDE_MAX - items.length));
+  for (const a of away) {
+    // After the view in front, and before the first one that was in front longer ago.
+    const k = out.findIndex((i, n) => n > 0 && (at.get(i.appId) ?? Number.POSITIVE_INFINITY) < a.at);
+    out.splice(k < 0 ? out.length : k, 0, { id: `${OPEN_ID}${a.appId}`, appId: a.appId, viewId: "", slot: "pane" });
+  }
+  return out;
+}
+
 /** Where view `index` stands on the canvas: views are the size of the panes, stacked with a gap. */
 export function cardBox(index: number, view: Size): Box {
   return { x: 0, y: index * view.h * (1 + GLIDE_GAP), w: view.w, h: view.h };

@@ -9,6 +9,7 @@ import { Glide, isGlideChord } from "./Glide";
 import { glideCommand } from "./glideCommands";
 import { columnSlots, type ShellLayout, type ViewItem } from "../state/layout";
 import { apps, canUndoLayoutChange, focusedId, islands, layout, layoutHistory, undoLayout } from "../state/store";
+import { openList, resetOpenAppsForTest } from "../state/openApps";
 import { labGlide, resetLabsForTest } from "../state/labs";
 import { glideFromFrame, glideRequest, requestGlide, resetGlideForTest } from "../state/glideStore";
 import * as bridge from "./bridge";
@@ -40,7 +41,7 @@ afterEach(() => {
   if (root) { act(() => render(null, root)); root.remove(); }
   document.documentElement.removeAttribute("data-motion");
   layout.value = { mode: 1, items: [] }; focusedId.value = null; apps.value = []; islands.value = {};
-  resetLabsForTest(); resetGlideForTest();
+  resetLabsForTest(); resetGlideForTest(); resetOpenAppsForTest();
   vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
 
@@ -158,6 +159,45 @@ describe("Glide", () => {
     expect(selected()).toBe("c1");
     key("keyup", "Control");
     expect(front()).toBe("c1");
+  });
+});
+
+describe("Glide between open apps out of sight", () => {
+  const cards = () => [...root.querySelectorAll(".gl-card")].map((c) => c.getAttribute("data-item"));
+
+  it("with one pane, the apps opened before are on the canvas, and landing brings one back", () => {
+    labGlide.value = true;
+    openList.value = [{ appId: "a", at: 30 }, { appId: "b", at: 10 }, { appId: "c", at: 20 }];
+    mount({ mode: 1, items: [item("a")] });
+    key("keydown", "Tab", { ctrlKey: true });
+    expect(cards()).toEqual(["a1", "open:c", "open:b"]);
+    expect(selected()).toBe("open:c");
+    key("keyup", "Control");
+    expect(overlay()).toBeNull();
+    expect(columnSlots(layout.value, 1)[0]?.appId).toBe("c");
+  });
+
+  it("an app in a pane or the dock is not there twice, and each stands where it was last in front", () => {
+    labGlide.value = true;
+    openList.value = [{ appId: "a", at: 30 }, { appId: "b", at: 10 }, { appId: "c", at: 20 }];
+    mount({ mode: 2, items: [item("a"), item("b")] });
+    key("keydown", "Tab", { ctrlKey: true });
+    expect(cards()).toEqual(["a1", "open:c", "b1"]);
+    key("keydown", "Escape", { ctrlKey: true });
+    act(() => { layout.value = { mode: 1, items: [item("a"), item("b"), { ...item("c"), slot: "dock" }] }; });
+    key("keydown", "Tab", { ctrlKey: true });
+    expect(cards()).toEqual(["a1", "b1"]);
+  });
+
+  it("an app closed while the canvas is up leaves it", () => {
+    labGlide.value = true;
+    openList.value = [{ appId: "a", at: 30 }, { appId: "b", at: 10 }, { appId: "c", at: 20 }];
+    mount({ mode: 1, items: [item("a")] });
+    key("keydown", "Tab", { ctrlKey: true });
+    act(() => { openList.value = openList.value.filter((o) => o.appId !== "c"); });
+    expect(cards()).toEqual(["a1", "open:b"]);
+    key("keydown", "Escape", { ctrlKey: true });
+    expect(columnSlots(layout.value, 1)[0]?.appId).toBe("a");
   });
 });
 

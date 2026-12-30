@@ -10,6 +10,9 @@
 // The canvas wears the theme: every colour, radius and shadow is a token, and a theme pack (yours, or one your company
 // publishes through the portal) can give the backdrop its own colour with its own token `x-glide`.
 //
+// The apps that are open but out of sight (the sidebar's Open apps) stand on the canvas too: with one pane, opening an app puts the
+// one before it out of sight, so they are most of what there is to glide to. Landing on one is a press on its row in the sidebar.
+//
 // The canvas draws cards, not the apps themselves: an app frame is never moved or resized by Glide (the frame layer
 // keeps every iframe where it is). The cards are see-through while a view fills the panes and grow solid as the camera
 // pulls back, so the view in front is what you see at both ends of the move. Landing goes through `replaceLayout`
@@ -20,11 +23,12 @@ import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { CORE, findItem, type ViewItem } from "../state/layout";
 import { labGlide } from "../state/labSignals";
-import { focusView, focusedId, islandEntries, itemTitle, layout, replaceLayout } from "../state/store";
+import { openRows, showApp } from "../state/openApps";
+import { focusView, focusedId, islandEntries, itemTitle as titleOf, layout, replaceLayout } from "../state/store";
 import { shortcutOs } from "../state/shortcuts";
 import { pageIcon } from "../state/pages";
 import {
-  GLIDE_SCALE, appHue, canvasBox, cardStatuses, nextNeeding, canvasTransform, cameraOn, cardBox, frontLayout, glideItems, overviewCamera, pullback, stepIndex, toMinimap, viewportBox,
+  GLIDE_SCALE, isOpenAppItem, withOpenApps, appHue, canvasBox, cardStatuses, nextNeeding, canvasTransform, cameraOn, cardBox, frontLayout, glideItems, overviewCamera, pullback, stepIndex, toMinimap, viewportBox,
   type Box, type Camera, type CardStatus, type Size,
 } from "../state/glide";
 import { glideMru, glideRelease, glideRequest, wireGlideMru } from "../state/glideStore";
@@ -67,6 +71,20 @@ const CAM_TOLERANCE = [0.5, 0.5, 0.0005];
 // The chord itself (Control+Tab) is `isGlideChord` in @mini/types/shellKeys: an app frame's SDK runtime matches with the
 // same function while the lab is on, because keyboard focus in a frame keeps the key from this window.
 export { isGlideChord };
+
+/** A card's words. An app out of sight says what it was last showing; a title that only repeats the app's name is left out. */
+function itemTitle(it: ViewItem): { app: string; title: string; icon: string } {
+  const t = titleOf(it);
+  const title = isOpenAppItem(it) ? openRows.peek().find((r) => r.appId === it.appId)?.title ?? "" : t.title;
+  return { ...t, title: title === t.app ? "" : title };
+}
+/** The view a card stands for as it is now, or null once it is closed. */
+function stillOpen(it: ViewItem | undefined): ViewItem | null {
+  if (!it) return null;
+  if (isOpenAppItem(it)) return openRows.peek().some((r) => r.appId === it.appId) ? it : null;
+  const cur = findItem(layout.peek(), it.id);
+  return cur?.slot === "pane" ? cur : null;
+}
 
 function sayItem(it: ViewItem, i: number, n: number): string {
   const t = itemTitle(it);
@@ -169,8 +187,7 @@ export function Glide() {
   const dropClosed = () => {
     const s = live.current;
     if (s?.phase !== "choose") return;
-    const l = layout.peek();
-    const items = s.items.flatMap((it) => { const cur = findItem(l, it.id); return cur && cur.slot === "pane" ? [cur] : []; });
+    const items = s.items.flatMap((it) => stillOpen(it) ?? []);
     if (items.length === s.items.length) return;
     if (items.length < 2) { announce("The other views closed, so there is nothing to glide to.", { key: "glide" }); cancel(); return; }
     const chosen = s.items[s.sel]?.id;
@@ -187,13 +204,14 @@ export function Glide() {
     if (s?.phase !== "choose") return;
     const sel = i ?? s.sel;
     // The chosen view as it stands now: the session's list is a snapshot, so views may have closed or focus moved since.
-    const it = findItem(layout.peek(), s.items[sel]?.id);
+    const it = stillOpen(s.items[sel]);
     if (!it) { cancel(); return; }
     const next: Session = { ...s, sel, phase: "landing", overview: false };
     update(next);
     // The layout changes now, so the chosen view is the one under the cards as they clear. Compared by id: the view in
     // front when Glide opened may no longer be the one focused.
-    if (it.id !== focusedId.peek()) {
+    if (isOpenAppItem(it)) showApp(it.appId);
+    else if (it.id !== focusedId.peek()) {
       const l = frontLayout(layout.peek(), focusedId.peek(), it.id);
       if (l) replaceLayout(l, [], it.id); else focusView(it.id);
     }
@@ -230,7 +248,8 @@ export function Glide() {
 
   const start = (held: boolean, step: number) => {
     if (live.current) { move(step); return; }
-    const items = glideItems(layout.peek(), focusedId.peek(), glideMru.peek());
+    const l = layout.peek();
+    const items = withOpenApps(glideItems(l, focusedId.peek(), glideMru.peek()), l, openRows.peek());
     if (items.length < 2) { announce("Only one view is open, so there is nothing to glide to."); return; }
     const s: Session = { items, sel: stepIndex(0, step, items.length), held, overview: false, phase: "choose", view: panesBox(), origin: focusOrigin() };
     update(s);
@@ -281,6 +300,7 @@ export function Glide() {
 
   // Views that close while the canvas is up.
   useEffect(() => layout.subscribe(dropClosed), []);
+  useEffect(() => openRows.subscribe(dropClosed), []);
 
   // Keys: the chord opens it (from anywhere the shell has the keyboard); while it is up, it owns the keyboard.
   useEffect(() => {
