@@ -81,6 +81,17 @@ describe("a tile this Dashboard does not know", () => {
 });
 
 describe("Store", () => {
+  it("a late answer to what a widget showed before does not take the place of what it is set to show now", async () => {
+    const slow: ((v: unknown) => void)[] = [];
+    const host = fakeHost({ invokeRead: (_a, input) => ((input as { list?: string }).list === "old" ? new Promise((done) => { slow.push(done); }) : Promise.resolve({ kind: "metric", value: 2 })) }, [decl("a", "w", "W")]);
+    const s = new Store({ host, kv: memoryKv({ [DOC_KEY]: { v: 1, items: [{ id: "one", ref: { t: "app", app: "a", widget: "w" }, size: "m", input: { list: "old" } }], customs: {}, edited: true, seeded: [] } }), saveDelayMs: 60_000, clock: manual() });
+    await s.load(); await tick();
+    s.setSettings("one", { list: "new" }); await tick(); await tick();
+    expect(s.state("one").value).toMatchObject({ status: "ok", data: { value: 2 } });
+    slow[0]?.({ kind: "metric", value: 1 }); await tick();
+    expect(s.state("one").value).toMatchObject({ status: "ok", data: { value: 2 } });
+    s.dispose();
+  });
   it("does not write an in-flight save into a newly active workspace", async () => {
     let workspace = "a", delay = false, release!: () => void;
     const data = new Map<string, Map<string, unknown>>();

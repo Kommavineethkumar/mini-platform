@@ -959,17 +959,21 @@ export class Store {
 
   private async load1(id: string): Promise<void> {
     const inst = this.doc.value?.items.find((i) => i.id === id); if (!inst) return;
-    const st = this.state(id);
+    const st = this.state(id), sig = this.registered.get(id);
+    // Set to show something else since it was asked: the read for that is on its way, and this answer is not what the tile is about.
+    const outdated = () => { const now = this.registered.get(id); return now !== undefined && now !== sig; };
     st.value = { ...st.value, busy: true, status: st.value.data === undefined && st.value.status !== "error" ? "loading" : st.value.status };
     try {
       const data = await this.fetchData(inst);
       // An answer to a read sent before the word never undoes the word.
       if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
+      if (outdated()) return;
       const host = this.lastHost.get(id);
       this.readAt.set(id, this.now());
       st.value = { status: "ok", data, at: host?.updatedAt ?? this.now(), ...(host && (host.status === "stale" || host.status === "paused" || host.status === "error") ? { host: { status: host.status, reason: host.reason, updatedAt: host.updatedAt } } : {}) };
     } catch (e) {
       if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
+      if (outdated()) return;
       // Its first answer is not there yet: the tile stays a loading one, and the scheduler reads again soon.
       if (e instanceof NotYet && st.value.data === undefined) { st.value = { status: "loading", busy: false, late: e.message }; throw e; }
       const d = asDashError(e);
