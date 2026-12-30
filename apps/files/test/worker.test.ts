@@ -130,6 +130,15 @@ describe("Files actions", () => {
     await expect(worker["files.read.v1"]({ path: ".env.local" }, ctx)).rejects.toThrow(/blocked/);
     await expect(worker["files.write.v1"]({ path: "keys/id.key", content: "x" }, ctx)).rejects.toThrow(/blocked/);
   });
+  it("says of a name with a space at its start or end that Files cannot open it, before anyone tries", async () => {
+    const { ctx } = fakeCtx({ " first.txt": "a", "last.txt ": "b", "last.txt": "c", "docs/ inside.txt": "d" });
+    const at = async (path: string) => Object.fromEntries((await worker["files.list.v1"]({ path }, ctx)).entries.map((e) => [e.name, e.blockReason]));
+    const reason = "Files cannot open names that start or end with a space. Rename the item outside Mini.";
+    expect(await at("")).toEqual({ " first.txt": reason, "last.txt ": reason, "last.txt": undefined, docs: undefined });
+    expect(await at("docs")).toEqual({ " inside.txt": undefined });
+    expect((await worker["files.read.v1"]({ path: "docs/ inside.txt" }, ctx)).preview.content).toBe("d");
+    await expect(worker["files.read.v1"]({ path: "last.txt " }, ctx)).rejects.toThrow(reason);
+  });
   it("does not offer a literal backslash filename that would open a different file", async () => {
     const literal = "reports\\annual.txt";
     const nested = "reports/annual.txt";

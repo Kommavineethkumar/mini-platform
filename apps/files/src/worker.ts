@@ -6,7 +6,7 @@ import { madeActions, type MadeActions } from "./made/actions";
 import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { RECORDINGS_FOLDER, isRecordingType, recordingName, recordingTypeOf, type RecordingType } from "./recordings/keep";
-import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
+import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, SPACE_REASON, WORKSPACE } from "./policy";
 import { PINS_KEY, readPins } from "./start/pins";
 import { DAYS_KEY, movedDays } from "./overtime/record";
 import { movedViews, VIEWS_KEY } from "./views/keep";
@@ -585,7 +585,7 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
         // Listed names are literal: a backslash is not another directory separator inside one entry.
         const reason = entry.name.includes("\\")
           ? "Files cannot open names containing a literal backslash. Rename the item outside Mini."
-          : pathSafety(rel).reason;
+          : rel !== rel.trim() ? SPACE_REASON : pathSafety(rel).reason;
         return { path: rel, name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null, hidden: entry.name.startsWith("."), blocked: !!reason, ...(reason ? { blockReason: reason } : {}) };
       });
     return { path, name: leafOf(path) || "Workspace", entries };

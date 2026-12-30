@@ -10,7 +10,7 @@ export function normalizePath(input: unknown, workspace = WORKSPACE): string {
   if (typeof input !== "string") throw new Error('"path" must be a string');
   if (input.includes("\0")) throw new Error("This path contains an invalid NUL byte.");
   // A path can be an exact name from the file list, not just typed text. Never redirect it to a trimmed sibling.
-  if (input !== input.trim()) throw new Error("Files cannot use a path that starts or ends with whitespace.");
+  if (input !== input.trim()) throw new Error(SPACE_REASON);
   let path = input.replace(/\\/g, "/");
   const root = workspace.replace(/\\/g, "/").replace(/\/$/, "");
   if (path === root) path = "";
@@ -24,6 +24,9 @@ export function normalizePath(input: unknown, workspace = WORKSPACE): string {
   }
   return parts.join("/");
 }
+
+/** Said for a name the disk can hold and Files leaves alone: Windows takes "x " for "x", so a check of the one could reach the other. */
+export const SPACE_REASON = "Files cannot open names that start or end with a space. Rename the item outside Mini.";
 
 export type PathSafety = { blocked: boolean; secret: boolean; reason?: string };
 

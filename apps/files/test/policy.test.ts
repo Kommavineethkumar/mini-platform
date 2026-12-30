@@ -10,8 +10,8 @@ describe("workspace path policy", () => {
     expect(() => normalizePath("C:\\Users\\a\\secret", "/work/demo")).toThrow(/inside the active workspace/);
   });
   it("does not silently act on a different file when a listed path has surrounding spaces", () => {
-    expect(() => requireSafePath("draft.txt ", "/work/demo")).toThrow(/starts or ends with whitespace/);
-    expect(() => requireSafePath(" draft.txt", "/work/demo")).toThrow(/starts or ends with whitespace/);
+    expect(() => requireSafePath("draft.txt ", "/work/demo")).toThrow(/names that start or end with a space\. Rename the item outside Mini/);
+    expect(() => requireSafePath(" draft.txt", "/work/demo")).toThrow(/names that start or end with a space\. Rename the item outside Mini/);
     expect(requireSafePath("draft.txt", "/work/demo")).toBe("draft.txt");
     expect(requireSafePath("folder/two words.txt", "/work/demo")).toBe("folder/two words.txt");
   });
