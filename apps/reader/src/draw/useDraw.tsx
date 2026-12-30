@@ -82,13 +82,13 @@ export function useDraw(d: DrawDeps, s: DocState, presenting: boolean): DrawApi 
     if (ready) void look();
     return () => { live.current?.desk.close(); hold(null); setOn(false); setOpening(false); };
   }, [ready, s.generation]);
-  // A PDF that was found at another path brings its marks along a moment after it opens.
+  // A PDF that was found at another path brings its marks along a moment after it opens, beside any that are here.
   const seen = useRef(0);
   const arrived = (moves: number) => {
     if (moves === seen.current) return;
     seen.current = moves;
     if (!live.current) void look();
-    else if (!activeNow.current && live.current.desk.untouched && !live.current.desk.marks.length) { hold(null); void look(); }
+    else if (!activeNow.current && live.current.desk.untouched) { hold(null); void look(); }
   };
   useEffect(() => { if (on && presenting) { live.current?.desk.close(); setOn(false); } }, [on, presenting]);
   // Mini may put the window away without a word: what is drawn is in storage by then.

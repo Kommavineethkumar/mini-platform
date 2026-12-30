@@ -316,9 +316,18 @@ describe("a PDF that is renamed", () => {
     expect([c.count, all.get(to), all.has(from)]).toEqual([1, kept, false]);
     await c.undo(); expect([all.get(from), all.has(to)]).toEqual([kept, false]);
   });
-  it("leaves both alone when the PDF at the new path has drawings of its own", async () => {
-    const own = { v: 1, marks: [packMark(sample[0] as Mark)] }, { all, kv } = memory({ [from]: kept, [to]: own });
-    expect((await carryMarks(kv as CarryKv, "w", "old.pdf", "new.pdf", { ...NONE, drawn: true })).count).toBe(0);
-    expect([all.get(from), all.get(to)]).toEqual([kept, own]);
+  it("joins what is drawn at the new path already, and takes back only what came", async () => {
+    const own = { v: 1, marks: [{ ...packMark(sample[0] as Mark), id: "own" }] }, { all, kv } = memory({ [from]: kept, [to]: own }), ids = (k: string) => ((all.get(k) as { marks?: { id: string }[] } | undefined)?.marks ?? []).map((m) => m.id);
+    const c = await carryMarks(kv as CarryKv, "w", "old.pdf", "new.pdf", { ...NONE, drawn: true });
+    expect([c.count, ids(to), all.has(from)]).toEqual([1, ["own", ...kept.marks.map((m) => m.id)], false]);
+    await c.undo(); expect([all.get(from), all.get(to)]).toEqual([kept, own]);
+  });
+  it("leaves both alone when they would not fit together, or when what is at the new path cannot be read", async () => {
+    const many = { v: 1, marks: Array.from({ length: 4999 }, (_, i) => ({ id: `m${i}`, k: "stamp" })) };
+    for (const there of [many, "damaged", { v: 2, marks: "more" }]) {
+      const { all, kv } = memory({ [from]: kept, [to]: there });
+      expect((await carryMarks(kv as CarryKv, "w", "old.pdf", "new.pdf", { ...NONE, drawn: true })).count).toBe(0);
+      expect([all.get(from), all.get(to)]).toEqual([kept, there]);
+    }
   });
 });

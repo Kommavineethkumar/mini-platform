@@ -4,6 +4,7 @@
 // off, `carryMarks` runs again the next time the PDF opens. Nothing that is kept at the new path is replaced. Fetched when needed.
 import { datesKey, moveBack, moveDates, readDates, writeDatesOver } from "../dates/model";
 import { drawKey } from "../draw/key";
+import { MAX_BYTES, MAX_MARKS } from "../draw/store";
 import { docOf, moveKept, paperKey, readKept } from "../paper/store";
 import { LIMITS, passKey, readMarks, writeMarks, writeMarksOver } from "../passon/model";
 import { leftOut } from "../stored";
@@ -44,16 +45,31 @@ async function carryLine<T>(kv: CarryKv, ws: string, key: string, read: (raw: un
   const go = (a: string, b: string) => change(kv, ws, key, (raw) => { const next = move(read(raw), a, b); return next === null ? null : write(next); });
   return (await go(from, to)) ? () => go(to, from) : null;
 }
-/** What was drawn on it, whole and as it is stored, so nothing of it has to be understood here. A PDF that has drawings of its own keeps those. */
+/** What was drawn on it, as it is stored, so nothing of it has to be understood here, on top of what is drawn at the new path already. */
 async function carryDrawn(kv: CarryKv, ws: string, from: string, to: string): Promise<Undo | null> {
-  const [a, b] = [drawKey(ws, from), drawKey(ws, to)], raw = await kv.get(a, ws);
-  if (!isDrawn(raw) || !(await change(kv, ws, b, (v) => (isDrawn(v) ? null : raw)))) return null;
+  const [a, b] = [drawKey(ws, from), drawKey(ws, to)], raw = await kv.get(a, ws), old = rowsOf(raw), mine = new Set(old.map(idOf));
+  const came = !!old.length && await change(kv, ws, b, (v) => {
+    const here = rowsOf(v), ids = new Set(here.map(idOf)), all = [...here, ...old.filter((r) => !ids.has(idOf(r)))];
+    // What cannot be read there is not written over; more than one PDF may have stays where it is.
+    if (!here.length && !blank(v)) return null;
+    const next = here.length ? { ...(v as object), marks: all } : raw;
+    return all.length > MAX_MARKS || JSON.stringify(next).length > MAX_BYTES ? null : next;
+  });
+  if (!came) return null;
   if (kv.delete) await kv.delete(a, ws); else await kv.set(a, NO_DRAWING, ws);
-  // Back again as it is now: something may have been drawn since.
-  return async () => { const now = await kv.get(b, ws); await kv.set(a, isDrawn(now) ? now : raw, ws); if (kv.delete) await kv.delete(b, ws); else await kv.set(b, NO_DRAWING, ws); };
+  // Back again as they are now: one may have been moved or taken out since. What was drawn here stays.
+  return async () => {
+    const now = await kv.get(b, ws), back = rowsOf(now).filter((r) => mine.has(idOf(r)));
+    await kv.set(a, back.length ? { ...(now as object), marks: back } : raw, ws);
+    const left = rowsOf(now).filter((r) => !mine.has(idOf(r)));
+    if (left.length || !kv.delete) await kv.set(b, { ...NO_DRAWING, marks: left }, ws); else await kv.delete(b, ws);
+  };
 }
 const NO_DRAWING = { v: 1, marks: [] };
-const isDrawn = (raw: unknown): boolean => { const m = (raw as { marks?: unknown } | null | undefined)?.marks; return Array.isArray(m) && m.length > 0; };
+const rowsOf = (raw: unknown): unknown[] => { const r = raw as { v?: unknown; marks?: unknown } | null | undefined; return r && typeof r === "object" && r.v === 1 && Array.isArray(r.marks) ? r.marks : []; };
+const idOf = (row: unknown): unknown => (row as { id?: unknown } | null)?.id;
+const blank = (raw: unknown): boolean => raw === undefined || raw === null || Array.isArray((raw as { marks?: unknown }).marks);
+const isDrawn = (raw: unknown): boolean => rowsOf(raw).length > 0;
 async function carryDates(kv: CarryKv, ws: string, from: string, to: string): Promise<Undo | null> {
   let was = readDates(null).items;
   const went = await change(kv, ws, datesKey(ws), (raw) => { const k = readDates(raw), next = moveDates(k, from, to); was = k.items.filter((d) => d.path === from); return next && writeDatesOver(raw, next); });

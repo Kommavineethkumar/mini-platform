@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { App } from "../src/App";
 import { citeKeyOf, readCite } from "../src/cite/kept";
 import { datesKey, readDates, writeDates } from "../src/dates/model";
+import { drawKey } from "../src/draw/key";
 import { homeKey, readHome } from "../src/home/home";
 import { passKey, readMarks, writeMarks } from "../src/passon/model";
 import { addExcerpt, readStudy, studyKey, writeStudy, type Study } from "../src/study/model";
@@ -264,6 +265,23 @@ describe("a PDF that was renamed", () => {
     expect([fx.toasts, fx.offers]).toEqual([["What you kept on final.pdf is here now."], ["Undo"]]);
     await undo();
     await settled(() => expect([at("papers/final.pdf"), at("papers/last.pdf")]).toEqual([[1, 1], [0, 0]]));
+  });
+  it("brings what was drawn on it along when drawings or excerpts were made at its new path already", async () => {
+    const row = (id: string) => ({ id, k: "stamp" }), drawn = (path: string) => ((fx.kv.get(drawKey("ws-a", path)) as { marks?: { id: string }[] } | undefined)?.marks ?? []).map((m) => m.id);
+    await study();
+    await open({ path: "papers/paper.pdf" });
+    await settled(() => expect(keptHome().pdfs[0]?.print).toBeTruthy());
+    fx.kv.set(drawKey("ws-a", "papers/paper.pdf"), { v: 1, marks: [row("old")] });
+    fx.kv.set(drawKey("ws-a", "papers/final.pdf"), { v: 1, marks: [row("new")] });
+    fx.kv.set(key("papers/final.pdf"), writeStudy(three(), "A paper"));
+    await open({ path: "plants.pdf" });
+    rename("papers/paper.pdf", "papers/final.pdf");
+    fx.toasts.length = 0;
+    await open({ path: "papers/final.pdf" });
+    await settled(() => expect(drawn("papers/final.pdf")).toEqual(["new", "old"]));
+    expect([fx.toasts, fx.kv.has(drawKey("ws-a", "papers/paper.pdf")), quotesAt("papers/final.pdf").length]).toEqual([["What you kept on paper.pdf is here now."], false, 3]);
+    await undo();
+    await settled(() => expect([drawn("papers/paper.pdf"), drawn("papers/final.pdf")]).toEqual([["old"], ["new"]]));
   });
   it("leaves Undo to the message that is on screen: a PDF taken off the start screen's list comes back, and the excerpts stay", async () => {
     await known();

@@ -188,7 +188,12 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
       // One of them is still there: this is a copy of it, with a life of its own.
       const from = states.some((x) => x !== "gone") ? undefined : gone[0];
       let done = false;
-      if (here() && from && !(await keepsHere(kv, ws, path, study))) {
+      if (here() && from && await keepsHere(kv, ws, path, study)) {
+        // Excerpts and pins at both paths stay as they are, until the person says it is the same PDF. What was drawn on it, and what other tools keep, can stand with what is here.
+        const labs = markLabs(), m = labs && await import("./carryMarks");
+        const c = labs && m && here() && await m.keepsMarks(kv, ws, from, labs) && here() ? await m.carryMarks(kv, ws, from, path, labs) : null;
+        if (c?.count) { setMoves((n) => n + 1); if (here()) say(marksLine(from, path), async () => { await c.undo(); setMoves((n) => n + 1); }); }
+      } else if (from) {
         if (!here()) return;
         const c = await bring(ws, kv, from, path), line = carriedLine(c, from, path);
         done = !c.left;

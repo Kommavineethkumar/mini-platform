@@ -182,6 +182,16 @@ describe("drawing", () => {
     await pick("renamed.pdf"); await wait(() => q(".draw-ink path"));
     await pick("Other.pdf", synthPdf(2)); await flush(20); expect(q(".draw-ink path")).toBeNull();
   });
+  it("shows what was drawn before a PDF was renamed beside what is drawn at its new name already", async () => {
+    await open(); await begin(); await drag([on(100, 100), on(160, 130)]); await settle(); await press(byName("Done"));
+    const was = kept(); expect(was).toHaveLength(1);
+    fx.kv.set(drawKey("ws-a", "papers/hills.pdf"), { v: 1, marks: was.map((m) => ({ ...packMark(m), id: "hills" })) });
+    fx.disk.set("other.pdf", synthPdf(2)); await open("other.pdf");
+    fx.disk.set("papers/hills.pdf", must(fx.disk.get(PATH))); fx.disk.delete(PATH);
+    await open("papers/hills.pdf");
+    await wait(() => all(".draw-ink path").length === 2);
+    expect(readMarks(fx.kv.get(drawKey("ws-a", "papers/hills.pdf")))).toHaveLength(2);
+  });
   it("says when another program has replaced the PDF; shown as it is now, the marks are on it still", async () => {
     const back = async () => { await act(async () => { for (const cb of fx.on.get("lifecycle") ?? []) cb({ state: "active" } as never); }); await flush(5); };
     await open(); await begin(); await drag([on(100, 100), on(160, 130)]); await settle(); await press(byName("Done"));
