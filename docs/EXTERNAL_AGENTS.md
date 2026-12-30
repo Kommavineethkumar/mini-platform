@@ -9,7 +9,7 @@ Two transports are available:
 | stdio: `mini mcp` | The client starts a local command (Claude Code, Codex, Cursor) | `mini mcp [--name "<agent name>"] [--compact]` |
 | Streamable HTTP | The client connects to a URL | `http://127.0.0.1:<port>/mcp` with `Authorization: Bearer <agent token>` |
 
-Mini must be running (the desktop app or `mini serve`). `mini mcp` finds it through `<profile>/runtime.json`. The profile is `$MINI_HOME`, or `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. The default port is 7410.
+Mini must be running (the desktop app or `mini serve`) for a call to work. `mini mcp` finds it through `<profile>/runtime.json`, which it reads again for each call: it may start before Mini, and it goes on when you close Mini and open it again, on another port too. While Mini is closed the agent sees only the core tools and a call answers "Mini is not running. Start Mini, then try again."; when Mini is there the agent hears that the tools changed. The profile is `$MINI_HOME`, or `~/Library/Application Support/Mini` on macOS and `~/.local/share/mini` on Linux. The default port is 7410.
 
 ## Claude Code
 
@@ -18,6 +18,8 @@ claude mcp add mini -- mini mcp --name "Claude Code"
 ```
 
 The first time Claude Code starts the server, Mini shows the request (kind `agent_connect`) **“Claude Code wants to connect to Mini”** and the terminal prints `Approve “Claude Code” in Mini (Requests)`. Its card reads **Connect Claude Code as a guest**: Where "Mini · lists apps only until you allow each pane", Cost "Free", Undo "Revoke any time", with the buttons **Connect** and **Don't connect**. Connecting makes nothing else lasting: the agent's token is the only thing it keeps (see [Guests](#guests-what-lasts-and-how-it-ends)). Until you approve it, the server answers with only the core tools. After you approve, it tells Claude Code that the tool list changed, and the app actions appear. You do not need to restart anything.
+
+The card waits 10 minutes, and so does the connection. If you close Claude Code before you answer and start it again, it waits on the same card; two sessions with one name share the card and the token.
 
 To use HTTP instead, pass the agent token in a header:
 

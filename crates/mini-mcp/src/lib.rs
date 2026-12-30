@@ -215,7 +215,7 @@ const NO_LIST: u64 = 0;
 
 /// Tells one set of tool names from another (FNV-1a over the sorted names).
 pub(crate) fn names_mark(sorted: &[String]) -> u64 {
-    let bytes = sorted.iter().flat_map(|n| n.bytes().chain([b'\n']));
+    let bytes = sorted.iter().flat_map(|n| n.bytes().chain(*b"\n"));
     bytes.fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 

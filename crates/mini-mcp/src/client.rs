@@ -10,15 +10,19 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::time::Instant;
 
+/// What a call says while Mini is closed.
+const NOT_RUNNING: &str = "Mini is not running. Start Mini, then try again.";
 const SHORT: Duration = Duration::from_secs(15);
 /// How long an action may run once it started: the most a manifest's `timeoutMs` may say, and a minute for the answer's way
 /// back. Giving up earlier would tell the agent that the call failed while it still runs.
 const LONGEST_ACTION: Duration = Duration::from_secs(10 * 60 + 60);
 const CONNECT_POLL: Duration = Duration::from_secs(1);
-const CONNECT_MAX: Duration = Duration::from_secs(5 * 60);
+/// The card waits ten minutes in Requests; Mini says so when they are over, so this only ends a wait Mini no longer answers.
+const CONNECT_MAX: Duration = Duration::from_secs(11 * 60);
 
 // ---------------------------------------------------------------- HTTP helpers
 
@@ -182,38 +186,37 @@ fn parse_wait(request_id: &str, status: u16, v: &Value) -> MiniResult<WaitOutcom
 /// whatever the token says; the `actor` arguments are ignored).
 #[derive(Clone)]
 pub struct HttpGateway {
-    base: String,
+    at: At,
     token: String,
     agent: reqwest::Client,
-    /// The profile whose `runtime.json` says where Mini is now: it may start again on another port.
-    profile: Option<PathBuf>,
+}
+
+/// Where the host is.
+#[derive(Clone)]
+enum At {
+    /// Like `http://127.0.0.1:7410`.
+    Url(String),
+    /// Where this profile's `runtime.json` says, read for each call: Mini may start again on another port.
+    Profile(PathBuf),
 }
 
 impl HttpGateway {
     /// `base_url` like `http://127.0.0.1:7410`.
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Self {
-        Self { base: base_url.into().trim_end_matches('/').to_string(), token: token.into(), agent: agent(), profile: None }
+        Self { at: At::Url(base_url.into().trim_end_matches('/').to_string()), token: token.into(), agent: agent() }
     }
 
-    /// Look in `profile_dir` before each call for where Mini is, so a Mini that was started again is found. While the file is
-    /// half written, the last known address is tried.
-    fn following(mut self, profile_dir: &Path) -> Self {
-        self.profile = Some(profile_dir.to_path_buf());
-        self
-    }
-
-    pub fn base_url(&self) -> &str {
-        &self.base
+    /// The host of a profile, wherever it runs at the time of a call.
+    pub fn of_profile(profile_dir: impl Into<PathBuf>, token: impl Into<String>) -> Self {
+        Self { at: At::Profile(profile_dir.into()), token: token.into(), agent: agent() }
     }
 
     /// Where Mini is now. `Err` when it is not running: its old address is not tried then, because another program may have
     /// it by now and the call carries the token.
     fn base_now(&self) -> MiniResult<String> {
-        let Some(profile) = &self.profile else { return Ok(self.base.clone()) };
-        match discover(profile) {
-            Ok(base) => Ok(base),
-            Err(_) if profile.join("runtime.json").exists() => Ok(self.base.clone()),
-            Err(_) => Err(MiniError::new(ErrorCode::UpstreamError, "Mini is not running. Start Mini, then try again.")),
+        match &self.at {
+            At::Url(base) => Ok(base.clone()),
+            At::Profile(profile) => discover(profile).map_err(|_| MiniError::new(ErrorCode::UpstreamError, NOT_RUNNING)),
         }
     }
 
@@ -347,116 +350,196 @@ fn token_path(profile_dir: &Path, name: &str) -> PathBuf {
     profile_dir.join("agents").join(format!("{}.token", slug(name)))
 }
 
-fn save_token(path: &Path, token: &str) -> anyhow::Result<()> {
+/// Where the id of a connection request is kept while it waits, so the next start waits on the same card.
+fn asked_path(token_path: &Path) -> PathBuf {
+    token_path.with_extension("request")
+}
+
+/// Write a file only this person can read.
+fn save_private(path: &Path, text: &str) -> anyhow::Result<()> {
     let dir = path.parent().ok_or_else(|| anyhow!("bad token path"))?;
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-        let tmp = path.with_extension("token.tmp");
+        // Two agents may start at once: each writes a file of its own.
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         {
             use std::io::Write;
             let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-            f.write_all(token.as_bytes())?;
+            f.write_all(text.as_bytes())?;
             f.sync_all()?;
         }
         std::fs::rename(&tmp, path)?;
     }
     #[cfg(not(unix))]
-    std::fs::write(path, token)?;
+    std::fs::write(path, text)?;
     Ok(())
-}
-
-/// A saved token, if the host still accepts it (removed when the host rejects it).
-async fn saved_token(agent: &reqwest::Client, url: &str, path: &Path) -> anyhow::Result<Option<String>> {
-    let Ok(token) = std::fs::read_to_string(path) else { return Ok(None) };
-    let token = token.trim().to_string();
-    if token.is_empty() {
-        return Ok(None);
-    }
-    let (status, _) = send(agent, "GET", &format!("{url}/api/v1/actions"), Some(&token), None, SHORT)
-        .await
-        .map_err(|e| anyhow!("Cannot reach Mini at {url}: {e}"))?;
-    match status {
-        200..=299 => Ok(Some(token)),
-        401 | 403 => {
-            // Revoked in Settings › Connected agents: forget it and ask again.
-            let _ = std::fs::remove_file(path);
-            Ok(None)
-        }
-        s => bail!("Mini answered HTTP {s} while checking the saved agent token"),
-    }
-}
-
-enum ConnectStart {
-    Token(String),
-    Request(String),
 }
 
 fn token_in(v: &Value) -> Option<String> {
     v.get("token").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from)
 }
 
-async fn start_connect(agent: &reqwest::Client, url: &str, name: &str, kind: &str) -> anyhow::Result<ConnectStart> {
-    let (status, v) = send(agent, "POST", &format!("{url}/api/v1/agents/connect"), None, Some(&json!({ "name": name, "kind": kind })), SHORT)
-        .await
-        .map_err(|e| anyhow!("Cannot reach Mini at {url}: {e}"))?;
-    if !(200..300).contains(&status) {
-        bail!("Mini refused the connection request: {}", error_from(status, &v).message);
+/// Mini could not be asked: it is closed, starting, or not itself yet. Anything else that goes wrong is its answer.
+#[derive(Debug)]
+struct Away(String);
+
+impl std::fmt::Display for Away {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
     }
-    if let Some(t) = token_in(&v) {
-        return Ok(ConnectStart::Token(t));
-    }
-    let rid = ["requestId", "request", "id"]
-        .iter()
-        .find_map(|k| v.get(*k).and_then(Value::as_str))
-        .ok_or_else(|| anyhow!("Mini did not return a request id"))?;
-    if !safe_id(rid) {
-        bail!("Mini returned a malformed request id");
-    }
-    Ok(ConnectStart::Request(rid.to_string()))
 }
 
-async fn poll_connect(agent: &reqwest::Client, url: &str, name: &str, request_id: &str, every: Duration, max: Duration) -> anyhow::Result<String> {
-    let started = Instant::now();
-    loop {
-        // The host long-polls with `waitMs` (it caps it at 60 s), so this is mostly idle waiting.
-        let left = max.saturating_sub(started.elapsed());
-        let wait_ms = left.min(Duration::from_secs(25)).as_millis();
-        let poll_url = format!("{url}/api/v1/agents/connect/{request_id}?waitMs={wait_ms}");
-        match send(agent, "GET", &poll_url, None, None, Duration::from_millis(wait_ms as u64) + SHORT).await {
-            Ok((status, v)) => {
-                if (200..300).contains(&status) {
-                    if let Some(t) = token_in(&v) {
-                        return Ok(t);
-                    }
-                    match v.get("status").and_then(Value::as_str) {
-                        Some("denied") => bail!("“{name}” was not allowed in Mini"),
-                        Some("expired") => bail!("The connection request for “{name}” expired in Mini"),
-                        _ => {}
-                    }
-                } else if (400..500).contains(&status) && status != 429 {
-                    let e = error_from(status, &v);
-                    match e.code {
-                        ErrorCode::RequestExpired | ErrorCode::Timeout => {
-                            bail!("Nobody approved “{name}” in Mini in time ({})", e.message)
-                        }
-                        _ => bail!("“{name}” was not allowed in Mini ({})", e.message),
-                    }
-                }
+impl std::error::Error for Away {}
+
+/// What a look at a connection request found.
+enum Asked {
+    Token(String),
+    Waiting,
+    /// Mini never hands out this request's token: it was denied, ran out, is unknown or was handed out before.
+    Over(MiniError),
+}
+
+/// One agent's way into Mini: its saved token, or a card in Requests and the token its yes brings.
+struct Connect<'a> {
+    agent: reqwest::Client,
+    profile: &'a Path,
+    name: &'a str,
+    kind: &'a str,
+    token_path: PathBuf,
+}
+
+impl<'a> Connect<'a> {
+    fn new(profile: &'a Path, name: &'a str, kind: &'a str) -> Self {
+        Self { agent: agent(), profile, name, kind, token_path: token_path(profile, name) }
+    }
+
+    async fn send(&self, method: &str, path: &str, token: Option<&str>, body: Option<&Value>, timeout: Duration) -> anyhow::Result<(u16, Value)> {
+        // Looked up for each call: Mini may start again on another port while the card waits.
+        let url = discover(self.profile).map_err(|e| Away(e.to_string()))?;
+        send(&self.agent, method, &format!("{url}{path}"), token, body, timeout).await.map_err(|e| Away(format!("Cannot reach Mini at {url}: {e}")).into())
+    }
+
+    /// The saved token, if Mini still accepts it (removed when Mini rejects it).
+    async fn saved(&self) -> anyhow::Result<Option<String>> {
+        let Ok(token) = std::fs::read_to_string(&self.token_path) else { return Ok(None) };
+        let token = token.trim().to_string();
+        if token.is_empty() {
+            return Ok(None);
+        }
+        let (status, _) = self.send("GET", "/api/v1/actions", Some(&token), None, SHORT).await?;
+        match status {
+            200..=299 => Ok(Some(token)),
+            401 | 403 => {
+                // Revoked in Settings › Connected agents: forget it and ask again.
+                let _ = std::fs::remove_file(&self.token_path);
+                Ok(None)
             }
-            Err(e) => tracing::warn!("waiting for approval: {e}"),
+            s => bail!(Away(format!("Mini answered HTTP {s} while checking the saved agent token"))),
         }
-        if started.elapsed() >= max {
-            bail!("Timed out waiting for “{name}” to be approved in Mini");
+    }
+
+    /// Looks at request `id`, for up to `wait` while nobody has answered it. The token of a yes is saved.
+    async fn look(&self, id: &str, wait: Duration) -> anyhow::Result<Asked> {
+        let path = format!("/api/v1/agents/connect/{id}?waitMs={}", wait.as_millis());
+        let (status, v) = self.send("GET", &path, None, None, wait + SHORT).await?;
+        if (200..300).contains(&status) {
+            if let Some(t) = token_in(&v) {
+                save_private(&self.token_path, &t)?;
+                self.forget_request();
+                return Ok(Asked::Token(t));
+            }
+            return Ok(match v.get("status").and_then(Value::as_str) {
+                Some("denied") => Asked::Over(MiniError::new(ErrorCode::RequestDenied, "The connection was denied.")),
+                Some("expired") => Asked::Over(MiniError::new(ErrorCode::RequestExpired, "Nobody approved the connection in time.")),
+                _ => Asked::Waiting,
+            });
         }
-        tokio::time::sleep(every).await;
+        if !(400..500).contains(&status) || status == 429 {
+            return Ok(Asked::Waiting);
+        }
+        let e = error_from(status, &v);
+        if e.code == ErrorCode::Conflict {
+            // Another session of this agent waited on the same card and has the token: it is saved for both.
+            for _ in 0..20 {
+                if let Some(t) = self.saved().await? {
+                    return Ok(Asked::Token(t));
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        self.forget_request();
+        Ok(Asked::Over(e))
+    }
+
+    fn forget_request(&self) {
+        let _ = std::fs::remove_file(asked_path(&self.token_path));
+    }
+
+    /// The token, or the id of the request that waits for the person: the one from an earlier start while its card is
+    /// still there, and otherwise a new one.
+    async fn start(&self) -> anyhow::Result<Result<String, String>> {
+        if let Some(t) = self.saved().await? {
+            return Ok(Ok(t));
+        }
+        let asked = std::fs::read_to_string(asked_path(&self.token_path)).map(|id| id.trim().to_string());
+        if let Some(id) = asked.ok().filter(|id| safe_id(id)) {
+            match self.look(&id, Duration::ZERO).await? {
+                Asked::Token(t) => return Ok(Ok(t)),
+                Asked::Waiting => return Ok(Err(id)),
+                Asked::Over(_) => {}
+            }
+        }
+        let body = json!({ "name": self.name, "kind": self.kind });
+        let (status, v) = self.send("POST", "/api/v1/agents/connect", None, Some(&body), SHORT).await?;
+        if !(200..300).contains(&status) {
+            bail!("Mini refused the connection request: {}", error_from(status, &v).message);
+        }
+        if let Some(t) = token_in(&v) {
+            save_private(&self.token_path, &t)?;
+            return Ok(Ok(t));
+        }
+        let id = ["requestId", "request", "id"]
+            .iter()
+            .find_map(|k| v.get(*k).and_then(Value::as_str))
+            .ok_or_else(|| anyhow!("Mini did not return a request id"))?;
+        if !safe_id(id) {
+            bail!("Mini returned a malformed request id");
+        }
+        // Best effort: without the file the next start asks with a card of its own.
+        let _ = save_private(&asked_path(&self.token_path), id);
+        Ok(Err(id.to_string()))
+    }
+
+    /// Waits until the person answered request `id`.
+    async fn wait(&self, id: &str, every: Duration, max: Duration) -> anyhow::Result<String> {
+        let name = self.name;
+        let started = Instant::now();
+        loop {
+            // The host long-polls with `waitMs` (it caps it at 60 s), so this is mostly idle waiting.
+            let left = max.saturating_sub(started.elapsed());
+            match self.look(id, left.min(Duration::from_secs(25))).await {
+                Ok(Asked::Token(t)) => return Ok(t),
+                Ok(Asked::Waiting) => {}
+                Ok(Asked::Over(e)) if matches!(e.code, ErrorCode::RequestExpired | ErrorCode::Timeout) => {
+                    bail!("Nobody approved “{name}” in Mini in time ({})", e.message)
+                }
+                Ok(Asked::Over(e)) => bail!("“{name}” was not allowed in Mini ({})", e.message),
+                Err(e) if e.is::<Away>() => tracing::warn!("waiting for approval: {e}"),
+                Err(e) => return Err(e),
+            }
+            if started.elapsed() >= max {
+                bail!("Timed out waiting for “{name}” to be approved in Mini");
+            }
+            tokio::time::sleep(every).await;
+        }
     }
 }
 
 /// Find the running host, reuse the saved agent token or ask the person to approve this agent, and
-/// return `(host_url, token)`. Prints the approval prompt to stderr. Times out after 5 minutes.
+/// return `(host_url, token)`. Prints the approval prompt to stderr. Waits as long as the card does (10 minutes).
 pub async fn connect_external(profile_dir: &Path, name: &str, kind: &str) -> anyhow::Result<(String, String)> {
     connect_external_with(profile_dir, name, kind, CONNECT_POLL, CONNECT_MAX).await
 }
@@ -464,21 +547,15 @@ pub async fn connect_external(profile_dir: &Path, name: &str, kind: &str) -> any
 /// [`connect_external`] with explicit poll interval and overall timeout.
 pub async fn connect_external_with(profile_dir: &Path, name: &str, kind: &str, every: Duration, max: Duration)
     -> anyhow::Result<(String, String)> {
-    let agent = agent();
-    let url = discover(profile_dir)?;
-    let path = token_path(profile_dir, name);
-    if let Some(t) = saved_token(&agent, &url, &path).await? {
-        return Ok((url, t));
-    }
-    let token = match start_connect(&agent, &url, name, kind).await? {
-        ConnectStart::Token(t) => t,
-        ConnectStart::Request(rid) => {
+    let connect = Connect::new(profile_dir, name, kind);
+    let token = match connect.start().await? {
+        Ok(t) => t,
+        Err(id) => {
             eprintln!("Approve “{name}” in Mini (Requests)");
-            poll_connect(&agent, &url, name, &rid, every, max).await?
+            connect.wait(&id, every, max).await?
         }
     };
-    save_token(&path, &token)?;
-    Ok((url, token))
+    Ok((discover(profile_dir)?, token))
 }
 
 // ---------------------------------------------------------------- lazy gateway for `mini mcp`
@@ -604,53 +681,70 @@ where
     let name = if name.is_empty() { "MCP agent" } else { name };
     let kind = kind_for(name);
 
-    // Fast path: host discovery and a saved token, or a new approval request.
-    let agent = agent();
-    let url = discover(profile_dir)?;
-    let path = token_path(profile_dir, name);
-    let first = match saved_token(&agent, &url, &path).await? {
-        Some(t) => Ok(t),
-        None => match start_connect(&agent, &url, name, kind).await? {
-            ConnectStart::Token(t) => {
-                save_token(&path, &t)?;
-                Ok(t)
-            }
-            ConnectStart::Request(rid) => Err(rid),
-        },
+    // Fast path: Mini is there and the token is saved, so the client's first list is already whole. An answer that is no
+    // answer to the request itself (too many agents wait, say) ends the command, and the client shows it.
+    let start = match Connect::new(profile_dir, name, kind).start().await {
+        Ok(start) => Some(start),
+        Err(e) if e.is::<Away>() => {
+            eprintln!("{e}");
+            None
+        }
+        Err(e) => return Err(e),
     };
+    let ready = {
+        let profile = profile_dir.to_path_buf();
+        move |token: String| LazyState::Ready(Arc::new(HttpGateway::of_profile(profile.clone(), token)))
+    };
+    let approve = format!("Approve “{name}” in Mini (Requests) first, then try again.");
     let lazy = Arc::new(LazyGateway {
-        state: RwLock::new(match &first {
-            Ok(t) => LazyState::Ready(Arc::new(HttpGateway::new(url.clone(), t.clone()).following(profile_dir))),
-            Err(_) => LazyState::Waiting(format!("Approve “{name}” in Mini (Requests) first, then try again.")),
+        state: RwLock::new(match &start {
+            Some(Ok(t)) => ready(t.clone()),
+            Some(Err(_)) => LazyState::Waiting(approve.clone()),
+            None => LazyState::Waiting(NOT_RUNNING.into()),
         }),
     });
     let server = Arc::new(McpServer::new(lazy.clone()).with_waiter(lazy.clone()).with_list_changes(lazy.clone()).with_compact(compact));
 
-    if let Err(rid) = first {
-        eprintln!("Approve “{name}” in Mini (Requests)");
-        let (lazy, server, profile, name, url) = (lazy.clone(), server.clone(), profile_dir.to_path_buf(), name.to_string(), url.clone());
+    if let Some(Ok(_)) = start {
+        eprintln!("Connected to Mini as “{name}”.");
+    } else {
+        let (lazy, server, profile, name) = (lazy.clone(), server.clone(), profile_dir.to_path_buf(), name.to_string());
         tokio::spawn(async move {
-            let res = match poll_connect(&agent, &url, &name, &rid, pace.connect, CONNECT_MAX).await {
-                Ok(t) => save_token(&path, &t).map(|()| t),
-                Err(e) => Err(e),
+            let set = |state: LazyState| {
+                if let Ok(mut s) = lazy.state.write() {
+                    *s = state;
+                }
             };
-            let new_state = match res {
+            let connect = Connect::new(&profile, &name, kind);
+            let mut start = start;
+            let token = loop {
+                match start {
+                    Some(Ok(t)) => break Ok(t),
+                    Some(Err(id)) => {
+                        eprintln!("Approve “{name}” in Mini (Requests)");
+                        set(LazyState::Waiting(approve));
+                        break connect.wait(&id, pace.connect, CONNECT_MAX).await;
+                    }
+                    None => tokio::time::sleep(pace.connect).await,
+                }
+                start = match connect.start().await {
+                    Ok(s) => Some(s),
+                    Err(e) if e.is::<Away>() => None,
+                    Err(e) => break Err(e),
+                };
+            };
+            match token {
                 Ok(t) => {
                     eprintln!("“{name}” is connected to Mini.");
-                    LazyState::Ready(Arc::new(HttpGateway::new(url, t).following(&profile)))
+                    set(ready(t));
                 }
                 Err(e) => {
                     eprintln!("{e}");
-                    LazyState::Failed(format!("{e}. Restart this MCP server to ask again."))
+                    set(LazyState::Failed(format!("{e}. Restart this MCP server to ask again.")));
                 }
-            };
-            if let Ok(mut s) = lazy.state.write() {
-                *s = new_state;
             }
             server.notify_tools_changed();
         });
-    } else {
-        eprintln!("Connected to Mini at {url} as “{name}”.");
     }
 
     let actor = Actor::External { agent_id: slug(name), name: name.to_string() };

@@ -17,6 +17,10 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 struct Host {
     valid_tokens: Mutex<Vec<String>>,
     polls: Mutex<u32>,
+    /// Looks at a connection request before the person says yes to it (3 when 0).
+    yes_after: Mutex<u32>,
+    /// The connection's token was fetched; it is handed out once.
+    handed_out: Mutex<bool>,
     connects: Mutex<Vec<Value>>,
     deny: Mutex<bool>,
     /// An app that brings `tables.read.v1` was added.
@@ -106,6 +110,7 @@ async fn wait(State(h): State<Arc<Host>>, headers: HeaderMap, Path(id): Path<Str
 async fn connect(State(h): State<Arc<Host>>, Json(body): Json<Value>) -> Json<Value> {
     h.connects.lock().unwrap().push(body);
     *h.polls.lock().unwrap() = 0;
+    *h.handed_out.lock().unwrap() = false;
     Json(json!({"requestId": "req_c1"}))
 }
 
@@ -117,8 +122,11 @@ async fn connect_poll(State(h): State<Arc<Host>>, Path(id): Path<String>) -> (St
     }
     let mut p = h.polls.lock().unwrap();
     *p += 1;
-    if *p < 3 {
+    if *p < (*h.yes_after.lock().unwrap()).max(3) {
         return (StatusCode::ACCEPTED, Json(json!({"status": "pending", "expiresAt": 1})));
+    }
+    if std::mem::replace(&mut *h.handed_out.lock().unwrap(), true) {
+        return (StatusCode::CONFLICT, Json(json!({"error": {"code": "conflict", "message": "The token for this connection was already handed out."}})));
     }
     let token = format!("tok_{}", h.connects.lock().unwrap().len());
     h.valid_tokens.lock().unwrap().push(token.clone());
@@ -435,4 +443,81 @@ async fn a_list_asked_for_while_mini_was_closed_is_announced_once_mini_is_back()
     write_runtime(profile.path(), port);
     client.until_list_changed().await;
     assert!(client.tools().await.contains(&"notes__create__v1".to_string()));
+}
+
+/// Claude Code was closed before the person got to the card, and opened again. The card that waits is the one it asked
+/// with: a second card for the same agent would leave the person to guess which one counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_start_waits_on_the_card_that_is_already_there() {
+    let (host, port) = start_host().await;
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    *host.yes_after.lock().unwrap() = u32::MAX;
+    let mut first = Client::start(profile.path(), "Claude Code");
+    first.initialize().await;
+    assert!(first.call("mini_list_apps").await["content"][0]["text"].as_str().unwrap().contains("Approve"));
+    drop(first);
+
+    let mut second = Client::start(profile.path(), "Claude Code");
+    second.initialize().await;
+    // Two sessions at once wait on the same card too, and one yes is for both.
+    let mut third = Client::start(profile.path(), "Claude Code");
+    third.initialize().await;
+    assert_eq!(host.connects.lock().unwrap().len(), 1, "one card");
+    *host.yes_after.lock().unwrap() = 0;
+    second.until_list_changed().await;
+    third.until_list_changed().await;
+    assert_eq!(second.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
+    assert_eq!(third.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
+    assert_eq!(host.connects.lock().unwrap().len(), 1, "one card");
+}
+
+/// The card waits ten minutes in Requests, so a yes in the seventh minute has to reach the agent.
+#[tokio::test(start_paused = true)]
+async fn a_yes_after_seven_minutes_still_connects() {
+    let (host, port) = start_host().await;
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    *host.yes_after.lock().unwrap() = 7 * 60;
+    let (_url, token) = mini_mcp::connect_external(profile.path(), "Codex", "codex").await.expect("the late yes counts");
+    assert_eq!(token, "tok_1");
+}
+
+/// Claude Code is open before Mini. It starts `mini mcp` once, so that one waits for Mini instead of ending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mini_mcp_started_before_mini_connects_when_mini_opens() {
+    let profile = tempfile::tempdir().unwrap();
+    let mut client = Client::start(profile.path(), "Claude Code");
+    client.initialize().await;
+    assert!(client.tools().await.contains(&"mini_list_apps".to_string()));
+    let early = client.call("mini_list_apps").await;
+    assert_eq!(early["isError"], true);
+    assert!(early["content"][0]["text"].as_str().unwrap().contains("Mini is not running"), "{early}");
+
+    let (host, port) = start_host().await;
+    host.valid_tokens.lock().unwrap().push("tok".into());
+    saved(profile.path(), "claude-code", "tok");
+    write_runtime(profile.path(), port);
+    client.until_list_changed().await;
+    assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
+    assert!(host.connects.lock().unwrap().is_empty(), "it was approved before");
+}
+
+/// Mini was opened again, on another port, while its card for this agent waited.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_after_mini_started_again_connects() {
+    let host = Arc::new(Host::default());
+    *host.yes_after.lock().unwrap() = u32::MAX;
+    let (port, stop) = serve(&host).await;
+    let profile = tempfile::tempdir().unwrap();
+    write_runtime(profile.path(), port);
+    let mut client = Client::start(profile.path(), "Codex");
+    client.initialize().await;
+    client.call("mini_list_apps").await;
+    drop(stop);
+    let (port, _stop) = serve(&host).await;
+    write_runtime(profile.path(), port);
+    *host.yes_after.lock().unwrap() = 0;
+    client.until_list_changed().await;
+    assert_eq!(client.call("notes__create__v1").await["structuredContent"]["id"], "n_1");
 }
