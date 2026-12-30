@@ -227,3 +227,22 @@ it("a value that a program itself broke at the terminal's edge is taken out of b
   await open();
   expect(shown()).toContain("token=<covered>\n<covered>\nfine");
 });
+
+it("opens from Commands in this session with only the ones chosen there, and not while the lab is off", async () => {
+  await boot({ ...ON, labsCommandList: true });
+  await feed(ran("first", "one\r\n") + ran("second", "two\r\n") + ran("third", "three\r\n"));
+  const list = async () => { await press(by("button", "More")); await press(by('[role="menuitem"]', "Commands in this session")); await vi.waitFor(() => expect(by("button", "Select")).toBeDefined()); await press(by("button", "Select")); };
+  await list();
+  await press(document.querySelectorAll<HTMLElement>('.spanel [role="checkbox"]')[1]);
+  await press(by("button", "Save as a note…"));
+  await vi.waitFor(() => expect(dialog()).not.toBeNull());
+  await pause(20);
+  expect(ticks().map((t) => t.checked)).toEqual([false, true, false]);
+  expect(shown()).toMatch(/^```sh\nsecond\n```/);
+  expect(shown()).not.toMatch(/first|third/);
+  await press(button("Cancel"));
+  await settings({ labsCommandList: true });
+  await press(by("button", "Select"));
+  expect(by("button", "Save as a note…")).toBeUndefined();
+  expect(by("button", "Save as snippet…")).toBeDefined();
+});

@@ -32,6 +32,8 @@ export interface CommandsPanelProps {
   /** Open the snippet form with these commands; false when they were not taken (the person has been told why). */
   onSaveSnippet(commands: string[]): boolean;
   onCopySteps(commands: string[]): void;
+  /** Labs, Save a session as a note: the dialog with these ticked. Absent while that is off. */
+  onSaveNote?(ns: number[]): void;
   onClose(): void;
 }
 
@@ -119,6 +121,7 @@ export function CommandsPanel(p: CommandsPanelProps) {
       )}
       footer={selecting && <>
         <Button size="sm" disabled={!chosen.length} onClick={() => { p.onCopySteps(chosen); setTicked(null); }}>Copy as steps</Button>
+        {p.onSaveNote && <Button size="sm" disabled={!chosen.length} onClick={() => { p.onSaveNote?.([...ticked]); setTicked(null); }}>Save as a note…</Button>}
         <Button size="sm" kind="primary" disabled={!chosen.length} onClick={() => { if (p.onSaveSnippet(chosen)) setTicked(null); }}>Save as snippet…</Button>
       </>}>
       <div ref={list}>

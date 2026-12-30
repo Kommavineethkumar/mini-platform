@@ -2053,6 +2053,7 @@ export function App() {
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
     showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: () => { team.hide(); noteSteps.current?.hide(); }, offered: serving.offers,
+    saveNote: settingsRef.current.labsSessionNote ? (ns) => sessionNote.current?.these(ns) : undefined,
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({

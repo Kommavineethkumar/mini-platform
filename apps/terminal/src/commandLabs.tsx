@@ -66,6 +66,8 @@ export interface CommandLabsDeps {
   share: ((e: CmdEntry) => void) | undefined;
   /** The bar offers Open for this address already (servers.tsx). */
   offered(site: Site): boolean;
+  /** Save these commands of the session in front as a note. Absent while that lab is off. */
+  saveNote?: ((ns: number[]) => void) | undefined;
   /** A list opens, so what else stands at the right goes. */
   opening(): void;
 }
@@ -161,7 +163,7 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
       {sites && <SitesButton key={d.activeId} bus={bus} read={read} short={d.over} offered={d.offered} onOpen={(url) => now.current.openLink(url)} />}
       {errors && <ProblemsButton bus={bus} read={read} short={d.over} open={which === "problems"} inLine={() => !!d.session()?.errorsInLine} onPress={toggleErrors} />}
     </> : null,
-    panel: !shown || !d.activeId ? null : which === "commands" ? <CommandsPane key={d.activeId} {...frame} onFilter={canFilter ? openFilter : undefined} onShare={d.share} /> : <ProblemsPane key={d.activeId} {...frame} />,
+    panel: !shown || !d.activeId ? null : which === "commands" ? <CommandsPane key={d.activeId} {...frame} onFilter={canFilter ? openFilter : undefined} onShare={d.share} onNote={d.saveNote} /> : <ProblemsPane key={d.activeId} {...frame} />,
   };
 }
 
@@ -212,7 +214,7 @@ export async function putAtPrompt(pane: LiveSession, command: string, broadcasti
   return pane.pasteText(command);
 }
 
-function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undefined; onShare: ((e: CmdEntry) => void) | undefined }) {
+function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undefined; onShare: ((e: CmdEntry) => void) | undefined; onNote: ((ns: number[]) => void) | undefined }) {
   useLogs(p.bus);
   const opening = useOpening(p);
   const Panel = panels?.CommandsPanel;
@@ -260,6 +262,7 @@ function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undef
       onGo={go} onCopyCommand={(e) => void copy(e.command ?? "", "Copied")} onCopyOutput={copyOutput} onCopyBoth={copyBoth} onPutAtPrompt={(e) => void toPrompt(e)}
       {...(p.onShare ? { onShare: p.onShare } : {})}
       {...(p.onFilter ? { onFilterOutput: (e: CmdEntry) => { if (p.over) p.close(); p.onFilter?.(e); } } : {})}
+      {...(p.onNote ? { onSaveNote: (ns: number[]) => { if (p.over) p.close(); p.onNote?.(ns); } } : {})}
       onSaveSnippet={saveSnippet} onCopySteps={(c) => void copy(asSteps(c), `Copied ${c.length} ${c.length === 1 ? "step" : "steps"}`)} onClose={p.close} />
   );
 }

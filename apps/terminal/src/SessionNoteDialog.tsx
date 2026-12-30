@@ -17,6 +17,8 @@ export interface NoteSource {
   /** How wide the terminal is. */
   cols: number;
   shellIntegration: boolean;
+  /** Only these are ticked at first. */
+  only?: readonly number[];
 }
 
 const firstTitle = (): string => `Terminal session, ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`;
@@ -24,7 +26,7 @@ const firstTitle = (): string => `Terminal session, ${new Date().toLocaleDateStr
 export function SessionNoteDialog(p: { source: NoteSource; onSend(title: string, text: string): Promise<void>; onClose(): void }) {
   const { commands, hidden, screen, cols } = p.source;
   const [title, setTitle] = useState(firstTitle);
-  const [ticked, setTicked] = useState<ReadonlySet<number>>(() => new Set(commands.map((c) => c.id)));
+  const [ticked, setTicked] = useState<ReadonlySet<number>>(() => new Set(commands.map((c) => c.id).filter((id) => p.source.only?.includes(id) ?? true)));
   const [output, setOutput] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
