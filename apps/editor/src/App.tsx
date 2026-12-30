@@ -2999,8 +2999,8 @@ export function App() {
   /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
   const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
   onWatched.current = (listingMoved) => {
-    if (listingMoved) reloadTree(false);
-    void checkExternal();
+    if (listingMoved) reloadTree(true);
+    void checkExternal(true); // once more after a pass that is running: it may have looked before this change
     since.refresh();
     if (commits.on) commits.look(); else void git.refresh(); // one of them asks git for both
     branchFiles.look();

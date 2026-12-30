@@ -82,3 +82,19 @@ it("ends the watch on a folder once its last file is closed and it is collapsed"
   await vi.waitFor(() => expect(need(watchers.get(`${WORKSPACE}/src`)).off).toHaveBeenCalled());
   expect(need(watchers.get(WORKSPACE)).off).not.toHaveBeenCalled();
 });
+
+it("shows the last of two changes that came while the first was still being read", async () => {
+  await vi.waitFor(() => expect(watchers.size).toBe(1));
+  const w = need(watchers.get(WORKSPACE));
+  let release = () => {};
+  mocks.read.mockImplementationOnce(async () => disk.text); // what tells a change from the same text written again
+  mocks.read.mockImplementationOnce(async () => { const { text } = disk; await new Promise<void>((r) => { release = r; }); return text; });
+  disk = { text: "two", mtime: 2 };
+  w.cb([{ name: "a.txt", kind: "modified" }]);
+  await flush(450);
+  disk = { text: "three", mtime: 3 };
+  w.cb([{ name: "a.txt", kind: "modified" }]);
+  await flush(450);
+  release(); await flush(50);
+  expect(view().state.doc.toString()).toBe("three");
+});
