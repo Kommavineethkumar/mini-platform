@@ -2936,9 +2936,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const guide = useMemo(() => (templatesOn ? guideOf(rs.entries) : null), [templatesOn, rs.entries]);
   // Saving the session as a template (Session templates, Labs): its cards as they stand when the sheet opens.
   const [saveOpen, setSaveOpen] = useState(false);
-  // It keeps the lanes on the board, and each card starts in the lane that shows it.
+  // It keeps the lanes on the board, and each card starts in the lane that shows it. Only cards this person's board shows: the
+  // template is for the whole workspace, so what lies face down, at another table or hidden by the host stays out of it.
   const saveLanes = useMemo(() => (saveOpen ? shapeOf(rs.entries, opening.kind) : undefined), [saveOpen, rs.entries, opening.kind]);
-  const saveCards = useMemo(() => (saveOpen ? rs.entries.flatMap((e) => (e.value.t === "card" ? [{ lane: laneShownIn(layoutOf(rs.entries, opening.kind), e.value.lane), text: e.value.text }] : [])) : []), [saveOpen, rs.entries, opening.kind]);
+  const saveCards = useMemo(() => (saveOpen ? unparked.flatMap((e) => (e.value.t === "card" ? [{ lane: laneShownIn(layoutOf(rs.entries, opening.kind), e.value.lane), text: e.value.text }] : [])) : []), [saveOpen, unparked, rs.entries, opening.kind]);
   // Warm-ups (Labs, warmup.ts): Creative's own `labsWarmups` setting, followed live. One warm-up at a time, live for
   // everyone, its answers one entry per person; when it is over its result goes on the board as a card.
   const warmLabOn = useWarmupLab();
@@ -5976,7 +5977,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {commandsOn && room && !loading && <SessionCommands build={buildCommands} cardText={focusLabel} keys={commandKeys} asked={commandsAsked} />}
       {launchOn && launchOpen && (() => {
         const ran = live?.snapshot().state;
-        return <LaunchSheet session={opening.session} title={opening.title} kind={kind} entries={rs.entries} me={me} host={ran?.host ?? null}
+        return <LaunchSheet session={opening.session} title={opening.title} kind={kind} entries={unparked} me={me} host={ran?.host ?? null}
           hidden={veiled} day={ran?.startedAt ?? Date.now()} onClose={() => setLaunchOpen(false)} />;
       })()}
       {history.on && historyOpen && (

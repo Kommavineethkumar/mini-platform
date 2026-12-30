@@ -95,6 +95,18 @@ describe("writing round", () => {
     expect(items().some((i) => i.textContent?.includes("Writing round"))).toBe(false);
   });
 
+  it("keeps them out of a template made of the session meanwhile, which the whole workspace would read", async () => {
+    const now = Date.now();
+    await open({ labsRound: true, labsTemplates: true }, roundRows(now - 10_000, now + 60_000));
+    const press = async (find: () => HTMLElement | undefined) => { const el = find(); if (!el) throw new Error(`Not in the menu: ${items().map((i) => i.textContent).join(", ")}`); await act(() => { el.click(); }); };
+    await press(() => root.querySelector<HTMLElement>('button[aria-label="More"]') ?? undefined);
+    await press(() => items().find((i) => i.textContent?.includes("More for this session")));
+    await press(() => items().find((i) => i.textContent?.includes("Save as a template")));
+    const sheet = [...document.body.querySelectorAll('[role="dialog"]')].map((d) => d.textContent).join("");
+    expect(sheet).toContain("Save template");
+    expect([sheet.includes("Written before"), sheet.includes("My own idea"), sheet.includes("Ben's quiet idea")]).toEqual([true, true, false]);
+  });
+
   it("keeps other people's new cards face down in a pile, and shows your own and older ones", async () => {
     const now = Date.now();
     await open({ labsRound: true }, roundRows(now - 10_000, now + 60_000));
