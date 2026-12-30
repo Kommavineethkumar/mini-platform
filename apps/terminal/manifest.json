@@ -215,8 +215,8 @@
     },
     {
       "id": "terminal.task.run.v1",
-      "title": "Run a long project command",
-      "description": "Use this for a command that takes long or keeps running, like a build or a server. Runs one command, such as \"npm test\", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
+      "title": "Run a shell command",
+      "description": "Use this for anything a shell does: pipes, &&, redirects, several steps on one line, a build, a test run or a server. Runs one line in a terminal session of its own that is named after it. The answer has the exit code and the output when the command ends in time (state finished); when it says running, output is the latest it printed: follow it with terminal.task.follow.v1 and the mark returned here. For a server, set waitSeconds to 0. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
       "input": {
         "type": "object",
         "properties": {
@@ -224,24 +224,26 @@
           "cwd": { "type": "string", "maxLength": 4096, "description": "Folder to run in. Defaults to the workspace folder." },
           "sessionId": { "type": "string", "maxLength": 200, "description": "The session an earlier run of this command used." },
           "earlier": { "type": "string", "minLength": 1, "maxLength": 16384, "description": "The command that session was started for, when it is not this one. The session then takes this command's name." },
-          "onlyThere": { "type": "boolean", "description": "Run in that session or not at all: started is then false and why says busy or closed." }
+          "onlyThere": { "type": "boolean", "description": "Run in that session or not at all: started is then false and why says busy or closed." },
+          "waitSeconds": { "type": "integer", "minimum": 0, "maximum": 55, "description": "Wait up to this long for it to finish and answer with its result. Left out, an agent waits 30 and an app does not wait." }
         },
         "required": ["command"],
         "additionalProperties": false
       },
       "output": {
         "type": "object",
-        "properties": { "started": { "type": "boolean" }, "why": { "type": "string", "enum": ["busy", "closed"] }, "sessionId": { "type": "string" }, "mark": { "type": "string" }, "cwd": { "type": "string" }, "shellIntegration": { "type": "boolean" }, "reused": { "type": "boolean" } },
+        "properties": { "started": { "type": "boolean" }, "why": { "type": "string", "enum": ["busy", "closed"] }, "sessionId": { "type": "string" }, "mark": { "type": "string" }, "cwd": { "type": "string" }, "shellIntegration": { "type": "boolean" }, "reused": { "type": "boolean" }, "state": { "type": "string", "enum": ["running", "finished", "closed"] }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" } },
         "required": ["started", "sessionId", "mark", "cwd", "shellIntegration", "reused"]
       },
       "sideEffect": "external",
       "handler": "worker",
+      "timeoutMs": 70000,
       "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session of its own" }
     },
     {
       "id": "terminal.task.follow.v1",
       "title": "Follow a project command",
-      "description": "Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. state is running, finished (with its exit code and the end of what it printed) or closed (the session is gone).",
+      "description": "Waits up to waitSeconds (default 30, at most 55) for a command started with terminal.task.run.v1 to finish. state is running (with the latest it printed), finished (with its exit code and the end of what it printed) or closed (the session is gone).",
       "input": {
         "type": "object",
         "properties": {

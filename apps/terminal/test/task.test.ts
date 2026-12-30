@@ -99,6 +99,48 @@ describe("terminal.task.run.v1", () => {
   });
 });
 
+describe("terminal.task.run.v1 with waitSeconds", () => {
+  it("answers with the exit code and the output when the command ends in time", async () => {
+    vi.useFakeTimers();
+    const h = host([{ ...free }]);
+    const p = run({ command: "npm test", sessionId: "pty_1", waitSeconds: 30 }, h.ctx);
+    await vi.advanceTimersByTimeAsync(100);
+    h.sessions = [{ ...free, commandsEnded: 4, lastExitCode: 2 }];
+    h.text = "$ npm test\nboom\n"; h.bytes = 160;
+    await vi.advanceTimersByTimeAsync(400);
+    expect(await p).toMatchObject({ started: true, sessionId: "pty_1", mark: "3:100", state: "finished", exitCode: 2, output: "$ npm test\nboom" });
+  });
+
+  it("says it is still running when the wait is over, with the mark to follow it by", async () => {
+    vi.useFakeTimers();
+    const h = host([{ ...free }]);
+    const p = run({ command: "npm test", sessionId: "pty_1", waitSeconds: 1 }, h.ctx);
+    h.sessions = [{ ...free, commandRunning: true }];
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await p).toMatchObject({ started: true, mark: "3:100", state: "running", exitCode: null });
+  });
+
+  it("waits for an agent that does not say, and not when it asks for 0", async () => {
+    vi.useFakeTimers();
+    for (const actor of [{ kind: "agent", runId: "r", appId: "a" }, { kind: "external", agentId: "e", name: "E" }] as const) {
+      const h = host([{ ...free }]);
+      const ctx = { ...h.ctx, actor } as WorkerCtx;
+      const p = run({ command: "npm test", sessionId: "pty_1" }, ctx);
+      await vi.advanceTimersByTimeAsync(100);
+      h.sessions = [{ ...free, commandsEnded: 4, lastExitCode: 0 }];
+      await vi.advanceTimersByTimeAsync(400);
+      expect(await p).toMatchObject({ state: "finished", exitCode: 0 });
+      expect(await run({ command: "npm test", sessionId: "pty_1", waitSeconds: 0 }, { ...host([{ ...free }]).ctx, actor } as WorkerCtx)).not.toHaveProperty("state");
+    }
+  });
+
+  it("returns at once without it, and refuses a wait that is not a number", async () => {
+    const h = host([{ ...free }]);
+    expect(await run({ command: "npm test", sessionId: "pty_1" }, h.ctx)).not.toHaveProperty("state");
+    expect(parseTask({ command: "a", waitSeconds: "2" }).ok).toBe(false);
+  });
+});
+
 describe("terminal.task.follow.v1", () => {
   it("waits for the end and hands over this command's output and exit code only", async () => {
     vi.useFakeTimers();
@@ -116,6 +158,11 @@ describe("terminal.task.follow.v1", () => {
     const p = follow({ sessionId: "pty_1", mark: "3:100", waitSeconds: 55 }, h.ctx);
     await vi.advanceTimersByTimeAsync(56_000);
     expect(await p).toMatchObject({ state: "running", exitCode: null });
+    h.text = "$ npm test\nOverwrite? (y/n)"; h.bytes = 160;
+    expect(await follow({ sessionId: "pty_1", mark: "3:100", waitSeconds: 0 }, h.ctx)).toEqual({ state: "running", exitCode: null, output: "$ npm test\nOverwrite? (y/n)", truncated: false });
+    h.bytes = 100_000;
+    expect(await follow({ sessionId: "pty_1", mark: "3:100", waitSeconds: 0 }, h.ctx)).toMatchObject({ state: "running", output: "Overwrite? (y/n)" });
+    expect(h.of("snapshot").at(-1)).toEqual({ id: "pty_1", maxBytes: 4096 });
     expect(h.of("list").length).toBeLessThan(95);
   });
   it("says the session is closed", async () => {

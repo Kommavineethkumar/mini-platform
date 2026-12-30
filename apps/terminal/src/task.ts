@@ -8,6 +8,8 @@ import { hasControl, RUN_WAIT, RUN_WAIT_MAX } from "./run";
 export const SCROLLBACK_MAX = 1024 * 1024;
 /** The end of the output that is handed over: a failure's own words are near the end, and more than this is a log. */
 export const TASK_OUTPUT_BYTES = 256 * 1024;
+/** The end of what a command still running has printed: enough to see where it is, small enough to ask for again. */
+export const RUNNING_OUTPUT_BYTES = 4 * 1024;
 /** Ctrl+E, a space, Ctrl+U: the whole line at the prompt goes, wherever the caret is, without a bell on an empty one. */
 export const CLEAR_LINE = "\x05 \x15";
 const NAME_MAX = 80;
@@ -29,10 +31,10 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 const extra = (o: Record<string, unknown>, known: readonly string[]) => { const x = Object.keys(o).filter((k) => !known.includes(k)); return x.length ? `Unknown input: ${x.join(", ")}.` : null; };
 const record = (raw: unknown): Record<string, unknown> | null => (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null);
 
-export function parseTask(raw: unknown): Parsed<{ command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere: boolean }> {
+export function parseTask(raw: unknown, unsaid = 0): Parsed<{ command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere: boolean; waitSeconds: number }> {
   const o = record(raw);
   if (!o) return { ok: false, error: "Input must be an object with a command." };
-  const no = extra(o, ["command", "cwd", "sessionId", "earlier", "onlyThere"]);
+  const no = extra(o, ["command", "cwd", "sessionId", "earlier", "onlyThere", "waitSeconds"]);
   if (no) return { ok: false, error: no };
   if (typeof o.command !== "string" || !o.command.trim()) return { ok: false, error: "command must be a non-empty string." };
   if (hasControl(o.command)) return { ok: false, error: "command must be a single line of plain text, without newlines or control characters." };
@@ -42,7 +44,8 @@ export function parseTask(raw: unknown): Parsed<{ command: string; cwd?: string;
   if (o.earlier !== undefined && (typeof o.earlier !== "string" || !o.earlier.trim() || o.earlier.length > MAX_INPUT_CHARS || !o.sessionId)) return { ok: false, error: "earlier must be the command that session ran, given with its sessionId." };
   if (o.onlyThere !== undefined && typeof o.onlyThere !== "boolean") return { ok: false, error: "onlyThere must be true or false." };
   if (o.onlyThere === true && !o.sessionId) return { ok: false, error: "onlyThere needs the sessionId it is about." };
-  return { ok: true, value: { onlyThere: o.onlyThere === true, command: o.command.trim(), ...(typeof o.cwd === "string" ? { cwd: o.cwd } : {}), ...(o.sessionId ? { sessionId: o.sessionId as string } : {}), ...(o.earlier ? { earlier: o.earlier as string } : {}) } };
+  if (o.waitSeconds !== undefined && (typeof o.waitSeconds !== "number" || !Number.isFinite(o.waitSeconds))) return { ok: false, error: "waitSeconds must be a number." };
+  return { ok: true, value: { waitSeconds: Math.min(RUN_WAIT_MAX, Math.max(0, (o.waitSeconds as number | undefined) ?? unsaid)), onlyThere: o.onlyThere === true, command: o.command.trim(), ...(typeof o.cwd === "string" ? { cwd: o.cwd } : {}), ...(o.sessionId ? { sessionId: o.sessionId as string } : {}), ...(o.earlier ? { earlier: o.earlier as string } : {}) } };
 }
 
 export function parseFollow(raw: unknown): Parsed<{ sessionId: string; mark: string; waitSeconds: number }> {

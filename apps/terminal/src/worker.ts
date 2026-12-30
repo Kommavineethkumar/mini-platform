@@ -2,9 +2,9 @@
 import type { PtySession } from "@mini/sdk";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { parseInput, utf8Bytes } from "./input";
-import { parseRun, runTail } from "./run";
+import { parseRun, RUN_WAIT, runTail } from "./run";
 import { agentSummary } from "./agents";
-import { afterCommand, CLEAR_LINE, type Mark, markOf, parseFollow, parseMark, parseTask, reusable, SCROLLBACK_MAX, TASK_OUTPUT_BYTES, taskName } from "./task";
+import { afterCommand, CLEAR_LINE, type Mark, markOf, parseFollow, parseMark, parseTask, reusable, RUNNING_OUTPUT_BYTES, SCROLLBACK_MAX, TASK_OUTPUT_BYTES, taskName } from "./task";
 import { sessionsWidget, toView } from "./sessions";
 import { sessionsScreen } from "./launcherScreen";
 import { WORK_KEY } from "./atwork/key";
@@ -18,7 +18,7 @@ export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; lastExitCode?: number | null; busy?: boolean; agent?: ReturnType<typeof agentSummary> }[] } };
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
   "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
-  "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere?: boolean }; output: TaskStart };
+  "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere?: boolean; waitSeconds?: number }; output: TaskStart & Partial<TaskLook> };
   "terminal.task.follow.v1": { input: { sessionId: string; mark: string; waitSeconds?: number }; output: TaskLook };
   "terminal.session.open.v1": { input: { sessionId: string }; output: { shown: boolean } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
@@ -62,6 +62,33 @@ async function atWork(ctx: Pick<WorkerCtx, "cap"> & { settings?: Record<string, 
 function stands(s: RunLook, ended: boolean): { busy?: boolean; lastExitCode?: number | null } {
   if (ended || (s.shellIntegration !== true && s.commandRunning !== true)) return {};
   return { busy: s.commandRunning === true, lastExitCode: typeof s.lastExitCode === "number" ? s.lastExitCode : null };
+}
+
+/** Waits for the first command after `mark` in a session to end, at most `waitSeconds`. */
+async function followed(ctx: Pick<WorkerCtx, "cap">, sessionId: string, mark: Mark, waitSeconds: number): Promise<TaskLook> {
+  const start = Date.now();
+  // What the session printed since the mark: the last `most` bytes of it.
+  const since = async (s: RunLook, most: number) => {
+    const bytes = await printed(ctx, sessionId), full = bytes >= SCROLLBACK_MAX;
+    const fresh = full ? most : Math.max(1, bytes - mark.bytes);
+    const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id: sessionId, maxBytes: Math.min(most, fresh) });
+    const cut = afterCommand(String(snap?.text ?? ""), toView(s).title, full || fresh > most);
+    return { output: cut.text, truncated: cut.truncated };
+  };
+  for (;;) {
+    const s = (await listed(ctx)).find((x) => String(x.id) === sessionId);
+    if (!s || toView(s).ended) return { state: "closed", exitCode: null, output: "", truncated: false };
+    if (endedCount(s) > mark.ended) {
+      // Only the first command after the mark is this one; when more have run since, the exit code is no longer its own.
+      const exitCode = endedCount(s) === mark.ended + 1 && typeof s.lastExitCode === "number" ? s.lastExitCode : null;
+      return { state: "finished", exitCode, ...(await since(s, TASK_OUTPUT_BYTES)) };
+    }
+    const spent = Date.now() - start, left = waitSeconds * 1000 - spent;
+    // Its latest words, so a question it waits on or a step it is stuck at can be seen.
+    if (left <= 0) return { state: "running", exitCode: null, ...(await since(s, RUNNING_OUTPUT_BYTES)) };
+    // Quick at first, for the commands that end at once, then once a second.
+    await pause(Math.min(left, spent < 3_000 ? 150 : spent < 15_000 ? 500 : 1_000));
+  }
 }
 
 export default defineWorker<TerminalActions>({
@@ -154,9 +181,11 @@ export default defineWorker<TerminalActions>({
   // Labs "Run and fix" (the Editor): one project command in a session of its own, named after it. The next run says which session
   // that was and takes it again, unless it is running something now, has moved to another folder or was started for something else.
   async "terminal.task.run.v1"(input, ctx) {
-    const p = parseTask(input);
+    // An agent reads the result next, so it waits unless it says otherwise. An app follows the command itself.
+    const agent = ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+    const p = parseTask(input, agent ? RUN_WAIT : 0);
     if (!p.ok) throw new Error(p.error);
-    const { command, cwd, sessionId, earlier, onlyThere } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
+    const { command, cwd, sessionId, earlier, onlyThere, waitSeconds } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
     const size = { cols: 120, rows: 30 };
     const before = sessionId ? (await listed(ctx)).find((x) => String(x.id) === sessionId) : undefined;
     let s = before && reusable(before, earlier ? taskName(earlier) : name) ? before : undefined;
@@ -179,7 +208,10 @@ export default defineWorker<TerminalActions>({
     ctx.log(`terminal.task.run session=${id} reused=${reused} bytes=${utf8Bytes(command)}`);
     // Whatever is half typed at the prompt goes first (the shell keeps it, Ctrl+Y brings it back), so the line is the command alone.
     await ctx.cap("host.pty", "write", { id, data: `${reused ? CLEAR_LINE : ""}${command}\r` });
-    return { started: true, sessionId: id, mark: markOf(mark), cwd: String((s as { startCwd?: unknown }).startCwd ?? s.cwd ?? ""), shellIntegration: s.shellIntegration === true, reused };
+    const integrated = s.shellIntegration === true;
+    // Without shell integration the end is never told, so there is nothing to wait for.
+    const look = waitSeconds > 0 && integrated ? await followed(ctx, id, mark, waitSeconds) : {};
+    return { started: true, sessionId: id, mark: markOf(mark), cwd: String((s as { startCwd?: unknown }).startCwd ?? s.cwd ?? ""), shellIntegration: integrated, reused, ...look };
   },
 
   async "terminal.task.follow.v1"(input, ctx) {
@@ -187,24 +219,7 @@ export default defineWorker<TerminalActions>({
     if (!p.ok) throw new Error(p.error);
     const { sessionId, waitSeconds } = p.value, mark = parseMark(p.value.mark);
     if (!mark) throw new Error("mark must be the one terminal.task.run.v1 returned.");
-    const start = Date.now(), none = { exitCode: null, output: "", truncated: false };
-    for (;;) {
-      const s = (await listed(ctx)).find((x) => String(x.id) === sessionId);
-      if (!s || toView(s).ended) return { state: "closed", ...none };
-      if (endedCount(s) > mark.ended) {
-        // Only the first command after the mark is this one; when more have run since, the exit code is no longer its own.
-        const bytes = await printed(ctx, sessionId), full = bytes >= SCROLLBACK_MAX;
-        const fresh = full ? TASK_OUTPUT_BYTES : Math.max(1, bytes - mark.bytes);
-        const snap = await ctx.cap<{ text?: unknown } | null>("host.pty", "snapshot", { id: sessionId, maxBytes: Math.min(TASK_OUTPUT_BYTES, fresh) });
-        const exitCode = endedCount(s) === mark.ended + 1 && typeof s.lastExitCode === "number" ? s.lastExitCode : null;
-        const cut = afterCommand(String(snap?.text ?? ""), toView(s).title, full || fresh > TASK_OUTPUT_BYTES);
-        return { state: "finished", exitCode, output: cut.text, truncated: cut.truncated };
-      }
-      const spent = Date.now() - start, left = waitSeconds * 1000 - spent;
-      if (left <= 0) return { state: "running", ...none };
-      // Quick at first, for the commands that end at once, then once a second.
-      await pause(Math.min(left, spent < 3_000 ? 150 : spent < 15_000 ? 500 : 1_000));
-    }
+    return followed(ctx, sessionId, mark, waitSeconds);
   },
 
   async "terminal.session.open.v1"(input, ctx) {
