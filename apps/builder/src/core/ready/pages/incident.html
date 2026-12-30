@@ -187,6 +187,17 @@ function tell(i, text, state, who, more) {
 }
 const WORDS = { "Looking into it": "Still looking into it.", "Found the cause": "The cause is found.", "Fix is in place": "The fix is in place. Watching if it holds.", Over: "It is over. Everything works again." };
 
+/** Words that are typed and not sent stay with their incident: another one can begin, or be looked at, while somebody writes. */
+const typed = new Map();
+let wordsOf = "";
+function keepWords(id) {
+  if (id === wordsOf) return;
+  typed.set(wordsOf, $("post-text").value);
+  $("post-text").value = typed.get(id) || "";
+  wordsOf = id;
+}
+$("post-text").addEventListener("input", () => { const i = current(); if (i) save("open", i.id); });
+
 function drawNow() {
   const i = current(), going = open(), backs = past().filter((x) => x.review && !isHeld(x));
   $("calm").hidden = !!i;
@@ -196,6 +207,7 @@ function drawNow() {
     ...[...going, ...(going.length ? [] : backs)].map((x) => { const el = button(isOver(x) ? `Look back ${whenIn(x.review)}: ${short(x.title)}` : short(x.title), "", () => openIncident(x.id), `run ${x.id}`); el.setAttribute("aria-pressed", String(x.id === i?.id)); return el; }),
     i && isOver(i) && button(going.length ? "" : "Back to now", "quiet", () => { save("open", ""); redraw(); }, "back"),
   ].filter((x) => x && x.textContent) : []));
+  keepWords(i?.id || "");
   if (!i) {
     const last = past()[0];
     $("calm-since").textContent = last ? `Since ${whenIn(endOf(last))}, when “${short(last.title)}” was over` : "When something breaks, press the button. Everybody then sees who is on it.";
@@ -312,7 +324,7 @@ function drawPast() {
 function openIncident(id) { save("open", id); show("now"); scrollTo(0, 0); }
 function openRecord(table, r) { openIncident(table === "incidents" ? r.id : r.incident); }
 function newIncident() {
-  edit("incidents", { given: { level: "Part of it is down", start: now(), every: 30, lead: me() }, title: "Something is wrong", why: "Two lines are enough. Everybody who uses this app sees it at once.", then: (i) => { $("post-text").value = ""; openIncident(i.id); $("post-text").focus(); } });
+  edit("incidents", { given: { level: "Part of it is down", start: now(), every: 30, lead: me() }, title: "Something is wrong", why: "Two lines are enough. Everybody who uses this app sees it at once.", then: (i) => { openIncident(i.id); $("post-text").focus(); } });
   only("title", "level", "affects", "lead", "every", "start");
 }
 $("new").addEventListener("click", newIncident);

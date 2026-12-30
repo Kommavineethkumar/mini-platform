@@ -4,6 +4,7 @@ import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { composePage, type ReadyPage } from "../src/core/ready/made";
 import frontdesk from "../src/core/ready/pages/frontdesk";
+import incident from "../src/core/ready/pages/incident";
 import jobs from "../src/core/ready/pages/jobs";
 import runsheet from "../src/core/ready/pages/runsheet";
 import starters from "../src/core/ready/pages/starters";
@@ -34,8 +35,9 @@ const hands = (win: Window) => {
     if (!el) throw new Error(`Nothing to tick: ${words}`);
     el.click(); await drawn();
   };
+  const type = async (at: string, words: string) => { const el = every(at)[0]; el.value = words; (el as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new win.Event("input", { bubbles: true })); await drawn(); };
   const { kept, said } = win as unknown as { kept: Record<string, Table>; said(key: string): unknown };
-  return { text, press, fill, tick, kept, said };
+  return { text, press, fill, tick, type, kept, said };
 };
 const ago = (minutes: number) => { const d = new Date(Date.now() - minutes * 60_000); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 
@@ -103,6 +105,27 @@ describe("New starters", () => {
       await fill({ start: inDays(2) });
       expect(kept.steps.get(desk.id)?.due).toBe(inDays(0));
       expect(kept.steps.get(lunch.id)?.due).toBe(inDays(2));
+    });
+  });
+});
+
+describe("Incidents", () => {
+  it("what somebody writes stays with its incident when another one begins", async () => {
+    await use(incident, async ({ kept, press, text, type }) => {
+      const mail = kept.incidents.add({ title: "Mail is slow", start: ago(40), state: "Looking into it" });
+      await drawn();
+      await type("#post-text", "The queue is long");
+      // Ana's comes in meanwhile, and it began later.
+      const shop = kept.incidents.add({ title: "The shop is down", start: ago(1), state: "Looking into it" });
+      await drawn();
+      expect(text("#one-name")).toBe("Mail is slow");
+      await press("The shop is down");
+      await type("#post-text", "Nobody can pay");
+      await press("Mail is slow");
+      await press("Tell everybody");
+      await press("The shop is down");
+      await press("Tell everybody");
+      expect(kept.updates.all().map((u) => [u.incident, u.text]).sort()).toEqual([[mail.id, "The queue is long"], [shop.id, "Nobody can pay"]].sort());
     });
   });
 });
