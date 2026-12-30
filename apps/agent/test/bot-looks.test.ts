@@ -185,6 +185,20 @@ describe("one look", () => {
     expect(r.s.told).toEqual([[UPDATE.title]]);
   });
 
+  it("tells them at the next look when the card could not be shown, once", async () => {
+    const r = rig();
+    const tell = r.deps.tell;
+    r.deps.tell = async () => { throw new Error("the host did not take it"); };
+    expect((await r.look()).outcome).toBe("brought");
+    r.deps.tell = tell;
+    r.s.now += 15 * 60_000;
+    await r.look();
+    expect(r.s.told).toEqual([[UPDATE.title]]);
+    r.s.now += 15 * 60_000;
+    await r.look();
+    expect(r.s.told).toHaveLength(1);
+  });
+
   it("keeps the day's limit: no call that does not fit, and the change is still there tomorrow", async () => {
     const m = { input: 1, output: 5 } as Loose;
     const ask = lookAskUsd(m), run = lookRunUsd(m);

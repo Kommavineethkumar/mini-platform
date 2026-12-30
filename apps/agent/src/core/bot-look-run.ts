@@ -8,7 +8,7 @@ import {
   type BotLooks, comingUp, compareLook, gather, isQuiet, localClock, lookHoursOpen, lookPrompt, lookQuestion, looksOf, nextOpenAt, readLookAnswer, type Seen,
 } from "./bot-looks";
 import { jobDueNow, jobNow, readBotJobs } from "./bot-jobs";
-import { type Added, addBotUpdate, type BotUpdate, parseUpdate, readBotUpdates, takeDueUpdates } from "./bot-updates";
+import { type Added, addBotUpdate, type BotUpdate, parseUpdate, giveBackUpdates, readBotUpdates, takeDueUpdates } from "./bot-updates";
 import { askDiagnosis } from "./diagnose";
 import type { AgentSettings } from "./settings";
 import { updateKvAtomic } from "./store";
@@ -145,8 +145,8 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   // (a look the person asked for comes to them where they asked: the view that pressed it shows it)
   const tellDue = async () => {
     if (!o.asked && !(await d.mayTell())) return;
-    const due = await takeDueUpdates(d.kv, bot.id, d.now()).catch(() => []);
-    if (due.length && !o.asked) await d.tell(due).catch(() => undefined);
+    const taken = d.now(), due = await takeDueUpdates(d.kv, bot.id, taken).catch(() => []);
+    if (due.length && !o.asked) await d.tell(due).catch(() => giveBackUpdates(d.kv, bot.id, due, taken).catch(() => undefined));
   };
   await tellDue();
 

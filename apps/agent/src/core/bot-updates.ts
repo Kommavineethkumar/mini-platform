@@ -129,13 +129,27 @@ export const setBotUpdate = (kv: KvStore, botId: string, id: string, patch: { st
     return { list: list.map((u) => (u.id === id ? next : u)), out: next };
   });
 
-/** The updates that came due, marked as told in the same write, so two looks never both tell them. Newest first. */
+/** The updates that came due, as they were, and marked as told in the same write, so two looks never both tell them. Newest first. */
 export const takeDueUpdates = (kv: KvStore, botId: string, now: number): Promise<BotUpdate[]> =>
   change<BotUpdate[]>(kv, botId, (list) => {
     const due = list.filter((u) => isDue(u, now));
     if (!due.length) return { out: [] };
     const ids = new Set(due.map((u) => u.id));
     return { list: list.map((u) => (ids.has(u.id) ? { ...u, cameAt: now } : u)), out: due };
+  });
+
+/** The ones `takeDueUpdates` gave at `now` did not reach the person after all: they are due again. */
+export const giveBackUpdates = (kv: KvStore, botId: string, due: readonly BotUpdate[], now: number): Promise<void> =>
+  change<void>(kv, botId, (list) => {
+    const was = new Map(due.map((u) => [u.id, u.cameAt]));
+    return {
+      list: list.map((u) => {
+        if (!was.has(u.id) || u.cameAt !== now) return u;
+        const { cameAt: _now, ...rest } = u, before = was.get(u.id);
+        return before === undefined ? rest : { ...rest, cameAt: before };
+      }),
+      out: undefined,
+    };
   });
 
 /**
