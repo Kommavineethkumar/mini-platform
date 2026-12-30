@@ -4,7 +4,7 @@
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
 import { isStill } from "@mini/sdk/undo";
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
-import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal, standsAt } from "./core";
+import { assigneeKind, bare, cutTo, groupByColumn, isAssignedTo, isBotTask, moveLocal, standsAt } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { boardIsFull, boardOrNothing, type Kept, layOut, partKey, readKept, withOdd } from "./boardParts";
@@ -371,7 +371,7 @@ function milestonesWithProgress(s: PersonalState): Milestone[] {
 }
 const milestoneTitleOk = (t: unknown): string => {
   if (typeof t !== "string" || !t.trim()) throw invalid('A milestone needs a "title".');
-  return t.trim().slice(0, 120);
+  return cutTo(t.trim(), 120);
 };
 const dueDayOk = (d: unknown): string | null => {
   if (d === undefined || d === null || d === "") return null;
@@ -384,7 +384,7 @@ const notDecisions = () => Object.assign(new Error("Decision records belong to o
 
 const titleOk = (t: unknown): string => {
   if (typeof t !== "string" || !t.trim()) throw Object.assign(new Error('"title" is required.'), { code: "invalid_input" });
-  return t.trim().slice(0, 200);
+  return cutTo(t.trim(), 200);
 };
 
 /** The board's owner, as a writer of a task (the Agent's `PERSONAL_OWNER`). */
@@ -582,7 +582,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const column = columnOf(t.column) ?? PERSONAL_COLUMNS[0].id;
       const task = makeTask(ws, nextId(s, now), now, {
         title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
-        notes: typeof t.notes === "string" ? t.notes.slice(0, 10_000) : "",
+        notes: typeof t.notes === "string" ? cutTo(t.notes, 10_000) : "",
         ...assigneeOf(t.assignee, t.assigneeLabel), due: dueOk(t.due) ?? null, labels: t.labels ?? [],
         fields: personalFields({}, t.fields), via: t.via ?? null, writtenBy: [writer],
         ...(milestoneRef(s, t.milestoneId) ? { milestoneId: milestoneRef(s, t.milestoneId) } : {}),
@@ -604,7 +604,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const next: Task = {
         ...cur,
         ...(p.title !== undefined ? { title: titleOk(p.title) } : {}),
-        ...(p.notes !== undefined ? { notes: String(p.notes).slice(0, 10_000) } : {}),
+        ...(p.notes !== undefined ? { notes: cutTo(String(p.notes), 10_000) } : {}),
         ...assigneeOf(p.assignee, p.assigneeLabel),
         ...(p.due !== undefined ? { due: dueOk(p.due) ?? null } : {}),
         ...(p.labels !== undefined ? { labels: p.labels } : {}),
@@ -680,7 +680,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
         const column = columnOf(t.column) ?? FIRST_COLUMN;
         const task = makeTask(ws, nextId(s, now), now, {
           title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
-          notes: t.notes.slice(0, 10_000), due: dueOk(t.due) ?? null, fields: personalFields({}, t.fields), milestoneId: milestone.id, writtenBy: [writer],
+          notes: cutTo(t.notes, 10_000), due: dueOk(t.due) ?? null, fields: personalFields({}, t.fields), milestoneId: milestone.id, writtenBy: [writer],
         });
         s.tasks.push(task);
         return task.id;
@@ -706,7 +706,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       s.seq += 1;
       const made: Milestone = {
         id: `ms_${now.toString(36)}${s.seq.toString(36).padStart(3, "0")}`, workspaceId: bare(ws), projectId: null, title: milestoneTitleOk(m.title),
-        description: typeof m.description === "string" ? m.description.slice(0, 2000) : "", dueDate: dueDayOk(m.dueDate), status: "open", createdAt: now, updatedAt: now,
+        description: typeof m.description === "string" ? cutTo(m.description, 2000) : "", dueDate: dueDayOk(m.dueDate), status: "open", createdAt: now, updatedAt: now,
       };
       s.milestones = [...(s.milestones ?? []), made];
       return withProgress(s, made);
@@ -718,7 +718,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const next: Milestone = {
         ...cur,
         ...(p.title !== undefined ? { title: milestoneTitleOk(p.title) } : {}),
-        ...(p.description !== undefined ? { description: String(p.description).slice(0, 2000) } : {}),
+        ...(p.description !== undefined ? { description: cutTo(String(p.description), 2000) } : {}),
         ...(p.dueDate !== undefined ? { dueDate: dueDayOk(p.dueDate) } : {}),
         ...(p.status !== undefined ? { status: p.status } : {}),
         updatedAt: now,
@@ -766,7 +766,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const text = typeof body === "string" ? body.trim() : "";
       if (!text) throw Object.assign(new Error('"body" is required.'), { code: "invalid_input" });
       s.seq += 1;
-      const c: Comment = { id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via ?? null, body: text.slice(0, 4000), createdAt: now };
+      const c: Comment = { id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via ?? null, body: cutTo(text, 4000), createdAt: now };
       s.comments.push(c);
       t.commentCount += 1;
       return c;
@@ -808,7 +808,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       if (extra.host && (from === "claimed" || from === "running") && t.work.host && t.work.host !== extra.host) return false;
       // a claim names its driver; so does a report waiting for its owner (the held report is that run's, `hold`)
       const claim = (to === "claimed" || to === "running") && extra.host ? { host: extra.host, claimedAt: now } : to === "waiting_owner" && extra.wait === "result" && extra.host ? { host: extra.host } : {};
-      t.work = { state: to, ...claim, ...(to === "waiting_owner" ? { wait: extra.wait ?? "start" } : {}), ...(extra.error && (to === "failed" || to === "waiting_owner") ? { error: extra.error.slice(0, 500) } : {}) };
+      t.work = { state: to, ...claim, ...(to === "waiting_owner" ? { wait: extra.wait ?? "start" } : {}), ...(extra.error && (to === "failed" || to === "waiting_owner") ? { error: cutTo(extra.error, 500) } : {}) };
       t.updatedAt = now;
       return true;
     }),
@@ -828,7 +828,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     report: (id, body, from, via) => change((s, now) => {
       const t = find(s, id);
       s.seq += 1;
-      s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via.slice(0, 60), from, fromName: via.slice(0, 60), body: body.trim().slice(0, 4000) || "Done.", createdAt: now });
+      s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: via.slice(0, 60), from, fromName: via.slice(0, 60), body: cutTo(body.trim(), 4000) || "Done.", createdAt: now });
       t.commentCount += 1;
     }),
     held: async (id) => {
@@ -868,7 +868,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     },
     hold: async (id, h) => {
       const k = personalHeldKey(ws, id);
-      const value = { text: h.text.slice(0, MAX_PERSONAL_REPORT), botTitle: h.botTitle.slice(0, 60), at: h.at, ...(h.host ? { host: h.host } : {}) };
+      const value = { text: cutTo(h.text, MAX_PERSONAL_REPORT), botTitle: h.botTitle.slice(0, 60), at: h.at, ...(h.host ? { host: h.host } : {}) };
       for (let attempt = 0; attempt < 10; attempt++) {
         // under the claim: the task must still be running as `host` (a stale driver's report never lands over the winner's)
         if (h.host) {

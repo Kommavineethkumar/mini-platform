@@ -2,7 +2,7 @@
 // it mean. Every reading either gives a value the board can hold or says why not; nothing is guessed. Pure.
 import { dayAlone } from "@mini/kit/src/quickAdd";
 import { readDay } from "./bringDates";
-import { assigneeFromValue, assigneeName, assigneeValue, dayString, isEmptyValue, isWebUrl, optionById, parseLabels, resolveAssignee, resolveColumn, assigneeInValue } from "./core";
+import { assigneeFromValue, assigneeName, assigneeValue, cutTo, dayString, isEmptyValue, isWebUrl, optionById, parseLabels, resolveAssignee, resolveColumn, assigneeInValue } from "./core";
 import type { AssigneeIn, Column, FieldDef, FieldValue, Milestone, Person, Task } from "./core";
 import type { GridColumn } from "./tableSetup";
 
@@ -80,7 +80,7 @@ export function cellText(c: GridColumn, t: Task, f: Pick<CellFacts, "columns" | 
 // ---------------------------------------------------------------- words into a cell
 
 export type Read = { set: CellSet } | { why: string };
-const quoted = (s: string): string => `“${s.length > 40 ? `${s.slice(0, 39)}…` : s}”`;
+const quoted = (s: string): string => `“${s.length > 40 ? `${cutTo(s, 39)}…` : s}”`;
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** A day as written in a spreadsheet, or as said: 2026-12-03, 3 Dec 2026, 12/3/2026, tomorrow, Friday. */
@@ -95,7 +95,7 @@ export function readWhen(text: string, f: Pick<CellFacts, "today" | "dayFirst">)
 export function readCell(c: GridColumn, raw: string, f: CellFacts): Read {
   const text = c.def?.type === "longtext" ? raw.trim() : oneLine(raw), l = text.toLowerCase();
   switch (c.type) {
-    case "title": return text ? { set: { title: text.slice(0, TITLE_MAX) } } : { why: "A task needs a title." };
+    case "title": return text ? { set: { title: cutTo(text, TITLE_MAX) } } : { why: "A task needs a title." };
     case "column": {
       if (!text) return { why: "A task is always in one of the columns." };
       try { return { set: { column: resolveColumn(f.columns, text) as string } }; } catch { return { why: `There is no column called ${quoted(text)}.` }; }
@@ -108,7 +108,7 @@ export function readCell(c: GridColumn, raw: string, f: CellFacts): Read {
       catch { return { why: f.people.filter((p) => p.name.toLowerCase() === l || p.name.toLowerCase().split(/\s+/)[0] === l).length > 1 ? `More than one person is called ${quoted(text)}. Use an email address.` : `There is nobody called ${quoted(text)} on this board.` }; }
     }
     case "due": { const due = text ? readWhen(text, f) : null; return text && !due ? { why: `${quoted(text)} is not a date.` } : { set: { due } }; }
-    case "labels": return { set: { labels: parseLabels(text).map((x) => x.slice(0, LABEL_MAX)) } };
+    case "labels": return { set: { labels: parseLabels(text).map((x) => cutTo(x, LABEL_MAX)) } };
     case "milestone": {
       if (!text) return { set: { milestoneId: null } };
       const found = f.milestones.filter((m) => m.title.trim().toLowerCase() === l), m = found.find((x) => x.status === "open") ?? found[0];
@@ -137,10 +137,10 @@ function readField(def: FieldDef, text: string, f: CellFacts): Read {
     case "date": { const day = readWhen(text, f); return day ? to(day) : { why: `${quoted(text)} is not a date.` }; }
     case "person": { const p = f.people.filter((x) => x.name.toLowerCase() === l || x.email?.toLowerCase() === l); return p.length === 1 && p[0] ? to(p[0].id) : { why: p.length ? `More than one person is called ${quoted(text)}. Use an email address.` : `There is nobody called ${quoted(text)} on this board.` }; }
     case "url": return isWebUrl(text) ? to(text) : { why: "A link starts with https://" };
-    case "tags": return to(parseLabels(text).map((x) => x.slice(0, LABEL_MAX)).slice(0, 12));
-    case "agent": return to(text.slice(0, 60));
-    case "longtext": return to(text.slice(0, LONG_MAX));
-    default: return to(text.slice(0, TEXT_MAX));
+    case "tags": return to(parseLabels(text).map((x) => cutTo(x, LABEL_MAX)).slice(0, 12));
+    case "agent": return to(cutTo(text, 60));
+    case "longtext": return to(cutTo(text, LONG_MAX));
+    default: return to(cutTo(text, TEXT_MAX));
   }
 }
 /** "1,234.5", "1 234", "12%", "$40": the number in it. A comma with one or two digits after it and no point is a decimal comma. */

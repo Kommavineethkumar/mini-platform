@@ -292,6 +292,9 @@ describe("share a snapshot", () => {
     expect(JSON.stringify(r)).not.toContain("boardId");
   });
   it("shares with the workspace when the board has no project, and uses the title you typed", () => {
+    // Half an emoji is no text, and the portal takes none of a request that holds it.
+    const long = { ...sample()[0], notes: `${"a".repeat(1999)}🎉 and more` } as Task, cut = buildSnapshot({ board: brd, workspaceId: "ws_1", filter: { ...filter, query: `${"b".repeat(200)}🎉` }, shown: [long], total: 1 });
+    expect(JSON.stringify(cut)).not.toMatch(/\\ud[89ab]/i);
     const r = buildSnapshot({ board: { ...brd, project: null }, workspaceId: "ws_1", filter, shown: [], total: 0, title: "  Standup  " });
     expect(r.share).toEqual({ workspaceId: "ws_1" });
     expect(r.title).toBe("Standup");

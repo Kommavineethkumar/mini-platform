@@ -3,7 +3,7 @@
 // may see a form and who may send one is the portal's answer here too. The portal is reached by whoever calls (worker.ts).
 import type { LauncherAnswer } from "@mini/types";
 import { realDay } from "./comesRound";
-import { bare, boardDoneColumn, dayString, type BoardData } from "./core";
+import { bare, boardDoneColumn, cutTo, dayString, type BoardData } from "./core";
 import { FOLLOW_ROOM, followKey, followOf } from "./follows";
 import {
   ASK_KINDS, FORMS_ROOM, REFUSED, REQUESTS_ROOM, YES, answerProblems, asksWords, readForms, refusalsByTask, refusedOf, requestFor, requestKey, requestOf, requestTask, requestsByTask, seenBy, tooLong,
@@ -117,7 +117,7 @@ export async function keepRequest(rooms: FormRooms, task: string, person: string
 
 // ---------------------------------------------------------------- the launcher
 
-const oneLine = (s: string, max: number): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max);
+const oneLine = (s: string, max: number): string => cutTo(s.replace(/[\s\p{Cc}]+/gu, " ").trim(), max);
 /** "Make a request": the board's open forms. Picking one opens it on the board, where the person answers it. */
 export function formsScreen(forms: readonly RequestForm[], data: BoardData | null): LauncherAnswer {
   const open = forms.filter((f) => !f.shut), place = data ? oneLine(placeOf(data), 80) : "";

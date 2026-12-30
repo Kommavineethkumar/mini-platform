@@ -1,7 +1,7 @@
 // The board's tasks in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher screens"): open tasks as
 // rows, soonest due first, then the done ones, each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherFilter, LauncherItem, LauncherTone } from "@mini/types";
-import { assigneeKind, assigneeName, boardDoneColumn, dayString, dueInfo } from "./core";
+import { assigneeKind, assigneeName, boardDoneColumn, cutTo, dayString, dueInfo } from "./core";
 import type { BoardData, Task } from "./core";
 import { isDone, mineOf } from "./widgets";
 
@@ -11,7 +11,7 @@ const NOTES_MAX = 600;
 const UPDATE = "teamboard.task.update.v1";
 
 /** One line without control characters, at most `max` long: what a row may hold. */
-const oneLine = (s: string, max: number): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max);
+const oneLine = (s: string, max: number): string => cutTo(s.replace(/[\s\p{Cc}]+/gu, " ").trim(), max);
 /** The choices of the filter that are columns; the first one is all of them. */
 const COLUMNS_MAX = 19;
 const ALL = "all", inColumn = (id: string): string => `column:${id}`;
@@ -55,7 +55,7 @@ export function taskItem(t: Task, data: BoardData, personal: boolean, today: str
     ...(who ? { subtitle: who } : {}),
     tags: [...(due ? [{ text: due.label, ...(TONE[due.tone] ? { tone: TONE[due.tone] } : {}) }] : []), ...(column ? [{ text: column }] : [])],
     detail: {
-      markdown: t.notes.length > NOTES_MAX ? `${t.notes.slice(0, NOTES_MAX)}…` : t.notes,
+      markdown: t.notes.length > NOTES_MAX ? `${cutTo(t.notes, NOTES_MAX)}…` : t.notes,
       facts: [{ label: "Column", value: column || "None" }, ...(t.due ? [{ label: "Due", value: t.due }] : []), ...(who ? [{ label: "Assigned to", value: who }] : []), ...(labels ? [{ label: "Labels", value: labels }] : [])],
     },
     actions,

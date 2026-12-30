@@ -1,5 +1,5 @@
 // Sharing the board as it is on screen: the payload for `POST /orgs/{org}/snapshots` (docs/PORTAL_API.md § Shared snapshots). Pure.
-import { explain } from "./core";
+import { cutTo, explain } from "./core";
 import { dueWords } from "./dueAhead";
 import type { DueOn } from "./dueAhead";
 import type { Board, Filter, Milestone, Task } from "./core";
@@ -72,7 +72,7 @@ export function snapshotTitle(board: Pick<Board, "workspace" | "project">, filte
   const where = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "Board";
   const f = describeFilter(filter);
   const t = f ? `${where} board: ${f} (${shown} of ${total})` : `${where} board (${total} ${total === 1 ? "task" : "tasks"})`;
-  return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1)}…` : t;
+  return t.length > TITLE_MAX ? `${cutTo(t, TITLE_MAX - 1)}…` : t;
 }
 
 function slim(t: Task, includeNotes: boolean): Record<string, unknown> {
@@ -80,7 +80,7 @@ function slim(t: Task, includeNotes: boolean): Record<string, unknown> {
     id: t.id, title: t.title, column: t.column, order: t.order, assignee: t.assignee, assigneeLabel: t.assigneeLabel, due: t.due, labels: t.labels, fields: t.fields ?? {},
     commentCount: t.commentCount, createdBy: t.createdBy, updatedAt: t.updatedAt,
   };
-  if (includeNotes && t.notes) o.notes = t.notes.length > 2000 ? `${t.notes.slice(0, 2000)}…` : t.notes;
+  if (includeNotes && t.notes) o.notes = t.notes.length > 2000 ? `${cutTo(t.notes, 2000)}…` : t.notes;
   if (t.blocked !== undefined) o.blocked = t.blocked;
   if (t.blockedBy?.length) o.blockedBy = t.blockedBy;
   return o;

@@ -69,6 +69,16 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTMLButtonElement>('button.mini-listbox[aria-label^="Assignee"]'); if (!b) throw new Error("no assignee field"); return b; };
 const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
 const whoPick = async (label: string) => { const r = (await whoRows()).find((x) => x.querySelector(".t")?.textContent === label); if (!r) throw new Error(`no row ${label}`); await act(async () => { r.click(); }); };
+it("cuts words that are too long before an emoji, never through it: storage takes no half of one", async () => {
+  const store = new Map<string, unknown>(), emoji = (n: number) => `${"a".repeat(n - 1)}🎉🎉`;
+  const api = personalApi({ get: async <T,>(k: string) => store.get(k) as T, set: async (k, v) => { store.set(k, structuredClone(v)); } }, { workspace: "local:ws_1" });
+  const t = await api.createTask({ title: emoji(200), notes: emoji(10_000) });
+  await api.addComment(t.id, emoji(4000));
+  await api.createMilestone({ title: emoji(120), description: emoji(2000) });
+  expect(t.title).toBe("a".repeat(199));
+  expect(JSON.stringify([...store.values()])).not.toMatch(/\\ud[89ab]/i);
+});
+
 describe("a long personal board", () => {
   it("is read without going through every wait again for each task, and still says who waits for whom", async () => {
     let looks = 0;

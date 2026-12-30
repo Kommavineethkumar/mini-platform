@@ -1,5 +1,6 @@
 // Words from another tool's file, made fit for a task: no control characters, the board's own lengths, and web addresses only
 // when they are http or https. The words are shown as text and never run. Pure.
+import { cutTo } from "./core";
 import { LIST_NOTES_MAX, LIST_TITLE_MAX } from "./listTasks";
 
 export const TITLE_MAX = LIST_TITLE_MAX;
@@ -16,8 +17,7 @@ const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u20
 export const lines = (text: string): string => text.replace(/\r\n?|\u2028|\u2029/g, "\n").replace(HIDDEN, "");
 /** A text on one line. */
 export const oneLine = (text: string): string => lines(text).replace(/\s+/g, " ").trim();
-/** The start of a text, never ending in half a character. */
-export const cutTo = (text: string, n: number): string => (text.length > n ? text.slice(0, n).replace(/[\uD800-\uDBFF]$/, "") : text);
+export { cutTo };
 
 /** An address that can be opened, or null. Anything but http and https ("javascript:", "file:") is no address here. By its letters alone: the worker has no URL. */
 export function webAddress(text: string): string | null {

@@ -6,6 +6,9 @@ import { isTeamWorkspace } from "@mini/types/workspace";
 
 export interface Column { id: string; name: string }
 
+/** The start of a text, never ending in half a character: an emoji is two units long, and half of one is nothing the host or a portal takes. */
+export const cutTo = (text: string, n: number): string => (text.length > n ? text.slice(0, n).replace(/[\uD800-\uDBFF]$/, "") : text);
+
 // ---------------------------------------------------------------- custom fields (set per organisation, workspace or board)
 
 export type FieldType = "text" | "longtext" | "number" | "select" | "multiselect" | "date" | "person" | "agent" | "checkbox" | "url" | "tags";
@@ -493,7 +496,7 @@ export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: Field
     createdBy: t.createdBy.name,
     updatedAt: t.updatedAt,
   };
-  if (t.notes) out.notes = t.notes.length > notesMax ? `${t.notes.slice(0, notesMax)}…` : t.notes;
+  if (t.notes) out.notes = t.notes.length > notesMax ? `${cutTo(t.notes, notesMax)}…` : t.notes;
   if (t.notes && t.notes.length > notesMax) out.notesCut = true;
   if (t.milestoneId) out.milestone = t.milestoneId;
   if (t.risk === "medium" || t.risk === "high") out.risk = t.risk;

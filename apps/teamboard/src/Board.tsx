@@ -29,7 +29,7 @@ import type { CompletionReference, NewTask, TaskReview } from "./portal";
 import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
-import { boardDoneColumn, reviewMoveReason } from "./core";
+import { boardDoneColumn, cutTo, reviewMoveReason } from "./core";
 import { isBoardKey, taskLinkKey } from "./linkedTasks";
 import { AssigneeMark, BlockedPill, BotRun, LabelPill, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
@@ -1763,7 +1763,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }));
       if (!result || liveBoardApi.current !== api) return false;
       const made = result.task;
-      const expectedTitle = data.board.personal ? t.slice(0, 200) : t.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+      const expectedTitle = data.board.personal ? cutTo(t, 200) : t.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
       // Confirm the new card and any shared milestone that was explicitly selected for it.
       if (typeof made?.id !== "string" || !made.id.trim() || made.boardId !== data.board.id || made.column !== column ||
           made.title !== expectedTitle || data.tasks.some(task => task.id === made.id) ||
