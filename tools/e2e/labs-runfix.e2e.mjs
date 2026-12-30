@@ -63,7 +63,7 @@ const front = (frame) => frame.locator('.tabs [data-on="true"]').getAttribute("t
 /** Pick a command by typing its name. */
 const pick = async (page, frame, name) => {
   await page.keyboard.press("Shift+F9");
-  await frame.waitForSelector(".run-pick .run-res");
+  await frame.waitForSelector(".run-pick:not([data-exit]) .run-res");
   await page.keyboard.type(name);
   await page.keyboard.press("Enter");
 };
@@ -83,13 +83,13 @@ try {
   const { page, frame } = await openFile("src/price.js");
   await check("the list says what the project can run, with the whole command, and runs nothing", async () => {
     await frame.click('.status button:text-is("Run…")');
-    await frame.waitForSelector(".run-res");
+    await frame.waitForSelector(".run-pick:not([data-exit]) .run-res");
     const rows = await frame.locator(".run-res").evaluateAll((els) => els.map((el) => `${el.querySelector(".n").textContent} | ${el.querySelector(".c").firstChild.textContent}`));
     assert.deepEqual(rows, ["test | npm run test", "price.js | node src/price.js", "check | npm run check", "slow | npm run slow"]);
     assert.equal((await sessions()).length, 0);
     await snap(page, "runfix-list");
     await page.keyboard.press("Escape");
-    assert.equal(await frame.locator(".run-pick").count(), 0);
+    assert.equal(await frame.locator(".run-pick:not([data-exit])").count(), 0);
   });
 
   await check("a failing test: the count in the bar, the errors by file, the lines marked", async () => {
@@ -112,11 +112,11 @@ try {
     assert.equal(await frame.locator(".cm-lineNumbers .cm-run-line").count(), 2);
     await snap(page, "runfix-at-error-light");
     await page.keyboard.press("F8");
-    await frame.waitForFunction(() => document.querySelector(".cm-activeLineGutter")?.textContent === "10");
+    await frame.waitForFunction(() => document.querySelector(".cm-lineNumbers .cm-activeLineGutter")?.textContent === "10");
     await page.keyboard.press("F8");
-    await frame.waitForFunction(() => document.querySelector(".cm-activeLineGutter")?.textContent === "6");
+    await frame.waitForFunction(() => document.querySelector(".cm-lineNumbers .cm-activeLineGutter")?.textContent === "6");
     await page.keyboard.press("Shift+F8");
-    await frame.waitForFunction(() => document.querySelector(".cm-activeLineGutter")?.textContent === "10");
+    await frame.waitForFunction(() => document.querySelector(".cm-lineNumbers .cm-activeLineGutter")?.textContent === "10");
     await page.keyboard.press("Escape");
     assert.equal(await frame.locator(".ed-run-says").count(), 0);
   });
@@ -223,7 +223,7 @@ try {
     await snap(a.page, "runfix-dark");
     await a.page.close();
     const b = await openFile("src/price.js", { w: 420 });
-    await b.page.keyboard.press("Shift+F9"); await b.frame.waitForSelector(".run-res");
+    await b.page.keyboard.press("Shift+F9"); await b.frame.waitForSelector(".run-pick:not([data-exit]) .run-res");
     await snap(b.page, "runfix-list-narrow");
     await b.page.keyboard.type("npm test"); await b.page.keyboard.press("Enter"); await b.frame.waitForSelector('.run-panel h2:has-text("Failed")', { timeout: 20_000 }); // the open results say it, the bar does not say it again
     await snap(b.page, "runfix-narrow");
@@ -259,9 +259,9 @@ try {
     await snap(page, "runfix-no-terminal");
     await page.keyboard.type("npm test"); await page.keyboard.press("Enter");
     await page.waitForTimeout(300);
-    assert.equal(await frame.locator(".run-pick").count(), 1);
+    assert.equal(await frame.locator(".run-pick:not([data-exit])").count(), 1);
     await page.close();
   });
 } finally { await t.close(); }
-// Mini's own page preloads a stylesheet its frames do not use, and answers 409 to what two windows ask at once: neither is this lab's.
-done(t.errors.filter((e) => !/was preloaded using link preload|A preload for|409 \(Conflict\)/.test(e)));
+// Mini's own page preloads a stylesheet its frames do not use, and answers 409 to what two windows ask at once; the folder is not in git, which git says with a 404: none is this lab's.
+done(t.errors.filter((e) => !/was preloaded using link preload|A preload for|409 \(Conflict\)|status of 404/.test(e)));
