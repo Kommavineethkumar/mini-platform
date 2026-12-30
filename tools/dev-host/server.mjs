@@ -199,7 +199,7 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
       if (!hosts.some((h) => h === host || h === u.host || (!local && (h === "*" || (h.startsWith("*.") && host.endsWith(h.slice(1))))))) throw new CapError(403, "forbidden", `\`${host}\` is not one of the hosts this app may contact`);
       let r;
       try { r = await fetch(u, { method, headers, body: method === "GET" || method === "HEAD" ? undefined : body, redirect: "manual", signal: AbortSignal.timeout(a.timeoutMs ?? 30_000) }); } catch (e) {
-        if (e?.name === "TimeoutError") throw new CapError(408, "timeout", `\`${host}\` did not answer within ${Math.round((a.timeoutMs ?? 30_000) / 1000)} seconds`);
+        if (e?.name === "TimeoutError") throw new CapError(504, "timeout", `\`${host}\` did not answer within ${Math.round((a.timeoutMs ?? 30_000) / 1000)} seconds`);
         throw new CapError(502, "upstream_error", `could not reach \`${host}\`: ${e?.cause?.code === "ECONNREFUSED" ? "Connection refused" : e?.cause?.code ?? e?.message}`);
       }
       const next = [301, 302, 303, 307, 308].includes(r.status) && a.followRedirects !== false ? r.headers.get("location") : null;
