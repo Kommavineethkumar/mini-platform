@@ -1,8 +1,10 @@
 // The library's rules: what a PDF counts as, the shelves, the changes and their Undo.
 import { describe, expect, it } from "vitest";
 import type { DocRecord } from "../src/core";
-import { EMPTY_LIBRARY, entriesOf, entryName, filed, goOnWith, MAX_ITEMS, nameTaken, readLibrary, restored, shownIn, sorted, statusOf, swapped, tabsOf, whereLine, withAdded, withCollection, without, withoutCollection, withStatus, type Collection, type Library } from "../src/library/model";
+import { EMPTY_LIBRARY, entriesOf, entryName, filed, FULL, goOnWith, MAX_COLLECTIONS, MAX_ITEMS, nameTaken, NO_MORE_COLLECTIONS, readLibrary, restored, shownIn, sorted, statusOf, swapped, tabsOf, whereLine, withAdded, withCollection, without, withoutCollection, withStatus, type Collection, type Library } from "../src/library/model";
 import { readView } from "../src/library/store";
+import { updateHome, withPrint } from "../src/home/home";
+import { UNREAD } from "../src/stored";
 
 const rec = (path: string, page: number, pages: number, updatedAt = 100, title = path): DocRecord => ({ path, title, page, pages, progress: pages > 1 ? (page - 1) / (pages - 1) : 1, updatedAt });
 const know = (path: string, page = 1) => ({ path, title: path, page });
@@ -87,7 +89,26 @@ describe("changes", () => {
   });
 });
 
+describe("no room", () => {
+  it("refuses the PDF or the collection there is no room for, and lets nothing go that the person said", () => {
+    const full: Library = { items: Array.from({ length: MAX_ITEMS }, (_, i) => ({ path: `d${i}.pdf`, added: i + 1, status: "next" as const, at: 1 })), collections: Array.from({ length: MAX_COLLECTIONS }, (_, i) => ({ ...thesis, id: `c${i}` })) };
+    expect(() => withAdded(full, [know("new.pdf")], 9999)).toThrow(FULL);
+    expect(() => withCollection(full, { ...thesis, id: "new" })).toThrow(NO_MORE_COLLECTIONS);
+    expect(withStatus(full, [know("d0.pdf", 4)], "done", 5).items).toHaveLength(MAX_ITEMS);
+    expect(withCollection(full, { ...thesis, id: "c1", name: "Other" }).collections[1]?.name).toBe("Other");
+  });
+});
+
 describe("what is stored", () => {
+  it("is not written over when it is a newer Reader's, or cut short", async () => {
+    for (const held of [{ v: 2, items: [{ path: "a.pdf" }] }, "{\"v\":1,\"it"]) {
+      let wrote = 0;
+      const kv = { get: async () => held, set: async () => { wrote++; }, compareExchange: async () => { wrote++; return true; } };
+      await expect(swapped(kv, "k", "w", readLibrary, (l) => withAdded(l, [know("mine.pdf")], 5))).rejects.toThrow(UNREAD);
+      await expect(updateHome(kv, "w", (h) => withPrint(h, "a.pdf", "a.b", 5))).rejects.toThrow(UNREAD);
+      expect(wrote).toBe(0);
+    }
+  });
   it("is read entry by entry: a bad one is left out, never the lot", () => {
     expect(readLibrary({ v: 1, items: [{ path: "a.pdf", added: 5, status: "nope" }, { path: "../x.pdf" }, null, { path: "a.pdf" }], collections: [{ id: "c", name: "  My   list ", hue: "pink", paths: ["a.pdf", 4, "b.txt", "a.pdf"] }, { id: "c", name: "Twice" }, { name: "No id" }] }))
       .toEqual({ items: [{ path: "a.pdf", added: 5 }], collections: [{ id: "c", name: "My list", hue: "blue", paths: ["a.pdf"] }] });

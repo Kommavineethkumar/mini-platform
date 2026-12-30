@@ -10,6 +10,7 @@ import { loadHome, movedTo, type Home } from "../home/home";
 import type { PlacesKv } from "../place";
 import { keepPages } from "../shelf/keep";
 import type { DocState, ReaderSession } from "../session";
+import { Said } from "../stored";
 import { offerAction } from "../toastActions";
 import { finished, totals, withDone, withoutDone, type Done, type Log, type LogSettings, type Read, type Resolve } from "../log/model";
 import { changeMonth, clearLog, loadLog, loadLogSettings, putLogBack, saveLogSettings } from "../log/store";
@@ -122,7 +123,8 @@ export function useLibrary(d: LibraryDeps): LibraryApi | undefined {
     return () => clearTimeout(wait);
   }, [open, d.s.generation, covers]);
 
-  const known = read?.workspace === workspace ? read : null;
+  const known = read?.workspace === workspace ? read : null, shown = useRef(read);
+  shown.current = read;
   const resolve = useCallback<Resolve>((p) => {
     if (!known?.home || known.records.some((r) => r.path === p)) return p;
     return movedTo(known.home, p) ?? p;
@@ -143,8 +145,10 @@ export function useLibrary(d: LibraryDeps): LibraryApi | undefined {
     const kv = kvNow(), ws = workspaceNow();
     if (!kv || !ws) return Promise.resolve(false);
     const mine = (l: Library) => fn(carried(l, resolve));
+    const failed = (e: unknown) => { deps.current.problem(e instanceof Said ? e.message : wrong); void load(); return false; };
+    try { if (shown.current?.workspace === ws) fn(carried(shown.current.library, resolve)); } catch (e) { return Promise.resolve(failed(e)); } // no room for it
     setRead((r) => (r?.workspace === ws ? { ...r, library: mine(r.library) } : r));
-    return changeLibrary(kv, ws, mine).then(() => true, () => { deps.current.problem(wrong); void load(); return false; });
+    return changeLibrary(kv, ws, mine).then(() => true, failed);
   }, [resolve, load]);
   const undo = (text: string, before: Library, paths: readonly string[], ids: readonly string[], more?: () => Promise<unknown>) => offerAction(text, "Undo", () => {
     void Promise.resolve(more?.()).then(() => put((l) => restored(l, before, paths, ids), "That could not be undone.")).then(() => load(), () => { deps.current.problem("That could not be undone."); void load(); });

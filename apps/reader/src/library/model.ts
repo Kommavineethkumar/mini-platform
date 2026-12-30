@@ -6,6 +6,7 @@ import type { DocRecord } from "../core";
 import type { PlacesKv } from "../place";
 import { basename, requirePdfPath } from "../policy";
 import { readWhen } from "../readWhen";
+import { mustRead, Said } from "../stored";
 
 export type Status = "next" | "reading" | "done";
 export const STATUSES: readonly Status[] = ["reading", "next", "done"];
@@ -52,13 +53,16 @@ export function readLibrary(raw: unknown): Library {
 // ---------------------------------------------------------------- changes
 
 const itemOf = (l: Library, path: string): Item | undefined => l.items.find((i) => i.path === path);
-/** The items with `next` in place of theirs. Past the most that are kept, the one put in longest ago that says nothing goes first. */
+export const FULL = `Your library keeps what you said of ${MAX_ITEMS.toLocaleString("en")} PDFs, which is the most. Remove some to add more.`;
+export const NO_MORE_COLLECTIONS = `You have ${MAX_COLLECTIONS} collections, which is the most. Remove one to make another.`;
+/** The items with `next` in place of theirs. Past the most that are kept, the ones put in longest ago that say nothing go; what the person said stays, so there may be no room. */
 function putItems(l: Library, next: readonly Item[]): Library {
   const paths = new Set(next.map((i) => i.path));
   let items = [...next, ...l.items.filter((i) => !paths.has(i.path))];
   if (items.length > MAX_ITEMS) {
-    const spare = items.filter((i) => !paths.has(i.path)).sort((a, b) => Number(!!a.status) - Number(!!b.status) || a.added - b.added).slice(0, items.length - MAX_ITEMS), go = new Set(spare);
-    items = items.filter((i) => !go.has(i)).slice(0, MAX_ITEMS);
+    const spare = items.filter((i) => !paths.has(i.path)).filter((i) => !i.status).sort((a, b) => a.added - b.added).slice(0, items.length - MAX_ITEMS), go = new Set(spare);
+    items = items.filter((i) => !go.has(i));
+    if (items.length > MAX_ITEMS) throw new Said(FULL);
   }
   return { ...l, items };
 }
@@ -78,7 +82,8 @@ export function without(l: Library, paths: readonly string[]): Library {
 }
 export const newId = (): string => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 export function withCollection(l: Library, c: Collection): Library {
-  return l.collections.some((x) => x.id === c.id) ? { ...l, collections: l.collections.map((x) => (x.id === c.id ? c : x)) } : { ...l, collections: [...l.collections, c].slice(0, MAX_COLLECTIONS) };
+  if (!l.collections.some((x) => x.id === c.id) && l.collections.length >= MAX_COLLECTIONS) throw new Said(NO_MORE_COLLECTIONS);
+  return l.collections.some((x) => x.id === c.id) ? { ...l, collections: l.collections.map((x) => (x.id === c.id ? c : x)) } : { ...l, collections: [...l.collections, c] };
 }
 export const withoutCollection = (l: Library, id: string): Library => ({ ...l, collections: l.collections.filter((c) => c.id !== id) });
 /** The name is taken by another collection, however it is written. */
@@ -99,7 +104,9 @@ export function restored(l: Library, before: Library, paths: readonly string[], 
 /** Change what is kept on top of what is stored now, so that two Reader panes keep each other's. Nothing is written when nothing changed. */
 export async function swapped<T>(kv: PlacesKv, key: string, workspace: string, read: (raw: unknown) => T, change: (was: T) => T): Promise<T> {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const raw = await kv.get(key, workspace), was = read(raw), next = change(was);
+    const raw = await kv.get(key, workspace);
+    mustRead(raw);
+    const was = read(raw), next = change(was);
     if (next === was) return was;
     const done = await kv.compareExchange?.(key, raw ?? undefined, { v: 1, ...next }, workspace);
     if (done === true) return next;

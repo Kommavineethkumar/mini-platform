@@ -131,6 +131,8 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   const bring = useCallback(async (ws: string, kv: CarryKv, from: string, to: string): Promise<{ excerpts: number; pin: boolean; page: number; bookmarks: number; marks: number; left: number; undo(): Promise<void> }> => {
     const { session, study } = deps.current;
     const { generation } = session.state, open = session.state.path === to && session.inThisWorkspace() ? session.state : null;
+    // Where the old path leads must be kept with it: nothing moves when that cannot be.
+    await updateHome(kv, ws, (h) => h);
     const records = await api.library(30).then((r) => r.documents, () => []);
     const place = records.find((r) => r.path === from) ?? await keptRecord(from, ws).catch(() => undefined), here = records.find((r) => r.path === to);
     const carried = await carryOver(kv, ws, from, to, { study, title: open?.title ?? here?.title ?? "" });

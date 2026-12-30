@@ -9,6 +9,7 @@
 // holds no session, user name or password (docs/design/sources.md). Pure: no DOM, no host.
 import { parseSource } from "@mini/sdk";
 import type { PlacesKv } from "../place";
+import { mustRead } from "../stored";
 
 export const HOME_PREFIX = "mini.reader.home.v1:";
 export const homeKey = (workspace: string): string => `${HOME_PREFIX}${encodeURIComponent(workspace)}`;
@@ -130,11 +131,13 @@ export function sameFile(h: Home, at: string, print: string | null): { copies: s
 
 export async function loadHome(kv: PlacesKv, workspace: string): Promise<Home> { return readHome(await kv.get(homeKey(workspace), workspace)); }
 
-/** Change what is kept on top of what is stored now, so two Reader panes do not undo each other. Nothing is written when nothing changed. */
+/** Change what is kept on top of what is stored now, so two Reader panes do not undo each other. Nothing is written when nothing changed, or over what cannot be read. */
 export async function updateHome(kv: PlacesKv, workspace: string, change: (h: Home) => Home): Promise<Home> {
   const key = homeKey(workspace);
   for (let attempt = 0; attempt < 5; attempt++) {
-    const raw = await kv.get(key, workspace), was = readHome(raw), next = change(was);
+    const raw = await kv.get(key, workspace);
+    mustRead(raw);
+    const was = readHome(raw), next = change(was);
     if (next === was) return was;
     const swapped = kv.compareExchange ? await kv.compareExchange(key, raw ?? undefined, { v: 1, ...next }, workspace) : undefined;
     if (swapped === true) return next;

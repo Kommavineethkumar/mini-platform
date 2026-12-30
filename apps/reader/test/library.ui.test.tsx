@@ -200,6 +200,17 @@ describe("the shelf", () => {
     expect(document.querySelector(".pick-bar")).toBeNull();
     expect((document.activeElement as HTMLElement).className).toContain("book-open");
   });
+  it("says when there is no room for another collection, and makes none", async () => {
+    fx.kv.set(libraryKey("ws-a"), { v: 1, items: [], collections: Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, name: `Shelf ${i}`, hue: "green", paths: [] })) });
+    await library();
+    await press("Select"); await press(must(all(".book-open")[0])); await press("Collection"); await press("New collection…");
+    const box = must(document.querySelector<HTMLInputElement>('[role="dialog"] input'));
+    await act(async () => { box.value = "House"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Make collection");
+    expect(document.body.textContent).toContain("You have 60 collections, which is the most.");
+    expect(fx.toasts.some((t) => t.text.includes("House"))).toBe(false);
+    expect(kept().collections).toHaveLength(60);
+  });
   it("removes a collection and leaves its PDFs", async () => {
     fx.kv.set(libraryKey("ws-a"), { v: 1, items: [], collections: [{ id: "c1", name: "House", hue: "green", paths: ["map.pdf"] }] });
     await library();
