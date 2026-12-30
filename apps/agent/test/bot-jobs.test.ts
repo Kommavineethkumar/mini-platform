@@ -67,13 +67,13 @@ describe("going on with a job", () => {
   const say = (o: unknown) => [{ type: "text", text: JSON.stringify(o) }, { type: "done", stopReason: "end_turn", usage: { inputTokens: 1000, outputTokens: 50 } }];
   function rig() {
     const kv = new MemoryKv();
-    const s = { now: NOW, asked: [] as Loose[], runs: [] as Loose[] };
+    const s = { now: NOW, asked: [] as Loose[], runs: [] as Loose[], busy: false };
     const deps: LookDeps = {
       kv, now: () => s.now, offset: async () => 0, settings: { backgroundDailyBudgetUsd: 5, modelPrices: { small: { input: 1, output: 5 } } },
       models: async () => [{ id: "small", provider: "p", kind: "openai", name: "Small", contextWindow: 200_000, pricing: { input: 1, output: 5 } } as ModelInfo],
       read: async (a) => (a === "notes.list.v1" ? { notes: [{ id: "n1", title: "Boxes", text: "" }] } : { todos: [] }),
       complete: async function* (req: Loose) { s.asked.push(req); yield* say({ worth: false, about: "" }) as Loose[]; } as Loose,
-      run: async (r) => { s.runs.push(r); return { runId: "r", ok: true, usd: 0.01 }; },
+      run: async (r) => { if (s.busy) throw Object.assign(new Error("busy"), { code: "conflict" }); s.runs.push(r); return { runId: "r", ok: true, usd: 0.01 }; },
       mayTell: async () => true, tell: async () => undefined, newId,
     };
     return { kv, s, look: async () => (await runLook(deps, bot)).outcome, state: () => kv.get<LookState>(lookStateKey("b1")) };
@@ -92,6 +92,17 @@ describe("going on with a job", () => {
     expect(r.s.runs[0].payload.lookInto).toContain("Write to both suppliers");
     expect(r.s.runs[0].prompt).toContain("keep_job");
     expect((await r.state())!.jobTurns).toBe(4);
+  });
+
+  it("does not count a turn it could not take because the bot was busy", async () => {
+    const r = rig();
+    await r.look();
+    await keep(r.kv, { title: "Boxes", steps: STEPS });
+    r.s.busy = true;
+    for (let i = 0; i < 5; i++) { r.s.now += QUARTER; expect(await r.look()).toBe("busy"); }
+    r.s.busy = false;
+    r.s.now += QUARTER;
+    expect(await r.look()).toBe("looked");
   });
 
   it("leaves one that waits for somebody until its day comes, and tells the short question about it", async () => {

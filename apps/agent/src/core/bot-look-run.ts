@@ -48,7 +48,7 @@ export interface LookState {
   wide?: string;
   /** Times that day it went on with a job by itself, though nothing changed. */
   jobTurns?: number;
-  /** What was worth a closer look when the day's limit was used up: taken up the next day. */
+  /** What was worth a closer look that could not be made (the day's limit was used up, or the look failed): taken up at the next question. */
   left?: string;
 }
 
@@ -85,6 +85,12 @@ const usdOf = (m: BackgroundModel, tin: number, tout: number): number => (tin * 
 /** What one short question and one closer look can cost at most, for the words beside Start. */
 export const lookAskUsd = (m: BackgroundModel): number => usdOf(m, LOOK_TOKENS.askIn, LOOK_TOKENS.askOut);
 export const lookRunUsd = (m: BackgroundModel): number => usdOf(m, LOOK_TOKENS.runIn, LOOK_TOKENS.runOut);
+
+/** The bot was busy, so the run never started and no model was called. A run that did start says so on its error (core/loop.ts `keptClaimOf`). */
+const neverStarted = (e: unknown): boolean => {
+  const x = e as { code?: string; botClaimKept?: unknown } | undefined;
+  return x?.code === "conflict" && !x.botClaimKept;
+};
 
 /** When an update may come: now when the hours are open and the day's own limit has room, else the first moment both hold. */
 export function showTime(l: BotLooks, list: readonly Pick<BotUpdate, "showAt">[], now: number, offset: number): number {
@@ -177,6 +183,10 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
       } else await releaseBackground(d.kv, hold);
       return { out: r.out };
     } catch (e) {
+      if (neverStarted(e)) {
+        await releaseBackground(d.kv, hold);
+        throw e;
+      }
       // whether it went out is not known: charged in full
       spent.micros += toMicros(usd);
       await settleBackground(d.kv, hold);
@@ -185,6 +195,8 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   };
 
   const told = await readBotUpdates(d.kv, bot.id);
+  /** What a closer look that could not be made leaves: changes nobody judged stay unseen; judged ones are kept in words. */
+  const undone = (): Partial<Pick<LookState, "seen" | "wide" | "left">> => (o.asked ? {} : goOn ? { wide: day, ...(changes.length ? {} : { seen }) } : { seen, wide: day, ...(about ? { left: about } : {}) });
   let about = goOn ? `Go on with the job "${goOn.title}": ${jobNow(goOn)?.text ?? "look at it again"}.` : "";
   if (goOn) spent.jobTurns = 1;
   else if (!o.asked) {
@@ -199,7 +211,8 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
     if (!r) return end("limit");
     if (!r.out.ok) return end("failed");
     const answer = readLookAnswer(r.out.text);
-    if (!answer) return end("failed", { seen, wide: day });
+    // asked afresh once; a model that does not answer plainly twice running is not asked about the same all day
+    if (!answer) return end("failed", was?.last !== "failed" ? {} : { seen, wide: day, left: [...(was.left ? [was.left] : []), ...changes.slice(0, 5).map((c) => `${c.title} (${c.how})`)].join("; ").slice(0, 600) || undefined });
     if (!answer.worth) return end("not_worth", { seen, wide: day, left: undefined });
     about = answer.about;
   }
@@ -223,14 +236,17 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
       });
       return { out, usd: out.usd, sent: true };
     });
-    if (!r) return end("limit", { seen, wide: day, ...(about ? { left: about } : {}) });
+    if (!r) return end("limit", undone());
     result = r.out;
   } catch (e) {
-    const busy = (e as { code?: string })?.code === "conflict";
     // the person, or other work, has the bot: the next look sees the same changes
-    if (busy) return end("busy");
-    return end("failed", { seen, wide: day }, { updates });
+    if (neverStarted(e)) {
+      spent.jobTurns = 0;
+      return end("busy");
+    }
+    return end("failed", updates.length ? { seen, wide: day, left: undefined } : undone(), { updates });
   }
   if (updates.length) await tellDue();
-  return end(updates.length ? "brought" : result.ok ? "looked" : "failed", { seen, wide: day, left: undefined }, { runId: result.runId, updates });
+  const failed = !updates.length && !result.ok;
+  return end(updates.length ? "brought" : failed ? "failed" : "looked", failed ? undone() : { seen, wide: day, left: undefined }, { runId: result.runId, updates });
 }

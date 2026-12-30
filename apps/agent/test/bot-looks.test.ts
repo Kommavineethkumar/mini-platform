@@ -218,6 +218,72 @@ describe("one look", () => {
     expect((await rig({ apps: {} }).look()).outcome).toBe("unreadable");
   });
 
+  it("holds nothing against the day's limit for a run that could not start because the bot was busy", async () => {
+    const m = { input: 1, output: 5 } as Loose;
+    // room for a few short questions and one closer look: a busy bot must not use that up
+    const r = rig({ cap: lookAskUsd(m) * 6 + lookRunUsd(m) });
+    const run = r.deps.run;
+    r.deps.run = async () => { throw Object.assign(new Error("busy"), { code: "conflict", detail: { reason: "chat_busy" } }); };
+    for (let i = 0; i < 3; i++) { expect((await r.look()).outcome).toBe("busy"); r.s.now += 15 * 60_000; }
+    expect((await r.state())!.micros).toBe(3 * 1250); // the three questions, which went out
+    r.deps.run = run;
+    expect((await r.look()).outcome).toBe("brought");
+  });
+
+  it("charges a run that broke after it started, whatever it broke on", async () => {
+    const r = rig();
+    r.deps.run = async () => { throw Object.assign(new Error("changed too often"), { code: "conflict", botClaimKept: { runId: "run_1" } }); };
+    expect((await r.look()).outcome).toBe("failed");
+    expect((await r.state())!.micros).toBeGreaterThan(1250 + 40_000);
+  });
+
+  it("keeps what was worth a closer look when that look failed, and takes it up at the next question", async () => {
+    for (const run of [async () => { throw new Error("the model is down"); }, async () => ({ runId: "run_1", ok: false })] as LookDeps["run"][]) {
+      const r = rig();
+      const fine = r.deps.run;
+      r.deps.run = run;
+      expect((await r.look()).outcome).toBe("failed");
+      expect((await r.state())!.left).toBe("The photos are due after the page");
+      r.deps.run = fine;
+      r.s.now += DAY;
+      expect((await r.look()).outcome).toBe("brought");
+      expect(r.s.asked[1].messages && JSON.stringify(r.s.asked[1])).toContain("The photos are due after the page");
+      expect((await r.state())!.left).toBeUndefined();
+    }
+  });
+
+  it("asks afresh about a change when the answer could not be read, once, and then leaves it for the next question", async () => {
+    const r = rig({ reply: notWorth });
+    await r.look();
+    r.s.apps["teamboard.tasks.list.v1"].tasks[0].column = "Blocked";
+    r.s.reply = () => say("Hmm, hard to say");
+    r.s.now += 15 * 60_000;
+    expect((await r.look()).outcome).toBe("failed");
+    r.s.now += 15 * 60_000;
+    expect((await r.look()).outcome).toBe("failed");
+    expect(r.s.asked).toHaveLength(3);
+    r.s.now += 15 * 60_000;
+    expect((await r.look()).outcome).toBe("nothing_new"); // a model that never answers plainly is not asked all day
+    r.s.reply = worth;
+    r.s.now += DAY - HOUR;
+    expect((await r.look()).outcome).toBe("brought");
+    expect(JSON.stringify(r.s.asked[3])).toContain("Landing page (changed)");
+  });
+
+  it("still judges a change that came while it could not look closer for the person's press or for its own job", async () => {
+    const r = rig({ reply: notWorth });
+    await r.look();
+    r.s.apps["teamboard.tasks.list.v1"].tasks[0].column = "Blocked";
+    r.deps.settings = { ...r.deps.settings, backgroundDailyBudgetUsd: 0.01 };
+    r.s.now += 15 * 60_000;
+    expect((await r.look(bot(), { asked: true })).outcome).toBe("limit");
+    r.deps.settings = { ...r.deps.settings, backgroundDailyBudgetUsd: 1 };
+    r.s.reply = worth;
+    r.s.now += 15 * 60_000;
+    expect((await r.look()).outcome).toBe("brought");
+    expect(r.s.runs[0].payload.changed).toMatchObject([{ title: "Landing page", how: "changed" }]);
+  });
+
   it("puts updates past their own limit on the next day it looks", () => {
     const l = terms({ perDay: 2 });
     expect(showTime(l, [], NOW, 0)).toBe(NOW);
