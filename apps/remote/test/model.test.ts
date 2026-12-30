@@ -355,7 +355,7 @@ describe("connection wording", () => {
     expect(connExplain("live")).toBeNull();
     expect(connExplain("unpaired")).toBeNull();
     expect(connExplain("connecting")?.title).toMatch(/Connecting/);
-    expect(connExplain("reconnecting")?.message).toMatch(/waits until the link is back/);
+    expect(connExplain("reconnecting")?.message).toMatch(/What you press now may not get through/);
     expect(connExplain("offline")?.message).toMatch(/Check that Mini is open/);
     expect(connExplain("offline", "Mini couldn't finish that.")?.message).toBe("Mini couldn't finish that.");
   });

@@ -896,6 +896,6 @@ export function pillState(conn: "connecting" | "live" | "reconnecting" | "offlin
 export function connExplain(conn: "connecting" | "live" | "reconnecting" | "offline" | "unpaired", detail?: string): { title: string; message: string } | null {
   if (conn === "live" || conn === "unpaired") return null;
   if (conn === "connecting") return { title: "Connecting to your computer", message: "This takes a few seconds." };
-  if (conn === "reconnecting") return { title: "Reconnecting to your computer", message: "Mini is trying again on its own. What you send waits until the link is back." };
+  if (conn === "reconnecting") return { title: "Reconnecting to your computer", message: "Mini is trying again on its own. What you press now may not get through." };
   return { title: "Can't reach your computer", message: detail?.trim() ? detail : "Check that Mini is open and your computer is awake and online." };
 }

@@ -2,6 +2,7 @@
 // What a phone says when a press does not get through to the computer.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLinkSource, type LinkEnv, type LinkSource } from "../src/client";
+import { connExplain } from "../src/model";
 import { snapshot } from "./fixtures";
 
 afterEach(() => { vi.useRealTimers(); });
@@ -65,6 +66,29 @@ describe("a press that does not get through", () => {
     expect(states.at(-1)).toBe("reconnecting");
     expect(streams[0]!.readyState).toBe(2);
     stop();
+  });
+
+  it("a press while the phone reconnects is not kept for later, and the line about it does not say that it is", async () => {
+    const t = phone();
+    await settle();
+    const { context } = snapshot(), offline = new TypeError("Failed to fetch");
+    const presses = [
+      () => t.source.send({ op: "focus_app", appId: "dev.mini.notes" }),
+      () => t.source.send({ op: "decide_request", requestId: "rq1", decision: "allow_once" }),
+      () => t.source.send({ op: "invoke_action", action: "notes.list.v1", input: {} }, { workspace: context.workspace }),
+    ];
+    for (const go of presses) {
+      t.fetch.mockRejectedValueOnce(offline);
+      expect((await go()).error?.message).toMatch(/^Can't reach your computer\./);
+    }
+    const sent = () => t.fetch.mock.calls.filter(([url]) => url.endsWith("/command")).length;
+    expect(sent()).toBe(presses.length);
+    await t.source.refresh(); // the connection is back
+    await settle();
+    expect(sent()).toBe(presses.length);
+    expect(connExplain("reconnecting")?.message).toMatch(/may not get through/);
+    expect(connExplain("reconnecting")?.message).not.toMatch(/\bwaits?\b/);
+    t.stop();
   });
 
   it("a press the computer refused leaves the connection as it is", async () => {
