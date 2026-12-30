@@ -22,7 +22,7 @@ FEATURES:
 RULES:
 - Whoever did a job does not check it. A job can be set to need no second look.
 - The next job starts once, also when two people send one in at the same time, and not for somebody who is no longer a client.
-- The last day of a month stays the last day of a month.
+- The last day of a month stays the last day of a month. One due on the 30th is due on the last day of February, and on the 30th again after it.
 - The app sends nothing to a client or an office: a person does, and says so.
 - Everybody who can open the app can read everything in it, and the page says so.
 STATES:

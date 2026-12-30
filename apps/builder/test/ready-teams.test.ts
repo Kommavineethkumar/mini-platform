@@ -243,7 +243,8 @@ describe("the ready-made apps for a team", () => {
       await drawn();
       await by.press("It went on");
       await by.fill({});
-      expect(contracts.get(rent)).toMatchObject({ ends: day(363), plan: "Not decided" });
+      const next = new Date(`${day(-2)}T12:00`); next.setFullYear(next.getFullYear() + 1);
+      expect(contracts.get(rent)).toMatchObject({ ends: next.toLocaleDateString("sv"), plan: "Not decided" });
       expect(by.text("#one-stage")).toBe("Running");
     } finally { await close(); }
   });

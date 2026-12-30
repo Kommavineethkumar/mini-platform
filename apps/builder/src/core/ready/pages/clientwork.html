@@ -134,20 +134,22 @@ function move(j, state, what, { values = {}, said = "", also, was: before } = {}
 
 // ---- The next one ----
 const MONTHS = { "Every month": 1, "Every 3 months": 3, "Every year": 12 };
-/** The same day some months on. The last day of a month stays the last day. */
-function later(date, n) {
-  if (!date) return "";
-  const d = asDate(date), last = addDays(date, 1).endsWith("-01"), to = new Date(d.getFullYear(), d.getMonth() + n + 1, 0, 12);
-  if (!last) to.setDate(Math.min(d.getDate(), to.getDate()));
+/** The same day some months on. The last day of a month stays the last day, unless the ones before say that the month was only too short: 30 January, 28 February, 30 March. */
+function later(j, field, n) {
+  if (!j[field]) return "";
+  const d = asDate(j[field]), to = new Date(d.getFullYear(), d.getMonth() + n + 1, 0, 12);
+  let day = 31;
+  for (let x = j, i = 0; x?.[field] && i < 24; x = TABLES.jobs.get(x.after), i++) if (!addDays(x[field], 1).endsWith("-01")) { day = asDate(x[field]).getDate(); break; }
+  to.setDate(Math.min(day, to.getDate()));
   return dayOf(to);
 }
 let made = "";
-const nextDue = (j) => MONTHS[j.comes] && !clientOf(j)?.left && !rows("jobs").some((x) => x.after === j.id);
+const nextDue = (j) => MONTHS[j.comes] && !clientOf(j)?.left && ![...rows("jobs"), ...TABLES.jobs.archived()].some((x) => x.after === j.id);
 /** Starts the next one with the same people and papers. */
 function next(j) {
   if (!nextDue(j)) return null;
   const n = MONTHS[j.comes];
-  const { job, client, comes, who, checks, look, agree, note } = j, to = add("jobs", { job, client, comes, who, checks, look, agree, note, due: later(j.due, n), ask: later(j.ask, n), ends: later(j.ends, n), after: j.id });
+  const { job, client, comes, who, checks, look, agree, note } = j, to = add("jobs", { job, client, comes, who, checks, look, agree, note, due: later(j, "due", n), ask: later(j, "ask", n), ends: later(j, "ends", n), after: j.id });
   for (const p of partsOf("papers", "job", j.id).sort(early)) add("papers", { job: to.id, paper: p.paper, note: p.note });
   made = to.id;
   return to;

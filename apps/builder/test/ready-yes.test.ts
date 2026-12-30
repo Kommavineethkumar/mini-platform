@@ -4,7 +4,9 @@
 import type { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { composePage } from "../src/core/ready/made";
+import clientwork from "../src/core/ready/pages/clientwork";
 import garage from "../src/core/ready/pages/garage";
+import legal from "../src/core/ready/pages/legal";
 import signoffs from "../src/core/ready/pages/signoffs";
 import { openApp } from "./smokeRun";
 
@@ -175,6 +177,46 @@ describe("Car workshop", { timeout: 60_000 }, () => {
       await by.press("Cars");
       expect(by.text("#cars-sum")).toBe("1 car");
       expect(by.text("#car")).toContain("The horn is broken");
+    });
+  });
+});
+
+describe("the next one of what comes back", { timeout: 60_000 }, () => {
+  it("client work: a last day on the 30th comes back on the 30th after February, and one on the last day stays there", async () => {
+    await use(clientwork, async (by) => {
+      const c = table(by, "clients").add({ client: "Corner Books", who: "Tom Reed" }), jobs = table(by, "jobs");
+      for (const [due, dates] of [["2026-01-30", ["2026-02-28", "2026-03-30", "2026-04-30", "2026-05-30"]], ["2026-01-31", ["2026-02-28", "2026-03-31", "2026-04-30"]], ["2026-01-29", ["2026-02-28", "2026-03-29"]]] as const) {
+        let j = jobs.add({ job: "Payroll", client: c.id, due, comes: "Every month", who: "Tom Reed", look: "Nobody else checks it", state: "Checked" });
+        for (const next of dates) {
+          await by.press("Clients"); await by.press("To do");
+          (by.win.document.querySelector(`[data-key="open ${j.id}"]`) as unknown as HTMLElement).click(); await drawn();
+          await by.press("It is sent in"); await by.fill({});
+          const to = jobs.all().find((x) => x.after === j.id) as Row;
+          expect(to.due, `after ${j.due}, from ${due}`).toBe(next);
+          j = jobs.update(to.id, { state: "Checked" });
+        }
+        jobs.update(j.id, { state: "Done" });
+      }
+    });
+  });
+  it("client work: does not start the next one again when it was archived", async () => {
+    await use(clientwork, async (by) => {
+      const c = table(by, "clients").add({ client: "Corner Books", who: "Tom Reed" }), jobs = table(by, "jobs");
+      const first = jobs.add({ job: "Payroll", client: c.id, due: day(-60), comes: "Every month", who: "Tom Reed", look: "Nobody else checks it", state: "Done", sentOn: day(-61) });
+      const next = jobs.add({ job: "Payroll", client: c.id, due: day(-30), comes: "Every month", state: "Done", sentOn: day(-31), after: first.id });
+      jobs.archive(next.id);
+      await by.press("Clients"); await by.press("Payroll");
+      expect(by.text("#job-stage")).toContain("Sent in");
+      expect(by.can("Start the next one")).toBe(false);
+    });
+  });
+  it("contract desk: one that went on ends on the same day a year later, also over a leap year", async () => {
+    await use(legal, async (by) => {
+      const year = new Date().getFullYear(), leap = Array.from({ length: 5 }, (_, i) => year - i).find((y) => new Date(y, 1, 29).getMonth() === 1) as number;
+      table(by, "contracts").add({ contract: "Rent", other: "Quay", signedOn: "2020-01-01", goesOn: "Goes on until somebody cancels", ends: `${leap - 1}-12-31`, notice: 30, who: "Tom Reed" });
+      await by.press("Signed");
+      await by.press("It went on");
+      expect((by.win.document.querySelector('#editor [name="ends"]') as unknown as HTMLInputElement).value).toBe(`${leap}-12-31`);
     });
   });
 });
