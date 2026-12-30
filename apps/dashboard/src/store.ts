@@ -1200,8 +1200,15 @@ export class Store {
   readonly ran = signal<Record<string, { ok: boolean; text: string }>>({});
   private actionDefs: ActionDef[] | null = null;
 
+  /** Tiles whose press is on its way: a second one before it is over is the same press. */
+  private readonly pressing = new Set<string>();
   /** Press a pinned action. A `destructive` one asks first, every press; the host may ask again by its own rules. */
   async pressTile(instId: string): Promise<void> {
+    if (this.pressing.has(instId)) return;
+    this.pressing.add(instId);
+    try { await this.pressOnce(instId); } finally { this.pressing.delete(instId); }
+  }
+  private async pressOnce(instId: string): Promise<void> {
     const workspace = this.workspace(), epoch = this.epoch;
     const r = this.doc.value?.items.find(i => i.id === instId)?.ref;
     if (workspace !== this.loadedWorkspace || r?.t !== "action") return;

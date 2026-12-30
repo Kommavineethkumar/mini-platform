@@ -92,6 +92,20 @@ describe("Store", () => {
     expect(s.state("one").value).toMatchObject({ status: "ok", data: { value: 2 } });
     s.dispose();
   });
+  it("a pinned action pressed twice before Mini has said what it does runs once", async () => {
+    const ran: string[] = [];
+    const host = fakeHost({
+      actions: async () => { await tick(); return [{ id: "a.send.v1", appId: "a", title: "Send", sideEffect: "write" }] as never; },
+      invokePerson: async (id) => { ran.push(id); await tick(); return {}; },
+    });
+    const s = new Store({ host, kv: memoryKv({ [DOC_KEY]: { v: 1, items: [{ id: "one", ref: { t: "action", app: "a", action: "a.send.v1", label: "Send" }, size: "s" }], customs: {}, edited: true, seeded: [] } }), saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    await Promise.all([s.pressTile("one"), s.pressTile("one")]);
+    expect(ran).toEqual(["a.send.v1"]);
+    await s.pressTile("one");
+    expect(ran).toHaveLength(2);
+    s.dispose();
+  });
   it("does not write an in-flight save into a newly active workspace", async () => {
     let workspace = "a", delay = false, release!: () => void;
     const data = new Map<string, Map<string, unknown>>();
