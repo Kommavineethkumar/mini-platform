@@ -5,6 +5,11 @@
 /* Hit targets: at least 44 px for every control in the mode (as Rooms on a tablet lifts them). */
 html:root[data-phone-shell] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --icon-hit: 44px; --row: 44px; --field-h: 44px; --menu-row: 44px; --seg-h: 44px; --field-fs: max(16px, var(--fs-body)); }
 
+/* The top bar has room for one button of 44 px less than it holds: the island stood on top of Forward and the bell. What the strip,
+   the sidebar's Open apps and the command bar have too steps out: Forward, Switch apps, and the list behind "Who's looking". */
+html[data-phone-shell] .topband :is(.tb-trail ~ .tb-trail, [data-testid="switch-apps"], .gl-chip-more) { display: none; }
+html[data-phone-shell] .topband .gl-chip-main { min-width: 44px; justify-content: center; }
+
 /* The strip above the one pane: it takes the pane switcher's place and look (frames skin it the same way). */
 .pane-switch.phone-strip { align-items: stretch; }
 .pane-switch.phone-strip .ph-btn { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 var(--sp-15); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); color: var(--ink); cursor: default; }
