@@ -501,6 +501,8 @@ export interface FormField {
   required: boolean;
   default?: unknown;
   options?: string[];
+  /** The options that are numbers for the app. */
+  numbers?: string[];
   min?: number;
   max?: number;
   minLength?: number;
@@ -540,7 +542,8 @@ export function schemaFields(schema: unknown, depth = 0): FormField[] {
       ...(raw.default !== undefined ? { default: raw.default } : {}),
     };
     if (Array.isArray(raw.enum) && raw.enum.every((x) => typeof x === "string" || typeof x === "number")) {
-      out.push({ ...base, type: "enum", options: raw.enum.map(String) });
+      const numbers = raw.enum.filter((x) => typeof x === "number").map(String);
+      out.push({ ...base, type: "enum", options: raw.enum.map(String), ...(numbers.length ? { numbers } : {}) });
     } else if (t === "boolean") {
       out.push({ ...base, type: "boolean" });
     } else if (t === "number" || t === "integer") {
@@ -605,7 +608,7 @@ export function coerceForm(fields: FormField[], values: FormValues): CoerceResul
       }
       case "enum":
         if (f.options && !f.options.includes(text)) { errors[f.key] = `${f.title} must be one of ${f.options.join(", ")}`; break; }
-        input[f.key] = text;
+        input[f.key] = f.numbers?.includes(text) ? Number(text) : text;
         break;
       case "list": {
         const items=text.split("\n").map(line=>line.trim()).filter(Boolean);
