@@ -1,7 +1,7 @@
 // Play: a script, its result and the variables it left behind. Always mounted (the App only hides it), so the text, the result
 // and the Coach's progress survive a visit to another surface.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
+import { Banner, Button, ErrorNote, MenuItem, MenuSep, Skeleton, Spinner, Toolbar, ToolbarButton, formatShortcut } from "@mini/kit";
 import type { SheetText } from "@mini/bring/sheet";
 import { exportFromScript, MOLDABLE_EXPORT_LABEL } from "../core/builderExport";
 import { DATA_ACCEPT, DATA_MAX_BYTES, isWorkbook, openedLine, parseCsv, pastedTable, readData } from "../core/dataFile";
@@ -66,7 +66,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   }), [store]);
   useEffect(() => {
     if (source === null) return;
-    const t = setTimeout(() => void save(source), 300);
+    const t = setTimeout(() => trySave(source), 300);
     return () => clearTimeout(t);
   }, [source, store]);
   // Its row in Mini's sidebar: there while Play is on screen with a script the person works on.
@@ -82,6 +82,8 @@ export function Playground({ services, inspect, active = true, incoming, announc
     await store.set("play:source", now);
     saved.current = now;
   }
+  const [unsaved, setUnsaved] = useState(false);
+  const trySave = (now: string) => void save(now).then(() => setUnsaved(false), () => setUnsaved(true));
 
   useEffect(() => { void store.get("play:history").then((saved) => setHistory((now) => (now.length ? now : readHistory(saved)))).catch(() => { /* the list is read again with the next script that runs */ }); }, [store]);
   const changeHistory = useMemo(() => changer(store, "play:history", readHistory), [store]);
@@ -225,6 +227,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
         </MenuButton>
       </Toolbar>
       {exporting && <ExportDialog what="script" onExport={(withResult) => void exportToBuilder(withResult)} onClose={() => setExporting(false)} />}
+      {unsaved && source !== null && <Banner tone="danger" layout="bleed" role="alert" action={<Button size="sm" onClick={() => trySave(source)}>Try again</Button>}>Your script could not be saved. It stays here until Moldable closes. A script over 1 MB is too long to keep.</Banner>}
       {data.error && <ErrorNote error={data.error} />}
       {data.said && <p role="status" class="mo-note">{data.said} <code>{data.name}</code>.{data.asText && <> <Button size="sm" kind="ghost" onClick={data.asText}>Paste as text instead</Button></>}</p>}
       <Coach services={services} running={running} ranOwn={ranOwn} onLead={setExampleLeads} onExample={openExample}

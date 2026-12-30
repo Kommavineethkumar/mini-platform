@@ -30,6 +30,7 @@ const missedWords = (inTeam: boolean, offline: boolean): { title: string; sub: s
 export function Notebook(p: SurfaceProps) {
   const { store, loadSample, openPages, onStored } = p.services;
   const [pages, setPages] = useState<Page[]>();
+  const [unsaved, setUnsaved] = useState<Page[]>([]);
   const [pick, setPick] = useState<Pick>();
   const [query, setQuery] = useState("");
   const [missing, setMissing] = useState<string>();
@@ -38,7 +39,7 @@ export function Notebook(p: SurfaceProps) {
   const focusAfter = useFocusAfter();
   const asked = useRef<HTMLElement | null>(null);
   const titleField = () => root.current?.querySelector<HTMLElement>(".sf-page .sf-toolbar input");
-  const [book] = useState(() => new PageBook(store, setPages));
+  const [book] = useState(() => new PageBook(store, setPages, setUnsaved));
   const loaded = useRef<Promise<void>>();
   /** Words of the person's own that a shared page could not take go into a page of their own, told once. */
   const [saved, setSaved] = useState<{ id: string; title: string }>();
@@ -181,6 +182,11 @@ export function Notebook(p: SurfaceProps) {
             <Button size="sm" onClick={notNow}>Not now</Button>
           </>}>Page '{missing}' does not exist. Create it?</Banner>
         ))}
+        {unsaved.length > 0 && (
+          <Banner tone="danger" layout="bleed" role="alert" action={<Button size="sm" onClick={() => void book.flush()}>Try again</Button>}>
+            Your changes to {unsaved.length === 1 ? `“${unsaved[0].title.trim() || "Untitled"}”` : `${unsaved.length} pages`} could not be saved, and are lost when you leave Notebook. Copy the page first (More, Copy as markdown). A page over 1 MB is too long to keep.
+          </Banner>
+        )}
         {!missing && problem && <Banner tone="danger" layout="bleed" onDismiss={() => setProblem("")}>{problem}</Banner>}
         {!missing && !problem && saved && (
           <Banner tone="warn" layout="bleed" onDismiss={() => setSaved(undefined)} action={saved.id !== page?.id && <Button size="sm" onClick={() => { select(saved.id); setSaved(undefined); focusAfter(titleField); }}>Open it</Button>}>

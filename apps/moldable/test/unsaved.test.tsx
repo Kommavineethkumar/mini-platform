@@ -1,0 +1,70 @@
+// @vitest-environment happy-dom
+// What is said when the storage does not take a script or a page.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "preact/test-utils";
+import { PageBook } from "../src/pageBook";
+import { newPage, type Page } from "../src/core/notebook";
+import type { Services } from "../src/services";
+import { Notebook } from "../src/ui/Notebook";
+import { Playground } from "../src/ui/Playground";
+import { click, fakeServices, memoryStore, mount, must, settle } from "./ui-helpers";
+
+const none = () => {};
+const drawn: { unmount(): void }[] = [];
+afterEach(() => { for (const d of drawn.splice(0)) d.unmount(); });
+async function play(services: Services) {
+  const ui = mount(<Playground services={services} inspect={none} openInPlay={none} openSpotter={none} incoming={null} announce={none} onOpenSurface={none} />);
+  drawn.push(ui);
+  await settle();
+  const type = (v: string) => act(() => { const el = must(ui.q("textarea")) as HTMLTextAreaElement; el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  return { ui, type };
+}
+const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+describe("what cannot be saved is said", () => {
+  it("a script, until it can be", async () => {
+    const { services, store } = fakeServices(), set = store.set;
+    let full = true;
+    store.set = async (k, v) => { if (full && k === "play:source") throw new Error("value too large"); return set(k, v); };
+    const a = await play(services);
+    await a.type("const rows = 1");
+    await wait(350);
+    expect(a.ui.host.textContent).toContain("Your script could not be saved");
+    full = false;
+    click(a.ui.byText("button", "Try again"));
+    await settle();
+    expect(a.ui.host.textContent).not.toContain("could not be saved");
+    expect(store.data.get("play:source")).toBe("const rows = 1");
+  });
+
+  it("a page, until it can be, and by its name", async () => {
+    const { services, store } = fakeServices(), set = store.set, page: Page = { ...newPage("Orders"), id: "p_1" };
+    store.data.set("page:p_1", page);
+    let full = true;
+    store.set = async (k, v) => { if (full && k.startsWith("page:")) throw new Error("value too large"); return set(k, v); };
+    const ui = mount(<Notebook services={services} inspect={none} openInPlay={none} openSpotter={none} />);
+    drawn.push(ui);
+    await settle();
+    const title = must(ui.q('.sf-page .sf-toolbar input')) as HTMLInputElement;
+    await act(() => { title.value = "Orders 2026"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    await wait(450);
+    expect(ui.host.textContent).toContain("Your changes to “Orders 2026” could not be saved");
+    full = false;
+    click(ui.byText("button", "Try again"));
+    await settle();
+    expect(ui.host.textContent).not.toContain("could not be saved");
+    expect(store.data.get("page:p_1")).toMatchObject({ title: "Orders 2026" });
+  });
+
+  it("a page deleted meanwhile is not told of any more", async () => {
+    const store = memoryStore(), unsaved = vi.fn(), book = new PageBook(store, none, unsaved), page = newPage("Orders");
+    store.set = async () => { throw new Error("full"); };
+    await book.load();
+    book.add(page);
+    expect(await book.flush()).toBe(false);
+    expect(unsaved).toHaveBeenLastCalledWith([expect.objectContaining({ id: page.id })]);
+    book.remove(page.id);
+    await settle();
+    expect(unsaved).toHaveBeenLastCalledWith([]);
+  });
+});

@@ -31,7 +31,17 @@ export class PageBook {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private making = new Map<string, Promise<void>>();
 
-  constructor(private store: Store, private onChange: (pages: Page[]) => void) {}
+  /** Pages whose last save did not go through. */
+  private failed = new Set<string>();
+
+  /** `onUnsaved`: which pages here are newer than what is stored, because a save did not go through. Told when that changes. */
+  constructor(private store: Store, private onChange: (pages: Page[]) => void, private onUnsaved?: (pages: Page[]) => void) {}
+
+  private tell(id: string, ok: boolean): void {
+    if (ok ? !this.failed.delete(id) : this.failed.has(id)) return;
+    if (!ok) this.failed.add(id);
+    this.onUnsaved?.((this.pages ?? []).filter((p) => this.failed.has(p.id)));
+  }
 
   has(id: string): boolean { return !!this.pages?.some((p) => p.id === id); }
 
@@ -107,6 +117,7 @@ export class PageBook {
     this.gone.add(id);
     this.waiting.delete(id);
     this.set((this.pages ?? []).filter((p) => p.id !== id));
+    this.tell(id, true);
     // A save already on its way would bring the page back: delete after it.
     void (async () => {
       await this.saving.get(id);
@@ -145,6 +156,7 @@ export class PageBook {
     this.saving.set(id, run);
     const ok = await run;
     this.saving.delete(id);
+    this.tell(id, ok || this.gone.has(id));
     if (ok && this.late.delete(id)) void this.reread(id);
     return ok;
   }
