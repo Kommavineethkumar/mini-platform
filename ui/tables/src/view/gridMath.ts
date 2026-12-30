@@ -123,6 +123,12 @@ export function forms(lines: readonly (readonly string[])[], heading = false): {
   const row = (line: readonly string[], tag: string): string => `<tr>${line.map((s) => `<${tag}>${safe(s).replace(/\r?\n/g, "<br>")}</${tag}>`).join("")}</tr>`;
   return { text: lines.map((l) => l.map(cell).join("\t")).join("\n"), html: `<table>${lines.map((l, i) => row(l, heading && i === 0 ? "th" : "td")).join("")}</table>` };
 }
+/** Whether the quote at `at` goes round the whole cell. One that never closes, or closes in the middle as in "Big" Tom, is a character like any other. */
+function closes(body: string, at: number, between: string): boolean {
+  let q = body.indexOf('"', at + 1);
+  while (q >= 0 && body[q + 1] === '"') q = body.indexOf('"', q + 2);
+  return q >= 0 && (q + 1 === body.length || body[q + 1] === between || body[q + 1] === "\n");
+}
 /** The first cells of what was pasted: tabs (or `between`) between cells, lines between rows, quotes round a cell that holds either. */
 export function pasted(text: string, most = 200_000, between = "\t"): string[][] {
   const out: string[][] = [[]];
@@ -132,7 +138,7 @@ export function pasted(text: string, most = 200_000, between = "\t"): string[][]
   for (let i = 0; i < body.length && count < most; i++) {
     const ch = body[i] as string;
     if (quoted) { if (ch !== '"') cell += ch; else if (body[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
-    else if (ch === '"' && !cell) quoted = true;
+    else if (ch === '"' && !cell && closes(body, i, between)) quoted = true;
     else if (ch === between) end();
     else if (ch === "\n") { end(); out.push([]); }
     else cell += ch;

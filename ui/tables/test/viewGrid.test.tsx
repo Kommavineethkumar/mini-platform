@@ -196,6 +196,21 @@ it("puts many pasted cells in at once, and leaves cells with a formula out", () 
   expect(onEdits).toHaveBeenCalledWith([{ row: 0, col: 3, text: "1" }, { row: 1, col: 3, text: "3" }]);
 });
 
+it("says so when only a part of a very large selection is copied, or of what is pasted goes in", () => {
+  const onEdits = vi.fn();
+  show({ sheet: huge(200_000, 5), onEdit: () => {}, onEdits });
+  start();
+  key("a", { ctrlKey: true });
+  expect(copy()["text/plain"]?.split("\n")).toHaveLength(80_002);
+  expect(root.querySelector(".tb-tip")?.textContent).toBe("Only the first 80,001 rows were copied. That is the most that can be copied at once.");
+  key("Escape"); key("ArrowDown");
+  const e = new Event("paste", { bubbles: true, cancelable: true }), lines = Array.from({ length: 70_000 }, (_, i) => `a${i}\tb\tc`).join("\n");
+  Object.assign(e, { clipboardData: { getData: () => lines } });
+  act(() => { grid().dispatchEvent(e); });
+  expect(onEdits.mock.lastCall?.[0].at(-1)).toEqual({ row: 66_666, col: 2, text: "c" });
+  expect(root.querySelector(".tb-tip")?.textContent).toBe("Only the first 66,666 rows were pasted. That is the most that can be pasted at once.");
+});
+
 it("adds a row at the end and goes to it", () => {
   const sheet = spending(), longer = { ...sheet, rows: sheet.rows + 1 };
   const onAddRow = vi.fn(() => act(() => render(<Grid sheet={longer} rows={all(longer.rows)} sort={null} onSort={() => {}} name="Spending" onEdit={() => {}} onAddRow={onAddRow} />, root)));

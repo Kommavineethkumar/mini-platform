@@ -345,13 +345,17 @@ function Table(props: Inner) {
   const take = (from: Place, to: Place) => { at.current = legal(from); anchor.current = legal(to); touched.current = true; laid.current = false; tip.current = null; paint(0); };
 
   // ------------------------------------------------------------------ typing
-  const refuse = () => {
+  /** A few words beside the cell the person is on, for a moment. */
+  const tell = (text: string) => {
     widthSaid.current = "";
-    tip.current = { ...at.current, text: sheet.columns[at.current.c]?.work ? WORKED : FORMULA };
+    tip.current = { ...at.current, text };
     clearTimeout(tipTimer.current);
     tipTimer.current = window.setTimeout(() => { tip.current = null; paint(0); }, 5_000);
     paint(0);
   };
+  const refuse = () => tell(sheet.columns[at.current.c]?.work ? WORKED : FORMULA);
+  /** Not all of it was done, and which part was. */
+  const tellPart = (n: number, done: string) => tell(`Only the first ${digits.format(n)} ${n === 1 ? "row was" : "rows were"} ${done}. That is the most that can be ${done} at once.`);
   useEffect(() => () => clearTimeout(tipTimer.current), []);
   const grow = () => {
     const el = area.current, e = typing.current;
@@ -401,10 +405,12 @@ function Table(props: Inner) {
   };
   const clear = (upTo = Number.POSITIVE_INFINITY) => {
     const { v1, v2, c1, c2 } = range(), cells: GridCell[] = [];
-    for (let v = v1; v <= Math.min(v2, upTo) && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (sheet.text(row, c) && formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: "" }); }
+    let v = v1;
+    for (; v <= Math.min(v2, upTo) && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (sheet.text(row, c) && formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: "" }); }
     if (!cells.length) { if (at.current.v >= 0 && formulaAt(sheet, rows[at.current.v] ?? 0, at.current.c) !== null) refuse(); return; }
     if (cells.length === 1 && cells[0]) now.current.onEdit?.(cells[0].row, cells[0].col, "");
     else now.current.onEdits?.(cells);
+    if (v <= Math.min(v2, upTo)) tellPart(v - v1, "emptied");
   };
   /** Several cells at once, and then they are the ones that are selected, so it is seen what came. */
   const lay = (cells: GridCell[], from: Place, to: Place) => {
@@ -420,12 +426,17 @@ function Table(props: Inner) {
     while ((rows[from] ?? 0) < 0 && (one ? from > 0 : from < v2)) from += one ? -1 : 1;
     const source = rows[from], cells: GridCell[] = [];
     if (from < 0 || source === undefined || source < 0 || !now.current.onEdits) return;
-    for (let v = from + 1; v <= v2 && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: sheet.text(source, c) }); }
+    let v = from + 1;
+    for (; v <= v2 && cells.length < FILL_MAX; v++) { const row = rows[v] ?? 0; if (row >= 0) for (let c = c1; c <= c2; c++) if (formulaAt(sheet, row, c) === null) cells.push({ row, col: c, text: sheet.text(source, c) }); }
     if (!cells.length) { refuse(); return; }
     lay(cells, { v: v1, c: c1 }, { v: v2, c: c2 });
+    if (v <= v2) tellPart(v - from - 1, "filled");
   };
   const paste = (text: string) => {
-    let lines = pasted(text);
+    let lines = pasted(text, FILL_MAX + 1);
+    const part = lines.reduce((n, l) => n + l.length, 0) > FILL_MAX;
+    // The last line may have been cut in the middle.
+    if (part && lines.length > 1) lines = lines.slice(0, -1);
     const { v1, v2, c1, c2 } = range(), cells: GridCell[] = [], high = v2 - v1 + 1, broad = c2 - c1 + 1, wide = lines[0]?.length ?? 0;
     // One value for many cells, or a few rows over a stretch they fit into some whole number of times: all of it is filled.
     if (high * broad > lines.length * wide && high * broad <= FILL_MAX && wide && lines.every((l) => l.length === wide) && high % lines.length === 0 && broad % wide === 0) {
@@ -441,6 +452,7 @@ function Table(props: Inner) {
     }); });
     if (!cells.length) { if (lines[0]?.length) refuse(); return; }
     lay(cells, { v: v1, c: c1 }, { v: headings ? under[lines.length - 1] ?? under.at(-1) ?? v1 : v1 + lines.length - 1, c: cells.reduce((c, x) => Math.max(c, x.col), c1) });
+    if (part) tellPart(lines.length, "pasted");
   };
   const copied = (): { text: string; html: string; last: number } | null => {
     const { v1, v2, c1, c2 } = range();
@@ -451,6 +463,15 @@ function Table(props: Inner) {
     const last = Math.min(v2, v1 + Math.floor(COPY_MAX / (c2 - c1 + 1)));
     for (let v = v1; v <= last; v++) { const row = rows[v] ?? 0, line: string[] = []; if (row < 0) continue; for (let c = c1; c <= c2; c++) line.push(sheet.text(row, c)); lines.push(line); }
     return { ...forms(lines, whole), last };
+  };
+  /** Copies what is selected. Says which row was the last of it. */
+  const copyTo = (to: DataTransfer | null, ev: Event): number | null => {
+    const out = typing.current || naming.current ? null : copied();
+    if (!out || !to) return null;
+    ev.preventDefault(); to.setData("text/plain", out.text); to.setData("text/html", out.html);
+    const { v1, v2 } = range();
+    if (out.last < v2) tellPart(out.last - v1 + 1, "copied");
+    return out.last;
   };
   const addRow = () => { if (!now.current.onAddRow) return; endEdit(true); adding.current = true; now.current.onAddRow(); };
 
@@ -903,8 +924,8 @@ function Table(props: Inner) {
         onKeyDown={onKey} onScroll={onScroll} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={letDrop} onPointerCancel={() => { drag.current = null; letGo(); }} onClick={onClick} onDblClick={onDouble}
         onFocus={(ev) => { if (ev.target === root.current && !touched.current) { touched.current = true; if (count && a.v < 0) at.current = anchor.current = { v: 0, c: 0 }; paint(0); } }}
         onContextMenu={(ev) => { const el = ev.target as Element, h = el.closest(".tb-head [data-c]"), r = el.closest("[data-v]"); if (r && props.onRows && !el.closest("textarea")) { ev.preventDefault(); openRows(Number(r.getAttribute("data-v")), ev.clientX, ev.clientY); return; } if (h && props.onColumn) { ev.preventDefault(); openColumn(Number(h.getAttribute("data-c"))); } }}
-        onCopy={(ev) => { const out = e || naming.current ? null : copied(); if (!out || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", out.text); ev.clipboardData.setData("text/html", out.html); }}
-        onCut={(ev) => { const out = e || naming.current ? null : copied(); if (!out || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", out.text); ev.clipboardData.setData("text/html", out.html); if (now.current.onEdit) clear(out.last); }}
+        onCopy={(ev) => { copyTo(ev.clipboardData, ev); }}
+        onCut={(ev) => { const last = copyTo(ev.clipboardData, ev); if (last !== null && now.current.onEdit) clear(last); }}
         onPaste={(ev) => { if (e || naming.current || !props.onEdit || !ev.clipboardData || at.current.v < 0) return; ev.preventDefault(); paste(ev.clipboardData.getData("text/plain")); }}>
         <div class="tb-in" role="presentation" style={{ width: full, height: Math.min(real, 15_000_000) }}>
           <div class="tb-head" role="row" aria-rowindex={1} style={{ width: full }}>

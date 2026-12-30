@@ -56,6 +56,9 @@ describe("cells as text", () => {
     expect(out.html).toBe('<table><tr><th>Name</th><th>Note</th></tr><tr><td>&lt;img src=x onerror=1&gt;</td><td>two<br>lines &quot;here&quot;</td></tr></table>');
   });
   it("reads back what it copied", () => { expect(pasted(forms([["a", 'b "c"\nd'], ["", "e"]]).text)).toEqual([["a", 'b "c"\nd'], ["", "e"]]); });
+  it("keeps a quote that does not go round the whole cell, as spreadsheets and pages copy one", () => {
+    expect(pasted('"Big" Tom\t12" screen\n"no end\tnext\n"two\nlines"\t""')).toEqual([['"Big" Tom', '12" screen'], ['"no end', "next"], ["two\nlines", ""]]);
+  });
   it("takes what was looked for as plain text, not as a pattern", () => {
     expect("a.b axb".split(wordsPattern("a.b") as RegExp)).toEqual(["", "a.b", " axb"]);
     expect(wordsPattern("  ")).toBeNull();
