@@ -16,7 +16,7 @@ describe("a line's own words and marks", () => {
     expect(line("Bring **tea**, *milk* and ~~sugar~~")).toBe("Bring <**>{b:tea}<**>, <*>{i:milk}<*> and <~~>{s:sugar}<~~>");
     expect(line("Run `pnpm build` now")).toBe("Run {c:<`>pnpm build<`>} now");
     expect(line("See [[Studio plan]] and [[Studio plan|the plan]]")).toBe("See <[[>{w:Studio plan}<]]> and <[[Studio plan|>{w:the plan}<]]>");
-    expect(line("[Map](https://a.example/m) #trip/rome.")).toBe("<[>{a:Map}<](>{at:https://a.example/m}<)> {t:#trip/rome}.");
+    expect(line("[Map](https://a.example/m) #trip/rome.")).toBe("<[>{a:Map}<](>{at:https://a.example/m}<)> {tag:#trip/rome}.");
     expect(line("Go to https://a.example/x, then rest")).toBe("Go to {a:https://a.example/x}, then rest");
     expect(line("a_file_name and __init__.py stay, _this_ does not")).toBe("a_file_name and __init__.py stay, <_>{i:this}<_> does not");
   });
@@ -28,7 +28,7 @@ describe("a line's own words and marks", () => {
   });
   it("to-dos: the box is clear, a ticked one is struck but for its tags and the space around it", () => {
     expect(line("- [ ] Book the *room*")).toBe("{n:- }{box:[ ]} Book the <*>{i:room}<*>");
-    expect(line("  1. [x] Book it  #work ")).toBe("{n:  1. }{tick:[x]} {s:Book it}  {t:#work} ");
+    expect(line("  1. [x] Book it  #work ")).toBe("{n:  1. }{tick:[x]} {s:Book it}  {tag:#work} ");
     expect(readLine("- [x] Done", undefined, {}).look).toBe("done");
     expect(line("- [y] Not a box")).toBe("{n:- }[y] Not a box");
   });

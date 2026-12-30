@@ -21,7 +21,8 @@
   color: var(--ink);
 }
 .notes textarea.body[aria-readonly="true"] ~ .live-layer .live-sheet { color: var(--ink2); }
-.notes .live-sheet > div { position: relative; }
+/* Each line takes its side from its own first letters, as in the box: Arabic and Hebrew stood on the left, away from their caret. */
+.notes .live-sheet > div, .notes .live-twin > div { position: relative; unicode-bidi: plaintext; }
 .notes .live-sheet > .live-twin { position: absolute; top: 0; visibility: hidden; width: inherit; }
 
 /* Marks step back; what they mean comes forward. */
@@ -33,8 +34,8 @@
 .notes .live-sheet .s { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .notes .live-sheet .a, .notes .live-sheet .w { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
 .notes .live-sheet .w.gone { color: var(--muted); text-decoration-style: dashed; }
-.notes .live-sheet .c, .notes .live-sheet .t { background: var(--fill2); box-shadow: 0 0 0 var(--sp-05) var(--fill2); border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; color: var(--ink2); } /* style-ok: the ground reaches past the letters without taking room, as padding would */
-.notes .live-sheet .t { border-radius: var(--r-sm); }
+.notes .live-sheet .c, .notes .live-sheet .tag { background: var(--fill2); box-shadow: 0 0 0 var(--sp-05) var(--fill2); border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; color: var(--ink2); } /* style-ok: the ground reaches past the letters without taking room, as padding would */
+.notes .live-sheet .tag { border-radius: var(--r-sm); }
 .notes .live-sheet .box { color: var(--ink); -webkit-text-stroke: .03em currentColor; }
 .notes .live-sheet .tick { color: var(--muted); }
 .notes .live-sheet .ime { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 3px; }
@@ -50,7 +51,7 @@
 .notes .live-sheet .head { -webkit-text-stroke: .03em currentColor; }
 .notes .live-sheet .quote { color: var(--muted); }
 .notes .live-sheet .done { color: var(--muted); }
-.notes .live-sheet .done :is(.s, .a, .w, .n, .c, .t, .at) { color: inherit; }
+.notes .live-sheet .done :is(.s, .a, .w, .n, .c, .tag, .at) { color: inherit; }
 
 /* A code block's lines share one ground, and a quote has its bar, both beside the letters. */
 .notes .live-sheet .code { isolation: isolate; color: var(--ink2); }

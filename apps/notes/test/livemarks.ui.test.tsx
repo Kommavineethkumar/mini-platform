@@ -85,7 +85,7 @@ describe("text that looks like what it means", () => {
     expect(layer()?.getAttribute("aria-hidden")).toBe("true");
     expect(rows()[4]?.querySelector(".b")?.textContent).toBe("tea");
     expect([...(rows()[4]?.querySelectorAll(".w") ?? [])].map((w) => [w.textContent, w.classList.contains("gone")])).toEqual([["Other note", false], ["Lost", true]]);
-    expect(rows()[3]?.querySelector(".t")?.closest(".s")).toBeNull();
+    expect(rows()[3]?.querySelector(".tag")?.closest(".s")).toBeNull();
   });
 
   it("follows typing at once and leaves the lines that did not change alone", async () => {

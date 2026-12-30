@@ -128,7 +128,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .btn.on-tasks > .on-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Where the counts beside it leave no room for a word or two, it is its icon alone, not half a letter. */
 /* The words go by a class and not by `span`: a rule that looks into the note with :has() and ends in a bare tag has the browser go through
-   every such tag in it at each change, which cost 40 ms at each key in a long note with labsLiveMarks on (test/style-cost.test.ts). */
+   every such tag in it at each change, which cost 40 ms at each key in a long note with labsLiveMarks on (test/sheets.test.ts). */
 @container (max-width: 52em) { .notes .foot:has(.reads-count):has(.nc-count) .btn.on-tasks > .on-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @container (max-width: 40em) { .notes .foot:has(.reads-count, .nc-count) .btn.on-tasks > .on-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @container (max-width: 30em) { .notes .foot .btn.on-tasks > .on-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

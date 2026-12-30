@@ -6,7 +6,9 @@ import { TASK_LINE, safeUrl } from "../core";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 
 /** What a piece is: `m` a mark that steps back, `b` bold, `i` emphasis, `s` struck, `c` code, `a` a link's words, `w` a note's name, `t` a tag, `n` a list's bullet or number, `box` and `tick` a to-do's box, `at` an address behind words, `ime` words still being composed. */
-export type Kind = "m" | "b" | "i" | "s" | "c" | "a" | "w" | "t" | "n" | "box" | "tick" | "at" | "ime";
+/** Each is the class of its piece. A tag is "tag" and not "t": the kit has a rule about `.t` that looks into menus with :has(), and a
+ *  browser then read every tag of a long note again at each key. */
+export type Kind = "m" | "b" | "i" | "s" | "c" | "a" | "w" | "tag" | "n" | "box" | "tick" | "at" | "ime";
 export interface Part { k: Kind; kids: Piece[]; /** `w`: the note it names. */ to?: string }
 export type Piece = string | Part;
 
@@ -69,7 +71,7 @@ export function inlinePieces(text: string): Piece[] {
       out.push(safeUrl(url) ? part("a", url) : url, m[10].slice(url.length));
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(TAG_TRAIL, "");
-      out.push(m[11] ?? "", part("t", `#${tag}`), m[12].slice(tag.length));
+      out.push(m[11] ?? "", part("tag", `#${tag}`), m[12].slice(tag.length));
     } else if (m[13] !== undefined) pair("b", m[13], 2);
     else if (m[14] !== undefined) pair("i", m[14], 1);
     else if (m[16] !== undefined) out.push(part("c", mark("$"), m[16], mark("$")));
@@ -90,7 +92,7 @@ function rowPieces(text: string): Piece[] {
 /** A ticked to-do's words struck through, without the space at their ends, its marks and its tags. */
 function struck(pieces: Piece[]): Piece[] {
   return some(pieces.flatMap((p): Piece[] => {
-    if (typeof p !== "string") return p.k === "t" || p.k === "m" || p.k === "at" ? [p] : [part("s", p)];
+    if (typeof p !== "string") return p.k === "tag" || p.k === "m" || p.k === "at" ? [p] : [part("s", p)];
     const words = p.trim(), at = p.indexOf(words);
     return words ? [p.slice(0, at), part("s", words), p.slice(at + words.length)] : [p];
   }));
