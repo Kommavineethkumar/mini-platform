@@ -412,7 +412,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 :root[data-motion="reduced"] .ed .qo { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .ed .qo { animation-name: mini-fade; } }
 .ed .qo-in { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: calc(38px * var(--text-scale)); flex: none; border-bottom: 1px solid var(--hair); color: var(--muted); }
-.ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
+.ed .qo-in input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
 .ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: 0 9px; border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); }
 .ed .qo .res[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
