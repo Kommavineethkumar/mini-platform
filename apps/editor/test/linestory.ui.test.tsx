@@ -309,6 +309,15 @@ describe("a commit that names its task", () => {
     expect(mocks.move).toHaveBeenCalledTimes(1);
   });
 
+  it("on a board that finishes its tasks itself, the task is opened there and never moved from here", async () => {
+    board = { finishOnBoard: true };
+    hand(); await change(); await until(() => expect(line()).not.toBeNull()); await commit();
+    await until(() => expect(text(offer())).toBe("For Fix the price table. Mark it done on the board.Open on Board"));
+    await press(button("Open on Board", offer() as HTMLElement));
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_price" } });
+    expect(mocks.move).not.toHaveBeenCalled();
+  });
+
   it("the task's list names its commits, looked at line by line, and opens one", async () => {
     hand(); h().put("price.ts", "x\n"); h().commitBy(...ASHA, "Only speaks of it\n\nSee Task: Fix the price table, and the others", 2);
     h().put("price.ts", "y\n"); h().commitBy(...ASHA, "Another\n\nTask: Fix the price table twice", 1);

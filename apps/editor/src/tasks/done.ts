@@ -6,7 +6,8 @@ import type { TaskRef } from "./model";
 
 const LIST = "teamboard.tasks.list.v1", MOVE = "teamboard.task.update.v1", MOST = 500;
 export interface Column { id: string; name: string }
-export interface Standing { at: Column; done: Column }
+/** `onBoard`: a team finishes its tasks on the board itself (an app may not do it for a person), so the task is only opened there. */
+export interface Standing { at: Column; done: Column; onBoard?: true }
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown): string => (typeof v === "string" ? v.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim() : "");
@@ -18,7 +19,7 @@ export function standingOf(answer: unknown, id: string): Standing | null {
   if (!t || b.readOnly === true || columns.length < 2) return null;
   const done = str(b.doneColumn) ? columns.find((c) => c.id === str(b.doneColumn)) : columns[columns.length - 1];
   const at = columns.find((c) => (str(t.columnId) ? c.id === str(t.columnId) : c.name === str(t.column)));
-  return at && done ? { at, done } : null;
+  return at && done ? { at, done, ...(b.finishOnBoard === true ? { onBoard: true as const } : {}) } : null;
 }
 export const isDone = (s: Standing): boolean => s.at.id === s.done.id;
 /** Others see this board: its workspace is of an organisation. */

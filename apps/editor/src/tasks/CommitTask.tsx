@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, IconButton, LinkButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { taskLine } from "../commit/trailer";
+import { openOnBoard } from "./board";
 import type { TaskDesk } from "./desk";
 import { type Column, isShared, move, offered, type Standing } from "./done";
 import type { TaskRef } from "./model";
@@ -70,8 +71,10 @@ export function TaskAfterCommit({ desk, task }: { desk: TaskDesk; task: TaskRef 
         : step.is === "moved" ? <p>Moved to {step.to.name} on Board{shared ? ", where others can see it" : ""}.</p>
         : step.is === "moving" ? <p>{step.asking ? "Waiting for your answer in Requests." : step.back ? "Moving the task back…" : "Moving the task…"}</p>
         : step.is === "none" ? <p>{step.note}</p>
+        : step.stands.onBoard ? <p>For {task.title}. Mark it done on the board.</p>
         : <p>{shared ? "Others on this board will see the move." : <>For {task.title}</>}</p>}
-      {step.is === "open" && <Button size="sm" title={`Move “${task.title}” to ${step.stands.done.name} on Board`} onClick={() => void press(step)}>Mark the task done</Button>}
+      {step.is === "open" && step.stands.onBoard && <Button size="sm" title={`Open “${task.title}” on Board`} onClick={() => openOnBoard(task.id)}>Open on Board</Button>}
+      {step.is === "open" && !step.stands.onBoard && <Button size="sm" title={`Move “${task.title}” to ${step.stands.done.name} on Board`} onClick={() => void press(step)}>Mark the task done</Button>}
       {step.is === "moved" && <Button size="sm" title={`Move the task back to ${step.from.name}`} onClick={() => void press(step)}>{problem ? "Try again" : "Undo"}</Button>}
     </div>
   );

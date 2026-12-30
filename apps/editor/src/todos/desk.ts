@@ -56,9 +56,11 @@ export interface Snap {
   making: number;
   card: { task: TaskRef; stands: string; done: boolean; line: number; x: number; y: number; up: boolean } | null;
   /** To-dos that are gone while their task is open, the first one asked about. */
-  gone: readonly Held[];
+  gone: readonly GoneTodo[];
   fresh: ReadonlySet<string>;
 }
+/** `onBoard`: its board lets nobody finish a task from here, so the task is opened there. */
+export type GoneTodo = Held & { onBoard?: true };
 /** Where a task stands, in the words its line carries. */
 export interface Stands { words: string; done: boolean }
 
@@ -268,13 +270,14 @@ export class TodoDesk {
       const [was, now] = [await todosOf(path, before), await todosOf(path, after)], { here } = this;
       const r = afterSave({ held, before: was, after: now, text: after.toString(), ...(here?.doc.eq(after) && this.host.front() === path ? { were: here.by } : {}) });
       if (turn !== this.turn) return;
-      const asks: Held[] = [];
+      const asks: GoneTodo[] = [];
       for (const h of r.gone) {
         // Cut here and put in another open file: it goes on there.
         const there = await this.elsewhere(h);
         if (there) { r.now.set(h.task.id, there); continue; }
         r.now.set(h.task.id, { told: true });
-        if (await offered(h.task)) asks.push(h);
+        const stands = await offered(h.task);
+        if (stands) asks.push(stands.onBoard ? { ...h, onBoard: true } : h);
       }
       if (turn !== this.turn || this.stopped) return;
       this.store.change((k) => edit(k, r.now));

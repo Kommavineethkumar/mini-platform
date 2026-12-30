@@ -196,6 +196,16 @@ describe("when one of the two goes first", () => {
     await type("const gap", "// TODO: long boats need two berths\nconst gap"); await save(); await until(() => expect(marks()).toHaveLength(1));
     await type("// TODO: long boats need two berths\n", ""); await save(); await settle(300); expect(gone()).toBeNull();
   });
+  it("on a board that finishes its tasks itself, it opens the task there", async () => {
+    board = { finishOnBoard: true };
+    await made();
+    await type("// TODO: long boats need two berths\n", ""); await save();
+    await until(() => expect(text(gone())).toContain("The to-do for “Long boats need two berths” is gone. If it is done, mark it on the board."));
+    expect(button("Mark done", gone() as HTMLElement)).toBeUndefined();
+    await press(button("Open on Board", gone() as HTMLElement));
+    expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_1" } });
+    expect(mocks.move).not.toHaveBeenCalled(); expect(gone()).toBeNull();
+  });
   it("says nothing for a file that changed on disk, or a comment that went to another open file", async () => {
     await made();
     await open("new.ts"); await type("// HACK here", "// HACK here\n\n// TODO: long boats need two berths"); await open("slots.ts");

@@ -6,8 +6,7 @@ import { mini } from "@mini/sdk";
 import { openOnBoard } from "../tasks/board";
 import { type Column, isShared, move } from "../tasks/done";
 import { Dot } from "../tasks/TaskChip";
-import type { Snap, TodoDesk } from "./desk";
-import type { Held } from "./model";
+import type { GoneTodo, Snap, TodoDesk } from "./desk";
 import { TodosPanel } from "./TodosPanel";
 
 export function TodosViews({ desk }: { desk: TodoDesk }) {
@@ -42,7 +41,7 @@ type Step = { is: "ask"; problem?: string } | { is: "moving"; asking: boolean; b
 /** How long what was done stays, while nobody is on it. */
 const STAYS_MS = 10_000;
 
-function Gone({ desk, held, more }: { desk: TodoDesk; held: Held; more: number }) {
+function Gone({ desk, held, more }: { desk: TodoDesk; held: GoneTodo; more: number }) {
   const [step, show] = useState<Step>({ is: "ask" }), box = useRef<HTMLDivElement>(null), follow = useRef(false), stop = useRef(new AbortController()), shared = isShared(mini.context), { task } = held;
   useEffect(() => { const mine = new AbortController(); stop.current = mine; return () => mine.abort(); }, []);
   // The button that was pressed goes with its step: the keyboard goes to the one in its place.
@@ -66,10 +65,11 @@ function Gone({ desk, held, more }: { desk: TodoDesk; held: Held; more: number }
   return (
     <section ref={box} class="td-gone" aria-label="A to-do that is gone">
       <Dot id={task.id} />
-      <p role={problem ? "alert" : "status"}>{problem ?? (step.is === "ask" ? <>The to-do for “{task.title}” is gone. Mark it done?{more > 0 && <span class="td-more"> {more} more after this.</span>}</>
+      <p role={problem ? "alert" : "status"}>{problem ?? (step.is === "ask" ? <>The to-do for “{task.title}” is gone. {held.onBoard ? "If it is done, mark it on the board." : "Mark it done?"}{more > 0 && <span class="td-more"> {more} more after this.</span>}</>
         : step.is === "moving" ? (step.asking ? "Waiting for your answer in Requests." : step.back ? "Moving the task back…" : "Moving the task…")
         : step.is === "moved" ? `Moved to ${step.to.name} on Board${shared ? ", where others can see it" : ""}.` : step.note)}</p>
-      {step.is === "ask" && <Button size="sm" title={`Moves “${task.title}” to the last column of ${shared ? "the team's board, where others see it" : "your Board"}`} onClick={() => void press()}>{problem ? "Try again" : "Mark done"}</Button>}
+      {step.is === "ask" && held.onBoard && <Button size="sm" title={`Open “${task.title}” on Board`} onClick={() => { desk.answered(held); openOnBoard(task.id); }}>Open on Board</Button>}
+      {step.is === "ask" && !held.onBoard && <Button size="sm" title={`Moves “${task.title}” to the last column of ${shared ? "the team's board, where others see it" : "your Board"}`} onClick={() => void press()}>{problem ? "Try again" : "Mark done"}</Button>}
       {step.is === "moved" && <Button size="sm" title={`Move the task back to ${step.from.name}`} onClick={() => void press()}>{problem ? "Try again" : "Undo"}</Button>}
       <IconButton icon="x" size={12} label={step.is === "ask" ? "Leave the task as it is" : "Close"} onClick={() => { desk.answered(held); if (box.current?.contains(document.activeElement)) document.querySelector<HTMLElement>(".ed .cm-content")?.focus(); }} />
     </section>
