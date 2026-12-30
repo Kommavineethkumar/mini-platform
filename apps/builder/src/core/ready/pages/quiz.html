@@ -322,7 +322,7 @@ function questionCard(z, q, i) {
   const choices = el("fieldset", { class: "choices" }, el("legend", null, "Answers. Mark the right one."), q.answers.map((a, n) => el("div", { class: "choice" },
     el("input", { type: "radio", name: `right-${q.id}`, checked: q.right === n, "aria-label": `Answer ${n + 1} is right`, onchange: () => { q.right = n; changed(); } }),
     el("input", { class: "field", value: a, maxlength: 120, placeholder: `Answer ${n + 1}`, "aria-label": `Answer ${n + 1}`, oninput: (e) => { q.answers[n] = e.target.value; changed(); }, onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); if (n + 1 < q.answers.length) card.querySelectorAll(".choice .field")[n + 1].focus(); else if (q.answers.length < 4) addAnswer(z, q); } } }),
-    q.answers.length > 2 && drawnButton(`Take out answer ${n + 1}`, () => { q.answers.splice(n, 1); if (q.right > n || q.right >= q.answers.length) q.right = Math.max(0, q.right - 1); changed(); drawWriting(); focusCard(q.id); }))));
+    q.answers.length > 2 && drawnButton(`Take out answer ${n + 1}`, () => { q.answers.splice(n, 1); if (q.right === n) q.right = -1; else if (q.right > n) q.right -= 1; changed(); drawWriting(); focusCard(q.id); }))));
   card.append(el("div", { class: "question-body" }, el("label", { class: "label" }, "Question", ask), choices,
     q.answers.length < 4 && el("button", { class: "button", type: "button", style: "justify-self:start", onclick: () => addAnswer(z, q) }, "Add an answer"),
     el("label", { class: "label" }, "Why, shown with the answer (if you like)", el("input", { class: "field", value: q.why, maxlength: 240, oninput: (e) => { q.why = e.target.value; changed(); } })),
@@ -331,7 +331,7 @@ function questionCard(z, q, i) {
       openQuestion = null;
       keepQuizzes();
       drawWriting();
-      undoToast("Question removed", () => { z.questions.splice(i, 0, q); openQuestion = q.id; keepQuizzes(); drawWriting(); drawQuizzes(); });
+      undoToast("Question removed", () => { if (!quizzes.includes(z)) quizzes.push(z); z.questions.splice(i, 0, q); openQuestion = q.id; keepQuizzes(); drawWriting(); drawQuizzes(); });
     } }, "Remove question"))));
   return card;
 }
