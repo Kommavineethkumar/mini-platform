@@ -79,6 +79,18 @@ describe("a view of Canvas is told", () => {
     }
   });
 
+  it("what its project holds, also when the view was not ready yet as it was put on screen", () => {
+    const late = frame("late", C, { context: here, ready: false }) as FrameCtx & { ready: boolean };
+    const others = h.frames.splice(0, h.frames.length, late);
+    try {
+      setLiveFrames([["late", C]]);
+      late.ready = true; h.ready?.(late);
+      expect(last("late")).toBeUndefined();
+      viewSaid("late", TRIP);
+      expect(last("late")).toEqual({ board: TRIP, name: "Trip", things });
+    } finally { h.frames.splice(0, h.frames.length, ...others); viewForgot("late"); }
+  });
+
   it("nothing of a board that is no project's, in a view on the shared board, or in one of another workspace", () => {
     h.sent = [];
     viewSaid("c1", "canvas.copy.other");

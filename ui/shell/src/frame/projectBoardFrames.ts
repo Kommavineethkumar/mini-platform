@@ -42,7 +42,9 @@ export function wireProjectBoardFrames(): void {
   if (wired) return;
   wired = true;
   effect(() => {
-    void liveFrames.value; void labProjects.value; void onlyYou.value;
+    // Read here, not only in tell(): a view that is not ready yet reads nothing there, and nothing would wake this for it later.
+    void liveFrames.value; void labProjects.value; void onlyYou.value; void projectsLocked.value; void activeContext.value;
+    void viewRows.value; void projects.value; void entries.value;
     for (const ctx of allFrames()) tell(ctx);
   });
   // A new document starts knowing nothing, and what the last one had open no longer holds: Canvas says it again once it has a board.
