@@ -82,3 +82,59 @@ it("clears through the selection fallback when the API refuses", async () => {
   await vi.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
   expect(values).toEqual(["123456", ""]);
 });
+
+const clip = (state: string | null, holds = { text: "" }) => {
+  const writeText = vi.fn(async (text: string) => { holds.text = text; });
+  vi.stubGlobal("navigator", { clipboard: { writeText, readText: async () => holds.text }, ...(state ? { permissions: { query: async () => ({ state }) } } : {}) });
+  return { writeText, holds };
+};
+
+it("leaves alone what was copied elsewhere since, where the clipboard may be read", async () => {
+  vi.useFakeTimers();
+  const { writeText, holds } = clip("granted");
+  await copyText("123456");
+  holds.text = "a page of notes";
+  await vi.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
+  expect([holds.text, writeText.mock.calls.length]).toEqual(["a page of notes", 1]);
+  await copyText("123456");
+  await vi.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
+  expect(holds.text).toBe("");
+});
+
+it("clears a refused clearing at the next press or return, since a window that is not in front may not write", async () => {
+  vi.useFakeTimers();
+  const { writeText, holds } = clip(null);
+  (document as unknown as { execCommand: unknown }).execCommand = vi.fn().mockReturnValue(false);
+  await copyText("123456");
+  writeText.mockRejectedValue(new Error("Document is not focused."));
+  await vi.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
+  expect(holds.text).toBe("123456");
+  writeText.mockImplementation(async (text: string) => { holds.text = text; });
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(holds.text).toBe("");
+  const n = writeText.mock.calls.length;
+  window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("pointerdown"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(writeText.mock.calls.length).toBe(n);
+});
+
+it("does not clear a newer copy at the return", async () => {
+  vi.useFakeTimers();
+  const { writeText, holds } = clip(null);
+  (document as unknown as { execCommand: unknown }).execCommand = vi.fn().mockReturnValue(false);
+  await copyText("one");
+  writeText.mockRejectedValueOnce(new Error("Document is not focused."));
+  await vi.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
+  await copyText("two");
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(holds.text).toBe("two");
+});
+
+it("leaves no copy of the secret on the page when the old way throws", async () => {
+  vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) } });
+  (document as unknown as { execCommand: unknown }).execCommand = vi.fn(() => { throw new Error("no"); });
+  expect(await copyText("123456")).toBe(false);
+  expect(document.querySelector("textarea")).toBeNull();
+});

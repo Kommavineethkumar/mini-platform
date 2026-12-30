@@ -591,7 +591,7 @@ export function App() {
     const onVisibility = () => { docVisible = document.visibilityState !== "hidden"; syncVisibility(); };
     document.addEventListener("visibilitychange", onVisibility);
     // A parked frame's timers may be throttled, so a pending clear is done before the page goes away.
-    const pageGoes = () => { held.now(); clearCopied(); };
+    const pageGoes = () => { held.now(); clearCopied(true); };
     window.addEventListener("pagehide", pageGoes);
     return () => { active = false; held.now(); changeNow.current?.end(); changeAway.current?.end(); request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", pageGoes); };
   }, []);
