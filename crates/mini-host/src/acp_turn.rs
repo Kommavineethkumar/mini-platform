@@ -950,6 +950,15 @@ impl Session {
     }
 }
 
+/// What `work` comes to, unless the person stops the turn first. An agent that starts, or that does not take its prompt in,
+/// has nothing to wind down: dropping it ends it.
+async fn unless_stopped<T>(tx: &mpsc::Sender<Value>, work: impl Future<Output = T>) -> Result<T, &'static str> {
+    tokio::select! {
+        out = work => Ok(out),
+        _ = tx.closed() => Err(STOPPED),
+    }
+}
+
 /// One turn in an agent. With a named conversation the agent is kept for the next turn, and an agent
 /// kept from the last one is sent only what is new: it already has the rest, with what it read and did
 /// then. So a later turn starts no process, and the agent's own provider cache still holds.
@@ -977,7 +986,8 @@ async fn kept_turn(
     if let Some(thread) = &thread {
         if let Some((mut session, news)) = kept.resume(thread, &started, &turn.messages) {
             // A kept agent that no longer takes input is replaced by a new one.
-            if session.catch_up().await && session.ask(&news).await.is_ok() {
+            let taken = async { session.catch_up().await && session.ask(&news).await.is_ok() };
+            if unless_stopped(tx, taken).await? {
                 resumed = Some(session);
             }
         }
@@ -986,16 +996,14 @@ async fn kept_turn(
         Some(session) => session,
         None => {
             let opened = Session::open(kept, account, registration, model, accounts, project);
-            let mut session = tokio::select! {
-                // Opening is no work in the folder: a project's longer time is not for it.
-                opened = tokio::time::timeout(TURN_LIMIT, opened) => opened.map_err(|_| NOT_STARTED)??,
-                _ = tx.closed() => return Err(STOPPED),
-            };
+            // Opening is no work in the folder: a project's longer time is not for it.
+            let opened = unless_stopped(tx, tokio::time::timeout(TURN_LIMIT, opened)).await?;
+            let mut session = opened.map_err(|_| NOT_STARTED)??;
             let asked = match project {
                 Some(_) => crate::agent_project::briefed(&turn.prompt),
                 None => turn.prompt.clone(),
             };
-            if let Err(error) = session.ask(&asked).await {
+            if let Err(error) = unless_stopped(tx, session.ask(&asked)).await? {
                 return Err(session.why(error).await);
             }
             session

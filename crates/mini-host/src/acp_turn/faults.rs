@@ -439,3 +439,62 @@ read -r line"#
     assert_eq!(told.result.unwrap_err(), agent_failure::SIGNED_OUT);
     assert!(told.took < Duration::from_secs(5));
 }
+
+/// Stop while the agent does not take the prompt in (it hangs, and a long conversation fills the pipe).
+#[tokio::test]
+async fn a_stop_while_the_agent_does_not_read_ends_it_at_once() {
+    let agent = shell(
+        "Fake",
+        r#"read -r line; printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read -r line; printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}'
+exec /bin/sleep 60"#
+            .into(),
+    );
+    let (tx, rx) = mpsc::channel::<Value>(8);
+    let kept = Sessions::default();
+    let turn = LocalTurn {
+        prompt: "x".repeat(1024 * 1024),
+        ..LocalTurn::default()
+    };
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(rx);
+    };
+    let work = run(&kept, "acct", agent, "default", &turn, &tx, None, &[]);
+    let (result, ()) = tokio::time::timeout(SOON, async { tokio::join!(work, stop) })
+        .await
+        .expect("the stop reaches an agent that does not read");
+    assert_eq!(result.unwrap_err(), STOPPED);
+}
+
+/// A CLI that writes a great deal on standard error does not block on it, and a frame that comes in pieces is one frame.
+#[tokio::test]
+async fn a_flood_on_stderr_and_a_frame_in_pieces_are_no_trouble() {
+    let flood = "head -c 3000000 /dev/zero | tr '\\0' 'e' >&2";
+    let pieces = r#"printf '{"jsonrpc":"2.0","method":"session/upd'; sleep 0.2; printf 'ate","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"whole"}}}}\n'"#;
+    let agent = acp(flood, &format!("{flood}; {pieces}; end"));
+    let told = turn_in(&Sessions::default(), agent, &hello(), None, SOON).await;
+    assert!(told.result.is_ok(), "{:?}", told.result);
+    assert_eq!(told.text, "whole");
+}
+
+/// A kept agent that exited between the turns (the computer slept, it was ended by hand) is started again, and gets the
+/// whole conversation.
+#[tokio::test]
+async fn a_kept_agent_that_exited_is_started_again_with_the_whole_conversation() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = || claude(dir.path(), r#"case "$line" in *everything*) text whole ;; *) text first ;; esac; end; exit 0"#);
+    let kept = Sessions::default();
+    let said = |role: &str, text: &str| (role.to_owned(), text.to_owned());
+    let mut turn = LocalTurn {
+        prompt: "one".into(),
+        conversation: Some("c1".into()),
+        messages: vec![said("user", "one")],
+        ..LocalTurn::default()
+    };
+    assert_eq!(turn_in(&kept, agent(), &turn, None, SOON).await.text, "first");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    turn.prompt = "everything".into();
+    turn.messages.extend([said("assistant", "first"), said("user", "two")]);
+    assert_eq!(turn_in(&kept, agent(), &turn, None, SOON).await.text, "whole");
+}
