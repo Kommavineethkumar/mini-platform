@@ -119,6 +119,19 @@ it("says where a goal is on its page, tied to my latest check-in, and takes it b
   expect(root.textContent).toContain("Nothing said yet.");
 });
 
+it("leaves a teammate's change of a goal alone when mine is taken back after it", async () => {
+  put();
+  await mount(App);
+  await click("Goals");
+  await press("Finish the sign-up");
+  await press("More for “Finish the sign-up”"); await item("Delete this goal");
+  await act(async () => { put("a", { title: "Finish the sign-up, on phones too" }); }); // Asha puts it back and rewords it
+  await settle();
+  await click("Undo");
+  expect(room.get(goalId("a"))).toMatchObject({ by: "u1", value: { title: "Finish the sign-up, on phones too" } });
+  expect(root.textContent).toContain("It was not put back. Somebody changed this goal since, so it stays as it is now.");
+});
+
 it("finishes a goal, carries one on from where it is, opens it again and deletes it, each with Undo", async () => {
   put(); say("u1", 1, 60);
   await mount(App);

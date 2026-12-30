@@ -20,10 +20,11 @@ import { useNames, useRoom, whyNot, type RoomSpec } from "./useRoom";
 const SPEC: RoomSpec = { name: ROOM, validate: goalsProblem, failed: "Goals could not be opened." };
 const FULL = "This project holds as many goals and changes as it can. Deleting an old goal makes room.";
 const CHANGED = "Somebody changed this goal in the same moment. Look at it again, then try once more.";
+const SINCE = "Somebody changed this goal since, so it stays as it is now.";
 const NO_ENTRIES: GoalEntry[] = [];
 
-/** What a change left behind, to take it back with one press: what to write, and over which entries. */
-export interface TakeBack { writes: Writes }
+/** What a change left behind, to take it back with one press: what to write, and over which entries (`over`: a goal as that change left it). */
+export interface TakeBack { writes: Writes; over: Record<string, number> }
 export type Outcome = { undo: TakeBack; id: string } | { why: string };
 
 export interface Goals {
@@ -86,7 +87,7 @@ export function useGoals({ on, ctx, client, feed, way }: { /** A project is show
     return () => { for (const off of offs) off(); };
   }, [room]);
   /** Null once it is on its way, else why it is not. A goal is written only over the one that was read (`over`). */
-  const put = async (writes: Writes, what: string, over: Record<string, number> = {}): Promise<string | null> => {
+  const put = async (writes: Writes, what: string, over: Record<string, number> = {}, changed = CHANGED): Promise<string | null> => {
     if (!writes.length) return null;
     if (!on) { try { await writeOwn(client, ctx, writes, Date.now()); own.read(); return null; } catch (e) { return `${what} ${explain(e)}`; } }
     if (!room) return `${what} Goals are not open.`;
@@ -100,10 +101,14 @@ export function useGoals({ on, ctx, client, feed, way }: { /** A project is show
       else if (only[1]) await room.update(only[0], only[1], at(only[0]));
       else await room.remove(only[0]);
       return null;
-    } catch (e) { return whyNot(e, what, FULL, CHANGED); }
+    } catch (e) { return whyNot(e, what, FULL, changed); }
     finally { for (const [id] of writes) awaited.current.delete(id); }
   };
-  const done = (why: string | null, id: string, writes: Writes): Outcome => why ? { why } : { undo: { writes }, id };
+  const done = (why: string | null, id: string, writes: Writes): Outcome => {
+    if (why) return { why };
+    const left = writes.flatMap(([of]) => { const e = on && of.startsWith("g:") ? room?.get(of) : undefined; return e && !e.pending ? [[of, e.seq] as const] : []; });
+    return { undo: { writes, over: Object.fromEntries(left) }, id };
+  };
   const written = (g: Goal, value: GoalValue, what: string): Promise<string | null> => put([[goalId(g.id), value]], what, g.waiting ? {} : { [goalId(g.id)]: g.seq });
 
   // Deleted goals go for good after a week, with what was said of them. Whoever is here does it, once for each opening.
@@ -169,7 +174,7 @@ export function useGoals({ on, ctx, client, feed, way }: { /** A project is show
     },
     reopen: async g => { const { end: _, ...value } = g.value; return done(await written(g, { ...value, name: myName }, "The goal was not opened again."), g.id, [[goalId(g.id), g.value]]); },
     remove: async g => done(await written(g, { ...g.value, name: myName, gone: Date.now() }, "The goal was not deleted."), g.id, [[goalId(g.id), g.value]]),
-    takeBack: what => put(what.writes, "It was not put back."),
+    takeBack: what => put(what.writes, "It was not put back.", what.over, SINCE),
     quiet, seen, putAway: () => { seen(); setHeld(null); if (quiet) setShown(s => s && { ...s, kept: { ...s.kept, ...Object.fromEntries(news.map(g => [g.id, g.talked])), [quiet.id]: quiet.talked } }); },
     lost: lost && lost.room === room ? lost.text : null,
   };
