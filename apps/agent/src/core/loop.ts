@@ -4426,6 +4426,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
               step.input = storable(w.input, 4000);
               swappedByPerson = true;
             }
+            // The yes was to what the card showed. Somebody who wrote in the same file or note while it waited would lose that, and Undo could not bring it back.
+            const late = before?.text !== undefined && afterText !== undefined ? await readBefore(action.id, input) : undefined;
+            if (late?.text !== undefined && late.text !== before?.text) throw Object.assign(new Error(`${before?.title ?? "It"} was changed while this waited for an answer, so nothing was written. Read it again and make the change on what it says now`), { code: "conflict" });
             await execution?.dispatched(group?.id ?? tu.id);
             res = await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, callStop), callStop);
           }
