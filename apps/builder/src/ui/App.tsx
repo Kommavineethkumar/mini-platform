@@ -13,7 +13,7 @@ import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
 import { readScreens } from "../core/screensRead";
 import { givenVersion, keptAfter, lossesIn, liveLine, livePage, liveVersion, markedOut, peopleUse, putBack } from "../core/published";
 import { keepAsk } from "../core/app/keeps";
-import { History, type KvLike, type ProjectInfo, type Store } from "../core/persist";
+import { History, newProject, type KvLike, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
@@ -2813,6 +2813,39 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setStarting(true);
     fromStart.current = true;
   };
+  // Start › one of the other ways to begin (Labs): its page, over a new project of its own, so the app that was open stays as it
+  // is. The project is kept once something is made in it; closed before that, it is gone and Start is back.
+  const wayBlank = useRef<string | null>(null);
+  const openWay = async (show: (on: boolean) => void) => {
+    const base = currentDraft.current ?? draft;
+    cancelPendingSave();
+    if (edited.current && stored.current !== base) await keepNow(base);
+    if ((currentDraft.current ?? draft) !== base) return;
+    const blank = newProject("", DEFAULT_BLUEPRINT, uniqueId());
+    wayBlank.current = blank.projectId;
+    update(blank);
+    edited.current = false;
+    setPublished(""); setPicked(""); setFanSaid(""); setTalked(false);
+    setAtStart(false); setWorking(false); setPane("compose");
+    show(true);
+  };
+  const closeWay = async (hide: () => void) => {
+    hide();
+    const open = currentDraft.current, id = wayBlank.current;
+    wayBlank.current = null;
+    if (!id || open?.projectId !== id || !neverBuilt(open)) return;
+    const seq = switchSeq.current, before = await host.store.load(DEFAULT_BLUEPRINT);
+    if (switchSeq.current !== seq) return;
+    update(before);
+    edited.current = false;
+    setAtStart(true);
+  };
+  const moreWays = [
+    ...(talkLab ? [{ label: "Set up by talking", icon: "chat", open: () => void openWay(setTalking) }] : []),
+    ...(sentenceLab ? [{ label: "From a sentence", icon: "edit", open: () => void openWay(setSentencing) }] : []),
+    ...(rapidLab ? [{ label: "Rapid", icon: "layers", open: () => void openWay(setRapiding) }] : []),
+    ...(fanOutLab ? [{ label: "Fan out", icon: "split", open: () => void openWay(setFanning) }] : []),
+  ];
   const openBlueprintSetup = (bp: WorkBlueprint) => {
     setMakerBlueprint(bp);
     setMakerStart({ kind: "agentsetup" });
@@ -3136,7 +3169,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {teamAsksMod && <teamAsksMod.TeamAsks team={team.name} asks={team} canWrite={team.canWrite()} onMake={makeAsked} onOpen={openShown} keeps={(app) => Object.values(appIds).includes(app)} onChange={(a) => { void changeAsked(a); }} onAnswer={answerAsked}
               about={suggesting ? { app: suggesting.app, name: suggesting.name } : null} onAboutEnd={() => { setOthers(null); setAppsNotice((n) => n === NOT_HERE ? undefined : n); }} {...(teamSameMod ? { same: (text: string, done: () => void) => sameLine(text, { done }) } : {})} />}
             {rulesHere && teamRulesMod && <teamRulesMod.TeamRulesNote team={team.name} rules={team} canWrite={team.canWrite()} onOpen={() => setRulesOpen(true)} />}</> } : {})}
-          {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} style={styles.start} onTemplate={openTemplates} />
+          {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} style={styles.start} moreWays={moreWays} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" || arrival.from === "team" || arrival.from === "seed" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
         {naming.view}
@@ -3480,25 +3513,25 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {fanOutLab && fanning
             ? (fanOutMod
               ? <fanOutMod.FanOut key={fanStart?.n ?? 0} draft={draft} start={fanStart?.start ?? null} newId={uniqueId}
-                  onApply={applyDrafted} onKeep={keepFanned} onClose={() => { setFanning(false); setFanStart(null); }}
+                  onApply={applyDrafted} onKeep={keepFanned} onClose={() => void closeWay(() => { setFanning(false); setFanStart(null); })}
                   onUsed={(said) => { setFanning(false); setFanStart(null); setFanSaid(said); setPane("compose"); }}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active only={previewTabs(d)[0]} /> : undefined} />
               : <Loading />)
             : rapidLab && rapiding
             ? (rapidMod
-              ? <rapidMod.Rapid draft={draft} initial={host.prefill} onApply={applyDrafted} onClose={() => setRapiding(false)}
+              ? <rapidMod.Rapid draft={draft} initial={host.prefill} onApply={applyDrafted} onClose={() => void closeWay(() => setRapiding(false))}
                   onUsed={(v) => { setRapiding(false); setPicked(`${v.title}, ${v.page.charAt(0).toLowerCase()}${v.page.slice(1)}`); setPane("compose"); }}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active only={previewTabs(d)[0]} /> : undefined} />
               : <Loading />)
             : sentenceLab && sentencing
             ? (sentenceMod
               ? <sentenceMod.SentenceApp draft={draft} ask={host.ask ?? null} fs={host.fs} fsState={fsState} onApply={applyDrafted} onTaken={takeFolder}
-                  onPublished={(said) => { setSentencing(false); setPublished(said); setPane("compose"); }} onClose={() => setSentencing(false)}
+                  onPublished={(said) => { setSentencing(false); setPublished(said); setPane("compose"); }} onClose={() => void closeWay(() => setSentencing(false))}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <Loading />)
             : talkLab && talking
             ? (talkMod
-              ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
+              ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => void closeWay(() => setTalking(false))}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <Loading />)
             : <DraftBar quiet={pane !== "compose" || Boolean(draft.app)} draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}

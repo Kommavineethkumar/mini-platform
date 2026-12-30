@@ -12,7 +12,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, openLabsTab, snap, startRealHost } from "./lib.mjs";
+import { fromMore, pickTool } from "./canvas.lib.mjs";
+import { check, done, openFromAllApps, openLabsTab, snap, startRealHost } from "./lib.mjs";
 
 const arg = (key, fallback) => { const i = process.argv.indexOf(key); return i < 0 ? fallback : process.argv[i + 1]; };
 const packages = resolve(arg("--packages-dir", "packages/.local"));
@@ -28,7 +29,7 @@ function introPackage() {
   execFileSync("unzip", ["-q", join(packages, "dev.mini.recipes.minipkg"), "-d", dir]);
   const path = join(dir, "manifest.json");
   const m = JSON.parse(readFileSync(path, "utf8"));
-  for (const k of ["actions", "topbar", "widgets", "roles"]) delete m[k];
+  for (const k of ["actions", "topbar", "widgets", "roles", "launcher", "intents"]) delete m[k];
   delete m.entry.worker;
   Object.assign(m, {
     id: DEMO, name: "Intro Demo", publisher: { id: "acme", name: "Acme" },
@@ -72,10 +73,7 @@ try {
   const appFrame = async (name, id) => {
     const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
     if (await pinned.count()) await pinned.first().click();
-    else {
-      await page.getByRole("button", { name: /All apps/ }).first().click();
-      await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click();
-    }
+    else await openFromAllApps(page, id);
     for (let i = 0; i < 50; i++) {
       const f = page.frames().find((x) => x.url().includes(id));
       if (f) { await f.waitForSelector("#app *"); await page.waitForTimeout(1200); return f; }
@@ -113,7 +111,7 @@ try {
   const at = async (x, y) => { const b = await board().boundingBox(); return [b.x + x, b.y + y]; };
   const drag = async (x1, y1, x2, y2) => { await page.mouse.move(...(await at(x1, y1))); await page.mouse.down(); await page.mouse.move(...(await at(x2, y2)), { steps: 4 }); await page.mouse.up(); };
   const click = async (x, y) => page.mouse.click(...(await at(x, y)));
-  const tool = (n) => canvas.getByRole("tablist", { name: "Tool" }).getByRole("tab", { name: n, exact: true }).click();
+  const tool = (n) => pickTool(canvas, n);
   const button = (name) => canvas.getByRole("button", { name });
   const reopenCanvas = async () => { canvas = await appFrame("Canvas", "dev.mini.canvas"); };
 
@@ -134,7 +132,7 @@ try {
   await check("Comments to the Agent: on, a selected shape gets a composer that refuses an empty comment; off, it is gone", async () => {
     await setLab("annotate", true);
     await reopenCanvas();
-    await button("Comment for the Agent").first().click();
+    await fromMore(canvas, /^Comment for the Agent/);
     await click(220, 200); // commenting: the next shape pressed gets the composer
     const box = canvas.getByRole("textbox", { name: "Comment for the Agent" });
     await box.waitFor();
@@ -153,12 +151,12 @@ try {
     await setLab("review", true);
     await reopenCanvas();
     await click(220, 200);
-    await button("Inspect").first().click();
+    await fromMore(canvas, /^Inspect/);
     const panel = canvas.locator("aside[aria-label=Inspect]");
     await panel.waitFor();
     assert.ok((await panel.locator("input[data-field]").count()) > 0, "position and size fields");
     await snap(page, "labs-app-make-review-on");
-    await button("Inspect").first().click();
+    await fromMore(canvas, /^Inspect/);
     await setLab("review", false);
     await reopenCanvas();
     await click(220, 200);

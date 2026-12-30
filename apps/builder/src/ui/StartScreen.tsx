@@ -143,6 +143,8 @@ export interface StartScreenProps {
   away?: ComponentChildren;
   /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
   same?: (text: string) => ComponentChildren;
+  /** The other ways to begin that are switched on in Labs, like Set up by talking: each opens a page of its own. */
+  moreWays?: readonly { label: string; icon: string; open: () => void }[];
   /** Opens the template picker (the studio's "What are you making?" sheet). */
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
@@ -234,7 +236,8 @@ export function StartScreen(p: StartScreenProps) {
   const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel, ...(p.listWords ? { words: p.listWords } : {}) });
   // A file that is dropped meanwhile has its own card, and this one comes back when that is closed.
   const table = !sheet.step && p.seed?.table;
-  const ways = table ? null : sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
+  const ways = table ? null : sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}
+    {p.moreWays?.map((w) => <div key={w.label} class="bd-sheet-in"><Button kind="ghost" size="sm" icon={w.icon} onClick={w.open}>{w.label}</Button></div>)}</div>;
   // With no model a press makes the ready-made app at once: there is nothing to choose. A second press waits for the first.
   const making = useRef(false);
   const useReady = (id: string) => {
