@@ -12,12 +12,14 @@ import { hostRead } from "../ranged";
 import type { DocState, ReaderSession } from "../session";
 import { offerAction } from "../toastActions";
 import { moveBookmarks } from "../bookmarks";
+import { another, asideOf } from "./another";
 import { moveCite } from "../cite/kept";
 import { pathId, type PlaceKv } from "../filePlace";
 import { carryOver, keepsHere, type CarryKv } from "./carry";
+import { look } from "./look";
 import { markLabs } from "./markLabs";
 import { pdfsUnder, rank, theSame, type Entry, type FoundPdf } from "./folderPdfs";
-import { EMPTY_HOME, homeOf, loadHome, movedTo, readPrint, relinked, sameFile, unlinked, updateHome, withPrint, withWeb, type Home, type WebHome } from "./home";
+import { asidesOf, EMPTY_HOME, homeOf, putAside, without, loadHome, movedTo, readPrint, relinked, sameFile, unlinked, updateHome, withPrint, withWeb, type Home, type WebHome } from "./home";
 
 export interface HomeDeps {
   session: ReaderSession;
@@ -26,6 +28,8 @@ export interface HomeDeps {
   tell(text: string): void;
   /** The PDF at `from` is not there any more: a sidebar row that would open it has nothing to open. */
   left(from: string): void;
+  /** Called before what is kept is put away: what is still being written goes into storage, and is read again after. */
+  settle(): Promise<void>;
   /** The pins changed in storage. */
   pinsChanged(): void;
 }
@@ -34,6 +38,10 @@ export interface HomeDeps {
 export interface Hunt { path: string; busy: boolean; pdfs: FoundPdf[]; same: string | null; cut: boolean; failed?: true }
 
 export interface HomeApi {
+  /** The open PDF is another document than the one that was marked at its path, and the person has not said what to do with those marks. */
+  other: { /** Put the marks away, to come back with their own PDF. */ clean(): void; /** They belong on this one. */ stay(): void } | null;
+  /** Shows the marks of an earlier PDF at this path, and puts away what is here; undefined without any. */
+  earlier?: () => void;
   /** Where the open PDF is from on the web, when the Browser said so. */
   web: WebHome | null;
   webOf(path: string): WebHome | null;
@@ -53,11 +61,7 @@ export interface HomeApi {
 const kvNow = (): CarryKv | undefined => { try { return mini.kv as unknown as CarryKv; } catch { return undefined; } };
 const workspaceNow = (): string | undefined => { try { return mini.context?.workspace || undefined; } catch { return undefined; } };
 
-/** Whether a file is at `path`: "unknown" when the host will not say. */
-async function look(path: string): Promise<"there" | "gone" | "unknown"> {
-  try { return (await mini.fs.stat(hostPath(path))).exists === false ? "gone" : "there"; }
-  catch (e) { return (e as { code?: unknown } | null)?.code === "not_found" ? "gone" : "unknown"; }
-}
+const NO_LABS = { passed: false, sitting: false, paper: false, dates: false, drawn: true };
 
 /** The path inside the workspace folder of a file another app names by its full path, or null when it is somewhere else. */
 export async function workspacePathOf(full: string): Promise<string | null> {
@@ -89,6 +93,9 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   const [home, setHome] = useState<{ ws: string | undefined; home: Home }>({ ws: undefined, home: EMPTY_HOME });
   const [moves, setMoves] = useState(0);
   const [hunt, setHunt] = useState<Hunt | null>(null);
+  const [other, setOther] = useState<{ generation: number; path: string } | null>(null);
+  /** Goes up when the open PDF is to be looked at again. */
+  const [again, setAgain] = useState(0);
   const huntNow = useRef(0);
   const endUndo = useRef(() => {});
   /** The opening that "This PDF was renamed" was said for. */
@@ -180,14 +187,26 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
     const here = () => session.state.generation === generation && workspaceNow() === ws;
     if (session.askedFor && said.current !== generation) { said.current = generation; deps.current.tell(renamedLine(session.askedFor, path)); }
     void (async () => {
-      const print = await session.fingerprint();
+      const [print, doc] = await Promise.all([session.fingerprint(), session.document().catch(() => null)]);
       if (!here()) return;
-      const was = await loadHome(kv, ws), { copies, known: old } = sameFile(was, path, print);
+      const was = await loadHome(kv, ws), had = homeOf(was, path)?.doc;
+      // Another document has this path now. What was marked on the one before stays as it is until the person says so, and nothing joins it.
+      if (had && doc && another(had, doc)) {
+        const { marked } = await import("./aside"), account = mini.context?.account;
+        if (await marked(kv, ws, account, path)) {
+          const shows = await marked(kv, ws, account, path, study, markLabs() ?? NO_LABS);
+          if (here() && shows) setOther({ generation, path });
+          return;
+        }
+        if (!here()) return;
+      }
+      const { copies, known: old } = sameFile(was, path, print);
       const states = session.folder.closed ? [] : await Promise.all(copies.slice(0, 12).map(look));
       const gone = copies.filter((_, i) => states[i] === "gone");
       // One of them is still there: this is a copy of it, with a life of its own.
-      const from = states.some((x) => x !== "gone") ? undefined : gone[0];
-      let done = false;
+      let from = states.some((x) => x !== "gone") ? undefined : gone[0], done = false;
+      // Put away from this very path: they come back only to where nothing is kept, as the person chose what shows here.
+      if (from && asideOf(from) === path && await (await import("./aside")).marked(kv, ws, mini.context?.account, path)) from = undefined;
       if (here() && from && await keepsHere(kv, ws, path, study)) {
         // Excerpts and pins at both paths stay as they are, until the person says it is the same PDF. What was drawn on it, and what other tools keep, can stand with what is here.
         const labs = markLabs(), m = labs && await import("./carryMarks");
@@ -213,9 +232,44 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
         setMoves((n) => n + 1);
         if (here()) deps.current.tell(marksLine(at, path));
       }
-      if (print && here()) await change(ws, (h) => withPrint(h, path, print, Date.now()));
+      if (print && here()) await change(ws, (h) => withPrint(h, path, print, Date.now(), doc));
     })().catch(() => { /* it is looked at again the next time it opens */ });
-  }, [ready, s.generation, d.study, bring, change, say]);
+  }, [ready, s.generation, d.study, again, bring, change, say]);
+
+  /** Puts what is kept here away, and brings what is at `back` in its place. */
+  const swap = useCallback(async (back: string | null, said: (kept: boolean) => string) => {
+    const kv = kvNow(), ws = workspaceNow(), { session } = deps.current, { path, generation } = session.state, account = mini.context?.account;
+    if (!kv || !ws || !session.inThisWorkspace()) return;
+    try {
+      await deps.current.settle();
+      const m = await import("./aside"), before = await loadHome(kv, ws), kept = await m.marked(kv, ws, account, path);
+      const to = kept ? await m.freeAside(kv, ws, account, path, new Set(before.pdfs.map((p) => p.path))) : null, undo: (() => Promise<unknown>)[] = [];
+      const restore = async () => {
+        for (const u of undo.reverse()) await u();
+        await change(ws, (h) => [path, to, back].reduce<Home>((o, at) => { const was = at ? homeOf(before, at) : undefined; return at ? { ...o, pdfs: [...(was ? [was] : []), ...without(o, at).pdfs] } : o; }, h));
+      };
+      try {
+        if (to) { undo.push(await m.moveAll(kv, ws, account, path, to)); await change(ws, (h) => putAside(h, path, to, Date.now())); }
+        if (back) { undo.push(await m.moveAll(kv, ws, account, back, path)); await change(ws, (h) => without(h, back)); }
+        // From now on this path is known as the document that is open.
+        const [print, doc] = await Promise.all([session.fingerprint(), session.document().catch(() => null)]);
+        if (print && session.state.generation === generation) await change(ws, (h) => withPrint(h, path, print, Date.now(), doc));
+      } catch (e) { await restore(); throw e; }
+      const look = () => { setOther(null); setMoves((n) => n + 1); setAgain((n) => n + 1); };
+      look();
+      say(said(kept), async () => { await deps.current.settle(); await restore(); look(); });
+    } catch { deps.current.tell("Your marks could not be moved. They are still where they were."); }
+  }, [change, say]);
+  const others = useMemo(() => (other ? {
+    clean: () => void swap(null, () => "Your marks were put away. They come back with their own PDF, or from More."),
+    stay: () => {
+      const { session } = deps.current, { path, generation } = session.state, ws = workspaceNow();
+      setOther(null);
+      void Promise.all([session.fingerprint(), session.document()]).then(([print, doc]) => {
+        if (print && ws && session.state.generation === generation) return change(ws, (h) => withPrint(h, path, print, Date.now(), doc)).then(() => setAgain((n) => n + 1));
+      }).catch(() => { /* asked again the next time it opens */ });
+    },
+  } : null), [other, swap, change]);
 
   const webOf = useCallback((path: string): WebHome | null => (path ? homeOf(known, path)?.web ?? null : null), [known]);
   const arrived = useCallback((path: string, web: WebHome) => {
@@ -262,5 +316,7 @@ export function useHome(d: HomeDeps, s: Pick<DocState, "path" | "status" | "gene
   useEffect(() => stopFinding, [workspace, stopFinding]);
 
   const web = ready ? webOf(s.path) : null;
-  return useMemo(() => ({ web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere }), [web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere]);
+  const asked = ready && other?.generation === s.generation && other.path === s.path ? others : null, back = ready && !asked ? asidesOf(known, s.path)[0] : undefined;
+  const earlier = useMemo(() => (back ? () => void swap(back, (kept) => (kept ? "These are your earlier marks. The others are in More." : "These are your earlier marks.")) : undefined), [back, swap]);
+  return useMemo(() => ({ other: asked, earlier, web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere }), [asked, earlier, web, webOf, arrived, forgetWeb, moves, hunt, find, stopFinding, isHere]);
 }

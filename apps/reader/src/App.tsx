@@ -899,7 +899,7 @@ export function App() {
   // ---- Study (Labs: the Reader's `labsStudy`; study/) --------------------------------------------------------------------
   // Excerpts of the PDF become cards beside the pages, under its chapters, and a mind map in Canvas. Off, nothing is read.
   // What is known of the PDF apart from its pages: where on the web it came from, and the paths it had before (home/useHome.ts).
-  const home = useHome({ session, study: useStudyLab(), tell: (t) => mini.ui.toast(t), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread() }, s);
+  const home = useHome({ session, study: useStudyLab(), tell: (t) => mini.ui.toast(t), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread(), settle: () => draw.letGo() }, s);
   homeRef.current = home;
   useEffect(() => { draw.arrived(home.moves); }, [home.moves]);
   const cite = useCite(session, s, home.web?.url, home.moves + refsCame);
@@ -1976,6 +1976,7 @@ export function App() {
     taken: !!session.folder.taken,
     copy: ready && copy.preparing !== null,
     changed: ready && session.changedOutside,
+    another: !!home.other,
     partial: reflowOn && !!s.textFailed,
   });
   const waitingKey = waiting.join(" ");
@@ -2195,6 +2196,7 @@ export function App() {
               {readingNote.open && <button type="button" role="menuitem" onClick={() => { setPopover(""); readingNote.open?.(); }}><Icon name="beside" size={14} />{TAKE_NOTES}</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => openInNotes(keptAboutView({ title: s.title, path: s.path, page: s.page }))}><Icon name="list" size={14} />Where you used this PDF</button>}
               {s.path && <button type="button" role="menuitem" onClick={addToTask}><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</button>}
+              {home.earlier && <button type="button" role="menuitem" onClick={() => { setPopover(""); home.earlier?.(); }}><Icon name="history" size={14} />Show your earlier marks</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
               {s.path && !!model?.text.trim() && <button type="button" role="menuitem" onClick={makeCards}><Icon name="layers" size={14} />{MAKE_CARDS_LABEL}{notesHasSelection ? " from the selection" : ""}</button>}
@@ -2365,6 +2367,9 @@ export function App() {
             shown={s.status === "ready" && s.path ? (s.transfer === "ranged" ? "slices" : "whole") : "none"}
             openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />}
           {shownNotices.includes("changed") && <div class="notice" role="status">This PDF was changed by another program.{asItIsNow}<button type="button" class="tool plain" aria-label="Dismiss" title="Dismiss" onClick={() => session.stayAsRead()}><Icon name="x" size={12} /></button></div>}
+          {shownNotices.includes("another") && home.other && <div class="notice" role="status">This looks like another PDF than the one you marked here.
+            <Button size="sm" onClick={() => { scroller.current?.focus({ preventScroll: true }); home.other?.clean(); }}>Start clean</Button>
+            <Button size="sm" kind="ghost" onClick={() => { scroller.current?.focus({ preventScroll: true }); home.other?.stay(); }}>Keep the marks</Button></div>}
           {shownNotices.includes("copy") && (
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>

@@ -40,6 +40,8 @@ export interface DrawApi {
   layer(labels: Labels): ComponentChildren;
   /** `moves` counts the times what is kept went along to a PDF's new path (home/). */
   arrived(moves: number): void;
+  /** Keeps the last of it and lets go of the marks, so that they can be moved: `arrived` reads what is there then. */
+  letGo(): Promise<void>;
 }
 const hasMarks = (raw: unknown): boolean => { const m = (raw as { marks?: unknown } | null | undefined)?.marks; return Array.isArray(m) && m.length > 0; };
 const FAILED = "Drawing could not be opened. Your PDF is still open.";
@@ -130,5 +132,6 @@ export function useDraw(d: DrawDeps, s: DocState, presenting: boolean): DrawApi 
     over: (rest, labels) => (desk ? (b) => [rest?.(b), <DrawPage key={`draw-${b.page}`} desk={desk} box={b} rotation={s.rotation as Rotation} on={active} label={labels?.[b.page - 1] || String(b.page)} />] : rest),
     layer: (labels) => (active && desk ? <DrawUi desk={desk} session={d.session} labels={labels} refocus={() => deps.current.focusPage()} onClose={stop} onLoadFailed={() => { stop(); d.problem(FAILED); }} /> : null),
     arrived,
+    letGo: useCallback(async () => { const now = live.current?.desk; if (!now) return; now.close(); await now.keep(); if (now.keeping === "no") throw new Error("not kept"); hold(null); setOn(false); }, []),
   };
 }

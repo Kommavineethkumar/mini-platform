@@ -5,7 +5,7 @@ import type { Context } from "@mini/types";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
 import { FilePlaces, fingerprint, pathId, type PlaceKv } from "./filePlace";
-import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
+import { openPdf, pageItemsOf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
 import { CopySourceError, heldOpenLine, refusedAccess, type TakenBy } from "./accessTaken";
 import { FolderGate } from "./folderGate";
 import { hostRead, openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
@@ -15,6 +15,7 @@ import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./readi
 import { keptRecord } from "./shelf/keep";
 import { notOpened } from "./notOpened";
 import { basename, hostPath, requirePdfPath } from "./policy";
+import { asideOf, docOf, FIRST_PAGES } from "./home/another";
 import { readPrint } from "./home/home";
 import { docProperties, type DocProperties } from "./view/docinfo";
 import { findInItems, type FindOptions } from "./view/find";
@@ -281,6 +282,7 @@ export class ReaderSession {
 
   /** The bytes of the workspace PDF at `path`, for the open named by `generation`; nothing is kept once another PDF was opened. */
   private async readWorkspace(path: string, generation: number, context: Context | undefined): Promise<void> {
+    if (asideOf(path)) throw Object.assign(new Error("Another PDF has its place now."), { code: "not_found" });
     const st = await mini.fs.stat(hostPath(path));
     if (this.state.generation !== generation) return;
     const size = st.size;
@@ -383,6 +385,19 @@ export class ReaderSession {
       const print = await readPrint(size, whole ? async (a, b) => whole.subarray(a, b) : (a, b) => source?.read(a, b) ?? Promise.reject(new Error("closed")));
       return this.state.generation === generation ? print : null;
     } catch { return null; }
+  }
+
+  /** Which document the open PDF is (home/another.ts), or null when that cannot be said. One with a password is known by its id and pages alone. */
+  async document(): Promise<string | null> {
+    const { doc } = this, { generation } = this.state, id = doc?.fingerprints[0];
+    if (!doc || !id || this.state.status !== "ready") return null;
+    let text = "";
+    if (!this.locked) for (let n = 1; n <= Math.min(FIRST_PAGES, doc.numPages); n++) {
+      const items = this.pageItems.get(n) ?? pageItemsOf(await (await doc.getPage(n)).getTextContent());
+      if (this.state.generation !== generation) return null;
+      text += items.strs.join("");
+    }
+    return docOf(id, doc.numPages, text);
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */

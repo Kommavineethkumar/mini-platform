@@ -61,7 +61,7 @@ export async function keepsHere(kv: CarryKv, ws: string, path: string, study: bo
 }
 
 /** Take what is kept at `from` to `to`. `study`: the Study lab is on; off, excerpts are neither read nor moved. */
-export async function carryOver(kv: CarryKv, ws: string, from: string, to: string, opts: { study: boolean; title: string }): Promise<Carried> {
+export async function carryOver(kv: CarryKv, ws: string, from: string, to: string, opts: { study: boolean; title: string; /** false: the pin stays where it is. */ pin?: boolean }): Promise<Carried> {
   const undo: (() => Promise<void>)[] = [];
   let excerpts = 0, left = 0;
   if (opts.study) {
@@ -91,7 +91,7 @@ export async function carryOver(kv: CarryKv, ws: string, from: string, to: strin
     }
   }
   const { places } = await loadPlaces(kv, ws);
-  const was = places.pins.filter((p) => p.path === from || p.path === to), pin = movePin(places, from, to, opts.title) !== null;
+  const was = places.pins.filter((p) => p.path === from || p.path === to), pin = opts.pin !== false && movePin(places, from, to, opts.title) !== null;
   if (pin) {
     await updatePlaces(kv, ws, () => true, (p) => movePin(p, from, to, opts.title) ?? p);
     undo.push(async () => { await updatePlaces(kv, ws, () => true, (p) => readPlaces({ ...p, pins: [...p.pins.filter((x) => x.path !== from && x.path !== to), ...was] })); });

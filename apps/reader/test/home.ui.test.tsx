@@ -361,6 +361,78 @@ describe("a PDF that was renamed", () => {
   });
 });
 
+describe("another PDF under the name of one that was marked", () => {
+  const OTHER = ["Swifts sleep on the wing and spend ten months of the year without landing anywhere at all.", "They return to the same nest each May, a week later when the spring was a cold one.", "Counting them at dusk along a street is the easiest way to know how they do."].map((l) => ({ lines: [l] }));
+  const FIRST = "papers/paper.pdf", ASIDE = "papers/paper.pdf/paper (earlier).pdf", drawn = (path: string) => ((fx.kv.get(drawKey("ws-a", path)) as { marks?: { id: string }[] } | undefined)?.marks ?? []).map((m) => m.id);
+  const asked = () => [...host.querySelectorAll(".notice")].some((n) => n.textContent?.includes("This looks like another PDF than the one you marked here."));
+  const marked = async () => {
+    await study();
+    fx.kv.set(key(FIRST), writeStudy(three(), "A paper")); fx.kv.set(drawKey("ws-a", FIRST), { v: 1, marks: [{ id: "line", k: "stamp" }] });
+    fx.kv.set(citeKeyOf("ws-a", FIRST), { v: 1, own: { title: "A paper", year: "2019" } });
+    // The document of the test before is open still, and its last line may only now be written.
+    await open({ path: "plants.pdf" }); await flush(); fx.kv.delete(homeKey("ws-a"));
+    await open({ path: FIRST });
+    await more("Bookmark this page");
+    await settled(() => expect(keptHome().pdfs.find((p) => p.path === FIRST)?.doc).toBeTruthy());
+    await open({ path: "plants.pdf" });
+  };
+  it("is said, and the marks are put away whole on one press; they come back to their own PDF wherever it is opened", async () => {
+    await marked();
+    const first = must(fx.disk.get(FIRST));
+    fx.disk.set(FIRST, synthPdf(OTHER));
+    fx.toasts.length = 0;
+    await open({ path: FIRST });
+    await settled(() => expect(asked()).toBe(true));
+    // Until the person says so, nothing is moved.
+    expect([quotesAt(FIRST).length, drawn(FIRST)]).toEqual([3, ["line"]]);
+    await press(byText("Start clean"));
+    await settled(() => expect(asked()).toBe(false));
+    expect([quotesAt(FIRST), drawn(FIRST), quotesAt(ASIDE).length, drawn(ASIDE), readCite(fx.kv.get(citeKeyOf("ws-a", FIRST)))]).toEqual([[], [], 3, ["line"], {}]);
+    expect(readCite(fx.kv.get(citeKeyOf("ws-a", ASIDE))).own?.year).toBe("2019");
+    expect(host.textContent).not.toContain("Bookmarked");
+    expect(fx.toasts).toEqual(["Your marks were put away. They come back with their own PDF, or from More."]);
+    // Not asked again, and what is marked now stays with this one.
+    fx.kv.set(key(FIRST), writeStudy({ excerpts: three().excerpts.slice(0, 1).map((e) => ({ ...e, id: id("n"), quote: "Swifts." })) }, "Swifts"));
+    await open({ path: "plants.pdf" }); await open({ path: FIRST }); await flush();
+    expect([asked(), quotesAt(FIRST)]).toEqual([false, ["Swifts."]]);
+    fx.disk.set("papers/kept.pdf", first); fx.toasts.length = 0;
+    await open({ path: "papers/kept.pdf" });
+    await settled(() => expect(fx.toasts).toEqual(["Your 3 excerpts from paper (earlier).pdf are here now."]));
+    expect([quotesAt("papers/kept.pdf").length, drawn("papers/kept.pdf"), quotesAt(FIRST), quotesAt(ASIDE)]).toEqual([3, ["line"], ["Swifts."], []]);
+    expect(fx.stats.some((p) => p.includes("earlier"))).toBe(false);
+  });
+  it("Undo has them back, and the marks before and now can change places from More", async () => {
+    await marked();
+    fx.disk.set(FIRST, synthPdf(OTHER));
+    await open({ path: FIRST });
+    await settled(() => expect(asked()).toBe(true));
+    await press(byText("Start clean")); await settled(() => expect(asked()).toBe(false));
+    await undo(); await settled(() => expect(asked()).toBe(true));
+    expect([quotesAt(FIRST).length, drawn(FIRST), readCite(fx.kv.get(citeKeyOf("ws-a", FIRST))).own?.year, quotesAt(ASIDE)]).toEqual([3, ["line"], "2019", []]);
+    await press(byText("Start clean")); await settled(() => expect(asked()).toBe(false));
+    fx.kv.set(drawKey("ws-a", FIRST), { v: 1, marks: [{ id: "now", k: "stamp" }] });
+    const show = async () => { await press(label("More", host)); await press(byText("More…")); await press(byText("Show your earlier marks")); };
+    await show(); await settled(() => expect([drawn(FIRST), quotesAt(FIRST).length]).toEqual([["line"], 3]));
+    // Opened again they stay as the person chose, without another question.
+    await open({ path: "plants.pdf" }); await open({ path: FIRST }); await flush();
+    expect([asked(), drawn(FIRST)]).toEqual([false, ["line"]]);
+    await show(); await settled(() => expect([drawn(FIRST), quotesAt(FIRST).length]).toEqual([["now"], 0]));
+  });
+  it("Keep the marks is asked once; a new version of the same PDF is not asked about", async () => {
+    await marked();
+    fx.disk.set(FIRST, synthPdf([...PAPER.slice(0, 4), { lines: ["A new last page, with other words."] }, page(6)]));
+    await open({ path: FIRST });
+    await settled(() => expect(keptHome().pdfs.find((p) => p.path === FIRST)?.doc).toContain(".6."));
+    expect([asked(), quotesAt(FIRST).length]).toEqual([false, 3]);
+    await open({ path: "plants.pdf" });
+    fx.disk.set(FIRST, synthPdf(OTHER));
+    await open({ path: FIRST }); await settled(() => expect(asked()).toBe(true));
+    await press(byText("Keep the marks")); await flush();
+    await open({ path: "plants.pdf" }); await open({ path: FIRST }); await flush();
+    expect([asked(), quotesAt(FIRST).length]).toEqual([false, 3]);
+  });
+});
+
 describe("an excerpt in the reading view", () => {
   it("keeps the words with their lines on the drawn page", async () => {
     await study();

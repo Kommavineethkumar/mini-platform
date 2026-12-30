@@ -10,6 +10,7 @@
 import { parseSource } from "@mini/sdk";
 import type { PlacesKv } from "../place";
 import { mustRead } from "../stored";
+import { asideOf, isDoc } from "./another";
 
 export const HOME_PREFIX = "mini.reader.home.v1:";
 export const homeKey = (workspace: string): string => `${HOME_PREFIX}${encodeURIComponent(workspace)}`;
@@ -29,7 +30,7 @@ const MAX_PATH = 900;
 
 /** The page of the web a PDF came from. */
 export interface WebHome { url: string; title?: string }
-export interface PdfHome { path: string; /** The file's fingerprint (`printOf`), once it was opened. */ print?: string; web?: WebHome; /** When it was last opened (ms). */ at: number }
+export interface PdfHome { path: string; /** The file's fingerprint (`printOf`), once it was opened. */ print?: string; /** Which document it is (another.ts), once it was opened. */ doc?: string; web?: WebHome; /** When it was last opened (ms). */ at: number }
 export interface Moved { from: string; to: string }
 export interface Home {
   pdfs: PdfHome[];
@@ -70,7 +71,7 @@ export function readHome(raw: unknown): Home {
     if (!at || seen.has(at)) return [];
     seen.add(at);
     const web = p?.web ? webHome({ kind: "page", url: p.web.url, title: p.web.title }) : null;
-    return [{ path: at, at: typeof p?.at === "number" && Number.isFinite(p.at) ? p.at : 0, ...(typeof p?.print === "string" && PRINT.test(p.print) ? { print: p.print } : {}), ...(web ? { web } : {}) }];
+    return [{ path: at, at: typeof p?.at === "number" && Number.isFinite(p.at) ? p.at : 0, ...(typeof p?.print === "string" && PRINT.test(p.print) ? { print: p.print } : {}), ...(isDoc(p?.doc) ? { doc: p.doc } : {}), ...(web ? { web } : {}) }];
   });
   return { pdfs: pdfs.slice(0, MAX_PDFS), moved: pairs(r.moved), apart: pairs(r.apart) };
 }
@@ -89,11 +90,23 @@ function put(h: Home, next: PdfHome): Home {
 }
 
 const DAY = 86_400_000;
-/** The PDF was opened with this fingerprint. The same `Home` when that says nothing new, so nothing is written. */
-export function withPrint(h: Home, at: string, print: string, now: number): Home {
-  const was = homeOf(h, at);
-  return was?.print === print && now - was.at < DAY ? h : put(h, { ...was, path: at, print, at: now });
+/** The PDF was opened with this fingerprint, and is this document. The same `Home` when that says nothing new, so nothing is written. */
+export function withPrint(h: Home, at: string, print: string, now: number, doc: string | null = null): Home {
+  const was = homeOf(h, at), is = doc ?? (was?.print === print ? was.doc : undefined);
+  if (was?.print === print && was.doc === is && now - was.at < DAY) return h;
+  const { doc: _old, ...rest } = was ?? { path: at };
+  return put(h, { ...rest, print, at: now, ...(is ? { doc: is } : {}) });
 }
+/** What was kept for the document at `from` is at `to` now, where that document is known by its fingerprint. At `from` there is another. */
+export function putAside(h: Home, from: string, to: string, now: number): Home {
+  const was = homeOf(h, from);
+  if (!was) return h;
+  const { print, doc, ...rest } = was;
+  return put(put(h, { ...rest, at: now }), { path: to, at: now, ...(print ? { print } : {}), ...(doc ? { doc } : {}) });
+}
+/** Where marks of earlier PDFs at `at` are, the one put away longest ago first. */
+export const asidesOf = (h: Home, at: string): string[] => h.pdfs.filter((p) => asideOf(p.path) === at).sort((a, b) => a.at - b.at).map((p) => p.path);
+export const without = (h: Home, at: string): Home => (homeOf(h, at) ? { ...h, pdfs: h.pdfs.filter((p) => p.path !== at) } : h);
 /** Where the PDF is from; null takes it off. */
 export function withWeb(h: Home, at: string, web: WebHome | null, now: number): Home {
   const was = homeOf(h, at), had = was?.web;
@@ -105,8 +118,8 @@ export function withWeb(h: Home, at: string, web: WebHome | null, now: number): 
 /** The file that was at `from` is at `to` now: its web address goes along, and `from` leads to `to` from here on. */
 export function relinked(h: Home, from: string, to: string, now: number): Home {
   const was = homeOf(h, from), is = homeOf(h, to);
-  const web = is?.web ?? was?.web, print = is?.print ?? was?.print;
-  const kept = put({ ...h, pdfs: h.pdfs.filter((p) => p.path !== from) }, { path: to, at: now, ...(print ? { print } : {}), ...(web ? { web } : {}) });
+  const web = is?.web ?? was?.web, print = is?.print ?? was?.print, doc = is?.print ? is.doc : was?.doc;
+  const kept = put({ ...h, pdfs: h.pdfs.filter((p) => p.path !== from) }, { path: to, at: now, ...(print ? { print } : {}), ...(doc ? { doc } : {}), ...(web ? { web } : {}) });
   // Older paths go straight to the new one; and the new one is a file, not a path something else had.
   const older = h.moved.filter((m) => m.from !== from && m.from !== to).map((m) => (m.to === from ? { from: m.from, to } : m));
   return { ...kept, moved: within([{ from, to }, ...older].slice(0, MAX_MOVED), MAX_PAIRS_WEIGHT), apart: h.apart.filter((m) => !(m.from === from && m.to === to)) };
@@ -116,7 +129,7 @@ export function relinked(h: Home, from: string, to: string, now: number): Home {
 export function unlinked(h: Home, before: Home, from: string, to: string): Home {
   const old = homeOf(before, from), was = homeOf(before, to), now = homeOf(h, to);
   const pdfs = h.pdfs.filter((p) => p.path !== from && p.path !== to);
-  const back: PdfHome | undefined = was ?? (now ? { path: to, at: now.at, ...(now.print ? { print: now.print } : {}) } : undefined);
+  const back: PdfHome | undefined = was ?? (now ? { path: to, at: now.at, ...(now.print ? { print: now.print } : {}), ...(now.doc ? { doc: now.doc } : {}) } : undefined);
   const again = new Set(before.moved.filter((m) => m.to === from).map((m) => m.from));
   return {
     pdfs: [...(back ? [back] : []), ...(old ? [old] : []), ...pdfs].slice(0, MAX_PDFS),

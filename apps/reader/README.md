@@ -400,6 +400,9 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
   that is at the old path again is the one that opens.
 * *Find it*, in All PDFs and where a PDF could not be opened, lists the folder's PDFs with the same file first (`folderPdfs.ts`).
   A PDF last opened before this was added has no fingerprint, so there the person chooses.
+* Another document saved under the name of one that was marked (`another.ts`: its own id differs, and its first words do too) is said
+  to be one. "Start clean" puts every tool's marks away under a path no file can have (`aside.ts`); they come back by themselves to
+  the document they were made on, wherever it is opened, or by "Show your earlier marks" in More. Nothing is put away unasked.
 * A file another app names by its full path on this computer opens when it is inside the workspace folder.
 ## Put a PDF where it belongs (Labs: `labsPaperTag`, `src/paper/`)
 
