@@ -10,9 +10,9 @@ body { margin: 0; overflow: hidden; }
 .cd-wait { display: flex; flex-direction: column; gap: var(--sp-4); }
 .cd-starters { justify-content: center; }
 
-.cd-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.cd-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
 .cd-head > .btn { flex: none; }
-.cd-sum { flex: 1; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
+.cd-sum { flex: 1 1 9em; min-width: 0; padding-top: max(0px, calc((var(--hit) - 1lh) / 2)); overflow-wrap: anywhere; }
 
 .cd-row { display: flex; align-items: center; gap: var(--sp-4); box-sizing: border-box; width: 100%; padding: var(--sp-2); border-radius: var(--c-row-r, var(--r-lg)); border: 0; background: transparent; color: inherit; font: inherit; text-align: start; }
 .cd-row:hover { background: var(--fill); }
@@ -49,7 +49,7 @@ body { margin: 0; overflow: hidden; }
 .cd-thin { display: block; height: 3px; margin-top: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .cd-thin > span { display: block; height: 100%; border-radius: inherit; background: var(--peer, var(--home-tone)); }
 
-.cd-acts { display: flex; align-items: center; gap: var(--sp-1); }
+.cd-acts { display: flex; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .cd-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .cd-find:empty { display: none; }
 .cd-find > .mini-search { flex: 1 1 160px; }
