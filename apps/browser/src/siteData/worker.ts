@@ -218,16 +218,18 @@ export const dataActions = {
   async "browser.sitedata.undo.v1"(input: { id?: unknown } | undefined, ctx: DataCtx): Promise<{ source: ShownSource }> {
     if (mine(ctx).kind !== "person") throw fail("forbidden", "Only the person changes saved website data.");
     const had = (await removed(ctx)).find((x) => x.id === input?.id);
-    const source = await changeSources(ctx, (all) => {
+    const done = await changeSources(ctx, (all) => {
       const s = all.find((x) => x.id === input?.id);
-      if (!s) { if (!had) throw fail("not_found", "There is nothing to bring back."); return { sources: [...all, had], result: had }; }
+      if (!s) { if (!had) throw fail("not_found", "There is nothing to bring back."); return { sources: [...all, had], result: { source: had, brought: true } }; }
       const [before, ...past] = s.past;
       if (!before) throw fail("conflict", "There is no earlier version of this.");
       const { mendedAt: _m, ...rest } = s, next: Source = { ...rest, ways: before.ways, fields: before.fields, look: before.look, past, changedAt: Date.now() };
-      return { sources: all.map((x) => (x.id === s.id ? next : x)), result: next };
+      return { sources: all.map((x) => (x.id === s.id ? next : x)), result: { source: next, brought: false } };
     });
-    if (!source) throw fail("internal", "It could not be saved. Try again.");
-    if (!had) await dropKept(ctx, source.id);
+    if (!done) throw fail("internal", "It could not be saved. Try again.");
+    const { source, brought } = done;
+    // What is kept was read the way that was just taken back.
+    if (!brought) await dropKept(ctx, source.id);
     else if (source.live) await setLive(ctx, source.id, source.live);
     await changed(ctx, source.id);
     return { source: shown(source) };

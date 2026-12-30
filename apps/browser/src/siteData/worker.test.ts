@@ -115,6 +115,19 @@ describe("saving data from a page and reading it again", () => {
     expect((await dataActions["browser.sitedata.undo.v1"]({ id: s.id }, w.person)).source.id).toBe(s.id);
     expect((await read(w, s.id)).rows).toHaveLength(20);
   });
+  it("going back to how it was read drops the rows of the other way, also for one that was removed and brought back once", async () => {
+    const w = world({ [PAGE]: books() }), s = await save(w), rowsKept = () => [...w.kv.keys()].filter((k) => k.startsWith(`browser.data.kept.${s.id}`));
+    await dataActions["browser.sitedata.remove.v1"]({ id: s.id }, w.person);
+    await dataActions["browser.sitedata.undo.v1"]({ id: s.id }, w.person);
+    await read(w, s.id);
+    w.pages[PAGE] = books(20, "x").replace(/<li class="col-xs-6"><article class="product_pod">/g, '<div class="card">').replace(/<\/article><\/li>/g, "</div>").replace(/<\/?ol[^>]*>/g, "").replace(/product_price/g, "cost");
+    vi.setSystemTime(Date.now() + 20 * MIN);
+    await read(w, s.id);
+    expect(rowsKept()).toHaveLength(1);
+    const back = await dataActions["browser.sitedata.undo.v1"]({ id: s.id }, w.person);
+    expect(back.source).toMatchObject({ canGoBack: false });
+    expect(rowsKept()).toEqual([]);
+  });
 });
 
 describe("who may do what", () => {
