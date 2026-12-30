@@ -1,4 +1,5 @@
 // The scripts run in Play, newest first, so one replaced by the next is not lost (storage.kv `play:history`).
+import { cut } from "./cut";
 import type { Page } from "./notebook";
 import { newPage, newSnippet } from "./notebook";
 
@@ -22,7 +23,7 @@ export const earlier = (list: readonly string[], now: string): string[] => list.
 export function scriptTitle(source: string): string {
   for (const line of source.split("\n")) {
     const text = line.replace(/^\s*(\/\/+|\/\*+|\*+\/?)\s*/, "").replace(/\s*\*\/\s*$/, "").trim();
-    if (/[\p{L}\p{N}]/u.test(text)) return text.length > 48 ? `${text.slice(0, 47).trimEnd()}…` : text;
+    if (/[\p{L}\p{N}]/u.test(text)) return cut(text, 48);
   }
   return "Script";
 }

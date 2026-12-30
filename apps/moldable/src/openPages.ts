@@ -3,6 +3,7 @@
 // by itself (the last page when the notebook opens, the script a new view starts on) has none, unless it already had one. No DOM:
 // the surface on screen gives its answers through `attach`.
 import { openItems, type OpenItem, type OpenItems, type OpenItemsHost } from "@mini/sdk/openItems";
+import { cutBoth } from "./core/cut";
 import type { Page } from "./core/notebook";
 import { readPage } from "./pages";
 import type { Store, Workspace } from "./services";
@@ -48,7 +49,7 @@ const fileItem = (path: string): OpenItem => {
 /** The script is told by its first line with words on it. */
 const scriptItem = (source: string): OpenItem => {
   const line = source.split("\n").map((l) => l.replace(/^[\s/*#]+/, "").trim()).find((l) => /\w/.test(l));
-  return { key: PLAY, title: "Playground", ...(line ? { subtitle: line.slice(0, 80) } : {}) };
+  return { key: PLAY, title: "Playground", ...(line ? { subtitle: cutBoth(line, 0, 80) } : {}) };
 };
 
 /** The surface on screen that shows a kind of item. `id`: the page's id or the file's path; the script has none. */

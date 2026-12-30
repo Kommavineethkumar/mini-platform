@@ -1,5 +1,6 @@
 // The Moldable widget: pure shaping of the notebook pages (storage.kv `page:<id>`, pages.ts) into `WidgetData` (CONTRACT § 3.7).
 // No DOM, no ctx. Pages the person never edited (the samples carry `updated: 0`) are not "recent".
+import { cut } from "./core/cut";
 import type { Page } from "./core/notebook";
 
 export const APP_ID = "dev.mini.moldable";
@@ -9,7 +10,6 @@ export const MAX_ROWS = 5;
 export const READ_CAP = 100;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** A stored value that is a usable page, or null. Snippets that are not objects are dropped. */
 export function asPage(raw: unknown): Page | null {
@@ -49,7 +49,7 @@ export function recentPagesWidget(pages: Page[], total = pages.length, now = Dat
     };
   }
   const items = edited.slice(0, MAX_ROWS).map((p) => ({
-    id: p.id, title: clip(p.title.trim() || "Untitled page", 60), subtitle: describePage(p), time: p.updated, icon: "code",
+    id: p.id, title: cut(p.title.trim() || "Untitled page", 60), subtitle: describePage(p), time: p.updated, icon: "code",
     private: true as const, open: { app: APP_ID, view: "main", params: { page: p.id } },
   }));
   return {

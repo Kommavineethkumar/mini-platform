@@ -1,4 +1,5 @@
 // Notebook pages (Lepiter-like): a page is a title plus snippets of prose, scripts and examples. Pure data and string work.
+import { cutBoth } from "./cut";
 import { isOpening, readable } from "./questions";
 
 export type SnippetKind = "text" | "script" | "example";
@@ -197,7 +198,7 @@ interface SearchHit { page: Page; snippetId?: string; excerpt: string }
 function excerpt(source: string, at: number, len: number): string {
   const start = Math.max(0, at - 30);
   const end = Math.min(source.length, at + len + 50);
-  return (start > 0 ? "…" : "") + source.slice(start, end) + (end < source.length ? "…" : "");
+  return (start > 0 ? "…" : "") + cutBoth(source, start, end) + (end < source.length ? "…" : "");
 }
 
 /** Title hits first, then snippet hits in page order. Whitespace is collapsed so the excerpt is one readable line. */

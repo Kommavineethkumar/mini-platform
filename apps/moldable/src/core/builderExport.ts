@@ -2,6 +2,7 @@
 // Packages a local Moldable script (Play), saved view (Tools), or notebook page (Notebook) into a
 // bounded, plain-data `builder.moldable.export` intent payload so Builder can compile it directly
 // into a runnable, packaged Mini app without requiring an AI model. Pure: no DOM, no Mini SDK.
+import { cutBoth } from "./cut";
 import { parse } from "@mini/moldscript";
 import type { Page } from "./notebook";
 import { scriptTitle } from "./playHistory";
@@ -168,7 +169,7 @@ export function sanitizeSample(value: unknown): unknown {
   const seen = new WeakSet<object>();
   const walk = (v: unknown, depth: number): unknown => {
     if (v === null || typeof v === "boolean" || typeof v === "number") return Number.isFinite(v as number) || typeof v !== "number" ? v : null;
-    if (typeof v === "string") return v.length > EXPORT_LIMITS.sampleString ? `${v.slice(0, EXPORT_LIMITS.sampleString - 1)}…` : v;
+    if (typeof v === "string") return v.length > EXPORT_LIMITS.sampleString ? `${cutBoth(v, 0, EXPORT_LIMITS.sampleString - 1)}…` : v;
     if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
     if (typeof v !== "object") return undefined;
     if (depth >= EXPORT_LIMITS.sampleDepth || seen.has(v)) return undefined;

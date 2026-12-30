@@ -4,6 +4,7 @@
 // page and no view a script defines is saved as a tool: only the note's runs are kept, by note. And the kept.items rows.
 import { KEPT_LIMITS, type KeptItem, type KeptList, type KeptListInput, type KeptSource } from "@mini/sdk/kept";
 import { MAX_CELLS, MAX_DEFINITION, NOTE_ID, RUN_KEY, mayRunNote, type NotebookRunCell, type NotebookRunView } from "@mini/sdk/runs";
+import { cut, cutBoth } from "./core/cut";
 import { fromMarkdown, type Page } from "./core/notebook";
 import { askedOn, type Used } from "./core/questions";
 import type { Session } from "./core/session";
@@ -59,10 +60,10 @@ export async function runCells(session: Session, cells: Page["snippets"], stoppe
     const t0 = now();
     const { result, printed, inspected } = await session.run(s.source, { origin: s.id, given });
     const ms = now() - t0;
-    const shown = printed.slice(0, 50).map((p) => p.slice(0, 500));
+    const shown = printed.slice(0, 50).map((p) => cutBoth(p, 0, 500));
     if (!result.ok) {
       const e = result.error;
-      out.push({ index, kind, status: "error", error: `${e.name}: ${e.message}`.slice(0, 500), line: e.line, ms, ...(shown.length ? { printed: shown } : {}) });
+      out.push({ index, kind, status: "error", error: cutBoth(`${e.name}: ${e.message}`, 0, 500), line: e.line, ms, ...(shown.length ? { printed: shown } : {}) });
       continue;
     }
     const value = inspected.length ? inspected[inspected.length - 1] : result.value;
@@ -76,7 +77,7 @@ export async function runCells(session: Session, cells: Page["snippets"], stoppe
     for (const e of session.examples.list()) {
       if (!e.origin) continue;
       const list = byOrigin.get(e.origin) ?? [];
-      list.push({ name: e.name.slice(0, 120), status: e.status, ...(e.error ? { error: e.error.slice(0, 300) } : {}) });
+      list.push({ name: cutBoth(e.name, 0, 120), status: e.status, ...(e.error ? { error: cutBoth(e.error, 0, 300) } : {}) });
       byOrigin.set(e.origin, list);
     }
     for (const [index, s] of cells.entries()) {
@@ -85,7 +86,7 @@ export async function runCells(session: Session, cells: Page["snippets"], stoppe
       if (!examples?.length || !cell) continue;
       cell.examples = examples.slice(0, 50);
       const failed = examples.find((e) => e.status === "fail");
-      if (failed && cell.status === "ok") { cell.status = "error"; cell.error = `${failed.name}: ${failed.error ?? "failed"}`.slice(0, 500); }
+      if (failed && cell.status === "ok") { cell.status = "error"; cell.error = cutBoth(`${failed.name}: ${failed.error ?? "failed"}`, 0, 500); }
     }
   }
   const status = halted ? "stopped" : out.some((c) => c.status === "error") || fail > 0 ? "failed" : "ok";
@@ -109,7 +110,7 @@ const LIST_MAX = 100;
 function line(raw: unknown, max: number): string {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
   const t = String(raw ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "").replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+  return cut(t, max);
 }
 
 /**

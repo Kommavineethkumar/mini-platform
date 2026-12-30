@@ -1,5 +1,6 @@
 // Graph, bars and treemap as SVG. The drawing is for the eye: every chart has a table of the same data (`toTable`) that works with
 // the keyboard and a screen reader, so the SVG itself is a single labelled image.
+import { cut } from "../core/cut";
 import { useId, useMemo, useState } from "preact/hooks";
 import { numberInFull, numberSaid, scaleOf } from "../core/lineScale";
 import { layeredLayout, squarify } from "../core/layout";
@@ -15,7 +16,6 @@ const NODE_H = 28;
 /** Edge kinds differ by dash, not by colour. */
 const DASHES = ["", "6 3", "2 3", "8 3 2 3"];
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** The same data as a table view: graph edges, treemap paths and sizes, bar labels and values. */
 export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
@@ -61,7 +61,7 @@ function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspe
         const w = (Math.max(0, it.n) / max) * (W - labelW - valueW);
         return (
           <g transform={`translate(0 ${i * rowH})`} onClick={() => onInspect(it.value, it.label)}>
-            <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{clip(it.label, 18)}</text>
+            <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{cut(it.label, 18)}</text>
             <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={labelW} y={5} width={w} height={14} rx={2} />
             <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>
               {said(it.n)}
@@ -110,14 +110,14 @@ function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { 
         <line class={t === 0 ? "mo-base" : "mo-gridline"} x1={left} x2={left + plotW} y1={y(t)} y2={y(t)} />
         <text class="mo-svg-text mo-num" x={left - 8} y={y(t) + 4} text-anchor="end">{numberSaid(t)}</text>
       </g>)}
-      {first && <text class="mo-svg-text mo-faint" x={left} y={H - 6}>{clip(first.label, 16)}</text>}
-      {last && points.length > 1 && <text class="mo-svg-text mo-faint" x={left + plotW} y={H - 6} text-anchor="end">{clip(last.label, 16)}</text>}
+      {first && <text class="mo-svg-text mo-faint" x={left} y={H - 6}>{cut(first.label, 16)}</text>}
+      {last && points.length > 1 && <text class="mo-svg-text mo-faint" x={left + plotW} y={H - 6} text-anchor="end">{cut(last.label, 16)}</text>}
       {here && <line class="mo-cross" x1={x(at!)} x2={x(at!)} y1={top} y2={top + plotH} />}
       {series.map((s, k) => <path key={s.name} class={`mo-line mo-line-${k % 3}`} d={path(s.values)} />)}
       {/* A number with none on either side has no line to be seen by. */}
       {series.flatMap((s, k) => s.values.map((n, i) => (n !== null && (at === i || (s.values[i - 1] ?? null) === null && (s.values[i + 1] ?? null) === null)
         ? <circle key={`${k}:${i}`} class={`mo-dot mo-dot-${k % 3}`} cx={x(i)} cy={y(n)} r={4} /> : null)))}
-      {!one && ends.map((e) => <text key={e.name} class="mo-svg-text" x={left + plotW + 8} y={e.y + 4}>{clip(e.name, 14)}</text>)}
+      {!one && ends.map((e) => <text key={e.name} class="mo-svg-text" x={left + plotW + 8} y={e.y + 4}>{cut(e.name, 14)}</text>)}
       {here && <g class="mo-tip" transform={`translate(${tipX} ${top})`}>
         <rect width={tipW} height={tip.length * 16 + 10} rx={6} />
         {tip.map((t, i) => <text key={i} class={`mo-svg-text${i ? " mo-tip-n" : " mo-faint"}`} x={8} y={18 + i * 16}>{t}</text>)}
@@ -138,7 +138,7 @@ function TreemapChart({ items, onInspect }: Spec<"treemap"> & { onInspect: Inspe
         return (
           <g onClick={() => onInspect(it.value, it.label)}>
             <rect class="mo-tile" x={r.x} y={r.y} width={r.w} height={r.h} />
-            {r.h > 16 && r.w > 40 && <text class="mo-svg-text" x={r.x + 5} y={r.y + 14}>{clip(it.label, Math.floor(r.w / 7))}</text>}
+            {r.h > 16 && r.w > 40 && <text class="mo-svg-text" x={r.x + 5} y={r.y + 14}>{cut(it.label, Math.floor(r.w / 7))}</text>}
             {r.h > 32 && r.w > 40 && <text class="mo-svg-text mo-faint" x={r.x + 5} y={r.y + 28}>{it.size}</text>}
           </g>
         );
@@ -178,7 +178,7 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
             return (
               <g transform={`translate(${p.x} ${p.y})`} onClick={() => { setSelected(n.id); onInspect(n.value, n.label); }}>
                 <rect class={`mo-node${selected === n.id ? " sel" : ""}`} width={NODE_W} height={NODE_H} rx={5} />
-                <text class="mo-svg-text" x={8} y={18}>{clip(n.label, 22)}</text>
+                <text class="mo-svg-text" x={8} y={18}>{cut(n.label, 22)}</text>
               </g>
             );
           })}

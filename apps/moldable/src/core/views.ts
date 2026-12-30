@@ -1,5 +1,6 @@
 // Views are data. A view builds a `ViewSpec` from a live value; the UI renders specs and never needs to know whether a view came
 // from the app or from a script a person wrote. Items inside specs keep their live `value` so activating one inspects it.
+import { cutBoth } from "./cut";
 import { COLUMNS_FROM, COLUMN_HEADS, columnRows } from "./columns";
 import { groupsOf } from "./groups";
 import { SPREAD_FROM, countsOf, spreadOf } from "./spread";
@@ -84,7 +85,7 @@ export function preview(v: unknown, max = 60): string {
   } catch { s = `[${t}]`; }
   // A script can give a date a `toISOString` of its own, which may return anything.
   if (typeof s !== "string") s = `[${t}]`;
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+  return s.length > max ? `${cutBoth(s, 0, max - 1)}…` : s;
 }
 
 /** The parts of a value the Raw view and tables walk: own entries of objects, arrays, maps and sets. */
