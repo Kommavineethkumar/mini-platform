@@ -1,9 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RenderableProps } from "preact";
 import { Button, KV, Pill, Section, Select, TextArea, Toggle } from "@mini/kit";
 import { FitTable } from "../fitTable";
 import { newerValues } from "@mini/types/newerValues";
-import { NewerNote, SAVED_FIRST } from "../newer";
+import { NewerNote, SAVED_FIRST, keepTyped } from "../newer";
 import * as api from "../portal";
 import { Async, Note, run, SearchBox, useBusy, useResource } from "../kitx";
 import { TableRows } from "../moves";
@@ -28,7 +28,7 @@ export function FederationSettings({ onInUse }: { onInUse?: (inUse: boolean) => 
   return (
     <Async res={res} rows={2}>
       {(v) => (v === null ? null : !v.portal.enabled ? <Off /> : <>
-        {v.canEdit ? <PolicyForm key={`${v.policy.updatedAt ?? 0}`} v={v} onSaved={(next) => res.set(next)} /> : <ReadOnly v={v} />}
+        {v.canEdit ? <PolicyForm v={v} onSaved={(next) => res.set(next)} /> : <ReadOnly v={v} />}
         <Peers key={JSON.stringify([s.account, org, s.me.user?.id])} v={v} />
       </>)}
     </Async>
@@ -78,10 +78,17 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
   const writing = useRef(false);
   const [busy, wrap] = useBusy();
   const setDraft = (next: PolicyDraft) => { latestDraft.current = next; paintDraft(next); };
-  useEffect(() => setDraft(draftFromPolicy(v.policy)), [v.policy]);
   // A teammate's newer policy, once it was refused for it and shown. The next save is made from it.
   const [met, setMet] = useState<FederationPolicy>();
-  useEffect(() => setMet(undefined), [v.policy]);
+  // Read again while somebody types: that stays, what they did not touch follows, and what both changed is shown.
+  const from = useRef(v.policy);
+  useLayoutEffect(() => {
+    if (from.current === v.policy) return;
+    const { next, clash } = keepTyped(latestDraft.current, draftFromPolicy(from.current), draftFromPolicy(v.policy));
+    from.current = v.policy;
+    setDraft(next);
+    setMet(now => clash.length ? v.policy : now?.updatedAt === v.policy.updatedAt ? now : undefined);
+  }, [v.policy]);
   const errors = useMemo(() => validatePolicy(d), [d]);
   const dirty = policyDirty(d, v.policy);
   const set = <K extends keyof PolicyDraft>(k: K, x: PolicyDraft[K]) => {
@@ -94,17 +101,21 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
     try {
       await wrap(async () => {
         let next: OrgFederation | undefined;
-        const from = met ?? v.policy;
+        const base = met ?? v.policy;
         await run({ done: "Federation settings saved", fail: e => {
           const now = newerValues(e);
           if (!now) return undefined;
-          const theirs = normOrgFederation({ policy: now.policy }).policy, was = draftFromPolicy(from), their = draftFromPolicy(theirs);
+          const theirs = normOrgFederation({ policy: now.policy }).policy, was = draftFromPolicy(base), their = draftFromPolicy(theirs);
           setMet(theirs);
           // What this person did not touch becomes theirs, since these are saved together.
           setDraft({ enabled: current.enabled === was.enabled ? their.enabled : current.enabled, allow: current.allow === was.allow ? their.allow : current.allow, deny: current.deny === was.deny ? their.deny : current.deny });
           return SAVED_FIRST;
-        } }, async () => (next = await api.putOrgFederation(org, policyBody(current), from.updatedAt ?? 0)));
-        if (next) onSaved(next);
+        } }, async () => (next = await api.putOrgFederation(org, policyBody(current), base.updatedAt ?? 0)));
+        if (!next) return;
+        from.current = next.policy;
+        setDraft(draftFromPolicy(next.policy));
+        setMet(undefined);
+        onSaved(next);
       });
     } finally { writing.current = false; }
   };

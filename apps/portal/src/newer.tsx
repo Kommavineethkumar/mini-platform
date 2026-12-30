@@ -4,6 +4,15 @@ import type { ComponentChildren } from "preact";
 import { Note } from "./kitx";
 
 export const SAVED_FIRST = "Not saved: a teammate saved a change first. What you typed is still here.";
+/**
+ * A form that was read again while somebody types in it. `was` and `now` are what it showed before and after: what they typed stays,
+ * what they did not touch follows, and `clash` names what both changed, each in its own way.
+ */
+export function keepTyped<T extends object>(typed: T, was: T, now: T): { next: T; clash: (keyof T)[] } {
+  const keys = Object.keys(now) as (keyof T)[], mine = keys.filter((k) => typed[k] !== was[k]);
+  return { next: { ...now, ...Object.fromEntries(mine.map((k) => [k, typed[k]])) }, clash: mine.filter((k) => now[k] !== was[k] && now[k] !== typed[k]) };
+}
+
 export interface NewerRow { label: string; now: ComponentChildren }
 
 export function NewerNote({ rows }: { rows: readonly NewerRow[] }) {

@@ -149,7 +149,20 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace, onInUs
   const current = (expected: number) => revision.current === expected && sameScope();
   const resetReview = () => { revision.current++; setPlan(null); setNotice(""); };
   useEffect(() => () => { revision.current++; }, []);
-  useEffect(() => { setRows((saved ?? []).map(newRow)); resetReview(); }, [res.data]);
+  // It is read again whenever something in the organisation changes. The same answer changes nothing here, and rows that are being
+  // written stay.
+  const start = useRef(""), content = JSON.stringify(res.data ?? null), held = JSON.stringify(saved ?? []);
+  const tidy = (list: IdpMapping[]) => JSON.stringify(list.map((r) => ({ ...r, group: r.group.trim() })));
+  useEffect(() => {
+    const was = start.current, typed = tidy(rows.map((row) => row.mapping));
+    start.current = held;
+    resetReview();
+    if (was && typed !== was && typed !== held) {
+      if (was !== held) setNotice("A teammate changed the saved mappings while you had this open. What you typed is still here, and saving uses it instead of theirs.");
+      return;
+    }
+    if (was !== held || typed !== held) setRows((saved ?? []).map(newRow));
+  }, [content]);
   const wsIds = workspaces.map((w) => w.id);
   const mappings = rows.map(row => row.mapping);
   const wrong = mappingProblem(mappings, wsIds), error = wrong?.problem ?? null;

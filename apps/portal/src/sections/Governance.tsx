@@ -10,10 +10,14 @@ import { Fold } from "../fold";
 import { SSO_ROLES, deliveryEvent, deliveryResult, ssoBody, ssoDirty, ssoDraft, ssoErrors, testWebhookWords, webhookUrlError, type SsoDraft } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
 import { bare, fmtTime } from "../util";
-import type { Webhook } from "../types";
+import { NewerNote, keepTyped, type NewerRow } from "../newer";
+import type { SsoConfig, Webhook } from "../types";
 import { Rows } from "../moves";
 
 // ---------------------------------------------------------------- single sign-on (OIDC)
+
+const SSO_WORDS: Record<keyof SsoDraft, string> = { enabled: "Use single sign-on", issuer: "Issuer URL", clientId: "Client ID", clientSecret: "Client secret", defaultRole: "Role for new people",
+  authorizationEndpoint: "Authorization endpoint", tokenEndpoint: "Token endpoint", jitProvisioning: "Add people on first sign-in" };
 
 export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?: (inUse: boolean) => void }) {
   const s = useSession();
@@ -23,7 +27,18 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
   const [d, setD] = useState<SsoDraft>(ssoDraft(cfg));
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
-  useEffect(() => { setD(ssoDraft(cfg)); setShow(false); }, [cfg]);
+  // Read again while somebody types: that stays, and what they did not touch follows.
+  const from = useRef(d), typed = useRef(d);
+  typed.current = d;
+  const [theirs, setTheirs] = useState<NewerRow[]>([]);
+  const start = (c: SsoConfig | null) => { from.current = ssoDraft(c); setD(from.current); setShow(false); setTheirs([]); };
+  useEffect(() => {
+    const was = from.current, now = ssoDraft(cfg);
+    from.current = now;
+    const { next, clash } = keepTyped(typed.current, was, now);
+    setD(next);
+    if (clash.length) setTheirs(clash.map((k) => ({ label: SSO_WORDS[k], now: typeof now[k] === "boolean" ? now[k] ? "on" : "off" : String(now[k]) || "empty" })));
+  }, [cfg]);
   // The Organisation page keeps this under Advanced, and opens that fold by itself once single sign-on is set up.
   const inUse = !!cfg && (cfg.enabled || !!cfg.issuer);
   useEffect(() => { onInUse?.(inUse); }, [inUse]);
@@ -35,7 +50,12 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
   const save = () => wrap(async () => {
     setShow(true);
     if (Object.keys(errors).length) return;
-    await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved" }, async () => res.set(await api.putSso(org, ssoBody(d))));
+    await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved" }, async () => {
+      const now = await api.putSso(org, ssoBody(d));
+      // Before the page shows it: a secret that was sent does not stay in the box.
+      start(now);
+      res.set(now);
+    });
   });
 
   if (res.data === undefined && !res.error) return <Section title="Sign in with your company account" sub="Single sign-on"><LoadingRows rows={2} /></Section>;
@@ -52,6 +72,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
     <Section title="Sign in with your company account" sub="Single sign-on" right={status}>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
+      <NewerNote rows={theirs} />
       {cfg?.redirectUri && (
         <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono" style={{ fontSize: "var(--fs-sm)", minWidth: 0, overflowWrap: "anywhere" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
       )}
@@ -77,7 +98,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
       {editable && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <Button disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
-          {dirty && <Button kind="ghost" onClick={() => { setD(ssoDraft(cfg)); setShow(false); }}>Discard changes</Button>}
+          {dirty && <Button kind="ghost" onClick={() => start(cfg)}>Discard changes</Button>}
           {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {agoInline(cfg.updatedAt)}</span> : null}
         </div>
       )}

@@ -28,6 +28,8 @@ export function Policies() {
   const a = AREAS.find((x) => x.id === area)!;
   // Less used editor actions (discard, restore, preview) live behind the head's "More actions"; the editor fills this in.
   const [more, setMore] = useState<PageHeadMoreItem[]>([]);
+  // What is not saved in an area stands there again after a look at another one.
+  const unsaved = useRef<Unsaved>(new Map()).current;
 
   return (
     <Page>
@@ -61,7 +63,7 @@ export function Policies() {
           <Async res={res} rows={5}>
             {(rows) => {
               const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
-              return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onMore={setMore} onChanged={async () => { await res.reload(); }} />;
+              return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area])} area={area} rows={mine} editable={editable} unsaved={unsaved} onMore={setMore} onChanged={async () => { await res.reload(); }} />;
             }}
           </Async>
         </Panel>
@@ -78,13 +80,18 @@ function SnapshotStorage({ org }: { org: string }) {
   return <Note icon="info">Shared items take {fmtBytes(usedBytes)}. {limitBytes === null ? "There is no limit." : `${fmtBytes(remainingBytes ?? 0)} of ${fmtBytes(limitBytes)} is left.`} Expired ones and ones taken back count while they are kept. A new limit deletes nothing.</Note>;
 }
 
-function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; onChanged: () => Promise<void>; onMore: (items: PageHeadMoreItem[]) => void }) {
+type Unsaved = Map<PolicyArea, { held: { key: string; rows: PolicyRow[] }; values: Values }>;
+function PolicyEditor({ area, rows: given, editable, unsaved, onChanged, onMore }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; unsaved: Unsaved; onChanged: () => Promise<void>; onMore: (items: PageHeadMoreItem[]) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const { published, draft } = splitPolicyRows(rows);
+  // The policies are read again whenever something in the organisation changes. What is written here goes on from the rows it was begun
+  // from, until it is saved, taken back or the same as what is there now.
+  const now = JSON.stringify(given);
+  const [held, setHeld] = useState(() => unsaved.get(area)?.held ?? { key: now, rows: given });
+  const { published, draft } = splitPolicyRows(held.rows);
   const startJson = draft?.json ?? published?.json;
   const initial = useMemo(() => jsonToForm(area, startJson), [area, startJson]);
-  const [values, paintValues] = useState<Values>(initial.values);
+  const [values, paintValues] = useState<Values>(() => unsaved.get(area)?.values ?? initial.values);
   const currentValues = useRef(values);
   const savingDraft = useRef(false);
   const setValues = (next: Values) => { currentValues.current = next; paintValues(next); };
@@ -94,7 +101,8 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
   const [busy, wrap] = useBusy();
   const readable = usePolicyReadSwitch();
   // Before the page can be pressed: a passive effect could run after the first change and take it back.
-  useLayoutEffect(() => setValues(initial.values), [initial]);
+  const begun = useRef(initial);
+  useLayoutEffect(() => { if (begun.current !== initial) { begun.current = initial; setValues(initial.values); } }, [initial]);
 
   // The version the edits are made from: the draft as read (else the published one), or a teammate's newer one once it was shown.
   const readAt = (draft ?? published)?.publishedAt ?? (draft || published ? undefined : 0);
@@ -107,11 +115,16 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
     return "Not done: a teammate saved a draft of this first. Look at it, then try again.";
   };
   const seen = met?.at ?? readAt;
+  const savedAs = useRef("");
 
   const errors = validate(area, values);
   const current = formToJson(area, values, initial.extra);
   const baseline = formToJson(area, initial.values, initial.extra);
   const dirty = JSON.stringify(current) !== JSON.stringify(baseline);
+  useLayoutEffect(() => {
+    if (held.key !== now && (!dirty || JSON.stringify(current) === savedAs.current)) { setHeld({ key: now, rows: given }); setShowErrors(false); }
+    if (dirty) unsaved.set(area, { held, values }); else unsaved.delete(area);
+  });
   const changes = policyDelta(area, published?.json, current);
   const set = (key: string, v: Values[string]) => {
     if (!savingDraft.current) setValues({ ...currentValues.current, [key]: v });
@@ -128,7 +141,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
       body: `The draft goes back to the rules in force now${n ? `, dropping ${plural(n, "change")}` : ""}${dirty ? " and your unsaved edits" : ""}. Nothing changes for members until someone publishes again.`,
       confirmLabel: "Restore published version",
     }))) return;
-    await wrap(() => run({ done: `Draft reset to published v${published.version}`, fail: savedFirst }, () => api.saveDraftPolicy(org, area, published.json, seen), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
+    await wrap(() => run({ done: `Draft reset to published v${published.version}`, fail: savedFirst }, () => api.saveDraftPolicy(org, area, published.json, seen), async () => { setValues(jsonToForm(area, published.json).values); savedAs.current = JSON.stringify(formToJson(area, currentValues.current, initial.extra)); setShowErrors(false); await onChanged(); }));
   };
 
   // Said once, here: the fields themselves only carry their error, so editing one is not talked over.
@@ -143,7 +156,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
     if (JSON.stringify(json) === JSON.stringify(baseline)) return;
     savingDraft.current = true;
     try {
-      await wrap(() => run({ done: "Draft saved", fail: savedFirst }, () => api.saveDraftPolicy(org, area, json, seen), onChanged));
+      await wrap(() => run({ done: "Draft saved", fail: savedFirst }, () => api.saveDraftPolicy(org, area, json, seen), () => { savedAs.current = JSON.stringify(json); return onChanged(); }));
     } finally { savingDraft.current = false; }
   };
 
@@ -217,7 +230,7 @@ function PolicyEditor({ area, rows, editable, onChanged, onMore }: { area: Polic
             const ok = await run({ done: `${AREAS.find((a) => a.id === area)!.label} policy v${nextVersion} published`, fail: e => { const said = savedFirst(e); if (said) setPublishing(false); return said; } }, async () => {
               const at = dirty || !draft || met ? (await api.saveDraftPolicy(org, area, current, seen))?.policy?.publishedAt : seen;
               return api.publishPolicy(org, area, note, at);
-            }, onChanged);
+            }, () => { savedAs.current = JSON.stringify(current); return onChanged(); });
             if (ok) setPublishing(false);
           }} />
       )}
