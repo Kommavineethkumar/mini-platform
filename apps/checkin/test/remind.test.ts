@@ -1,5 +1,5 @@
 // "Remind me to check in": the words, the times and when it stays quiet, against a stand-in for the host, the Board and the portal.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Task, Update } from "../src/core";
 import { ACTIVITY_VERSION, parseActivityCall } from "../../../sdk/js/src/activities";
 import { buttonId, cardWords, daysWords, hostEntry, nextDue, offsetFor, readBook, readButton, readWhen, whenInside, whenWords, type Reminder } from "../src/remind";
@@ -261,5 +261,32 @@ describe("the reminder", () => {
     w.kv.set(k, { ...book, list: book.list.map(r => ({ ...r, offset: 999 })) });
     await fire();
     expect((await loadBook(env.client, OWN)).list[0]?.offset).toBe(offsetFor({ days: [1, 2, 3, 4, 5], time: "17:30" }, w.now));
+  });
+});
+
+describe("around the days the clocks change", () => {
+  const zone = process.env.TZ;
+  afterEach(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  /** The host's next ring after `from`: the fixed distance from UTC it was given last. */
+  const next = (e: { daily: string; days: number[]; tzOffsetMinutes: number }, from: number): number => {
+    const DAY = 24 * HOUR, off = e.tzOffsetMinutes * MIN, [h = 0, m = 0] = e.daily.split(":").map(Number);
+    let t = Math.floor((from + off) / DAY) * DAY + h * HOUR + m * MIN - off;
+    while (t <= from || !e.days.includes(new Date(t + off).getUTCDay())) t += DAY;
+    return t;
+  };
+  it.each([["in autumn", "2027-10-29T12:00Z"], ["in spring", "2027-03-26T12:00Z"]])("asks once a day at the picked time %s", async (_, from) => {
+    process.env.TZ = "Europe/Berlin"; // the clocks change on 28 March and 31 October 2027, both a Sunday
+    const { w, env } = world(OWN, Date.parse(from));
+    w.tasks = [task("a", "done", w.now - HOUR)];
+    await setReminder(env, OWN, { days: [0, 1, 2, 3, 4, 5, 6], time: "17:30" });
+    const start = new Date(w.now).getDate();
+    for (let i = 0; i < 5; i++) {
+      w.now = next(w.entries.get("remind.own") as Parameters<typeof next>[0], w.now);
+      await runReminder(env, OWN, { id: "own", scheduledFor: w.now });
+    }
+    const rang = w.cards.map(c => { const d = new Date(c.startedAt as number); return `${d.getDate()} ${d.getHours()}:${d.getMinutes()}`; });
+    const days = _ === "in autumn" ? [29, 30, 31, 1] : [26, 27, 28, 29];
+    expect(start).toBe(days[0]);
+    expect(rang.slice(0, 4)).toEqual(days.map(d => `${d} 17:30`));
   });
 });

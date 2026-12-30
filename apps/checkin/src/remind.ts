@@ -91,8 +91,21 @@ export function nextDue(r: Pick<Reminder, "days" | "time">, now: number): number
   }
   return now;
 }
-/** Minutes east of UTC at the next time it is due: the host keeps a fixed offset, so a clock change needs a new one. */
-export const offsetFor = (r: Pick<Reminder, "days" | "time">, now: number): number => -new Date(nextDue(r, now)).getTimezoneOffset() || 0;
+/** Minutes this computer is east of UTC then. */
+const eastAt = (at: number): number => -new Date(at).getTimezoneOffset() || 0;
+/** The time as it falls on the day of `now`. */
+const dueOnDay = (r: Pick<Reminder, "time">, now: number): number => { const [h = 0, m = 0] = r.time.split(":").map(Number), d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime(); };
+/**
+ * Minutes east of UTC at the next time it is due: the host keeps a fixed offset, so a clock change needs a new one. On the last day
+ * before the clocks go back that one would ring again an hour after today's, so today's stays: the next day it rings an hour early,
+ * says nothing (`isEarly`) and is set right.
+ */
+export function offsetFor(r: Pick<Reminder, "days" | "time">, now: number): number {
+  const at = nextDue(r, now), next = eastAt(at), today = dueOnDay(r, now), again = today + (eastAt(today) - next) * MINUTE;
+  return again > now && again !== at && r.days.includes(new Date(now).getDay()) ? eastAt(now) : next;
+}
+/** The host rang up to two hours before the time, by the offset from before the clocks changed. */
+export const isEarly = (r: Pick<Reminder, "time">, rang: number): boolean => { const ahead = dueOnDay(r, rang) - rang; return ahead > MINUTE && ahead <= 2 * HOUR; };
 
 /** The host's entry. Of the times missed while Mini was closed only the newest runs, and remindRun.ts drops it unless it is from today. */
 export const hostEntry = (r: Reminder) => ({ id: `remind.${r.id}`.slice(0, 64), action: RUN, input: { id: r.id }, label: `Remind you to check in${r.place.name ? ` on ${r.place.name}` : ""}`,

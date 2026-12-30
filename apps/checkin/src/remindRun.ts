@@ -4,7 +4,7 @@
 import { personal, type Context } from "./core";
 import { lastOwn } from "./leftOff";
 import {
-  againEntry, buttonId, CARD_ID, cardWords, checkedInToday, HOLD, HOUR, hostEntry, MINUTE, offsetFor, placeId, readBook, readWhen, sameDay,
+  againEntry, buttonId, CARD_ID, cardWords, checkedInToday, HOLD, HOUR, hostEntry, isEarly, MINUTE, offsetFor, placeId, readBook, readWhen, sameDay,
   type Answer, type Book, type Card, type News, type Place, type Reminder, whenWords,
 } from "./remind";
 import { board, gather, keep, key, readBoard, signedIn, updates, type Client } from "./service";
@@ -84,7 +84,7 @@ async function newsSince(client: Client, c: Context, last: ReturnType<typeof las
   } catch { return { news: null }; }
 }
 
-export type RunOutput = { shown: boolean; why?: "gone" | "missed" | "waits" | "checked_in" | "away" | "nothing_new" | "unread" | "refused"; card?: Card };
+export type RunOutput = { shown: boolean; why?: "gone" | "early" | "missed" | "waits" | "checked_in" | "away" | "nothing_new" | "unread" | "refused"; card?: Card };
 /** The host's wake. `again`: an extra one for later the same day (Later, a focus block, another card). */
 export async function runReminder(env: RemindEnv, c: Context, input: { id?: unknown; again?: unknown; scheduledFor?: unknown; tries?: unknown }): Promise<RunOutput> {
   const now = env.now(), { client } = env, book = await loadBook(client, c), r = book.list.find(x => x.id === input.id), again = input.again === true;
@@ -101,6 +101,7 @@ export async function runReminder(env: RemindEnv, c: Context, input: { id?: unkn
     if (offset !== r.offset) await env.schedule("set", hostEntry({ ...r, offset })).then(() => changeBook(client, c, b => ({ ...b, list: b.list.map(x => (x.id === r.id ? { ...x, offset } : x)) }))).catch(() => {});
   }
   if (typeof input.scheduledFor === "number" && !sameDay(input.scheduledFor, now)) return { shown: false, why: "missed" };
+  if (!again && typeof input.scheduledFor === "number" && isEarly(r, input.scheduledFor)) return { shown: false, why: "early" };
   const other = book.showing;
   if (other && other.id !== r.id && sameDay(other.at, now) && now - other.at < HOLD) { await askAgain(WAIT_MIN); return { shown: false, why: "waits" }; }
   const focus = await focusLeft(client);
