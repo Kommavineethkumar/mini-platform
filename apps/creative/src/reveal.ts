@@ -91,11 +91,11 @@ export function writingByLane(people: readonly DraftPerson[]): Map<string, numbe
 export const allDone = (people: readonly DraftPerson[]): boolean => people.length >= 2 && people.every((p) => p.state === "done");
 
 /**
- * Which window ends the round when everyone is done, so only one writes it: the person who started the round if they are
- * here, otherwise whoever here sorts first. Everyone works this out the same way.
+ * Which window ends the round when everyone is done, so only one writes it: the `host` of the session that is on or, without one, the
+ * person who started the round, if they are here, otherwise whoever here sorts first. Everyone works this out the same way.
  */
-export function finisherOf(people: readonly DraftPerson[], round: Round): string | null {
-  if (people.some((p) => p.id === round.by.id)) return round.by.id;
+export function finisherOf(people: readonly DraftPerson[], round: Round, host?: string): string | null {
+  for (const id of [host, round.by.id]) if (id !== undefined && people.some((p) => p.id === id)) return id;
   return [...people].map((p) => p.id).sort()[0] ?? null;
 }
 

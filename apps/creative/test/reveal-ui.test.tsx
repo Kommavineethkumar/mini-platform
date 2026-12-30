@@ -120,7 +120,8 @@ describe("reveal together", () => {
   it("ends the round itself when everyone here is done", async () => {
     const now = Date.now();
     const starts = now - 10_000;
-    fx.presence = [{ id: "ben", name: "Ben", hue: 2, live: { "creative.draft": { r: starts, lane: null, done: true } } }];
+    // Vera can only look: there is nothing for her to finish, so nobody waits for her.
+    fx.presence = [{ id: "ben", name: "Ben", hue: 2, live: { "creative.draft": { r: starts, lane: null, done: true } } }, { id: "vera", name: "Vera", role: "viewer", hue: 3 }];
     const room = await open({ labsRound: true, labsReveal: true }, roundRows(starts, now + 60_000));
     expect(room.update).not.toHaveBeenCalled();
     const done = [...root.querySelectorAll<HTMLElement>(".draft-strip button")].find((b) => b.textContent === "I'm done");

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Session } from "../src/Session";
 import { agreeId, CALL_ID, sealedId } from "../src/agree";
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
+const fx = vi.hoisted(() => ({ presence: [] as unknown[], room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
 
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
@@ -41,7 +41,7 @@ function fakeRoom(list: Row[]) {
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
-    entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    entries: () => [...list], arrangement: () => ({}), presence: () => fx.presence, setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: () => void) {
       if (event !== "change") return () => {};
       watch.add(cb);
@@ -60,6 +60,7 @@ afterEach(async () => {
   root.remove();
   fx.settings = {};
   fx.heard = [];
+  fx.presence = [];
   vi.restoreAllMocks();
 });
 // Cards on the board, not the copies a leaving card draws while it goes.
@@ -154,6 +155,13 @@ describe("agree together", () => {
     expect(bar()?.querySelector(".agree-meter")?.textContent).toContain("You agree");
     await click(button("Take it back"));
     expect(room.batch).toHaveBeenCalledWith([{ op: "del", id: agreeId("c2", "me") }]);
+  });
+
+  it("asks nobody who can only look", async () => {
+    fx.presence = [{ id: "ben", name: "Ben", role: "member", hue: 1 }, { id: "vera", name: "Vera", role: "viewer", hue: 2 }];
+    await open({ labsAgree: true }, [...rows(), call("c2"), agreed("c2", ben), agreed("c2")]);
+    expect(count()).toBe("All 2 here agree");
+    expect(root.querySelectorAll(".agree-seg")).toHaveLength(2);
   });
 
   it("decides the card with who agreed, and moves it to Decided", async () => {

@@ -2852,6 +2852,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => onSoundChange(() => setSoundsOn(soundOn())), []);
   // Who is here for the board's group moments (PlayMore.tsx): everyone's id, me included, and their colours (mine null).
   const hereIds = useMemo(() => [...new Set([me.id, ...peers.map((p) => p.id)])], [peers, me.id]);
+  // Whoever can only look picks nothing, writes nothing and agrees to nothing, so nobody waits for them.
+  const looking = useMemo(() => new Set([...peers.filter((p) => p.role === "viewer" && p.id !== me.id).map((p) => p.id), ...(rs.readOnly ? [me.id] : [])]), [peers, me.id, rs.readOnly]);
+  const takingPart = useMemo(() => hereIds.filter((id) => !looking.has(id)), [hereIds, looking]);
   const hereHues = useMemo(() => hereIds.map((id) => (id === me.id ? null : peers.find((p) => p.id === id)?.hue ?? null)), [hereIds, peers, me.id]);
   const boardMapOn = useBoardMapLab();
   // Huddle (Labs, HuddleLayer.tsx): who is talking while people work, and which card they mean.
@@ -3106,13 +3109,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   agreementNow.current = agreement;
   const agreeHere = useMemo(() => {
     const people = [me, ...peers.map((p) => ({ id: p.id || p.session || p.name, name: p.name || "Someone" }))];
-    const seen = new Set<string>();
+    const seen = new Set<string>(looking);
     return people.filter((p) => {
       if (seen.has(p.id)) return false;
       seen.add(p.id);
       return true;
     });
-  }, [me, peers]);
+  }, [me, peers, looking]);
   // Changes each time this person parks a card, so the lot opens to show the ticket.
   const [parkedAt, setParkedAt] = useState(0);
   const stackNames = useMemo(() => (stacks ? stackNamesOf(asThen, stacks) : undefined), [stacks, asThen]);
@@ -4277,10 +4280,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const detailOf = (card: string) => cardDetails.get(card);
   // Sizing the work (sizes.ts): the round everyone chooses in, and each card's size, which goes wherever its details go.
   const [sizeSetup, setSizeSetup] = useState(false);
-  // Whoever can only look does not choose, so nobody waits for them.
-  const sizeHere = useMemo(() => { const look = new Set(peers.filter((p) => p.role === "viewer").map((p) => p.id)); return agreeHere.filter((p) => (p.id === me.id ? !rs.readOnly : !look.has(p.id))); }, [agreeHere, peers, me.id, rs.readOnly]);
   const sizing = useSizes({
-    room, ready: ready && rs.room === room, me, readonly: rs.readOnly || rewinding, entries, all: rs.entries, here: sizeHere,
+    room, ready: ready && rs.room === room, me, readonly: rs.readOnly || rewinding, entries, all: rs.entries, here: agreeHere,
     locked: (card) => { const lane = laneHolding(card), lock = lane && locksNow.current.get(lane.id); return !!lock && !lock.free; },
     track, failed: (text) => setNotice({ tone: "error", text }), said: setSaid,
   });
@@ -5409,7 +5410,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     track(r.update(WARMUP_ID, next)).then(() => retried(WARMUP_ID, WARM_FAILED), failed(WARM_FAILED, WARMUP_ID));
   }, [failed, retried, track]);
   // Everyone else here now, by name: an idea sprint's goal is sized to them, and Pass the pen goes round them.
-  const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id).map((p) => ({ id: p.id, name: p.name })), [peers, me.id]);
+  const warmHere = useMemo(() => peers.filter((p) => p.id && p.id !== me.id && !looking.has(p.id)).map((p) => ({ id: p.id, name: p.name })), [peers, me.id, looking]);
   const warmOfferPeople = useMemo(() => [...new Map(peers.filter((p) => p.id && p.id !== me.id).map((p) => [p.id, { id: p.id, name: p.name, hue: p.hue }])).values()], [peers, me.id]);
   const startWarm = useCallback((game: Game, ask: string, options: string[]) => {
     setWarmDealing(null);
@@ -5468,10 +5469,11 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Reveal together: when everyone here is done, one window (see finisherOf) ends the round on the shared count.
   const everyoneDone = revealOn && roundLive && allDone(drafters);
   useEffect(() => {
-    if (!everyoneDone || !round || !canRun || finisherOf(drafters, round) !== me.id) return;
+    const s = live?.snapshot(), host = s?.phase === "live" ? s.state?.host.id : undefined;
+    if (!everyoneDone || !round || rs.readOnly || finisherOf(drafters, round, host) !== me.id) return;
     if (round.ends - roomNow() <= COUNT_MS + 250) return;
     setRound(endSoon(round, ctxRef.current.me, roomNow()));
-  }, [everyoneDone, round, canRun, me.id]);
+  }, [everyoneDone, round, canRun, rs.readOnly, me.id]);
   // Rewind: opens at the start of the session, so Play or the arrow keys walk it forward from the first card.
   const openRewind = () => {
     const now = Date.now();
@@ -6093,7 +6095,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           cards={decideCards.cards} shortlist={decideCards.shortlist} />
       )}
       {room && !loading && gamesOn && (
-        <GameStage room={room} game={game} entries={rs.entries} board={boardNow} me={me} peers={peers} here={hereIds} canRun={canRun}
+        <GameStage room={room} game={game} entries={rs.entries} board={boardNow} me={me} peers={peers} here={takingPart} canRun={canRun}
           readOnly={rs.readOnly} veiled={veiled} chooser={gameSheet} onChooser={setGameSheet} track={track} failed={failed} said={setSaid} />
       )}
       {room && !loading && warmLabOn && warmDealing && canRun && !warmLive && (

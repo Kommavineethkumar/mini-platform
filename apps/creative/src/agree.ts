@@ -136,6 +136,7 @@ const and = (names: readonly string[]): string =>
 /** How near the room is, in words: "Nobody has agreed yet", "2 of 5 here agree", "Everyone here agrees". */
 export function agreeText(here: readonly Person[], agreed: readonly Person[]): string {
   if (agreed.length === 0) return "Nobody has agreed yet";
+  if (here.length === 0) return agreed.length === 1 ? "1 person agrees" : `${agreed.length} people agree`;
   if (everyoneAgrees(here, agreed)) return here.length === 1 ? "Everyone here agrees" : `All ${here.length} here agree`;
   const yes = new Set(agreed.map((p) => p.id));
   const n = here.filter((p) => yes.has(p.id)).length;

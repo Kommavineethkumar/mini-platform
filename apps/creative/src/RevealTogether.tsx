@@ -85,7 +85,8 @@ export function useDraftPeople(room: Room<Item> | null, me: Person, mine: Draft 
   const [present, setPresent] = useState<Present[]>([]);
   useEffect(() => {
     if (!room || !round) { setPresent([]); return; }
-    const read = () => setPresent(room.presence().map((p) => ({ id: p.id, name: p.name, hue: p.hue, live: (p as { live?: unknown }).live })));
+    // Whoever can only look writes nothing: nobody waits for them to be done.
+    const read = () => setPresent(room.presence().filter((p) => p.role !== "viewer").map((p) => ({ id: p.id, name: p.name, hue: p.hue, live: (p as { live?: unknown }).live })));
     read();
     return room.subscribe("presence", read);
   }, [room, round?.starts]);

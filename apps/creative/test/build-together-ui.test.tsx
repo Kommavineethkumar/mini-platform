@@ -156,7 +156,8 @@ describe("build an app together", () => {
       { id: "tg:ask", value: ask },
       card("c1", "A packing list", "doing", 1),
     ];
-    const room = await show(list, ana, [kenji]);
+    // Vera came after Kenji, but she can only look: the wheel goes past her, to someone who can use it.
+    const room = await show(list, ana, [kenji, { id: "vera", name: "Vera", role: "viewer" } as Person]);
     const sheet = root.querySelector(".tg-sheet");
     expect(sheet?.textContent).toContain("Kenji sends: A packing list");
     expect(fx.call).not.toHaveBeenCalled();

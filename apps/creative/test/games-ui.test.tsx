@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GAME_ID, newGame, pickId } from "../src/games";
 import { Session } from "../src/Session";
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
+const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[], presence: [] as unknown[] }));
 
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
@@ -42,7 +42,7 @@ function fakeRoom(list: Row[]) {
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status, readOnly: false,
     capabilities: { canArrange: true, canRead: true },
-    entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    entries: () => [...list], arrangement: () => ({}), presence: () => fx.presence, setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: () => void) {
       if (event !== "change") return () => {};
       watch.add(cb);
@@ -61,6 +61,7 @@ afterEach(async () => {
   root.remove();
   fx.settings = {};
   fx.heard = [];
+  fx.presence = [];
   vi.restoreAllMocks();
 });
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
@@ -123,6 +124,15 @@ describe("game modes", () => {
     ]);
     const close = [...root.querySelectorAll<HTMLElement>(".game-stage button")].find((b) => b.textContent === "Close this match");
     await act(() => { close?.click(); });
+    expect(room.update).toHaveBeenCalledWith(GAME_ID, expect.objectContaining({ step: 1, won: ["c4"] }));
+  });
+
+  it("go on once everyone who can pick has, and wait for nobody who can only look", async () => {
+    const now = Date.now(), g = newGame("bracket", ["c1", "c2", "c3", "c4"], by, now - 5000);
+    fx.presence = [{ id: "ben", name: "Ben", role: "member", hue: 1 }, { id: "vera", name: "Vera", role: "viewer", hue: 2 }];
+    const pick = (who: typeof by) => ({ id: pickId(g.starts, 0, who.id), value: { t: "pick", game: g.starts, step: 0, card: "c4", by: who, at: now - 3000 } });
+    const room = await open({ labsGames: true }, [...four(), { id: GAME_ID, value: g }, pick(by), pick(ben)]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
     expect(room.update).toHaveBeenCalledWith(GAME_ID, expect.objectContaining({ step: 1, won: ["c4"] }));
   });
 

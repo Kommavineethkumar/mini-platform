@@ -95,7 +95,7 @@ export interface BuildTogetherProps {
   kind: Kind;
   me: Person;
   /** The other people here now. */
-  peers: readonly { id: string; name: string }[];
+  peers: readonly { id: string; name: string; role?: string }[];
   session: string;
   title: string;
   readOnly: boolean;
@@ -156,6 +156,12 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
     return list;
   }, [me.id, me.name, peers]);
   const hereIds = useMemo(() => new Set(here.map((p) => p.id)), [here]);
+  // Who can steer: whoever can only look could neither send anything to build nor pass the wheel on.
+  const hands = useMemo(() => {
+    const looking = new Set(peers.flatMap((p) => (p.role === "viewer" && p.id !== me.id ? [p.id] : [])));
+    return here.filter((p) => (p.id === me.id ? !readOnly : !looking.has(p.id)));
+  }, [here, peers, me.id, readOnly]);
+  const handIds = useMemo(() => new Set(hands.map((p) => p.id)), [hands]);
   // The order people first came, as this screen saw it: the wheel goes round in it.
   const order = useRef<string[]>([]);
   order.current = joinOrder(order.current, here.map((p) => p.id));
@@ -217,8 +223,8 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
     room.patch(id, { lane }, e.value).catch(failed);
   }, [room, failed]);
   // What the bench's callbacks from Builder read: the session as it is now, not as it was when they were made.
-  const now = useRef({ tg, hereIds, me, bench: tg.bench });
-  now.current = { tg, hereIds, me, bench: tg.bench };
+  const now = useRef({ tg, handIds, me, bench: tg.bench });
+  now.current = { tg, handIds, me, bench: tg.bench };
 
   const passTo = useCallback((who: Person, turned: boolean) => {
     const w = now.current.tg.wheel;
@@ -228,7 +234,7 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
   const takeBench = () => {
     const at = Date.now();
     put(TG.bench, { t: TG.bench, by: me, at } satisfies Bench);
-    if (!tg.wheel || !hereIds.has(tg.wheel.who.id)) put(TG.wheel, { t: TG.wheel, who: me, by: me, at, turns: tg.wheel?.turns ?? 0 });
+    if (!tg.wheel || !handIds.has(tg.wheel.who.id)) put(TG.wheel, { t: TG.wheel, who: me, by: me, at, turns: tg.wheel?.turns ?? 0 });
     setNote("");
   };
   const leaveBench = () => { drop(TG.bench); setNote(""); };
@@ -308,7 +314,7 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
       if (ask.card) moveCard(ask.card, DONE_LANE);
       put(TG.log, logWith(now.current.tg.log, { turn: ask.turn, text: ask.text, who: ask.by, ...(ask.card ? { card: ask.card } : {}), ...(ask.about ? { about: ask.about } : {}), at }, now.current.me, at));
       drop(TG.ask);
-      const next = nextSteerer(order.current, now.current.hereIds, now.current.tg.wheel?.who.id ?? ask.by.id);
+      const next = nextSteerer(order.current, now.current.handIds, now.current.tg.wheel?.who.id ?? ask.by.id);
       const who = next ? known.current.get(next) : undefined;
       if (who) passTo(who, true);
     } else if (s.phase === "stopped" || s.phase === "failed") {
@@ -335,13 +341,13 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
     };
   }, [isBench]);
 
-  // The wheel of someone who left goes on after a short wait, from the bench's device, unless a build is on.
+  // The wheel of someone who left, or who can only look now, goes on after a short wait, from the bench's device, unless a build is on.
   const wheelWho = tg.wheel?.who.id ?? null;
-  const wheelGone = isBench && wheelWho !== null && !hereIds.has(wheelWho) && !askOpen(tg.ask);
+  const wheelGone = isBench && wheelWho !== null && !handIds.has(wheelWho) && !askOpen(tg.ask);
   useEffect(() => {
     if (!wheelGone) return;
     const t = setTimeout(() => {
-      const next = nextSteerer(order.current, now.current.hereIds, wheelWho);
+      const next = nextSteerer(order.current, now.current.handIds, wheelWho);
       const who = next ? known.current.get(next) : undefined;
       if (who) passTo(who, false);
     }, LEFT_WAIT_MS);
@@ -434,7 +440,7 @@ function Band({ room, entries, board, me, peers, session, title, readOnly, onPar
           )
           : <Invite sig={benchId} move={benchMove} />}
         <span class="grow" />
-        {canWrite && steering && tg.bench && here.length > 1 && !askOpen(tg.ask) && !finished && <PassButton here={here} me={me.id} onPass={(p) => passTo(p, false)} />}
+        {canWrite && steering && tg.bench && hands.length > 1 && !askOpen(tg.ask) && !finished && <PassButton here={hands} me={me.id} onPass={(p) => passTo(p, false)} />}
         {canWrite && (!tg.bench || (otherBench && !benchIn)) && <Button size="sm" kind={tg.bench ? "" : "primary"} icon="code" onClick={takeBench}>Build on my Builder</Button>}
         {canWrite && isBench && !askOpen(tg.ask) && <Button size="sm" kind="ghost" onClick={leaveBench} title="Stop building this session's app on your Builder">Leave</Button>}
         {!tg.bench && <Button size="sm" kind="ghost" onClick={() => { setHidden(true); keepHidden(session, true); }}>Not now</Button>}
