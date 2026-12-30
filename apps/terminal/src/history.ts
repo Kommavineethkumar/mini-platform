@@ -27,9 +27,15 @@ const OF_COMMAND = /\bcurl\b.*?\s(?:-u|--user)[\s=]\s?["']?[^\s:"'$]{1,200}:(?![
 /** fish says it without an equals sign, and so does setx: `set -gx API_KEY …`. */
 const SECRET_SET = new RegExp(`(?:^|[\\s;])setx?\\s+(?:-\\S+\\s+)*\\w*(?:${NAMES})\\w*\\s+["']?[^\\s"'$(=]`, "i");
 
-/** True when the line looks like it carries a secret (assignment, flag, auth header, URL credentials, a password a command takes bare, a key known by its first letters). */
+/** Cookie: and X-Api-Key:, given to curl and its like. */
+const SECRET_NAMED_HEADER = /\s(?:-H|--header)[\s=]{0,3}["']?[\w-]{0,60}(?:cookie|token|secret|password|api-?key)[\w-]{0,60}\s?:\s?(?!\$)[^\s"']/i;
+
+/** The line says itself that it carries a secret (assignment, flag, auth header, URL credentials). Such a command is not in the terminal's own list either. */
+export const saysSecret = (line: string): boolean => SECRET_ASSIGN.test(line) || SECRET_FLAG.test(line) || SECRET_HEADER.test(line) || URL_CREDS.test(line);
+
+/** True when the line looks like it carries a secret: it says so, or it holds a password that a command takes bare, or a key known by its first letters. Never kept on disk, or handed on. */
 export function isSecretLine(line: string): boolean {
-  return SECRET_ASSIGN.test(line) || SECRET_FLAG.test(line) || SECRET_HEADER.test(line) || URL_CREDS.test(line) || OF_COMMAND.test(line) || SECRET_SET.test(line) || knownKeys(line).length > 0;
+  return saysSecret(line) || SECRET_NAMED_HEADER.test(line) || OF_COMMAND.test(line) || SECRET_SET.test(line) || knownKeys(line).length > 0;
 }
 
 /** True when the line looks like an echo-off prompt ("Password:", "Enter passphrase for key:"): what is typed next is not history. */

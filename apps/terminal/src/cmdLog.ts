@@ -5,7 +5,7 @@
 // text comes from the shell itself (OSC 7771;cmd, docs/terminal-agent-protocol.md); a line the shell kept out of its own
 // history (nokeep) and one that looks like it carries a secret are dropped here at once, so such an entry has no text at all.
 import { elapsed, outputText, took } from "./cmdStatus";
-import { isSecretLine } from "./history";
+import { saysSecret } from "./history";
 
 export const LOG_LIMIT = 200;
 /** The shells send at most this much of a line: one that is this long was probably cut, and half a command is not one to run again. */
@@ -248,7 +248,7 @@ export interface Span {
 function tell(e: CmdEntry, raw: string, keep: boolean): void {
   const long = raw.length >= TEXT_LIMIT;
   const text = keep && !long ? cleanText(raw) : "";
-  const untold = !keep || isSecretLine(text) ? "private" : long ? "long" : text ? null : "unnamed";
+  const untold = !keep || saysSecret(text) ? "private" : long ? "long" : text ? null : "unnamed";
   e.command = untold ? null : text;
   e.untold = untold;
 }
