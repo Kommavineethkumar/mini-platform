@@ -359,7 +359,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const knownTask = (id: string) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id);
     const board = offlineBoard(noticing(hearing(telling(apiFor(ctx), tellRecipes), (id) => knownTask(id), (h) => hear.current(h)), (id) => knownTask(id), stepMarks, (h) => stepStarts.current(h)), {
       store: viewStore(ctx.workspace), key: waitingKey(bare(ctx.account), bare(ctx.project)), me: () => whoAmI(ctx.account ?? ""),
-      hold: () => { const d = openTaskDraft.current; return d && d.taskId === openIdNow.current && d.read() ? d.taskId : undefined; },
+      // A task that is only here gets another id once it is sent, and its open sheet would start anew: anything changed in it holds that back.
+      hold: () => { const d = openTaskDraft.current, id = openIdNow.current; return id && ((d?.taskId === id && d.read()) || (onlyHere(id) && blockFollowing.current?.())) ? id : undefined; },
       onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); },
       wake: () => void loadNow.current?.(),
     });

@@ -95,6 +95,22 @@ it("opens without a connection on the last board, takes a new task, and sends it
   expect(toast).toHaveBeenCalledWith("Back online. The change you made offline is sent.");
 });
 
+it("keeps what is being changed in a new task's sheet when the connection comes back, and sends it once it is saved", async () => {
+  await mount();
+  tasksOf.up = false;
+  await refresh();
+  await add("Call the printer");
+  await act(async () => { card("Call the printer").click(); }); await settle();
+  const title = () => must(document.querySelector<HTMLInputElement>('[aria-label="Task title"]'), "the title");
+  await act(async () => { title().value = "Call the printer on Monday"; title().dispatchEvent(new Event("input", { bubbles: true })); });
+  tasksOf.up = true;
+  await refresh();
+  expect(title().value).toBe("Call the printer on Monday");
+  await press("Save"); await settle(); await refresh();
+  expect(tasks().map((t) => t.title)).toEqual(["Task a", "Call the printer on Monday"]);
+  expect(words()).not.toContain("Not sent");
+});
+
 it("keeps a teammate's newer words and lets the person use their own after all", async () => {
   kv.held.set("teamboard.offline.acct.prj_1", JSON.stringify({ v: 1, refused: [], ops: [{ kind: "change", id: "a", at: 1, title: "Mine", patch: { title: "Mine" }, base: { title: "Task a" } }] }));
   tasks()[0]!.title = "Theirs";
