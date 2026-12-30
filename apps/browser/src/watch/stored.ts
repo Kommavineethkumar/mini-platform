@@ -27,6 +27,19 @@ export interface List { v: 1; watches: Watch[] }
 export interface Events { v: 1; next: number; events: WatchEvent[] }
 
 export const get = async <T>(ctx: StoreCtx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
+/** What was read, as `compareExchangeMany` checks it. */
+export const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
+/** Change one entry over what another call made of it meanwhile: each call runs apart from the others. `plan` answers null to change nothing. False: not changed. */
+export async function changeEntry<T>(ctx: StoreCtx, key: string, plan: (had: T | undefined) => T | null): Promise<boolean> {
+  // Every turn that is lost is one that another call won, so this ends with the last of them.
+  for (let i = 0; i < 200; i++) {
+    const had = await get<T>(ctx, key), next = plan(had);
+    if (next === null) return false;
+    if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(had) }, entries: { [key]: next } }))?.swapped) return true;
+  }
+  return false;
+}
+
 
 /** Everything a stored watch must have; one that lacks it is left out rather than breaking the rest. `ruleFor` reads its rule. */
 export function soundBy(w: Watch | null | undefined, ruleFor: (w: Watch) => Rule): Watch | null {

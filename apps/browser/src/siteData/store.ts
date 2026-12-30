@@ -3,7 +3,7 @@
 import { readSource } from "./core/source";
 import { DATA_LIMITS, DATA_LIST, type Kept, type Row, type Source } from "./core/types";
 import type { DataSet } from "./core/find";
-import { get, type StoreCtx } from "../watch/stored";
+import { changeEntry, get, wrap, type StoreCtx } from "../watch/stored";
 
 export const DATA_KV = {
   list: DATA_LIST,
@@ -18,7 +18,6 @@ export const DATA_KV = {
 } as const;
 interface List { v: 1; sources: unknown[] }
 
-const wrap = (v: unknown) => (v === undefined ? { present: false } : { present: true, value: v });
 const listOf = (raw: List | undefined): Source[] => (Array.isArray(raw?.sources) ? raw.sources.map(readSource).filter((s): s is Source => !!s) : []);
 export const readSources = async (ctx: StoreCtx): Promise<Source[]> => listOf(await get<List>(ctx, DATA_KV.list));
 
@@ -76,8 +75,7 @@ export async function dropKept(ctx: StoreCtx, id: string): Promise<void> {
 export interface Look { id: string; at: number; url: string; title: string; by: string; sets: DataSet[]; shy?: true }
 const LOOKS = 4, LOOK_MS = 60 * 60_000, LOOK_ROWS = 30;
 export async function keepLook(ctx: StoreCtx, look: Look): Promise<void> {
-  const had = (await get<Look[]>(ctx, DATA_KV.looks)) ?? [], now = Date.now();
-  const lean = { ...look, sets: look.sets.map((s) => ({ ...s, rows: s.rows.slice(0, LOOK_ROWS) })) };
-  await ctx.cap("storage.kv", "set", { key: DATA_KV.looks, value: [...(Array.isArray(had) ? had : []).filter((l) => l.id !== look.id && now - l.at < LOOK_MS), lean].slice(-LOOKS) });
+  const now = Date.now(), lean = { ...look, sets: look.sets.map((s) => ({ ...s, rows: s.rows.slice(0, LOOK_ROWS) })) };
+  await changeEntry<Look[]>(ctx, DATA_KV.looks, (had) => [...(Array.isArray(had) ? had : []).filter((l) => l.id !== look.id && now - l.at < LOOK_MS), lean].slice(-LOOKS));
 }
 export const findLook = async (ctx: StoreCtx, id: unknown, by: string): Promise<Look | undefined> => ((await get<Look[]>(ctx, DATA_KV.looks)) ?? []).find((l) => l.id === id && l.by === by && Date.now() - l.at < LOOK_MS);

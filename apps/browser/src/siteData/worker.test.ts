@@ -80,6 +80,12 @@ describe("saving data from a page and reading it again", () => {
     expect((await read(w, s.id)).stale).toBeUndefined();
   });
 
+  it("keeps every look when several pages are looked at together", async () => {
+    const all = ["a", "b", "c"].map((x) => `https://site.example/${x}`), w = world(Object.fromEntries(all.map((u) => [u, books()])));
+    const looks = await quick(Promise.all(all.map((url) => dataActions["browser.sitedata.look.v1"]({ url }, w.person))));
+    for (const l of looks) expect((await quick(dataActions["browser.sitedata.save.v1"]({ look: l.look, set: 0 }, w.person))).source.page).toBe(l.url);
+  });
+
   it("follows a changed site by itself, says when, and goes back when the person wants", async () => {
     const w = world({ [PAGE]: books() }), s = await save(w);
     w.pages[PAGE] = books(20, "x").replace(/<li class="col-xs-6"><article class="product_pod">/g, '<div class="card">').replace(/<\/article><\/li>/g, "</div>").replace(/<\/?ol[^>]*>/g, "").replace(/product_price/g, "cost");
@@ -114,6 +120,13 @@ describe("saving data from a page and reading it again", () => {
     expect([...w.kv.keys()].filter((k) => k.includes(s.id))).toEqual([]);
     expect((await dataActions["browser.sitedata.undo.v1"]({ id: s.id }, w.person)).source.id).toBe(s.id);
     expect((await read(w, s.id)).rows).toHaveLength(20);
+  });
+  it.each([0, 1, 2, 3, 4])("brings back each of two that were removed together, however long the first takes (%s)", async (n) => {
+    const other = "https://site.example/other", w = world({ [PAGE]: books(), [other]: rates() }), ids = [(await save(w)).id, (await save(w, {}, other)).id];
+    // One with more kept rows takes longer to go.
+    w.kv.set(`browser.data.sets.${ids[0]}`, ["one", ...Array.from({ length: n }, (_, i) => `s${i}`)]);
+    await Promise.all(ids.map((id) => dataActions["browser.sitedata.remove.v1"]({ id }, w.person)));
+    for (const id of ids) expect((await dataActions["browser.sitedata.undo.v1"]({ id }, w.person)).source.id).toBe(id);
   });
   it("going back to how it was read drops the rows of the other way, also for one that was removed and brought back once", async () => {
     const w = world({ [PAGE]: books() }), s = await save(w), rowsKept = () => [...w.kv.keys()].filter((k) => k.startsWith(`browser.data.kept.${s.id}`));

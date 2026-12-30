@@ -1,6 +1,6 @@
 // Website APIs as actions of the Browser (docs/design/website-apis.md): the person's own screens, Mini's Agent and Recipes call them. Other
 // apps do not: they ask the host (`web.api`), which puts each app's reads and changes to the person and calls `API_HOST_CALL` here.
-import { get } from "../watch/stored";
+import { changeEntry, get } from "../watch/stored";
 import { BROWSER, flag, ownerOf } from "../watch/limits";
 import { fail, type DataCtx } from "../siteData/service";
 import { hostsOf, inputLines, inputsOf, readApi, readCall, withInputs } from "./core/define";
@@ -143,7 +143,7 @@ export const apiActions = {
   async "browser.siteapi.remove.v1"(input: { api?: unknown } | undefined, ctx: DataCtx): Promise<{ removed: boolean; name: string }> {
     person(ctx);
     const gone = await changeApis(ctx, (all) => { const a = one(all, input?.api); return { apis: all.filter((x) => x !== a), result: a }; });
-    if (gone) { await ctx.cap("storage.kv", "set", { key: API_KV.removed, value: [...(await removed(ctx)).filter((a) => a.id !== gone.id), gone].slice(-REMOVED_MAX) }); await changed(ctx, gone.id); }
+    if (gone) { await changeEntry<SiteApi[]>(ctx, API_KV.removed, (had) => [...(Array.isArray(had) ? had : []).filter((a) => a?.id !== gone.id), gone].slice(-REMOVED_MAX)); await changed(ctx, gone.id); }
     return { removed: !!gone, name: gone?.name ?? "" };
   },
   async "browser.siteapi.undo.v1"(input: { api?: unknown } | undefined, ctx: DataCtx): Promise<{ api: ShownApi }> {

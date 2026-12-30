@@ -4,13 +4,13 @@
 import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/neverList";
 import { MINUTE } from "../watch/core/types";
 import { blockedFor, ownerOf } from "../watch/limits";
-import { get, type StoreCtx } from "../watch/stored";
+import { changeEntry, get, type StoreCtx } from "../watch/stored";
 import { fail, type DataCtx } from "../siteData/service";
 import { answered, type Answered } from "./core/answer";
 import { inputsOf } from "./core/define";
 import { API_LIMITS, type ApiCall, type ApiProblem, type Done, type Effect, type SiteApi } from "./core/types";
 import { callFrom, elsewhere, sweep } from "./place";
-import { API_KV, changeEntry, noteUsed } from "./store";
+import { API_KV, noteUsed } from "./store";
 
 const hostOf = (api: SiteApi): string => new URL(api.origin).host;
 export function apiWords(p: ApiProblem, api: SiteApi, says?: string): string {

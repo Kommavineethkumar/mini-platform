@@ -3,7 +3,7 @@
 import { addressKey } from "../../../articles/src/core/url";
 import { hostName } from "../watch/core/page";
 import { BROWSER, flag, ownerOf, pageToWatch } from "../watch/limits";
-import { get } from "../watch/stored";
+import { changeEntry, get } from "../watch/stored";
 import { bring } from "./bring";
 import { filled, inputKey, inputsOf, slotsFor, slotted, withSlot, type Slot } from "./core/address";
 import { lookOf } from "./core/check";
@@ -209,7 +209,7 @@ export const dataActions = {
   async "browser.sitedata.remove.v1"(input: { id?: unknown } | undefined, ctx: DataCtx): Promise<{ removed: boolean; name: string }> {
     if (mine(ctx).kind !== "person") throw fail("forbidden", "Only the person removes saved website data.");
     const gone = await changeSources(ctx, (all) => { const s = one(all, input?.id); return { sources: all.filter((x) => x.id !== s.id), result: s, drop: [s.id] }; });
-    if (gone) await ctx.cap("storage.kv", "set", { key: REMOVED, value: [...(await removed(ctx)).filter((x) => x.id !== gone.id), gone].slice(-REMOVED_MAX) });
+    if (gone) await changeEntry<Source[]>(ctx, REMOVED, (had) => [...(Array.isArray(had) ? had : []).filter((x) => x?.id !== gone.id), gone].slice(-REMOVED_MAX));
     if (gone) { await dropLive(ctx, gone); await changed(ctx, gone.id); }
     return { removed: !!gone, name: gone?.name ?? "" };
   },
