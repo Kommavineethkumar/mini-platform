@@ -30,6 +30,15 @@ describe("what goes out comes back", () => {
     expect(text.split("\n").slice(0, 4)).toEqual(["#separator:tab", "#html:false", "#columns:Front\tBack\tDeck", "#deck column:3"]);
     expect(read.cards.map((c) => ({ deck: c.deck, front: c.front, back: c.back }))).toEqual(plain);
   });
+  it("also when most cards hold a tab, as code does", () => {
+    const one = [{ name: "Go", cards: [card("1-1", "if ok {\n\treturn\n}", "\\t is a tab,\tlike this")] }];
+    expect(readCards(open("Flashcards.csv", deckCsv(one))).cards.map((c) => [c.deck, c.front, c.back])).toEqual([["Go", "if ok {\n\treturn\n}", "\\t is a tab,\tlike this"]]);
+  });
+  it("also a deck with two colons in its name, which is no deck inside a deck here", () => {
+    const one = [{ name: "std::vector", cards: [card("1-1", "a", "b")] }];
+    expect(readCards(open("Flashcards.csv", deckCsv(one))).cards[0]?.deck).toBe("std::vector");
+    expect(readCards(open("other.csv", "deck,front,back\nSpanish::Food,el pan,bread")).cards[0]?.deck).toBe("Spanish: Food");
+  });
   it("also when a spreadsheet wrote the days its own way", () => {
     const text = deckCsv(DECKS).replace(/2026-12-24|20\d\d-\d\d-\d\d(?=,)/g, (d) => d.split("-").reverse().join("/"));
     expect(readCards(open("x.csv", text)).cards.find((c) => c.front === "known")?.plan?.due).toBe(20811);

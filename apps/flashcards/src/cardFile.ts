@@ -56,6 +56,8 @@ const BACKS = ["back", "definition", "answer", "translation", "meaning", "explan
 const DECKS = ["deck", "deckname"], TAGS = ["tags"];
 const OWN = ["Deck", "Front", "Back", "Paused", "Stage", "Due", "Days between", "Ease", "Answers", "Forgotten"] as const;
 
+const ownNames = (keys: readonly string[]): boolean => OWN.every((c) => keys.includes(columnKey(c)));
+
 type Row = CardTable["rows"][number];
 const SEPARATORS: Record<string, string> = { tab: "\t", comma: ",", semicolon: ";", "\t": "\t", ",": ",", ";": ";" };
 
@@ -137,16 +139,18 @@ const namesOnTop = ([first, ...rest]: readonly Row[]): boolean => !!first && res
 function anyTable(name: string, text: string, header?: boolean): CardTable {
   const lines = text.split("\n", 400).filter((l) => l.trim()), tabs = lines.filter((l) => l.includes("\t")).length;
   let read: { rows: Row[]; unclosedAt?: number };
-  if (tabs * 2 >= lines.length) read = tabRows(text);
+  // Mini's own file says what it is in its first line. A tab in it is part of a card.
+  const ours = ownNames(parseCsv(lines[0] ?? "").rows[0]?.map(columnKey) ?? []) && !lines[0]?.includes("\t");
+  if (!ours && tabs * 2 >= lines.length) read = tabRows(text);
   else {
     const { rows, lines: at, unclosedAt } = parseCsv(text), wide = rows.filter((r) => r.length > 1).length;
     // Words in a text file have commas of their own, so there a comma only counts when "Paste a list" would count it too.
-    if (!/\.csv$/i.test(name) || wide * 2 < rows.length) return listTable(text);
+    if (!ours && (!/\.csv$/i.test(name) || wide * 2 < rows.length)) return listTable(text);
     read = { rows: rows.map((cells, i) => ({ line: at[i] ?? 0, cells: cells.slice(0, COLUMNS_MAX) })), ...(unclosedAt === undefined ? {} : { unclosedAt }) };
   }
   const names = read.rows[0]?.cells ?? [], keys = names.map(columnKey);
   const find = (wanted: readonly string[]): number => { for (const w of wanted) { const i = keys.indexOf(w); if (i >= 0) return i; } return -1; };
-  const f = find(FRONTS), b = find(BACKS), known = f >= 0 && b >= 0 && f !== b, own = OWN.every((c) => keys.includes(columnKey(c)));
+  const f = find(FRONTS), b = find(BACKS), known = f >= 0 && b >= 0 && f !== b, own = ownNames(keys);
   const named = own || (header ?? (known || namesOnTop(read.rows))), rows = named ? read.rows.slice(1) : read.rows, columns = columnsOf(rows, named ? names : null);
   // A column of nothing but numbers counts the rows, or scores them: it is a side only when the person says so.
   const wordy = columns.filter((c) => rows.slice(0, 50).some((r) => { const v = r.cells[c.at]?.slice(0, 200) ?? ""; return v.trim() !== "" && !NUMBER.test(v); })), likely = wordy.length > 1 ? wordy : columns;
@@ -202,7 +206,7 @@ export function readCards(table: CardTable, front = table.front, back = table.ba
     if (table.tagsAt >= 0 && cell(table.tagsAt).trim()) out.tags = true;
     const pair: Pair = { front: side(cell(front)), back: backs.map(side).filter(Boolean).join("\n") };
     const pairs = (anki && pair.front.length <= CELL_MAX && gapped(pair.front, pair.back)) || [pair];
-    const deck = deckName(table.deckAt >= 0 ? (own ? unguard(cell(table.deckAt)) : cell(table.deckAt)) : table.deck);
+    const deck = own ? tidyName(unguard(cell(table.deckAt))).slice(0, NAME_MAX) : deckName(table.deckAt >= 0 ? cell(table.deckAt) : table.deck);
     for (const p of pairs) {
       const problem = pairProblem(p);
       if (!problem) { out.cards.push({ line, deck, ...p, ...progress?.(cells) }); continue; }
