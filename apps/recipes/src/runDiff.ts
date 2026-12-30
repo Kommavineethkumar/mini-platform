@@ -53,16 +53,26 @@ function bestName(before: readonly unknown[], after: readonly unknown[]): By {
   return best;
 }
 
+/** A line of a note without the marks of a list or a heading: "- [ ] Phone the vet" is "Phone the vet". */
+const unmarked = (line: string): string => line.replace(/^(?:#{1,6}\s+|(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?|>\s+)+(?=\S)/, "");
+const SAYS = ["text", "said", "question", "message", "body"] as const;
+/** What an item is called: its title or name, else what it says. */
+function called(x: unknown): string {
+  if (typeof x === "string") return oneLine(unmarked(x));
+  const says = isRecord(x) && !itemTitle(x) ? SAYS.map((k) => x[k]).find((v) => typeof v === "string" && v.trim()) : undefined;
+  return itemTitle(x)?.title ?? oneLine(says ?? x);
+}
+
 function listDiff(before: readonly unknown[], after: readonly unknown[], where: string, out: Change[]) {
   const by = bestName(before, after);
   const old = new Map<string, unknown[]>();
   for (const x of before) { const k = identity(x, by); old.set(k, [...(old.get(k) ?? []), x]); }
   for (const x of after) {
     const had = old.get(identity(x, by))?.shift();
-    if (had === undefined) out.push({ kind: "added", where, what: itemTitle(x)?.title ?? oneLine(x) });
+    if (had === undefined) out.push({ kind: "added", where, what: called(x) });
     else walk(had, x, join(where, itemTitle(x)?.title ?? ""), out);
   }
-  for (const left of old.values()) for (const x of left) out.push({ kind: "gone", where, what: itemTitle(x)?.title ?? oneLine(x) });
+  for (const left of old.values()) for (const x of left) out.push({ kind: "gone", where, what: called(x) });
 }
 
 function walk(before: unknown, after: unknown, where: string, out: Change[]) {
@@ -130,7 +140,14 @@ export function diffRun(history: readonly RunRecord[], run: RunRecord): RunDiff 
     d.compared++;
     const found = diffValues(x.value, y.value);
     if (found.length && (maybeShort(x.value) || maybeShort(y.value))) d.short = true;
-    for (const change of found) d.changes.push({ step, change });
+    // A step often gives the same things twice, as a list and as a text of it: each is told once.
+    const told = new Set<string>();
+    for (const change of found) {
+      const what = change.kind === "changed" ? "" : `${change.kind} ${change.what}`;
+      if (what && told.has(what)) continue;
+      told.add(what);
+      d.changes.push({ step, change });
+    }
   });
   return d;
 }

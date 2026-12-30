@@ -18,7 +18,8 @@ describe("what is different", () => {
     expect(words({ runId: "a", durationMs: 5, token: "abc", fetchedAt: 1 }, { runId: "b", durationMs: 9, token: "xyz", fetchedAt: 2 })).toEqual([]);
   });
   it("compares a text by its lines, and says so when only the end of a long one changed", () => {
-    expect(words("- a\n- b", "- a\n- c")).toEqual(["- c is new", "- b is gone"]);
+    expect(words("- a\n- b", "- a\n- c")).toEqual(["c is new", "b is gone"]);
+    expect(words("### Trip\n- [ ] Buy tickets", "### Trip\n- [ ] Buy tickets\n### More\n- [ ] Phone the vet\n1. #launch\n-5 degrees")).toEqual(["More is new", "Phone the vet is new", "#launch is new", "-5 degrees is new"]);
     expect(words("x".repeat(100), `${"x".repeat(100)}y`)).toEqual(["changed"]);
     expect(words({ total: 3 }, { total: 4 })).toEqual(["Total: was 3, now 4"]);
   });
@@ -45,6 +46,13 @@ describe("which run", () => {
   it("compares only steps both runs did: a recipe edited since is not mixed up", () => {
     const edited = rec("3", [step({ n: 3 }, { action: "files.list.v1" }), step({ n: 9 }, { status: "skipped" })]);
     expect(diffRun([edited, rec("1", [step({ n: 1 }), step({ n: 1 })])], edited)).toMatchObject({ compared: 0, changes: [] });
+  });
+  it("tells what a step gave twice, as a list and as its text, once and by what it says", () => {
+    const had = { text: "- Buy tickets", todos: [{ noteId: "n1", text: "Buy tickets" }] };
+    const has = { text: "- Buy tickets\n- Phone the vet", todos: [{ noteId: "n1", text: "Buy tickets" }, { noteId: "n2", text: "Phone the vet" }] };
+    const run = rec("2", [step(has)]);
+    expect(diffRun([run, rec("1", [step(had)])], run)?.changes.map((c) => changeWords(c.change))).toEqual(["Text: Phone the vet is new"]);
+    expect(words({ todos: had.todos }, { todos: has.todos })).toEqual(["Todos: Phone the vet is new"]);
   });
   it("a run that kept only its line has nothing to open", () => {
     expect([hasDetail(rec("1", [])), hasDetail(rec("1", [], { text: " " })), hasDetail(rec("1", [], { text: "Hi" })), hasDetail(old)]).toEqual([false, false, true, true]);
