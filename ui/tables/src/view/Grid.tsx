@@ -901,7 +901,7 @@ function Table(props: Inner) {
     return (
       <span key={c} id={`${id}--1-${c}`} role="columnheader" aria-colindex={c + 2} aria-sort={turn > 0 || !s ? "none" : s === 1 ? "ascending" : "descending"} data-c={c}
         class={`tb-cell${col?.kind === "number" ? " n" : ""}${c < frozen ? " pin" : ""}${on ? " on" : ""}${s ? " sorted" : ""}${inside || (touched.current && a.c === c) ? " in" : ""}${held ? " carried" : ""}`} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0), ...(c > 0 && c < frozen ? { left: pinLeft(edges, c) } : {}) }}>
-        {naming.current?.c === c ? <input ref={nameField} class="tb-name" type="text" aria-label="Name of the column" placeholder={col?.unnamed ? "Name" : undefined} maxLength={200} spellcheck={false} autoComplete="off" onKeyDown={onName} onBlur={() => endName(true)} /> : <>
+        {naming.current?.c === c ? <input ref={nameField} class="tb-name" type="text" aria-label="Name of the column" placeholder={col?.unnamed ? "Name" : undefined} maxLength={200} spellcheck={false} autoComplete="off" onKeyDown={onName} onBlur={() => { /* A field that is taken off the page for the next heading says so too. */ if (naming.current?.c === c) endName(true); }} /> : <>
         <button type="button" class={`tb-sort${col?.unnamed ? " tb-unnamed" : ""}`} tabIndex={-1} data-head={c} title={col?.unnamed ? "Give this column a name" : `${col?.name ?? ""}\n${to ? sortWords(col, to.down) : "Back to the order of the file"}${sort && turn < 0 && !col?.unnamed ? "\nWith Shift: sort by this too" : ""}`}>
           <span class="tb-tx">{col?.name}</span>
           {s !== 0 && <Icon name={s === 1 ? "up" : "down"} size={12} />}

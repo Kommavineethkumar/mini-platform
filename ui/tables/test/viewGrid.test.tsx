@@ -350,6 +350,24 @@ it("names a column that has no name yet on a press, where there is nothing to so
   expect(root.querySelector(".tb-row .tb-cell.on")?.getAttribute("data-c")).toBe("0");
 });
 
+it("goes on to the next heading though the browser says that the field before it lost the focus as it went", () => {
+  const base = spending(), onRename = vi.fn(), sheet = { ...base, rows: 2, text: () => "", key: () => null, columns: base.columns.slice(0, 3).map((c, i) => ({ ...c, name: `Column ${i + 1}`, unnamed: true })) };
+  show({ sheet, onRename });
+  act(() => root.querySelector<HTMLElement>('[data-head="0"]')?.click());
+  for (const [i, name] of ["One", "Two"].entries()) {
+    const field = nameField();
+    // Chrome sends the blur while the field is being taken off the page; the test's page sends none.
+    const parent = field.parentElement as HTMLElement, take = parent.removeChild.bind(parent), off = field.remove.bind(field);
+    const left = () => field.dispatchEvent(new FocusEvent("blur"));
+    parent.removeChild = ((n: Node) => { if (n === field) left(); return take(n); }) as typeof parent.removeChild;
+    field.remove = () => { left(); off(); };
+    field.value = name; key("Enter", {}, field);
+    expect([nameField() !== null && nameField() !== field, onRename.mock.calls.length]).toEqual([true, i + 1]);
+  }
+  expect(onRename.mock.calls).toEqual([[0, "One"], [1, "Two"]]);
+  expect(document.activeElement).toBe(nameField());
+});
+
 it("opens a menu for the rows that are selected, or for the one that was pressed", () => {
   const onRows = vi.fn();
   show({ onRows });
