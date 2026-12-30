@@ -19,6 +19,7 @@ import { packText } from "./packs";
 import { PlanTab } from "./PlanTab";
 import { type Seat, stillTheirs } from "./leaving";
 import { names } from "./people";
+import { editedTrip } from "./edits";
 import { attempt, explain, goAfterAll, trips, under, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import type { Made } from "./teamRooms";
 import { StoryPage } from "./Story";
@@ -39,7 +40,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
   const calendar = useOnSchedule(trip, data.today);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
-  const made = useRef<Made | undefined>(undefined);
+  const made = useRef<Made | undefined>(undefined), /** The trip as its form was opened. */ before = useRef(trip);
   const [starting, setStarting] = useState(false);
   /** What they do for the trip, as it was when they said that they do not go. */
   const [theirs, setTheirs] = useState<ReturnType<typeof stillTheirs>>([]);
@@ -51,7 +52,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
   useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
 
-  const edit = () => { made.current = trips.reading("t", trip); setOpen("edit"); };
+  const edit = () => { made.current = trips.reading("t", trip); before.current = trip; setOpen("edit"); };
   const pick = (run: () => void) => () => { setMenu(null); run(); };
   const remove = () => attempt(desk, async () => {
     const r = await trips.call("trips.delete.v1", { trip: trip.id });
@@ -133,7 +134,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
         : <MenuItem icon="trash" danger onClick={pick(() => void remove())}>Delete trip</MenuItem>}
     </Popover>}
     {open === "edit" && <TripForm trip={trip} planned={[...data.days.flatMap((d) => d.entries), ...data.outside].filter((e) => e.kind === "item").length + data.bookings.filter((b) => b.open && b.from).length} due={(data.todo ?? []).filter((t) => t.day && !t.done).length} onClose={() => setOpen(null)} onSave={async (v) => {
-      const r = await trips.call("trips.update.v1", { trip: trip.id, ...v }, made.current);
+      const r = await trips.call("trips.update.v1", { trip: trip.id, ...editedTrip(before.current, v) }, made.current);
       setOpen(null);
       const now = await desk.reload(), out = now && r.trip.from ? now.outside.length : 0;
       const more = [r.schedule, out > data.outside.length && `Outside the new dates: ${plural(out, "thing")}`].filter(Boolean).join(". ");

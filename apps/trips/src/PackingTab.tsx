@@ -3,6 +3,7 @@ import { Button, Checkbox, Chip, EmptyPanel, Field, IconButton, MenuItem, Popove
 import { useRef, useState } from "preact/hooks";
 import { BringList, useBringTicks } from "./ForEveryone";
 import type { PackItem } from "./core";
+import { editedIn } from "./edits";
 import { PackForm, StartPacking } from "./PackingForms";
 import { groupsOf, progressText, thingsIn, type PackGroup } from "./packs";
 import { useLineOpens } from "./motion";
@@ -84,7 +85,7 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
   const forms = <>
     {starting && <StartPacking data={data} desk={desk} onClose={() => onStart(false)} />}
     {editing && <PackForm item={editing} groups={packing.groups.map((g) => g.name)} onClose={() => setEditing(null)} onSave={async (f) => {
-      const r = await trips.call("trips.packing.update.v1", { trip: trip.id, item: editing.id, ...f });
+      const r = await trips.call("trips.packing.update.v1", { trip: trip.id, item: editing.id, ...editedIn({ name: editing.name, amount: editing.amount, group: editing.group }, f) });
       setEditing(null);
       await desk.reload();
       desk.tell(`Saved: ${r.item.name}`, r.undo);

@@ -871,3 +871,42 @@ describe("a long list, a typed line, and the way back", () => {
     expect(text()).toContain("Copied the packing list");
   });
 });
+
+describe("a form that was open while something else changed the same thing", () => {
+  /** What the Agent does meanwhile, as the view hears of it. */
+  const meanwhile = async (action: string, input: unknown) => { await run(action, input); await act(async () => { send("storage.changed", { appId: "dev.mini.trips", workspace: "local:ws_1" }); }); await settle(90); };
+  const now = (trip: string) => run<TripOut>("trips.get.v1", { trip, bookings: true });
+  it("sends only what the person changed in it", async () => {
+    const trip = await tuscany();
+    await run("trips.plan.add.v1", { trip, text: "09:30 Uffizi", day: "2027-05-15" });
+    await run("trips.booking.add.v1", { trip, title: "Hotel Giotto", type: "stay", from: "2027-05-14", to: "2027-05-17" });
+    await run("trips.packing.add.v1", { trip, items: ["3 socks"], group: "Clothes" });
+    await run("trips.todo.add.v1", { trip, text: "Visa", day: "2027-05-10" });
+    await mount({ trip });
+    await press("More"); await press("Edit trip");
+    await type("Places", "Florence, Lucca");
+    await meanwhile("trips.update.v1", { trip, name: "Tuscany with Ana", from: "2027-05-15", to: "2027-05-22" });
+    await save();
+    expect((await now(trip)).trip).toMatchObject({ name: "Tuscany with Ana", places: "Florence, Lucca", from: "2027-05-15", to: "2027-05-22" });
+    await press("More for Uffizi"); await press("Edit…");
+    await type("Note", "Bring the tickets");
+    await meanwhile("trips.plan.update.v1", { trip, item: "Uffizi", time: "11:00", day: "2027-05-16" });
+    await save();
+    expect((await now(trip)).days.find((d) => d.day === "2027-05-16")?.entries[0]).toMatchObject({ time: "11:00", note: "Bring the tickets" });
+    await press("More for Visa"); await press("Edit…");
+    await type("What", "Visa for Ana");
+    await meanwhile("trips.todo.update.v1", { trip, item: "Visa", day: "2027-05-08" });
+    await save();
+    expect((await now(trip)).todo?.[0]).toMatchObject({ text: "Visa for Ana", day: "2027-05-08" });
+    await press("Bookings"); await press("More for Hotel Giotto"); await press("Edit");
+    await type("Booking code", "HX7K2P");
+    await meanwhile("trips.booking.update.v1", { trip, item: "Hotel Giotto", to: "2027-05-18", place: "Via Roma 12" });
+    await save();
+    expect((await now(trip)).bookings[0]).toMatchObject({ code: "HX7K2P", to: "2027-05-18", place: "Via Roma 12" });
+    await press("Packing"); await press("More for Socks"); await press("Edit…");
+    await type("What", "Warm socks");
+    await meanwhile("trips.packing.update.v1", { trip, item: "Socks", amount: 5 });
+    await save();
+    expect((await now(trip)).packing.groups[0]?.items[0]).toMatchObject({ name: "Warm socks", amount: 5 });
+  });
+});

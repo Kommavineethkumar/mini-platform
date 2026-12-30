@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BookingForm, valuesOf, type BookingValues } from "./BookingForm";
 import type { Booking, TripRow } from "./core";
+import { editedIn } from "./edits";
 import { newTrip, readForTrips, thereAlready, type Find, type FromPage, type There } from "./fromPage";
 import { holdsCode, siteOf } from "./pages";
 import { dots, TypeIcon, useSaving } from "./parts";
@@ -90,7 +91,7 @@ function Check({ page, trip: likely, known, can, trips, today, onSave, onOpen, o
     );
     const home = was?.there.how === "moved" && !again ? trips.find((t) => t.id === was.trip) : undefined, old = home && known.get(home.id)?.find((b) => b.id === was?.there.booking.id);
     if (home && old) return <BookingForm trip={home} booking={old} fill={timesOf(typed(only))} notes={[`It is in ${home.name} already, for ${whenText(was?.there.booking ?? { id: "", type: "other", title: "" })}. The page says otherwise, and that is filled in.`, off, ...only.notes].filter(Boolean)}
-      foot={look} onSave={(v) => onSave({ trip: { id: home.id }, items: [{ key: 0, values: v, item: old.id }], ...watched })} onClose={onClose} />;
+      foot={look} onSave={(v) => onSave({ trip: { id: home.id }, items: [{ key: 0, values: editedIn({ ...valuesOf(old), type: old.type }, v), item: old.id }], ...watched })} onClose={onClose} />;
     return <BookingForm trip={trip ?? NOWHERE} page found={{ ...only, notes: [off, ...only.notes].filter(Boolean) }} head={pick} foot={look}
       onSave={(v) => { if (!trip && !name.trim()) throw new Error("Give the new trip a name."); return onSave({ trip: to([v]), items: [{ key: 0, values: v }], ...watched }); }} onClose={onClose} />;
   }

@@ -3,10 +3,11 @@ import { written } from "./core";
 import { Avatar, Button, Chip, Disclosure, EmptyPanel, Icon, IconButton, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BookingForm, PasteBooking } from "./BookingForm";
+import { BookingForm, PasteBooking, valuesOf } from "./BookingForm";
 import { CopyButton, dots, TypeIcon } from "./parts";
 import type { TripCosts } from "./costs";
 import { ToSchedule } from "./dialogs";
+import { editedIn } from "./edits";
 import { LinkPage, openPage, PageLine, type Pages } from "./PagePart";
 import { isWatched } from "./pages";
 import type { PageOut } from "./pageStore";
@@ -79,7 +80,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
 
   const edit = (booking: BookingOut, claim = false) => setOpen({ kind: "edit", booking, claim });
   const save = (was?: BookingOut, news?: PageOut["news"]) => async (v: Parameters<Parameters<typeof BookingForm>[0]["onSave"]>[0]) => {
-    const r = await (was ? trips.call("trips.booking.update.v1", { trip: trip.id, item: was.id, ...v }, trips.reading(`b.${was.id}`, was)) : trips.call("trips.booking.add.v1", { trip: trip.id, ...v }));
+    const r = await (was ? trips.call("trips.booking.update.v1", { trip: trip.id, item: was.id, ...editedIn({ ...valuesOf(was), type: was.type }, v) }, trips.reading(`b.${was.id}`, was)) : trips.call("trips.booking.add.v1", { trip: trip.id, ...v }));
     // What its page said is in the booking now, or the person left it out.
     if (was && news) await pages.seen(was.id).catch(() => {});
     setOpen(null);

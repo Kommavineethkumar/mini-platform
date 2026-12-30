@@ -6,6 +6,7 @@ import { addDays, dateText, dayName, dayTitle } from "./days";
 import { BookingForm } from "./BookingForm";
 import { DatesPart } from "./DatesPart";
 import { DayStrip } from "./DayStrip";
+import { editedIn } from "./edits";
 import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
 import type { Nights } from "./nights";
@@ -192,7 +193,7 @@ export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }:
         desk.tell(`Added: ${r.booking.title}`, r.undo ?? undefined, r.booking.when);
       }} />}
       {editing && <ItemForm entry={editing} days={days} today={today} onClose={() => setEditing(null)} onSave={async (fields) => {
-        const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...fields }, trips.reading(`p.${editing.id}`, editing));
+        const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...editedIn({ text: editing.text, time: editing.time, day: editing.day, note: editing.note }, fields) }, trips.reading(`p.${editing.id}`, editing));
         setEditing(null);
         await desk.reload();
         desk.tell(`Saved: ${r.item.text}`, r.undo);

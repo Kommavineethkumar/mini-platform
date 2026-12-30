@@ -3,6 +3,7 @@
 import { Avatar, BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select, textPx } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { dateText } from "./days";
+import { editedIn } from "./edits";
 import { AddSection, dots, enterSaves, useSaving, useTicks } from "./parts";
 import { names, type Someone } from "./people";
 import { attempt, finish, moveRows, trips, under, type Desk } from "./shared";
@@ -99,7 +100,7 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
       <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
     </Popover>}
     {editing && <TodoForm item={editing} people={people} onClose={() => setEditing(null)} onSave={async (f) => {
-      const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: editing.id, ...f, instead: true }, trips.reading(`j.${editing.id}`, editing));
+      const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: editing.id, ...editedIn({ text: editing.text, day: editing.day }, f), instead: true }, trips.reading(`j.${editing.id}`, editing));
       setEditing(null);
       await desk.reload();
       desk.tell(`Saved: ${r.item.text}`, r.undo);
