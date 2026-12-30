@@ -573,7 +573,7 @@ describe("a reply to a passage", () => {
   const passage = (by = people.ben, over: object = {}): TeamPassage => ({ v: 1, quote: words, say: "Is this still right?", at: 10, by, ...over });
   const reply = (text: string, at: number, by = people.ben): TeamReply => ({ v: 1, reply: text, at, by });
   const mine = () => write("u_asha", "p:mine", bens({ url: "https://mine.example/", title: "Mine", by: people.asha }));
-  const says = () => [...root.querySelectorAll(".ty-list .tk-say")].map((x) => x.textContent);
+  const says = () => [...root.querySelectorAll(".tp-replies .tk-say")].map((x) => x.textContent);
   const list = async () => { await open("l", { url: "mini://readlater" }); await press("Team"); };
 
   it("is written from the line over the page, beside the words and what was said, and goes only on Send", async () => {
@@ -676,7 +676,7 @@ describe("a reply to a passage", () => {
     expect(says()).toEqual(["Ben: Reply 3", "Ben: Reply 4"]);
     await press("Show 2 earlier");
     expect(says()).toHaveLength(4);
-    expect(document.activeElement?.className).toBe("ty-list");
+    expect(document.activeElement?.className).toBe("tp-replies");
     await press(`Reply to “${words}”`);
     await type(need(dialog()).querySelector("textarea"), "Thanks");
     await press("Send", need(dialog()));
