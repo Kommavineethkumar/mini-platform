@@ -86,6 +86,10 @@ describe("letters", () => {
     expect(run("title", "e\u0301lan ǆep")).toBe("E\u0301lan Ǆep");
   });
   it("does not start a sentence inside 3.5 or e.mail", () => expect(run("sentence", "it is 3.5 km. ok")).toBe("It is 3.5 km. Ok"));
+  it("does not start a sentence after e.g., i.e. or vs.", () => {
+    expect(run("sentence", "bring fruit, e.g. apples, i.e. (not nuts). cats vs. dogs. ok")).toBe("Bring fruit, e.g. apples, i.e. (not nuts). Cats vs. dogs. Ok");
+    expect(run("sentence", "see the canvas. it is new. e.g. this\nvs. them")).toBe("See the canvas. It is new. E.g. this\nVs. them");
+  });
   it("writes Title Case with small words small, but not at the ends", () => {
     expect(run("title", "the lord of the rings\nwhat to look for")).toBe("The Lord of the Rings\nWhat to Look For");
     expect(run("title", "élan and o'brien's day")).toBe("Élan and O'brien's Day");

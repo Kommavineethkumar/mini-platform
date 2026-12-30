@@ -167,17 +167,19 @@ function sentence(t: string, lang?: string): string {
   let at = 0, start = true;
   return t.replace(PIECE, (w, i: number) => {
     const between = t.slice(at, i);
-    if (/[.!?…।॥。！？؟]["'”’)\]]*\s|[。！？]|\n/u.test(between)) start = true;
+    if (/[.!?…।॥。！？؟]["'”’)\]]*\s|[。！？]|\n/u.test(between) && !(/^\.[^.!?\n]*$/.test(between) && GOES_ON.test(t.slice(Math.max(0, at - 4), at)))) start = true;
     const was = start;
     at = i + (isAddress(w) ? bare(w) : w).length; start = false;
     if (isAddress(w)) return w;
     if (!loud && ownLetters(w)) return w;
     const low = lower(w, lang);
     // In Polish or Italian a lone “i” is a word of its own; an I that somebody wrote there is left as it is.
-    if (!was && I_WORD.test(w)) return english ? first(low, lang) : loud ? low : w;
+    if (!was && I_WORD.test(w) && !/^\.\p{L}/u.test(t.slice(i + w.length, i + w.length + 3))) return english ? first(low, lang) : loud ? low : w;
     return was ? first(low, lang) : low;
   });
 }
+/** A full stop behind one of these ends no sentence, and what follows is no name either. */
+const GOES_ON = /(?:^|[^\p{L}\p{N}])(?:e\.g|i\.e|vs)$/iu;
 const SMALL = new Set("a an and as at but by for from in into nor of on or per the to via with".split(" "));
 function title(t: string, lang?: string): string {
   const loud = shouted(t);
