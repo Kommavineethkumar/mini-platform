@@ -157,7 +157,7 @@ async function readBin(ctx: WorkerCtx): Promise<{ things: Bin[]; cuts: Cut[] }> 
   const [things, cuts] = await Promise.all([prefix(ctx, binKey("")), prefix(ctx, CUT)]);
   return {
     things: things.flatMap((e) => { const v = e.value as Partial<Bin> | null, thing = readThing(v?.thing); return thing && isDay(v?.on) ? [{ v: 1, on: v.on, thing }] : []; }),
-    cuts: cuts.flatMap((e) => { const v = e.value as Partial<Cut> | null; return v && isDay(v.on) && typeof v.thing === "string" && typeof v.photo === "string" ? [{ v: 1, on: v.on, thing: v.thing, photo: v.photo, name: String(v.name ?? ""), first: v.first === true }] : []; }),
+    cuts: cuts.flatMap((e) => { const v = e.value as Partial<Cut> | null; return v && isDay(v.on) && typeof v.thing === "string" && typeof v.photo === "string" ? [{ v: 1, on: v.on, thing: v.thing, photo: v.photo, name: String(v.name ?? ""), first: v.first === true, ...(Number.isInteger(v.at) && (v.at as number) >= 0 ? { at: v.at } : {}) }] : []; }),
   };
 }
 
@@ -316,7 +316,7 @@ export default defineWorker<Actions>({
       const at = t.photos.indexOf(input.photo);
       if (at < 0) throw problem("That photo is not there any more.", "not_found");
       const photos = t.photos.filter((p) => p !== input.photo), cover = await coverFor(ctx, t, photos);
-      return [{ ...t, photos }, { ...cover, entries: { ...cover.entries, [cutKey(input.photo)]: { v: 1, on: day, thing: t.id, photo: input.photo, name: t.name, first: at === 0 } satisfies Cut } }];
+      return [{ ...t, photos }, { ...cover, entries: { ...cover.entries, [cutKey(input.photo)]: { v: 1, on: day, thing: t.id, photo: input.photo, name: t.name, first: at === 0, at } satisfies Cut } }];
     });
     return { thing: rowOf(after, day), undo: { action: "belongings.restore.v1", input: { id: input.photo }, title: `Bring back the photo of ${quoted(after.name)}` } };
   },
@@ -343,7 +343,7 @@ export default defineWorker<Actions>({
     if (things.some((b) => b.thing.id === cut.thing)) throw problem(`Bring back ${quoted(cut.name)} first, then its photo.`, "conflict");
     const { after } = await change(ctx, cut.thing, async (t) => {
       if (t.photos.length >= PHOTOS_MAX) throw problem(`${quoted(t.name)} has ${PHOTOS_MAX} photos, the most it can hold. Remove one first.`, "conflict");
-      const photos = cut.first ? [cut.photo, ...t.photos] : [...t.photos, cut.photo];
+      const at = cut.first ? 0 : cut.at ?? t.photos.length, photos = [...t.photos.slice(0, at), cut.photo, ...t.photos.slice(at)];
       return [{ ...t, photos }, { ...await coverFor(ctx, t, photos), deleteKeys: [cutKey(cut.photo)] }];
     });
     return { name: after.name, undo: { action: "belongings.photo.remove.v1", input: { id: after.id, photo: cut.photo }, title: `Remove the photo of ${quoted(after.name)} again` } };

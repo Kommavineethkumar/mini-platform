@@ -214,6 +214,20 @@ describe("photos", () => {
   });
 });
 
+describe("a photo that is brought back", () => {
+  it("stands where it was, and one removed before its place was kept stands at the end", async () => {
+    const { id } = await add("Fridge"), ids: string[] = [];
+    for (const m of ["A1", "B2", "C3"]) ids.push((await addPhoto(id, m)).photo);
+    const [a = "", b = "", c = ""] = ids, photos = () => (host.kv.get(`thing:${id}`) as { photos: string[] }).photos;
+    await undo((await run("belongings.photo.remove.v1", { id, photo: b })).undo);
+    expect(photos()).toEqual([a, b, c]);
+    await run("belongings.photo.remove.v1", { id, photo: b });
+    host.kv.set(`cut:${b}`, { v: 1, on: TODAY, thing: id, photo: b, name: "Fridge", first: false });
+    await run("belongings.restore.v1", { id: b });
+    expect(photos()).toEqual([a, c, b]);
+  });
+});
+
 describe("deleting", () => {
   it("brings a thing back with its photos and loans", async () => {
     const { id } = await add("Drill", { place: "Garage" });

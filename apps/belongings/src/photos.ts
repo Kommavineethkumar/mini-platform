@@ -10,7 +10,7 @@ export interface Cover { v: 1; photo: string; url: string }
 /** A deleted thing. Its pictures keep their keys until it is deleted for good. */
 export interface Bin { v: 1; on: string; thing: Thing }
 /** A photo taken off a thing. */
-export interface Cut { v: 1; on: string; thing: string; photo: string; name: string; first: boolean }
+export interface Cut { v: 1; on: string; thing: string; photo: string; name: string; first: boolean; /** Which of its photos it was, from 0. Notes from before this was kept have none. */ at?: number }
 
 export const COVER = "cover:";
 export const CUT = "cut:";
