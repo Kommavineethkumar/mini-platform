@@ -205,6 +205,17 @@ describe("what is kept on this device", () => {
     await store.keepDraft("old", form("again")); await store.moved("new", ["old"]);
     expect((await store.draft("new", {}))?.filled.values).toEqual({ a: "begun" }); expect((await store.draft("old", {}))?.filled.values).toEqual({ a: "again" });
   });
+  it("two windows keep each other's details and signatures", async () => {
+    const box = kvOf(), signs = [line("Signature", 400)];
+    const { d: a } = await desk(signs, [], {}, box), { d: b } = await desk(signs, [], {}, box);
+    await a.remember([{ kind: "email", value: "ann@example.org", at: 1 }]); await a.take("signature", INK, true);
+    await b.remember([{ kind: "phone", value: "0123 456 789", at: 2 }]); await b.take("initials", INK, true);
+    expect((await box.store.details()).map((x) => x.kind)).toEqual(["email", "phone"]);
+    expect(await box.store.signatures()).toEqual({ signature: INK, initials: INK });
+    // What one takes away goes, and only that; the other's list shows what is kept now.
+    await a.forgetDetail(a.details[0] ?? null); await a.forget("signature");
+    expect([(await box.store.details()).map((x) => x.kind), Object.keys(await box.store.signatures()), a.details.map((x) => x.kind)]).toEqual([["phone"], ["initials"], ["phone"]]);
+  });
   it("keeps the newest drafts and lets the oldest go", async () => {
     const { store, m } = kvOf();
     for (let i = 0; i < 204; i++) { await store.keepDraft(`d${i}`, { values: { a: "x" }, items: [] }, i + 1); await new Promise((r) => setTimeout(r, 0)); }

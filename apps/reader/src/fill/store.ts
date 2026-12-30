@@ -72,6 +72,11 @@ export function openDraft(raw: unknown, kept: Signatures): Draft | null {
   return Object.keys(good).length || list.length || places.length ? { filled: { values: good, items: list }, at: typeof at === "number" ? at : 0, unsigned: places.length, places } : null;
 }
 
+function looksOf(raw: unknown): Signatures {
+  const r = raw as Record<string, unknown> | null | undefined, out: Signatures = {};
+  for (const k of ["signature", "initials"] as const) { const l = readLook(r?.[k]); if (l) out[k] = l; }
+  return out;
+}
 export class FillStore {
   constructor(private readonly kv: FillKv | null, private readonly workspace: string) {}
   static here(): FillStore {
@@ -88,20 +93,39 @@ export class FillStore {
   /** Rejects when storage does not answer: a form, a signature or details that were not read must not be written over as if there were none. */
   private async read(part: string): Promise<unknown> { return this.kv?.get(this.key(part), this.workspace || undefined); }
   private readonly known = new Set<string>();
+  /** Puts what `fn` makes of what is stored now in its place, asked again when another window wrote in between; undefined takes it away. Null: it could not be kept. */
+  private async change<T>(part: string, fn: (raw: unknown) => T | undefined): Promise<{ now: T | undefined } | null> {
+    const { kv } = this, ws = this.workspace || undefined, key = this.key(part);
+    if (!kv) return null;
+    try {
+      for (let i = 0; i < 6; i++) {
+        const raw = await kv.get<unknown>(key, ws), now = fn(raw), swapped = kv.compareExchange ? await kv.compareExchange(key, raw ?? undefined, now, ws) : undefined;
+        if (swapped === undefined) { if (now === undefined) await kv.delete(key, ws); else await kv.set(key, now, ws); }
+        if (swapped !== false) return { now };
+      }
+    } catch { /* storage is full, or away */ }
+    return null;
+  }
   private async write(part: string, v: unknown): Promise<boolean> {
     if (!this.kv) return false;
     try { if (v === undefined) await this.kv.delete(this.key(part), this.workspace || undefined); else await this.kv.set(this.key(part), v, this.workspace || undefined); return true; } catch { return false; }
   }
 
   async signatures(): Promise<Signatures> {
-    const raw = await this.read("signature") as Record<string, unknown> | undefined, out: Signatures = {};
-    for (const k of ["signature", "initials"] as const) { const l = readLook(raw?.[k]); if (l) out[k] = l; }
-    return out;
+    return looksOf(await this.read("signature"));
   }
-  keepSignatures(s: Signatures): Promise<boolean> { return this.write("signature", s.signature || s.initials ? s : undefined); }
+  /** Keeps one of the two, or takes it away, and leaves the other as it is kept now: it may have been made in another window. Null: it could not be kept. */
+  async keepSignature(as: Which, look: Look | undefined): Promise<Signatures | null> {
+    const done = await this.change("signature", (raw) => { const { [as]: _old, ...rest } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>, now = look ? { ...rest, [as]: look } : rest; return Object.keys(now).length ? now : undefined; });
+    return done && looksOf(done.now);
+  }
 
   async details(): Promise<Detail[]> { return readDetails(await this.read("details")); }
-  keepDetails(d: readonly Detail[]): Promise<boolean> { return this.write("details", d.length ? d : undefined); }
+  /** Changes the details on top of what is kept now, so another window's stay. What is kept then, or null when it could not be. */
+  async changeDetails(fn: (d: Detail[]) => Detail[]): Promise<Detail[] | null> {
+    const done = await this.change("details", (raw) => { const now = fn(readDetails(raw)); return now.length ? now : undefined; });
+    return done && (done.now ?? []);
+  }
   /** Whether details are kept when a copy is saved: only once the person has ticked it. */
   async learns(): Promise<boolean> { return (await this.read("learn").catch(() => false)) === true; }
   setLearns(on: boolean): Promise<boolean> { return this.write("learn", on ? true : undefined); }

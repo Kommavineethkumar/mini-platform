@@ -20,7 +20,7 @@ export type Gap = { page: number; x: number; y: number; w: number; h: number } &
 
 export interface DeskDeps {
   doc: PdfDocument;
-  store: Pick<FillStore, "keepDraft" | "keepSignatures" | "keepDetails">;
+  store: Pick<FillStore, "keepDraft" | "keepSignature" | "changeDetails">;
   /** The name this PDF's draft goes by. */
   key: string;
   read(n: number): Promise<PageRead>;
@@ -258,14 +258,14 @@ export class FillDesk {
     const at = this.waiting?.at;
     this.waiting = null;
     this.shown = null;
-    if (keep || had) { this.signatures = next; if (!await this.deps.store.keepSignatures(next) && keep) this.deps.say("Your signature could not be kept on this device"); }
+    if (keep || had) { this.signatures = next; const kept = await this.deps.store.keepSignature(as, keep ? look : undefined); if (kept) this.signatures = kept; else if (keep) this.deps.say("Your signature could not be kept on this device"); }
     if (at) this.sign(as, at); else { this.tool = as; this.tell(); }
     this.keepSoon();
   }
   async forget(as: Which): Promise<void> {
     this.signatures = { ...this.signatures, [as]: undefined };
     this.inHand = { ...this.inHand, [as]: undefined };
-    await this.deps.store.keepSignatures(this.signatures);
+    this.signatures = await this.deps.store.keepSignature(as, undefined) ?? this.signatures;
     this.deps.say(as === "initials" ? "Your initials are removed from this device" : "Your signature is removed from this device");
     this.keepSoon();
     this.tell();
@@ -339,8 +339,9 @@ export class FillDesk {
     const placed = this.filled.items.flatMap((i) => (i.kind === "text" && i.label && !i.cells ? [{ label: i.label, value: i.text }] : []));
     return learnt([...words, ...placed].filter((a) => a.value.trim()), this.details);
   }
-  async remember(more: readonly Detail[]): Promise<void> { if (!more.length) return; this.details = added(this.details, more); await this.deps.store.keepDetails(this.details); this.tell(); }
-  async forgetDetail(d: Detail | null): Promise<void> { this.details = d ? this.details.filter((o) => o !== d) : []; await this.deps.store.keepDetails(this.details); this.tell(); }
+  async remember(more: readonly Detail[]): Promise<void> { if (more.length) await this.changeDetails((d) => added(d, more)); }
+  async forgetDetail(d: Detail | null): Promise<void> { await this.changeDetails((all) => (d ? all.filter((o) => o.kind !== d.kind || o.value !== d.value) : [])); }
+  private async changeDetails(fn: (d: Detail[]) => Detail[]): Promise<void> { this.details = await this.deps.store.changeDetails(fn) ?? fn(this.details); this.tell(); }
 
   show(s: Shown): void { this.commit(); this.shown = s; if (s !== "sign") this.waiting = null; this.tell(); }
 
