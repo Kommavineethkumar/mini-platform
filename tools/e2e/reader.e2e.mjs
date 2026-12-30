@@ -28,6 +28,12 @@ const invoke = async (action, input = {}) => {
   const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input, context: { workspace: t.host.workspaceId } }) });
   return r.json();
 };
+/** The toolbar goes away while a page is read; the pointer at the top of the page brings it back, as for a person. */
+const toolbar = async (page) => {
+  const stage = await page.locator("#frame").boundingBox();
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 40);
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 30);
+};
 try {
   mkdirSync(join(t.host.workspace, "docs"), { recursive: true });
   copyFileSync(join(fixtures, "structured-fixture.pdf"), join(t.host.workspace, "docs/structured.pdf"));
@@ -80,13 +86,24 @@ try {
     assert.deepEqual(widget.output.items[0].open.params.path, "docs/structured.pdf");
   });
 
-  await check("the Continue-reading widget is private: titles are marked, the glance and subtitle say only 'Reading · N%'", async () => {
+  await check("the Continue-reading widget is private: titles are marked, the glance and subtitle say only how much is read", async () => {
+    const quiet = (w) => {
+      assert.ok(w.glance.text.length <= 24);
+      assert.ok(w.items.length > 0 && w.items.every((i) => i.private === true));
+      assert.doesNotMatch(JSON.stringify({ title: w.title, subtitle: w.subtitle, glance: w.glance }), /structured|columns|survey|\.pdf/i);
+    };
+    // Both PDFs opened so far have one page, so they count as read.
+    const read = (await invoke("reader.widget.continue.v1")).output;
+    assert.deepEqual([read.glance.text, read.subtitle], ["All read", "finished"]);
+    quiet(read);
+    // One left at page 4 of 10 comes first, and only its figures are said.
+    const place = { path: "docs/survey.pdf", title: "Survey", page: 4, pages: 10 };
+    assert.equal((await invoke("reader.progress.save.v1", place)).status, "ok");
     const w = (await invoke("reader.widget.continue.v1")).output;
     assert.match(w.glance.text, /^Reading · \d+%$/);
-    assert.equal(w.subtitle, w.glance.text);
-    assert.ok(w.glance.text.length <= 24);
-    assert.ok(w.items.length > 0 && w.items.every((i) => i.private === true));
-    assert.doesNotMatch(JSON.stringify({ title: w.title, subtitle: w.subtitle, glance: w.glance }), /structured|columns|\.pdf/i);
+    assert.deepEqual([w.value, w.subtitle, w.items[0].title], [6, "pages left", "Survey"]);
+    quiet(w);
+    assert.equal((await invoke("reader.forget.v1", { path: place.path })).status, "ok");
   });
 
   await check("a workspace PDF bigger than a single small read (5 MB) opens: ranged reads on a new host, one whole read on an older one", async () => {
@@ -124,7 +141,8 @@ try {
   });
 
   await check("reading view: real article, Mini dark theme is followed, A+ works", async () => {
-    await frame.click('button[aria-label="Reading view (reflow)"]');
+    await toolbar(page);
+    await frame.click('button[aria-label="Reading view"]');
     await frame.waitForSelector("article.reflow");
     assert.equal(await frame.locator("article h1").textContent(), "Structured Reflow Fixture");
     await page.evaluate(() => window.__shell.setTheme("dark"));
@@ -137,6 +155,7 @@ try {
   });
 
   await check("preferences persist through the worker: a new view starts in the saved mode and view", async () => {
+    await toolbar(page);
     await frame.click('button[aria-label="Appearance"]');
     await frame.click('[role=radio]:has-text("Sepia")');
     await frame.waitForTimeout(600); // preferences are saved 400 ms after the last change
