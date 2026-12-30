@@ -112,12 +112,16 @@ function remove(table, id) {
   }, Object.values(PAGES).flatMap((p) => p.lists || [])/*#stays*/.filter((l) => !l.stays)/*#end*/.map((l) => [l.table, l.by]));
 }
 function tick(table, r) {
-  const was = SHOW[table].done(r), done = [[TABLES[table].get(r.id), change(table, r.id, SHOW[table].tick(r))]];
+  const { done: over, tick: next, tickWord } = SHOW[table], was = over(r), values = next(r), check = CHECK[table], wrong = check && !check(r, r.id) && check({ ...r, ...values }, r.id);
+  if (wrong) { draw(); return undoToast(wrong); }
+  const done = [[TABLES[table].get(r.id), change(table, r.id, values)]];
   if (!was) ticked(table, done, short(titleOf(table, r))/*#often*/ + nextWords(table, r)/*#end*/);
+  // A day that goes with it would not come back with another tick.
+  else if (Object.values(values).includes(null)) ticked(table, done, short(titleOf(table, r)), `Not ${tickWord.toLowerCase()}`);
 }
 /** Says so, with Undo of [[before, after]]. */
-function ticked(table, done, what) {
-  undoToast(`${SHOW[table].tickWord}: ${what}`, () => {
+function ticked(table, done, what, word = SHOW[table].tickWord) {
+  undoToast(`${word}: ${what}`, () => {
     if (done.filter(([was, now]) => !TABLES[table].restore(was, now)).length) undoToast("What somebody changed since stays");
   });
 }
