@@ -195,11 +195,21 @@ function flow(el: Element, out: string[]) {
     if (n === "t") out.push(c.textContent ?? "");
     else if (n === "tab") out.push("\t");
     else if (n === "br" || n === "cr") out.push(" ");
+    // Word's own mark for a dash that ends no line, as in a phone number or a day.
+    else if (n === "noBreakHyphen") out.push("-");
     else if (n === "r" && first(c, "rPr", "vanish") && !off(first(c, "rPr", "vanish"))) continue;
+    // A paragraph in a paragraph is a line of a text box.
+    else if (n === "p") { out.push(APART); flow(c, out); out.push(APART); }
     else flow(c, out);
   }
 }
-const paraText = (p: Element) => { const o: string[] = []; flow(p, o); return o.join(""); };
+/** Between the lines of a box: a letter no XML can hold. */
+const APART = "\u0001";
+const paraText = (p: Element) => { const o: string[] = []; flow(p, o); const text = o.join(""); return text.includes(APART) ? text.replace(/[ \u0001]*\u0001[ \u0001]*/g, APART).split(APART).filter(Boolean).join(" ") : text; };
+
+/** What only stands around paragraphs, rows or cells: a field to fill in, something that was added. */
+const WRAPS = /^(sdt|sdtContent|customXml|ins|moveTo)$/;
+const within = (el: Element, name: string): Element[] => kids(el).flatMap((c) => (c.localName === name ? [c] : WRAPS.test(c.localName) ? within(c, name) : []));
 
 interface Pic { id: string; alt: string }
 /** The pictures of one paragraph or shape, each by the relationship that names its file. */
@@ -259,12 +269,12 @@ function cellText(el: Element): string {
   const parts: string[] = [];
   for (const c of kids(el)) {
     if (c.localName === "p") parts.push(paraText(c));
-    else if (c.localName === "tbl") for (const tr of kids(c, "tr")) parts.push(rowText(tr));
-    else if (c.localName === "sdt") parts.push(cellText(first(c, "sdtContent") ?? c));
+    else if (c.localName === "tbl") for (const tr of within(c, "tr")) parts.push(rowText(tr));
+    else if (WRAPS.test(c.localName)) parts.push(cellText(c));
   }
   return parts.map((s) => flat(s).trim()).filter(Boolean).join(" ");
 }
-const rowText = (tr: Element) => kids(tr, "tc").map(cellText).join("\t");
+const rowText = (tr: Element) => within(tr, "tc").map(cellText).join("\t");
 
 /** What showing a Word file needs beyond its words: its pictures, and the dots and numbers of its lists. */
 interface WordLook { picture(pic: Pic): void; mark(list: string, level: number): string; /** The list a style puts its paragraphs in. */ styled: ReadonlyMap<string, Element> }
@@ -280,11 +290,11 @@ function wordLines(body: Element, out: Out, look?: WordLook) {
       const level = Math.min(8, Math.max(0, Number(attr(first(list, "ilvl"), "val")) || 0)), shown = cleanText(text);
       out.add(title ? `# ${text}` : text, true, look && list && id && id !== "0" && text.trim() ? { is: "item", text: shown, mark: look.mark(id, level), level } : { is: title ? "title" : "text", text: shown });
       if (look) { const pics: Pic[] = []; picsOf(c, pics); pics.forEach(look.picture); }
-    } else if (c.localName === "tbl") kids(c, "tr").forEach((tr, i) => {
-      out.add(rowText(tr), true, { is: "row", cells: look ? kids(tr, "tc").slice(0, MAX_COLS).map((tc) => cleanText(cellText(tc))) : [], first: i === 0 });
+    } else if (c.localName === "tbl") within(c, "tr").forEach((tr, i) => {
+      out.add(rowText(tr), true, { is: "row", cells: look ? within(tr, "tc").slice(0, MAX_COLS).map((tc) => cleanText(cellText(tc))) : [], first: i === 0 });
       if (look) { const pics: Pic[] = []; picsOf(tr, pics); pics.forEach(look.picture); }
     });
-    else if (c.localName === "sdt") { const inner = first(c, "sdtContent"); if (inner) wordLines(inner, out, look); }
+    else if (WRAPS.test(c.localName)) wordLines(c, out, look);
   }
 }
 

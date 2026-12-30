@@ -32,6 +32,13 @@ describe("Office files", () => {
     // The styles are damaged: the words are still read.
     expect(await line([[1, "46380"]], { styles: "<cellXfs>" })).toEqual(["46380"]);
   });
+  it("Word's fields to fill in are read too, around a cell, a row or a whole part, and a box keeps its lines apart", async () => {
+    const tc = (t: string) => `<w:tc>${p(t)}</w:tc>`, sdt = (inner: string) => `<w:sdt><w:sdtPr/><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
+    const table = `<w:tbl><w:tr>${tc("Invoice no.")}${sdt(tc("AC-1042"))}</w:tr>${sdt(`<w:tr>${tc("Paper")}<w:customXml w:element="x">${tc("100.00")}</w:customXml></w:tr>`)}</w:tbl>`;
+    const box = `<w:p><w:r><w:t>Seen</w:t></w:r><w:r><w:pict><w:txbxContent>${"<w:p><w:r><w:t>In 2026</w:t><w:noBreakHyphen/><w:t>27</w:t></w:r></w:p>"}${p("and below")}</w:txbxContent></w:pict></w:r></w:p>`;
+    const w = await read("a.docx", word(table + `<w:customXml w:element="part">${p("Inside")}</w:customXml>` + box));
+    expect(w.text.split("\n")).toEqual(["Invoice no.\tAC-1042", "Paper\t100.00", "Inside", "Seen In 2026-27 and below"]);
+  });
   it("a long one is cut, and says so apart from its words", async () => {
     const r = await read("a.docx", word(Array.from({ length: 300 }, (_, i) => p(`Line ${i} of it`)).join("")), 500);
     expect(r.cut).toBe(true); expect(r.text.length).toBeLessThanOrEqual(520); expect(r.text).not.toContain("[cut");
