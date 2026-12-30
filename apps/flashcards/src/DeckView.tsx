@@ -286,8 +286,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           {picks && <SeveralBar cards={chosen} of={found.length} busy={changing} onAll={() => setPicks(new Set([...picks, ...found.map((c) => c.id)]))} onMove={deck.team ? undefined : () => setOpen({ kind: "move", cards: chosen })} onPause={pauseSeveral} onDelete={removeSeveral} onDone={stopPicking} />}
         </>
       )}
-      {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} below={(use) => <Before former={earlier.of(open.card)} me={team?.me ?? ""} onUse={use} />} onClose={() => setOpen(null)} onSave={async (sides) => {
-        await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...sides });
+      {open?.kind === "edit" && <EditCard card={open.card} sub={forAll ? editNote(where, open.card.shared && standing?.who(open.card.shared.id)) : undefined} below={(use) => <Before former={earlier.of(open.card)} me={team?.me ?? ""} onUse={use} />} onClose={() => setOpen(null)} onSave={async (sides, changed) => {
+        await call("flashcards.cards.update.v1", { deck: id, card: open.card.id, ...changed });
         team?.did(deck.team?.id, "changed a card");
         setOpen(null);
         setSaved(`Saved: ${sides.front}`);

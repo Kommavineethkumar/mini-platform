@@ -170,8 +170,8 @@ export function ProgressView({ deck, fromDeck, library, stamp, team, tell, refre
           {whole && r.forgotten.total > forgotten.length && <p class="muted">{`And ${grouped(r.forgotten.total - forgotten.length)} more. These are the ones forgotten most.`}</p>}
         </section>
       )}
-      {editing && <EditCard card={editing} sub={forAll(editing) ? editNote(forAll(editing)?.where, undefined) : undefined} onClose={() => setEditing(null)} onSave={async (sides) => {
-        await call("flashcards.cards.update.v1", { deck: editing.deck, card: editing.id, ...sides });
+      {editing && <EditCard card={editing} sub={forAll(editing) ? editNote(forAll(editing)?.where, undefined) : undefined} onClose={() => setEditing(null)} onSave={async (sides, changed) => {
+        await call("flashcards.cards.update.v1", { deck: editing.deck, card: editing.id, ...changed });
         team?.did(linkOf(editing)?.id, "changed a card");
         setEditing(null); setSaved(`Saved: ${sides.front}`);
         await refresh();

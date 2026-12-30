@@ -27,11 +27,11 @@ export function Ask({ title, sub, verb, typed, act, onClose, children }: { title
 /** Under the title, for a card that others have too. `who` wrote it last. */
 export const editNote = (where: string | undefined, who: string | undefined) => `Changes for everyone in ${where}.${who ? ` ${who} wrote it last.` : ""}`;
 
-export function EditCard({ card, sub, below, onSave, onClose }: { card: Pair; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
-  const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
+export function EditCard({ card, sub, below, onSave, onClose }: { card: Pair; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; /** `changed`: only the sides that are other words now. The rest may have been changed elsewhere since. */ onSave: (p: Pair, changed: Partial<Pair>) => Promise<void>; onClose: () => void }) {
+  const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back), [was] = useState(card);
   const form = useRef<HTMLDivElement>(null), unfit = (side: string) => !tidy(side) || tidy(side).length > TEXT_MAX;
   return (
-    <Ask title="Edit card" sub={sub} verb="Save card" typed={[front, back]} onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
+    <Ask title="Edit card" sub={sub} verb="Save card" typed={[front, back]} onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair, { ...(pair.front === was.front ? {} : { front: pair.front }), ...(pair.back === was.back ? {} : { back: pair.back }) }); }}>
       {(submit, wrong) => (
         <div class="form" ref={form}>
           <SideField label="Front" {...wrong} invalid={wrong.invalid && unfit(front)} value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />

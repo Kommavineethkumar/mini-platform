@@ -34,7 +34,7 @@ const SHOWN_BAD = 20;
 interface Ask { place: string; fronts: (fronts: string[], back?: () => void) => Promise<void> }
 
 /** Cards that ask the same as one being written: who wrote one, and saving a change to it. */
-interface There { who: (card: CardRow) => string | undefined; note: (card: CardRow) => string | undefined; save: (card: CardRow, sides: Pair) => Promise<void> }
+interface There { who: (card: CardRow) => string | undefined; note: (card: CardRow) => string | undefined; save: (card: CardRow, changed: Partial<Pair>) => Promise<void> }
 
 interface JustAdded extends Pair { undo: Added["undo"] }
 
@@ -68,13 +68,12 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
   } } : undefined;
   const cards = useCards(chosen?.id ?? "", stamp, (how === "one" ? d.front : d.list).trim() !== "");
   const who = (c: CardRow) => (c.shared && chosen ? team?.of(chosen)?.who(c.shared.id) : undefined);
-  const there: There = { who, note: (c) => (note ? editNote(chosen?.team?.where, who(c)) : undefined), save: async (card, sides) => {
+  const there: There = { who, note: (c) => (note ? editNote(chosen?.team?.where, who(c)) : undefined), save: async (card, changed) => {
     if (!chosen) return;
-    const { front, back } = card;
-    await call("flashcards.cards.update.v1", { deck: chosen.id, card: card.id, ...sides });
+    const { undo } = await call("flashcards.cards.update.v1", { deck: chosen.id, card: card.id, ...changed });
     team?.did(chosen.team?.id, "changed a card");
     await refresh();
-    tell(note ? `Saved for everyone in ${chosen.team?.where}.` : "Card saved.", async () => { await call("flashcards.cards.update.v1", { deck: chosen.id, card: card.id, front, back }); });
+    tell(note ? `Saved for everyone in ${chosen.team?.where}.` : "Card saved.", undo ? () => takeBack([undo]) : undefined);
   } };
   useEffect(() => { set({ deck: chosen?.id ?? "" }); }, [chosen?.id]);
   // The first field takes the focus: the name of a new deck, else the front or the list. The very first
@@ -228,8 +227,8 @@ function OneByOne({ d, now, set, form, first, busy, add, ask, keepIn, cards, the
           </ul>
         </div>
       )}</div>
-      {open && <EditTwin card={open} note={there.note(open)} typed={tidy(d.back)} onClose={() => setOpen(null)} onSave={async (sides, done) => {
-        await there.save(open, sides);
+      {open && <EditTwin card={open} note={there.note(open)} typed={tidy(d.back)} onClose={() => setOpen(null)} onSave={async (changed, done) => {
+        await there.save(open, changed);
         setOpen(null);
         // What was typed is on that card now. Something else that was typed stays to be added.
         if (done) { set({ front: "", back: "", sent: undefined, from: undefined, page: undefined, keep: undefined }); setSaid(""); setTurn((n) => n + 1); }

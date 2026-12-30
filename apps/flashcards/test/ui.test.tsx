@@ -625,3 +625,31 @@ describe("a day to know a deck of one's own by", () => {
     await press("More"); expect(has("Set a day to know it by")).toBe(true);
   });
 });
+
+describe("a card that changes elsewhere while it is being edited", () => {
+  const agent = (input: object) => h.host.run(worker, "flashcards.cards.update.v1", input);
+  it("keeps what the Agent wrote on the side the person did not touch, from the deck and in a review", async () => {
+    await add("Italian", ["il pane"]);
+    const id = (await deck("Italian") as unknown as { id: string }[])[0]?.id;
+    await open(); await press(/^Italian/); await press(/^il pane/); await write("Front", "il pane fresco");
+    await agent({ deck: "Italian", card: id, back: "the bread" });
+    await press("Save card");
+    expect(await deck("Italian")).toMatchObject([{ front: "il pane fresco", back: "the bread" }]);
+    await press(/^Review 1 card/); await press("Show answer"); await key("e"); await write("Back", "fresh bread");
+    await agent({ deck: "Italian", card: id, front: "Il pane fresco!" });
+    await press("Save card");
+    expect(await deck("Italian")).toMatchObject([{ front: "Il pane fresco!", back: "fresh bread" }]);
+  });
+  it("takes a card that was opened from Add cards back only as far as the person changed it", async () => {
+    await add("Italian", ["il pane"]);
+    const id = (await deck("Italian") as unknown as { id: string }[])[0]?.id;
+    await open(); await press(/^Italian/); await press("Add cards"); await write("Front", "Il pane"); await write("Back", "a loaf"); await act(async () => { await new Promise((r) => setTimeout(r, 450)); });
+    await press("Open the card: il pane back"); await press("Put both on it");
+    await agent({ deck: "Italian", card: id, front: "il pane!" });
+    await press("Save card");
+    expect(await deck("Italian")).toMatchObject([{ front: "il pane!", back: "il pane back\na loaf" }]);
+    await agent({ deck: "Italian", card: id, front: "il pane, m." });
+    await press("Undo");
+    expect(await deck("Italian")).toMatchObject([{ front: "il pane, m.", back: "il pane back" }]);
+  });
+});

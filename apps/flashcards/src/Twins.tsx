@@ -43,10 +43,10 @@ export function Twins({ cards, who, onOpen }: { cards: readonly CardRow[]; who: 
 }
 
 /** The card that is there, to make it better rather than add a second one. `typed`: the answer the person had written so far. */
-export function EditTwin({ card, note, typed, onSave, onClose }: { card: CardRow; note?: string; typed: string; /** `done`: nothing the person typed is left out. */ onSave: (sides: Pair, done: boolean) => Promise<void>; onClose: () => void }) {
+export function EditTwin({ card, note, typed, onSave, onClose }: { card: CardRow; note?: string; typed: string; /** `done`: nothing the person typed is left out. */ onSave: (changed: Partial<Pair>, done: boolean) => Promise<void>; onClose: () => void }) {
   const other = typed !== "" && pairKey({ front: card.front, back: typed }) !== pairKey(card);
   return (
-    <EditCard card={card} sub={note} onClose={onClose} onSave={(sides) => onSave(sides, sides.back.includes(typed) || !other)} below={other ? (use) => (
+    <EditCard card={card} sub={note} onClose={onClose} onSave={(sides, changed) => onSave(changed, sides.back.includes(typed) || !other)} below={other ? (use) => (
       <section class="before" aria-label="What you wrote">
         <h3>What you wrote</h3>
         <div class="former">

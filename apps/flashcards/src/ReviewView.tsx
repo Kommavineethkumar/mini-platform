@@ -341,8 +341,8 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
       {paging && there && ways && <SetPage card={there} front={card.front} ways={ways} onClose={() => setPaging(false)} onSet={(now, undo) => { setPaging(false); tell(now ? "Saved. Others can open it from the answer." : "Removed.", undo); }} />}
       {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
       {choosing && <HowDialog deck={item.deckName} value={item.how ?? "flip"} onChoose={answerAs} onClose={() => setChoosing(false)} />}
-      {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides) => {
-        const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...sides });
+      {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides, changed) => {
+        const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...changed });
         team?.did(library?.decks.find((d) => d.id === item.deck)?.team?.id, "changed a card");
         setSitting(change(sitting, r.card));
         setEditing(false);
