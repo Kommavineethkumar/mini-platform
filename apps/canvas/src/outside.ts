@@ -28,11 +28,15 @@ export interface ReadBoardOutput { outline: string; changes: Change[]; note: str
 /** Who is calling: a key that no other caller has, and the name to draw under. */
 export interface Drawing { key: string; name: string }
 const tidyName = (v: string, max: number): string => [...v.replace(/[\p{C}\p{Z}]+/gu, " ").replace(/·/g, "-").trim()].slice(0, max).join("");
+/** The person who has Mini open, drawing themself. */
+const ME = "user:me";
+/** What a person draws themself on a board others see stands under their own name: "You" would be whoever reads it. */
+export const drawnByMe = (who: Drawing, name: string): Drawing | null => (who.key === ME ? { ...who, name: tidyName(name, MAX_NAME) || who.name } : null);
 export function whoDraws(actor: Actor | undefined): Drawing | null {
   if (actor?.kind === "external" && actor.agentId) return { key: `outside:${actor.agentId}`, name: tidyName(actor.name ?? "", MAX_NAME) || "An agent" };
   if (isAgentApp(actor)) return null; // its runs draw on their own chat's board (canvas.liveboard.apply.v1)
   if ((actor?.kind === "app" || actor?.kind === "agent") && actor.appId) return { key: `app:${actor.appId}`, name: tidyName(actor.appId.split(".").pop() ?? "", MAX_NAME) || "An app" };
-  return actor?.kind === "user" ? { key: "user:me", name: "You" } : null;
+  return actor?.kind === "user" ? { key: ME, name: "You" } : null;
 }
 
 export const boardName = (v: unknown): string => (typeof v === "string" && tidyName(v, MAX_BOARD)) || "main";

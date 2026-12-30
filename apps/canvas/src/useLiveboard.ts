@@ -21,7 +21,7 @@ import type { LiveFilm } from "./film";
 import { isLive, validNow } from "./run";
 import { isBox, type Doc, type DocOp, type ShapeId } from "./model";
 import { isAgentApp,
-  DRAW_ACTION, READ_BOARD_ACTION, boardName, changesOf, isOutsideTask, noteOn, outsideDoc, outsideTask, planDraw, sessionOf as sessionFor, whoDraws,
+  DRAW_ACTION, READ_BOARD_ACTION, boardName, changesOf, drawnByMe, isOutsideTask, noteOn, outsideDoc, outsideTask, planDraw, sessionOf as sessionFor, whoDraws,
   type DrawInput, type DrawOutput, type Drawing, type ReadBoardOutput,
 } from "./outside";
 
@@ -214,9 +214,10 @@ export class LiveboardEngine {
     return e ? outsideDoc(e, task) : this.docs.get(task);
   }
   /** The task that this agent draws on this board, and whose agent it is where others see the board. */
-  private outsideOf(who: Drawing, board: string): { task: string; owner?: string } {
-    const self = isChatBoard(this.canvas.name) ? undefined : this.canvas.scope.self;
-    return { task: outsideTask(who, board, self?.id), ...(self?.name ? { owner: self.name } : {}) };
+  private outsideOf(who: Drawing, board: string): { task: string; owner?: string; as: Drawing } {
+    const self = isChatBoard(this.canvas.name) ? undefined : this.canvas.scope.self, task = outsideTask(who, board, self?.id);
+    const person = self && drawnByMe(who, self.name);
+    return person ? { task, as: person } : { task, ...(self?.name ? { owner: self.name } : {}), as: who };
   }
 
   /** `canvas.board.draw.v1`, on this board. `ref` is how `apply` names it. */
@@ -226,10 +227,10 @@ export class LiveboardEngine {
     return run;
   }
   private async drawNow(input: DrawInput, who: Drawing, board: string, ref: ApplyInput["board"]): Promise<DrawOutput> {
-    const { task, owner } = this.outsideOf(who, board);
+    const { task, owner, as } = this.outsideOf(who, board);
     await this.next(() => this.look(task));
     const kit = await this.host().kit?.().catch(() => undefined);
-    const plan = planDraw(input, this.described(task), this.entry(task)?.edits, { who, task, now: this.now(), ...(kit ? { kit } : {}) });
+    const plan = planDraw(input, this.described(task), this.entry(task)?.edits, { who: as, task, now: this.now(), ...(kit ? { kit } : {}) });
     if ("guide" in plan) { const changes = changesOf(this.entry(task)?.edits); return { applied: false, guide: plan.guide, note: `Send "picture" as the guide describes it. ${noteOn(changes)}`, ...(changes.length ? { changes } : {}) }; }
     if ("problems" in plan) return { applied: false, problems: plan.problems, note: `Nothing was changed. Put this right and send it again. ${noteOn(changesOf(this.entry(task)?.edits))}`, changes: changesOf(this.entry(task)?.edits) };
     const out = await this.apply({ doc: outsideDoc(plan.entry, task, owner), resolve: plan.resolve, ...(ref ? { board: ref } : {}) });

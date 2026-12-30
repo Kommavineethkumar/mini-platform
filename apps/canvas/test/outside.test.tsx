@@ -155,6 +155,18 @@ describe("an agent from outside Mini", () => {
     expect(rows.at(-1)).toMatchObject({ agent: "Claude Code", status: "active" });
   });
 
+  it("draws what the person asked for themself under their name on the team's board, where “You” would be whoever reads it", { timeout: 30_000 }, async () => {
+    const out = await draw({ shared: true, title: "Desk plan", picture: PICTURE }, { kind: "user" });
+    expect(out.applied).toBe(true);
+    const row = join.net.room(LIVEBOARD_ROOM).log.flatMap((op) => (op.op === "set" && isTaskEntry(op.value) && op.value.title === "Desk plan" ? [op.value] : [])).at(-1);
+    const me = (mocks.collab as MiniCollab).scope().self?.name;
+    expect(me).toBeTruthy();
+    expect(row).toMatchObject({ agent: me });
+    expect(row).not.toHaveProperty("owner");
+    expect(JSON.stringify(join.net.log)).toContain(`${me} · Desk plan`);
+    expect(JSON.stringify(join.net.log)).not.toContain("You · Desk plan");
+  });
+
   it("does not draw while the lab is off, and says where to turn it on", async () => {
     mocks.settings = {};
     try { expect(await draw({ title: "x", picture: PICTURE })).toEqual({ applied: false, note: expect.stringContaining("Settings › Advanced › Labs") }); } finally { mocks.settings = { labsOutsideBoards: true }; }
