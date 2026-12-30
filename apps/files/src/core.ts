@@ -64,11 +64,24 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   }
   if (["md", "markdown"].includes(extension)) return { kind: "markdown", size, content: text, outline: text.split(/\r?\n/).filter((line) => /^#{1,6}\s/.test(line)).map((line) => line.replace(/^#{1,6}\s*/, "")).slice(0, 80) };
   if (extension === "json" || extension === "jsonc") {
-    try { const tree = JSON.parse(text); return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2), source: text }; }
+    try {
+      const tree = JSON.parse(text);
+      // A long id would be shown with other digits (12345678901234567891 as …68000): such a file is shown as it is written.
+      if (!numbersLoseDigits(text)) return { kind: "json", size, tree, content: JSON.stringify(tree, null, 2), source: text };
+      return { kind: "code", size, content: text, language: "JSON" };
+    }
     catch { return { kind: "code", size, content: text, language: "JSON" }; }
   }
   if (["html", "htm"].includes(extension)) return { kind: "html", size, source: text, content: text.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim() };
   return { kind: codeExt.has(extension) ? "code" : "text", size, content: text, ...(codeExt.has(extension) ? { language: extension.toUpperCase() } : {}) };
+}
+
+/** Whether a whole number in this JSON has more digits than a JavaScript number keeps. Digits inside words don't count. */
+function numbersLoseDigits(json: string): boolean {
+  if (!/\d{16}/.test(json)) return false;
+  for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g))
+    if (/^-?\d{16,}$/.test(token) && BigInt(token) !== BigInt(Number(token))) return true;
+  return false;
 }
 
 /** Rows of cells. It stops one row past `maxRows`, so the caller can tell that there are more. */

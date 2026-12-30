@@ -15,6 +15,12 @@ describe("safe previews", () => {
     expect(parseDelimited("", delimiter)).toEqual([]);
     expect(parseDelimited("heading\r\n", delimiter)).toEqual([["heading"]]);
   });
+  it("shows a JSON file with a long number as it is written, so its digits stay right", () => {
+    const text = '{"id":12345678901234567891,"n":1}';
+    expect(previewOf("a.json", text)).toEqual({ kind: "code", size: text.length, content: text, language: "JSON" });
+    // The same digits as words, and a long number that is held exactly, still fold as a tree.
+    expect(previewOf("b.json", '{"id":"12345678901234567891","\\"":9007199254740992}').kind).toBe("json");
+  });
   it("returns a Markdown outline and a formatted JSON tree", () => {
     expect(previewOf("guide.md", "# Start\nbody\n## Next\nmore")).toMatchObject({ kind: "markdown", outline: ["Start", "Next"] });
     expect(previewOf("data.json", '{"ok":true,"n":2}')).toMatchObject({ kind: "json", tree: { ok: true, n: 2 }, content: '{\n  "ok": true,\n  "n": 2\n}' });
