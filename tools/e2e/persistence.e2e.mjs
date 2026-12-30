@@ -95,6 +95,12 @@ async function until(what, fn, ms = 10000) {
 /** Capabilities that keep data somewhere (an app with none of these has nothing of its own to bring back). */
 const STORING = new Set(["storage.kv", "storage.person", "vault", "host.fs", "host.git", "checkpoints", "collab.messages", "portal.api"]);
 
+/** The memory limit as System Monitor shows it beside what Mini uses: "limit 2.5 GB". */
+async function limitShown(frame) {
+  const words = await frame.getByRole("list", { name: "Your limits" }).getByText(/^limit /).first().textContent({ timeout: 15000 });
+  return words.trim();
+}
+
 /** An app with no data of its own: the installed manifest asks for exactly `caps`, none of which stores anything. */
 const noData = (row, caps, where) => ({
   row, persisted: `nothing: no data of its own (${where})`, kind: "none",
@@ -594,6 +600,7 @@ const CASES = {
     row: "AP-90", persisted: "a Secure Note saved in Vault (the host's sealed vault through the `vault` capability)", kind: "vault", w: 1180, h: 760,
     // Vault's list and create are asked per use; the person allows each one in Requests.
     prepare({ host }) { return approveOnce(host, "dev.mini.vault"); },
+    // The row of the item, not the star beside it ("Favourite <name>").
     async create({ frame, host, reader }) {
       const name = token("Persisted note");
       await frame.getByRole("button", { name: /^(New item|Add first item)$/ }).first().click();
@@ -601,13 +608,13 @@ const CASES = {
       await frame.getByLabel("Name").fill(name);
       await frame.getByLabel("Secure note").fill(token("secret text"));
       await frame.getByRole("button", { name: "Save item" }).click();
-      await frame.getByRole("button", { name: new RegExp(name) }).waitFor();
+      await frame.getByRole("button", { name: new RegExp(`^${name}`) }).waitFor();
       await until("vault.widget.status.v1 to count the item", async () => JSON.stringify(await invoke(host, "vault.widget.status.v1")).includes("1 item"));
-      await (await reader()).frame.getByRole("button", { name: new RegExp(name) }).waitFor({ timeout: 10000 });
+      await (await reader()).frame.getByRole("button", { name: new RegExp(`^${name}`) }).waitFor({ timeout: 10000 });
       return { name };
     },
     async check({ frame }, { name }) {
-      await frame.getByRole("button", { name: new RegExp(name) }).click({ timeout: 10000 });
+      await frame.getByRole("button", { name: new RegExp(`^${name}`) }).click({ timeout: 10000 });
       // The secret itself never reaches the app ("Secrets stay in the vault"); the details show the item's metadata.
       const details = frame.getByRole("region", { name: "Item details" });
       await until("the item's details", async () => { const t = (await details.textContent()) ?? ""; return t.includes(name) && t.includes("Secure note"); });
@@ -648,7 +655,27 @@ const CASES = {
   "dev.mini.voice-island": hidden("AP-96", "dev.mini.voice-island", "Voice Island is retired: not in packages/.local/catalog.json (source folder removed; tools/pack-apps.mjs RETIRED_PACKAGE_IDS)"),
   "dev.mini.engine.chromium": noData("AP-09", ["shell.views"], "apps/browser-chromium/manifest.json:76, shell.views only"),
   "dev.mini.island": noData("AP-52", [], "apps/island/manifest.json:57 `\"capabilities\": []`"),
-  "dev.mini.sysmon": noData("AP-80", ["host.metrics"], "apps/sysmon/manifest.json:82, host.metrics only"),
+  "dev.mini.sysmon": {
+    row: "AP-80", persisted: "the limits the person set for Mini (storage.kv through the System Monitor worker)", kind: "storage.kv", w: 900, h: 900,
+    async create({ frame, host }) {
+      const limits = frame.getByRole("region", { name: "Limits" });
+      await limits.getByRole("button", { name: "Set limits…" }).click();
+      for (const other of ["Processor", "Disk"]) await limits.getByRole("checkbox", { name: other }).uncheck();
+      // Not the value that is suggested: that one could come back without having been kept.
+      const memory = limits.getByRole("slider", { name: "Memory limit" }), suggested = await memory.inputValue();
+      await memory.press("ArrowRight"); await memory.press("ArrowRight");
+      if ((await memory.inputValue()) === suggested) fail("the memory limit did not move");
+      await limits.getByRole("button", { name: "Turn on", exact: true }).click();
+      const shown = await limitShown(frame);
+      await until("sysmon.limits.v1 to say that limits are on", async () => (await invoke(host, "sysmon.limits.v1")).on === true);
+      return { shown };
+    },
+    async check({ frame }, { shown }) {
+      const now = await limitShown(frame);
+      if (now !== shown) fail(`the memory limit came back as ${now}, not ${shown}`);
+      if ((await frame.getByRole("list", { name: "Your limits" }).getByRole("listitem").count()) !== 1) fail("a limit that was left out came back");
+    },
+  },
 };
 
 async function runCase(app, c) {
