@@ -3,7 +3,7 @@ import { Banner, Button, Field, Icon, Pill, Select, TextArea, Toggle } from "@mi
 import { BLUEPRINTS, blueprint } from "../core/blueprints";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, LEAST_PRIVILEGE, review, takesFolders, takesHosts, usedCapabilities } from "../core/capabilities";
 import { parseHosts, patchCapability, toggleCapability, toggleSurface } from "../core/edit";
-import { appCapabilities } from "../core/generate";
+import { appCapabilities, describes } from "../core/generate";
 import { isReservedId, surfaceTitle, suggestId } from "../core/validate";
 import type { Draft, Issue, SurfaceId } from "../core/types";
 import { useTouch } from "../core/touch";
@@ -57,7 +57,7 @@ export function Details({ draft, set, issues }: { draft: Draft; set: Set; issues
   return (
     <div class="stack">
       <Field label="Name" value={draft.name} onInput={(v) => set({ ...draft, name: v })} error={err("name")} />
-      <TextArea label="Description" rows={3} value={draft.description} onInput={(v) => set({ ...draft, description: v })} />
+      <TextArea label="Description" rows={3} value={describes(draft)} onInput={(v) => set({ ...draft, description: v })} />
       <details class="more" open={technical} onToggle={(e) => setTechnical((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Technical details</summary>
       <div class="stack">

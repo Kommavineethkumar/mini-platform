@@ -148,7 +148,7 @@ export const manifestJson = (d: Draft) => `${JSON.stringify(draftToManifest(d), 
  * What Mini says the app is, at install and in the Library. An app made in the chat starts from a blueprint's draft; until the
  * person writes a description of their own, the app's own one stands, not the blueprint's ("A focus timer with a notes box…").
  */
-function describes(d: Draft): string {
+export function describes(d: Draft): string {
   const own = d.app?.header.description.trim();
   return own && d.description === blueprint(d.blueprint).draft.description ? own : d.description;
 }

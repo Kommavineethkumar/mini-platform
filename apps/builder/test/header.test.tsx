@@ -12,7 +12,7 @@ import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import type { WorkshopStore } from "../src/core/workshopStore";
-import { App, type Host } from "../src/ui/App";
+import { App, type Host, type Pane } from "../src/ui/App";
 import { moreRows } from "../src/ui/Header";
 
 const header: AppHeader = { name: "Tally", description: "Count things.", icon: "check", permissions: [] };
@@ -63,9 +63,9 @@ const pickRow = (label: string) => act(async () => {
   [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].find((b) => b.textContent?.trim() === label)?.click();
 });
 
-async function mount(over: Partial<Host> = {}, draft?: Draft) {
+async function mount(over: Partial<Host> = {}, draft?: Draft, forceOpen?: Pane) {
   const initial = draft ?? await appDraft();
-  await act(async () => { render(h(App, { initial, host: host(over) }), root); });
+  await act(async () => { render(h(App, { initial, host: host(over), ...(forceOpen ? { forceOpen } : {}) }), root); });
   await settle();
 }
 
@@ -215,6 +215,32 @@ describe("More menu", () => {
     await settle();
     const side = [...root.querySelectorAll(".bd-side button")].map((b) => b.textContent ?? "");
     for (const pane of ["Home widget", "Check before sharing", "What it can access", "Export the project"]) expect(side.some((t) => t.includes(pane)), pane).toBe(true);
+  });
+
+  it("the studio's pages are about the app itself, never about the template its draft started from", async () => {
+    await mount();
+    await openMore();
+    await pickRow("Code");
+    await settle();
+    const side = () => [...root.querySelectorAll<HTMLButtonElement>(".bd-side button")];
+    const open = async (name: string) => { await act(async () => { side().find((b) => b.textContent?.startsWith(name))?.click(); }); await settle(); };
+    // The page itself, and not the focus timer's files: typing there changed nothing in the app.
+    expect(root.querySelector('[aria-label="index.html, read only"]')?.textContent).toBe(page("Two"));
+    expect(root.querySelector(".bd-body")?.textContent).not.toContain("defineWorker");
+    // The page of blocks can't hold an app from the chat: each press there threw.
+    expect(side().map((b) => b.textContent)).not.toContain("Edit the page");
+    await open("Set up your app");
+    await until(() => root.querySelector<HTMLTextAreaElement>(".bd-cols textarea") !== null, "the page to set it up");
+    expect(root.querySelector<HTMLTextAreaElement>(".bd-cols textarea")?.value).toBe("Count things.");
+    expect(root.querySelector(".bd-cols")?.textContent).not.toContain("Focus timer");
+    await open("Home widget");
+    expect(root.querySelector(".bd-body")?.textContent).toContain("made in the chat");
+  });
+
+  it("a link to the page of blocks says where an app from the chat is changed", async () => {
+    await mount({}, undefined, "visual");
+    expect(root.querySelector('[aria-label="Visual studio"]')).toBeNull();
+    expect(root.querySelector(".bd-body")?.textContent).toContain("This app is changed in the chat");
   });
 
   const paneRows: [string, string][] = [

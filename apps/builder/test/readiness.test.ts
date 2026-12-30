@@ -1,5 +1,6 @@
 // Readiness and least privilege: the score, each check, and the colour scan behind one of them.
 import { describe, expect, it } from "vitest";
+import { commit, withApp } from "../src/core/app/history";
 import { BLUEPRINTS, draftOf } from "../src/core/blueprints";
 import { hardcodedColors } from "../src/core/css";
 import { patchCapability, setFile, toggleCapability, toggleSurface } from "../src/core/edit";
@@ -19,6 +20,19 @@ describe("readiness score", () => {
     expect(r.label).toBe("Ready");
     const all = readiness({ ...draftOf(id), surfaces: [...BLUEPRINTS.find((b) => b.id === id)!.offers] });
     expect(all.checks.filter((c) => c.status === "fail")).toEqual([]);
+  });
+
+  it("judges an app made in the chat by its own page and manifest, not by the files of the template its draft started from", async () => {
+    const html = `<!doctype html><html lang="en"><head><title>Orders</title></head><body><h1>Orders</h1><ul id="list"></ul>
+<script type="application/json" data-mini-tables>{"orders":{"one":"order","title":"who","fields":{"who":"text!","paid":"yesno"}}}</script>
+<script>document.getElementById("list").textContent = mini.table("orders").all().length;</script></body></html>`;
+    const d = withApp(draftOf("focus"), await commit(undefined, { html, header: { name: "Orders", description: "Orders.", icon: "list", permissions: ["storage.kv"] }, ask: "Orders", status: "done", reply: "", at: 1 }));
+    // Its records are actions and a widget that Builder answers itself.
+    expect((draftToManifest(d).actions as unknown[]).length).toBeGreaterThan(3);
+    const r = readiness(d);
+    expect(r.checks.filter((c) => c.status !== "pass").map((c) => c.detail)).toEqual([]);
+    expect(r.score).toBe(100);
+    expect(r.checks.map((c) => c.id)).toContain("caps.wide");
   });
 
   it("has seven checks, drops with each problem and never goes below zero", () => {

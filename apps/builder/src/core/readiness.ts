@@ -3,7 +3,7 @@
 import { blueprint, partsOf } from "./blueprints";
 import { capabilityName, review, usedCapabilities, writesFiles } from "./capabilities";
 import { hardcodedColors } from "./css";
-import { draftToManifest } from "./generate";
+import { appCapabilities, draftToManifest } from "./generate";
 import type { CapDraft, Draft, Fix } from "./types";
 import { checkWidgetDef, type WidgetDef } from "./widget";
 
@@ -39,6 +39,9 @@ function handlerBody(worker: string, id: string): string {
   return next < 0 ? rest : rest.slice(0, next);
 }
 
+/** What Builder itself sees to in an app made in the chat. */
+const FROM_ITS_PAGE: ReadonlySet<ReadinessCheck["id"]> = new Set(["caps.unused", "handlers.parity", "styles.tokens"]);
+
 export interface ReadinessInput {
   manifest: { actions?: any[]; widgets?: any[]; views?: any[] };
   capabilities: CapDraft[];
@@ -47,6 +50,11 @@ export interface ReadinessInput {
   styles: string;
   /** Handlers the worker may carry for a surface that is switched off: not counted as strays. */
   knownActions?: string[];
+  /**
+   * An app made in the chat. Builder reads what it asks for from its page and writes its worker when it packs the app, so these agree
+   * by themselves and are not checked. A fix would change the template it started from, so none is offered.
+   */
+  made?: boolean;
 }
 
 export function checkReadiness(i: ReadinessInput): Readiness {
@@ -55,7 +63,9 @@ export function checkReadiness(i: ReadinessInput): Readiness {
   const hasView = Array.isArray(i.manifest.views) && i.manifest.views.length > 0;
   const code = hasView ? [i.worker, i.view] : [i.worker];
   const checks: ReadinessCheck[] = [];
-  const add = (id: ReadinessCheck["id"], title: string, fails: string[], warns: string[], pass: string, fix?: Fix) => {
+  const add = (id: ReadinessCheck["id"], title: string, fails: string[], warns: string[], pass: string, repair?: Fix) => {
+    if (i.made && FROM_ITS_PAGE.has(id)) return;
+    const fix = i.made ? undefined : repair;
     const items = [...fails, ...warns];
     checks.push({ id, title, status: fails.length ? "fail" : warns.length ? "warn" : "pass", detail: items.length === 0 ? pass : items.length === 1 ? items[0] : `${items.length} things to look at.`, items: items.length > 1 ? items : [], ...(fix && items.length ? { fix } : {}) });
   };
@@ -99,8 +109,8 @@ export function checkReadiness(i: ReadinessInput): Readiness {
     const a = actions.find((x) => x?.id === w.action);
     if (!a) wFail.push(`The widget ${w.id} names ${w.action}, which is not one of the app's actions.`);
     else if (a.sideEffect !== "none") wFail.push(`${w.action} feeds the widget ${w.id}, so its sideEffect must be none.`);
-    if (a && !handlers.includes(w.action)) wFail.push(`The widget ${w.id} has no handler: the worker does not answer ${w.action}.`);
-    else if (a && !/\bkind\s*:/.test(handlerBody(i.worker, w.action))) wWarn.push(`The handler for ${w.action} does not return a kind, so the Dashboard cannot draw the widget ${w.id}.`);
+    if (a && !i.made && !handlers.includes(w.action)) wFail.push(`The widget ${w.id} has no handler: the worker does not answer ${w.action}.`);
+    else if (a && !i.made && !/\bkind\s*:/.test(handlerBody(i.worker, w.action))) wWarn.push(`The handler for ${w.action} does not return a kind, so the Dashboard cannot draw the widget ${w.id}.`);
     for (const d of checkWidgetDef(w)) (d.severity === "error" ? wFail : wWarn).push(`Widget ${w.id}: ${d.message}`);
   }
   add("widgets.parity", "Every widget has a handler that returns widget data", wFail, wWarn, widgets.length ? `${widgets.length === 1 ? "The widget has" : `All ${widgets.length} widgets have`} a handler and a valid preview.` : "There are no widgets.");
@@ -123,6 +133,8 @@ export function checkReadiness(i: ReadinessInput): Readiness {
 
 /** The readiness of a draft as it would be exported. */
 export function readiness(d: Draft): Readiness {
+  // Its own files are the template's it started from: they are not in the app.
+  if (d.app) return checkReadiness({ manifest: draftToManifest(d), capabilities: appCapabilities(d.app), worker: "", view: d.app.html, styles: "", made: true });
   const b = blueprint(d.blueprint);
   const every = partsOf({ ...d, surfaces: [...b.offers] }).flatMap((p) => (p.actions ?? []) as { id: string }[]).map((a) => a.id);
   return checkReadiness({ manifest: draftToManifest(d), capabilities: d.capabilities, worker: d.files.worker, view: d.files.view, styles: d.files.styles, knownActions: every });

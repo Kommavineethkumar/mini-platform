@@ -205,10 +205,11 @@ const PANE_TITLE: Record<Pane, string> = { compose: "Set up your app", code: "Co
 /**
  * The side list, everyday pages first and the ones for developers under their own heading (docs/dev/SIMPLE_FIRST.md). The bot page
  * waits for an app with a bot (turn Bot on under Where it shows up), and the reviews are an everyday page only in an organisation project.
+ * An app made in the chat (`made`) has no page of blocks: it is changed there and under Edit.
  */
-function sideTools(at: { bot: boolean; workshop: boolean; org: boolean; pane: Pane }): { everyday: Pane[]; dev: Pane[] } {
+function sideTools(at: { made: boolean; bot: boolean; workshop: boolean; org: boolean; pane: Pane }): { everyday: Pane[]; dev: Pane[] } {
   const reviews = at.workshop || at.pane === "workshop";
-  const everyday: Pane[] = ["compose", "visual", "widget"];
+  const everyday: Pane[] = at.made ? ["compose", "widget"] : ["compose", "visual", "widget"];
   if (at.bot || at.pane === "bot") everyday.push("bot");
   everyday.push("readiness", "problems", "ship");
   if (reviews && at.org) everyday.push("workshop");
@@ -1001,6 +1002,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const better = useMemo(() => (showReadiness ? improvements(settled) : null), [settled, showReadiness]);
   const offered = useMemo(() => (showWidget || showBot ? previewTabs(settled) : []), [settled, showWidget, showBot]);
   const manifestText = useMemo(() => (showCode && lens === "manifest" ? manifestJson(settled) : ""), [settled, showCode, lens]);
+  // The Code page shows these and takes no typing: the manifest, and the page of an app made in the chat (its files are the template's).
+  const onlyRead = lens === "manifest" ? { name: "manifest.json", text: manifestText, copy: "Copy manifest", says: "Built from your choices. It is what Mini reads." }
+    : draft.app ? { name: "index.html", text: draft.app.html, copy: "Copy code", says: "The app's page. Change it in the chat, or by hand under Edit." } : null;
   const onFix = useCallback((f: Fix) => {
     const next = applyFix(draft, f);
     fixed.current = next;
@@ -1083,7 +1087,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
   const step = (dir: "undo" | "redo") => { switchSeq.current += 1; const d = history.current[dir](); currentDraft.current = d; edited.current = true; setDraft(d); };
-  const tools = sideTools({ bot: draft.surfaces.includes("bot"), workshop: hasWorkshop, org: Boolean(host.inProject), pane });
+  const tools = sideTools({ made: Boolean(draft.app), bot: draft.surfaces.includes("bot"), workshop: hasWorkshop, org: Boolean(host.inProject), pane });
   const sideRef = useRef<HTMLElement>(null);
   useEdgeCue(sideRef, pane, !atStart && !working);
   // Another tool is another page: it opens at its top, not where the last one was scrolled to.
@@ -3469,7 +3473,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           </div>
           <div class="bd-act">
             {draft.app && !(showCompose && noCode && host.model) && <Button onClick={() => setWorking(true)}>Back to chat</Button>}
-            {pane === "code" && lens === "build" && (
+            {pane === "code" && lens === "build" && !draft.app && (
               <>
                 {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>{formatShortcut("Mod+S")}</Kbd></Chip></span>}
                 <Button onClick={save}>Save</Button>
@@ -3507,7 +3511,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <Loading />)
-            : <DraftBar quiet={pane !== "compose"} draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
+            : <DraftBar quiet={pane !== "compose" || Boolean(draft.app)} draft={draft} ask={host.ask ?? null} initial={host.prefill} onApply={applyDrafted}
                 extra={talkLab || sentenceLab || rapidLab || fanOutLab ? (
                   <>
                     {fanOutLab && <Button onClick={() => { setFanSaid(""); setTalking(false); setSentencing(false); setRapiding(false); setFanning(true); }}>Fan out</Button>}
@@ -3554,7 +3558,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             </p>
           )}
 
-          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} pour={pourOn} />}
+          {pane === "visual" && draft.app && <EmptyPanel title="This app is changed in the chat" body="Say what should change, or press Edit above the app to change a part by hand." action={{ label: "Back to chat", onClick: () => setWorking(true) }} />}
+          {pane === "visual" && !draft.app && <VisualStudio draft={draft} set={update} store={host.store} actions={loadedActions} onPreview={() => setPane("code")} pour={pourOn} />}
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
@@ -3567,13 +3572,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               {composeMod ? (
                 <>
                   <div class="bd-col">
-                    <div class="panel">
+                    {!draft.app && <div class="panel">
                       <div class="ph"><h2 class="cap-t">Template</h2><span class="grow" /><Button size="sm" onClick={() => { setMakerStart(null); fromStart.current = false; setStarting(true); }}>New…</Button></div>
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
                       <ul class="hl" aria-label="What this template does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
-                    </div>
+                    </div>}
                     <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={update} issues={issues} /></div>
-                    <div class="panel"><h2 class="cap-t">Where it shows up</h2><composeMod.Surfaces draft={draft} set={update} /></div>
+                    {!draft.app && <div class="panel"><h2 class="cap-t">Where it shows up</h2><composeMod.Surfaces draft={draft} set={update} /></div>}
                   </div>
                   <div class="bd-col">
                     <div class="panel">
@@ -3586,7 +3591,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   <div class="bd-col">
                     <div class="panel">
                       <div class="ph"><h2 class="cap-t">What it can access</h2></div>
-                      <composeMod.Permissions draft={draft} set={update} />
+                      {!draft.app && <composeMod.Permissions draft={draft} set={update} />}
                       <composeMod.ReviewCard draft={draft} />
                     </div>
                     <div class="row-gap"><span class="grow" /><Button size="sm" onClick={() => setPane("ship")}>Export a copy…</Button></div>
@@ -3622,16 +3627,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                   <span class="grow" />
                   <Segmented<Lens> label="Show" value={lens} onChange={setLens} items={[{ value: "build", label: "Code" }, { value: "manifest", label: "Manifest" }]} />
                 </div>
-                {lens === "build"
-                  ? (codeMod
-                    ? <codeMod.CodeEditor draft={draft} set={update} issues={issues} file={file} onFile={setFile} />
-                    : <Loading what="Loading editor…" />)
-                  : (
+                {onlyRead
+                  ? (
                     <div class="editor">
-                      <div class="ed-bar"><span class="muted">Built from your choices. It is what Mini reads.</span><CopyButton text={() => manifestText} label="Copy manifest.json" word="Copy manifest" /></div>
-                      <pre class="code mono ro" tabIndex={0} aria-label="manifest.json, read only">{manifestText}</pre>
+                      <div class="ed-bar"><span class="muted">{onlyRead.says}</span><CopyButton text={() => onlyRead.text} label={`Copy ${onlyRead.name}`} word={onlyRead.copy} /></div>
+                      <pre class="code mono ro" tabIndex={0} aria-label={`${onlyRead.name}, read only`}>{onlyRead.text}</pre>
                     </div>
-                  )}
+                  )
+                  : codeMod
+                    ? <codeMod.CodeEditor draft={draft} set={update} issues={issues} file={file} onFile={setFile} />
+                    : <Loading what="Loading editor…" />}
                 {draft.app?.lastReply !== undefined && (
                   <details class="bd-last">
                     <summary>Last reply</summary>
@@ -3647,7 +3652,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             </div>
           )}
 
-          {showWidget && (offered.includes("widget")
+          {showWidget && (draft.app
+            ? <EmptyPanel title="Its widget is made in the chat" body="Say what the Dashboard should show of this app. About this app lists what it shows there now." action={{ label: "Back to chat", onClick: () => setWorking(true) }} />
+            : offered.includes("widget")
             ? <div class="panel"><WidgetDesigner draft={draft} set={update} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <Loading what="Loading preview…" />}</div>
             : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a template that does in Set up your app.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
 
