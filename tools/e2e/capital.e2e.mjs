@@ -5,6 +5,7 @@ import { check, done, setup } from "./lib.mjs";
 
 const t = await setup();
 try {
+  if (t.host.install) await t.host.install("dev.mini.focus"); // keeps the time of an hour that is worked on
   // Mid-morning, whatever the clock says: late in the evening the form offers tomorrow, which is not on today's timeline.
   const morning = new Date(); morning.setHours(10, 13, 0, 0);
   const {page, frame} = await t.open("dev.mini.capital", {w:320, onPage: p => { void p.clock.setFixedTime(morning); }});
@@ -17,6 +18,19 @@ try {
     await frame.getByLabel("What happened").fill("Wrote a plan");
     await frame.getByRole("button", {name:"Save close-out"}).click();
     await frame.locator("article", {hasText:"Write a plan"}).getByText(/^Closed · /).waitFor();
+  });
+  await check("the close-out's two marks and the page of an hour fit a narrow pane", async () => {
+    await frame.getByRole("button", {name:"Change Write a plan"}).click();
+    const marks = await frame.locator(".close-form").evaluate(form => [...form.querySelectorAll("[role=radiogroup]")].map(e => { const {left, right, top, bottom} = e.getBoundingClientRect(); return {left, right, top, bottom, edge: form.getBoundingClientRect().right}; }));
+    assert.equal(marks.length, 2);
+    assert.ok(marks[0].bottom <= marks[1].top || marks[0].right <= marks[1].left, `Value lies over Focus: ${JSON.stringify(marks)}`);
+    for (const m of marks) assert.ok(m.right <= m.edge + 1, `a mark leaves the form: ${JSON.stringify(m)}`);
+    await frame.getByRole("button", {name:"Cancel", exact:true}).click();
+    await frame.locator("#intention").fill("Sort the photos");
+    await frame.getByRole("button", {name:"Start now"}).click();
+    await frame.getByRole("button", {name:"Back to Today"}).waitFor();
+    assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page of an hour scrolls sideways");
+    await frame.getByRole("button", {name:"Back to Today"}).click();
   });
   await check("renders weekly patterns", async () => {
     await frame.getByRole("button", {name:"7-day patterns"}).click();
