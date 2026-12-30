@@ -1766,7 +1766,7 @@ export function App() {
     before.forEach((t, i) => {
       const now = next[i];
       if (!now || now === t) return;
-      saver.discard(ws, t.path); store.created(ws, now.path);
+      store.created(ws, now.path);
       changes.renamed(t.path, now.path); grid.renamed(t.path, now.path); two.renamed(t.path, now.path);
       seamFollow.current.rename(t.path, now.path); fileRefs.current.rename(t.path, now.path);
       if (crlf.current.delete(t.path)) crlf.current.add(now.path);
@@ -1786,7 +1786,12 @@ export function App() {
     const seq = contextSeq.current;
     before.forEach((t, i) => {
       const now = next[i];
-      if (!core || !now || now === t || now.kind !== "text") return;
+      if (!now || now === t) return;
+      // The draft under the old name goes once there is one under the new.
+      const src = isEdited(now.path) ? draftSource(ws, now.path) : null;
+      if (src) { store.save(ws, now.path, src.text, src.mtime, src.external, src.base); void store.confirmed(ws, now.path, src.text).then((kept) => { if (kept) saver.discard(ws, t.path); }); }
+      else saver.discard(ws, t.path);
+      if (!core || now.kind !== "text") return;
       indents.now()?.renamed(t.path, now.path);
       if (now.lang !== t.lang) indents.now()?.again(now.path, stateOf(now.path)?.doc.toString() ?? "", now.lang);
       // Another ending can be another language, and prose wraps where code does not.

@@ -369,3 +369,16 @@ it("saves the draft over the disk version once both were compared, and Undo stil
   await undo();
   expect(text()).toBe("newer\n");
 });
+
+it("always has a draft of the unsaved text while the file is renamed", async () => {
+  await open("notes.txt"); await type("mine"); await wait(700);
+  vi.mocked((await import("@mini/sdk")).mini).call = vi.fn(async () => { host.disk["plan.txt"] = host.disk["notes.txt"] ?? ""; delete host.disk["notes.txt"]; return { from: "notes.txt", path: "plan.txt" }; }) as never;
+  const drafts = () => Object.entries(host.kv).filter(([k]) => k.startsWith("mini.editor.fileDraft.v2:")).map(([k, v]) => [k.slice(25), (v as { text: string }).text]);
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true })); }); await flush();
+  await field("plan.txt");
+  const seen = new Set<number>(), look = setInterval(() => seen.add(drafts().length), 1);
+  await pressDialog("Rename"); await wait(100);
+  clearInterval(look);
+  expect(drafts()).toEqual([["plan.txt", "one\nmine"]]);
+  expect(seen.has(0)).toBe(false);
+});
