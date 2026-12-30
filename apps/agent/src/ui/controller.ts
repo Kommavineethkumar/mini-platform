@@ -1265,6 +1265,7 @@ export class Controller {
     this.cancelStreamRedraw();
     const chips = "attachments" in patch && patch.attachments !== this.state.attachments;
     if ("failedSend" in patch) this.failedSendGen++;
+    if ("convs" in patch) this.listRev++;
     this.state = { ...this.state, ...patch };
     const loss = this.imageLoss.size ? this.imageLoss.get(this.shownRec() ?? "") : undefined;
     const review = this.reviewedDrafts.get(this.shownRec() ?? "");
@@ -1352,7 +1353,7 @@ export class Controller {
     let [convs] = await Promise.all([
       // Listed only after interrupted runs are marked: a list read before that still shows them as running, and
       // `refreshInterrupted` rightly will not replace a list this load is about to set.
-      this.refreshInterrupted().then(() => this.store.listConversations().catch(() => undefined)),
+      this.refreshInterrupted().then(() => this.readList().catch(() => undefined)),
       this.loadModels(),
       this.loadActions(),
       this.loadSkills(),
@@ -3300,7 +3301,7 @@ export class Controller {
         editConv: (fn, id) => this.editConv(fn, id), getRun: (id) => this.store.getRun(id), saveRun: (run) => this.store.saveRun(run),
         runOptions: (chat) => this.runOptions(chat), draft: (chat) => this.draftOf(chat),
         clearBox: (chat, text) => { this.saveDraft(chat, ""); this.set({ attachments: [], takeBack: { text, n: (this.state.takeBack?.n ?? 0) + 1 } }); },
-        refreshChats: async () => { this.set({ convs: await this.store.listConversations() }); }, open: (id) => this.open(id, undefined, { fresh: true }),
+        refreshChats: async () => { this.set({ convs: await this.readList() }); }, open: (id) => this.open(id, undefined, { fresh: true }),
         switchBranch: (id) => this.switchChatBranch(id), setModel: (model) => this.setModel(model), send: (text) => this.send(text, { literal: true, attachments: [], asked: true }),
       });
       return await act(this.answersLoaded);
@@ -11486,16 +11487,30 @@ export class Controller {
     if (workspace !== hostWorkspace) return;
     const reading = { phase: "checking" } as const;
     this.set({ chatListRead: reading });
-    const convs = await this.store.listConversations().catch(() => undefined);
+    const convs = await this.readList().catch(() => undefined);
     if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace ||
         this.state.chatListRead !== reading) return;
     if (convs) this.set({ convs, chatListRead: undefined });
     else this.set({ chatListRead: { phase: "unavailable" } });
   }
 
+  /** Counts every change to the chat list on screen (`set`), for `readList`. */
+  private listRev = 0;
+  /**
+   * The chat list as stored now. One whose read began before a chat was made, changed or deleted here is older than what is on
+   * screen: shown, it would bring a deleted chat back or take a new one away. It is read again instead.
+   */
+  private async readList(): Promise<ConversationSummary[]> {
+    for (let tries = 0; ; tries++) {
+      const rev = this.listRev;
+      const convs = await this.store.listConversations();
+      if (rev === this.listRev || tries >= 3 || this.disposed) return convs;
+    }
+  }
+
   private async refreshList() {
     const workspace = this.selWorkspace, hostWorkspace = this.mini.context?.workspace;
-    const convs = await this.store.listConversations().catch(() => undefined);
+    const convs = await this.readList().catch(() => undefined);
     if (this.disposed || this.selWorkspace !== workspace || this.mini.context?.workspace !== hostWorkspace) return undefined;
     if (convs) this.set({ convs, chatListRead: undefined });
     void this.completeMoved(convs);
@@ -11869,12 +11884,12 @@ export class Controller {
       this.tasksChanged(); // an open Tasks view still follows the other chats' runs
       // A chat Remote just started still shows up in the list (the open chat is not switched away from a run of this view).
       if (this.expectingRemote()) {
-        const convs = await this.store.listConversations().catch(() => undefined);
+        const convs = await this.readList().catch(() => undefined);
         if (convs && JSON.stringify(convs) !== JSON.stringify(this.state.convs)) this.set({ convs });
       }
       return true; // the open chat streams in through events
     }
-    const convs = await this.store.listConversations().catch(() => undefined);
+    const convs = await this.readList().catch(() => undefined);
     if (!convs) return changed;
     const listChanged = JSON.stringify(convs) !== JSON.stringify(this.state.convs);
     if (listChanged) this.set({ convs });

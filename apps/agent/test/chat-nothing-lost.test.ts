@@ -223,3 +223,32 @@ it("deleting a chat takes its helpers' reports and its task graphs with it, and 
   expect([...kv.data].filter(([, v]) => JSON.stringify(v)?.includes("gift for Ana")).map(([key]) => key)).toEqual([]);
   expect([...kv.data.keys()].filter((k) => k.startsWith("task-graph:") || k.startsWith("child-result:"))).toHaveLength(2);
 });
+
+it("a list read that began before a chat was deleted, or made, does not undo that on screen", async () => {
+  const { c, id } = await chat();
+  /** The next list read answers only when told, with the list as it was when it was asked. */
+  const slow = () => {
+    const read = c.store.listConversations.bind(c.store);
+    let go!: () => void;
+    const gate = new Promise<void>((r) => { go = r; });
+    c.store.listConversations = async () => { c.store.listConversations = read; const was = await read(); await gate; return was; };
+    return go;
+  };
+  let answer = slow();
+  let listing = c.chatsChanged();
+  await wait();
+  c.newChat();
+  await c.send("A second chat");
+  await c.session.idle();
+  const second = c.state.conv?.id;
+  answer();
+  await listing;
+  expect(c.state.convs.map((x) => x.id)).toEqual([second, id]);
+  answer = slow();
+  listing = c.chatsChanged();
+  await wait();
+  await c.remove(id);
+  answer();
+  await listing;
+  expect(c.state.convs.map((x) => x.id)).toEqual([second]);
+});
