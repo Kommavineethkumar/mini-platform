@@ -13,7 +13,7 @@
   font-size: var(--fs-body);
   transform-origin: var(--tip-notch, 50%) 0;
   animation: creative-tip-in var(--dur-slow) var(--ease-pop) both;
-  transition: opacity var(--dur-base) var(--ease);
+  transition: opacity var(--dur-base) var(--ease), visibility var(--dur-base);
 }
 .creative-tip[data-side="above"] { transform-origin: var(--tip-notch, 50%) 100%; }
 /* The notch: a small square turned to a point, under the bubble's edge, at the control's centre. */
@@ -24,7 +24,7 @@
 }
 .creative-tip[data-side="above"]::before { top: auto; bottom: calc(-1 * var(--sp-1)); box-shadow: 1px 1px 0 0 var(--line); }
 /* Something else has the person's attention (a menu, a card on screen): the tip waits out of the way. */
-.creative-tip.resting { opacity: 0; pointer-events: none; }
+.creative-tip.resting { opacity: 0; visibility: hidden; pointer-events: none; }
 
 .creative-tip .tip-body { display: flex; align-items: flex-start; gap: var(--sp-25); }
 .creative-tip .tip-text { margin: 0; line-height: var(--lh); text-wrap: pretty; }

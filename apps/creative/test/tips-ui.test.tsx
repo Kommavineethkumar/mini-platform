@@ -122,6 +122,24 @@ describe("tips while you learn", () => {
     expect(kept()?.done).toContain("add");
   });
 
+  it("waits out of sight while a menu is open: no ring without its tip, and nothing following the control", async () => {
+    await open({ labsTips: true });
+    await wait(TIP_FIRST_MS + 1000);
+    expect(root.querySelector("[data-tip-lit]")).not.toBeNull();
+    const more = () => root.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]');
+    await click(more());
+    await wait(100);
+    expect(tip()?.classList.contains("resting")).toBe(true);
+    expect(root.querySelector("[data-tip-lit]")).toBeNull();
+    const frames = vi.spyOn(globalThis, "requestAnimationFrame");
+    await wait(500);
+    expect(frames).not.toHaveBeenCalled();
+    await click(more());
+    await wait(100);
+    expect(tip()?.classList.contains("resting")).toBe(false);
+    expect(root.querySelector(".lane-add textarea[data-tip-lit]")).not.toBeNull();
+  });
+
   it("never teaches what the person already did", async () => {
     await open({ labsTips: true }, [cardRow("c1", "Hack week", 1)]);
     await wait(TIP_FIRST_MS + 1000);

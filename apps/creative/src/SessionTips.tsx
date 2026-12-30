@@ -294,9 +294,16 @@ export function SessionTips({ root, ready, readonly, board, entries, me, live, r
     return () => clearTimeout(t);
   }, [shown?.phase]);
 
+  // While something else has the person's attention the tip waits out of sight, and its control is not ringed for it.
+  const resting = busy && shown?.phase === "in";
+  useEffect(() => {
+    if (shown?.phase !== "in") return;
+    if (resting) unlight(); else anchor.current?.setAttribute("data-tip-lit", "");
+  }, [resting, shown?.id, shown?.phase]);
+
   // Follow the control as the board scrolls and moves; a control that leaves the screen takes its tip with it.
   useLayoutEffect(() => {
-    if (!shown || shown.phase === "out") return;
+    if (!shown || shown.phase === "out" || resting) return;
     let frame = 0;
     let lost = 0;
     const place = () => {
@@ -315,7 +322,7 @@ export function SessionTips({ root, ready, readonly, board, entries, me, live, r
     };
     place();
     return () => cancelAnimationFrame(frame);
-  }, [shown?.id, shown?.phase === "out", finish]);
+  }, [shown?.id, shown?.phase === "out", resting, finish]);
 
   const close = () => {
     // Keep the keyboard somewhere sensible if it was on the tip.
@@ -323,7 +330,6 @@ export function SessionTips({ root, ready, readonly, board, entries, me, live, r
     finish("out");
   };
   const off = () => { close(); writeTips(setTipsOff(readTips(), true)); onSaid?.(TIPS_OFF_SAID); };
-  const resting = busy && shown?.phase === "in";
   // The polite line stays in the page, so a tip's words are heard as they arrive.
   return (
     <>
