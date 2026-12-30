@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // "Reword what you choose" (labs) in the Notes view, over a stand-in model: off, on and flipped while open; what is sent and when;
 // corrections one by one; taking, adding below, asking again and leaving; writing elsewhere meanwhile; Stop, refusals, view only.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -36,6 +36,8 @@ document.body.append(host);
 const NOTE = "# Open studio\n\nWe recieve the keys on 3 May, and teh rent is $1,200.\n\n- [x] Call [Ana](https://a.example)\n\n`npm start`";
 const tick = async (n = 12) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await tick(4); };
+// The first reword press loads its own module. Wait for the actual UI result, not a fixed import budget.
+const ready = async (assertion: () => void) => { await vi.waitFor(async () => { await act(async () => {}); assertion(); }, { timeout: 3_000, interval: 20 }); };
 const start = async (settings: Record<string, unknown> = { labsReword: true }) => {
   mocks.settings = settings;
   mocks.api.list.mockResolvedValue([{ id: "n_1", text: NOTE, title: "Open studio", pinned: false, createdAt: 1, updatedAt: 5 }]);
@@ -61,6 +63,8 @@ const wish = async (words: string) => { await act(async () => { const f = $<HTML
 const say = (...lines: string[]) => `<new>\n${lines.map((l, i) => `${i + 1}| ${l}`).join("\n")}\n</new>`;
 const LINE = "We recieve the keys on 3 May, and teh rent is $1,200.";
 
+// Fetch the code before measuring the interaction, as the table card fixture does. A failed import fails here explicitly.
+beforeAll(async () => { await import("../src/reword/Reworder"); }, 60_000);
 beforeEach(() => {
   vi.clearAllMocks(); mocks.prompts = []; mocks.signals = []; mocks.answer = () => say("We get the keys on 3 May, and the rent is high.");
   mocks.api.update.mockImplementation(async (id: string, p: object) => ({ id, text: NOTE, title: "Open studio", pinned: false, createdAt: 1, updatedAt: 9, ...p }));
@@ -88,12 +92,13 @@ describe("the way in", () => {
     expect([...document.querySelectorAll(".format-bar button")].map(named)).toEqual(["Bold", "Italic", "Link", "Turn into", "Reword", "More"]);
     await press("Reword");
     expect($(".format-bar")).toBeNull();
-    expect($(".reword-pick")).not.toBeNull();
+    await ready(() => expect($(".reword-pick")).not.toBeNull());
+    expect(mocks.prompts).toEqual([]);
   });
   it("opens with the key, sends nothing, and Escape gives the words back", async () => {
     await start(); await drag(LINE);
     expect(await key("j", { ctrlKey: true })).toBe(true); await wait(20);
-    expect(document.activeElement?.textContent).toBe("Fix spelling and grammar");
+    await ready(() => expect(document.activeElement?.textContent).toBe("Fix spelling and grammar"));
     expect($(".reword-sent")?.textContent).toContain("Nothing is sent until you pick");
     expect(mocks.prompts).toEqual([]);
     await key("Escape", {}, document.activeElement ?? box());
@@ -103,7 +108,7 @@ describe("the way in", () => {
   });
   it("says so where nothing can change", async () => {
     await start(); await drag("`npm start`"); await key("j", { ctrlKey: true }); await wait(20);
-    expect($(".reword-said")?.textContent).toContain("There are no words to change here");
+    await ready(() => expect($(".reword-said")?.textContent).toContain("There are no words to change here"));
     expect(mocks.prompts).toEqual([]);
   });
   it("is not there where the text cannot change", async () => {
@@ -111,6 +116,7 @@ describe("the way in", () => {
     expect($(".format-bar")).toBeNull();
     await key("j", { ctrlKey: true }); await wait(20);
     expect($(".reword-beside")).toBeNull();
+    expect(mocks.prompts).toEqual([]);
   });
 });
 

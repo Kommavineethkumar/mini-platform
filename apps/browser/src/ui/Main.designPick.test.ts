@@ -14,6 +14,10 @@ import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { activeTab, boot, dispatch, settings, uid } from "../state";
 
+// Resolve the mocked lazy modules before the toolbar handler runs, so its default assertion wait does not include module startup.
+const dialogModule = await import("./DesignPickDialog");
+const flowModule = await import("../designPick");
+
 const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };
@@ -28,6 +32,8 @@ const press = async (id: string) => { await act(async () => { await handlers.get
 const turn = async (on: boolean) => { await act(async () => { settings.value = { ...settings.peek(), labsDesignPick: on }; await settle(); }); };
 beforeEach(async () => {
   handlers.clear(); pointOutElement.mockReset().mockResolvedValue("cancelled");
+  expect(dialogModule.tellPointOutcome).toBe(tellPointOutcome);
+  expect(flowModule.pointOutElement).toBe(pointOutElement);
   await init(); await boot({ wipePrivate: false });
   const handle = mini.handle.bind(mini);
   // biome-ignore lint/suspicious/noExplicitAny: as above

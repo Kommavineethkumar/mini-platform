@@ -128,8 +128,8 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
     const t = setTimeout(() => setNow(Date.now()), 15_000);
     return () => clearTimeout(t);
   }, [actions, now]);
-  // An item whose card went away closes its who-and-when.
-  useEffect(() => { if (editing && !byCard.has(editing.card)) setEditing(null); }, [editing, byCard]);
+  // An item whose card went away, or a session the person may now only view, closes its who-and-when.
+  useEffect(() => { if (editing && (readonly || !byCard.has(editing.card))) setEditing(null); }, [editing, byCard, readonly]);
 
   const writers = useMemo(() => {
     const out = new Map<string, Person>();
@@ -148,6 +148,7 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
     if (!on) return null;
     const people = [...here, ...writers];
     const edit = (card: string, from: HTMLElement | null) => {
+      if (readonly) return;
       const r = from?.getBoundingClientRect();
       const at = r ? { x: Math.max(8, Math.min(r.left, window.innerWidth - EDIT_WIDTH - 8)), y: r.bottom + 4 } : { x: 16, y: 96 };
       const have = byCard.get(card);
@@ -210,7 +211,7 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
       edit, claim, set, remove, send,
       open: tasks.open,
       close: () => { const from = editing?.from; setEditing(null); if (from?.isConnected) from.focus(); },
-      readonly, me, today, hues, fresh, actions, editing, sending, said, problem, clearProblem: () => setProblem(null), choices, ended, now, canSend,
+      readonly, me, today, hues, fresh, actions, editing: readonly ? null : editing, sending, said, problem, clearProblem: () => setProblem(null), choices, ended, now, canSend,
     };
   }, [on, byCard, actions, cards, editing, sending, said, problem, fresh, choices, readonly, me, today, hues, here, writers, kind, room, tasks, canSend, write, ended, now]);
   return api;

@@ -2832,7 +2832,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const roundLabOn = useRoundLab();
   // Cards you can pick up (Labs, tactile.ts): on only with the lab and full motion; a card still in the hand when the
   // session closes is put back at once.
-  const tactile = useTactile();
+  const screen = useRef<HTMLElement | null>(null);
+  const tactile = useTactile(screen);
   useEffect(() => dropHeld, []);
   // Weigh up a choice (Labs, DecideSpace.tsx): pros and cons, an impact and effort square, and a decided moment with a record.
   const decideOn = useDecideLab();
@@ -5609,7 +5610,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useHelpKey(openKeys);
   // The keyboard is never left on nothing: when what had it goes (the stage or Full view as the card leaves the screen,
   // a notice put away, a card deleted), it goes to the card that was on screen, else the lane's card, else its add field.
-  const screen = useRef<HTMLElement | null>(null);
   // Hop in (hop.ts): opened from a row, a ticket or the starting-now bar, the screen grows out of what was pressed; when
   // it can't, the session slides in as before.
   const [hop] = useState(() => takeHop());

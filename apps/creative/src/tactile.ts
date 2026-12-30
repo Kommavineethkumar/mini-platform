@@ -17,7 +17,7 @@
 // move or stack as before, and the keyboard, the menu and screen readers are unchanged. Off under reduced motion, where
 // cards are dragged as before. Off by default: Creative's own `labsTactile` setting, also in Settings › Labs.
 import { createContext } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { motionLevel, onMotion } from "@mini/kit";
 import { hashOf } from "./lightUp";
@@ -34,19 +34,37 @@ export const TactileOn = createContext(false);
 export const useTactileOn = (): boolean => useContext(TactileOn);
 
 /** The lab, followed live, and only while motion is in full: under reduced motion cards are dragged as before. */
-export function useTactile(): boolean {
+export function useTactile(owner: { current: HTMLElement | null }): boolean {
   const [lab, setLab] = useState(() => { try { return tactileLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  useEffect(() => { try { return mini.on("settings", (s) => setLab(tactileLab(s))); } catch { return undefined; } }, []);
+  useEffect(() => {
+    try {
+      return mini.on("settings", (s) => {
+        const enabled = tactileLab(s);
+        if (!enabled) dropFor(owner);
+        setLab(enabled);
+      });
+    } catch { return undefined; }
+  }, [owner]);
   const [full, setFull] = useState(() => motionLevel() === "full");
   useEffect(() => {
-    const check = () => setFull(motionLevel() === "full");
+    const check = () => {
+      const enabled = motionLevel() === "full";
+      if (!enabled) dropFor(owner);
+      setFull(enabled);
+    };
     const off = onMotion(check);
     let mq: MediaQueryList | undefined;
     try { mq = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined; } catch { mq = undefined; }
     mq?.addEventListener?.("change", check);
     return () => { off(); mq?.removeEventListener?.("change", check); };
-  }, []);
-  return lab && full;
+  }, [owner]);
+  const enabled = lab && full;
+  useLayoutEffect(() => { if (!enabled) dropFor(owner); }, [enabled, owner]);
+  return enabled;
+}
+
+function dropFor(owner: { current: HTMLElement | null }): void {
+  if (owner.current && held?.root === owner.current) drop();
 }
 
 // ── Springs ──────────────────────────────────────────────────────────────────────────────────────────────────────────

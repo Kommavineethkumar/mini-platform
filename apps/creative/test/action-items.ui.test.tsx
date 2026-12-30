@@ -152,6 +152,33 @@ describe("action items", () => {
     expect(button(/Send to Tasks/)).toBeUndefined();
     expect(document.querySelector(".ai-stamp")).toBeTruthy();
   });
+  it("closes the action item's local editor when the session becomes view only and does not reopen it", async () => {
+    const mock = fakeBoard();
+    await show([{ id: "c1", value: card("Book the room") }, { id: actionId("c1"), value: item("c1", { owner: ME }) }]);
+    const stamp = () => document.querySelector<HTMLButtonElement>(".ai-stamp");
+    const edit = () => document.querySelector(".ai-edit");
+    const stored = () => shared.as(ME).get(actionId("c1"));
+    const before = stored();
+    expect(stamp()?.disabled).toBe(false);
+    await act(async () => { stamp()?.click(); }); await flush();
+    expect(edit()).not.toBeNull();
+    expect(stored()).toEqual(before);
+
+    await act(async () => { render(<Harness readonly />, host); }); await flush();
+    expect(stamp()?.disabled).toBe(true);
+    expect(edit()).toBeNull();
+    expect(button(/Send to Tasks/)).toBeUndefined();
+
+    await act(async () => { render(<Harness />, host); }); await flush();
+    expect(stamp()?.disabled).toBe(false);
+    expect(edit()).toBeNull();
+    await act(async () => { stamp()?.click(); }); await flush();
+    expect(edit()).not.toBeNull();
+    expect(stored()).toEqual(before);
+    expect(mock.made()).toEqual([]);
+    expect(fx.openView).not.toHaveBeenCalled();
+  });
+
   it("shows the action items in the recap on their own, and sends the rest from there", async () => {
     const { made } = fakeBoard();
     await show([
