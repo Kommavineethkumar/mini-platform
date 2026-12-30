@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { arrange, layerNames as layers, layerRow, pickTool as pick, shapeMenu, showLayers, zoomRow } from "./canvas-rig.mjs";
 import { check, done, setup } from "./lib.mjs";
 import { renderedText } from "./rendered-text.mjs";
 
@@ -9,6 +10,7 @@ const consoleOk = (e) => /Failed to load resource/.test(e); // deliberate refusa
 try {
   const { page, frame } = await t.open("dev.mini.canvas", { w: 1100, h: 640 });
   const canvas = frame.getByRole("application", { name: /^Canvas with/ });
+  const bar = frame.locator(".bar"); // a notice under the board has an Undo of its own
   const label = async () => (await canvas.getAttribute("aria-label")) ?? "";
   const count = async () => Number(/with (\d+) shape/.exec(await label())?.[1]);
   const waitLabel = async (re) => {
@@ -16,7 +18,6 @@ try {
     catch { throw new Error(`canvas label never matched ${re}; it says "${await label()}"`); }
   };
   const tool = (f, name) => f.getByRole("tablist", { name: "Tool" }).getByRole("tab", { name, exact: true });
-  const pick = async (f, name) => { await tool(f, name).click(); };
   const box = async () => (await canvas.boundingBox());
   /** Drag from (x1,y1) to (x2,y2), screen coordinates inside the canvas. */
   const drag = async (p, x1, y1, x2, y2, opts = {}) => {
@@ -29,17 +30,19 @@ try {
     await p.mouse.up();
   };
   const click = async (p, x, y, opts = {}) => { const b = await box(); await p.mouse.click(b.x + x, b.y + y, opts); };
-  const layers = async (f) => f.locator("ul.layers li button").allTextContents();
-  const showLayers = async (f) => { if (!(await f.locator("ul.layers").count())) await f.getByRole("button", { name: "Layers", exact: true }).click(); await f.locator("ul.layers").waitFor(); };
 
-  await check("opens empty with a hint, the personal-canvas pill and a toolbar", async () => {
+  await check("opens empty with a way to start, the personal-canvas pill and a toolbar", async () => {
     assert.equal(await count(), 0);
-    await frame.getByText("Pick a tool and drag on the canvas to draw.").waitFor();
-    await frame.getByText("On this device").waitFor();
-    for (const n of ["Select", "Rectangle", "Ellipse", "Text", "Frame"]) assert.ok(await tool(frame, n).count(), `tool ${n} present`);
-    assert.ok(await frame.getByRole("button", { name: "Delete" }).isDisabled(), "Delete is disabled with nothing selected");
-    assert.ok(await frame.getByRole("button", { name: "Undo", exact: true }).isDisabled(), "Undo disabled on a fresh canvas");
-    assert.ok(await frame.getByRole("button", { name: "Redo", exact: true }).isDisabled(), "Redo disabled on a fresh canvas");
+    await frame.getByRole("region", { name: "Start your board" }).getByText("Add a note and type, or start from a layout.").waitFor();
+    await frame.getByRole("button", { name: /^Personal workspace .*only you can see it$/ }).waitFor();
+    for (const n of ["Select", "Rectangle", "Text", "Sticky note", "Connector", "Draw"]) assert.ok(await tool(frame, n).count(), `tool ${n} present`);
+    const { names } = await shapeMenu(frame);
+    for (const n of ["Ellipse", "Frame"]) assert.ok(names.includes(n), `${n} is in Pick a shape (${names.join(", ")})`);
+    await page.keyboard.press("Escape");
+    await frame.getByRole("menu", { name: "Shapes" }).waitFor({ state: "detached" });
+    assert.equal(await frame.getByRole("button", { name: "Delete", exact: true }).count(), 0, "Delete is not offered with nothing selected");
+    assert.ok(await bar.getByRole("button", { name: "Undo", exact: true }).isDisabled(), "Undo disabled on a fresh canvas");
+    assert.ok(await bar.getByRole("button", { name: "Redo", exact: true }).isDisabled(), "Redo disabled on a fresh canvas");
   });
 
   await check("draws a rectangle, an ellipse and a frame by dragging", async () => {
@@ -52,7 +55,7 @@ try {
     assert.deepEqual((await layers(frame).catch(() => [])).length, 0, "layer list is closed by default");
     await showLayers(frame);
     assert.deepEqual(await layers(frame), ["Frame", "Ellipse", "Rectangle"], "layers list top-most first");
-    assert.equal(await frame.getByText("Pick a tool and drag on the canvas to draw.").count(), 0, "hint gone once there is a shape");
+    assert.equal(await frame.getByRole("region", { name: "Start your board" }).count(), 0, "the way to start is gone once there is a shape");
   });
 
   await check("a tiny drag or bare click with a shape tool does not leave a junk shape", async () => {
@@ -61,25 +64,25 @@ try {
     await page.waitForTimeout(300);
     const after = await count();
     assert.ok(after === before || after === before + 1, `count ${before} -> ${after}`);
-    if (after === before + 1) { await frame.getByRole("button", { name: "Undo", exact: true }).click(); await waitLabel(new RegExp(`with ${before} shape`)); }
+    if (after === before + 1) { await bar.getByRole("button", { name: "Undo", exact: true }).click(); await waitLabel(new RegExp(`with ${before} shape`)); }
   });
 
   await check("selecting from the layer list, then deleting with the toolbar button", async () => {
     await pick(frame, "Select");
-    await frame.locator("ul.layers li button", { hasText: "Ellipse" }).click();
+    await layerRow(frame, "Ellipse").click();
     await waitLabel(/with 3 shapes, 1 selected/);
-    await frame.getByRole("button", { name: "Delete" }).click();
+    await frame.getByRole("button", { name: "Delete", exact: true }).click();
     await waitLabel(/^Canvas with 2 shapes$/);
     assert.deepEqual(await layers(frame), ["Frame", "Rectangle"]);
   });
 
   await check("undo restores it, redo removes it again", async () => {
-    await frame.getByRole("button", { name: "Undo", exact: true }).click();
+    await bar.getByRole("button", { name: "Undo", exact: true }).click();
     await waitLabel(/with 3 shapes/);
     assert.deepEqual(await layers(frame), ["Frame", "Ellipse", "Rectangle"]);
-    await frame.getByRole("button", { name: "Redo", exact: true }).click();
+    await bar.getByRole("button", { name: "Redo", exact: true }).click();
     await waitLabel(/with 2 shapes/);
-    await frame.getByRole("button", { name: "Undo", exact: true }).click();
+    await bar.getByRole("button", { name: "Undo", exact: true }).click();
     await waitLabel(/with 3 shapes/);
   });
 
@@ -87,7 +90,7 @@ try {
     await pick(frame, "Select");
     await click(page, 150, 140); // inside the rectangle
     await waitLabel(/with 3 shapes, 1 selected/);
-    assert.equal(await renderedText(frame.locator("ul.layers li button[aria-pressed=true]")), "Rectangle");
+    assert.equal(await renderedText(frame.locator("ul.layers button[data-layer-id][aria-pressed=true]")), "Rectangle");
     await page.keyboard.press("Delete");
     await waitLabel(/^Canvas with 2 shapes$/);
     await canvas.focus();
@@ -119,19 +122,19 @@ try {
     await page.waitForTimeout(300);
     const moved = await frame.evaluate(() => document.querySelector("canvas").toDataURL());
     assert.notEqual(moved, before, "the picture changed after the drag");
-    await frame.getByRole("button", { name: "Undo", exact: true }).click();
+    await bar.getByRole("button", { name: "Undo", exact: true }).click();
     await page.mouse.move(5, 5);
     await page.waitForTimeout(800);
     assert.equal(await frame.evaluate(() => document.querySelector("canvas").toDataURL()), before, "undo restores the exact picture");
-    await frame.getByRole("button", { name: "Redo", exact: true }).click();
+    await bar.getByRole("button", { name: "Redo", exact: true }).click();
   });
 
   await check("send to back / bring to front reorder the layers", async () => {
-    await frame.locator("ul.layers li button", { hasText: "Rectangle" }).click();
-    await frame.getByRole("button", { name: "Bring to front" }).click();
-    await frame.waitForFunction(() => document.querySelector("ul.layers li button")?.textContent === "Rectangle");
-    await frame.getByRole("button", { name: "Send to back" }).click();
-    await frame.waitForFunction(() => [...document.querySelectorAll("ul.layers li button")].at(-1)?.textContent === "Rectangle");
+    await layerRow(frame, "Rectangle").click();
+    await arrange(frame, "Bring to front");
+    await frame.waitForFunction(() => document.querySelector("ul.layers button[data-layer-id]")?.textContent === "Rectangle");
+    await arrange(frame, "Send to back");
+    await frame.waitForFunction(() => [...document.querySelectorAll("ul.layers button[data-layer-id]")].at(-1)?.textContent === "Rectangle");
   });
 
   await check("text: Text tool places a text box you type into; Escape commits; double-click edits it", async () => {
@@ -141,7 +144,7 @@ try {
     await ta.fill("Hello canvas");
     await page.keyboard.press("Escape");
     await ta.waitFor({ state: "detached" });
-    await frame.locator("ul.layers li button", { hasText: "Text: Hello canvas" }).waitFor();
+    await layerRow(frame, "Text: Hello canvas").waitFor();
     await pick(frame, "Select");
     await click(page, 605, 125, { clickCount: 2 });
     const again = frame.getByRole("textbox", { name: "Text" });
@@ -149,7 +152,7 @@ try {
     assert.equal(await again.inputValue(), "Hello canvas");
     await again.fill("Edited text");
     await page.keyboard.press("Escape");
-    await frame.locator("ul.layers li button", { hasText: "Text: Edited text" }).waitFor();
+    await layerRow(frame, "Text: Edited text").waitFor();
   });
 
   await check("an emptied text box is discarded rather than kept as an invisible shape", async () => {
@@ -172,20 +175,20 @@ try {
     }
   });
 
-  await check("zoom in/out/fit buttons change the zoom readout; wheel with Ctrl zooms", async () => {
-    const readout = () => renderedText(frame.locator(".num"));
+  await check("zoom in/out/fit in the zoom menu change its figure; wheel with Ctrl zooms", async () => {
+    const readout = () => renderedText(frame.locator(".zoom-readout"));
     const base = await readout();
-    await frame.getByRole("button", { name: "Zoom in" }).click();
+    await zoomRow(frame, "Zoom in");
     const zin = await readout();
     assert.ok(Number.parseInt(zin, 10) > Number.parseInt(base, 10), `${base} -> ${zin}`);
-    await frame.getByRole("button", { name: "Zoom out" }).click();
-    await frame.getByRole("button", { name: "Zoom out" }).click();
+    await zoomRow(frame, "Zoom out");
+    await zoomRow(frame, "Zoom out");
     assert.ok(Number.parseInt(await readout(), 10) < Number.parseInt(base, 10));
     const b = await box();
     await page.mouse.move(b.x + 300, b.y + 300);
     await page.keyboard.down("Control"); await page.mouse.wheel(0, -300); await page.keyboard.up("Control");
     await page.waitForTimeout(200);
-    await frame.getByRole("button", { name: /^Zoom to fit/ }).click();
+    await zoomRow(frame, "Zoom to fit");
     await page.waitForTimeout(200);
     assert.match(await readout(), /^\d+%$/);
   });
