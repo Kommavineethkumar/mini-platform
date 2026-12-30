@@ -54,7 +54,7 @@
 </main>
 <!--together-->
 <script type="application/json" data-mini-tables>
-{"shifts":{"one":"shift","many":"shifts","title":"who","fields":{"who":"text!","start":"datetime!","end":"text!","days":"number","note":"long","taken":"text"},"labels":{"who":"who is on call","start":"from","end":"until","days":"for how many days","note":"what the next one should know","taken":"taken over at"}},
+{"shifts":{"one":"shift","many":"shifts","title":"who","fields":{"who":"text!","start":"datetime!","end":"text!","days":"number","note":"long","taken":"text","planStart":"text","planEnd":"text"},"labels":{"who":"who is on call","start":"from","end":"until","days":"for how many days","note":"what the next one should know","taken":"taken over at","planStart":"planned from","planEnd":"planned until"}},
  "points":{"one":"open thing","many":"open things","title":"what","fields":{"what":"text!","who":"text","detail":"long","about":"record: incident","done":"yesno"},"labels":{"what":"what is open","who":"who has it","detail":"what to know","about":"the incident it is about"}}}
 </script>
 <script>
@@ -66,7 +66,7 @@ const WHO = { shifts: ["who"], points: ["who"] };
 const HOLDS = { shifts: "who", points: "who" };
 // The end is kept as text, so that Schedule shows a shift once.
 const MOMENTS = { shifts: { end: "datetime-local" } };
-const QUIET = { shifts: ["note", "taken"], points: ["done"] };
+const QUIET = { shifts: ["note", "taken", "planStart", "planEnd"], points: ["done"] };
 const CHECK = {
   shifts: (v) => (!(v.end > v.start) ? "The shift ends before it begins." : v.days != null && !(v.days >= 1 && v.days <= 31) ? "Give the days as a number from 1 to 31." : ""),
 };
@@ -97,11 +97,11 @@ const endingAt = (at) => { const by = once("ends", () => partsBy(shifts(), (s) =
 const before = (s) => endingAt(s.start).filter((x) => x.start < s.start && !same(x.who, s.who) && Math.abs(ms(s.start) - ms(x.end)) < 3600000).sort((a, b) => a.start.localeCompare(b.start)).pop();
 const waits = (s) => !s.taken && ms(s.start) - Date.now() < 3600000 && !!before(s);
 const open = () => rows("points").filter((p) => !p.done).sort((a, b) => a.createdAt - b.createdAt);
-/** Whoever begins has what is still open, and the times say when that really was. */
+/** Whoever begins has what is still open, and the times say when that really was. What was planned is kept for the week after. */
 function takeOver(s) {
   const last = before(s), at = now(), done = [], set = (table, r, values) => done.push([table, r, TABLES[table].update(r.id, values)]);
-  set("shifts", s, { taken: at, ...(s.start > at && { start: at }) });
-  if (last.end > at) set("shifts", last, { end: at });
+  set("shifts", s, { taken: at, ...(s.start > at && { start: at, planStart: s.start }) });
+  if (last.end > at) set("shifts", last, { end: at, planEnd: last.planEnd || last.end });
   const mine = open().filter((p) => !p.who || same(p.who, last.who));
   for (const p of mine) set("points", p, { who: s.who });
   undoToast(line("You are on call", mine.length && `${count(mine.length, "open thing")} came with it`), () => takeBack(done));
@@ -115,7 +115,11 @@ function addShifts(who) {
   const start = who ? now() : shifts().reduce((at, s) => (s.end > at ? s.end : at), now()), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
   edit("shifts", { given: { who, start, end: timeOf(new Date(ms(start) + 8 * 3600000)), days: 1 }, title: "New shifts", why: "The same hours on each of the days, on your own clock.", then: (s) => { for (let n = 1; n < s.days; n += 1) add("shifts", { who: s.who, start: on(s.start, n), end: on(s.end, n) }); } });
 }
-const changeShift = (s) => { edit("shifts", { id: s.id }); only("who", "start", "end"); };
+const changeShift = (s) => {
+  // Times that somebody sets are the plan.
+  edit("shifts", { id: s.id, then: (is, was) => { const set = { ...(is.start !== was.start && is.planStart && { planStart: "" }), ...(is.end !== was.end && is.planEnd && { planEnd: "" }) }; if (Object.keys(set).length) TABLES.shifts.update(is.id, set); } });
+  only("who", "start", "end");
+};
 
 // ---- Now ----
 function drawNow() {
@@ -179,10 +183,11 @@ function drawPast() {
 function openRecord(table, r) { show(table === "points" || onCall().some((s) => s.id === r.id) ? "now" : r.end > now() ? "shifts" : "past"); }
 $("new").addEventListener("click", () => addShifts());
 $("add-point").addEventListener("click", () => edit("points", { given: { who: onCall().find((s) => isMe(s.who))?.who || onCall()[0]?.who || me() }, title: "What is still open", why: "It stays here until it is done, whoever is on call." }));
-/** The last seven days of the plan once more, each a week later. */
+/** The last seven days of the plan once more, as it was planned, each a week later. A plan that is over goes on from now. */
 $("week").addEventListener("click", () => {
-  const all = shifts(), last = all[all.length - 1].start, on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
-  const added = all.filter((s) => s.start > on(last, -7)).map((s) => add("shifts", { who: s.who, start: on(s.start, 7), end: on(s.end, 7) }));
+  const all = shifts().map((s) => ({ who: s.who, start: s.planStart || s.start, end: s.planEnd || s.end })), last = all.reduce((at, s) => (s.start > at ? s.start : at), ""), on = (at, n) => addDays(dayIn(at), n) + at.slice(10);
+  const later = (s) => { let n = 7; while (on(s.end, n) <= now()) n += 7; return { who: s.who, start: on(s.start, n), end: on(s.end, n) }; };
+  const added = all.filter((s) => s.start > on(last, -7)).map((s) => add("shifts", later(s)));
   undoToast(`${count(added.length, "shift")} added`, () => { for (const s of added) TABLES.shifts.remove(s.id); });
 });
 let minute = now();
