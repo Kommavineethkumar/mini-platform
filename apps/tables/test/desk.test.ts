@@ -613,6 +613,15 @@ describe("a table that is no file yet", () => {
     expect(host.names()).toEqual(["Tea.csv", "a.csv", "b.xlsx"]);
   });
 
+  it("is still in the list when very many are kept", async () => {
+    const keep = new Keep(host.mini.kv, "ws-a"), made = (key: string, at: number) => ({ key, name: `Table ${at}`, at, columns: ["a"], rows: [["1"]] });
+    // Keys that begin alike among them: storage gives a hundred at a time, by their keys.
+    for (let i = 0; i < 150; i++) await keep.keepMade(made(`b${i.toString(36).padStart(7, "0")}`, i));
+    for (let i = 150; i < 290; i++) await keep.keepMade(made(`${(i % 36).toString(36)}${i.toString(36).padStart(7, "x")}`, i));
+    const all = await keep.made();
+    expect([all.length, new Set(all.map((m) => m.key)).size, all[0].name, all.at(-1)?.name]).toEqual([290, 290, "Table 289", "Table 0"]);
+  });
+
   it("takes very many pasted cells", async () => {
     await desk.begin();
     desk.typeAll(Array.from({ length: 180_000 }, (_, i) => ({ row: Math.floor(i / 3), col: i % 3, text: i < 3 ? `Name ${i}` : String(i) })));

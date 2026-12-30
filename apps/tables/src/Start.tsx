@@ -70,18 +70,18 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const known = new Set((recent ?? []).map((r) => r.path));
   const rest = look.files.filter((f) => !known.has(f.path) && fits(f.path));
   const latelyShown = wanted || all ? lately : lately.slice(0, 5), restShown = wanted || all ? rest : rest.slice(0, FIRST);
-  const drafts = made.filter((m) => fits(m.name));
+  const drafts = made.filter((m) => fits(m.name)), draftsShown = wanted || all ? drafts : drafts.slice(0, FIRST);
   // A few, the newest first; the box finds the others, as it does for files.
   const shared = (team?.tables ?? []).filter((t) => fits(t.name)), sharedShown = wanted || all ? shared : shared.slice(0, 5);
   const views = (apps?.views.views ?? []).filter((v) => fits(v.name)), viewsShown = wanted || all ? views : views.slice(0, 5);
   // One kind of record is seen in its own app. Two or more are worth a list.
   const mayMake = !!apps?.views.mayWrite && (apps.kinds?.length ?? 0) > 1;
   const total = (apps?.views.views?.length ?? 0) + (team?.tables?.length ?? 0) + made.length + known.size + look.files.filter((f) => !known.has(f.path)).length;
-  const hidden = lately.length - latelyShown.length + rest.length - restShown.length + shared.length - sharedShown.length + views.length - viewsShown.length;
+  const hidden = drafts.length - draftsShown.length + lately.length - latelyShown.length + rest.length - restShown.length + shared.length - sharedShown.length + views.length - viewsShown.length;
   const waiting = recent === null || (look.state === "looking" && !look.files.length);
   const slow = useDelayed(waiting);
   // A file taken out of "Opened lately" goes to the others of the workspace, and a deleted table fades where it stood. The box moves nothing.
-  useListMotion(box, [...viewsShown.map((v) => `view:${v.id}`), ...sharedShown.map((t) => `team:${t.id}`), ...drafts.map((m) => `made:${m.key}`), ...latelyShown.map((r) => r.path), ...restShown.map((f) => f.path)], { view: wanted, ready: recent !== null && look.state !== "looking" });
+  useListMotion(box, [...viewsShown.map((v) => `view:${v.id}`), ...sharedShown.map((t) => `team:${t.id}`), ...draftsShown.map((m) => `made:${m.key}`), ...latelyShown.map((r) => r.path), ...restShown.map((f) => f.path)], { view: wanted, ready: recent !== null && look.state !== "looking" });
 
   // With no table left to stand beside, the way back is only offered when there is something to bring back.
   const gone = team?.tables && team.mayWrite ? team.taken : null, bare = !!team?.tables && !team.tables.length, isThere = (key: string) => !!team?.tables?.some((t) => tableKey(t.id) === key);
@@ -141,7 +141,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
       {!wanted && wayBack}
       {deleted}
       {drafts.length > 0 && <section aria-label="Not saved yet"><h2>Not saved yet</h2><ul class="files" onKeyDown={moveRows}>
-        {drafts.map((m) => <li key={m.key} data-flip-key={`made:${m.key}`}>
+        {draftsShown.map((m) => <li key={m.key} data-flip-key={`made:${m.key}`}>
           <button type="button" class="files-open" data-col="open" onClick={() => onMade(m)}>
             <Icon name="grid" size={15} /><span class="files-name">{m.name}</span><span class="files-folder">{count(m.rows.filter((r) => r.some((c) => c.trim())).length, "row")}{m.source?.site ? `, from ${m.source.site}` : ""}</span><span class="files-time num">{ago(m.at)}</span>
           </button>

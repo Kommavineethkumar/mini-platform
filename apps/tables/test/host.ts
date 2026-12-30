@@ -173,7 +173,7 @@ export class FakeHost {
           if (next === undefined) host.kv.delete(key(k)); else host.kv.set(key(k), structuredClone(next));
           return true;
         },
-        getPrefix: async (p: string, _n?: number, ws?: string) => { guard(ws); return [...host.kv].filter(([k]) => k.startsWith(key(p))).map(([k, value]) => ({ key: k.slice(host.workspace.length + 1), value: structuredClone(value) })); },
+        getPrefix: async (p: string, n = 500, ws?: string) => { guard(ws); return [...host.kv].filter(([k]) => k.startsWith(key(p))).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, n).map(([k, value]) => ({ key: k.slice(host.workspace.length + 1), value: structuredClone(value) })); },
       },
       on: (name: string, fn: (v: never) => void) => listen(host.listeners, name, fn),
       handle: (name: string, fn: (v: unknown) => unknown) => { host.handlers.set(name, fn); return () => { host.handlers.delete(name); }; },

@@ -39,6 +39,22 @@ describe("where a row goes", () => {
     }
   });
 
+  it("knows a row that is there already however its cells are quoted, which depends on the rest of the file", async () => {
+    const one = async (start: string, cells: string[], columns = ["Note"]): Promise<string | undefined> => {
+      const t = setup(start), rows = cells.map((c) => (columns.length > 1 ? [c, "1"] : [c]));
+      expect((await t.add(rows, { once: true, columns })).answer).toEqual({ added: cells.length, had: 0 });
+      const text = t.text();
+      expect((await t.add(rows, { once: true, columns })).answer).toEqual({ added: 0, had: cells.length });
+      expect(t.text()).toBe(text);
+      return text;
+    };
+    for (const start of ["Note\n", "\ufeffNote\r\n", "Note\nplain\n"]) for (const cells of [["x", "a|b"], ["a,b", "c|d"], ["a;b", "x"], ["a\"|b", "x"]]) await one(start, cells);
+    await one("Note;Count\n", ["a|b", "x", "1,5"], ["Note", "Count"]);
+    // Quotes that are part of what a cell says make it another row.
+    const t = setup("Note\nab\n");
+    expect((await t.add([['a"b'], ["ab"]], { once: true, columns: ["Note"] })).answer).toEqual({ added: 1, had: 1 });
+  });
+
   it("adds the columns a chosen table does not have at the right, once", async () => {
     const t = setup("Day,Weight\n2026-12-01,80\n2026-12-02,79\n");
     const first = await t.add([ONE]);

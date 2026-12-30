@@ -90,6 +90,34 @@ export function placesOf(columns: readonly string[], names: readonly string[], k
   });
 }
 
+const BY = ["", ",", ";", "\t", "|"];
+/** What a line says in each cell, with this between them; "" for one cell. */
+function cellsBy(line: string, by: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; ;) {
+    let cell = "";
+    if (line[i] === '"') {
+      const q = /^"((?:[^"]|"")*)"/.exec(line.slice(i));
+      if (q) { cell = q[1].replaceAll('""', '"'); i += q[0].length; }
+    }
+    const end = by ? line.indexOf(by, i) : -1;
+    out.push(cell + line.slice(i, end < 0 ? undefined : end));
+    if (end < 0) return out;
+    i = end + 1;
+  }
+}
+/** The last rows of a file. Whether a cell stands in quotes there says nothing: how Tables writes one follows from the rest of the file, which may have changed since. */
+class There {
+  private readonly lines: Set<string>;
+  private readonly said = new Set<string>();
+  constructor(old: readonly string[], private readonly rows: readonly (readonly string[])[]) {
+    this.lines = new Set(old);
+    const wide = rows[0]?.length ?? 0;
+    if (wide) for (const l of this.lines) for (const by of wide === 1 ? [""] : BY) { const cells = cellsBy(l, by); if (cells.length === wide) this.said.add(JSON.stringify(cells)); }
+  }
+  lacks = (line: string, i: number): boolean => !this.lines.has(line) && !(this.rows[i] && this.said.has(JSON.stringify(this.rows[i])));
+}
+
 /** Text of a page as a cell: one line, nothing hidden, and never something a spreadsheet would run. */
 export const cellOf = (v: unknown): string => plainCell(text(v, MAX_CELL * 2).replace(/\s+/g, " ").trim().slice(0, MAX_CELL));
 
@@ -138,8 +166,8 @@ export async function appendRows(disk: Disk, path: string, ask: Rows, o: { known
     const saved = decode((await table.save([{ sheet: 0, cells }])).subarray(head.length)), by = /^(?:\r\n|\r|\n)/.exec(saved)?.[0] ?? "\n";
     // A file that is one line of names shows its own line break only after it.
     const eol = /[\r\n]/.test(decode(head)) ? by : /^(?:\r\n|\r|\n)/.exec(decode(body.subarray(cut.length, cut.length + 2)))?.[0] ?? by;
-    const all = saved.slice(by.length).split(by), there = `\n${decode(utf8 ? last : plain(last)).replace(/\r\n?/g, "\n")}\n`;
-    const lines = ask.once ? all.filter((l) => !there.includes(`\n${l}\n`)) : all;
+    const all = saved.slice(by.length).split(by), old = decode(utf8 ? last : plain(last)).split(/\r\n?|\n/).slice(size > END ? 1 : 0);
+    const lines = ask.once ? all.filter(new There(old, all.length === ask.rows.length ? ask.rows.map((r) => names.map((_, c) => r[places.indexOf(c)] ?? "")) : []).lacks) : all;
     const known: Known = { as: Object.fromEntries(ask.columns.map((c, i) => [c, names[places[i]]])), names };
     // The file ends as it did: with a line break or without.
     if (lines.length) await disk.append(path, enc.encode(`${ends ? "" : eol}${lines.join(eol)}${ends ? eol : ""}`));

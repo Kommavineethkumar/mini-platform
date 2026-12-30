@@ -64,6 +64,8 @@ export interface Draft {
 }
 export const changesOf = (d: Draft): number => d.n ?? d.cells.length;
 
+/** What the keys below and those of `newKey` are made of, in the order storage keeps them in. */
+const KEY_LETTERS = "0123456789abcdefghijklmnopqrstuvwxyz";
 /** A path can be longer than a key may be, so the key is its hash and the value names the path. */
 export function pathKey(path: string): string {
   let a = 0x811c9dc5, b = 0x9e3779b9;
@@ -131,10 +133,20 @@ export class Keep {
     return p;
   }
 
+  /** Everything kept under keys that begin like this. Storage gives the first so many, in the order of their keys, so where there are more the others are asked for by the next letter of their key. */
+  private async every(prefix: string, limit: number): Promise<{ key: string; value: unknown }[]> {
+    const rows = await this.store.getPrefix(prefix, limit, this.workspace), last = rows.at(-1)?.key;
+    if (rows.length < limit || !last?.startsWith(prefix) || last.length <= prefix.length) return rows;
+    const from = KEY_LETTERS.indexOf(last[prefix.length]);
+    if (from < 0) return rows;
+    const out = rows.filter((r) => KEY_LETTERS.indexOf(r.key[prefix.length]) < from);
+    for (const letter of KEY_LETTERS.slice(from)) out.push(...await this.every(prefix + letter, limit));
+    return out;
+  }
   /** The files opened here, newest first. */
   async recents(tidy = true): Promise<Recent[]> {
     await Promise.all(this.onItsWay);
-    const rows = await this.store.getPrefix(FILE_PREFIX, 500, this.workspace);
+    const rows = await this.every(FILE_PREFIX, 500);
     const all = rows.map((r) => readRecent(r.value)).filter((r): r is Recent => !!r).sort((a, b) => b.at - a.at);
     // The ones past the limit go, except where changes are waiting.
     if (tidy) for (const old of all.slice(MAX_RECENT)) if (!old.unsaved) void this.forget(old.path).catch(() => { /* the next look tries again */ });
@@ -154,7 +166,7 @@ export class Keep {
   }
   /** Changes typed into a file with exactly these bytes, whatever it is called: the same file may have another name by now. */
   async draftsOf(print: string): Promise<Draft[]> {
-    const rows = await this.store.getPrefix(DRAFT_PREFIX.now, 200, this.workspace);
+    const rows = await this.every(DRAFT_PREFIX.now, 200);
     return rows.flatMap((r) => {
       const path = rec(r.value)?.path, d = typeof path === "string" ? readDraft(r.value, path) : null;
       if (d?.print !== print) return [];
@@ -210,7 +222,7 @@ export class Keep {
   /** Tables that are not a file yet, newest first. */
   async made(): Promise<Made[]> {
     await Promise.all(this.onItsWay);
-    return (await this.store.getPrefix(MADE_PREFIX, 100, this.workspace)).map((r) => readMade(r.value)).filter((m): m is Made => !!m).sort((a, b) => b.at - a.at);
+    return (await this.every(MADE_PREFIX, 100)).map((r) => readMade(r.value)).filter((m): m is Made => !!m).sort((a, b) => b.at - a.at);
   }
   /** False when it is more than this device keeps. */
   async keepMade(m: Made): Promise<boolean> { if (!fitsMade(m)) return false; await this.send(this.store.set(MADE_PREFIX + m.key, m, this.workspace)); return true; }
