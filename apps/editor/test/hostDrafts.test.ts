@@ -157,3 +157,53 @@ it("goes on keeping a draft after another view of the file let its own go, and s
   await Promise.all([a.settled("one", "x"), b.settled("one", "x")]);
   expect(h.problems.filter(Boolean)).toEqual([]);
 });
+
+it("keeps the draft of a long file in parts, puts it together again, and leaves no part behind", async () => {
+  const h = host(), { set } = h.kv, a = h.view();
+  h.kv.set = async (k, v, ws) => { if (JSON.stringify(v).length > 1024 * 1024) throw new Error("value is larger than 1 MB"); return set(k, v, ws); };
+  const swap = h.kv.compareExchange;
+  h.kv.compareExchange = async (k, old, next, ws) => { if (next !== undefined && JSON.stringify(next).length > 1024 * 1024) throw new Error("value is larger than 1 MB"); return swap(k, old, next, ws); };
+  const long = '{"a":"é\\n"}\n'.repeat(130_000), parts = () => [...h.data.keys()].filter((k) => k.includes("draftPart"));
+  await a.load("one", "big.json");
+  a.save("one", "big.json", long, 1, false, "b");
+  expect(await a.confirmed("one", "big.json", long)).toBe(true);
+  expect(h.problems.filter(Boolean)).toEqual([]);
+  const many = parts().length;
+  a.save("one", "big.json", `${long}!`, 1);
+  await a.settled("one", "big.json");
+  expect(parts().length).toBeLessThanOrEqual(many + 1);
+  const b = h.view(), back = await b.load("one", "big.json");
+  expect(back?.text === `${long}!`).toBe(true);
+  // A view that is behind writes nothing over it, and takes its own parts away again.
+  const c = h.view();
+  c.created("one", "big.json");
+  c.save("one", "big.json", `${long}?`, 1);
+  await c.settled("one", "big.json");
+  expect(h.problems.at(-1)).toContain("Could not save a recovery draft");
+  expect((await h.view().load("one", "big.json"))?.text === `${long}!`).toBe(true);
+  b.clear("one", "big.json");
+  await b.settled("one", "big.json"); await new Promise((r) => setTimeout(r));
+  expect([...h.data.keys()]).toEqual([]);
+});
+
+it("does not take a draft with a missing part for a shorter one", async () => {
+  const h = host(), a = h.view(), long = "é\n".repeat(400_000);
+  await a.load("one", "x");
+  a.save("one", "x", long, 1);
+  await a.settled("one", "x");
+  h.data.delete([...h.data.keys()].find((k) => k.includes("draftPart")) ?? "");
+  const b = h.view();
+  expect(await b.load("one", "x")).toBe(null);
+  expect(h.problems.at(-1)).toContain("Could not check for a previous draft");
+  b.save("one", "x", "new", 1);
+  await b.settled("one", "x");
+  expect([...h.data.entries()].some(([, v]) => (v as { text?: string }).text === "new")).toBe(false);
+});
+
+it("never cuts a letter in two between the parts", async () => {
+  const h = host(), a = h.view(), long = `x${"\u{1F600}".repeat(400_000)}`;
+  await a.load("one", "x");
+  a.save("one", "x", long, 1);
+  expect(await a.confirmed("one", "x", long)).toBe(true);
+  for (const [k, v] of h.data) if (k.includes("draftPart")) expect(new TextDecoder().decode(new TextEncoder().encode(v as string)) === v).toBe(true);
+});
