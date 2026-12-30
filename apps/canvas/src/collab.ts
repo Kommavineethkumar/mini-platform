@@ -135,9 +135,9 @@ export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: 
     else if (now && was && now !== was) ops.push({ op: "set", id, ...(now.kind === "table" && was.kind === "table" ? unsized(now, was, room ? room.get(id)?.value : undefined) : { value: now, base: was }) });
     else if (!now && was) {
       const seen = room ? room.get(id) : undefined;
-      if (seen?.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
       if (!seen || !matchesShape(was, seen.value)) throw new Error("This shape changed. Review it before deleting it.");
-      ops.push({ op: "del", id, ifSeq: seen.seq });
+      // One whose last change still waits, for an answer or for the connection, goes as this person last saw it.
+      ops.push(seen.pending ? { op: "del", id, seen: true } : { op: "del", id, ifSeq: seen.seq });
     }
   }
   return ops;

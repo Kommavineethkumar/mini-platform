@@ -14,7 +14,7 @@ export function teamScope(role: CollabRole, self = { id: "usr_me", name: "Me" })
 }
 
 /** Field by field, and inside a field that is an object too, as the portal merges (collab_merge.rs): each side's change kept, the same one changed twice is a conflict. */
-function merge(b: unknown, m: unknown, t: unknown): unknown | null {
+export function merge(b: unknown, m: unknown, t: unknown): unknown | null {
   const [base, mine, theirs] = [b, m, t] as Record<string, unknown>[];
   const out: Record<string, unknown> = {};
   for (const k of new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(theirs)])) {

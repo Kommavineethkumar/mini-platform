@@ -725,12 +725,9 @@ describe("Canvas in a team workspace", () => {
       expect(board.get(id)?.seq).toBeGreaterThan(0);
       expect(board.get(id)?.pending).toBeUndefined();
     });
-    expect(button("Undo")?.disabled).toBe(true);
-    if (mode === "same board") {
-      const note = host.querySelector('[data-mini-region="save-note"]');
-      expect(note?.textContent).toContain("Confirmed 0 of 1 changes during this edit.");
-      expect(note?.querySelector("summary")?.textContent).toBe("Not confirmed during this edit (1)");
-    }
+    // Drawn without a connection it is a step like any other: nothing is said to be missing, and Undo is there. A board opened again starts with none.
+    expect(button("Undo")?.disabled).toBe(mode !== "same board");
+    expect(host.querySelector('[data-mini-region="save-note"]')).toBeNull();
     await connection(false);
     await connection(true);
     expect(writes).toMatchObject([{ op: "set", id, value, ifSeq: 0 }]);

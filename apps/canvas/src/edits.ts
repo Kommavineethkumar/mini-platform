@@ -1,4 +1,5 @@
-// The room owns the optimistic document. History only owns inverses of confirmed writes.
+// The room owns the optimistic document. History only owns inverses of writes that hold: the ones the portal confirmed, and
+// the ones made without a connection, which wait on this device until it is back.
 import { matchesShape, roomOps, type CanvasWrite, type CanvasRoom } from "./collab";
 import { mergeTables, tableOf } from "./table";
 import { buildTree, emptyHistory, record, transact, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
@@ -117,7 +118,17 @@ export function boardEdits(room: CanvasRoom, board: Board) {
   let history = emptyHistory(), pending = 0, staged = false, extendable = false;
   const requested: Direction[] = [];
   // A recreated shape may have identical values. Undo a creation only at our last confirmed revision.
-  const acknowledged = new Map<ShapeId, number>();
+  const acknowledged = new Map<ShapeId, number | "waits">();
+  // Of a write that waited for the connection nobody told us the revision: it is still ours while the shape is as this person left it.
+  const ours = (id: ShapeId): boolean => {
+    const at = acknowledged.get(id), entry = room.get(id);
+    return at === "waits" ? !!entry && (!!entry.pending || entry.by === room.scope.self?.id) : at === entry?.seq;
+  };
+  /** Which of these writes wait on this device for the portal. */
+  const waiting = (part: CanvasWrite[]): CanvasWrite[] => {
+    const kept = new Set((room.waiting?.() ?? []).map((w) => `${w.op} ${w.id}`));
+    return kept.size ? part.filter((op) => kept.has(`${op.op} ${op.id}`)) : [];
+  };
   // Keep only the shapes touched by this step. A later edit to an unrelated property may survive undo.
   const expected = new WeakMap<DocOp[], Map<ShapeId, Shape>>();
   const changed = () => board.changed(history.undo.length, history.redo.length);
@@ -135,7 +146,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (board.current()) { changed(); board.replaced?.(); }
   });
 
-  function remember(inverse: DocOp[], after: Doc, dir: Direction | undefined, extend: boolean, confirmed: Set<ShapeId>) {
+  function remember(inverse: DocOp[], after: Doc, dir: Direction | undefined, extend: boolean, kept: Set<ShapeId>) {
     const previous = extend ? history.undo.at(-1) : undefined;
     const values = new Map<ShapeId, Shape>(previous && expected.get(previous));
     for (const { id } of inverse) {
@@ -145,7 +156,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     }
     if (dir) {
       const source = historyValue(history[dir].pop());
-      const remaining = source.filter((op) => !confirmed.has(op.id));
+      const remaining = source.filter((op) => !kept.has(op.id));
       if (remaining.length) {
         // A partially successful undo can be retried for the original edits that remain.
         history[dir].push(remaining);
@@ -191,7 +202,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (parts.length > 1) staged = true;
 
     async function save(): Promise<boolean> {
-      const confirmed = new Set<ShapeId>();
+      const confirmed = new Set<ShapeId>(), kept = new Set<ShapeId>();
       let error: unknown;
       try {
         for (const part of parts) {
@@ -204,13 +215,13 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           if (dir && part.some((op) => {
             if (op.op !== "set" || op.ifSeq !== 0 || op.value.parent.id === "root") return false;
             const parent = room.get(op.value.parent.id);
-            return !parent || parent.pending || parent.value.kind !== "frame";
+            return !parent || (parent.pending && !kept.has(op.value.parent.id as ShapeId)) || parent.value.kind !== "frame";
           })) throw new Error("The original frame changed. Review it before bringing back its contents.");
           const onApplied = (i: number, seq: number) => {
             if (started !== generation) return;
             const op = part[i];
             if (!op) throw new Error("Unexpected Canvas edit acknowledgement.");
-            confirmed.add(op.id);
+            confirmed.add(op.id); kept.add(op.id);
             if (op.op === "del") acknowledged.delete(op.id);
             else acknowledged.set(op.id, seq);
           };
@@ -220,29 +231,34 @@ export function boardEdits(room: CanvasRoom, board: Board) {
             const seq = await room.writeNow({ op: "set", id: write.id, value: write.value, ifSeq: revision.seq }, revision.current);
             onApplied(0, seq);
           } else await room.batch(part, { onApplied });
-          if (part.some((op) => !confirmed.has(op.id))) break;
+          if (started === generation && part.some((op) => !kept.has(op.id))) for (const op of waiting(part)) {
+            if (kept.has(op.id)) continue;
+            kept.add(op.id);
+            if (op.op === "del") acknowledged.delete(op.id); else acknowledged.set(op.id, "waits");
+          }
+          if (part.some((op) => !kept.has(op.id))) break;
         }
       } catch (e) { error = e; }
       if (started !== generation || !board.current()) return false;
       pending--;
       if (parts.length > 1) staged = false;
-      const complete = confirmed.size === writes.length;
+      const complete = kept.size === writes.length;
       if (receipt) receipt.current = { confirmed: confirmed.size, total: writes.length };
-      if (confirmed.size) remember(t.inverse.filter((op) => confirmed.has(op.id)), t.doc, dir, extend && extendable && complete, confirmed);
+      if (kept.size) remember(t.inverse.filter((op) => kept.has(op.id)), t.doc, dir, extend && extendable && complete, kept);
       extendable = complete && !dir;
       if (!complete) {
-        // A queued undo must never fall through to an unrelated earlier gesture after a failure.
+        // An undo that was asked for meanwhile must never fall through to an unrelated earlier gesture after a failure.
         requested.length = 0;
-        if (error && !confirmed.size) board.failed(error);
-        if (confirmed.size || !error || writes.length > 1) {
-          const missing = writes.map((op) => op.id).filter((id) => !confirmed.has(id));
-          board.incomplete({ confirmed: confirmed.size, missing });
+        if (error && !kept.size) board.failed(error);
+        if (kept.size || !error || writes.length > 1) {
+          const missing = writes.map((op) => op.id).filter((id) => !kept.has(id));
+          board.incomplete({ confirmed: kept.size, missing });
         }
         return false;
       }
       const next = pending ? undefined : requested.shift();
       if (next) travel(next);
-      return true;
+      return confirmed.size === writes.length;
     }
     return save();
   }
@@ -258,7 +274,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (beside) { history[dir][history[dir].length - 1] = step; expected.set(step, values); }
     for (const op of step) {
       const current = doc.get(op.id), was = values.get(op.id);
-      const replaced = op.op === "delete" && was && acknowledged.get(op.id) !== room.get(op.id)?.seq;
+      const replaced = op.op === "delete" && was && !ours(op.id);
       const matches = was ? current && matchesShape(current, was, op.op === "update" ? op.patch : undefined) : !current;
       if (replaced || !matches) {
         requested.length = 0;
@@ -319,6 +335,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           done.add(op.id);
           if (op.op === "del") acknowledged.delete(op.id); else acknowledged.set(op.id, seq);
         } });
+        for (const op of waiting(part)) {
+          if (done.has(op.id)) continue;
+          done.add(op.id);
+          if (op.op === "del") acknowledged.delete(op.id); else acknowledged.set(op.id, "waits");
+        }
       }
     } catch { /* someone else was first, or it was refused: the next look at the board sees what is there */ }
     if (started !== generation || !board.current()) return false;
