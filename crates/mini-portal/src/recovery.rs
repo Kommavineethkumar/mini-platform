@@ -1,6 +1,6 @@
 //! Server-console-issued local-password recovery. Identity verification is an operator procedure,
 //! not an assertion that the server can independently verify a person.
-use crate::{service, setup_code, store::Tx};
+use crate::{model::AuditQuery, service, setup_code, store::Tx};
 use mini_contract::{now_ms, ErrorCode, MiniError, MiniResult};
 use serde_json::json;
 
@@ -50,7 +50,21 @@ pub(crate) fn validate(tx: &mut Tx<'_>, email: &str, code: &str) -> MiniResult<(
     if !old_hash.starts_with("$argon2") { return Err(invalid()); }
     let (hash, expiry) = tx.recovery_get(&user.id)?.ok_or_else(invalid)?;
     if expiry <= now_ms() || !setup_code::ct_eq(hash.as_bytes(), setup_code::hash_code(code).as_bytes()) { return Err(invalid()); }
+    if !issuer_still_may(tx, &user.id)? { return Err(invalid()); }
     Ok(())
+}
+
+/// An owner's code holds only while that owner could still make one: lowered or gone from the org, or with the member in
+/// another org by now, it would hand them an account they have no say over. Who made the code is in its audit row, written
+/// with it. A code from the server console names nobody and stands until it expires.
+fn issuer_still_may(tx: &mut Tx<'_>, user_id: &str) -> MiniResult<bool> {
+    let latest = AuditQuery { org_id: None, actor: None, action: Some("auth.recovery_issued".into()), target: Some(user_id.into()), since: None, limit: 1 };
+    let Some(issued) = tx.audit(&latest)?.pop() else { return Ok(false) };
+    let Some(issuer) = issued.actor_user_id else { return Ok(true) };
+    let (Some(issuer), Some(org)) = (tx.user_by_id(&issuer)?, issued.org_id.map(|o| tx.org_by_id(&o)).transpose()?.flatten()) else {
+        return Ok(false);
+    };
+    Ok(service::orgs::guard_member_password_reset(tx, &issuer, &org, user_id).is_ok())
 }
 
 /// Signs out every session of the caller except the one asking. Returns how many went.

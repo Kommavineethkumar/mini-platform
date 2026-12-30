@@ -494,6 +494,25 @@ pub fn issue_member_password_reset(
     member_id: &str,
 ) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let target = guard_member_password_reset(tx, user, &org, member_id)?;
+    let (code, expires_at) =
+        crate::recovery::put_code(tx, member_id, crate::recovery::OWNER_TTL_MS)?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "auth.recovery_issued",
+        "user",
+        member_id,
+        json!({"channel": "org_owner"}),
+    )?;
+    Ok(json!({"code": code, "expiresAt": expires_at, "email": target.email}))
+}
+
+/// Whether `user` may reset this member's password as things stand now (`issue_member_password_reset`). Asked when the code
+/// is made and again when it is used: a code does not outlast its issuer's right to hand it out.
+pub(crate) fn guard_member_password_reset(tx: &mut Tx<'_>, user: &User, org: &Org, member_id: &str) -> MiniResult<User> {
     if !caller_is_owner(tx, user, &org.id)? {
         return Err(MiniError::forbidden(
             "Only an owner can reset a member's password.",
@@ -531,18 +550,7 @@ pub fn issue_member_password_reset(
             "This account signs in with an identity provider. Reset the password there.",
         ));
     }
-    let (code, expires_at) =
-        crate::recovery::put_code(tx, member_id, crate::recovery::OWNER_TTL_MS)?;
-    audit(
-        tx,
-        Some(&org.id),
-        Some(user),
-        "auth.recovery_issued",
-        "user",
-        member_id,
-        json!({"channel": "org_owner"}),
-    )?;
-    Ok(json!({"code": code, "expiresAt": expires_at, "email": target.email}))
+    Ok(target)
 }
 
 /// How long after a removal the person can be brought back.

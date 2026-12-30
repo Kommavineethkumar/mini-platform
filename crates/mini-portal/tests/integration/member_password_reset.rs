@@ -102,3 +102,38 @@ fn a_removed_member_gets_no_code() {
     assert_eq!(p.call("DELETE", &format!("/orgs/{a}/members/{member}"), Some(&owner), None).0, 200);
     assert_eq!(p.post(&reset_path(&a, &member), &owner, json!({})).0, 404);
 }
+
+#[test]
+fn a_code_ends_with_its_issuers_right_to_make_one() {
+    let p = start();
+    let (op, _) = p.register("op@acme.test", "Op", None);
+    let a = org(&p, &op, "a");
+    let b = org(&p, &op, "b");
+    let (owner, owner_id) = p.join(&op, &a, "owner@acme.test", "owner", &[]);
+    let (_, member) = p.join(&op, &a, "bob@acme.test", "member", &[]);
+    let code = |by: &str| p.ok(p.post(&reset_path(&a, &member), by, json!({})))["code"].as_str().unwrap().to_owned();
+    let redeem = |code: &str| p.call("POST", "/auth/recover", None, Some(json!({"email": "bob@acme.test", "code": code, "password": "taken over"}))).0;
+    let owner_role = |role: &str| p.ok(p.patch(&format!("/orgs/{a}/members/{owner_id}"), &op, json!({"role": role})));
+
+    // The owner is lowered: the code they kept opens nothing.
+    let kept = code(&owner);
+    owner_role("member");
+    assert_eq!(redeem(&kept), 401);
+    owner_role("owner");
+
+    // The member has joined another organization since: that one's data is out of this owner's reach.
+    let kept = code(&owner);
+    let invite = p.ok(p.post(&format!("/orgs/{b}/invites"), &op, json!({"email": "bob@acme.test", "role": "member"})));
+    let bob = p.login("bob@acme.test");
+    p.ok(p.post("/invites/accept", &bob, json!({"token": invite["token"]})));
+    assert_eq!(redeem(&kept), 401);
+    p.ok(p.delete(&format!("/orgs/{b}/members/{member}"), &op));
+
+    // The owner is gone.
+    let kept = code(&owner);
+    p.ok(p.delete(&format!("/orgs/{a}/members/{owner_id}"), &op));
+    assert_eq!(redeem(&kept), 401);
+
+    assert_eq!(login(&p, "bob@acme.test", "correct horse"), 200, "the password never changed");
+    assert_eq!(redeem(&code(&op)), 200, "a code from somebody who still may works");
+}
