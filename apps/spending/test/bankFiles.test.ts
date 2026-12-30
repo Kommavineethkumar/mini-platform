@@ -34,6 +34,19 @@ describe("a bank's file", () => {
     const text = "Umsatzanzeige;Datei erstellt am: 03.12.2026 10:00\nSaldo;1.234,56;EUR\n\nBuchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung\n03.12.2026;03.12.2026;REWE;Lastschrift;Einkauf;1.234,56;EUR;-12,50;EUR\n01.12.2026;01.12.2026;Firma;Gutschrift;Gehalt;1.247,06;EUR;3.000,00;EUR\n";
     expect(read(text, EUR)).toEqual({ rows: [["2026-12-03", 1250, "Einkauf"]], left: ["in"] });
   });
+  it("takes the amount, not what was in the account before it, from a file without column names", () => {
+    const abn = (rows: [string, string, string][], money = "EUR") => rows.map(([was, is, by], i) => ["123456789", money, `2026120${i + 1}`, was, is, `2026120${i + 1}`, by, `BEA, Betaalpas Winkel ${i},PAS042`].join("\t")).join("\r\n");
+    const spent: [string, string, string] = ["1.000,00", "987,50", "-12,50"], salary: [string, string, string] = ["987,50", "3987,50", "3000,00"];
+    expect(read(abn([spent, salary]), EUR)).toEqual({ rows: [["2026-12-01", 1250, "BEA, Betaalpas Winkel 0,PAS042"]], left: ["in"] });
+    // One payment, only money that came in, and an account in the red.
+    expect(read(abn([spent]), EUR).rows).toHaveLength(1);
+    expect(read(abn([salary]), EUR)).toEqual({ rows: [], left: ["in"] });
+    expect(read(abn([["-10,00", "-22,50", "-12,50"]]), EUR).rows).toMatchObject([["2026-12-01", 1250, expect.anything()]]);
+    expect(read(abn([spent], "USD"), EUR)).toEqual({ rows: [], left: ["currency"] });
+    // The same with the amount in front, or between the two.
+    expect(read("01-12-2026;-12,50;100,00;87,50;Winkel\n02-12-2026;-7,50;87,50;80,00;Kiosk\n", EUR).rows).toEqual([["2026-12-01", 1250, "Winkel"], ["2026-12-02", 750, "Kiosk"]]);
+    expect(read("01-12-2026;100,00;-12,50;87,50;Winkel\n02-12-2026;87,50;-7,50;80,00;Kiosk\n", EUR).rows).toEqual([["2026-12-01", 1250, "Winkel"], ["2026-12-02", 750, "Kiosk"]]);
+  });
   it("says what each payment was for, whatever the bank calls that column", () => {
     expect(read('"Booking Date","Value Date","Partner Name",Type,"Payment Reference","Amount (EUR)"\n2026-12-03,2026-12-03,REWE,Presentment,,-12.50\n', EUR).rows).toEqual([["2026-12-03", 1250, "REWE"]]);
     expect(read("date,title,amount\n2026-12-03,Padaria,12.50\n", { code: "BRL", scale: 2 }).rows).toEqual([["2026-12-03", 1250, "Padaria"]]);

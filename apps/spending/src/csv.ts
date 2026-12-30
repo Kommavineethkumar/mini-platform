@@ -140,6 +140,24 @@ function columnsByContent(cells: readonly string[], next?: readonly string[]): P
   return date < 0 || amount < 0 ? {} : { date, amount };
 }
 
+/**
+ * The amount in a file without column names that also has what was in the account before and after each payment (ABN AMRO's text
+ * file has): the column that makes one of two others into the other, in every row. Of the two that can be added either way, the one
+ * before is where the row beside it ended, or stands right in front of the one after.
+ */
+function betweenBalances(rows: readonly (readonly string[])[], cash: Cash): number | undefined {
+  const value = (c: string | undefined): number | null => { const r = c === undefined || !/\d/.test(c) || dateParts(c) ? null : readSigned(c, cash); return r && (r.minus ? -r.minor : r.minor); };
+  const table = rows.filter((r) => r.some((c) => dateParts(c) !== null)).slice(0, LOOK_AT).map((r) => r.map(value)), [first = []] = table;
+  const columns = first.flatMap((_v, i) => (table.every((r) => typeof r[i] === "number") ? [i] : []));
+  let best: { amount: number; score: number } | undefined;
+  for (const amount of columns) for (const from of columns) for (const to of columns) {
+    if (amount === from || amount === to || from === to || !table.some((r) => r[amount]) || !table.every((r) => Number(r[from]) + Number(r[amount]) === r[to])) continue;
+    const score = 2 * table.filter((r, i) => r[to] === table[i + 1]?.[from] || r[from] === table[i + 1]?.[to]).length + (to === from + 1 ? 1 : 0);
+    if (!best || score > best.score) best = { amount, score };
+  }
+  return best?.amount;
+}
+
 // ------------------------------------------------------------------ in: days and amounts
 
 type DateParts = { date: string | null } | { a: number; b: number; year: number };
@@ -256,12 +274,15 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   if (tool) return tool.rows.length ? decide(tool, false, cash, choices) : { help: "There are no payments in this file." };
   const at = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsOf(l.cells)));
   let col = at >= 0 ? columnsOf(lines[at]?.cells ?? []) : {};
-  let data = lines.slice(at + 1);
+  let data = lines.slice(at + 1), signed = false;
   if (at < 0) {
     const first = lines.slice(0, HEADER_WITHIN).findIndex((l) => usable(columnsByContent(l.cells)));
     if (first < 0) return { help: "No columns for a date and an amount were found. The file needs a date, a description and an amount in each row." };
     col = columnsByContent(lines[first]?.cells ?? [], lines[first + 1]?.cells);
     data = lines.slice(first);
+    const rows = data.map((l) => l.cells), between = betweenBalances(rows, cash), money = (rows[0] ?? []).findIndex((_c, i) => rows.every((r) => isCurrency(r[i])));
+    if (between !== undefined) { col.amount = between; signed = true; }
+    if (money >= 0) col.currency = money;
   }
   const own = at >= 0 && plain(lines[at]?.cells[col.amount ?? -1] ?? "") === "amount spent";
   const cell = (l: Line, c: Column): string => l.cells[col[c] ?? -1] ?? "";
@@ -283,7 +304,7 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
     what: mine(cell(l, "what")), category: mine(cell(l, "category")), currency: cell(l, "currency"), note: own ? unguard(cell(l, "note")) : "",
     ...(own ? {} : { others: l.cells.filter((c, i) => i !== col.what && c.length > 1 && /\p{L}/u.test(c)) }),
   }));
-  return decide({ rows, theirs: own, signs: own ? "plus" : split ? "split" : kindColumn ? "way" : "ask" }, own, cash, choices);
+  return decide({ rows, theirs: own, signs: own ? "plus" : signed ? "minus" : split ? "split" : kindColumn ? "way" : "ask" }, own, cash, choices);
 }
 
 /** The bank's id as a short mark: only whether two are the same matters, and an account number has no place in what is kept. */
