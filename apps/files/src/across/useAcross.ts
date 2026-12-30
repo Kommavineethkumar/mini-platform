@@ -75,7 +75,9 @@ export function useAcross(host: { workspace: string | undefined; jobs: Jobs; ava
       back: async (_job, watch) => {
         const { result, gone } = await undoAcross(made, where, steps, { ...watch, words: say });
         if (gone.length) tell({ type: PLACE_UNDONE, id, paths: gone });
-        made = made.filter((one) => !gone.includes(one.path));
+        // What someone has changed there stays, so there is nothing more to try with it.
+        const kept = new Set(result.failed.filter((one) => /changed since/i.test(one.why)).map((one) => one.path));
+        made = made.filter((one) => !gone.includes(one.path) && !kept.has(one.path));
         return made.length ? { ...result, rest: made.map(({ path }) => ({ from: path, to: path })) } : result;
       },
       show: () => tell({ type: PLACE_SHOW, id }),

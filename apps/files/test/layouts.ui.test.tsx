@@ -149,6 +149,8 @@ it("marks what is here already, leaves it alone, and does not take back what was
   await press(button("Undo", root));
   await vi.waitFor(() => expect(root.textContent).toContain("Moved 3 of 4 to Trash."));
   expect(root.textContent).toContain("Changed since, so it was left as it is.");
+  // Nothing more to try: what the person put there stays.
+  expect(button(/Undo|Try again/, root)).toBeFalsy();
   expect(disk.fake.files.has("Household papers 2030/Home/lease.pdf")).toBe(true);
 });
 

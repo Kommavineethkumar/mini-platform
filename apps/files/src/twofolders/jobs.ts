@@ -166,7 +166,7 @@ export async function match(steps: readonly Step[], api: TwoSteps, watch: JobWat
   return { result, trail };
 }
 
-/** One Undo for the whole job, the last thing first. What can't be taken back stays, is named, and stays in `trail` for another go. */
+/** One Undo for the whole job, the last thing first. What can't be taken back is named, and stays in `trail` for another go. */
 export async function takeBack(job: JobResult, trail: Trail, watch: JobWatch): Promise<JobResult> {
   const result: JobResult = { kind: job.kind, total: trail.length, done: [], failed: [], stopped: false, undo: true };
   for (const [index, step] of [...trail].reverse().entries()) {
@@ -178,7 +178,11 @@ export async function takeBack(job: JobResult, trail: Trail, watch: JobWatch): P
       await step.back(watch);
       result.done.push({ from: step.path, to: "" });
       trail.splice(trail.indexOf(step), 1);
-    } catch (error) { result.failed.push({ path: step.path, why: watch.words(error) }); }
+    } catch (error) {
+      const why = watch.words(error);
+      result.failed.push({ path: step.path, why });
+      if (/changed since/i.test(why)) trail.splice(trail.indexOf(step), 1); // the person's now: nothing more to try
+    }
   }
   watch.progress(result.done.length + result.failed.length);
   const n = result.done.length;

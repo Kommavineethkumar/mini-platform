@@ -87,6 +87,7 @@ export async function stateOf(path: string, steps: StateSteps): Promise<string |
 /** The list says the name before the reason already. */
 const withoutName = (why: string, name: string) => why.startsWith(`“${name}” `) ? why.slice(name.length + 3).replace(/^\p{Ll}/u, (first) => first.toUpperCase()) : why;
 
+const CHANGED = /changed since/i;
 /** Take it back: each outermost item to Trash, only while nothing in it changed since. */
 export async function takeBack(job: JobResult, states: ReadonlyMap<string, string>, trash: (path: string, state: string) => Promise<{ item?: { id?: string; from?: string } }>, watch: JobWatch): Promise<JobResult> {
   const out: JobResult = { kind: job.kind, total: job.done.length, done: [], failed: [], stopped: false, undo: true };
@@ -107,5 +108,7 @@ export async function takeBack(job: JobResult, states: ReadonlyMap<string, strin
   const n = out.done.length, left = out.failed.length;
   out.said = !n ? "Nothing was taken back." : left || out.stopped ? `Moved ${n} of ${out.total} to Trash.` : "Undone. What was made is in Trash.";
   if (left) out.missed = left === 1 ? "1 stays as it is" : `${left} stay as they are`;
-  return out;
+  // Another go is for what was not tried, or could not be reached. What someone has changed stays.
+  const over = new Set([...out.done.map((item) => item.from), ...out.failed.filter((item) => CHANGED.test(item.why)).map((item) => item.path)]), rest = job.done.filter((item) => !over.has(item.to));
+  return rest.length ? { ...out, rest } : out;
 }
