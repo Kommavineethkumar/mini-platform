@@ -53,6 +53,7 @@ import { initBundle } from "./initBundle";
 import { bottomRadius, bottomRadiusFromCss, computePageInset, cornersFromCss, NO_CORNERS, pageCorners, predictPageBounds, sameCorners, sameRect, shellZoom, toWindowRect, type Corners, type PageInset, type Rect } from "./rect";
 import { slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame } from "./bridge";
+import { frameBusyWanted } from "./frameBusy";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
 import { markUnsaved, mountedFrames, rememberTitle, unsavedViews } from "../state/frames";
@@ -750,7 +751,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // With Copy as call's ring up (frame/PastedHand.tsx) it is also asked to say an Escape or a press on its page.
             if (labGlide.peek() || pastedHandUp()) post(reg.ctx, { type: "shell.chords", glide: labGlide.peek(), ...(pastedHandUp() ? { dismiss: true } : {}) });
             // Chrome on demand (lab `labs.chromeond`): the frame tells the shell it is being typed or read in only while the lab is on.
-            if (labChromeOnDemand.peek() || topBar.peek() === "hidden") post(reg.ctx, { type: "shell.chrome", watch: true });
+            // Hide details when others can see (`labs.glance`) asks for the same, so writing here is not taken for being away.
+            if (labChromeOnDemand.peek() || topBar.peek() === "hidden" || frameBusyWanted()) post(reg.ctx, { type: "shell.chrome", watch: true });
             // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.
             if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
             // Pointer tail (lab `labs.pointertail`): the frame says where the pointer and the caret are, positions only, only while the lab is

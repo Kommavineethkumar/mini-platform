@@ -5,6 +5,7 @@
 // stays on this device: the two preferences are in localStorage, nothing is sent anywhere.
 
 import { computed, effect, signal } from "@preact/signals";
+import { watchFrameBusy } from "../frame/frameBusy";
 import { labGlance } from "./labSignals";
 import { lockedNow, presenting, setPresenting, shieldFromGlance } from "./audience";
 import { GLANCE_PREFS_DEFAULT, GLANCE_PREFS_KEY, decideAudience, parseGlancePrefs, shields, tapTarget, type Audience, type GlancePrefs, type GlanceState } from "./glanceSafe";
@@ -79,9 +80,9 @@ export function receiveScreenShared(raw: unknown): boolean {
 
 // ---------------------------------------------------------------- input and the idle tick
 
-/** Pointer, keys, wheel, touch and the window gaining or losing focus (a click into an app frame blurs it) count. A message from an app
- *  frame does not: a chatty app would keep Mini from ever reading as away, and failing toward "away" only hides more. Typing inside an
- *  app frame does not reach the shell, so a long spell of it can read as away until the next press in Mini's own window. */
+/** Pointer, keys, wheel, touch and the window gaining or losing focus (a click into an app frame blurs it) count, and so does typing or
+ *  scrolling inside an app frame, which the frame says itself (`shell.busy`, from trusted input only). No other message from an app frame
+ *  does: a chatty app would keep Mini from ever reading as away, and failing toward "away" only hides more. */
 const ACTIVITY = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "focus", "blur"] as const;
 export const GLANCE_TICK_MS = 5_000;
 let lastInput = Date.now();
@@ -110,6 +111,7 @@ export function wireGlance(target: Pick<Window, "addEventListener" | "removeEven
   idleAway.value = false;
   const onInput = () => noteGlanceInput();
   for (const e of ACTIVITY) target.addEventListener(e, onInput, { passive: true } as AddEventListenerOptions);
+  const quietFrames = watchFrameBusy(onInput);
   const timer = setInterval(() => { if (labGlance.peek()) glanceTick(); }, GLANCE_TICK_MS);
   // Presenting turned off by anyone (the band, Settings) is no longer Glance's to turn off.
   const offOwn = effect(() => { if (!presenting.value) startedPresenting = false; });
@@ -122,6 +124,7 @@ export function wireGlance(target: Pick<Window, "addEventListener" | "removeEven
   stop = () => {
     for (const e of ACTIVITY) target.removeEventListener(e, onInput);
     clearInterval(timer);
+    quietFrames();
     offShield(); offRoot(); offOwn();
     // Let go of everything Glance set, so nothing stays redacted or half-set: the audience is just you, the root mark goes, a choice
     // is dropped, and Presenting goes off only if picking Sharing turned it on (the person's own Presenting stays).

@@ -20,7 +20,8 @@ import { shellStageMode } from "../state/stageMode";
 import { focusFrontView } from "./focusReturn";
 import { micActive } from "./micRuntime";
 import { takeover } from "./voice/hostState";
-import { broadcast, handleCentrally } from "./bridge";
+import { handleCentrally } from "./bridge";
+import { watchFrameBusy } from "./frameBusy";
 import { syncFrameLayerNow } from "./layer/placeNow";
 import { windowDrag } from "./windowDrag";
 import "./chromeOnDemand.css";
@@ -81,7 +82,7 @@ function useWaysBack(on: boolean): void {
     if (!on) return;
     hearFrames();
     // App frames: start telling the shell about typing and reading; a frame that loads later hears it with its `init` (AppFrame).
-    broadcast({ type: "shell.chrome", watch: true });
+    const quietFrames = watchFrameBusy();
     let altAt: number | null = null;
     const onDown = (e: KeyboardEvent) => {
       if (e.key === "Alt") { altAt = e.ctrlKey || e.metaKey || e.shiftKey || e.repeat ? null : Date.now(); return; }
@@ -126,7 +127,7 @@ function useWaysBack(on: boolean): void {
       document.removeEventListener("focusin", onFocus);
       window.removeEventListener("pointermove", onMove, cap);
       window.removeEventListener("blur", blur);
-      broadcast({ type: "shell.chrome", watch: false });
+      quietFrames();
     };
   }, [on]);
 }
