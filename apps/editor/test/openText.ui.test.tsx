@@ -80,17 +80,6 @@ it("keeps the cursor on its line when the file changed on disk above it", async 
   expect(s.doc.lineAt(s.selection.main.head).text).toBe("gamma");
 });
 
-it("offers the edits back after the disk version was loaded over them, and Undo has them too", async () => {
-  await open("notes.txt"); await type("mine");
-  outside("notes.txt", "theirs\n"); await back();
-  await press("Discard draft and load disk version");
-  expect(text()).toBe("theirs\n");
-  expect(host.toasts.at(-1)).toBe("notes.txt is as it is on the disk");
-  await undo();
-  expect(text()).toBe("one\nmine");
-  expect(host.disk["notes.txt"]).toBe("theirs\n");
-});
-
 it("does not call a file changed when only its time did", async () => {
   await open("notes.txt"); await type("mine");
   outside("notes.txt", "one\n");
@@ -110,4 +99,29 @@ it("saves a copy of a file with Windows line endings with the same endings", asy
   const { mini } = await import("@mini/sdk");
   const made = vi.mocked(mini.cap).mock.calls.find((c) => c[1] === "create");
   expect((made?.[2] as { content?: string } | undefined)?.content).toBe("one\r\ntwo\r\nmine");
+});
+
+it("offers the edits back after the disk version was loaded over them, and Undo has them too", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  await press("Discard draft and load disk version");
+  expect(text()).toBe("theirs\n");
+  expect(host.toasts.at(-1)).toBe("notes.txt is as it is on the disk");
+  await undo();
+  expect(text()).toBe("one\nmine");
+  expect(host.disk["notes.txt"]).toBe("theirs\n");
+});
+
+it("does not take the place of an open file's unsaved text when a snippet is saved under its name", async () => {
+  await open("notes.txt"); await type("mine");
+  delete host.disk["notes.txt"]; await back();
+  await act(async () => { for (const cb of listeners.get("intent") ?? []) cb({ intent: "share.text", data: { text: "snippet", title: "A snippet" } }); }); await flush();
+  await press("Save");
+  await field("notes.txt");
+  await pressDialog("Save draft");
+  expect(root.textContent).toContain("notes.txt is open in another tab");
+  expect(host.disk["notes.txt"]).toBeUndefined();
+  await pressDialog("Cancel");
+  await click('.tab[data-tab="notes.txt"] button');
+  expect(text()).toBe("one\nmine");
 });

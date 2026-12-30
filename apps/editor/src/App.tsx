@@ -1503,8 +1503,8 @@ export function App() {
       indents.now()?.again(path, tr.state.doc.toString(), desks.tab(path)?.lang ?? null);
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
-      setRev((r) => r + 1);
       if (given && isActive) { givenUp.current = { path, text: was }; mini.ui.toast(`${basename(path)} is as it is on the disk`, EDITS_BACK); }
+      setRev((r) => r + 1);
       if (pinsRef.current.has(path)) void act.current.refreshPlaces();
     } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError(explain(e)); }
   }, [patchTab, saver, noteMissing]);
@@ -1791,6 +1791,8 @@ export function App() {
       if (!path) throw new Error("Give the file a name.");
       const refused = nameRefused(path);
       if (refused) throw new Error(refused);
+      // Its file may be gone while its text is still here.
+      if (!copy && desks.tab(path)) throw new Error(`${basename(path)} is open in another tab. Choose another name.`);
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       const eol = indents.now()?.eol(draftPath) ?? (crlf.current.has(draftPath) ? "\r\n" : "\n"); // a copy ends its lines as the file does
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString().replaceAll("\n", eol), createDirs: true });
