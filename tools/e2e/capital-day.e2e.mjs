@@ -54,6 +54,22 @@ try {
     }
     await a.page.evaluate(() => { document.querySelector("#frame").style.width = "1180px"; });
   });
+  await check("the week's head keeps its buttons apart, however narrow the pane", async () => {
+    await a.frame.getByRole("radio", { name: "Week" }).click();
+    await a.frame.locator(".week-nav").waitFor();
+    const over = [];
+    for (const w of [1180, 420, 320]) {
+      await a.page.evaluate((x) => { document.querySelector("#frame").style.width = `${x}px`; }, w);
+      await a.page.waitForTimeout(150);
+      over.push(...await a.frame.locator(".card-head", { has: a.frame.locator(".week-nav") }).evaluate((head) => {
+        const box = [...head.querySelectorAll("button, h2")].map((e) => ({ what: e.getAttribute("aria-label") ?? e.textContent, r: e.getBoundingClientRect() }));
+        return box.flatMap((x, i) => box.slice(i + 1).filter((y) => x.r.left < y.r.right - 1 && y.r.left < x.r.right - 1 && x.r.top < y.r.bottom - 1 && y.r.top < x.r.bottom - 1).map((y) => `${innerWidth}: ${x.what} over ${y.what}`));
+      }));
+    }
+    await a.frame.getByRole("radio", { name: "Day" }).click();
+    await a.page.evaluate(() => { document.querySelector("#frame").style.width = "1180px"; });
+    assert.deepEqual(over, []);
+  });
   await check("edits, undoes and removes an hour from the keyboard", async () => {
     const f = a.frame, key = (k) => a.page.keyboard.press(k);
     const menu = async (name, item) => {
