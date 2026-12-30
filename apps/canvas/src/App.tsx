@@ -477,6 +477,7 @@ export function App() {
   const gapsRef = useRef((() => { try { return gapsLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
   // Sprout (Labs): "+" buttons round one selected shape; the one under the pointer shows where the next shape lands.
   const sproutRef = useRef((() => { try { return sproutLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
+  const [sproutOn, setSproutOn] = useState(sproutRef.current);
   const sproutHot = useRef<Dir | null>(null);
   // Turn (Labs): a drag just outside a corner of one selected shape turns it; the corner under the pointer shows an arrow.
   const turnRef = useRef((() => { try { return turnLab(mini.settings); } catch { return false; /* not hosted yet */ } })());
@@ -839,7 +840,7 @@ export function App() {
   useEffect(() => mini.on("settings", (s) => { const on = loopsLab(s); if (on !== loopsRef.current) { loopsRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = talliesLab(s); if (on !== talliesRef.current) { talliesRef.current = on; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { gapsRef.current = gapsLab(s); }), []);
-  useEffect(() => mini.on("settings", (s) => { const on = sproutLab(s); if (on !== sproutRef.current) { sproutRef.current = on; sproutHot.current = null; invalidate(); } }), []);
+  useEffect(() => mini.on("settings", (s) => { const on = sproutLab(s); if (on !== sproutRef.current) { sproutRef.current = on; sproutHot.current = null; setSproutOn(on); invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => { const on = turnLab(s); if (on !== turnRef.current) { turnRef.current = on; turnHot.current = null; invalidate(); } }), []);
   useEffect(() => mini.on("settings", (s) => setSayOn(cursorSayLab(s))), []);
   useEffect(() => mini.on("settings", (s) => { const on = laserLab(s); setLaserLabOn(on); if (!on) laserSet.current(false); }), []);
@@ -3679,6 +3680,7 @@ export function App() {
           ring: b ? { x: (b.x - vp.x) * vp.zoom, y: (b.y - vp.y) * vp.zoom, w: b.w * vp.zoom, h: b.h * vp.zoom } : null,
         };
       })() : null}
+      sproutOn={sproutOn}
       roll={rollOn && room ? {
         rows: rollOf(rs.peers, (pt) => {
           const id = frameAt(store.current, pt);

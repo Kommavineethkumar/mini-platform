@@ -81,6 +81,9 @@ export const inSight = (sel: ScreenRect, stage: { w: number; h: number }): boole
 /** The room at the foot of the stage that the agent's pill takes (boardDock.css --dock-h): the bar stays above it. */
 export const dockRoom = (stage: Element): number => (stage.querySelector(".board-dock") ? 60 : 0);
 
+/** The box with `by` pixels of room on each side: what stands round a selection, for a bar to keep clear of. */
+export const roomRound = (r: ScreenRect, by: number): ScreenRect => ({ x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by });
+
 /** Space between the bar and the selection, and between the bar and the stage's edge. */
 export const BAR_GAP = 10, BAR_MARGIN = 8;
 

@@ -16,6 +16,8 @@ export const sproutLab = (settings: unknown): boolean =>
 export const SPROUT_OFFSET = 26;
 export const SPROUT_R = 9;
 export const SPROUT_HIT = 13;
+/** How much a bar beside the selection leaves for the buttons, on top of its own gap. */
+export const SPROUT_ROOM = 30;
 /** Zoomed out further than this, the shape is too small for four buttons round it: none are shown. */
 export const SPROUT_MIN_ZOOM = 0.3;
 

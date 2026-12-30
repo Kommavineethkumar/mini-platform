@@ -100,6 +100,7 @@ import { wordKeyOf, type WordChange } from "./wordOps";
 import { alignOf, fontOfWords, looksOf, placeOf, usualAlign, usualPlace, type WordLook } from "./wordStyle";
 import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
+import { SPROUT_ROOM, sproutFor } from "./sprout";
 import { runsLeftward, textPx } from "./textLayout";
 import type { Tables } from "./useTables";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField, shapeHeightFor, type Measure } from "./textFit";
@@ -235,6 +236,8 @@ export interface BoardViewProps {
   doorwayOn: boolean;
   /** The liquid selection bar (Labs): the kit's Droplet above the selection, in place of the colour bar. */
   dropletOn: boolean;
+  /** Add the next shape (Labs): the "+" buttons round the one shape selected, which the selection's bar keeps clear of. */
+  sproutOn?: boolean;
   draft: string;
   draftWorkspace: string;
   editShape: Rect | undefined;
@@ -648,6 +651,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   /** Opens Export under a button of the bar, where its own is not drawn. */
   const openExport = useRef<((under: HTMLElement) => void) | null>(null);
   const floating = useNarrow(barRef, FLOAT_ACTIONS) || narrow;
+  const barRoom = p.sproutOn && !readOnly && tool === "select" && sproutFor(store.current, selection, vp.zoom) ? SPROUT_ROOM : 0;
   /** Who is here, opened by its own button and by the count after the faces. */
   const [hereOpen, setHereOpen] = useState(false);
   const inUse = SHAPE_TOOLS.find((t) => t.value === tool);
@@ -1348,11 +1352,11 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {p.stacks && <StackTools layout={store.current} selection={selection} vp={vp} stageRef={stageRef} acts={p.stacks}
             off={readOnly || nav.presenting || past.open || !!editing || !!p.tables?.inside} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)} />}
           {dropletOn ? (
-            <SelectionDroplet doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
+            <SelectionDroplet round={barRoom} doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
               readOnly={readOnly} presenting={nav.presenting} off={nav.presenting || past.open || !!editing || !!p.tables?.inside} commit={(ops) => commit(ops)} say={(text) => sayDone(text, true)}
               recents={nav.recents} run={nav.runCommand} clear={() => setSelection([])} focusBoard={() => canvasRef.current?.focus({ preventScroll: true })} />
           ) : (
-            <ColourBar doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
+            <ColourBar round={barRoom} doc={store.current.doc} bounds={(id) => (store.current.off.has(id) ? undefined : store.current.bounds(id))} selection={selection} vp={vp} stageRef={stageRef}
               off={readOnly || nav.presenting || past.open || !!editing || !!p.tables?.inside} commit={(ops) => commit(ops)} say={p.saySoftly} keepKeys={(e) => keepBoardKeys(e, canvasRef.current)}
               near={(r) => store.current.seen(r)} foot={p.stacks ? stackFoot(store.current.doc, selection) : 0} setTextSize={p.pressMenu?.textSize} setWords={p.setWords} addText={(id) => p.dispatch({ type: "edit", id })} />
           )}

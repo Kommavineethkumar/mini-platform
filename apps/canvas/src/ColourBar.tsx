@@ -57,6 +57,8 @@ export interface ColourBarProps {
   near?(r: Rect): readonly ShapeId[];
   /** Room taken right under the selection by a bar of its own (StackTools.tsx), in pixels. */
   foot?: number;
+  /** Room taken round the selection by the "+" buttons of Add the next shape (sprout.ts), in pixels. */
+  round?: number;
 }
 
 /** True while the board is moving under the bar: a press on the canvas until it lifts, a wheel, a zoom that eases, a glide. */
@@ -166,7 +168,7 @@ export function ColourBar(p: ColourBarProps) {
   const box = screenBounds(rects, p.vp);
   // A frame's title sits just above it (the same size at any zoom): the bar keeps clear of it rather than covering it.
   const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? TITLE : 0;
-  const foot = p.foot ?? 0, sel = box && (title || foot) ? { ...box, y: box.y - title, h: box.h + title + foot } : box;
+  const foot = p.foot ?? 0, named = box && (title || foot) ? { ...box, y: box.y - title, h: box.h + title + foot } : box, sel = named && p.round ? roomRound(named, p.round) : named;
   const stage = p.stageRef.current;
   if (!sel || !stage || !inSight(sel, { w: stage.clientWidth, h: stage.clientHeight })) return null;
   const empty = p.addText ? wordless(p.doc, p.selection) : null;

@@ -1,6 +1,7 @@
 // The colour bar's own logic: where it sits over the selection, the selection's colour now, and the one edit a pick makes.
 import { describe, expect, it } from "vitest";
-import { BAR_FILLS, BAR_GAP, BAR_MARGIN, colourOps, currentColour, overAdd, placeBar, screenBounds } from "../src/recolour";
+import { BAR_FILLS, BAR_GAP, BAR_MARGIN, colourOps, currentColour, overAdd, placeBar, roomRound, screenBounds } from "../src/recolour";
+import { SPROUT_OFFSET, SPROUT_R, SPROUT_ROOM } from "../src/sprout";
 import type { BoxShape, Connector, Doc, Shape, ShapeId } from "../src/model";
 
 const bar = { w: 186, h: 36 }, stage = { w: 800, h: 600 };
@@ -24,6 +25,11 @@ describe("placing the colour bar", () => {
     const at = placeBar({ x: 300, y: 20, w: 200, h: 100 }, bar, stage);
     expect(at.below).toBe(true);
     expect(at.y).toBe(20 + 100 + BAR_GAP);
+  });
+
+  it("leaves the + buttons of Add the next shape in sight", () => {
+    const sel = { x: 300, y: 200, w: 200, h: 100 }, at = placeBar(roomRound(sel, SPROUT_ROOM), bar, stage);
+    expect(at.y + bar.h).toBeLessThan(sel.y - SPROUT_OFFSET - SPROUT_R);
   });
 
   it("stays inside the stage at the left and right edges", () => {

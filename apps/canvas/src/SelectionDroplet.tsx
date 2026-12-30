@@ -96,6 +96,8 @@ export interface SelectionDropletProps {
   stageRef: RefObject<HTMLDivElement>;
   readOnly: boolean;
   presenting: boolean;
+  /** Room taken round the selection by the "+" buttons of Add the next shape (sprout.ts), in pixels. */
+  round?: number;
   /** Presenting, editing text, looking at history: no bar. */
   off: boolean;
   /** Writes the ops as one undoable step; false when nothing was written. */
@@ -164,7 +166,7 @@ export function SelectionDroplet(p: SelectionDropletProps) {
 
   const touch = fingerSized();
   const w = stage.clientWidth, h = stage.clientHeight - dockRoom(stage);
-  const at = placeBar(overNames(sel, ids, p), rowSize(items, touch ? DROP.touch : DROP.size), { w, h });
+  const at = placeBar(roomRound(overNames(sel, ids, p), p.round ?? 0), rowSize(items, touch ? DROP.touch : DROP.size), { w, h });
   return (
     <Droplet class="canvas-droplet" label={ids.length === 1 ? "Selection" : `Selection of ${ids.length} shapes`} title={selectionTitle(p.doc, ids)}
       items={items} at={{ x: at.x, y: at.y }} below={at.below} gathered={moving} touch={touch}

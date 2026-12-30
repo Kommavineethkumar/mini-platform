@@ -879,7 +879,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    accent outline (or, to leave one, a dashed muted outline) and a note near the bottom says what Enter does. */
 .canvas-app .hop-ring { position: absolute; z-index: 7; box-sizing: border-box; border: 2px dashed var(--accent); border-radius: var(--r-sm); pointer-events: none; animation: canvas-fade var(--dur-enter) var(--ease, ease-out) both; } /* style-ok: z-index 7 draws the outline over the shapes and bubbles (6), under the toasts (10) */
 .canvas-app .hop-ring[data-way="out"] { border-color: var(--muted); }
-.canvas-app .hop-note { position: absolute; left: 50%; bottom: var(--sp-6); z-index: 7; width: max-content; box-sizing: border-box; max-width: min(32em, calc(100% - 2 * var(--sp-4))); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); pointer-events: none; animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 keeps the note over the bubbles (6), under the toasts (10) */
+.canvas-app .hop-note { position: absolute; left: 50%; bottom: calc(var(--sp-6) + var(--bottom-inset, 0px)); z-index: 7; width: max-content; box-sizing: border-box; max-width: min(32em, calc(100% - 2 * var(--sp-4))); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transform: translateX(-50%); pointer-events: none; animation: canvas-float-in var(--dur-layout) var(--ease, ease-out) both; } /* style-ok: z-index 7 keeps the note over the bubbles (6), under the toasts (10) */
 .canvas-app .hop-keys { color: var(--muted); }
 /* Quick reactions (Labs, Cheer.tsx): the row of six that opens at the pointer on E, and the reactions that rise from people's
    pointers and fade. The layer takes no pointer, so the board stays in reach under it. */
@@ -939,6 +939,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* On a phone the room kept clear at both ends left these two less than their own buttons need: with no timer in the corner they take the row. */
 @media (max-width: 560px) { .canvas-app:not(:has(.timer-pill)) :is(.vote-pill, .focus-pill) { max-width: calc(100% - 2 * var(--sp-3)); } }
 .canvas-app .focus-pill ~ .vote-pill { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
+/* With no button at its end, as everyone but the starter has it, the words keep the room at the edge that the button had. */
+.canvas-app :is(.vote-pill:not(:has(.vote-btn)), .timer-pill:not(:has(.timer-btn))) { padding: var(--sp-2) var(--sp-3); }
 .canvas-app .vote-dot { flex: none; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--peer, var(--accent)); }
 .canvas-app .vote-title { color: var(--ink); font-weight: var(--fw-semibold); white-space: nowrap; }
 /* The words say how many dots are left, so they wrap rather than lose their end; on a phone they stand under the title and the buttons. */
@@ -994,6 +996,8 @@ button.board-name:hover { background: var(--hover); }
    The colour bar moves with the selection, so where it covers the pill the pill fades out until the bar has gone. */
 .canvas-app:has(:is(.vote-pill, .focus-pill, .follow-pill, .spotlight-pill, .find-bar)) .pour-dock { top: calc(var(--sp-3) * 2 + var(--row) + var(--sp-2)); }
 .canvas-app:has(:is(.focus-pill, .find-bar) ~ .vote-pill, .find-bar ~ .focus-pill) .pour-dock { top: calc(var(--sp-3) * 3 + (var(--row) + var(--sp-2)) * 2); }
+/* The focus note alone goes to the foot while a selection has its bar (above): the pill has the top to itself again. */
+.canvas-app:has(.canvas-droplet):has(.focus-pill):not(:has(:is(.vote-pill, .follow-pill, .spotlight-pill, .find-bar))) .pour-dock { top: var(--sp-2); }
 .canvas-app:has(.colour-bar[data-over-add]) .pour-dock:not([data-open], [data-thirsty], :focus-within) .pour-pill { opacity: 0; pointer-events: none; }
 /* A note with an answer to give: its words on the left, its button on the right, what it is about below. */
 .canvas-app div.cap-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); }
