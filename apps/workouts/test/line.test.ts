@@ -71,6 +71,11 @@ describe("the line", () => {
     "bench 100 kg 5-5-5": "Bench press: 100 kg × 5, 5, 5",
     "bench 3x8, 60 kg": "Bench press: 60 kg × 8, 8, 8",
     "bench 100x5 3x8": "Bench press: 100 kg × 5, 8, 8, 8",
+    // After a comma as without one: nobody goes from 100 kg to 3. Small weights that go down in steps stay weights.
+    "bench 100x5, 3x8": "Bench press: 100 kg × 5, 8, 8, 8",
+    "bench 100x5, 3x8, 90x6, 2x5": "Bench press: 100 kg × 5, 8, 8, 8 · 90 kg × 6, 5, 5",
+    "curl 14x10, 12x10, 10x10, 6x12": "Biceps curl: 14 kg × 10 · 12 kg × 10 · 10 kg × 10 · 6 kg × 12",
+    "curl 20x10, 7.5x12, 5x15": "Biceps curl: 20 kg × 10 · 7.5 kg × 12 · 5 kg × 15",
     "bench 3x8, 10-12 reps": "Bench press: 8, 8, 8, 10 reps",
     "bench 100 kg 2x8, 6": "Bench press: 100 kg × 8, 8, 6",
   }));

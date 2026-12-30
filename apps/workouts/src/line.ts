@@ -155,6 +155,8 @@ function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind |
       // "Plank 60 s x 3", "run 400 m x 4": what each one was, and how many.
       else if (!plain(a)) timed.push({ t: a, of: b.n });
       else if (c.sets === 1) reps.push({ n: a.n, of: b.n });
+      // "100x5, 3x8": three sets with the weight before, which nobody leaves for a small part of it in one step.
+      else if (going.weightFirst && c.sets < 0 && Number.isInteger(a.n) && a.n <= MANY_SETS && a.n * 4 < (weight?.weight ?? 0)) reps.push({ n: b.n, of: a.n });
       else if ((!own || (going.weightFirst && a.n > MANY_SETS)) && !loose.length && !chains.some((x) => x.of.some(isWeight)) && !going.waiting && kind !== "reps" && c.sets < 0 && (going.weightFirst || a.n > MANY_SETS || !Number.isInteger(a.n))) { setWeight(a); going.weightFirst = true; reps.push({ n: b.n, of: 1 }); }
       else if (kind === "reps" && a.n > MANY_SETS) reps.push({ n: a.n, of: b.n });
       else reps.push({ n: b.n, of: a.n });
