@@ -5,13 +5,15 @@ import { describe, expect, it } from "vitest";
 import { composePage, type ReadyPage } from "../src/core/ready/made";
 import frontdesk from "../src/core/ready/pages/frontdesk";
 import jobs from "../src/core/ready/pages/jobs";
+import runsheet from "../src/core/ready/pages/runsheet";
+import starters from "../src/core/ready/pages/starters";
 import { openApp } from "./smokeRun";
 
 type Row = Record<string, unknown> & { id: string };
 interface Table { add(v: object): Row; all(): Row[]; get(id: string): Row | null; update(id: string, v: object): Row }
 const drawn = () => new Promise((r) => setTimeout(r, 20));
 async function use(page: ReadyPage, as: (by: ReturnType<typeof hands>) => Promise<void>) {
-  const { win, close } = await openApp(composePage(page).html.replace("const PARTS =", "window.kept = TABLES;\nconst PARTS ="), { "app:me": JSON.stringify("Tom Reed") });
+  const { win, close } = await openApp(composePage(page).html.replace("const PARTS =", "window.kept = TABLES;\nwindow.said = (key) => load(key, null);\nconst PARTS ="), { "app:me": JSON.stringify("Tom Reed") });
   try { await as(hands(win)); } finally { await close(); }
 }
 const hands = (win: Window) => {
@@ -32,7 +34,8 @@ const hands = (win: Window) => {
     if (!el) throw new Error(`Nothing to tick: ${words}`);
     el.click(); await drawn();
   };
-  return { text, press, fill, tick, kept: (win as unknown as { kept: Record<"jobs" | "logs" | "ticks", Table> }).kept };
+  const { kept, said } = win as unknown as { kept: Record<string, Table>; said(key: string): unknown };
+  return { text, press, fill, tick, kept, said };
 };
 const ago = (minutes: number) => { const d = new Date(Date.now() - minutes * 60_000); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 
@@ -67,6 +70,39 @@ describe("Front desk", () => {
       await press("Undo");
       expect(kept.ticks.all().filter((t) => t.days).map((t) => t.who)).toEqual(["Ana Costa"]);
       expect(text("body")).toMatch(/Ana Costa ·/);
+    });
+  });
+});
+
+/** A day from now, as an app keeps it. */
+const inDays = (n: number) => ago(-1440 * n).slice(0, 10);
+
+describe("Event day", () => {
+  it("is not over while something in its plan is still to come: a second day, or taking down after midnight", async () => {
+    await use(runsheet, async ({ kept, said, text }) => {
+      const fair = kept.events.add({ name: "Autumn fair", day: inDays(-1), currency: "EUR" });
+      kept.events.add({ name: "Winter fair", day: inDays(60), currency: "EUR" });
+      const down = kept.lines.add({ event: fair.id, what: "Take down the tents", at: ago(-60), minutes: 30, who: "Tom Reed" });
+      await drawn();
+      expect(text("#event-name")).toBe("Autumn fair");
+      expect(said("widget")).toMatchObject({ label: "Autumn fair", items: [{ title: "Take down the tents" }] });
+      kept.lines.update(down.id, { done: true });
+      await drawn();
+      expect(said("widget")).toMatchObject({ label: "Winter fair" });
+    });
+  });
+});
+
+describe("New starters", () => {
+  it("an earlier first day makes nothing late that was not: it is for today", async () => {
+    await use(starters, async ({ kept, press, fill }) => {
+      const sam = kept.starters.add({ name: "Sam Hill", start: inDays(20) });
+      const desk = kept.steps.add({ starter: sam.id, step: "Order a desk", by: "Lead", due: inDays(13) }), lunch = kept.steps.add({ starter: sam.id, step: "Lunch", by: "Buddy", due: inDays(20) });
+      await drawn();
+      await press("Change");
+      await fill({ start: inDays(2) });
+      expect(kept.steps.get(desk.id)?.due).toBe(inDays(0));
+      expect(kept.steps.get(lunch.id)?.due).toBe(inDays(2));
     });
   });
 });

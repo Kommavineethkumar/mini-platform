@@ -140,7 +140,8 @@ const CHECK = {
 const ms = (at) => +new Date(at);
 const later = (at, minutes) => timeOf(new Date(ms(at) + minutes * 60000));
 const linesOf = (e) => partsOf("lines", "event", e.id).sort((a, b) => a.at.localeCompare(b.at) || a.createdAt - b.createdAt);
-const isPast = (e) => daysTo(e.day) < 0;
+/** Over once its day is, and nothing in its plan is still to come: a second day, or taking down after midnight. */
+const isPast = (e) => daysTo(e.day) < 0 && !linesOf(e).some((x) => !x.done && ms(x.at) + (x.minutes || 0) * 60000 > Date.now());
 const inOrder = () => once("in order", () => { const all = rows("events"); return [...all.filter((e) => !isPast(e)).sort((a, b) => a.day.localeCompare(b.day)), ...all.filter(isPast).sort((a, b) => b.day.localeCompare(a.day))]; });
 const current = () => TABLES.events.get(load("open", "")) || inOrder()[0];
 const byDue = (a, b) => a.done - b.done || (a.due || "9").localeCompare(b.due || "9") || a.createdAt - b.createdAt;
@@ -293,7 +294,7 @@ function drawDay(e) {
   $("shift").replaceChildren(make("span", "sub", "Move what is still to come"), ...[-5, 5, 10, 15].map((n) => named(button(`${n > 0 ? "+" : "\u2212"}${Math.abs(n)}`, "", () => move(ahead, n), `move ${n}`), `${count(Math.abs(n), "minute")} ${n > 0 ? "later" : "earlier"}`)), make("span", "sub", "min"));
   drawWhose($("whose"));
   const list = [];
-  let marked = daysTo(e.day) !== 0;
+  let marked = daysTo(e.day) > 0 || isPast(e);
   let day = e.day;
   // Who comes with something stands in the plan by the time they arrive.
   const plan = [...shown, ...bookedOf(e).filter((x) => x.arrives && forMe(x.who)).map((x) => ({ at: x.arrives, booking: x }))].sort((a, b) => a.at.localeCompare(b.at));
