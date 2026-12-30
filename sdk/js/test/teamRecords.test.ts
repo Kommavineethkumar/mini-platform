@@ -1441,14 +1441,17 @@ describe("opening the app", () => {
     const again = await openTeamRecords(p.host.host, { key: KEY, tables: ["deals"], mine: p.mine.store });
     expect(again.state()).toMatchObject({ using: "team", opening: true });
     expect(await rowsOf(again)).toEqual([]);
-    await expect(again.store("deals").set("x", { name: "Lost?" })).rejects.toThrow(/still opening/);
+    // Added before they are here: it waits, and goes with them.
+    const added = again.store("deals").set("x", { name: "Birch" });
     let heard = 0;
     again.store("deals").subscribe(() => { heard++; });
     answer();
     await again.opened;
     expect(heard).toBeGreaterThan(0);
     expect(again.state().opening).toBe(false);
-    expect(await rowsOf(again)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+    await added;
+    expect(await rowsOf(again)).toMatchObject([{ id: "a", value: { name: "Acme" } }, { id: "x", value: { name: "Birch" } }]);
+    expect(await p.mine.store("deals").load()).toMatchObject([{ id: "m" }]);
   });
 
   it("a person on their own records does not wait either", async () => {

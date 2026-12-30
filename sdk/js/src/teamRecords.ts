@@ -1227,6 +1227,15 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     return s;
   };
   const roomOf = (t: string) => (using === "team" ? rooms?.get(t) : undefined);
+  /** What is changed while the shared records are still on their way waits for them. Undefined: this person uses their own. */
+  const arriving = async (t: string): Promise<TimedRoom | undefined> => {
+    if (using !== "team") return undefined;
+    await chain;
+    const room = roomOf(t);
+    // They could not be opened after all. It is not put among this person's own instead: it was meant for everyone.
+    if (!room) throw new Error(OPENING);
+    return room;
+  };
   const stores = new Map<string, RecordStore>();
   const store = (t: string): RecordStore => {
     if (!tableSubs.has(t)) throw new CollabError("collab_invalid", `This app has no table called "${String(t).slice(0, 60)}".`);
@@ -1240,8 +1249,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         return using === "team" ? [] : mine(t).load();
       },
       async set(id, value, base) {
-        const room = roomOf(t);
-        if (!room) { if (using === "team") throw new Error(OPENING); return mine(t).set(id, value, base); }
+        const room = roomOf(t) ?? await arriving(t);
+        if (!room) return mine(t).set(id, value, base);
         if (room.readOnly) throw new Error(READ_ONLY);
         if (theirs(t, id)) throw new Error(OWN_ONLY);
         files?.wrote(t, value, base);
@@ -1259,8 +1268,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         } catch (e) { throw plain(e); }
       },
       async remove(id) {
-        const room = roomOf(t);
-        if (!room) { if (using === "team") throw new Error(OPENING); return mine(t).remove(id); }
+        const room = roomOf(t) ?? await arriving(t);
+        if (!room) return mine(t).remove(id);
         if (room.readOnly) throw new Error(READ_ONLY);
         if (theirs(t, id)) throw new Error(OWN_ONLY);
         const k = `${t}/${id}`, had = room.get(id);
