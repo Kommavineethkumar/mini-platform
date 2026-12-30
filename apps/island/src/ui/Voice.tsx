@@ -9,7 +9,7 @@ import { isDown, isUp, shortcutLabel, detectPlatform } from "@mini/sdk/shortcut"
 import { closingSeconds, type VoiceCall, type VoiceFace } from "@mini/sdk/voice-session";
 import { isEndKey, isMuteKey, keyLabels } from "../core/keys";
 import type { ModeClient } from "../core/modes";
-import { tailStart } from "../core/words";
+import { tailStart, wordsOf } from "../core/words";
 import type { VoiceFeed } from "../model/voiceFeed";
 import { voiceSlot } from "../model/voiceSlot";
 import { Scene } from "./scene";
@@ -37,7 +37,7 @@ const Expand = ({ stage }: { stage: boolean }) => (
 
 /** The words, one span each; a word keeps its key (its index in the whole text), so only new words slide in. */
 function Words({ words, from = 0 }: { words: string[]; from?: number }) {
-  return <>{words.map((w, i) => <span key={from + i} class="w" style={{ "--i": Math.min(i, 8) } as never}>{w}{" "}</span>)}</>;
+  return <>{words.map((w, i) => <span key={from + i} class="w" style={{ "--i": Math.min(i, 8) } as never}>{w}</span>)}</>;
 }
 
 /** Seconds left before Voice closes the session for silence (VOI-02), ticking while it counts down; null when it is not closing. */
@@ -170,7 +170,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
   const said = useSaid(s.status, s.text, f === "listening");
   const stage = modes.state.target === "stage";
   const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", detectPlatform());
-  const words = s.text.split(/\s+/).filter(Boolean);
+  const words = wordsOf(s.text);
   const barMax = Math.max(14, Math.floor((window.innerWidth - 296 - 12 - 76) / (7.6 * textScale())));
   // What is being said slides along with its newest words in sight. What went wrong is read from its first word.
   const start = f === "error" ? 0 : tailStart(words, barMax);
