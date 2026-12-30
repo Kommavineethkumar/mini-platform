@@ -631,6 +631,8 @@ export class Controller {
   /** The unsent draft and chips of a new chat that started and was then left for another new chat before its chat
    *  existed: they wait for that session's chat (`bind`) instead of turning up in the next new chat. */
   private heldDrafts = new Map<AgentSession, HeldDraft>();
+  /** Messages on their way from here that no draft fences (`send`): the same one pressed again meanwhile is the same press. */
+  private sending: { sess: AgentSession; text: string; attachments: ContextAttachment[] }[] = [];
   /** New chats' sessions with a first message on its way (a skill being read): started, though not in `pending` yet. */
   private starting = new Map<AgentSession, number>();
   /**
@@ -4660,11 +4662,16 @@ export class Controller {
     // fenced under an identity of its own, its chat and draft version, fixed here: the same draft sent twice at once
     // (a double Enter while a skill is read or the chat is saved) still goes only once.
     const shown = opts.fromDraft || !opts.attachments ? this.shownRec() : undefined;
+    // Words that are not the box's draft (a starter, a template, Continue) have no draft to fence: the same ones, pressed again
+    // before the first press has gone out, are that press.
+    const going = opts.fromDraft ? undefined : { sess, text: t, attachments: opts.attachments ?? this.state.attachments };
+    if (going && this.sending.some((x) => x.sess === sess && x.text === t && JSON.stringify(x.attachments) === JSON.stringify(going.attachments))) return;
     const fenced = this.unsent.fence(shown ?? (opts.fromDraft ? `draft:${this.draftKey(convId) ?? "new"}@${draftRev ?? 0}` : undefined));
     // A new chat's first message is on its way from here: New pressed meanwhile treats that chat as started (`newChat`).
     // (Not one sent while the new chat is becoming its chat: that goes to the chat's own session.)
     const fromSlot = !convId && !this.binding;
     if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
+    if (going) this.sending.push(going);
     try {
       const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, sendPermission, reviewedModel,
         recoveredRoute && recoveryId ? { id: recoveryId, route: recoveredRoute } : undefined);
@@ -4674,6 +4681,7 @@ export class Controller {
       }
       return out;
     } finally {
+      if (going) this.sending = this.sending.filter((x) => x !== going);
       if (fromSlot) {
         const n = (this.starting.get(sess) ?? 1) - 1;
         if (n > 0) this.starting.set(sess, n);

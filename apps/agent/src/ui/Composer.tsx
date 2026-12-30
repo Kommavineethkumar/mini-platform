@@ -1788,6 +1788,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
       c.saveDraft(convId, "");
     });
   };
+  /** The starter this new chat began with. The card stays up until the chat is saved, so a second press lands on it again: it
+   *  is the same press, not the same task a second time. */
+  const begun = useRef<string>();
+  const begin = (prompt: string) => {
+    if (running && begun.current === prompt) return;
+    begun.current = prompt;
+    sendText(prompt);
+  };
   const submitNow = (flip = false) => sendText(text, { flip, fromBox: true });
   goPrefill.current = (value) => sendText(value, { fromBox: true });
   // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
@@ -2358,7 +2366,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
     for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => {
       if (st.idea) c.ideas?.count(st.idea.id);
       if (st.idea?.file) { offer(st.prompt); receiptPicker.current?.click(); return; }
-      return st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt);
+      return st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : begin(st.prompt);
     });
     for (const sk of skills) if (isAppSkill(sk) && (!isStarterSkill(sk) || starterSkillFits(sk, s.actions ?? []))) addSkill(sk);
   }

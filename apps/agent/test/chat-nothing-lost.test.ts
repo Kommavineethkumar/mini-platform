@@ -166,3 +166,24 @@ it("a deleted copy of a message that did not go through stays deleted when the c
   await c.open(id);
   expect(c.state.failedSend).toBeUndefined();
 });
+
+it("a starter, a template or Continue pressed twice at once goes out once", async () => {
+  const { c, requests } = await view();
+  await Promise.all([c.send("Plan my day", { attachments: [] }), c.send("Plan my day", { attachments: [] })]);
+  await c.session.idle();
+  await wait();
+  expect(requests).toHaveLength(1);
+  await Promise.all([c.send("Expanded template", { literal: true }), c.send("Expanded template", { literal: true })]);
+  await c.session.idle();
+  await wait();
+  expect(requests).toHaveLength(2);
+  const run = c.state.conv?.lastRunId ?? "";
+  expect(await Promise.all([c.continueRun(run), c.continueRun(run)])).toEqual([true, false]);
+  await c.session.idle();
+  await wait();
+  expect(requests).toHaveLength(3);
+  // The same words said again later are a message of their own.
+  await c.send("Plan my day", { attachments: [] });
+  await c.session.idle();
+  expect(requests).toHaveLength(4);
+});

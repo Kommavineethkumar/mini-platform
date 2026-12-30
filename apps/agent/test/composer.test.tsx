@@ -682,6 +682,22 @@ describe("hero starters go through the composer's own submission", () => {
     expect(t.sent).toEqual([{ text: "team: Review open tasks and suggest priorities", opts: { how: "queue", attachments: [] } }]);
   });
 
+  it("takes a second press on the starter a new chat began with as the same press", async () => {
+    const t = setup();
+    await show(t);
+    await click("triage-tasks");
+    // Its run has started, and the card is still up: the chat is not saved yet.
+    Object.assign(t.s, { session: { running: true, queue: [] } });
+    await show(t);
+    await click("triage-tasks");
+    expect(t.sent).toHaveLength(1);
+    // That run ended without a chat (it could not be saved): the starter can be tried again.
+    Object.assign(t.s, { session: { running: false, queue: [] } });
+    await show(t);
+    await click("triage-tasks");
+    expect(t.sent).toHaveLength(2);
+  });
+
   it("does not send a starter while a failed send is held for the person to resolve", async () => {
     const t = setup({ failedSend: { text: "earlier", attachments: [] } });
     await show(t);
