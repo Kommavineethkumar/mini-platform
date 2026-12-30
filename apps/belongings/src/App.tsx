@@ -259,7 +259,7 @@ export function App() {
   const showPlaces = (on: boolean) => { keepByPlace(on); setByPlace(on); setRoom(null); if (on) { setQuery(""); setPlace(""); setFilter(undefined); } };
   const leaveRoom = () => { const key = room?.key; setRoom(null); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-place="${CSS.escape(key || "nowhere")}"]`)?.focus()); };
   async function lend(row: ThingRow, loan: { to: string; since: string; back: string }) {
-    const { thing, undo } = await belongings.call("belongings.lend.v1", { id: row.id, ...loan, change: !!row.lent });
+    const { thing, undo } = await belongings.call("belongings.lend.v1", { id: row.id, ...loan, change: !!row.lent, ...(row.lent ? { expected: { to: row.lent.to, since: row.lent.since, back: row.lent.back ?? null } } : {}) });
     close();
     await reload();
     say(row.lent ? `Loan changed: ${thing.name}` : `Lent to ${thing.lent?.to}: ${thing.name}`, undo);

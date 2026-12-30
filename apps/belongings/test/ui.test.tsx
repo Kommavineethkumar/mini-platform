@@ -594,6 +594,17 @@ describe("a form that was open while something else changed the same thing", () 
     expect(top()?.textContent ?? "").not.toContain("Edit thing");
     expect((await run<{ thing: object }>("belongings.get.v1", { id })).thing).toMatchObject({ notes: "Bits are in the case", place: "Attic", price: 75, warrantyMonths: 36, canReturn: false });
   });
+  it("does not give a thing back to who had it before", async () => {
+    const { thing: { id } } = await run("belongings.add.v1", { name: "Drill" });
+    await run("belongings.lend.v1", { id, to: "Ana", since: "2026-12-01" });
+    await mount({ thing: id });
+    await press("More for Drill"); await press("Change the loan…");
+    await type("Back by (optional)", "2026-12-30");
+    await run("belongings.returned.v1", { id }); await run("belongings.lend.v1", { id, to: "Ben" });
+    await press("Save changes");
+    expect((await run<{ thing: { lent: object } }>("belongings.get.v1", { id })).thing.lent).toEqual({ to: "Ben", since: "2026-12-24" });
+    expect(top()?.textContent).toContain("“Drill” was changed again since");
+  });
   it("saves a thing whose price has more decimals than the currency of now", async () => {
     await run("belongings.currency.set.v1", { currency: "KWD" });
     const { thing: { id } } = await run("belongings.add.v1", { name: "Drill", price: 1.234 });
