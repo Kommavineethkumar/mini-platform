@@ -68,3 +68,13 @@ it("does not say that all is well beside a note that says a part is busy", async
   await look();
   expect(root.textContent).toContain("running smoothly");
 });
+
+it("does not say that all is well while Mini does not answer", async () => {
+  const { look } = await mount([at(1000, "webview", 0.2 * GB), new Error("Mini is not answering."), at(3000, "webview", 0.2 * GB)]);
+  expect(root.textContent).toContain("running smoothly");
+  await look();
+  expect(root.textContent).toContain("Mini is not answering.");
+  expect(root.textContent).not.toContain("running smoothly");
+  await look();
+  expect(root.textContent).toContain("running smoothly");
+});

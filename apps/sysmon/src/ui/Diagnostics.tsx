@@ -416,8 +416,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <div>
           {/* Inside Mini the shell already names this view, so there the heading is only for screen readers to jump to. */}
           <h1 class={inShell() ? "sr-only" : undefined}>Diagnostics</h1>
-          {/* The answer first. Beside a note that says a part is busy it would be a second one: the note speaks then. */}
-          {!taken && (!busyNote.note || busyNote.note.over) && <Answer busy={answer.busy} why={answer.why} />}
+          {/* The answer first. Beside a note that says a part is busy it would be a second one: the note speaks then. While Mini does not answer, nobody knows. */}
+          {!taken && !live.error && (!busyNote.note || busyNote.note.over) && <Answer busy={answer.busy} why={answer.why} />}
           <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.{live.paused && !taken && <>{" "}<LinkButton onClick={() => { live.setPaused(false); toMore(); }}>Resume</LinkButton></>}</p>
         </div>
         <div ref={headActs} class="row-gap" data-two={pond ? "" : undefined}>
