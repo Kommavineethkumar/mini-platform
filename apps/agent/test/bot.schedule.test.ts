@@ -2517,8 +2517,20 @@ describe("Bot · wakes", () => {
       const at = Date.UTC(2026, 11, 9, 10, 30); // 16:00 in India
       expect(wakeCron(at, 330)).toBe("0 16 9 12 *");
       const bot = { id: "bot1", title: "Watcher", bot: true } as unknown as Conversation;
-      const want = desiredWakeSchedules([bot], new Map([["bot1", [wake("a", at), wake("b", at, { firedAt: at })]]]), 330);
+      const want = desiredWakeSchedules([bot], new Map([["bot1", [wake("a", at), wake("b", at, { firedAt: at })]]]), 330, at - 60 * MIN);
       expect(want).toEqual([expect.objectContaining({ id: botScheduleId("bot1", `${WAKE_PREFIX}a`), cron: "0 16 9 12 *", tzOffsetMinutes: 330, missed: "once", enabled: true, input: { conversationId: "bot1", triggerId: `${WAKE_PREFIX}a` } })]);
+    });
+
+    it("comes as soon as Mini is back when it was closed for longer than the host makes up, and holds no place once it is too old", () => {
+      const now = Date.UTC(2026, 11, 14, 9, 0, 20), HOUR = 60 * MIN;
+      const bot = { id: "bot1", title: "Watcher", bot: true } as unknown as Conversation;
+      const cron = (at: number) => desiredWakeSchedules([bot], new Map([["bot1", [wake("a", at)]]]), 0, now).map((x) => x.cron);
+      const friday = now - 41 * HOUR; // the host drops a window it missed by more than 18 hours, and this cron comes round in a year
+      expect(cron(friday)).toEqual([wakeCron(Date.UTC(2026, 11, 14, 9, 2), 0)]);
+      expect(cron(now - 2 * HOUR)).toEqual([wakeCron(now - 2 * HOUR, 0)]); // the host makes this one up itself
+      expect(cron(now + HOUR)).toEqual([wakeCron(now + HOUR, 0)]);
+      expect(normalizeWakes([wake("a", friday)], now)).toHaveLength(1);
+      expect(normalizeWakes([wake("a", now - 3 * 24 * HOUR)], now)).toEqual([]);
     });
 
     it("quotes the note as the bot's own earlier words, which cannot close the quote", () => {

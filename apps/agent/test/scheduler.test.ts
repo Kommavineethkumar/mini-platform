@@ -169,6 +169,26 @@ describe("controller scheduler lifecycle", () => {
   });
 });
 
+it("asks the host again for a wake-up a bot set, also when it has no schedule of its own", async () => {
+  const { startControllerScheduler } = await import("../src/ui/controllerSchedules");
+  const { botWakesKey, WAKE_PREFIX } = await import("../src/core/bot-wakes");
+  const { MemoryKv } = await import("../src/core/store");
+  const invoked = async (labsWakeLater: boolean) => {
+    const kv = new MemoryKv(), calls: unknown[] = [];
+    await kv.set(botWakesKey("bot_1"), [{ id: `${WAKE_PREFIX}a`, at: Date.now() - 30 * 3_600_000, note: "Look again", createdAt: 1 }]);
+    const host = {
+      disposed: false, state: { convs: [{ id: "bot_1", bot: true }], sessions: {} }, platform: { store: kv },
+      store: { listSchedules: async () => [], getConversation: async () => ({ id: "bot_1", bot: true, title: "B", items: [], history: [] }) },
+      mini: { settings: { labsWakeLater }, invoke: async (_a: string, input: unknown) => { calls.push(input); return { status: "ok", output: { schedules: [] } }; } },
+      note: () => {}, runOptions: () => ({}), reload: async () => {}, refreshSchedules: async () => {},
+    } as never;
+    (await startControllerScheduler(host))?.stop();
+    return calls;
+  };
+  expect(await invoked(true)).toEqual([expect.objectContaining({ op: "schedules" })]);
+  expect(await invoked(false)).toEqual([]);
+});
+
 it("recovers the scheduled chat after a temporary list failure without duplicating or running after stop", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(local(2026, 11, 17));

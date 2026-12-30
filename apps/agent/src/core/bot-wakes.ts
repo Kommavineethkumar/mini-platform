@@ -36,6 +36,8 @@ export const MAX_WAKE_NOTE = 500;
 export const FIRED_KEEP_MS = 7 * 24 * 60 * 60_000;
 /** A host firing this far from the wake-up's own time is not its window (a pinned cron comes round again a year on). */
 export const STALE_FIRE_MS = 2 * 24 * 60 * 60_000;
+/** The host makes up a window it missed by less than this (crates/mini-host `MAX_CATCH_UP_AGE_MS`), and drops an older one. */
+const HOST_MAKES_UP_MS = 18 * 60 * 60_000;
 
 export { WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS };
 
@@ -46,7 +48,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const clean = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 
 const isWakeRow = (r: unknown): r is BotWake => isRecord(r) && isWakeTriggerId(r.id) && typeof r.at === "number" && Number.isFinite(r.at) && typeof r.note === "string";
-/** The bot's wake-ups, oldest first: malformed rows dropped, fired ones past {@link FIRED_KEEP_MS} and long-overdue ones forgotten. */
+/** The bot's wake-ups, oldest first: malformed rows dropped, fired ones past {@link FIRED_KEEP_MS} and ones whose own window is over (`STALE_FIRE_MS`) forgotten. */
 export function normalizeWakes(raw: unknown, now: number): BotWake[] {
   const list = Array.isArray(raw) ? raw : [];
   const out: BotWake[] = [];
@@ -54,7 +56,7 @@ export function normalizeWakes(raw: unknown, now: number): BotWake[] {
     if (!isWakeRow(r)) continue;
     const firedAt = typeof r.firedAt === "number" && Number.isFinite(r.firedAt) ? r.firedAt : undefined;
     if (firedAt !== undefined && now - firedAt > FIRED_KEEP_MS) continue;
-    if (firedAt === undefined && now - r.at > MAX_WAKE_HORIZON_MS) continue;
+    if (firedAt === undefined && now - r.at > STALE_FIRE_MS) continue;
     out.push({ id: r.id, at: r.at, note: clean(r.note, MAX_WAKE_NOTE), createdAt: typeof r.createdAt === "number" ? r.createdAt : r.at, ...(typeof r.runId === "string" && r.runId ? { runId: r.runId } : {}), ...(firedAt !== undefined ? { firedAt } : {}) });
   }
   return out.sort((a, b) => a.at - b.at);
@@ -165,15 +167,18 @@ export function wakeCron(at: number, offsetMinutes: number): string {
   return `${d.getUTCMinutes()} ${d.getUTCHours()} ${d.getUTCDate()} ${d.getUTCMonth() + 1} *`;
 }
 
-/** The host entries the bots' pending wake-ups ask for (an archived bot's are kept off). */
-export function desiredWakeSchedules(bots: readonly Conversation[], wakes: ReadonlyMap<string, readonly BotWake[]>, deviceOffset: number): HostScheduleArgs[] {
+/**
+ * The host entries the bots' pending wake-ups ask for (an archived bot's are kept off). One the host no longer makes up (Mini was
+ * closed over a weekend) is asked for in a minute or two, as its pinned cron would otherwise come round in a year.
+ */
+export function desiredWakeSchedules(bots: readonly Conversation[], wakes: ReadonlyMap<string, readonly BotWake[]>, deviceOffset: number, now = Date.now()): HostScheduleArgs[] {
   const out: HostScheduleArgs[] = [];
   const tz = Math.max(-840, Math.min(840, deviceOffset));
   for (const bot of bots) {
     if (!bot.bot) continue;
     for (const w of pendingWakes(wakes.get(bot.id) ?? [])) {
-      const t = wakeTrigger(w);
-      out.push({ id: botScheduleId(bot.id, w.id), action: TRIGGER_ACTION, input: { conversationId: bot.id, triggerId: w.id }, label: `${bot.title} · ${t.label}`.slice(0, 120), enabled: !bot.archived, tzOffsetMinutes: tz, ...missedOf(t), cron: wakeCron(w.at, tz) });
+      const t = wakeTrigger(w), at = now - w.at > HOST_MAKES_UP_MS ? Math.ceil(now / 60_000) * 60_000 + 60_000 : w.at;
+      out.push({ id: botScheduleId(bot.id, w.id), action: TRIGGER_ACTION, input: { conversationId: bot.id, triggerId: w.id }, label: `${bot.title} · ${t.label}`.slice(0, 120), enabled: !bot.archived, tzOffsetMinutes: tz, ...missedOf(t), cron: wakeCron(at, tz) });
     }
   }
   return out;

@@ -9,6 +9,8 @@ import { stricterMode } from "../core/launch";
 import { parseModelKey } from "../platform/common";
 import { scheduleArgsFromHint } from "./bot";
 import { looksOf } from "../core/bot-looks";
+import { pendingWakes, readBotWakes } from "../core/bot-wakes";
+import { readSettings } from "../core/settings";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import type { AgentPlatform, RunOptions } from "../core/types";
 import type { AgentStore } from "../core/store";
@@ -61,6 +63,8 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
     }
     // a bot its person started looks by itself: its times are the host's too
     scheduled ||= !!looksOf(chat?.botLooks);
+    // and one that asked to be woken while Mini was closed for days is asked for again (core/bot-wakes.ts)
+    scheduled ||= readSettings(h.mini.settings).labsWakeLater && await readBotWakes(h.platform.store, summary.id).then((l) => pendingWakes(l).length > 0, () => false);
     for (const trigger of chat?.botTriggers ?? []) {
       scheduled ||= trigger.kind === "schedule";
       if (trigger.kind !== "schedule" || known.has(trigger.id)) continue;
