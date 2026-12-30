@@ -716,16 +716,19 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
     }
     return out;
   };
-  let metaCache: MetaMap | null = null;
-  async function loadMeta(): Promise<MetaMap> {
-    if (metaCache) return metaCache;
-    metaCache = readMeta(await kv.get<unknown>(LOOK_KV.meta));
-    return metaCache;
-  }
+  /**
+   * Change the metadata over what is stored, like the index: it names sites, so what another Browser view forgot is not written back
+   * from this one's memory. The pages are right without it: what it lacks is read from the pages themselves.
+   */
   async function saveMeta(mutate: (m: MetaMap) => boolean): Promise<void> {
-    const m = await loadMeta();
-    if (!mutate(m)) return;
-    await kv.set(LOOK_KV.meta, m);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const raw = await kv.get<unknown>(LOOK_KV.meta), m = readMeta(raw);
+      if (!mutate(m)) return;
+      const swapped = await kv.compareExchange?.(LOOK_KV.meta, raw, m);
+      if (swapped === false) continue;
+      if (swapped === undefined) await kv.set(LOOK_KV.meta, m);
+      return;
+    }
   }
 
   /** Change the index; a compare-and-swap where the host has one, so two Browser views do not lose each other's rows. */
@@ -901,7 +904,6 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const pagePrefix = LOOK_KV.page("");
       const [metaRaw, keys] = await Promise.all([kv.get<unknown>(LOOK_KV.meta), kv.list(pagePrefix)]);
       const meta = readMeta(metaRaw);
-      metaCache = meta;
       const gone: string[] = [];
       const fallback: string[] = [];
       for (const key of keys) {
@@ -950,7 +952,6 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const pagePrefix = LOOK_KV.page("");
       const [metaRaw, keys] = await Promise.all([kv.get<unknown>(LOOK_KV.meta), kv.list(pagePrefix)]);
       const meta = readMeta(metaRaw);
-      metaCache = meta;
       const gone: string[] = [];
       const fallback: string[] = [];
       for (const key of keys) {
@@ -991,7 +992,6 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const byKey = new Map<string, IndexRow>();
       for (const row of indexRows) byKey.set(row.k, row);
       const meta = readMeta(metaRaw);
-      metaCache = meta;
       const gone: string[] = [];
       const check: string[] = [];
       const updatedOldest = new Map<string, { o: number; size: number; s: string; p: string }>();
@@ -1055,7 +1055,6 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
     }),
     forgetAll: (expectedWorkspace) => serial(async () => {
       // Every key under the prefix, not only the indexed ones: a page whose index write failed is gone too.
-      metaCache = null;
       const keys = await kv.list(LOOK_KV.prefix, expectedWorkspace);
       await removeKeys(keys.filter((k) => k !== LOOK_KV.index), expectedWorkspace);
       if (keys.includes(LOOK_KV.index)) await kv.delete(LOOK_KV.index, expectedWorkspace);

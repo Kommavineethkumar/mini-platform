@@ -234,3 +234,20 @@ describe("the store", () => {
     expect(kv.m.size).toBe(0);
   });
 });
+
+describe("two windows over one store", () => {
+  const TEXT = words(60), sitesKept = (kv: ReturnType<typeof memKv>) => JSON.stringify(kv.m.get(LOOK_KV.meta) ?? {});
+  it.each([[true], [false]])("a site forgotten in one window is not written back by the other (compare and swap: %s)", async (cas) => {
+    const kv = memKv({ cas }), here = createSnapshotStore({ kv, enabled: () => true }), there = createSnapshotStore({ kv, enabled: () => true });
+    await here.record({ url: "https://secret.example/a", text: TEXT });
+    await there.record({ url: "https://news.example/b", text: TEXT });
+    expect(sitesKept(kv)).toContain("secret.example");
+    await there.forgetSite("secret.example");
+    await here.record({ url: "https://news.example/c", text: TEXT });
+    expect(sitesKept(kv)).not.toContain("secret.example");
+    await there.forgetAll();
+    await here.record({ url: "https://last.example/d", text: TEXT });
+    expect(sitesKept(kv)).not.toContain("news.example");
+    expect(sitesKept(kv)).toContain("last.example");
+  });
+});
