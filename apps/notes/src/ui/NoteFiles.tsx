@@ -20,6 +20,7 @@ import { diagramPictures } from "../rich/raster";
 import { plainRich } from "../rich/plain";
 import { usePrint } from "../print/usePrint";
 import { exportNote, type ExportFormat, type WrittenAs } from "../portable";
+import { stayWords } from "../stays";
 import type { Announce, Ref } from "./types";
 
 export interface NoteFiles {
@@ -65,7 +66,8 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
     const now = Date.now();
     const file = exportNote({ text: format === "html" ? written() : draft, createdAt: current?.createdAt ?? now, updatedAt: current?.updatedAt ?? now, look: current?.look }, format, pictures, as);
     // The frame's downloads take it from here: Notes cannot see where it lands, so it says "Saving", not "Saved".
-    if (saveTextFile(file)) void mini.ui.toast(said ?? `Saving as ${file.fileName}`);
+    const stays = format === "markdown" ? stayWords([{ text: draft, look: current?.look }]) : "";
+    if (saveTextFile(file)) void mini.ui.toast(said ?? [`Saving as ${file.fileName}`, stays].filter(Boolean).join(". "));
     else mini.ui.toastError("Could not save a file here. Use Copy as Markdown instead.");
   };
 
@@ -93,7 +95,7 @@ export function useNoteFiles({ current, draft, open: noteOpen, canImport, shared
       const [{ allNotes }, { notesWord }] = await Promise.all([import("../bring/desk"), import("../bring/model")]);
       const zip = await allNotes(api, shared);
       if (!zip) mini.ui.toast("There are no notes to export");
-      else if (saveZip(zip.name, zip.bytes)) mini.ui.toast(`Saving ${notesWord(zip.count)} as ${zip.name}`);
+      else if (saveZip(zip.name, zip.bytes)) mini.ui.toast([`Saving ${notesWord(zip.count)} as ${zip.name}`, zip.stays].filter(Boolean).join(". "));
       else mini.ui.toastError("Could not save a file here. Try again.");
     } catch (e) { mini.ui.toastError(`Your notes were not exported. ${explain(e)}`); } finally { busy.current = false; }
   };

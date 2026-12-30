@@ -3,7 +3,8 @@ import { dayStamp, uniqueNames } from "@mini/bring/text";
 import { zipFile, type ZipItem } from "@mini/bring/zip";
 import type { api } from "../api";
 import type { Note } from "../core";
-import { miniFile } from "./miniFile";
+import { stayWords } from "../stays";
+import { miniFile, readMiniFile } from "./miniFile";
 import type { PictureKeeper } from "./keepPictures";
 import { TOOLS, CHECK_MARKS, count, inCalls, markOf, notesWord, type AddOutput, type LastImport, type NewNote, type Tool } from "./model";
 import type { Plan } from "./plan";
@@ -106,14 +107,14 @@ export function restWords({ pictures, stopped }: Added): string {
 }
 
 /** Every note as a ZIP of Markdown files, or null when there are none. `mine`: the notes at hand, where the worker does not keep them (a team's). */
-export async function allNotes(a: Pick<Api, "exportAll">, mine?: readonly Note[]): Promise<{ name: string; count: number; bytes: Uint8Array<ArrayBuffer> } | null> {
-  const items: ZipItem[] = [], unique = uniqueNames();
-  const put = (f: { name: string; content: string }): void => { items.push([`${unique(f.name.replace(/\.md$/, ""))}.md`, f.content]); };
+export async function allNotes(a: Pick<Api, "exportAll">, mine?: readonly Note[]): Promise<{ name: string; count: number; bytes: Uint8Array<ArrayBuffer>; /** What is not in it, or "". */ stays: string } | null> {
+  const items: ZipItem[] = [], unique = uniqueNames(), shown: { text: string; look?: Note["look"] }[] = [];
+  const put = (f: { name: string; content: string }): void => { const n = f.content.includes("![") || f.content.includes("cover") ? readMiniFile(f.content) : null; if (n) shown.push(n); items.push([`${unique(f.name.replace(/\.md$/, ""))}.md`, f.content]); };
   if (mine) for (const n of mine) put(miniFile(n));
   else for (let cursor: string | undefined, first = true; first || cursor; first = false) {
     const page = await a.exportAll(cursor);
     for (const f of page.files) put(f);
     cursor = page.cursor;
   }
-  return items.length ? { name: `Notes ${dayStamp()}.zip`, count: items.length, bytes: zipFile(items) } : null;
+  return items.length ? { name: `Notes ${dayStamp()}.zip`, count: items.length, bytes: zipFile(items), stays: stayWords(shown) } : null;
 }

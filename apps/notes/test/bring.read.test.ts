@@ -142,6 +142,13 @@ describe("Mini's own files", () => {
     { id: "n_3", text: "# Plan", pinned: false, createdAt: T, updatedAt: T, agentAccess: "read" },
     { id: "n_4", text: "  <b>é 日本 \u2028</b>\n```\nmini: note\n---\n```", pinned: false, createdAt: T, updatedAt: T },
   ];
+  it("say which pictures and recordings are not in the file", async () => {
+    const say = async (...texts: string[]) => (await allNotes({ exportAll: vi.fn() }, texts.map((text, i) => ({ id: `n_${i}`, text, pinned: false, createdAt: T, updatedAt: T }))))?.stays;
+    expect(await say("# Plan\n![web](https://example.com/a.png)")).toBe("");
+    expect(await say("![a](Pictures/a.png)")).toBe("1 picture stays in your Pictures folder.");
+    expect(await say("![a](Pictures/a.png) ![b](Pictures/b.png)", "again ![a](Pictures/a.png)\n![Talk](Recordings/Talk.webm)")).toBe("2 pictures and 1 voice recording stay in your Pictures and Recordings folders.");
+    expect((await allNotes({ exportAll: vi.fn() }, [{ id: "n_1", text: "# Plan", pinned: false, createdAt: T, updatedAt: T, look: { cover: "Pictures/top.png" } }]))?.stays).toBe("1 picture stays in your Pictures folder.");
+  });
   it("come back exactly as they were", async () => {
     const out = await allNotes({ exportAll: vi.fn() }, NOTES);
     expect(out).toMatchObject({ count: 4, name: expect.stringMatching(/^Notes \d{4}-\d\d-\d\d\.zip$/) });
