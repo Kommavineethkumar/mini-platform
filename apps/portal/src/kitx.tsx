@@ -10,6 +10,7 @@ import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
 import { pageRead } from "./keptReads";
 import { withFreshPortalReads } from "./portal";
+import { caughtUp, olderAnswers } from "./olderAnswers";
 import { Count, answered } from "./moves";
 import { useSaidOver } from "./reach";
 import { SlashHint, usePageSearch } from "./pageSearch";
@@ -136,8 +137,15 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
     const ended = portalsWord || (forceFresh && shown.current) ? undefined : pageRead();
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
+      const older = olderAnswers();
       const data = await (forceFresh ? withFreshPortalReads(() => fnRef.current()) : fnRef.current());
       if (mine === seq.current) setState({ data, error: null, loading: false, loadedAt: Date.now() });
+      // What was held from minutes ago is on show at once; what the portal says now takes its place.
+      if (!forceFresh && olderAnswers() !== older) void caughtUp().then(async () => {
+        if (mine !== seq.current) return;
+        const now = await fnRef.current();
+        if (mine === seq.current) setState({ data: now, error: null, loading: false, loadedAt: Date.now() });
+      }).catch(() => { /* what is on show stays, and its own Try again or the next change reads it */ });
     } catch (e) {
       if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false, loadedAt: s.loadedAt }));
     } finally { ended?.(); }

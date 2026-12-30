@@ -7,6 +7,7 @@ import type { rehearsalReviewProjection } from "./strategyRehearsal";
 import { handoffResult, type HandoffInbox, type RunHandoff, type RunHandoffAction } from "./runHandoffs";
 import { packetHistoryOf, packetLineageOf } from "./packetHistory";
 import type { BundleStatus } from "./catalogbundle";
+import { gaveOlder } from "./olderAnswers";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
 import { botLookOf, parseAddress, parseMessage, type Address, type ExternalReview, type Message, type OrgNotification } from "@mini/types";
@@ -48,7 +49,6 @@ interface CachedPortalGet {
 const portalGetCache = new Map<string, CachedPortalGet>();
 const portalInFlightGets = new Map<string, Promise<unknown>>();
 let freshReadDepth = 0;
-
 /** A read started before a mutation or invalidation may finish, but it must not service the next read. */
 export function clearPortalGetCache(targetAccount?: string): void {
   if (!targetAccount) {
@@ -121,9 +121,7 @@ async function req<T = unknown>(method: string, path: string, body?: unknown, ta
           return hit.value as T;
         }
         if (age <= PORTAL_GET_STALE_MS) {
-          if (!portalInFlightGets.has(key)) {
-            void fetchAndCache<T>(targetAccount, path, key).catch(() => { /* keep stale value until next live attempt */ });
-          }
+          gaveOlder(fetchAndCache<T>(targetAccount, path, key));
           return hit.value as T;
         }
         portalGetCache.delete(key);
