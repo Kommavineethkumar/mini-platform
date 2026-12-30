@@ -22,9 +22,10 @@ export interface FollowLatest {
 /**
  * Keeps the thread at its end. `chat` is the open chat (another one scrolls to the bottom once), `tick` changes when a
  * turn starts or a run moves on, and `live` says a run is writing, when the thread's own growth is followed too (the
- * reply flows in between ticks). Scrolling is always instant, so there is nothing to switch off under Reduce Motion.
+ * reply flows in between ticks). `sent` counts the person's own messages: one more brings what they just said into view,
+ * wherever they were reading. Scrolling is always instant, so there is nothing to switch off under Reduce Motion.
  */
-export function useFollowLatest({ chat, tick, live }: { chat: string; tick: string; live: boolean }): FollowLatest {
+export function useFollowLatest({ chat, tick, live, sent }: { chat: string; tick: string; live: boolean; sent: number }): FollowLatest {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   const following = useRef(live);
@@ -38,7 +39,13 @@ export function useFollowLatest({ chat, tick, live }: { chat: string; tick: stri
     el.current = node;
     if (!node) return;
     pinned.current = true;
+    // How high the thread's view was when last looked at. A longer message in the box under it takes some of that away, and nobody
+    // scrolled: a reader at the end stays there. Farther up than what it took, they did scroll.
+    let view = node.clientHeight;
     const read = () => {
+      const lost = view - node.clientHeight;
+      view = node.clientHeight;
+      if (pinned.current && lost > 0 && nearBottom(node, FOLLOW_SLACK + lost)) node.scrollTop = node.scrollHeight;
       pinned.current = nearBottom(node);
       setAway(!pinned.current);
     };
@@ -50,8 +57,15 @@ export function useFollowLatest({ chat, tick, live }: { chat: string; tick: stri
       else read();
     });
     grown?.observe(node, { childList: true, subtree: true, characterData: true });
+    const sized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => {
+      view = node.clientHeight;
+      if (pinned.current) node.scrollTop = node.scrollHeight;
+      read();
+    });
+    sized?.observe(node);
     detach.current = () => {
       node.removeEventListener("scroll", read);
+      sized?.disconnect();
       grown?.disconnect();
     };
   }, []);
@@ -66,6 +80,11 @@ export function useFollowLatest({ chat, tick, live }: { chat: string; tick: stri
   // Layout effects run with the commit, before the observer above hears of it, so `pinned` is still what the reader
   // chose when the new content is measured.
   useLayoutEffect(jump, [chat]);
+  const said = useRef({ chat, sent });
+  useLayoutEffect(() => {
+    if (said.current.chat === chat && sent === said.current.sent + 1) jump();
+    said.current = { chat, sent };
+  }, [chat, sent]);
   useLayoutEffect(() => {
     const node = el.current;
     if (node && pinned.current) node.scrollTop = node.scrollHeight;

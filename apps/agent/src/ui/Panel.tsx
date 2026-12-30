@@ -216,7 +216,7 @@ export function Panel({ c }: { c: Controller }) {
   // A sub-agent's request held on the person is new at the thread's foot too (its handoff card).
   const heldChild = childRequest(s, run);
   const tick = `${s.conv?.items.length ?? 0}:${Object.keys(s.runs).length}:${run ? `${run.id}:${run.status}:${run.steps.length}:${run.segments.length}` : ""}:${heldChild ? heldChild.step.id : ""}`;
-  const follow = useFollowLatest({ chat, tick, live: run?.status === "running" });
+  const follow = useFollowLatest({ chat, tick, live: run?.status === "running", sent: s.conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0 });
   const box = useRef<HTMLDivElement | null>(null);
   const thread = useCallback((node: HTMLDivElement | null) => { box.current = node; follow.attach(node); }, [follow.attach]);
   const threadBox = useCallback(() => box.current, []);
