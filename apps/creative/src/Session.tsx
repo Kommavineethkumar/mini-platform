@@ -5484,10 +5484,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const everyoneDone = revealOn && roundLive && allDone(drafters);
   useEffect(() => {
     const s = live?.snapshot(), host = s?.phase === "live" ? s.state?.host.id : undefined;
-    if (!everyoneDone || !round || rs.readOnly || finisherOf(drafters, round, host) !== me.id) return;
+    if (!everyoneDone || !round || !canRun || finisherOf(drafters, round, host) !== me.id) return;
     if (round.ends - roomNow() <= COUNT_MS + 250) return;
     setRound(endSoon(round, ctxRef.current.me, roomNow()));
-  }, [everyoneDone, round, canRun, rs.readOnly, me.id]);
+  }, [everyoneDone, round, canRun, me.id]);
   // Rewind: opens at the start of the session, so Play or the arrow keys walk it forward from the first card.
   const openRewind = () => {
     const now = Date.now();

@@ -75,7 +75,7 @@ describe("reveal together", () => {
     expect(finisherOf(here, round)).toBe("me");
     expect(finisherOf(here.filter((p) => p.id !== "me"), round)).toBe("asha");
     expect(finisherOf([], round)).toBeNull();
-    // Whoever runs the session comes first; once they have left, the round still ends.
+    // Whoever runs the session comes first; without them, it is worked out as before.
     expect(finisherOf(here, round, "ben")).toBe("ben");
     expect(finisherOf(here, round, "gone")).toBe("me");
   });
