@@ -90,6 +90,34 @@ async fn mini(profile: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     (out.status.code(), String::from_utf8_lossy(&out.stdout).to_string(), String::from_utf8_lossy(&out.stderr).to_string())
 }
 
+/// Many work computers set a proxy for every program. The command line talks to this computer, and its calls carry the
+/// person's own token: they never go to the proxy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_command_line_does_not_send_its_calls_to_a_proxy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_host, profile) = start(dir.path()).await;
+    // A proxy that writes down what it is asked and answers nothing useful.
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", proxy.local_addr().unwrap());
+    let asked = Arc::new(std::sync::Mutex::new(0));
+    let seen = asked.clone();
+    std::thread::spawn(move || {
+        for stream in proxy.incoming().flatten() {
+            *seen.lock().unwrap() += 1;
+            drop(stream);
+        }
+    });
+    let run = move |args: &'static [&'static str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_mini"));
+        c.args(args).arg("--profile").arg(&profile).envs(["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"].map(|k| (k, &at))).env_remove("NO_PROXY").env_remove("no_proxy");
+        c.stdin(Stdio::null()).output().unwrap()
+    };
+    let (call, doctor) = tokio::task::spawn_blocking(move || (run(&["call", "work.edit.v1", r#"{"path":"/a.md","text":"one"}"#]), run(&["doctor"]))).await.unwrap();
+    assert!(call.status.success(), "{}{}", String::from_utf8_lossy(&call.stdout), String::from_utf8_lossy(&call.stderr));
+    let said = String::from_utf8_lossy(&doctor.stdout).to_string();
+    assert_eq!(*asked.lock().unwrap(), 0, "no call may reach the proxy; doctor said {said}");
+}
+
 /// The request id a held call names on standard error.
 fn held(result: &(Option<i32>, String, String)) -> String {
     let (code, out, err) = result;

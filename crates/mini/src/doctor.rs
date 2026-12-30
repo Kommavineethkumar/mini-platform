@@ -157,6 +157,7 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
             c.agent = ureq::Agent::config_builder()
                 .http_status_as_error(false)
                 .timeout_global(Some(std::time::Duration::from_secs(3)))
+                .proxy(None)
                 .build()
                 .into();
             c

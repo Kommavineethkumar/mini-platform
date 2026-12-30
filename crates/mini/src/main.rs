@@ -789,6 +789,8 @@ impl Client {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(15 * 60)))
+            // this computer, with the person's own token: never through a proxy the environment names
+            .proxy(None)
             .build()
             .into();
         Ok(Client { base: format!("http://127.0.0.1:{}", rt.port), token: rt.cli_token, as_agent: None, agent })

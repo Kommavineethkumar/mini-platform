@@ -132,7 +132,7 @@ An agent that may send the same call twice (its connection dropped before the an
 The agent then gets one of three results:
 
 * **You allowed it:** the action's result, as text (pretty JSON) plus `structuredContent`.
-* **You have not decided yet:** a normal (non-error) result saying so, with the request id. The agent calls `mini_wait_request` with that id to keep waiting. Once you allow it, the action runs exactly once and the agent gets its result.
+* **You have not decided yet:** a normal (non-error) result saying so, with the request id. The agent calls `mini_wait_request` with that id to keep waiting. Once you allow it, the action runs exactly once and the agent gets its result. An agent connected over HTTP (`/mcp`) instead of `mini mcp` cannot keep waiting this way: it is told to call the tool again once you have decided.
 * **You denied it,** or a rule blocks it: an error result with the reason.
 
 **Cancelling a call:** when the client cancels a call (for example Esc in Claude Code, which sends `notifications/cancelled`), Mini stops waiting, sends no result for it, and withdraws the approval card the call was waiting on, so it does not stay in **Requests** after the agent has given up. A cancel from another agent or session does nothing. A run that `agent.ask.v1` already started keeps going; stop it with `agent.run.cancel.v1`.
