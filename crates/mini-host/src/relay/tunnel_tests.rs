@@ -249,6 +249,40 @@ async fn a_connector_that_stays_connected_earns_its_restarts_back() {
     .await;
 }
 
+/// A quick tunnel gets a new address with every run, and an outage lasts longer than three quick tries.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_that_worked_comes_back_after_an_outage_at_its_new_address() {
+    let temp = tempfile::tempdir().unwrap();
+    let (file, down) = (temp.path().join("mock-cloudflared"), temp.path().join("down"));
+    crate::test_exec::write_executable(
+        &file,
+        &format!(
+            "#!/bin/sh\n[ -e '{down}' ] && exit 1\necho \"| https://a-$$.trycloudflare.com |\"\nprintf '%s\\n' '{{\"connIndex\":0,\"message\":\"Registered tunnel connection\"}}'\nwhile [ ! -e '{down}' ]; do /bin/sleep 0.05; done\nexit 1\n",
+            down = down.display()
+        ),
+    );
+    let manager = TunnelManager::start(config(temp.path(), file)).await.unwrap();
+    let up = |manager: &TunnelManager| {
+        let view = manager.snapshot();
+        view.phase == TunnelPhase::Running && view.public_url == view.pid.map(|pid| format!("https://a-{pid}.trycloudflare.com"))
+    };
+    until("the first run", Duration::from_secs(5), || up(&manager)).await;
+    let first = manager.snapshot().public_url;
+    std::fs::write(&down, "").unwrap();
+    until("the quick tries are used up", Duration::from_secs(20), || {
+        let view = manager.snapshot();
+        assert_ne!(view.phase, TunnelPhase::Failed, "{:?}", view.error);
+        view.error.is_some_and(|e| e.contains("every minute"))
+    })
+    .await;
+    std::fs::remove_file(&down).unwrap();
+    until("the link is back", Duration::from_secs(5), || up(&manager)).await;
+    let view = manager.snapshot();
+    assert_ne!(view.public_url, first);
+    assert_eq!(view.error, None, "nothing is wrong any more");
+}
+
 fn supervisor_wakes(manager: &TunnelManager) -> u64 {
     manager
         .state

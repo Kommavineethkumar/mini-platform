@@ -178,9 +178,20 @@ struct ActivePairing {
     relay_connected: bool,
     relay_error: Option<String>,
     relay_devices: Vec<PairedDeviceInfo>,
+    /// Phones the person disconnected. The relay may not have heard yet (`true`: it has), and until then it still names them and
+    /// passes on what they ask for.
+    relay_revoked: HashMap<String, bool>,
     direct_devices: Vec<DirectDevice>,
     assets: HashMap<String, AssetEntry>,
     stop_tx: watch::Sender<bool>,
+}
+
+impl ActivePairing {
+    /// The phones the relay names, without those the person disconnected.
+    fn set_relay_devices(&mut self, mut devices: Vec<PairedDeviceInfo>) {
+        devices.retain(|d| !self.relay_revoked.contains_key(&d.id));
+        self.relay_devices = devices;
+    }
 }
 
 /// Test-only counters on this thread (a current-thread test runtime runs every Remote task here): snapshot builds and
@@ -1283,6 +1294,9 @@ fn spawn_relay_pump(
     let sid_push = relay_session_id.clone();
     let sec_push = relay_host_secret.clone();
     let mut stop_push = stop_rx.clone();
+    let push_agent = relay_agent(&relay_url, Duration::from_secs(8));
+    let short_agent = push_agent.clone();
+    let poll_agent = relay_agent(&relay_url, Duration::from_secs(18));
     tokio::spawn(async move {
         let notify = s_push.remote.change_notify.clone();
         // What the relay last accepted: a change notice whose snapshot matches it is not sent again. The relay still hears
@@ -1314,8 +1328,9 @@ fn spawn_relay_pump(
                 sid_push
             );
             let secret = sec_push.clone();
+            let agent = push_agent.clone();
             let res = tokio::task::spawn_blocking(move || {
-                relay_short_agent()
+                agent
                     .put(&target)
                     .header("x-relay-host-secret", &secret)
                     .send_json(json!({ "snapshot": snapshot }))
@@ -1355,7 +1370,7 @@ fn spawn_relay_pump(
                     if let Some(devs) = body.get("devices").and_then(|d| {
                         serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok()
                     }) {
-                        p.relay_devices = devs;
+                        p.set_relay_devices(devs);
                     }
                 }
                 Some((status, body)) => {
@@ -1394,8 +1409,9 @@ fn spawn_relay_pump(
                 relay_session_id
             );
             let secret = relay_host_secret.clone();
+            let agent = poll_agent.clone();
             let poll_task = tokio::task::spawn_blocking(move || {
-                relay_poll_agent()
+                agent
                     .get(&poll_url)
                     .header("x-relay-host-secret", &secret)
                     .call()
@@ -1425,6 +1441,15 @@ fn spawn_relay_pump(
                 continue;
             }
             failures = 0;
+            // The relay did not hear that the person disconnected a phone: tell it now that it answers.
+            let untold: Vec<String> = {
+                let guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+                let mine = guard.as_ref().filter(|p| p.relay_session_id.as_deref() == Some(relay_session_id.as_str()));
+                mine.map(|p| p.relay_revoked.iter().filter(|(_, told)| !**told).map(|(id, _)| id.clone()).collect()).unwrap_or_default()
+            };
+            for device in untold {
+                tell_relay_revoked(&state, &short_agent, &relay_url, &relay_session_id, &relay_host_secret, device).await;
+            }
 
             {
                 let mut guard = state
@@ -1439,78 +1464,102 @@ fn spawn_relay_pump(
                         if let Some(devs) = body.get("devices").and_then(|d| {
                             serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok()
                         }) {
-                            p.relay_devices = devs;
+                            p.set_relay_devices(devs);
                         }
                     }
                 }
             }
 
-            if let Some(cmds) = body.get("commands").and_then(Value::as_array) {
-                for item in cmds {
-                    let Some(cmd_id) = item
-                        .get("commandId")
-                        .and_then(Value::as_str)
-                        .map(String::from)
-                    else {
-                        continue;
-                    };
-                    let mut cmd = item.get("command").cloned().unwrap_or_else(|| json!({}));
-                    cmd["deadline"] = item["deadline"].clone();
-                    let response = match execute_remote_command(&state, cmd, true).await {
-                        Ok(val) => val,
-                        Err(api_err) => json!({
-                            "ok": false,
-                            "status": "error",
-                            "error": {
-                                "code": api_err.0.code,
-                                "message": api_err.0.message,
-                            }
-                        }),
-                    };
-                    let res_url = format!(
-                        "{}/portal/v1/relay/sessions/{}/host/results",
-                        relay_url.trim_end_matches('/'),
-                        relay_session_id
-                    );
-                    let secret2 = relay_host_secret.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        let _ = relay_short_agent()
-                            .post(&res_url)
-                            .header("x-relay-host-secret", &secret2)
-                            .send_json(json!({
-                                "commandId": cmd_id,
-                                "response": response,
-                            }));
-                    })
-                    .await;
-                    state.remote.notify_changed();
+            for item in body["commands"].as_array().into_iter().flatten() {
+                // Stopped meanwhile: what was fetched before is not carried out after.
+                if *stop_rx.borrow() {
+                    break;
+                }
+                let Some(cmd_id) = item["commandId"].as_str().map(String::from) else {
+                    continue;
+                };
+                let answer = answer_relay_command(state.clone(), item.clone());
+                let send = send_relay_result(short_agent.clone(), relay_url.clone(), relay_session_id.clone(), relay_host_secret.clone(), cmd_id);
+                let notify = state.clone();
+                let work = async move {
+                    send(answer.await).await;
+                    notify.remote.notify_changed();
+                };
+                // An action can take minutes (an agent's turn), and can wait for the person's yes from this very phone. What the phone
+                // asks for next must reach Mini meanwhile. Everything else is quick, and stays in the order it was asked in.
+                if item["command"]["op"] == "invoke_action" {
+                    tokio::spawn(work);
+                } else {
+                    work.await;
                 }
             }
         }
     });
 }
 
-fn relay_short_agent() -> &'static ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .proxy(None)
-            .timeout_global(Some(Duration::from_secs(8)))
-            .build()
-            .into()
-    })
+async fn answer_relay_command(state: S, item: Value) -> Value {
+    let from = item["deviceId"].as_str().unwrap_or_default();
+    let revoked = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.relay_revoked.contains_key(from));
+    let answer = match item["command"].clone() {
+        _ if revoked => Err(forbidden("This phone was disconnected.")),
+        Value::Object(mut cmd) => {
+            cmd.insert("deadline".into(), item["deadline"].clone());
+            execute_remote_command(&state, Value::Object(cmd), true).await
+        }
+        _ => Err(err(ErrorCode::InvalidInput, "Command op is required.")),
+    };
+    answer.unwrap_or_else(|e| json!({ "ok": false, "status": "error", "error": { "code": e.0.code, "message": e.0.message } }))
 }
 
-fn relay_poll_agent() -> &'static ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .proxy(None)
-            .timeout_global(Some(Duration::from_secs(18)))
-            .build()
-            .into()
+fn send_relay_result(agent: ureq::Agent, relay_url: String, session: String, secret: String, command_id: String) -> impl FnOnce(Value) -> futures_util::future::BoxFuture<'static, ()> {
+    move |response| {
+        Box::pin(async move {
+            let url = format!("{}/portal/v1/relay/sessions/{session}/host/results", relay_url.trim_end_matches('/'));
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = agent.post(&url).header("x-relay-host-secret", &secret).send_json(json!({ "commandId": command_id, "response": response }));
+            })
+            .await;
+        })
+    }
+}
+
+/// Tell the relay that the person disconnected `device`. Until it answers that it knows (or never knew it), the poller tells it again.
+async fn tell_relay_revoked(state: &S, agent: &ureq::Agent, relay_url: &str, session: &str, secret: &str, device: String) {
+    let url = format!("{}/portal/v1/relay/sessions/{session}/devices/{device}", relay_url.trim_end_matches('/'));
+    let (agent, secret) = (agent.clone(), secret.to_string());
+    let answered = tokio::task::spawn_blocking(move || {
+        let mut resp = agent.delete(&url).header("x-relay-host-secret", &secret).call().ok()?;
+        let status = resp.status().as_u16();
+        (matches!(status, 200..=299 | 404)).then(|| resp.body_mut().read_json::<Value>().unwrap_or(Value::Null))
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(body) = answered else { return };
+    let mut guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = guard.as_mut().filter(|p| p.relay_session_id.as_deref() == Some(session)) {
+        p.relay_revoked.insert(device, true);
+        if let Ok(devs) = serde_json::from_value::<Vec<PairedDeviceInfo>>(body["devices"].clone()) {
+            p.set_relay_devices(devs);
+        }
+    }
+}
+
+/// A client for the relay at `url`: it trusts what the rest of Mini trusts of a Portal (`MINI_PORTAL_CA_FILE`), and goes through the
+/// network's proxy unless the relay is given by its address.
+fn relay_agent(url: &str, limit: Duration) -> ureq::Agent {
+    // A relay given by its address is on this computer or in the same building: a company's proxy leads out of there.
+    let here = reqwest::Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(|h| h == "localhost" || h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok()));
+    let mut config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(limit));
+    if here {
+        config = config.proxy(None);
+    }
+    let config = config.build();
+    crate::portal::agent_with(config.clone()).unwrap_or_else(|e| {
+        tracing::warn!(error = %e.message, "the relay is asked without the Portal's own certificates");
+        config.into()
     })
 }
 
@@ -1698,12 +1747,7 @@ async fn close_pairing(p: ActivePairing) {
         (p.relay_url, p.relay_session_id, p.relay_host_secret)
     {
         let _ = tokio::task::spawn_blocking(move || {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .proxy(None)
-                .timeout_global(Some(Duration::from_secs(4)))
-                .build()
-                .into();
+            let agent = relay_agent(&rurl, Duration::from_secs(4));
             let _ = agent
                 .delete(&format!(
                     "{}/portal/v1/relay/sessions/{}",
@@ -1873,6 +1917,7 @@ async fn http_start_pairing(
                 relay_connected: false,
                 relay_error: None,
                 relay_devices: Vec::new(),
+            relay_revoked: HashMap::new(),
                 direct_devices: Vec::new(),
                 assets,
                 stop_tx,
@@ -1907,12 +1952,7 @@ async fn http_start_pairing(
     });
 
     let created = tokio::task::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .proxy(None)
-            .timeout_global(Some(Duration::from_secs(10)))
-            .build()
-            .into();
+        let agent = relay_agent(&create_url, Duration::from_secs(10));
         let mut req_b = agent.post(&create_url);
         if let Some(tok) = bearer {
             req_b = req_b.header("authorization", &format!("Bearer {tok}"));
@@ -1978,6 +2018,7 @@ async fn http_start_pairing(
             relay_connected: true,
             relay_error: None,
             relay_devices: Vec::new(),
+            relay_revoked: HashMap::new(),
             direct_devices: Vec::new(),
             assets,
             stop_tx,
@@ -2003,29 +2044,23 @@ async fn http_rotate_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Va
     let new_exp = now_ms() + DEFAULT_PAIR_TTL_MINUTES * 60_000;
 
     let relay_info = {
-        let mut guard = s.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = s.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
         let p = guard
-            .as_mut()
+            .as_ref()
             .ok_or_else(|| err(ErrorCode::Conflict, "No remote pairing session is active."))?;
-        p.pair_code = new_code;
-        p.pair_code_hash = new_hash.clone();
-        p.pair_expires_at = new_exp;
-        p.failed_direct_pairs = 0;
         p.relay_url
             .clone()
             .zip(p.relay_session_id.clone())
             .zip(p.relay_host_secret.clone())
     };
 
+    // The relay first: a code that it did not take would pair nothing, and the one before would go on working.
+    let session = relay_info.as_ref().map(|((_, sid), _)| sid.clone());
     if let Some(((rurl, rsid), rsec)) = relay_info {
-        let _ = tokio::task::spawn_blocking(move || {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .proxy(None)
-                .timeout_global(Some(Duration::from_secs(6)))
-                .build()
-                .into();
-            let _ = agent
+        let hash = new_hash.clone();
+        let took = tokio::task::spawn_blocking(move || {
+            let agent = relay_agent(&rurl, Duration::from_secs(6));
+            let answer = agent
                 .put(&format!(
                     "{}/portal/v1/relay/sessions/{}/pair-code",
                     rurl.trim_end_matches('/'),
@@ -2033,11 +2068,27 @@ async fn http_rotate_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Va
                 ))
                 .header("x-relay-host-secret", &rsec)
                 .send_json(json!({
-                    "pairCodeHash": new_hash,
+                    "pairCodeHash": hash,
                     "pairExpiresAt": new_exp,
                 }));
+            answer.is_ok_and(|r| r.status().is_success())
         })
-        .await;
+        .await
+        .unwrap_or(false);
+        if !took {
+            return Err(err(ErrorCode::UpstreamError, "The team server did not take the new code, so the code stays as it was. Try again in a moment."));
+        }
+    }
+    {
+        let mut guard = s.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+        let p = guard
+            .as_mut()
+            .filter(|p| p.relay_session_id == session)
+            .ok_or_else(|| err(ErrorCode::Conflict, "No remote pairing session is active."))?;
+        p.pair_code = new_code;
+        p.pair_code_hash = new_hash;
+        p.pair_expires_at = new_exp;
+        p.failed_direct_pairs = 0;
     }
 
     broadcast_remote_update(&s, "pairing");
@@ -2056,6 +2107,9 @@ async fn http_revoke_device(
             .as_mut()
             .ok_or_else(|| err(ErrorCode::NotFound, "No remote pairing session is active."))?;
         p.direct_devices.retain(|d| d.info.id != device_id);
+        if p.relay_devices.iter().any(|d| d.id == device_id) {
+            p.relay_revoked.insert(device_id.clone(), false);
+        }
         p.relay_devices.retain(|d| d.id != device_id);
         p.relay_url
             .clone()
@@ -2066,41 +2120,7 @@ async fn http_revoke_device(
     s.emit(hand_ended_event());
 
     if let Some(((rurl, rsid), rsec)) = relay_info {
-        let dev = device_id.clone();
-        let s2 = s.clone();
-        let rsid2 = rsid.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .proxy(None)
-                .timeout_global(Some(Duration::from_secs(6)))
-                .build()
-                .into();
-            if let Ok(mut resp) = agent
-                .delete(&format!(
-                    "{}/portal/v1/relay/sessions/{}/devices/{}",
-                    rurl.trim_end_matches('/'),
-                    rsid,
-                    dev
-                ))
-                .header("x-relay-host-secret", &rsec)
-                .call()
-            {
-                if let Ok(body) = resp.body_mut().read_json::<Value>() {
-                    if let Some(devs) = body.get("devices").and_then(|d| {
-                        serde_json::from_value::<Vec<PairedDeviceInfo>>(d.clone()).ok()
-                    }) {
-                        let mut guard = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(p) = guard.as_mut() {
-                            if p.relay_session_id.as_deref() == Some(rsid2.as_str()) {
-                                p.relay_devices = devs;
-                            }
-                        }
-                    }
-                }
-            }
-        })
-        .await;
+        tell_relay_revoked(&s, &relay_agent(&rurl, Duration::from_secs(6)), &rurl, &rsid, &rsec, device_id).await;
     }
 
     broadcast_remote_update(&s, "pairing");
@@ -3493,6 +3513,10 @@ mod tests {
         if let Some(pty) = pty {
             builder = builder.pty(pty);
         }
+        paired(builder, scope, apps).await
+    }
+
+    async fn paired(builder: crate::HostBuilder, scope: Option<&str>, apps: &[&str]) -> (crate::Host, watch::Sender<bool>, String, HeaderMap) {
         let host = builder.build().unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
         spawn(host.state.clone(), stop_rx);
@@ -4148,6 +4172,103 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         assert_eq!(hits(&polls), 1, "a 403 is final; the poller must not ask again");
         assert!(!state.remote.pairing.lock().unwrap().as_ref().unwrap().relay_connected);
+        let _ = stop_tx.send(true);
+    }
+
+    /// The phone's Allow has to arrive while the action that waits for it is still going on.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_long_action_does_not_hold_up_what_the_phone_asks_for_next() {
+        struct Slow;
+        impl mini_contract::WorkerExecutor for Slow {
+            fn run(&self, _: mini_contract::InstalledApp, _: String, _: Value, _: Actor, _: Context, _: Option<String>, _: Arc<dyn mini_contract::HostEnv>) -> futures_util::future::BoxFuture<'static, mini_contract::MiniResult<Value>> {
+                Box::pin(async {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    Ok(json!({}))
+                })
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired(crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).worker(Arc::new(Slow)), Some("full"), &[]).await;
+        let state = &host.state;
+        let scope = mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None };
+        crate::apps::begin_install(state, crate::apps::local_package_bytes("dev.mini.notes").unwrap(), scope, "local", false, true).unwrap();
+        let context = serde_json::to_value(state.current_context().unwrap()).unwrap();
+        let (polls, results) = (counter(), Arc::new(Mutex::new(Vec::<Value>::new())));
+        let (n, sink) = (polls.clone(), results.clone());
+        let relay = Router::new()
+            .route("/portal/v1/relay/sessions/rs_1/state", put(|| async { Json(json!({ "ok": true, "devices": [] })) }))
+            .route(
+                "/portal/v1/relay/sessions/rs_1/host/poll",
+                get(move || async move {
+                    let item = |id: &str, command: Value| Json(json!({ "devices": [], "commands": [{ "commandId": id, "deviceId": "ph_1", "command": command }] }));
+                    match n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                        0 => item("slow", json!({ "op": "invoke_action", "action": "notes.create.v1", "input": { "text": "x" }, "context": context })),
+                        1 => item("odd", json!("not a command")),
+                        2 => item("next", json!({ "op": "get_state" })),
+                        _ => {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                            Json(json!({ "commands": [], "devices": [] }))
+                        }
+                    }
+                }),
+            )
+            .route("/portal/v1/relay/sessions/rs_1/host/results", post(move |Json(body): Json<Value>| async move {
+                sink.lock().unwrap().push(body);
+                Json(json!({ "ok": true }))
+            }));
+        let url = fake_relay(state, relay).await;
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn_relay_pump(state.clone(), url, "rs_1".into(), "secret".into(), stop_rx);
+        until("both later commands are answered", || results.lock().unwrap().len() == 2).await;
+        let ids: Vec<_> = results.lock().unwrap().iter().map(|r| r["commandId"].clone()).collect();
+        assert_eq!(ids, ["odd", "next"], "{:?}", results.lock().unwrap());
+        let _ = stop_tx.send(true);
+    }
+
+    /// Disconnect, pressed while the relay cannot be reached.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_phone_the_person_disconnected_does_nothing_more_and_the_relay_is_told_until_it_hears() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _stop, _sid, _headers) = paired_host(dir.path()).await;
+        let state = &host.state;
+        let (polls, deletes, results) = (counter(), counter(), Arc::new(Mutex::new(Vec::<Value>::new())));
+        let (n, d, sink) = (polls.clone(), deletes.clone(), results.clone());
+        let phone = json!({ "id": "ph_1", "name": "Phone", "pairedAt": 1, "lastSeenAt": 1, "via": "relay" });
+        let named = phone.clone();
+        let relay = Router::new()
+            .route("/portal/v1/relay/sessions/rs_1/state", put(|| async { Json(json!({ "ok": true, "devices": [] })) }))
+            .route("/portal/v1/relay/sessions/rs_1/devices/ph_1", delete(move || async move {
+                match d.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                    0 => (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({}))),
+                    _ => (axum::http::StatusCode::OK, Json(json!({ "devices": [] }))),
+                }
+            }))
+            .route("/portal/v1/relay/sessions/rs_1/host/poll", get(move || async move {
+                if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                }
+                Json(json!({ "devices": [named], "commands": [{ "commandId": "c", "deviceId": "ph_1", "command": { "op": "get_state" } }] }))
+            }))
+            .route("/portal/v1/relay/sessions/rs_1/host/results", post(move |Json(body): Json<Value>| async move {
+                sink.lock().unwrap().push(body);
+                Json(json!({ "ok": true }))
+            }));
+        let url = fake_relay(state, relay).await;
+        {
+            let mut guard = state.remote.pairing.lock().unwrap();
+            let p = guard.as_mut().unwrap();
+            (p.relay_url, p.relay_host_secret) = (Some(url.clone()), Some("secret".into()));
+            p.relay_devices = vec![serde_json::from_value(phone).unwrap()];
+        }
+        let caller = crate::auth::resolve(state, host.shell_token()).unwrap_or_else(|e| panic!("{}", e.0.message));
+        let _ = http_revoke_device(State(state.clone()), caller, Path("ph_1".into())).await.unwrap_or_else(|e| panic!("{}", e.0.message));
+        assert_eq!(hits(&deletes), 1);
+        let (stop_tx, stop_rx) = watch::channel(false);
+        spawn_relay_pump(state.clone(), url, "rs_1".into(), "secret".into(), stop_rx);
+        until("the command is answered", || !results.lock().unwrap().is_empty()).await;
+        assert_eq!(results.lock().unwrap()[0]["response"]["error"]["message"], "This phone was disconnected.");
+        assert_eq!(hits(&deletes), 2, "the relay is told again");
+        assert!(state.remote.pairing.lock().unwrap().as_ref().unwrap().relay_devices.is_empty(), "and the phone does not come back to the list");
         let _ = stop_tx.send(true);
     }
 

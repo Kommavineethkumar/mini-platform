@@ -137,27 +137,51 @@ impl PortalResponse {
 /// The account status for a pending device (see [`call`]); `online` and `offline` are the others.
 pub const STATUS_PENDING: &str = "pending_approval";
 
-static AGENT: Mutex<Option<ureq::Agent>> = Mutex::new(None);
+/// How much a call carries, and so how long it may take.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Load {
+    /// JSON: an answer that takes half a minute is no answer.
+    Small,
+    /// An app's package, up to 50 MB each way. What counts is that it moves, not how long all of it takes.
+    Package,
+}
+
+static AGENTS: Mutex<[Option<ureq::Agent>; 2]> = Mutex::new([None, None]);
 
 /// Pooled clients: a fresh `ureq::Agent` per call would rebuild its connection / TLS pool every time.
-fn agent() -> MiniResult<ureq::Agent> {
-    let mut kept = AGENT.lock().unwrap_or_else(|e| e.into_inner());
+fn agent(load: Load) -> MiniResult<ureq::Agent> {
+    let mut kept = AGENTS.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = &mut kept[load as usize];
     if let Some(agent) = kept.as_ref() {
         return Ok(agent.clone());
     }
-    let agent = tls::build_agent(
-        ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(30)))
-            .build(),
-    )?;
+    let agent = tls::build_agent(limits(load))?;
     Ok(kept.insert(agent).clone())
+}
+
+fn limits(load: Load) -> ureq::config::Config {
+    let config = ureq::Agent::config_builder().http_status_as_error(false);
+    let half_a_minute = Some(Duration::from_secs(30));
+    match load {
+        Load::Small => config.timeout_global(half_a_minute),
+        Load::Package => config
+            .timeout_connect(half_a_minute)
+            .timeout_per_read(half_a_minute)
+            .timeout_per_write(half_a_minute)
+            .timeout_global(Some(Duration::from_secs(20 * 60))),
+    }
+    .build()
+}
+
+/// A client that trusts what the Portal's calls trust (`MINI_PORTAL_CA_FILE`), for the other links that lead to a Portal.
+pub(crate) fn agent_with(config: ureq::config::Config) -> MiniResult<ureq::Agent> {
+    tls::build_agent(config)
 }
 
 /// The computer slept: the next call opens a connection of its own, because the ones kept from before look open and answer
 /// nothing. A call that is out there already gets [`LAST_WORD`] to be answered.
 fn forget_connections() {
-    *AGENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *AGENTS.lock().unwrap_or_else(|e| e.into_inner()) = [None, None];
     WOKE.notify_waiters();
 }
 
@@ -262,25 +286,29 @@ pub async fn request(
     token: Option<String>,
     body: Option<(Vec<u8>, String)>,
 ) -> MiniResult<PortalResponse> {
+    request_of(Load::Small, method, url, token, body).await
+}
+
+async fn request_of(load: Load, method: &str, url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
     let method = method.to_ascii_uppercase();
     // Asking for something once more is safe. Whether a change arrived is for its sender to find out, as after a timeout.
     let again = (method == "GET").then(|| (url.clone(), token.clone()));
-    match answer_or_wake(method.clone(), url, token, body).await {
+    match answer_or_wake(load, method.clone(), url, token, body).await {
         Some(answer) => answer,
         None => {
             let cut = || MiniError::new(ErrorCode::UpstreamError, CUT_BY_SLEEP);
             let Some((url, token)) = again else { return Err(cut()) };
-            answer_or_wake(method, url, token, None).await.unwrap_or_else(|| Err(cut()))
+            answer_or_wake(load, method, url, token, None).await.unwrap_or_else(|| Err(cut()))
         }
     }
 }
 
 /// The portal's answer, or nothing when the computer slept meanwhile and no answer came right after it woke.
-async fn answer_or_wake(method: String, url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> Option<MiniResult<PortalResponse>> {
+async fn answer_or_wake(load: Load, method: String, url: String, token: Option<String>, body: Option<(Vec<u8>, String)>) -> Option<MiniResult<PortalResponse>> {
     let woke = WOKE.notified();
     tokio::pin!(woke);
     woke.as_mut().enable();
-    let a = match agent() {
+    let a = match agent(load) {
         Ok(a) => a,
         Err(e) => return Some(Err(e)),
     };
@@ -359,8 +387,12 @@ pub async fn call(
     path: &str,
     body: Option<(Vec<u8>, String)>,
 ) -> MiniResult<PortalResponse> {
+    call_of(Load::Small, state, acct, method, path, body).await
+}
+
+async fn call_of(load: Load, state: &S, acct: &AccountRow, method: &str, path: &str, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
     let tok = token(state, acct)?;
-    match request(method, api(&acct.portal_url, path), Some(tok), body).await {
+    match request_of(load, method, api(&acct.portal_url, path), Some(tok), body).await {
         Ok(r) => {
             set_status(
                 state,
@@ -1823,7 +1855,8 @@ pub async fn download(
                 .to_string()
         }
     };
-    let r = call(
+    let r = call_of(
+        Load::Package,
         state,
         &acct,
         "GET",
@@ -2008,7 +2041,8 @@ pub async fn publish(
     );
     body.extend_from_slice(&pkg.bytes);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-    let r = call(
+    let r = call_of(
+        Load::Package,
         state,
         &acct,
         "POST",
@@ -3023,7 +3057,8 @@ async fn handle_sse_frame(
         return Ok(());
     }
     let live = live_apps(state);
-    let cursor = event_cursor(state, &acct.id, org).unwrap_or(0);
+    let saved = event_cursor(state, &acct.id, org);
+    let cursor = saved.unwrap_or(0);
     match frame.event.as_str() {
         "ready" => {
             let ready: Value = serde_json::from_str(&frame.data).unwrap_or(Value::Null);
@@ -3038,7 +3073,9 @@ async fn handle_sse_frame(
                 return Ok(());
             }
             if let Some(epoch) = epoch {
-                set_event_epoch(state, &acct.id, org, epoch, cursor);
+                // With no place saved yet this stream starts at the newest event, so that is the place. From 0 a later reconnect would
+                // bring old messages and changes as new.
+                set_event_epoch(state, &acct.id, org, epoch, saved.unwrap_or(head));
             }
         }
         "resync" => {
@@ -5110,6 +5147,26 @@ mod tests {
         assert!(!next_feed(&mut rx, "acct_feed").await, "the first word is that it stopped, not that it started");
         assert!(next_feed(&mut rx, "acct_feed").await, "then that it is back");
         assert_eq!(OPENED.load(SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_first_stream_keeps_the_place_it_started_at() {
+        let (_dir, host) = sync_host();
+        org_member(&host.state, "acct_new", "http://127.0.0.1:9");
+        let acct = host.state.cached_accounts().unwrap().iter().find(|a| a.id == "acct_new").cloned().unwrap();
+        host.state.store.kv_set(CURSOR_NS, &cursor_key("acct_new", "org_1"), &json!({ "epoch": 5 })).unwrap(); // as signing in leaves it
+        let ready = SseFrame { event: "ready".into(), id: None, data: json!({ "epoch": 5, "head": 900 }).to_string() };
+        handle_sse_frame(&host.state, &acct, "org_1", ready, &mut None).await.unwrap();
+        assert_eq!(event_cursor(&host.state, "acct_new", "org_1"), Some(900), "not 0: a reconnect would bring all 900 as new");
+    }
+
+    #[test]
+    fn a_large_package_has_longer_than_a_list() {
+        assert_eq!(limits(Load::Small).timeouts().global, Some(Duration::from_secs(30)));
+        let package = limits(Load::Package);
+        // 50 MB at 1 Mbit/s.
+        assert!(package.timeouts().global.unwrap() > Duration::from_secs(400));
+        assert_eq!(package.timeout_per_read(), Some(Duration::from_secs(30)), "one that stands still ends soon");
     }
 
     thread_local! {

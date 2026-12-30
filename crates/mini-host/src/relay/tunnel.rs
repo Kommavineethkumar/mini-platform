@@ -26,6 +26,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
 /// bounds how stale it can get if a wake were ever lost (on Windows, which has no exit watcher, it is the poll).
 const SUPERVISE_BACKSTOP: Duration = Duration::from_secs(if cfg!(unix) { 5 } else { 1 });
 /// How long the connector must stay connected before its restart budget refills; shortened so tests can cross it.
+/// How long a link that worked before waits between tries, once the quick ones are used up. An outage can last hours, and the
+/// person may be away from this computer: that is what the link is for.
+const LONG_RETRY: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(60) };
 const STABLE_AFTER: Duration = if cfg!(test) {
     Duration::from_millis(300)
 } else {
@@ -334,7 +337,7 @@ impl Drop for TunnelManager {
 }
 
 /// The supervisor: restarts an exited connector (up to 3 times in a row, backing off), fails one that never connects
-/// or keeps exiting without a stable connection, and kills the child once the phase is stopped or failed. A
+/// or keeps exiting before it ever connected (one that did connect is tried again every [`LONG_RETRY`]), and kills the child once the phase is stopped or failed. A
 /// connection that stays up for [`STABLE_AFTER`] refills the restart budget. It sleeps until woken; it never holds the
 /// child or state lock while it waits or while it spawns.
 fn supervise(
@@ -347,6 +350,7 @@ fn supervise(
     let mut restarts = 0u32;
     let mut retry_at: Option<Instant> = None;
     let mut running_since: Option<Instant> = None;
+    let mut worked = false;
     // `None`: look again at once (a decision above changed what to do next).
     let mut sleep = Some(SUPERVISE_BACKSTOP);
     loop {
@@ -376,6 +380,7 @@ fn supervise(
             }
             // A connection that held for STABLE_AFTER earns the whole budget back, before any exit is counted.
             if state.view.phase == TunnelPhase::Running {
+                worked = true;
                 let since = *running_since.get_or_insert_with(Instant::now);
                 if since.elapsed() >= STABLE_AFTER {
                     restarts = 0;
@@ -387,7 +392,7 @@ fn supervise(
             match child.try_wait() {
                 Ok(Some(status)) => {
                     state.view.pid = None;
-                    if restarts >= 3 {
+                    if restarts >= 3 && !worked {
                         state.view.phase = TunnelPhase::Failed;
                         state.view.error = Some(format!("cloudflared exited ({status}); restart limit reached. Start Relay again."));
                         state.wake.signal();
@@ -395,10 +400,10 @@ fn supervise(
                     }
                     state.view.phase = TunnelPhase::Reconnecting;
                     state.connected.clear();
-                    let due = *retry_at
-                        .get_or_insert_with(|| Instant::now() + Duration::from_secs(1 << restarts));
+                    let wait = if restarts >= 3 { LONG_RETRY } else { Duration::from_secs(1 << restarts) };
+                    let due = *retry_at.get_or_insert_with(|| Instant::now() + wait);
                     if Instant::now() >= due {
-                        restarts += 1;
+                        restarts = restarts.saturating_add(1);
                         retry_at = None;
                         respawn = true;
                     }
@@ -410,8 +415,14 @@ fn supervise(
                 Ok(None) => {}
             }
             if state.view.phase == TunnelPhase::Starting && started.elapsed() > CONNECT_TIMEOUT {
-                state.view.phase = TunnelPhase::Failed;
-                state.view.error = Some("cloudflared did not connect within 90 seconds".into());
+                if worked {
+                    // Its exit wakes this thread, which starts the next one in its turn.
+                    let _ = child.kill();
+                    state.view.phase = TunnelPhase::Reconnecting;
+                } else {
+                    state.view.phase = TunnelPhase::Failed;
+                    state.view.error = Some("cloudflared did not connect within 90 seconds".into());
+                }
             }
             if (state.view.phase, state.view.public_url.is_some()) != before {
                 state.wake.signal();
@@ -459,7 +470,14 @@ fn supervise(
                 }
                 shared.view.pid = Some(pid);
                 shared.view.phase = TunnelPhase::Starting;
-                shared.view.error = Some(format!("Reconnecting, attempt {restarts} of 3"));
+                shared.view.error = Some(match restarts {
+                    1..=3 => format!("Reconnecting, attempt {restarts} of 3"),
+                    _ => "This computer could not be reached. Mini tries again every minute.".into(),
+                });
+                if !shared.view.supports_sse {
+                    // Every run of a quick tunnel has an address of its own: the one from before leads nowhere now.
+                    shared.view.public_url = None;
+                }
                 shared.wake.signal();
                 *held = next;
                 drop((held, shared));
@@ -613,6 +631,7 @@ fn observe_line(state: &mut State, line: &str) {
             }
             if !state.connected.is_empty() {
                 state.view.phase = TunnelPhase::Running;
+                state.view.error = None;
             } else if state.view.phase == TunnelPhase::Running {
                 state.view.phase = TunnelPhase::Reconnecting;
             }

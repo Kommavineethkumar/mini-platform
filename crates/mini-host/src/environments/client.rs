@@ -137,17 +137,25 @@ impl LinkClient {
     }
 
     /// Starts the link task again if it ended without a final state (a failed credential read
-    /// ends it in `Offline`), reading the credential afresh. Returns whether it started one: at
-    /// most one per call, and never once the link is revoked, mismatched or stopped.
+    /// ends it in `Offline`), or in a mismatch (the person may have updated the other Mini since, as
+    /// the message told them to), reading the credential afresh. Returns whether it started one: at
+    /// most one per call, and never once the link is revoked or stopped.
     pub fn revive(&self) -> bool {
         let mut task = lock(&self.task.0);
         // `stop` raises `stopped` before it takes this lock to abort the task.
         if !task.is_finished()
             || self.shared.stopped.load(AtomicOrdering::Acquire)
-            || self.shared.state.borrow().is_final()
+            || *self.shared.state.borrow() == LinkState::Revoked
         {
             return false;
         }
+        self.shared.state.send_if_modified(|state| {
+            let mismatched = matches!(state, LinkState::Mismatch { .. });
+            if mismatched {
+                *state = LinkState::Connecting;
+            }
+            mismatched
+        });
         tracing::debug!(environment = %self.shared.env.id, "restarting the link task");
         *task = tokio::spawn(run(self.shared.clone())).abort_handle();
         true
@@ -1156,6 +1164,35 @@ pub(super) mod tests {
         let client = s.client();
         let message = "This Mini is older than Studio. Update this Mini to connect.".to_string();
         reach(&client, LinkState::Mismatch { message }).await;
+    }
+
+    /// "Update this Mini to connect", the message says, and the person did: opening it again is enough.
+    #[tokio::test]
+    async fn a_mismatched_link_is_tried_again_when_the_person_opens_it() {
+        let updated = Arc::new(AtomicBool::new(false));
+        let now = updated.clone();
+        let s = server_with(move |gateway| {
+            let real = gateway.clone();
+            let handler = move |request: axum::extract::Request| async move {
+                if now.load(AtomicOrdering::SeqCst) {
+                    tower::ServiceExt::oneshot(real, request).await.unwrap()
+                } else {
+                    axum::response::IntoResponse::into_response(StatusCode::NOT_FOUND)
+                }
+            };
+            Router::new().route(PATH, get(handler)).fallback_service(gateway)
+        })
+        .await;
+        let client = s.client();
+        let mut state = client.state();
+        let ended = state.wait_for(|state| matches!(state, LinkState::Mismatch { .. }));
+        assert!(timeout(Duration::from_secs(10), ended).await.is_ok());
+        while !client.task_ended() {
+            sleep(Duration::from_millis(10)).await;
+        }
+        updated.store(true, AtomicOrdering::SeqCst);
+        assert!(client.revive());
+        reach(&client, LinkState::Connected).await;
     }
 
     #[tokio::test]

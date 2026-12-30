@@ -585,7 +585,7 @@ impl Conn {
     pub async fn notify(&self, method: &str, params: Value) -> MiniResult<()> {
         let msg = json!({ "jsonrpc": "2.0", "method": method, "params": params });
         match &self.t {
-            Transport::Stdio(s) => write_line(&s.stdin, &msg).await.map_err(|e| upstream(&self.name, format!("could not write to the server: {e}"))),
+            Transport::Stdio(s) => self.write(s, &msg, self.timeout).await.map_err(|e| upstream(&self.name, format!("could not write to the server: {e}"))),
             Transport::Http(h) => {
                 let (_, _) = http_post(h, &self.name, msg, None, self.timeout, &self.secrets, self.version_headers()).await?;
                 Ok(())
@@ -613,11 +613,23 @@ impl Conn {
         let (tx, rx) = oneshot::channel();
         s.pending.lock().unwrap().insert(id, tx);
         let msg = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        if let Err(e) = write_line(&s.stdin, &msg).await {
+        if let Err(e) = self.write(s, &msg, self.timeout).await {
             s.pending.lock().unwrap().remove(&id);
             return Err(upstream(&self.name, format!("could not write to the server: {e}")).with_detail(json!({ "reason": "server_stopped" })));
         }
         Ok((id, rx))
+    }
+
+    /// Write one line to the program, within `limit`. One that stopped reading never takes it: half a line has gone out by then, so
+    /// nothing sent after it would make sense, and the program is stopped. The next call starts it again.
+    async fn write(&self, s: &StdioConn, msg: &Value, limit: Duration) -> std::io::Result<()> {
+        match tokio::time::timeout(limit, write_line(&s.stdin, msg)).await {
+            Ok(r) => r,
+            Err(_) => {
+                self.kill_now();
+                Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "it stopped reading what it is sent, so Mini stopped it"))
+            }
+        }
     }
 
     /// The answer to [`Self::ask`], with anything secret taken out of an error.
@@ -640,7 +652,7 @@ impl Conn {
                     Ok(r) => self.heard(r),
                     Err(_) => {
                         s.pending.lock().unwrap().remove(&id);
-                        let _ = write_line(&s.stdin, &json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": id, "reason": "timeout" } })).await;
+                        let _ = self.write(s, &json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": id, "reason": "timeout" } }), Duration::from_secs(2)).await;
                         Err(MiniError::new(ErrorCode::Timeout, format!("MCP server {} did not answer {method} within {} s.", self.name, self.timeout.as_secs())))
                     }
                 }
@@ -867,6 +879,31 @@ async fn oauth_token(cfg: &OAuthCfg, secret: &str, timeout: Duration, name: &str
     Ok((token.to_owned(), deadline))
 }
 
+/// The JSON-RPC message with id `id` in an event stream, read no further than its end.
+fn sse_answer(mut stream: impl std::io::BufRead, id: u64) -> std::io::Result<Option<Value>> {
+    let mut data = String::new();
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        let ended = stream.read_until(b'\n', &mut raw)? == 0;
+        let line = String::from_utf8_lossy(&raw);
+        let line = line.trim_end_matches(['\r', '\n']);
+        if let Some(d) = line.strip_prefix("data:") {
+            data.push_str(d.trim_start());
+            data.push('\n');
+        } else if line.is_empty() && !data.is_empty() {
+            let message = serde_json::from_str::<Value>(data.trim()).ok();
+            if let Some(m) = message.filter(|m| m["id"].as_u64() == Some(id)) {
+                return Ok(Some(m));
+            }
+            data.clear();
+        }
+        if ended {
+            return Ok(None);
+        }
+    }
+}
+
 /// One streamable-HTTP POST. Returns the JSON-RPC response with id `want` (JSON body or SSE), and a new session id.
 async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, timeout: Duration, secrets: &[String], own: Vec<(String, String)>) -> MiniResult<(Option<Value>, Option<String>)> {
     let url = h.url.clone();
@@ -899,6 +936,13 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
         if status == 202 || status == 204 {
             return Ok((None, sid));
         }
+        if (200..300).contains(&status) && ct.contains("text/event-stream") {
+            // The answer is taken as soon as it is there: a server may keep the stream open after it.
+            let Some(id) = want else { return Ok((None, sid)) };
+            let body = resp.body_mut().with_config().limit(4 * 1024 * 1024).reader();
+            let found = sse_answer(std::io::BufReader::new(body), id).map_err(|e| upstream(&name_s, format!("answer was cut off: {e}")))?;
+            return Ok((found, sid));
+        }
         let text = resp
             .body_mut()
             .with_config()
@@ -910,27 +954,10 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
             let said = serde_json::from_str::<Value>(&text).ok().filter(|v| v["error"].is_object()).map(|v| rpc_error(&name_s, &v["error"], &secrets_v)).and_then(|e| e.detail);
             return Err(upstream(&name_s, format!("answered HTTP {status}.")).with_detail(json!({ "status": status, "authenticate": how, "rpc": said.as_ref().map(|d| d["rpc"].clone()), "data": said.as_ref().map(|d| d["data"].clone()) })));
         }
-        let msgs: Vec<Value> = if ct.contains("text/event-stream") {
-            let mut out = Vec::new();
-            let mut data = String::new();
-            for line in text.lines().chain(std::iter::once("")) {
-                if let Some(d) = line.strip_prefix("data:") {
-                    data.push_str(d.trim_start());
-                    data.push('\n');
-                } else if line.is_empty() && !data.is_empty() {
-                    if let Ok(v) = serde_json::from_str::<Value>(data.trim()) {
-                        out.push(v);
-                    }
-                    data.clear();
-                }
-            }
-            out
-        } else {
-            match serde_json::from_str::<Value>(&text) {
-                Ok(Value::Array(a)) => a,
-                Ok(v) => vec![v],
-                Err(_) => vec![],
-            }
+        let msgs: Vec<Value> = match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Array(a)) => a,
+            Ok(v) => vec![v],
+            Err(_) => vec![],
         };
         let pick = match want {
             Some(id) => msgs.into_iter().find(|m| m.get("id").and_then(|i| i.as_u64()) == Some(id)),
@@ -2612,6 +2639,57 @@ mod tests {
             assert!(parse_server("ok", &bad).is_err(), "{bad}");
         }
         assert!(parse_server("Bad Name", &json!({"command": "a"})).is_err());
+    }
+
+    #[test]
+    fn an_answer_is_taken_from_a_stream_that_the_server_keeps_open() {
+        struct Open(&'static [u8]);
+        impl std::io::Read for Open {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                match std::io::Read::read(&mut self.0, out)? {
+                    0 => Err(std::io::Error::other("still open: this read would wait")),
+                    n => Ok(n),
+                }
+            }
+        }
+        let stream = Open(b": hi\r\n\r\ndata: {\"method\":\"notifications/progress\"}\r\n\r\nevent: message\r\ndata: {\"id\":7,\r\ndata: \"result\":{\"a\":\"\xc3\xa9\"}}\r\n\r\n");
+        assert_eq!(sse_answer(std::io::BufReader::new(stream), 7).unwrap().unwrap()["result"]["a"], "\u{e9}");
+        let ended: &[u8] = b"data: {\"id\":7,\"result\":1}";
+        assert_eq!(sse_answer(ended, 7).unwrap().unwrap()["result"], 1, "the last event needs no empty line");
+        assert_eq!(sse_answer(ended, 8).unwrap(), None);
+    }
+
+    /// The pipe to a program holds about 64 KB: a larger call to one that does not read waits for ever.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_program_that_stops_reading_does_not_hold_a_call_for_ever() {
+        let mut child = tokio::process::Command::new("sleep").arg("60").stdin(ProcStdio::piped()).process_group(0).kill_on_drop(true).spawn().unwrap();
+        let conn = Conn {
+            name: "stuck".into(),
+            hash: String::new(),
+            secrets: vec![],
+            t: Transport::Stdio(StdioConn {
+                pid: child.id(),
+                stdin: Arc::new(tokio::sync::Mutex::new(child.stdin.take().unwrap())),
+                pending: Default::default(),
+                next: AtomicU64::new(1),
+                alive: Arc::new(AtomicBool::new(true)),
+                stderr: Default::default(),
+                changed: Default::default(),
+            }),
+            timeout: Duration::from_millis(300),
+            started_at: now_ms(),
+            token_expires: None,
+            signed: None,
+            speaks: Mutex::new(Speaks::Modern),
+            held: None,
+        };
+        let big = json!({ "jsonrpc": "2.0", "method": "x", "params": "y".repeat(1024 * 1024) });
+        let Transport::Stdio(s) = &conn.t else { unreachable!() };
+        let answer = tokio::time::timeout(Duration::from_secs(10), conn.write(s, &big, conn.timeout)).await.expect("it ends");
+        assert_eq!(answer.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(!conn.alive(), "the next call starts the program again");
+        child.wait().await.unwrap();
     }
 
     #[test]

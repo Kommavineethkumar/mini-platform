@@ -34,6 +34,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
+    time::Duration,
 };
 use tokio::task::JoinHandle;
 use tunnel::{TunnelConfig, TunnelManager, TunnelMode, TunnelPhase, TunnelProtocol};
@@ -474,7 +475,7 @@ impl Relay {
     }
 }
 
-const RELAY_ACTIVE_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+const RELAY_ACTIVE_RECHECK: Duration = Duration::from_secs(5);
 
 pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
     let auto_state = state.clone();
@@ -489,10 +490,7 @@ pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
             tokio::select! {
                 biased;
                 _ = auto_stop.changed() => {},
-                _ = async {
-                    let _operation = auto_state.relay.operation.lock().await;
-                    let _ = auto_state.relay.start_locked(&auto_state, cancelled).await;
-                } => {},
+                _ = start_until_up(&auto_state, cancelled) => {},
             }
         }
     });
@@ -641,6 +639,25 @@ async fn update(
     Ok(Json(s.relay.snapshot(&s).map_err(failure)?))
 }
 
+/// Starting with Mini can come before the network is there (the computer just woke or started), so it is tried again until it works or
+/// the person starts, stops or changes the relay themselves.
+async fn start_until_up(state: &S, mut cancelled: tokio::sync::watch::Receiver<()>) {
+    let mut wait = Duration::from_secs(10);
+    loop {
+        {
+            let _operation = state.relay.operation.lock().await;
+            if cancelled.has_changed().unwrap_or(true) || state.relay.start_locked(state, cancelled.clone()).await.is_ok() {
+                return;
+            }
+        }
+        tokio::select! {
+            _ = cancelled.changed() => return,
+            _ = tokio::time::sleep(wait) => {}
+        }
+        wait = (wait * 2).min(Duration::from_secs(300));
+    }
+}
+
 async fn start(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
     s.relay.start(&s).await.map_err(failure)?;
@@ -778,13 +795,13 @@ mod timer_tests {
         let (stop, rx) = tokio::sync::watch::channel(false);
         spawn(state.clone(), rx);
         let passes = || state.relay.status_passes.load(Ordering::Relaxed);
-        let minute = std::time::Duration::from_secs(60);
+        let minute = Duration::from_secs(60);
         tokio::time::sleep(minute).await;
         assert_eq!(passes(), 0, "an idle relay is never woken");
 
         state.relay.starting.store(true, Ordering::Relaxed);
         state.relay.changed.notify_one();
-        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
         assert_eq!(passes(), 1, "starting wakes it at once");
         tokio::time::sleep(minute).await;
         let active = passes() - 1;
@@ -793,7 +810,7 @@ mod timer_tests {
 
         state.relay.starting.store(false, Ordering::Relaxed);
         state.relay.changed.notify_one();
-        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
         let stopped = passes();
         assert_eq!(stopped, 14, "one pass on stopping, so the registry hears the relay went offline");
         tokio::time::sleep(minute).await;
