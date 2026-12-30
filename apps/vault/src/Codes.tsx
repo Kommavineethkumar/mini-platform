@@ -4,7 +4,7 @@ import { Banner, Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AddCode } from "./later";
-import type { NewWithCode } from "./AddCode";
+import { type CodeDraft, noCode, type NewWithCode } from "./codeDraft";
 import { refusalMessage } from "./approval";
 import { filterItems, itemLine, siteLabel, type Item } from "./core";
 import { focusFell } from "./focus";
@@ -42,7 +42,10 @@ export function turn(codes: Map<string, Live | null>, now: number): Map<string, 
   return turned ? out : null;
 }
 
-export function Codes({ items, logins, waitingOn, onCopy, onSaid, onOpen, onCreate, onSaved, onClose }: {
+export function Codes({ draft, onDraft, items, logins, waitingOn, onCopy, onSaid, onOpen, onCreate, onSaved, onClose }: {
+  /** A code being added; null: the list. */
+  draft: CodeDraft | null;
+  onDraft: (change: (was: CodeDraft | null) => CodeDraft | null) => void;
   /** The logins with 2FA, in the order of the list. */
   items: readonly Item[];
   logins: readonly Item[];
@@ -61,7 +64,9 @@ export function Codes({ items, logins, waitingOn, onCopy, onSaid, onOpen, onCrea
   const [now, setNow] = useState(Date.now);
   const [covered, setCovered] = useState(false);
   const [copied, setCopied] = useState("");
-  const [adding, setAdding] = useState(false);
+  const adding = !!draft, setAdding = (on: boolean) => onDraft(() => on ? noCode() : null);
+  // What came of an export is read once: shown again after Vault was hidden, its codes would stand there to be added.
+  useLayoutEffect(() => { if (draft?.finished) setAdding(false); }, []);
   const [fresh, setFresh] = useState("");
   const [stop, setStop] = useState(0);
   const card = useRef<HTMLElement>(null), search = useRef<HTMLInputElement>(null);
@@ -143,7 +148,7 @@ export function Codes({ items, logins, waitingOn, onCopy, onSaid, onOpen, onCrea
       <span class="codes-head">{!adding && items.length > 0 && <Button size="sm" icon="plus" class="code-add" onClick={() => { setFresh(""); setAdding(true); }}>Add code</Button>}
         <IconButton icon="x" label={adding ? "Close adding a code" : "Close 2FA codes"} onClick={() => adding ? setAdding(false) : onClose()} /></span>
     </div>
-    {adding ? <AddCode logins={logins} waitingOn={waitingOn} onCreate={onCreate} onSaved={async (id, name) => { await onSaved(); setQuery(""); setFresh(id); setAdding(false); onSaid(`${name} has 2FA codes now.`); }}
+    {draft ? <AddCode draft={draft} onDraft={change => onDraft(was => was && change(was))} logins={logins} waitingOn={waitingOn} onCreate={onCreate} onSaved={async (id, name) => { await onSaved(); setQuery(""); setFresh(id); setAdding(false); onSaid(`${name} has 2FA codes now.`); }}
       onMany={onSaved} onDone={() => { setQuery(""); setAdding(false); }} />
       : !items.length ? <EmptyPanel size="compact" icon="clock" title="No 2FA codes yet" body="When a site asks you to set up an authenticator app, give Vault the setup key instead. The codes show here." action={{ label: "Add code", icon: "plus", onClick: () => setAdding(true) }} />
       : <>

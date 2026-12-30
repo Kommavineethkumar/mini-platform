@@ -12,11 +12,11 @@ import { readQr, type ReadPicture } from "../src/qr";
 
 type Row = { id: string; name: string; [k: string]: unknown };
 const KEY = "JBSWY3DPEHPK3PXP";
-const mock = vi.hoisted(() => ({ items: [] as Row[], calls: [] as unknown[][], fail: "", left: 25, round: 0 }));
+const mock = vi.hoisted(() => ({ items: [] as Row[], calls: [] as unknown[][], fail: "", left: 25, round: 0, locked: false, on: {} as Record<string, (v: unknown) => void> }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  ready: () => Promise.resolve(), on: () => () => {}, ui: { setTitle: () => {}, openView: () => {} }, cap: async () => ({}), kv: { get: async () => null, set: async () => {} },
+  ready: () => Promise.resolve(), on: (name: string, fn: (v: unknown) => void) => { mock.on[name] = fn; return () => {}; }, ui: { setTitle: () => {}, openView: () => {} }, cap: async () => ({}), kv: { get: async () => null, set: async () => {} },
   vault: {
-    listStatus: async () => ({ locked: false, items: mock.items }), health: async () => ({ locked: false, logins: [], reused: [] }), status: async () => ({ locked: false }), create: async () => ({}), delete: async () => ({}),
+    listStatus: async () => ({ locked: mock.locked, items: mock.locked ? [] : mock.items }), health: async () => ({ locked: false, logins: [], reused: [] }), status: async () => ({ locked: false }), create: async () => ({}), delete: async () => ({}),
     totpCodes: async () => { mock.calls.push(["codes"]); const n = mock.round++; return { codes: mock.items.filter(i => i.hasTotp).map((i, at) => i.id === "bad" ? { id: i.id, error: "unreadable" } : { id: i.id, code: `${n}${at}3456`, next: `${n + 1}${at}3456`, digits: 6, period: 30, secondsRemaining: n ? 30 : mock.left }) }; },
     setTotp: async (id: string, secret: string, opts: unknown) => { mock.calls.push(["set", id, secret, opts]); if (mock.fail) throw Object.assign(new Error("no"), { code: mock.fail }); mock.items = mock.items.map(i => i.id === id ? { ...i, hasTotp: true } : i); return mock.items.find(i => i.id === id); },
   },
@@ -37,7 +37,7 @@ const later = async (ms: number) => { await act(async () => { vi.advanceTimersBy
 
 beforeEach(() => {
   vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-  localStorage.clear(); mock.calls = []; mock.fail = ""; mock.left = 25; mock.round = 0; written.length = 0;
+  localStorage.clear(); mock.calls = []; mock.fail = ""; mock.locked = false; mock.left = 25; mock.round = 0; written.length = 0;
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { written.push(t); } } });
   mock.items = [["m", "Mail", "ava", true], ["s", "Shop", "ava@shop.example", true], ["f", "Forum", "ava", false]].map(([id, name, username, hasTotp]) => ({ id, kind: "login", name, site: `https://${String(name).toLowerCase()}.example`, username, hasTotp }) as Row);
 });
@@ -178,4 +178,24 @@ it("adds several from an export after one press, leaves a login that has 2FA alo
   expect(host.querySelector('.code-form input[type="file"]')).toBeNull();
   await press("Close adding a code");
   expect(digits().length).toBe(4);
+});
+
+it("covers a setup key while Vault is hidden or locked, and has it back as it was typed", async () => {
+  const away = async () => { await act(async () => mock.on.visibility?.(false)); await flush(); }, back = async () => { await act(async () => mock.on.visibility?.(true)); await flush(); };
+  const field = () => host.querySelector<HTMLInputElement>(".code-form .input-action input");
+  await start(); await press("Add code"); await typeKey(KEY);
+  await act(async () => must(host.querySelector<HTMLInputElement>('.code-option input[value="new"]')).click()); await press("Show the key");
+  await away();
+  expect(field()).toBeNull();
+  await back();
+  expect([field()?.value, field()?.type, host.querySelector<HTMLInputElement>('.code-option input[value="new"]')?.checked]).toEqual([KEY, "password", true]);
+  mock.locked = true; await away(); await back();
+  expect(field()).toBeNull();
+  expect(host.innerHTML).not.toContain(KEY);
+  expect(host.textContent).toContain("The 2FA code you were adding is still here once you unlock it.");
+  mock.locked = false; await press("Refresh");
+  expect(field()?.value).toBe(KEY);
+  // Closed by the person, it is gone.
+  await press("Close adding a code"); await press("Add code");
+  expect(field()?.value).toBe("");
 });

@@ -12,6 +12,7 @@ import { SORTS, passwordAt, changedAgo, changedAt, isOldLogin, byName, sortItems
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
 import { besideParams, loginFromParams } from "./beside";
+import { codeBegun, type CodeDraft } from "./codeDraft";
 import { Codes } from "./Codes";
 import { ChangePassword, KeptNote, generatedStore as newGeneratedStore, type GeneratedStore } from "./ChangePassword";
 import { CheckPassphrase } from "./CheckPassphrase";
@@ -344,6 +345,8 @@ export function App() {
   const [detail, paintDetail] = useState<Item | null>(null);
   const selectedDetail = useRef<Item | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  /** A 2FA code being added (AddCode.tsx). */
+  const [codeDraft, setCodeDraft] = useState<CodeDraft | null>(null);
   const [newKind, setNewKind] = useState<NewKind>("login");
   const [noteStart, setNoteStart] = useState<NoteFormId>("blank");
   const [form, paintForm] = useState<FormState>(blankForm);
@@ -1102,7 +1105,8 @@ export function App() {
     }
   };
   const tidyStops = [".tidy-back", ".tidy-row .btn", ".tidy-card"];
-  useUnsaved((formOpen && typedIn(form)) || (!!editing && editDirty()));
+  useEffect(() => { if (panel !== "codes") setCodeDraft(null); }, [panel]);
+  useUnsaved((formOpen && typedIn(form)) || codeBegun(codeDraft) || (!!editing && editDirty()));
   const card = formOpen ? "form" : panel;
   const wasCard = useRef(card);
   useEffect(() => {
@@ -1211,7 +1215,7 @@ export function App() {
   const activeTitle = detail ? detail.name : formOpen ? "New item" : panel === "tidy" ? "Password health" : panel === "bin" ? "Recently deleted" : panel === "tags" ? "Tags" : panel === "codes" ? "2FA codes" : tag && filter === "all" ? tag : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
 
-  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Settings › Privacy and security › Vault, then choose Refresh.${formOpen && typedIn(form) ? " The new item you were writing is still here once you unlock it." : ""}${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
+  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: `Unlock it in Settings › Privacy and security › Vault, then choose Refresh.${formOpen && typedIn(form) ? " The new item you were writing is still here once you unlock it." : codeBegun(codeDraft) ? " The 2FA code you were adding is still here once you unlock it." : ""}${keptLocked ? ` The new password for ${keptLocked} is not saved on it yet. A copy is in the vault.` : changeNote ? ` ${changeNote}` : ""}` }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
     : vault.status === "lost" ? { title: vault.why === "missing" ? "Your saved passwords are missing" : "Your saved passwords cannot be read", body: `The file that holds them is ${vault.why === "missing" ? "gone from this computer" : "damaged"}. Open Settings › Privacy and security › Vault to see what you can do, then choose Refresh.` }
     : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Press Review in the request, then choose Allow once." }
@@ -1376,7 +1380,7 @@ export function App() {
           foot={<FineList logins={fine} ratings={health?.ratings ?? new Map()} open={tidyPlace.fine} shown={tidyPlace.more.get("fine") ?? PAGE} onToggle={open => setTidyPlace(place => ({ ...place, fine: open }))}
             onMore={() => setTidyPlace(place => ({ ...place, more: new Map([...place.more, ["fine", (place.more.get("fine") ?? PAGE) + PAGE]]) }))} onShow={item => { setPanel(null); setDetail(item); fromTidy.current = item.id; }} />} />}
         {binning && <Bin waitingOn={waitingOn} onSaid={setSaid} onRestored={() => refresh()} onClose={() => setPanel(null)} />}
-        {panel === "codes" && vault.status === "unlocked" && <Codes items={coded} logins={logins} waitingOn={waitingOn} onCopy={copyAndReport} onSaid={setSaid} onOpen={item => { setPanel(null); setDetail(item); }}
+        {panel === "codes" && vault.status === "unlocked" && <Codes draft={codeDraft} onDraft={setCodeDraft} items={coded} logins={logins} waitingOn={waitingOn} onCopy={copyAndReport} onSaid={setSaid} onOpen={item => { setPanel(null); setDetail(item); }}
           onCreate={start => { startCreate(start); setNewKind("login"); }} onSaved={() => refresh()} onClose={() => setPanel(null)} />}
         {panel === "tags" && vault.status === "unlocked" && <Tags tags={tags} onShow={showTag} onRename={renameTag} onClose={() => setPanel(null)} />}
         {healthShut && <section class="create-card transfer-card tidy-card" tabIndex={-1} aria-labelledby="health-shut-title">

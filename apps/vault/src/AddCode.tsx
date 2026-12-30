@@ -5,15 +5,16 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { refusalMessage } from "./approval";
 import { itemLine, type Item } from "./core";
 import { AddMany } from "./AddMany";
-import { gather, isExport, readExport, type ExportPart } from "./migration";
+import type { CodeDraft, NewWithCode } from "./codeDraft";
+import { gather, isExport, readExport } from "./migration";
 import { PICTURE_TYPES, readQr } from "./qr";
 import { fitting, readSetup, setupLine } from "./otpauth";
 
-/** A new login that starts with a setup key. */
-export interface NewWithCode { name: string; username: string; totpSecret: string }
 const NEW = "new";
 
-export function AddCode({ logins, waitingOn, onCreate, onSaved, onMany, onDone }: {
+export function AddCode({ draft: { text, chosen, parts, finished }, onDraft, logins, waitingOn, onCreate, onSaved, onMany, onDone }: {
+  draft: CodeDraft;
+  onDraft: (change: (was: CodeDraft) => CodeDraft) => void;
   logins: readonly Item[];
   waitingOn: <T>(work: Promise<T>) => Promise<T>;
   onCreate: (start: NewWithCode) => void;
@@ -22,10 +23,9 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved, onMany, onDone }
   onMany: () => Promise<void>;
   onDone: () => void;
 }) {
-  const [text, setText] = useState("");
+  const change = (to: Partial<CodeDraft>) => onDraft(was => ({ ...was, ...to }));
   const [shown, setShown] = useState(false);
   const [problem, setProblem] = useState("");
-  const [chosen, setChosen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** The picture being read. */
   const [picture, setPicture] = useState("");
@@ -34,17 +34,15 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved, onMany, onDone }
   const alive = useRef(true);
   useEffect(() => { alive.current = true; input.current?.focus({ preventScroll: true }); return () => { alive.current = false; }; }, []);
   // An export of an authenticator app: the pictures of it that were read. In memory only, like a typed key.
-  const [parts, setParts] = useState<ExportPart[]>([]);
-  const [finished, setFinished] = useState(false);
   const many = useMemo(() => gather(parts), [parts]);
-  const addPart = (link: string): string => { const found = readExport(link); if (!found.ok) return found.why; setText(""); setParts(was => [...was, found.part]); return ""; };
+  const addPart = (link: string): string => { const found = readExport(link); if (!found.ok) return found.why; onDraft(was => ({ ...was, text: "", parts: [...was.parts, found.part] })); return ""; };
   const read = useMemo(() => text.trim() ? readSetup(text) : null, [text]);
   const setup = read?.ok ? read.setup : null;
   const fits = useMemo(() => setup ? fitting(setup, logins).slice(0, 3) : [], [setup, logins]);
   const pick = chosen ?? fits[0]?.id ?? "";
   const login = logins.find(item => item.id === pick);
   const others = useMemo(() => logins.filter(item => !fits.some(f => f.id === item.id)).sort((a, b) => a.name.localeCompare(b.name)), [logins, fits]);
-  const take = (value: string) => { setText(value); setChosen(null); setProblem(""); };
+  const take = (value: string) => { change({ text: value, chosen: null }); setProblem(""); };
   // What was pasted says at once why it cannot be used; what is typed does so when it is sent.
   const say = () => { const now = readSetup(text); if (!now.ok) setProblem(now.why); return now.ok; };
 
@@ -80,7 +78,7 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved, onMany, onDone }
     setBusy(true); setProblem("");
     try {
       await waitingOn(mini.vault.setTotp(login.id, setup.secret, { replace: login.hasTotp }));
-      setText("");
+      change({ text: "" });
       await onSaved(login.id, login.name);
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
@@ -88,7 +86,7 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved, onMany, onDone }
     } finally { if (alive.current) setBusy(false); }
   }
   const option = (value: string, name: string, line: string, note = "") => <label key={value} class="code-option">
-    <input type="radio" name="vault-code-for" value={value} checked={pick === value} onChange={() => { setChosen(value); setProblem(""); }} />
+    <input type="radio" name="vault-code-for" value={value} checked={pick === value} onChange={() => { change({ chosen: value }); setProblem(""); }} />
     <span class="item-text"><strong>{name}</strong>{line && <small>{line}</small>}</span>{note && <span class="code-has">{note}</span>}</label>;
 
   return <form class="code-form" noValidate onSubmit={e => void save(e)}
@@ -99,12 +97,12 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved, onMany, onDone }
       {text && <button type="button" class="inline-btn" aria-label={shown ? "Hide the key" : "Show the key"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>}</div>
       <small>On the site, choose an authenticator app and look for “Can’t scan it?” or “Enter the key by hand”.</small></label>}
     {!finished && <FilePicker multiple label={parts.length ? many.missing ? "The next picture of the export" : "Another picture" : "Or a picture of the QR code"} accept={PICTURE_TYPES} buttonLabel="Choose picture" emptyText="Drop or paste one here" fileNames={picture ? [picture] : []} hint={parts.length ? undefined : "The export of an authenticator app works too. Read on this computer only, and not kept."} onFiles={files => void look(files)} />}
-    {parts.length > 0 && <AddMany codes={many.codes} missing={many.missing} logins={logins} waitingOn={waitingOn} onAdded={async some => { setFinished(true); if (some) await onMany(); }} onDone={onDone} />}
+    {parts.length > 0 && <AddMany codes={many.codes} missing={many.missing} logins={logins} waitingOn={waitingOn} onAdded={async some => { change({ finished: true }); if (some) await onMany(); }} onDone={onDone} />}
     {setup && !parts.length && <>
       <div class="code-read" role="status"><Icon name="check" size={14} /><span><strong>{[setup.issuer, setup.account].filter(Boolean).join(" · ") || "A setup key"}</strong><small>{setupLine(setup)}</small></span></div>
       <fieldset class="code-for"><legend>Which login is it for?</legend>
         {fits.map(item => option(item.id, item.name, item.username || itemLine(item), item.hasTotp ? "Has 2FA" : ""))}
-        {others.length > 0 && <div class="code-other"><Select label={fits.length ? "Another login" : "Login"} value={others.some(item => item.id === pick) ? pick : ""} onChange={value => { setChosen(value || null); setProblem(""); }}
+        {others.length > 0 && <div class="code-other"><Select label={fits.length ? "Another login" : "Login"} value={others.some(item => item.id === pick) ? pick : ""} onChange={value => { change({ chosen: value || null }); setProblem(""); }}
           options={[{ value: "", label: "Choose…" }, ...others.map(item => ({ value: item.id, label: [item.name, item.username].filter(Boolean).join(" · ") }))]} /></div>}
         {option(NEW, "New login", setup.issuer ? `For ${setup.issuer}, with its site and password` : "With its site and password")}
       </fieldset>
