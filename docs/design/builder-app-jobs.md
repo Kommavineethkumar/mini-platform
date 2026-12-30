@@ -45,7 +45,8 @@ The same text goes to two places, over the same calls (`jobKit`, `jobTables`), s
   on request too. The `background` block gets a `schedule` trigger at its times and a `startup` trigger that catches up one
   run Mini was closed for. A time before the background work was first turned on is never made up.
 - **The page.** `mini.runJob(id)` runs it now and `mini.onJobRun(fn)` hears after each run. An open app also does a job that is
-  more than two minutes overdue, because background work is off.
+  more than two minutes overdue, because background work is off. Two open windows do it once: the one that notes first that it
+  began (`compareExchange` on the job's note) is the one that runs it. Switching a job on again makes up nothing from while it was off.
 
 ## What the person sees
 

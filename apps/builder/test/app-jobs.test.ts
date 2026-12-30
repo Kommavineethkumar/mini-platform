@@ -657,6 +657,37 @@ describe("the page", () => {
     win.close();
   });
 
+  it("a run that is late is made up once, also with the app open in two windows", async () => {
+    const html = page(TABLES + block('mini.table("reports").add({ text: "made" }); return "Done";', 'id="daily-summary" data-title="Report" data-every="1h"'), "");
+    const m = mini({ "mb:job:daily-summary": { since: 1, runs: [] } });
+    const body = async (_l: unknown, calls: Json) => {
+      await settle(60);
+      calls.table("reports").add({ text: "made" });
+      return "Done";
+    };
+    const both = await Promise.all([installed(html, m, body), installed(html, m, body)]);
+    await vi.waitFor(() => expect((m.kv.get("mb:job:daily-summary") as Json).runs[0]).toBeTruthy());
+    await settle(400);
+    await settle(200);
+    expect([...m.kv.keys()].filter((k) => k.startsWith("tb:reports:"))).toHaveLength(1);
+    for (const { win } of both) win.close();
+  });
+
+  it("switched on again, it goes on from its next time", async () => {
+    const html = page(block('return "Done";', 'id="daily-summary" data-title="Report" data-every="1h"'), "");
+    const m = mini({ "mb:job:daily-summary": { since: 1, runs: [{ at: 5, ok: true, text: "Before" }] }, "mb:joboff:daily-summary": true });
+    const { win } = await installed(html, m, async () => "Done");
+    const box = () => win.document.querySelector("[data-mini-jobs] input");
+    await vi.waitFor(() => expect(box()?.checked).toBe(false));
+    box().checked = true;
+    box().dispatchEvent(new win.Event("change"));
+    await vi.waitFor(() => expect(m.kv.has("mb:joboff:daily-summary")).toBe(false));
+    win.dispatchEvent(new win.Event("focus"));
+    await settle(100);
+    expect((m.kv.get("mb:job:daily-summary") as Json).runs.map((r: Json) => r.text)).toEqual(["Before"]);
+    win.close();
+  });
+
   it("is run once by the smoke run, which leaves Mini's own panel alone", () => {
     const doc = smokeDoc(sanitize(page(block())).html, {}, "c");
     expect(doc).toContain('el.closest("[data-mini-jobs]")');

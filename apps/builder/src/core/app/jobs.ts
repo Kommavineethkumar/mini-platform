@@ -931,7 +931,22 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         }
         if (off.has(job.id) || busy.has(job.id) || (state.started && now - state.started < cfg.stuckMs)) continue;
         const due = kit.dueSince(whenOf(job), { ...state, started: undefined }, now);
-        if (due !== null && now - due > cfg.lateMs) await runJob(job.id, { due });
+        if (due !== null && now - due > cfg.lateMs && (await mine(job, now))) await runJob(job.id, { due });
+      }
+    };
+    /** Whether this page is the one that makes up a run. The app may be open in another window, and Mini may have begun it: one of them does it. */
+    const mine = async (job: JobBootConfig["jobs"][number], now: number): Promise<boolean> => {
+      const key = cfg.prefix + job.id;
+      try {
+        const saved = ((await host?.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value ?? null;
+        const state = kit.readState(saved);
+        if (saved !== null) states.set(job.id, state);
+        if ((state.started && now - state.started < cfg.stuckMs) || kit.dueSince(whenOf(job), { ...state, started: undefined }, now) === null) return false;
+        const res = (await host?.cap("storage.kv", "compareExchange", { key, expected: saved === null ? { present: false } : { present: true, value: saved }, replacement: { present: true, value: { ...state, started: now } } })) as { swapped?: unknown } | null;
+        return res?.swapped !== false;
+      } catch {
+        // Mini does not answer: it is looked at again in a moment.
+        return false;
       }
     };
 
@@ -1101,8 +1116,13 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           const key = cfg.offPrefix + job.id;
           if (box2.checked) off.delete(job.id);
           else off.add(job.id);
-          if (box2.checked) queue.drop(key);
-          else queue.put(key, true);
+          if (box2.checked) {
+            queue.drop(key);
+            // From now on: what its time was while it was off is not made up.
+            const state = { ...(states.get(job.id) ?? { runs: [] }), since: Date.now() };
+            states.set(job.id, state);
+            void host?.cap("storage.kv", "setMany", { entries: { [cfg.prefix + job.id]: state } }).catch(() => undefined);
+          } else queue.put(key, true);
           draw();
         });
         label.append(box2, "On");
