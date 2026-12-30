@@ -35,7 +35,8 @@ export interface Pin { t: "pin"; on: PinAnchor; text: string; by: PinPerson; at:
 export interface PinNote { t: "note"; pin: string; text: string; by: PinPerson; at: number; to?: PinPerson[] }
 export type PinItem = Pin | PinNote;
 
-export interface PinEntry<T = PinItem> { id: string; value: T }
+/** `at`: when the portal last took it, where the room says. */
+export interface PinEntry<T = PinItem> { id: string; value: T; at?: number }
 
 /** A new pin's id and a new reply's id. `random` is a number in [0, 1). */
 export const newPinId = (now: number, random: number): string => `p:${now.toString(36)}${Math.floor(random * 36 ** 4).toString(36).padStart(4, "0")}`;
@@ -91,7 +92,8 @@ export function validPin(id: string, value: unknown): string | null {
 
 // ---------------------------------------------------------------- threads
 
-export interface PinMessage { id: string; text: string; by: PinPerson; at: number; to: readonly PinPerson[] }
+/** `came`: when other people could first read it. It is what "new" goes by; `at`, when it was written, is what people see. */
+export interface PinMessage { id: string; text: string; by: PinPerson; at: number; to: readonly PinPerson[]; came: number }
 export interface Thread {
   id: string;
   on: PinAnchor;
@@ -112,22 +114,29 @@ export interface Thread {
   mineAlone: boolean;
 }
 
+/** Apart by more than this, when a reply says it was written is not when it came: it waited offline, or its writer's clock is off. */
+const CAME_APART_MS = 60_000;
+/** When a reply came. Nobody changes one, so the portal's time is from its first and only write. */
+const cameAt = (at: number, taken: number | undefined): number => (taken !== undefined && Math.abs(taken - at) > CAME_APART_MS ? taken : at);
+/** The time a thread is read up to once its messages are: the newest one from somebody else. 0 when there is none. */
+export const readUpTo = (t: Pick<Thread, "messages">, me: string): number => Math.max(0, ...t.messages.filter((m) => m.by.id !== me).map((m) => m.came));
+
 /**
  * The threads of a room, open ones first (the most recently active first), then the resolved ones. `seen` is when this
  * person last read each thread; a reply to a pin that is gone counts for nothing.
  */
 export function threadsOf(entries: Iterable<PinEntry<unknown>>, me: string, seen: Readonly<Record<string, number>> = {}): Thread[] {
   const pins = new Map<string, Thread>();
-  const notes: { id: string; note: PinNote }[] = [];
+  const notes: { id: string; note: PinNote; came: number }[] = [];
   for (const e of entries) {
     if (validPin(e.id, e.value) !== null) continue;
     const v = e.value as PinItem;
     if (v.t === "pin") {
-      const first: PinMessage = { id: e.id, text: v.text, by: v.by, at: v.at, to: v.to ?? [] };
+      const first: PinMessage = { id: e.id, text: v.text, by: v.by, at: v.at, to: v.to ?? [], came: v.at };
       pins.set(e.id, { id: e.id, on: v.on, messages: [first], by: v.by, at: v.at, last: v.at, done: v.done ?? null, people: [], unread: 0, forMe: false, mineAlone: true });
-    } else notes.push({ id: e.id, note: v });
+    } else notes.push({ id: e.id, note: v, came: cameAt(v.at, e.at) });
   }
-  for (const { id, note } of notes) pins.get(note.pin)?.messages.push({ id, text: note.text, by: note.by, at: note.at, to: note.to ?? [] });
+  for (const { id, note, came } of notes) pins.get(note.pin)?.messages.push({ id, text: note.text, by: note.by, at: note.at, to: note.to ?? [], came });
   const out = [...pins.values()];
   for (const t of out) {
     t.messages.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
@@ -139,7 +148,7 @@ export function threadsOf(entries: Iterable<PinEntry<unknown>>, me: string, seen
     for (const m of t.messages) {
       if (!people.has(m.by.id)) people.set(m.by.id, m.by);
       if (m.at > t.last) t.last = m.at;
-      if (m.by.id !== me && m.at > read) {
+      if (m.by.id !== me && m.came > read) {
         t.unread++;
         if (m.to.some((p) => p.id === me)) t.forMe = true;
       }

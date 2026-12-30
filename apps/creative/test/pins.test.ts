@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clusterPoints, fanOut, insertMention, mentionAt, mentionsIn, newNoteId, newPinId, openText, pinHue, pinsLab, pinsRoomOf,
-  readSeen, shortTime, splitMentions, suggestPeople, threadLabel, threadsOf, validPin, writeSeen,
+  readSeen, readUpTo, shortTime, splitMentions, suggestPeople, threadLabel, threadsOf, validPin, writeSeen,
 } from "../src/pins";
 
 const ana = { id: "ana", name: "Ana" };
@@ -83,6 +83,25 @@ describe("comment pins: threads", () => {
     const [t] = threadsOf(rows, "me", { "p:a": 3000 });
     expect(t?.unread).toBe(1);
     expect(t?.forMe).toBe(false);
+  });
+
+  it("counts a reply written offline that came after you read the thread, and shows it where it was written", () => {
+    const rows = [
+      { id: "p:a", value: pin("Mine", me, 1000) },
+      { id: "n:a:1", value: note("p:a", "Read already", ben, 1_600_000), at: 1_600_200 },
+      { id: "n:a:2", value: note("p:a", "@Rico from the train", ana, 1_200_000, { to: [me] }), at: 3_000_000 },
+    ];
+    const [t] = threadsOf(rows, "me", { "p:a": 1_600_000 });
+    expect([t?.unread, t?.forMe]).toEqual([1, true]);
+    expect(t?.messages.map((m) => m.text)).toEqual(["Mine", "@Rico from the train", "Read already"]);
+    // Read up to when it came, so it is not new a second time.
+    expect(t && readUpTo(t, "me")).toBe(3_000_000);
+    expect(threadsOf(rows, "me", { "p:a": 3_000_000 })[0]?.unread).toBe(0);
+  });
+
+  it("does not call a comment new again because somebody resolved it", () => {
+    const [t] = threadsOf([{ id: "p:a", value: pin("Done with this", ana, 1000, { done: { by: ben, at: 900_000 } }), at: 900_100 }], "me", { "p:a": 1000 });
+    expect(t?.unread).toBe(0);
   });
 
   it("puts open threads first, the most recently active on top, and resolved ones after", () => {

@@ -11,7 +11,7 @@ import { ErrorNote, Icon, IconButton, motionLevel, peerInitials, Popover, type C
 import { mini } from "@mini/sdk";
 import {
   clusterPoints, fanOut, insertMention, mentionAt, mentionsIn, newNoteId, newPinId, openText, PIN_LIMITS, pinHue, pinsLab, pinsRoomOf,
-  readSeen, shortTime, splitMentions, suggestPeople, threadIds, threadLabel, threadsOf, validPin, writeSeen,
+  readSeen, readUpTo, shortTime, splitMentions, suggestPeople, threadIds, threadLabel, threadsOf, validPin, writeSeen,
   type Pin, type PinAnchor, type PinItem, type PinNote, type PinPerson, type Thread,
 } from "./pins";
 import { focusLost } from "./keepFocus";
@@ -61,11 +61,11 @@ const liveOf = (p: CollabPeerLike): Record<string, unknown> | undefined => (p as
 
 function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, open: opened }: SessionPinsProps) {
   const { room, error: openError } = useRoom<PinItem>(pinsRoomOf(session), validPin);
-  const [entries, setEntries] = useState<{ id: string; value: unknown }[]>([]);
+  const [entries, setEntries] = useState<{ id: string; value: unknown; at: number }[]>([]);
   const [pinPeers, setPinPeers] = useState<CollabPeerLike[]>([]);
   useEffect(() => {
     if (!room) { setEntries([]); setPinPeers([]); return; }
-    const read = () => setEntries(room.entries().map((e) => ({ id: e.id, value: e.value })));
+    const read = () => setEntries(room.entries().map((e) => ({ id: e.id, value: e.value, at: e.at })));
     const who = () => setPinPeers(room.presence() as unknown as CollabPeerLike[]);
     read(); who();
     const offs = [room.subscribe("change", read), room.subscribe("presence", who)];
@@ -154,9 +154,9 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
   const openThread = openId ? byId.get(openId) : undefined;
   useEffect(() => {
     if (!openThread) return;
-    const last = openThread.messages[openThread.messages.length - 1]?.at ?? openThread.at;
+    const last = readUpTo(openThread, me.id);
     if ((seen[openThread.id] ?? 0) < last) setSeen(writeSeen(session, openThread.id, last));
-  }, [openThread, seen, session]);
+  }, [openThread, seen, session, me.id]);
   // A thread that is taken away while open closes.
   useEffect(() => { if (openId && entries.length && !byId.has(openId)) setOpenId(null); }, [openId, byId, entries.length]);
 
@@ -298,7 +298,6 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
       await room.update(id, value);
       setDraft(null);
       setOpenId(id);
-      setSeen(writeSeen(session, id, now));
       setSaid("Comment pinned");
       return null;
     } catch (e) { return explain(e); }
@@ -310,7 +309,6 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
     const value: PinNote = { t: "note", pin: t.id, text, by: me, at: now, ...(to.length ? { to } : {}) };
     try {
       await room.update(newNoteId(t.id, now, Math.random()), value);
-      setSeen(writeSeen(session, t.id, now));
       return null;
     } catch (e) { return explain(e); }
   }, [room, me, session]);
