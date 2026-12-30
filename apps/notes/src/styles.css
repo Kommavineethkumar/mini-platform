@@ -125,11 +125,13 @@ body { overflow: hidden; background: var(--ground); }
 .notes .foot .on-tasks { display: inline-flex; align-items: center; }
 /* Kept to speak when something changes; empty, it takes no gap of its own. */
 .notes .foot .on-tasks:empty { margin-inline-start: calc(-1 * var(--sp-2)); }
-.notes .foot .btn.on-tasks > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes .foot .btn.on-tasks > .on-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Where the counts beside it leave no room for a word or two, it is its icon alone, not half a letter. */
-@container (max-width: 52em) { .notes .foot:has(.reads-count):has(.nc-count) .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-@container (max-width: 40em) { .notes .foot:has(.reads-count, .nc-count) .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-@container (max-width: 30em) { .notes .foot .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* The words go by a class and not by `span`: a rule that looks into the note with :has() and ends in a bare tag has the browser go through
+   every such tag in it at each change, which cost 40 ms at each key in a long note with labsLiveMarks on (test/style-cost.test.ts). */
+@container (max-width: 52em) { .notes .foot:has(.reads-count):has(.nc-count) .btn.on-tasks > .on-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 40em) { .notes .foot:has(.reads-count, .nc-count) .btn.on-tasks > .on-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 30em) { .notes .foot .btn.on-tasks > .on-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* The boards it is on stand beside its tasks. Where the editor is all there is to see, the two go on lines of their own before either is cut to nothing. */
 .notes.compact .foot:has(.on-boards) { flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-1); }
 .notes.compact .foot:has(.on-boards) .btn.on-tasks { max-width: 100%; }
@@ -196,7 +198,7 @@ body { overflow: hidden; background: var(--ground); }
 /* No room for the three buttons on one line: they stack at one width, not each at an edge of its own. */
 @media (max-width: 440px) {
   .notes .mini-dialog:has(.publish-says) .df > .btn { flex: 1 1 auto; }
-  .notes .mini-dialog:has(.publish-says) .df > span { display: none; }
+  .notes .mini-dialog:has(.publish-says) .df > .publish-gap { display: none; }
 }
 .notes .shared-note-changes { display: flex; flex-direction: column; gap: var(--sp-2); }
 .notes .shared-note-changes > * { margin: 0; }

@@ -65,7 +65,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
     <Dialog title={was ? "This note is a page in your organisation" : "Publish to your organisation?"} sub={note.title} width={440} onClose={onClose}
       footer={was ? sure ? <AskLeave question="Take the page down?" stay="Keep it" leave="Take it down for everyone" onStay={() => setSure(false)} onLeave={() => { setSure(false); void takeDown(); }} /> : <>
         <Button kind="ghost" busy={busy === "takeDown"} disabled={!!busy} onClick={() => setSure(true)}>Take down</Button>
-        <span style={{ flex: 1 }} />
+        <span class="publish-gap" style={{ flex: 1 }} />
         <Button disabled={!!busy} onClick={() => { void mini.ui.openView(pageView(was.pageId)); onClose(); }}>Open the page</Button>
         <Button kind="primary" busy={busy === "publish"} disabled={!!busy || !changed || wait} onClick={() => void publish()}>Publish changes</Button>
       </> : <>

@@ -16,7 +16,7 @@ export function CameFrom({ noteId }: { noteId: string }) {
   const ways = said?.noteId === noteId ? said.ways : [], one = ways.length === 1 ? ways[0] : undefined;
   if (!ways.length) return null;
   const open = (w: Way) => { setList(null); try { mini.ui.openView({ app: w.app, view: w.view, params: w.params }); } catch { mini.ui.toastError(`${w.name} could not be opened. Try again.`); } };
-  if (one) return <Button class="on-tasks" kind="ghost" size="sm" icon="link" title={`${words(one)}. Open it there.`} onClick={() => open(one)}><span>{words(one)}</span></Button>;
+  if (one) return <Button class="on-tasks" kind="ghost" size="sm" icon="link" title={`${words(one)}. Open it there.`} onClick={() => open(one)}><span class="on-words">{words(one)}</span></Button>;
   const toggle = () => { const r = box.current?.getBoundingClientRect(); setList(list || !r ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - LIST_WIDTH - 8)), y: r.top - 4 }); };
   return (
     <span ref={box} class="on-tasks">

@@ -107,7 +107,7 @@ export function OnTasksChip({ on: { tasks: all, total, done } }: { on: OnBoard }
   const one = total === 1 ? tasks[0] : undefined;
   if (one) {
     const words = `On the Board: ${[one.title, where(one)].filter(Boolean).join(" · ")}`;
-    return <Button class="on-tasks" kind="ghost" size="sm" icon={ADD_WORK_ICON} title={words} onClick={() => openOnBoard({ task: one.id })}><span>{words}</span></Button>;
+    return <Button class="on-tasks" kind="ghost" size="sm" icon={ADD_WORK_ICON} title={words} onClick={() => openOnBoard({ task: one.id })}><span class="on-words">{words}</span></Button>;
   }
   const toggle = () => {
     const r = box.current?.getBoundingClientRect();

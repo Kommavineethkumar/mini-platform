@@ -58,5 +58,5 @@ export function FactsButton({ noteId, text, fixed, onChange }: {
       mini.ui.toastError(`The facts were not updated. ${String((e as Error)?.message ?? e)}`);
     } finally { setBusy(false); }
   };
-  return <Button class="on-tasks" kind="ghost" size="sm" icon="refresh" busy={busy} disabled={fixed || busy} title="Read the figures from your apps again. What you wrote stays." onClick={() => void update()}><span>Update facts</span></Button>;
+  return <Button class="on-tasks" kind="ghost" size="sm" icon="refresh" busy={busy} disabled={fixed || busy} title="Read the figures from your apps again. What you wrote stays." onClick={() => void update()}><span class="on-words">Update facts</span></Button>;
 }

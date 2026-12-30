@@ -44,7 +44,7 @@ export function OnBoardsChip({ on }: { on: readonly OnBoard[] | null }) {
   const [one, more] = on ?? [];
   if (!on || !one) return null;
   const words = onBoardsWords(on);
-  if (!more) return <Button class="on-tasks on-boards" kind="ghost" size="sm" icon={ON_BOARD_ICON} title={`${words}. ${onBoardSub(one) ? `${onBoardSub(one)}. ` : ""}Open it there.`} onClick={() => openOnBoard(one)}><span>{words}</span></Button>;
+  if (!more) return <Button class="on-tasks on-boards" kind="ghost" size="sm" icon={ON_BOARD_ICON} title={`${words}. ${onBoardSub(one) ? `${onBoardSub(one)}. ` : ""}Open it there.`} onClick={() => openOnBoard(one)}><span class="on-words">{words}</span></Button>;
   const toggle = () => {
     const r = box.current?.getBoundingClientRect();
     setList(list || !r ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - LIST_WIDTH - 8)), y: r.top - 4 });
