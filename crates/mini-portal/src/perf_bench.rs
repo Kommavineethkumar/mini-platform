@@ -550,3 +550,196 @@ async fn personal_catalogs_under_load() {
         eprintln!("5000 personal catalogs elapsed={:?} p95={:?}", start.elapsed(), times[4749]);
     }
 }
+
+/// A company of `people` in one team, with `projects` projects of `each` tasks. One transaction's worth of what a person does,
+/// with its time and how many statements it took: the second is the same on every computer.
+struct Company {
+    w: World,
+    ws: String,
+    projects: Vec<String>,
+}
+
+fn company(rt: &tokio::runtime::Runtime, people: usize, projects: usize, each: usize) -> Company {
+    let w = rt.block_on(world(people, 2));
+    let u0 = w.users[0].clone();
+    let (ws, made) = rt
+        .block_on(w.store.write(move |tx| {
+            let ws = crate::service::orgs::create_workspace(tx, &u0, "acme", "Everyone", None)?.id;
+            let mut made = Vec::new();
+            for k in 0..projects {
+                let p = crate::service::projects::create_project(tx, &u0, &ws, &format!("Project {k}"), None)?;
+                let t: crate::tasks::TaskIn = serde_json::from_value(json!({"title": "first"})).unwrap();
+                crate::tasks::create_task(tx, &u0, &crate::tasks::ScopeRef::Project(p.id.clone()), t)?;
+                made.push(p.id);
+            }
+            Ok((ws, made))
+        }))
+        .unwrap();
+    let c = rusqlite::Connection::open(&w.path).unwrap();
+    c.busy_timeout(Duration::from_secs(30)).unwrap();
+    c.execute("INSERT OR IGNORE INTO workspace_members(workspace_id, user_id, role) SELECT ?1, id, 'member' FROM users", [&ws]).unwrap();
+    let cols: Vec<String> = c
+        .prepare("PRAGMA table_info(tasks)")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(1))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let pick: Vec<String> = cols
+        .iter()
+        .map(|col| match col.as_str() {
+            "id" => "t.id || '_' || n.i".into(),
+            "title" => "'Task ' || n.i".into(),
+            "position" => "n.i".into(),
+            "created_at" => "t.created_at + n.i".into(),
+            "assignee" => format!("'user:u' || (n.i % {people})"),
+            other => format!("t.{other}"),
+        })
+        .collect();
+    c.execute_batch(&format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {each})
+         INSERT INTO tasks({}) SELECT {} FROM n JOIN (SELECT * FROM tasks) t;",
+        cols.join(", "),
+        pick.join(", ")
+    ))
+    .unwrap();
+    Company { w, ws, projects: made }
+}
+
+impl Company {
+    /// What `f` answers, and how many statements it ran.
+    fn cost<T: Send + 'static>(&self, rt: &tokio::runtime::Runtime, f: impl FnOnce(&mut crate::store::Tx<'_>) -> mini_contract::MiniResult<T> + Send + 'static) -> (T, u64, Duration) {
+        rt.block_on(self.w.store.write(move |tx| {
+            let (before, at) = (crate::store::sqlite::statements_run(), Instant::now());
+            let out = f(tx)?;
+            Ok((out, crate::store::sqlite::statements_run() - before, at.elapsed()))
+        }))
+        .unwrap()
+    }
+}
+
+/// 2,000 people and 50,000 tasks: what everyday requests cost.
+#[test]
+#[ignore]
+fn bench_a_large_company() {
+    use crate::tasks::{self, ScopeRef};
+    let rt = rt();
+    let c = company(&rt, 2_000, 50, 1_000);
+    let (u, p, ws) = (c.w.users[7].clone(), c.projects[3].clone(), c.ws.clone());
+    let first = |p: &str, n: i64| -> String {
+        rusqlite::Connection::open(&c.w.path)
+            .unwrap()
+            .query_row("SELECT id FROM tasks WHERE project_id = ?1 ORDER BY position LIMIT 1 OFFSET ?2", rusqlite::params![p, n], |r| r.get(0))
+            .unwrap()
+    };
+    let (a, b) = (first(&p, 5), first(&p, 9));
+    let say = |what: &str, n: u64, t: Duration| println!("BENCH {what}: {n} statements, {t:?}");
+    macro_rules! bench {
+        ($what:expr, |$tx:ident| $body:expr) => {{
+            let (_, n, t) = c.cost(&rt, move |$tx| $body);
+            say($what, n, t);
+        }};
+    }
+    let (uu, pp) = (u.clone(), p.clone());
+    bench!("open a board", |tx| tasks::get_board(tx, &uu, &ScopeRef::Project(pp), &Default::default()));
+    let (uu, pp) = (u.clone(), p.clone());
+    bench!("add a task", |tx| tasks::create_task(tx, &uu, &ScopeRef::Project(pp), serde_json::from_value(json!({"title": "x", "assignee": "user:u9"})).unwrap()));
+    let (uu, id) = (u.clone(), a.clone());
+    bench!("read a task", |tx| tasks::get_task(tx, &uu, &id));
+    let (uu, id) = (u.clone(), a.clone());
+    bench!("move a task to the top", |tx| tasks::update_task(tx, &uu, &id, serde_json::from_value(json!({"column": "todo", "index": 0})).unwrap()));
+    let (uu, id) = (u.clone(), a.clone());
+    bench!("move a task to another column", |tx| tasks::update_task(tx, &uu, &id, serde_json::from_value(json!({"column": "doing"})).unwrap()));
+    let (uu, id, on) = (u.clone(), a.clone(), b.clone());
+    bench!("make a task wait on another", |tx| tasks::add_dependency(tx, &uu, &id, serde_json::from_value(json!({"dependsOnTaskId": on})).unwrap()));
+    let (uu, id) = (u.clone(), a.clone());
+    bench!("comment", |tx| tasks::add_comment(tx, &uu, &id, serde_json::from_value(json!({"body": "Hello @{u9}"})).unwrap()));
+    let uu = u.clone();
+    bench!("my tasks", |tx| tasks::org_tasks(tx, &uu, "acme", &serde_json::from_value(json!({"assignee": "me"})).unwrap()));
+    let uu = u.clone();
+    bench!("all tasks, a page of 100", |tx| tasks::org_tasks(tx, &uu, "acme", &serde_json::from_value(json!({"limit": 100})).unwrap()));
+    let uu = u.clone();
+    bench!("tasks I gave", |tx| tasks::given::given(tx, &uu, "acme"));
+    let uu = u.clone();
+    bench!("inbox", |tx| tasks::discussion::inbox(tx, &uu, "acme", true, true, true, true, true));
+    let (uu, w) = (u.clone(), ws.clone());
+    bench!("milestones of the team", |tx| crate::service::project_management::list_workspace_milestones(tx, &uu, &w));
+    let (uu, w) = (u.clone(), ws.clone());
+    bench!("projects of the team", |tx| crate::service::projects::list_projects(tx, &uu, &w));
+    let (uu, pp) = (u.clone(), p.clone());
+    bench!("summary of a project", |tx| crate::service::project_management::project_summary_by_id(tx, &uu, &pp));
+    let (uu, w) = (u.clone(), ws.clone());
+    bench!("summary of every project", |tx| crate::service::project_management::workspace_project_summaries(tx, &uu, &w));
+    let uu = u.clone();
+    bench!("teams of the company", |tx| crate::service::orgs::list_workspaces(tx, &uu, "acme"));
+    let (uu, id) = (c.w.users[0].clone(), b.clone());
+    bench!("delete a task", |tx| tasks::delete_task(tx, &uu, &id));
+    let (uu, id) = (c.w.users[0].clone(), b.clone());
+    bench!("bring a task back", |tx| tasks::deleted::restore(tx, &uu, &id));
+}
+
+/// Opening a board reads its people, cards and setup in a few statements, however many people the company has and however many
+/// cards wait on each other; what one card may wait on is found without reading every other card.
+#[test]
+fn a_large_company_costs_a_board_no_more_statements_than_a_small_one() {
+    use crate::tasks::{self, ScopeRef};
+    let rt = rt();
+    let cost = |people: usize| {
+        let c = company(&rt, people, 2, 30);
+        let (u, p) = (c.w.users[2].clone(), c.projects[0].clone());
+        let (board, opened, _) = c.cost(&rt, move |tx| tasks::get_board(tx, &u, &ScopeRef::Project(p), &Default::default()));
+        assert_eq!(board["people"].as_array().unwrap().len(), people);
+        let card = |i: usize| board["tasks"][i]["id"].as_str().unwrap().to_owned();
+        let (u, a, b) = (c.w.users[2].clone(), card(1), card(2));
+        let (_, linked, _) = c.cost(&rt, move |tx| tasks::add_dependency(tx, &u, &a, serde_json::from_value(json!({"dependsOnTaskId": b})).unwrap()));
+        (opened, linked)
+    };
+    let (small, large) = (cost(10), cost(120));
+    // The names of the cards' assignees are read once each: 30 cards here, so a few more in a company of 120.
+    assert!(large.0 <= small.0 + 30, "statements for a board: {} with 10 people, {} with 120", small.0, large.0);
+    assert_eq!(small.1, large.1, "statements for a dependency");
+}
+
+/// Everybody a place's work can be given to, found together, is who each of them would be asked one at a time.
+#[test]
+fn members_who_can_is_what_can_says_of_each() {
+    use crate::perm::{self, Perm, Target};
+    let rt = rt();
+    let c = company(&rt, 60, 1, 1);
+    let (ws, project) = (c.ws.clone(), c.projects[0].clone());
+    let db = rusqlite::Connection::open(&c.w.path).unwrap();
+    db.busy_timeout(Duration::from_secs(30)).unwrap();
+    db.execute_batch(
+        "DELETE FROM workspace_members; DELETE FROM project_members;
+         UPDATE org_members SET role = CASE CAST(substr(user_id, 2) AS INTEGER) % 5 WHEN 0 THEN 'admin' WHEN 1 THEN 'guest' WHEN 2 THEN 'approver' ELSE 'member' END;
+         UPDATE org_members SET status = 'offboarding' WHERE CAST(substr(user_id, 2) AS INTEGER) % 11 = 0;
+         UPDATE users SET is_operator = 1 WHERE id IN ('u12', 'u33');",
+    )
+    .unwrap();
+    for i in 0..60usize {
+        if let Some(role) = ["admin", "member", "viewer"].get(i / 5 % 4) {
+            db.execute("INSERT INTO workspace_members(workspace_id, user_id, role) VALUES (?1, ?2, ?3)", rusqlite::params![ws, format!("u{i}"), role]).unwrap();
+        }
+        if let Some(role) = ["manager", "member", "viewer"].get(i / 7 % 4) {
+            db.execute("INSERT INTO project_members(project_id, user_id, role) VALUES (?1, ?2, ?3)", rusqlite::params![project, format!("u{i}"), role]).unwrap();
+        }
+    }
+    rt.block_on(c.w.store.read(move |tx| {
+        for target in [Target::Workspace(ws), Target::Project(project)] {
+            for perm in [Perm::WriteTasks, Perm::ReadTasks, Perm::ManageCollab, Perm::Publish] {
+                let all = tx.org_members("o")?;
+                let mut each = Vec::new();
+                for (_, u) in &all {
+                    if perm::can(tx, u, perm, &target)? {
+                        each.push(u.id.clone());
+                    }
+                }
+                let together: Vec<String> = perm::members_who_can(tx, all, perm, &target)?.into_iter().map(|(_, u)| u.id).collect();
+                assert_eq!(together, each, "{perm:?} {target:?}");
+                assert!(!each.is_empty() && each.len() < 60, "{perm:?}: the fixture has both kinds");
+            }
+        }
+        Ok(())
+    }))
+    .unwrap();
+}

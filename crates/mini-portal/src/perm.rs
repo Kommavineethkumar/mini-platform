@@ -256,6 +256,51 @@ pub fn can(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniRes
     Ok(allowed(&roles, perm))
 }
 
+/// Which of an organisation's `members` [`can`] do `perm` in one of its workspaces or projects. The same answer as asking for
+/// each of them, from one read of the seats there: a board lists the people it can be given to every time it is opened.
+pub fn members_who_can(tx: &mut Tx<'_>, members: Vec<(OrgMember, User)>, perm: Perm, target: &Target) -> MiniResult<Vec<(OrgMember, User)>> {
+    let (workspace, project) = match target {
+        Target::Workspace(w) => (w.clone(), None),
+        Target::Project(p) => {
+            let p = tx.project_by_id(p)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
+            (p.workspace_id, Some(p.id))
+        }
+        _ => return Err(MiniError::internal("only a workspace or a project has seats")),
+    };
+    let mut seats = |scope, id: &str| -> MiniResult<std::collections::HashMap<String, String>> {
+        Ok(tx.scope_members(scope, id)?.into_iter().map(|m| (m.user_id, m.role)).collect())
+    };
+    let in_workspace = seats(MemberScope::Workspace, &workspace)?;
+    let in_project = match &project {
+        Some(p) => seats(MemberScope::Project, p)?,
+        None => Default::default(),
+    };
+    let kind = if project.is_some() { TargetKind::Project } else { TargetKind::Workspace };
+    let policy = match (perm, members.first()) {
+        (Perm::Publish | Perm::Approve, Some((m, _))) => org_policy(tx, &m.org_id)?,
+        _ => OrgPolicy::default(),
+    };
+    Ok(members
+        .into_iter()
+        .filter(|(m, u)| {
+            let org = (m.status == MemberStatus::Active).then_some(m.role);
+            let counts = org.is_some() || u.is_operator;
+            let role = |of: &std::collections::HashMap<String, String>| if counts { of.get(&u.id).cloned() } else { None };
+            let roles = Roles {
+                user_id: u.id.clone(),
+                is_operator: u.is_operator,
+                org,
+                workspace: role(&in_workspace).and_then(|s| WsRole::parse(&s).ok()),
+                project: role(&in_project).and_then(|s| ProjectRole::parse(&s).ok()),
+                target: kind,
+                policy,
+                ..Default::default()
+            };
+            allowed(&roles, perm)
+        })
+        .collect())
+}
+
 /// Like [`can`], returning resolved [`Roles`] on success or `forbidden`/`not_found` on failure.
 pub fn require_roles(tx: &mut Tx<'_>, user: &User, perm: Perm, target: &Target) -> MiniResult<Roles> {
     let need_policy = matches!(perm, Perm::Publish | Perm::Approve);

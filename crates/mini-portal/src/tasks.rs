@@ -777,14 +777,12 @@ fn named_here(tx: &mut Tx<'_>, user: &User, sc: &Scope) -> MiniResult<Option<std
 
 /// Active org members who can work on the board (the people tasks can be assigned to).
 fn people(tx: &mut Tx<'_>, sc: &Scope) -> MiniResult<Vec<Value>> {
-    let target = sc.target();
-    let mut out = Vec::new();
-    for (m, u) in tx.org_members(&sc.org_id)? {
-        if m.status != MemberStatus::Active || !perm::can(tx, &u, Perm::WriteTasks, &target)? {
-            continue;
-        }
-        out.push(json!({"id": u.id, "name": u.name, "email": u.email, "role": m.role}));
-    }
+    let mut members = tx.org_members(&sc.org_id)?;
+    members.retain(|(m, _)| m.status == MemberStatus::Active);
+    let mut out: Vec<Value> = perm::members_who_can(tx, members, Perm::WriteTasks, &sc.target())?
+        .into_iter()
+        .map(|(m, u)| json!({"id": u.id, "name": u.name, "email": u.email, "role": m.role}))
+        .collect();
     out.sort_by(|a, b| {
         a["name"]
             .as_str()
