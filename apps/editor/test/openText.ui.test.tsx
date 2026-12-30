@@ -274,3 +274,21 @@ it("offers a copy of a text in an older form, and leaves the file as it is", asy
     expect(mocks.write).not.toHaveBeenCalled();
   } finally { mocks.read.mockImplementation(read as never); }
 });
+
+it("takes the disk version in once the edits that stood in its way are undone", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  expect(root.textContent).toContain("changed on disk while you have unsaved edits");
+  await undo(); await back();
+  expect(text()).toBe("theirs\n");
+  expect(root.textContent).not.toContain("changed on disk");
+});
+
+it("Save takes the disk version in when there are no edits left to save", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  await undo(); await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await flush();
+  expect(text()).toBe("theirs\n");
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(root.textContent).not.toContain("Your draft is still open");
+});

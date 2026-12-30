@@ -1300,7 +1300,9 @@ export function App() {
       // A Save that was under way when the pause ended has already written this text.
       if (auto && saved.current.get(p)?.eq(doc)) return true;
       const missing = !!currentTab()?.missing;
-      if (currentTab()?.external && !missing) return keepDraft();
+      const now = currentTab();
+      if (now && undone(now)) { await reload(p, true); return !desks.tab(p)?.external; }
+      if (now?.external && !missing) return keepDraft();
       let wrote = false, before: string | undefined;
       try {
         // Gone, and the person asked for it back: there is no text on disk to compare with.
@@ -1570,12 +1572,14 @@ export function App() {
     } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError(explain(e)); }
   }, [patchTab, saver, noteMissing]);
 
+  /** The edits that kept the disk version out are undone, so nothing stands in its way any more. */
+  const undone = (t: Tab): boolean => !!t.external && !t.unavailable && !t.missing && saved.current.has(t.path) && !isEdited(t.path);
   /** What an open file reads on the disk now: the same text (written again, or by our own Save) is no change, a new one goes in unless there are edits here. */
   const follow = useCallback(async (path: string, text: string, mtime: number, seq: number): Promise<void> => {
     const now = desks.tab(path); // as it is after the wait: saved, edited or closed meanwhile
     if (seq !== contextSeq.current || !now) return;
     const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
-    if (what === "same") { if (mtime !== now.mtime) patchTab(path, { mtime }); }
+    if (what === "same") { if (mtime !== now.mtime || undone(now)) patchTab(path, { mtime, ...(undone(now) ? { external: false } : {}) }); }
     else if (what === "changed") patchTab(path, { external: true, mtime });
     else await reload(path, true);
   }, [patchTab, reload]);
@@ -1597,7 +1601,7 @@ export function App() {
           // Moved or deleted: a file with nothing to lose stays as it is, one with edits says so.
           if (st.exists === false) { if (!now.missing && (now.dirty || isEdited(now.path))) patchTab(now.path, { missing: true }); return; }
           if (now.missing) { const text = await fsx.read(now.path); if (seq === contextSeq.current && desks.tab(now.path)?.missing) noteFound(now.path, text, st.mtime); return; }
-          if (st.mtime === now.mtime) return;
+          if (st.mtime === now.mtime && !undone(now)) return;
           await follow(now.path, await fsx.read(now.path), st.mtime, seq);
         } catch { /* deleted or unreadable: leave the tab as is */ }
       }));
