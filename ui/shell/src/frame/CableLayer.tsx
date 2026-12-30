@@ -36,7 +36,7 @@ function CableMenu({ c, x, y, onClose }: { c: Cable; x: number; y: number; onClo
     <Popover x={x} y={y} width={320} onClose={onClose} label={`Connection ${cableLine(c, nameOf)}`}>
       <div class="cable-menu-head">
         <div class="t">{cableLine(c, nameOf)}</div>
-        <div class="s">{c.paused === "busy" ? "Held: too much crossed too fast." : c.paused ? "Held by you: nothing crosses." : `Plugged in at ${clock(c.at)}. On this device only.`}</div>
+        <div class="s">{c.paused === "busy" ? "Held: too much crossed too fast." : c.paused ? "Held by you: nothing crosses." : `Connected at ${clock(c.at)}. On this device only.`}</div>
       </div>
       <MenuSep />
       {mine.length === 0

@@ -28,7 +28,7 @@
   padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); }
 .seam-ledger[hidden] { display: none; }
 /* The open list draws over the next divider's count, which stands later in the same layer. */
-.seam-mark:has(> .seam-badge[data-open]) { z-index: 8; /* style-ok: one above the other seam marks (7) */ }
+.seam-mark:has(> .seam-badge[data-open]) { z-index: 9; /* style-ok: one above the other seam marks (7) and the drawn connections (8, cables.css) */ }
 .seam-mark[data-over-pages]:has(> .seam-badge[data-open]) { z-index: 22; /* style-ok: the same, over the occlusion pictures */ }
 .seam-ledger .lg-sub { color: var(--ink2); }
 .seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
