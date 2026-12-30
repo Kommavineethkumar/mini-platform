@@ -59,8 +59,16 @@ try {
     }
   }
   if (calls.length < 500) throw new Error(`Only ${calls.length} calls to make: build the apps first (pnpm build).`);
+  // Saving a login waits for the person, whatever it is called with. Here they say no to all that is asked, so that answer is looked at too.
   const answers = [];
-  let next = 0;
+  let next = 0, asking = true;
+  const person = (async () => {
+    while (asking) {
+      const pending = await (await fetch(`${host.url}/api/v1/requests?status=pending`, { headers: { authorization: `Bearer ${host.shellToken}` } })).json();
+      for (const r of Array.isArray(pending) ? pending : []) await post(`/api/v1/requests/${r.id}/decide`, { decision: "deny" });
+      await new Promise((done) => setTimeout(done, 200));
+    }
+  })();
   await Promise.all(Array.from({ length: 8 }, async () => {
     while (next < calls.length) {
       const c = calls[next++];
@@ -68,6 +76,8 @@ try {
       answers.push({ ...c, code: r.error?.code ?? r.status, message: r.error?.message });
     }
   }));
+  asking = false;
+  await person;
   if (arg("--out")) writeFileSync(arg("--out"), JSON.stringify(answers, null, 1));
   const counts = answers.reduce((m, a) => m.set(a.code, (m.get(a.code) ?? 0) + 1), new Map());
   console.log(`${answers.length} wrong calls: ${[...counts].sort((a, b) => b[1] - a[1]).map(([code, n]) => `${code} ${n}`).join(", ")}`);
