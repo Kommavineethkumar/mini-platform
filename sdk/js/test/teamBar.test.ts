@@ -82,10 +82,10 @@ it("says who has a newer version of the app, and in Manage who is still on an ol
 
 it("names what a record belongs to in Mini's own places", () => {
   const words = { candidates: { one: "candidate", title: "name" }, talks: { one: "interview", title: "about", fields: [{ name: "candidate", type: "link", table: "candidates" }] } };
-  const records = [{ table: "candidates", id: "c1", value: { name: "Sam Lee" } }];
-  expect(itemTitle(records, "talks", { about: "selling", candidate: "c1" }, words)).toBe("Selling · Sam Lee");
-  expect(itemTitle(records, "talks", { candidate: "gone" }, words)).toBe("An interview");
-  expect(itemTitle(records, "candidates", { name: "Sam Lee" }, words)).toBe("Sam Lee");
+  const record = (table: string, id: string) => (table === "candidates" && id === "c1" ? { value: { name: "Sam Lee" } } : undefined);
+  expect(itemTitle(record, "talks", { about: "selling", candidate: "c1" }, words)).toBe("Selling · Sam Lee");
+  expect(itemTitle(record, "talks", { candidate: "gone" }, words)).toBe("An interview");
+  expect(itemTitle(record, "candidates", { name: "Sam Lee" }, words)).toBe("Sam Lee");
 });
 describe("opened from Mini's Share window", () => {
   it("opens on the question, and shares nothing before a person presses Share", async () => {

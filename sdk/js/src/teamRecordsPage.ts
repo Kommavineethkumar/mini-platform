@@ -214,7 +214,7 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
   };
   let tell: Parameters<PageStore["watch"]>[0] = () => {};
   const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const there = (t: string, id: string) => team.records().some((r) => r.table === t && r.id === id);
+  const there = (t: string, id: string) => !!team.record(t, id);
   /** The page already shows the change: say why it did not hold, and have the page read what is there. */
   const undo = (e: unknown, t?: string, record?: PageRecord) => {
     const why = said(e);
@@ -301,15 +301,15 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       return all.some((p) => p.me) || !me.id || !me.name || !team.state().readOnly || team.state().using !== "team" ? all : [...all, { name: me.name, me: true }];
     },
     comments(t, id) {
+      if (!talk || !there(t, id)) return null;
       const s = team.state();
-      if (!talk || s.using !== "team" || !s.talk || !team.records().some((r) => r.table === t && r.id === id)) return null;
+      if (s.using !== "team" || !s.talk) return null;
       const count = team.comments(t, id).length;
       return s.readOnly && !count ? null : { count, open: () => talk(t, id), ...(shown?.can({ table: t, id }) ? { hand: () => shown.hand({ table: t, id }) } : {}), ...(history && s.past ? { history: () => history({ table: t, id }) } : {}) };
     },
     written: (t, id) => (id === undefined ? (team.abroad() ? {} : null) : team.written(t, id)),
     links(t, id) {
-      const s = team.state(), on = { table: t, id };
-      const r = s.using === "team" ? team.records().find((x) => x.table === t && x.id === id) : undefined;
+      const on = { table: t, id }, r = team.record(t, id);
       if (!r) return null;
       const { task, approval } = team.links(t, id), may = !!shown?.can(on) && team.may("add", t);
       return {
@@ -323,8 +323,9 @@ export function pageStore(own: PageStore, team: TeamRecords, tables: readonly st
       if (name !== undefined && shared() && team.may("edit", on.table, on.id)) fn(on.table, on.id, name);
     }) } : {}),
     due(t, id) {
-      const s = team.state(), at = dueTable(t, words), r = s.using === "team" && at ? team.records().find((x) => x.table === t && x.id === id) : undefined;
+      const at = dueTable(t, words), r = at ? team.record(t, id) : undefined;
       if (!at || !r || !duesOf(at, r.value).length) return null;
+      const s = team.state();
       return { line: dueLine(at, r.value, remindsDue ? team.people() : [], team.me().id, new Date()) ?? "", ...(shown && remindsDue && !s.offline ? { remind: () => shown.ask({ table: t, id }, "remind") } : {}) };
     },
     reminded() {
@@ -386,7 +387,7 @@ export async function openTeamPage(bridge: PageBridge, o: { key: string; tables:
     bridge.post("shared.did", { words: didWords(what, on, o.words, many), item: { key: itemKey(on), title: titleOfAll(on ? [on] : o.tables, o.words) }, whole: true });
   };
   let talk: ((table: string, id: string) => void) | undefined;
-  const told = teamShown(bridge, team, (table, value) => (value ? itemTitle(team.records(), table, value, o.words) : itemTitle([], table, {}, o.words)));
+  const told = teamShown(bridge, team, (table, value) => itemTitle(value ? team.record : () => undefined, table, value ?? {}, o.words));
   // Somebody whose name is on the record is most likely whom it goes to: they are chosen already.
   let handed: Parameters<NonNullable<BarApp["onHand"]>>[0] | undefined;
   const shown: TeamShown = { ...told, hand: (on, to, note) => { told.hand(on, to ?? personOn(team, o.words, on), note); handed?.(on); } };

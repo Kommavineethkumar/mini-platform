@@ -188,10 +188,10 @@ export function titleOf(table: string, value: TeamChange["value"], words: TableW
   return short(`${numberIn(value)} ${typeof v === "string" ? v : typeof v === "number" ? String(v) : ""}`.trim(), 60) || `${/^[aeiou]/i.test(one) ? "an" : "a"} ${one}`;
 }
 /** What a record is called in Mini's own places. "Second interview" says too little in an inbox: what it belongs to, as the candidate, is named with it. */
-export function itemTitle(records: readonly { table: string; id: string; value: TeamChange["value"] }[], table: string, value: TeamChange["value"], words: TableWords | undefined): string {
+export function itemTitle(record: (table: string, id: string) => { value: TeamChange["value"] } | undefined, table: string, value: TeamChange["value"], words: TableWords | undefined): string {
   const t = titleOf(table, value, words), of = words?.[table]?.fields?.find((f) => f.type === "link" && f.table);
-  const up = of && records.find((r) => r.table === of.table && r.id === value[of.name]);
-  return t.charAt(0).toUpperCase() + t.slice(1) + (up ? ` · ${titleOf(up.table, up.value, words)}` : "");
+  const up = of?.table && record(of.table, String(value[of.name] ?? ""));
+  return t.charAt(0).toUpperCase() + t.slice(1) + (up ? ` · ${titleOf(of?.table ?? "", up.value, words)}` : "");
 }
 const othersOf = (team: Pick<TeamRecords, "people" | "me">): string[] => team.people().filter((p) => p.id !== team.me().id).map((p) => p.name);
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";

@@ -11,7 +11,7 @@ function setup(first: Partial<TeamState> = {}) {
   const sent: [string, unknown][] = [], say = vi.fn();
   let roles: TeamRoles | null = null;
   const hears = new Map<string, (m: Record<string, unknown>) => void>(), info = (m: Record<string, unknown>) => hears.get("shared.info")?.(m);
-  const team = { state: () => state, records: () => records, say, roles: () => roles } as unknown as TeamRecords;
+  const team = { state: () => state, records: () => records, record: (t: string, id: string) => (state.using === "team" ? records.find((r) => r.table === t && r.id === id) : undefined), say, roles: () => roles } as unknown as TeamRecords;
   const shown = teamShown({ post: (t, p) => { sent.push([t, p]); }, on: (t, cb) => { hears.set(t, cb); } }, team, (_t, v) => String(v ? v.name || "Untitled deal" : "A deal"));
   return { state, records, sent, say, shown, handed: (key: string, to: unknown) => hears.get("shared.handed")?.({ key, to }), roles: (r: TeamRoles | null) => { roles = r; }, info: (k: string, available = true, asks?: string[]) => info({ key: k, available, comments: 0, unread: 0, resolved: false, ...(asks ? { asks } : {}) }) };
 }

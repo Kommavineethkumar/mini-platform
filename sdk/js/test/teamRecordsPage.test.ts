@@ -22,7 +22,7 @@ function setup(rows: RecordRow[] = [], did?: Did, after?: Parameters<typeof page
   };
   const there: { table: string; id: string }[] = [], names: { id: string; name: string }[] = [];
   const state = { using: "mine" as TeamState["using"], offline: false, readOnly: false, can: "edit" as TeamState["can"] }, states = new Set<() => void>(), say = vi.fn();
-  const team = { state: () => state, onState: (cb: () => void) => { states.add(cb); return () => states.delete(cb); }, may: (what: string) => what === "add" || state.can !== "add", store: () => store, records: () => there, say, checked: Promise.resolve(), people: () => names, sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  const team = { state: () => state, onState: (cb: () => void) => { states.add(cb); return () => states.delete(cb); }, may: (what: string) => what === "add" || state.can !== "add", store: () => store, record: (t: string, id: string) => there.find((r) => r.table === t && r.id === id), say, checked: Promise.resolve(), people: () => names, sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
   return { names, state, level: (can: TeamState["can"]) => { state.can = can; for (const cb of states) cb(); }, page: pageStore(own, team, ["leads"], did, undefined, undefined, after), team, kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; }, theirs: (table: string, id: string) => { there.push({ table, id }); } };
 }
 
@@ -191,7 +191,7 @@ describe("the page's store", () => {
     const why = "Someone else changed this first, so your change was not saved.", told: string[] = [];
     let notice: string | undefined = why;
     const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost: (_t: string, _r: PageRecord, w: string) => { told.push(w); } } as unknown as PageStore;
-    const team = { state: () => ({ using: "team", notice }), dismiss: () => { notice = undefined; }, say: vi.fn(), me: () => ({ id: "usr_sam", name: "Sam" }), sent: () => true, records: () => [], store: () => ({ set: async () => { throw new Error(why); } }) } as unknown as TeamRecords;
+    const team = { state: () => ({ using: "team", notice }), dismiss: () => { notice = undefined; }, say: vi.fn(), me: () => ({ id: "usr_sam", name: "Sam" }), sent: () => true, records: () => [], record: () => undefined, store: () => ({ set: async () => { throw new Error(why); } }) } as unknown as TeamRecords;
     const page = pageStore(own, team, ["leads"]);
     page.put("leads", lead("a", "Acme")); await tick();
     expect(told).toEqual([why]);
@@ -246,13 +246,27 @@ describe("the page's store", () => {
   });
 });
 
+describe("what a page asks for each row it draws", () => {
+  it("is found without going through all the records, for links, comments and dates", () => {
+    const records = vi.fn(() => []), one = { value: { name: "Acme", due: "2099-01-02" }, at: 1 };
+    const team = { state: () => ({ using: "team", talk: true }), records, record: (_t: string, id: string) => (id === "a" ? one : undefined), onLost: () => () => {}, me: () => ({ id: "s", name: "Sam" }), people: () => [], comments: () => [], links: () => ({ task: null, approval: null }), may: () => true } as unknown as TeamRecords;
+    const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {} } as PageStore;
+    const words = { leads: { one: "lead", title: "name", fields: [{ name: "name", type: "text" }, { name: "due", type: "date" }] } };
+    const page = pageStore(own, team, ["leads"], undefined, () => {}, { at: () => {}, can: () => true, hand: () => {}, onHanded: () => {}, ask: () => {} }, undefined, undefined, undefined, words);
+    expect([page.links?.("leads", "a"), page.comments?.("leads", "a"), page.due?.("leads", "a")].every(Boolean)).toBe(true);
+    expect([page.links?.("leads", "gone"), page.comments?.("leads", "gone"), page.due?.("leads", "gone")]).toEqual([null, null, null]);
+    expect(records).not.toHaveBeenCalled();
+  });
+});
+
 describe("when a shared record is due", () => {
   const words = { leads: { one: "lead", title: "name", fields: [{ name: "name", type: "text" }, { name: "due", type: "date" }, { name: "visit", type: "date" }, { name: "owner", type: "text" }] } };
-  const team = (o: object) => ({ state: () => ({ using: "team", offline: false, opening: false, ...o }), checked: Promise.resolve(), me: () => ({ id: "s", name: "Sam Hill" }), people: () => [{ id: "s", name: "Sam Hill" }, { id: "b", name: "Ben Ode" }],
+  const rows = [{ table: "leads", id: "a", value: { name: "Acme", due: "2099-01-02", owner: "Ben Ode" }, at: 1 }, { table: "leads", id: "v", value: { name: "Vera", visit: "2099-01-03" }, at: 1 }, { table: "leads", id: "n", value: { name: "None" }, at: 1 }];
+  const team = (o: { using?: string; offline?: boolean; opening?: boolean }) => ({ state: () => ({ using: "team", offline: false, opening: false, ...o }), checked: Promise.resolve(), me: () => ({ id: "s", name: "Sam Hill" }), people: () => [{ id: "s", name: "Sam Hill" }, { id: "b", name: "Ben Ode" }],
     store: () => ({ subscribe: () => () => {} }),
-    records: () => [{ table: "leads", id: "a", value: { name: "Acme", due: "2099-01-02", owner: "Ben Ode" }, at: 1 }, { table: "leads", id: "v", value: { name: "Vera", visit: "2099-01-03" }, at: 1 }, { table: "leads", id: "n", value: { name: "None" }, at: 1 }] }) as unknown as TeamRecords;
+    records: () => rows, record: (t: string, id: string) => (o.using === "mine" ? undefined : rows.find((r) => r.table === t && r.id === id)) }) as unknown as TeamRecords;
   const own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {} } as PageStore;
-  const store = (o: object, ask = vi.fn(), reminds = true) => pageStore(own, team(o), ["leads"], undefined, undefined, { at: () => {}, can: () => true, hand: () => {}, onHanded: () => {}, ask }, undefined, undefined, undefined, words, reminds);
+  const store = (o: Parameters<typeof team>[0], ask = vi.fn(), reminds = true) => pageStore(own, team(o), ["leads"], undefined, undefined, { at: () => {}, can: () => true, hand: () => {}, onHanded: () => {}, ask }, undefined, undefined, undefined, words, reminds);
   it("the page can say so, with whom Mini reminds, and open the person's own choice", () => {
     const ask = vi.fn(), page = store({}, ask), due = page.due?.("leads", "a");
     expect(due?.line).toMatch(/^Due on .*2099.*\. Mini reminds Ben on the day\.$/);

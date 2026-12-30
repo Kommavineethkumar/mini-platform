@@ -39,16 +39,16 @@ export interface TeamShown {
 
 export function teamShown(
   mini: { post(type: string, payload: Record<string, unknown>): void; on(type: string, cb: (m: Record<string, unknown>) => void): void },
-  team: Pick<TeamRecords, "state" | "records" | "say" | "roles">,
+  team: Pick<TeamRecords, "state" | "records" | "record" | "say" | "roles">,
   /** What the team calls this record; without a value, what any of its table is called: "A request". */
   titleOf: (table: string, value: Record<string, unknown> | null) => string,
 ): TeamShown {
   const places = new Map<ShownBy, RecordAt>();
   let sent: ShownItem | null = null, asked: { on: RecordAt; act: SharedAsk; to?: SharedTo; note?: string; key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   const itemOf = (on: RecordAt | undefined): ShownItem | null => {
-    if (!on || team.state().using !== "team") return null;
-    const r = team.records().find((x) => x.table === on.table && x.id === on.id);
-    const item = r ? parseSharedItem({ key: recordKey(on), title: titleOf(on.table, everyoneSees(team.roles()) ? r.value : null) }) : null;
+    const r = on && team.record(on.table, on.id);
+    if (!on || !r) return null;
+    const item = parseSharedItem({ key: recordKey(on), title: titleOf(on.table, everyoneSees(team.roles()) ? r.value : null) });
     // The app has its own comments on a record: Mini offers handing it over, and no second place to talk about it.
     return item && { ...item, discussion: "handOver" };
   };

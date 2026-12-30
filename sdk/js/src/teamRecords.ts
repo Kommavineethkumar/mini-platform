@@ -86,9 +86,9 @@ export interface TeamState {
   /** The records are shared, and not with this person. */
   barred: boolean;
   /** Changes made with no connection that wait on this device (`TeamRecords.waiting`). */
-  waiting?: number;
+  waiting?: number | undefined;
   /** What this person and somebody else both changed, and which of the two stays is not said yet (`TeamRecords.clashes`). */
-  clashes?: number;
+  clashes?: number | undefined;
   /** For a moment after the connection came back: how many waiting changes went out, and how many of other people's came in. */
   back?: { sent: number; came: number };
   /** What the shared records were before can be read here (`TeamRecords.past`). */
@@ -202,6 +202,8 @@ export interface TeamRecords {
   uncomment(key: string): Promise<void>;
   /** The shared records with when they last changed, newest first. */
   records(): { table: string; id: string; value: RecordValue; at: number }[];
+  /** One of them, without going through all: a page asks this for every row it draws. */
+  record(table: string, id: string): { value: RecordValue; at: number } | undefined;
   /** Who changed what and when, and what goes back. */
   readonly past: TeamPast;
   /** This person has read what is new: it counts from here again. */
@@ -1276,7 +1278,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     const s = known.sharing ?? null, shared = !!team && !removed && s?.on === true;
     const canWrite = !!team && !removed && known.canWrite === true;
     const open = using === "team" && rooms ? [...rooms.values()] : [];
-    let fresh: number | undefined;
+    // These go through every shared record or everyone here, and most who ask for the state (each row of a page) want something else.
+    const once = <V>(work: () => V): (() => V) => { let got: { v: V } | undefined; return () => { got ??= { v: work() }; return got.v; }; };
+    const fresh = once(() => news().length), waits = once(() => waiting().length), asks = once(() => clashes().length), others = once(() => here().map((p) => p.name));
     return {
       available: !!team && known.seen === true, workspace: team?.label.workspace ?? "", ...(host.scope().label.project ? { project: host.scope().label.project } : {}), shared,
       ...(shared && s.by.name ? { sharedBy: s.by.name } : {}),
@@ -1286,10 +1290,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       canShare: canWrite && (!known.roles || level() === "manage"), canStop: shared && canWrite && level() === "manage", canDelete: canWrite && known.canManage === true,
       kept: !!team && s?.on === false && !s.gone,
       ...(notice ? { notice } : {}),
-      ...((n) => (n ? { waiting: n } : {}))(waiting().length), ...((n) => (n ? { clashes: n } : {}))(clashes().length), ...(held.back ? { back: held.back } : {}),
+      get waiting() { return waits() || undefined; }, get clashes() { return asks() || undefined; }, ...(held.back ? { back: held.back } : {}),
       unsent: using === "team" ? everyRoom().reduce((n, r) => n + r.unsent().length, 0) : 0,
-      // Goes through every shared record, and most who ask for the state (once for each table an app reads) want something else.
-      get news() { fresh ??= news().length; return fresh; }, here: here().map((p) => p.name), talk: using === "team" && !!talk,
+      get news() { return fresh(); }, get here() { return others(); }, talk: using === "team" && !!talk,
       can: using === "team" ? level() : "manage", there: level(), barred: !!team && !removed && barred(), past: using === "team" && !!rooms && known.past === true && level() !== "none",
       canSetRoles: !!team && !removed && known.can !== undefined && canWrite && (level() === "manage" || (!shared && !known.roles)),
     };
@@ -1537,6 +1540,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       try { await room.remove(k); } catch (x) { throw plain(x); }
     },
     records: () => (using === "team" && rooms ? [...rooms].flatMap(([table, room]) => room.entries().map((e) => ({ table, id: e.id, value: e.value, at: e.at }))).sort((a, b) => b.at - a.at) : []),
+    record: (table, id) => roomOf(table)?.get(id),
     room: ROOM_ROWS,
     async many(t, ops, saved) {
       const room = roomOf(t);
