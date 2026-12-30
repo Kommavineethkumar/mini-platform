@@ -22,6 +22,14 @@ describe("give the floor", () => {
     expect(back.since).toBe(200);
   });
 
+  it("can be given to a person with a long name, in a way every Mini reads", () => {
+    const long = { id: "ln", name: `${"Anna-Maria ".repeat(7)}\u{1F98A}\u{1F98A}\u{1F98A} of the Studio` };
+    const given = giving(long, true, host, 1);
+    expect(validEntry(FLOOR_ID, given)).toBeNull();
+    expect(floorHolder(given, "h")?.name).toBe(`${"Anna-Maria ".repeat(7)}\u{1F98A}`);
+    expect(JSON.stringify(given)).not.toMatch(/\\ud8/);
+  });
+
   it("only counts a floor given by whoever hosts now", () => {
     const given = giving(ben, false, host, 1);
     expect(floorHolder(given, "h")).toEqual(ben);

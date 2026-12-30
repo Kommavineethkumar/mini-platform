@@ -9,6 +9,7 @@
 // - quieting the room does not throw reactions away: the floating reactions rest while the person speaks, and the room's
 //   saved-up reactions are let go together for them as one wave the moment they hand the floor back ("9 for Ben").
 // Like the plan and the lead, the floor is one entry of the room, written whole.
+import { cut } from "./cut";
 import type { Entry, Item, Person } from "./model";
 
 /** Creative's own Labs switch, in its manifest (default off). */
@@ -27,7 +28,9 @@ export interface Floor { t: "floor"; who: Person | null; quiet: boolean; since: 
 const FLOOR_KEYS = new Set(["t", "who", "quiet", "since", "by", "at"]);
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const isText = (x: unknown, max: number): x is string => typeof x === "string" && x.trim() !== "" && x.length <= max;
-const isWho = (x: unknown): x is Person => isRecord(x) && Object.keys(x).length === 2 && isText(x.id, 128) && isText(x.name, 80);
+/** Every Mini takes a floor whose person has a name up to this long. A person can have a longer one, and may be given the floor too. */
+const NAME_MAX = 80;
+const isWho = (x: unknown): x is Person => isRecord(x) && Object.keys(x).length === 2 && isText(x.id, 128) && isText(x.name, NAME_MAX);
 
 /** Why a value cannot be stored as the floor; null when it can. The person who wrote it is checked in model.ts. */
 export function floorProblem(x: Record<string, unknown>): string | null {
@@ -46,7 +49,7 @@ export function floorOf(entries: Iterable<Entry<Item>>): Floor | null {
 
 /** The floor given to `who` by `by`. */
 export function giving(who: Person, quiet: boolean, by: Person, now: number): Floor {
-  return { t: "floor", who: { id: who.id, name: who.name }, quiet, since: now, by, at: now };
+  return { t: "floor", who: { id: who.id, name: cut(who.name, NAME_MAX) }, quiet, since: now, by, at: now };
 }
 
 /** The floor handed back, by the host or by the person who had it. */
