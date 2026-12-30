@@ -158,6 +158,20 @@ describe("session helper", () => {
     ]);
   });
 
+  it("sums up when votes show, also when a card lands in the moment after", async () => {
+    const at = Date.now() - 1000;
+    const rules = (hidden: boolean, when: number): Row => ({ id: "rules", value: { t: "rules", votes: 0, hidden, by: ben, at: when } });
+    const list = [...alike(1), helperRow(), rules(true, at)];
+    const room = await open({ labsHelper: true }, list);
+    const sent = () => (room.batch.mock.calls as unknown as [{ value?: { kind?: string; why?: string } }[]][]).flatMap((c) => c[0]).filter((o) => o.value?.why === "phase");
+    await act(async () => { list.splice(-1, 1, rules(false, Date.now())); room.change(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    await act(async () => { list.push(cardRow("d", "One more thought", Date.now(), ben)); room.change(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 1500)); });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]?.value).toMatchObject({ kind: "sum", why: "phase" });
+  });
+
   it("reads no cards while a writing round is on", async () => {
     const now = Date.now();
     await open({ labsHelper: true, labsRound: true }, [...alike(1), helperRow(), { id: "round", value: { t: "round", starts: now - 1000, ends: now + 60_000, by, at: now - 1000 } }]);

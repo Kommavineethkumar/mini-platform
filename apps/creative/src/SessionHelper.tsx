@@ -261,6 +261,10 @@ export function SessionHelper(p: SessionHelperProps) {
   // A part's end: summed up once, a moment after, so the board has settled.
   const rulesAt = useMemo(() => { for (const e of entries) if (e.id === RULES_ID && e.value.t === "rules") return e.value.at; return 0; }, [entries]);
   const before = useRef({ roundOn, veiled, ended: p.ended });
+  // Kept past the render that saw the end: a card that lands while the board settles does not take the sum away.
+  const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(settling.current), []);
+  useEffect(() => { if (!writes || helper.mode !== "along") clearTimeout(settling.current); }, [writes, helper.mode]);
   useEffect(() => {
     const was = before.current;
     before.current = { roundOn, veiled, ended: p.ended };
@@ -272,13 +276,13 @@ export function SessionHelper(p: SessionHelperProps) {
       : null;
     if (!end) return;
     const id = eventNoteId("phase", end[1]);
-    const t = setTimeout(() => {
+    clearTimeout(settling.current);
+    settling.current = setTimeout(() => {
       const c = now_.current;
       if (c.room.get(id) || c.board.cards === 0) return;
       const groups = groupsOf(c.board, c.stacks?.under);
       void write(id, "sum", "phase", { text: sumText({ board: c.board, kind: c.kind, veiled: c.veiled, groups, ended: PHASE_SAID[end[0]] }), groups }).catch(() => { /* as above */ });
     }, motionLevel() === "off" ? 0 : SETTLE_MS);
-    return () => clearTimeout(t);
   }, [roundOn, veiled, p.ended, writes, helper.mode, p.roundStarts, rulesAt, last, write]);
 
   // ---------------------------------------------------------------- drawing
