@@ -62,6 +62,7 @@ import type { LinkTarget } from "./view/links";
 import type { DrawnPage } from "./view/PageView";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { selectedParagraphs } from "./view/copySelection";
+import { keepDragToLine } from "./view/endOfText";
 import { copyHtml } from "./view/copyText";
 import { usePageFind } from "./view/usePageFind";
 import { lazyPanel } from "./lazyPanel";
@@ -1688,9 +1689,9 @@ export function App() {
   // A selection drawn with the pointer takes the words it cuts whole as it is let go, so the shell's card beside it (Save to Notes,
   // Copy, Explain) gets what the page shows as selected. Before the SDK's own listener reads it.
   useEffect(() => {
-    const letGo = (e: MouseEvent) => { if (e.button === 0) selectWholeWords(scroller.current); };
+    const letGo = (e: MouseEvent) => { if (e.button === 0) selectWholeWords(scroller.current); }, dragEnds = scroller.current && keepDragToLine(scroller.current);
     document.addEventListener("mouseup", letGo, true);
-    return () => document.removeEventListener("mouseup", letGo, true);
+    return () => { document.removeEventListener("mouseup", letGo, true); dragEnds?.(); };
   }, []);
   // The same, for "Send to…" on the shell's card beside the selection.
   const selectedPassage = useRef(passageNow); selectedPassage.current = passageNow;

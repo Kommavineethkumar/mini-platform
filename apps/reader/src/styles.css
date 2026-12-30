@@ -64,7 +64,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
 .textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
 .textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
-.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; z-index: 1; /* style-ok: over .endOfContent, in the layer's own stack */ }
 .textLayer span.markedContent { top: 0; height: 0; }
 .textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 70%); }
 .textLayer br::selection { background: transparent; }
@@ -719,7 +719,7 @@ button.reader-at:hover { background: var(--hover); }
 .findbar:focus-within .find-key { display: none; }
 
 /* "40% read · 12 min left": quiet, in the corner, and only while the toolbar shows. */
-.readleft { display: flex; gap: var(--sp-2); position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+.readleft { display: flex; gap: var(--sp-2); position: absolute; right: calc(var(--sp-3) + var(--pad-r, 0px)); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
 :root[data-contrast="more"] .readleft { border-color: var(--hair3); }
 .readleft .kept { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--lg-ink); }
 .reader[data-chrome="away"] .readleft { opacity: 0; }
@@ -818,7 +818,7 @@ button.reader-at:hover { background: var(--hover); }
 
 .excerpt-chip { position: absolute; z-index: 16; display: inline-flex; align-items: center; gap: var(--sp-1); height: 30px; padding: 0 var(--sp-15) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); box-shadow: var(--fill-shadow); cursor: pointer; /* style-ok: above the pages and the side panels, under menus */ }
 .excerpt-chip:hover { background: var(--fill-sheen), color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); } /* as the kit's chip that is on */
-.excerpt-chip kbd { color: inherit; opacity: .8; }
+.excerpt-chip .kbd { color: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }
 .excerpt-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .excerpt-chip { animation: excerpt-chip-in var(--dur-fast) var(--ease-pop) both; }
@@ -855,7 +855,7 @@ button.reader-at:hover { background: var(--hover); }
 .recall-q { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .recall-show { display: inline-flex; align-items: center; gap: var(--sp-1); height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill-sheen), var(--ink-fill); color: var(--on-ink); box-shadow: var(--fill-shadow); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .recall-show:hover { background: var(--fill-sheen), color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); }
-.recall-show kbd { color: inherit; opacity: .8; }
+.recall-show .kbd { color: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }
 .recall-rate { display: flex; flex-direction: column; gap: var(--sp-15); }
 .recall-quote { margin: 0; max-height: 7.5em; overflow: auto; padding-left: var(--sp-15); border-left: 3px solid var(--accent); font-size: var(--fs-sm); line-height: var(--lh); }
 .recall-grades { display: grid; margin: 0; padding: 0; border: 0; min-width: 0; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
@@ -866,7 +866,7 @@ button.reader-at:hover { background: var(--hover); }
 .recall-grade[data-grade="3"] { box-shadow: inset 0 -2px 0 var(--ok), inset 0 0 0 1px var(--hair); /* style-ok: a coloured underline, not a shadow */ }
 @media (forced-colors: active) { .recall-bar, .recall-grade { border: 1px solid CanvasText; } }
 .recall-name { display: inline-flex; align-items: center; gap: var(--sp-05); font-weight: var(--fw-medium); }
-.recall-name kbd { color: var(--muted); }
+.recall-name .kbd { color: var(--muted); }
 .recall-when { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .recall-show:focus-visible, .recall-grade:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {

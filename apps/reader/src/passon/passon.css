@@ -10,7 +10,7 @@
 .pass-pill > button { display: inline-flex; align-items: center; gap: var(--sp-1); height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .pass-pill > button:hover { background: color-mix(in srgb, var(--on-ink) 14%, transparent); }
 .pass-pill > button:focus-visible { outline: 2px solid var(--on-ink); outline-offset: -3px; }
-.pass-pill kbd { color: inherit; opacity: .8; }
+.pass-pill .kbd { color: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }
 
 .pass-slip { position: absolute; z-index: 17; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); width: min(400px, calc(100% - var(--sp-4))); max-height: calc(100% - 62px); overflow: auto; padding: var(--sp-25); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); /* style-ok: over the pill it takes the place of */ }
 .pass-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
