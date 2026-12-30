@@ -105,14 +105,14 @@ const sessionTitle = ({ kind, title }: Session): string => (new RegExp(`^${kind}
 
 /**
  * The session of each time an event took place, by Schedule's rule for its id. Only a sure match counts: the session starts on that day,
- * and no other event could have the same id. A series has the day in the id, by the clock of whoever opened it, which can be a day
- * off here.
+ * and no other event could have the same id. A series has the day in the id, by the clock it keeps or that of whoever opened it, which
+ * can be a day off here.
  */
 function sessionsOfEvents(times: readonly Occurrence[], sessions: ReadonlyMap<string, Session>): ReadonlyMap<string, string> {
   const mine = new Map<string, string>(), claims = new Map<string, number>();
   if (sessions.size) for (const o of times) {
     const d = new Date(o.value.start), ids = [0, -1, 1].map((n) => sessionId(o.eventId, o.repeating, new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12).getTime()));
-    const id = ids.find((x) => { const at = sessions.get(x)?.starts; return at !== undefined && dayKey(at) === o.day; });
+    const id = ids.find((x) => { const at = sessions.get(x)?.starts; return at !== undefined && dayKey(at) === dayKey(o.value.start); });
     if (id) { mine.set(o.id, id); claims.set(id, (claims.get(id) ?? 0) + 1); }
   }
   return new Map([...mine].filter(([, id]) => claims.get(id) === 1));

@@ -118,6 +118,13 @@ describe("the story so far", () => {
     expect(storyOf(s, NOW).weeks.map((w) => w.moments.map((m) => m.key))).toEqual([["session:ev_1", `event:e2@${weekOf(NOW)}`]]);
   });
 
+  it("knows the session of a repeating event whose day is another one here", () => {
+    // It keeps the clock of a place far ahead: each time is there on the next day, and the session's id has that day.
+    const start = at(-8, 20), zone = "Pacific/Kiritimati", there = (d: number) => entry(`e.${new Date(at(d, 20) + 14 * 36e5).toISOString().slice(0, 10).replace(/-/g, "")}`, planned(at(d, 20), { title: "Standup" }));
+    const s = src({ events: [entry("e", event(start, { title: "Standup", repeat: "daily", count: 2, zone }))], sessions: [there(-8), there(-7)] });
+    expect(storyOf(s, NOW).weeks.flatMap((w) => w.moments.map((m) => m.kind))).toEqual(["session", "session"]);
+  });
+
   it("takes only the days of a series that were held as sessions out of it", () => {
     const daily = entry("e", event(at(-9), { title: "Standup", repeat: "weekdays" })), day = (d: number) => entry(sessionId("e", true, at(d)), planned(at(d), { title: "Standup" }));
     const weeks = storyOf(src({ events: [daily], sessions: [day(0), day(-7)] }), NOW).weeks.map((w) => w.moments.map((m) => [m.kind, m.at, m.sub]));
