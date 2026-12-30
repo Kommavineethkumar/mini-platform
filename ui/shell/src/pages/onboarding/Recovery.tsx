@@ -131,7 +131,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
       {suggest && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Did you mean <b>{suggest}</b>?</div>}
       {erase && (
         <div class="card" style={{ padding: "var(--sp-3)", borderColor: "var(--danger)" }}>
-          <div id={warnId} ref={warning} tabIndex={-1} style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
+          <div id={warnId} ref={warning} tabIndex={-1} style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>This deletes your chats, saved passwords (unless the vault has its own passphrase), agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
           <div style={{ marginTop: "var(--sp-2)" }}><Button kind="danger" size="sm" describedBy={warnId} disabled={act.busy} onClick={async () => { setTyped(false); const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase for good</Button></div>
         </div>
       )}

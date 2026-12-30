@@ -111,3 +111,20 @@ fn a_vault_of_an_earlier_mini_is_missed_from_the_first_start_on() {
     std::fs::remove_file(c.file()).unwrap();
     assert_eq!(reason(&c.start()), "vault_missing");
 }
+
+/// "Erase sealed data" on the lock screen: the key is gone, and so is what it sealed. A backup is made and brought back after it.
+#[test]
+fn after_an_erase_a_backup_brings_the_passwords_back() {
+    let c = Computer::new().with(bank());
+    let saved = c.start().vault().unwrap().export_all().unwrap();
+    std::fs::remove_dir_all(c.0.path().join("kf")).unwrap();
+    let s = c.start();
+    assert!(!s.store.protection().is_ready(), "the key is gone");
+    s.protection.erase(&s.store).unwrap();
+    let vault = s.vault().unwrap();
+    assert!(vault.export_all().unwrap().is_empty(), "and a backup can be made");
+    assert_eq!(vault.import_items(saved, &mut |_| Ok(())).unwrap(), 1);
+    assert_eq!(vault.list(None).unwrap()[0]["name"], "Bank");
+    let kept = std::fs::read_dir(c.profile().join("vault")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains("damaged-")).count();
+    assert_eq!(kept, 1, "what was there is kept beside it");
+}

@@ -1131,6 +1131,39 @@ impl Vault {
         Self::open_in(profile_dir, true)
     }
 
+    /// After "Erase sealed data" the profile has a new key, and nothing the old one sealed opens again. Those items leave the
+    /// vault: they would keep a backup from being made, and a backup from bringing the same items back. The file as it was
+    /// stays beside it, under a name with `damaged` in it. Returns how many went. A vault with its own passphrase keeps all.
+    pub fn leave_out_unreadable(profile_dir: &Path) -> MiniResult<usize> {
+        let vault = match Self::open(profile_dir) {
+            Err(e) if matches!(reason(&e), Some(MISSING | DAMAGED)) => return Ok(0),
+            other => other?,
+        };
+        let mut i = vault.inner();
+        if !i.file.as_ref().is_some_and(|f| mode_of(f) == Mode::Keyring) {
+            return Ok(0);
+        }
+        let s = i.sealer()?;
+        let mut file = i.file.clone().expect("checked");
+        let all = file.items.len() + file.deleted.len();
+        file.items.retain(|e| i.open_item(&s, e).is_ok());
+        file.deleted.retain(|e| i.open_item(&s, e).is_ok());
+        let gone = all - file.items.len() - file.deleted.len();
+        if gone > 0 {
+            let path = i.path();
+            std::fs::copy(&path, path.with_file_name(format!("{FILE_NAME}.damaged-{}", now_ms())))
+                .map_err(|e| MiniError::internal(format!("could not keep the earlier vault: {e}")))?;
+            let before = i.file.replace(file);
+            if let Err(e) = i.save() {
+                i.file = before;
+                return Err(e);
+            }
+            i.meta_ready = false;
+            i.sync();
+        }
+        Ok(gone)
+    }
+
     /// [`Self::open_empty`] for good: the person knows that what was here is gone, so nothing says it again.
     pub fn start_empty(profile_dir: &Path) -> MiniResult<Vault> {
         let vault = Self::open_empty(profile_dir)?;
@@ -1592,7 +1625,8 @@ impl Vault {
     /// disk stops everything, and only takes the vault's place after it. `write` gets a mark to keep with what it writes: if
     /// Mini stops between the two, [`finish_import`] knows by it that the vault still has to follow.
     ///
-    /// An id that is already here, an item that is damaged, and one too many are left out; returns how many were added.
+    /// An id that is already here, an item that is damaged, and one too many are left out; returns how many were added. One that
+    /// is here and does not open is nothing to keep: the one from the backup takes its place.
     pub fn import_items(&self, items: Vec<VaultItem>, write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
         let mut i = self.inner();
         // A vault that is not there yet is made with its items or not at all: an empty one would pass for all there was.
@@ -1600,11 +1634,17 @@ impl Vault {
             Some(file) => (i.sealer()?, file),
             None => (source_for(&i.dir).new_sealer().map_err(key_error)?, new_file("keyring")),
         };
-        let before = file.items.len();
+        let mut added = 0;
         for item in items {
-            if item.data.validate().is_err() || file.items.len() >= MAX_ITEMS || file.items.iter().any(|e| e.id == item.id) {
+            if item.data.validate().is_err() {
                 continue;
             }
+            match file.items.iter().position(|e| e.id == item.id) {
+                Some(at) if i.open_item(&s, &file.items[at]).is_err() => drop(file.items.remove(at)),
+                None if file.items.len() < MAX_ITEMS => {}
+                _ => continue,
+            }
+            added += 1;
             let mut item = item;
             item.deleted_at = None;
             bin::trim(&mut item.earlier);
@@ -1613,7 +1653,6 @@ impl Vault {
             file.deleted.retain(|e| e.id != item.id);
             file.items.push(i.seal_item(&s, &item)?);
         }
-        let added = file.items.len() - before;
         if added == 0 {
             write("")?;
             return Ok(0);

@@ -466,6 +466,11 @@ impl DataProtection {
         write_state_clear(store);
         *self.pending.lock().unwrap() = None;
         self.open(store);
+        // What the vault holds was sealed with the key that is gone.
+        if store.protection().is_ready() {
+            // The keys have a folder of their own inside the profile.
+            mini_caps::vault::Vault::leave_out_unreadable(self.dir.parent().unwrap_or(&self.dir))?;
+        }
         Ok(())
     }
 
