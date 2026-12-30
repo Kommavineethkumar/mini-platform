@@ -2,7 +2,7 @@
 // things, everyone ends with the same board, and nothing of it is out of reach. Seeded, so a run that fails repeats.
 import { describe, expect, it } from "vitest";
 import { frameAroundOps, unframeOps } from "../src/framing";
-import { isBox, moveOps, removeOps, reorder, topLevel, type DocOp, type ShapeId } from "../src/model";
+import { attached, isBox, isConnector, moveOps, removeOps, reorder, topLevel, type DocOp, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { boardNet, settle, type BoardPerson } from "./boardNet";
 import { connector, rect } from "./fixtures/boards";
@@ -61,5 +61,7 @@ describe("three people changing the same things", () => {
     for (const p of people) expect(plain(p.doc()), `${p.name}\n${story.join("\n")}`).toEqual(plain(kept));
     // Nothing sits in a frame that is not there: it would stand somewhere else than where it was put.
     expect([...kept].filter(([, s]) => s.parent.id !== "root" && !kept.has(s.parent.id)).map(([id]) => id), story.join("\n")).toEqual([]);
+    // And no line is left that joins nothing: it would be there and never be seen.
+    expect([...kept].filter(([, s]) => isConnector(s) && [s.from, s.to].some((e) => attached(e) && !kept.has(e.shape))).map(([id]) => id), story.join("\n")).toEqual([]);
   });
 });

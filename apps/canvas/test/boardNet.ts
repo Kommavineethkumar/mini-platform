@@ -18,7 +18,7 @@ type Row = { value?: unknown; seq: number; by: string; at: number; tomb?: true }
 export function boardNet() {
   let head = 0;
   const entries = new Map<string, Row>(), arrangement: Record<string, unknown> = { coords: { value: { relativeAfter: 0 }, seq: ++head, by: "seed" } };
-  const people: { user: string; hear(session: string, ops: WireOp[]): void }[] = [];
+  const people: { user: string; hear(session: string, ops: WireOp[]): void; see(session: string, peer: unknown): void }[] = [];
   const scopeKey = teamScope("member").key;
   const take = (user: string, session: string, ops: WireOp[]) => {
     const applied: unknown[] = [], rejected: unknown[] = [], numbered: WireOp[] = [];
@@ -50,18 +50,19 @@ export function boardNet() {
       const emit = (type: string, e: object) => { for (const cb of events.get(type) ?? []) cb({ type, at: 1, ...e } as MiniEvent); };
       let online = true, held: (() => void)[] | null = null;
       const ops = (session: string, list: WireOp[]) => emit("portal.collab.ops", { room: "canvas", scopeKey, data: { head: list.at(-1)?.seq ?? head, session, ops: copy(list) } });
-      people.push({ user: self.id, hear(session, list) { if (!online) return; if (held) held.push(() => ops(session, list)); else ops(session, list); } });
+      people.push({ user: self.id, see(session, peer) { if (online) emit("portal.collab.presence", { room: "canvas", scopeKey, data: { session, peer } }); }, hear(session, list) { if (!online) return; if (held) held.push(() => ops(session, list)); else ops(session, list); } });
       const host: CollabHost = {
         kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas",
         hostEvent(type, cb) { const s = events.get(type) ?? new Set(); events.set(type, s.add(cb)); return () => { s.delete(cb); }; },
-        async request<T>(method: string, _path: string, body?: unknown) {
+        async request<T>(method: string, path: string, body?: unknown) {
           if (!online) throw new MiniApiError("network_error", "No connection.");
           if (method === "GET") return { doc: { v: 1, room: "canvas", head, entries: copy(Object.fromEntries(entries)), arrangement: copy(arrangement) }, head } as T;
+          if (path.includes("/presence")) { for (const p of people) if (p.user !== self.id) p.see((body as { session: string }).session, copy(body)); return {} as T; }
           const { ops: list, session } = body as { ops: WireOp[]; session: string };
           return take(self.id, session, list) as T;
         },
       };
-      const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape, presenceMs: 0 })) as unknown as CanvasRoom;
+      const room = (await createCollabRoom<Shape, never>(host, "canvas", { validate: validShape })) as unknown as CanvasRoom;
       if (!coordsOf(room.arrangement())) throw new Error("The board has no marker.");
       const failed = vi.fn(), incomplete = vi.fn<(e: IncompleteEdit) => void>(), doc = () => readRoom(room).doc;
       const steps = { undo: 0, redo: 0 };

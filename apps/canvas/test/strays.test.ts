@@ -45,6 +45,52 @@ describe("a shape in a frame that has gone", () => {
   });
 });
 
+describe("a line whose shape has gone", () => {
+  const line = (): DocOp => create(L, connector({ from: { shape: S, side: "auto" }, to: { shape: T, side: "auto" } }));
+
+  it("goes when the shape's maker takes the shape back with Undo, and Redo brings both", async () => {
+    const { net, asha, ben } = await two();
+    asha.edits.commit([create(T)]); await settle();
+    ben.edits.commit([line()]); await settle();
+    asha.edits.travel("undo");
+    await vi.waitFor(() => expect([...net.doc().keys()].sort()).toEqual([F, S]));
+    await settle();
+    asha.edits.travel("redo"); await settle();
+    expect(net.doc().get(L)).toMatchObject({ from: { shape: S }, to: { shape: T } });
+    expect(ben.doc()).toEqual(net.doc());
+    expect(asha.failed).not.toHaveBeenCalled();
+  });
+
+  it("joined as a teammate deletes the shape, goes with it, and comes back with it on Undo", async () => {
+    const { net, asha, ben } = await two();
+    asha.edits.commit([create(T)]); await settle();
+    await vi.waitFor(() => expect(ben.room.presence().map((p) => p.name)).toEqual(["asha"]));
+    asha.hold(); ben.hold();
+    take(asha, S); await settle();
+    ben.edits.commit([line()]); await settle();
+    asha.release(); ben.release();
+    await vi.waitFor(() => expect(net.doc().has(L)).toBe(false));
+    await settle(30);
+    expect([...ben.doc().keys()].sort()).toEqual([F, T]);
+    asha.edits.travel("undo"); await settle();
+    expect(ben.doc().get(L)).toMatchObject({ from: { shape: S }, to: { shape: T } });
+    expect(ben.doc()).toEqual(net.doc());
+  });
+
+  it("joined without a connection, goes once its writer is back, also when whoever deleted the shape has left", async () => {
+    const { net, asha, ben } = await two();
+    asha.edits.commit([create(T)]); await settle();
+    await ben.offline();
+    ben.edits.commit([line()]); await settle();
+    take(asha, S); await settle();
+    asha.room.close();
+    await ben.back();
+    await vi.waitFor(() => expect(net.doc().has(L)).toBe(false));
+    await settle(30);
+    expect(ben.doc()).toEqual(net.doc());
+  });
+});
+
 describe("Undo of a frame that is in use", () => {
   it("keeps the frame once a teammate has put something in it, and the steps before it can still be undone", async () => {
     const net = boardNet(), asha = await net.join("asha"), ben = await net.join("ben");

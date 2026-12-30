@@ -113,6 +113,13 @@ With the Labs switch `Projects` on, a project can be laid out on a board of your
 
 When your access to a canvas is view only, the `Tool` group, `Undo`, `Redo`, `Delete` and `Arrange` are hidden. You can still select shapes (by clicking, with the marquee, with `Mod+A` or from the `Layers` list), pan, zoom, fit the board to the window, and open the panels. Dragging a shape does nothing, no resize handles appear, double-clicking does not start text editing, and the tool and editing keys are ignored. If your access changes to view only while you are working, the tool goes back to `Select` and a message says `Your access changed to view only.` An empty view-only board shows `Nothing on this board yet. Shapes appear here when someone who can edit adds them.`
 
+### When you have no connection
+
+On a team's board you can go on working without a connection. What you do is kept on this device, `Undo` and `Redo` work as always, and it is sent when you are back.
+
+- Two people who changed different things of one shape both keep their change. When a teammate changed the same thing first, theirs stays. Words of yours that could not be added are given back in a box, to copy.
+- A shape you put into a frame that a teammate deleted meanwhile stays where you put it, on the board. A line you joined to a shape that is gone goes with that shape, and comes back when its deletion is undone.
+
 ### Shape kinds
 
 | Tool | Default size (width × height) | Default colours | What it is for |

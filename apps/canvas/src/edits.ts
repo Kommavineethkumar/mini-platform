@@ -2,7 +2,7 @@
 // the ones made without a connection, which wait on this device until it is back.
 import { matchesShape, roomOps, type CanvasWrite, type CanvasRoom } from "./collab";
 import { mergeTables, tableOf } from "./table";
-import { buildTree, emptyHistory, record, transact, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+import { attached, buildTree, emptyHistory, isConnector, record, transact, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 
 type Direction = "undo" | "redo";
 export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
@@ -368,6 +368,9 @@ export function boardEdits(room: CanvasRoom, board: Board) {
         if (now && parent && parent !== "root" && step.some((x) => x.op === "delete" && x.id === parent) && !step.some((x) => x.id === op.id)) { step.push({ op: "delete", id: op.id }); values.set(op.id, now); }
         continue;
       }
+      // A line that went after its shape (strays.ts) comes back with it.
+      if (op.op === "delete" && isConnector(was) && !step.some((x) => x.id === op.id) &&
+        [was.from, was.to].some((e) => attached(e) && step.some((x) => x.op === "create" && x.id === e.shape))) { step.push({ op: "create", id: op.id, shape: was }); continue; }
       const known = values.get(op.id);
       if (!known || !was) continue;
       if (!now) { values.delete(op.id); for (let i = step.length - 1; i >= 0; i--) if (step[i]?.id === op.id) step.splice(i, 1); continue; }
