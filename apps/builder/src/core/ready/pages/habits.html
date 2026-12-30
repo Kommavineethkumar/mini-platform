@@ -137,7 +137,8 @@ function keep() {
   const mine = habits.filter((h) => !h.demo), done = mine.filter((h) => h.days[today()]).length;
   save("widget", mine.length ? { value: `${done} of ${mine.length}`, label: "Done today", caption: done === mine.length ? "All of them" : `Next: ${mine.find((h) => !h.days[today()]).name}`, progress: done / mine.length } : null);
 }
-function before() { const was = JSON.stringify(habits); return () => { habits = JSON.parse(was); keep(); draw(); }; }
+/** Undo of what is about to be done. A day ticked since stays ticked. */
+function before() { const was = JSON.stringify(habits); let after = was; queueMicrotask(() => { after = JSON.stringify(habits); }); return () => { habits = undoneIn(JSON.parse(was), JSON.parse(after), habits); keep(); draw(); }; }
 
 // ---- What the days say --------------------------------------------------------------------------
 const doneIn = (h, week) => Array.from({ length: 7 }, (_, i) => move(week, i)).filter((d) => h.days[d]).length;

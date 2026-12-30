@@ -235,7 +235,8 @@ function touched() {
   keep();
   drawSheet();
 }
-function before() { const was = JSON.stringify([invoices, currentId]); return () => { [invoices, currentId] = JSON.parse(was); keep(); draw(); }; }
+/** Undo of what is about to be done. What was typed since stays. */
+function before() { const all = () => JSON.stringify({ invoices, currentId }), was = all(); let after = was; queueMicrotask(() => { after = all(); }); return () => { ({ invoices, currentId } = undoneIn(JSON.parse(was), JSON.parse(after), { invoices, currentId })); if (!invoices.some((v) => v.id === currentId)) currentId = invoices.at(-1).id; keep(); draw(); }; }
 
 // ---- The sheet --------------------------------------------------------------------------------
 const pair = (word, value, name) => (value ? [el("dt", { class: name }, word), el("dd", { class: name }, value)] : []);
@@ -277,13 +278,14 @@ function drawLines() {
     number(price, (n) => { l.price = n; });
     price.addEventListener("keydown", (e) => { if (e.key === "Enter" && i === v.lines.length - 1) { e.preventDefault(); addLine(); } });
     const out = el("button", { class: "button quiet", type: "button", title: "Take out", "aria-label": `Take out ${l.what || `line ${i + 1}`}`, onclick: () => {
-      const undo = before();
+      const at = v.lines.indexOf(l), last = v.lines.length === 1;
       v.lines = v.lines.filter((x) => x !== l);
       if (!v.lines.length) v.lines.push(lineOf("", 1, 0));
       touched();
       drawLines();
       $("add").focus();
-      undoToast(`${l.what || "Line"} taken out`, undo);
+      // Back where it was: what was typed in the other lines since stays.
+      undoToast(`${l.what || "Line"} taken out`, () => { if (!invoices.includes(v)) return; if (last && !v.lines[0].what && !v.lines[0].price) v.lines.shift(); v.lines.splice(at, 0, l); keep(); draw(); });
     } });
     out.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
     return el("div", { class: "line" }, el("input", { class: "field", value: l.what, maxlength: 120, placeholder: "Work or product", "aria-label": `What, line ${i + 1}`, oninput: (e) => { l.what = e.target.value; touched(); } }), qty, price, out);

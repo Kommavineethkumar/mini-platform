@@ -225,7 +225,9 @@ function change(act, said) {
   act();
   keep();
   draw();
-  if (said) undoToast(said, () => { sessions = JSON.parse(was); currentId = wasId; keep(); draw(); });
+  const after = JSON.stringify(sessions);
+  // A note that somebody wrote since stays.
+  if (said) undoToast(said, () => { sessions = undoneIn(JSON.parse(was), JSON.parse(after), sessions); currentId = wasId; keep(); draw(); });
 }
 
 // ---- The board -------------------------------------------------------------------------------

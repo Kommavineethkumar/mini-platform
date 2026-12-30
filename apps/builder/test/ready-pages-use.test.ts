@@ -111,6 +111,19 @@ describe("the ready-made pages in use", () => {
       expect(by.all("rect.yes")).toHaveLength(2);
     });
   });
+  it("Undo of a removed habit leaves what was ticked since", { timeout: 60_000 }, async () => {
+    const own = [{ id: "a", name: "Read", tone: 0, times: 7, days: { "2026-01-05": 1 } }, { id: "b", name: "Swim", tone: 1, times: 7, days: {} }];
+    const { win, close } = await openApp((await makeReady("habits")).html, { "app:habits": JSON.stringify(own) }), by = hands(win);
+    try {
+      by.press('[aria-label="Remove Read"]');
+      await new Promise((r) => setTimeout(r, 0));
+      by.press(".do");
+      await new Promise((r) => setTimeout(r, 40));
+      by.press("[data-mini-toast] button");
+      expect(by.all("#habits .habit b")).toEqual(["Read", "Swim"]);
+      expect([...win.document.querySelectorAll("#habits .do")].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    } finally { await close(); }
+  });
   it("keeps what a list is narrowed to as a view", { timeout: 60_000 }, async () => {
     const { win, close } = await openApp((await makeReady("desk")).html, {}), by = hands(win), rows = () => win.document.querySelectorAll("main .item.row").length, all = rows();
     const settle = () => new Promise((r) => setTimeout(r, 20)), views = () => by.all('[aria-label="View"] option');

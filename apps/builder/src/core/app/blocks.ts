@@ -990,6 +990,22 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     return [...parts, item];
   };
 }`,
+  /** Undo for what is kept as one value: `now` with what led from `was` to `after` taken back, and whatever came later as it is. Things in a list go by their `id`. */
+  undoneIn: r`function undoneIn(was, after, now) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), lists = [was, after, now].every(Array.isArray), all = [was, after, now].flat();
+  if (same(after, now)) return was;
+  if (same(was, after)) return now;
+  if (lists && all.every((x) => x && x.id)) {
+    const [had, then] = [was, after].map((list) => new Map(list.map((x) => [x.id, x])));
+    const out = now.filter((x) => had.has(x.id) || !same(then.get(x.id), x)).map((x) => (had.has(x.id) && then.has(x.id) ? undoneIn(had.get(x.id), then.get(x.id), x) : x));
+    was.forEach((x, i) => { if (!then.has(x.id)) out.splice(i, 0, x); });
+    return out;
+  }
+  if (lists || ![was, after, now].every((x) => x && typeof x === "object" && !Array.isArray(x))) return was;
+  const out = {};
+  for (const key of new Set([...Object.keys(now), ...Object.keys(was)])) { const x = undoneIn(was[key], after[key], now[key]); if (x !== undefined) out[key] = x; }
+  return out;
+}`,
   /** Records by what `of` says of each, in the order they come: a Map from that to its records. */
   partsBy: r`function partsBy(records, of) {
   const out = new Map();

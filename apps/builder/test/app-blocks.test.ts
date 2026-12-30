@@ -852,6 +852,18 @@ describe("what the ready-made apps call", () => {
   it("puts records under what is said of them, in the order they come", () => {
     expect([...c().partsBy(["bee", "ant", "bat"], (w) => w.charAt(0))]).toEqual([["b", ["bee", "bat"]], ["a", ["ant"]]]);
   });
+  it("takes one change back and leaves what came after it", () => {
+    const undone = new Function(`${COMPOSED.undoneIn}\nreturn undoneIn;`)() as (was: unknown, after: unknown, now: unknown) => unknown;
+    const read = { id: "r", name: "Read", days: { mon: 1 } }, swim = { id: "s", name: "Swim", days: {} };
+    // One was removed. Another was ticked, renamed or added since.
+    expect(undone([read, swim], [swim], [{ ...swim, days: { tue: 1 } }])).toEqual([read, { ...swim, days: { tue: 1 } }]);
+    expect(undone([read, swim], [swim], [])).toEqual([read]);
+    expect(undone([swim], [swim, read], [swim, { ...read, name: "Read more" }])).toEqual([swim, { ...read, name: "Read more" }]);
+    expect(undone([swim], [swim, read], [{ ...swim, name: "Dive" }, read])).toEqual([{ ...swim, name: "Dive" }]);
+    // A field that it changed goes back, the other fields stay.
+    expect(undone([{ ...read, paid: "" }], [{ ...read, paid: "mon" }], [{ id: "r", name: "Books", days: { mon: 1, tue: 1 }, paid: "mon" }])).toEqual([{ id: "r", name: "Books", days: { mon: 1, tue: 1 }, paid: "" }]);
+    expect(undone([read], [], [])).toEqual([read]);
+  });
   it("marks a person with their initials, in one colour for the first name and the whole name", () => {
     const faceOf = new Function(`${blocksFor("faceOf();")}\nreturn faceOf;`)() as (name: string, mine?: boolean) => HTMLElement;
     const [ana, whole, none] = [faceOf("Ana"), faceOf(" Ana  Costa Lima", true), faceOf("")];
