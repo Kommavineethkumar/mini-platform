@@ -60,6 +60,7 @@ const light = () => host.querySelector<HTMLElement>(".field-lit");
 const set = async (settings: Record<string, unknown>) => { await act(() => { h.settings = settings; for (const fn of h.onSettings) fn(settings); }); await settle(); };
 const more = () => press(host.querySelector<HTMLElement>('[aria-label="More"]'));
 const ROW = "Blanks in this form", ON = { labsFormBlanks: true };
+const FILL = "Fill in and sign";
 const open = async () => { await more(); await press(byText(ROW)); await vi.waitFor(() => expect(panel()).toBeTruthy(), 10_000); await settle(60); };
 const resize = async (width: number) => { await act(() => { for (const w of [...watchers]) if (w.el.classList.contains("reader")) w.cb([{ contentRect: { width, height: 700 } } as ResizeObserverEntry], {} as ResizeObserver); }); await settle(60); };
 
@@ -166,6 +167,19 @@ describe("on", () => {
     await settle(60);
     expect(h.asked).toEqual([1]);
     expect(panel()).toBeNull();
+  });
+  it("leads on to filling it in where that switch is on, also when the PDF has no fields to type in", async () => {
+    await open();
+    expect(byText(FILL)).toBeNull();
+    await set({ ...ON, labsFillSign: true });
+    expect(byText(FILL)?.closest("aside")).toBe(panel());
+    await press(byText(FILL));
+    expect(panel()).toBeNull();
+    await read([[], []]);
+    await settle();
+    await open();
+    expect(panel()?.textContent).toContain("Fill in and sign writes on those too.");
+    expect(byText(FILL)?.closest("aside")).toBe(panel());
   });
   it("says plainly when there is no form, when it cannot be read, and when nothing is blank", async () => {
     await read([[]]);

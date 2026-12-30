@@ -31,6 +31,8 @@ export interface FillApi {
   /** Filling in: the pages show as pages, and their own drawing of the form's boxes makes way. */
   on: boolean;
   isOn(): boolean;
+  /** Begins, or goes on; nothing with the switch off and while filling in. */
+  start?: () => void;
   row(close: () => void): ComponentChildren;
   over: ((b: PageBox) => ComponentChildren) | undefined;
   layer: ComponentChildren;
@@ -95,6 +97,7 @@ export function useFill(d: FillDeps, s: DocState): FillApi {
   const offer = lab && ready && !desk && !opening && !d.busy && found?.generation === s.generation ? found : null;
 
   return {
+    start: lab && !desk && !opening ? () => void start() : undefined,
     on: !!desk,
     isOn: useCallback(() => !!deskNow.current, []),
     row: (close) => (lab && !desk ? <button type="button" role="menuitem" disabled={opening} onClick={() => { close(); void start(); }}><Icon name="edit" size={14} />{found?.why === "draft" ? "Go on filling this in" : "Fill in and sign"}</button> : null),

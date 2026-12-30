@@ -646,7 +646,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Command bar: \"Rewind the desk\", then \"Open as a new room\"; the copy in the Rooms sidebar",
   },
   formblanks: {
-    sentence: "List the fields of a PDF form that are still empty, the required ones first, and go to each with one press.",
+    sentence: "List the fields of a PDF form that are still empty, the required ones first, and go to each with one press. With Fill in and sign on too, one press goes on to fill them in.",
     where: "Reader, open a PDF form, More › Blanks in this form",
   },
   framehop: {

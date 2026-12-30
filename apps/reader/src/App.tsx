@@ -2260,7 +2260,7 @@ export function App() {
       )}
       {marksOpen && <StudyPanel api={study} title="" path="" all={allExcerpts} share={shareExcerpts} onGoChapter={jumpTo}
         onClose={() => { allExcerpts.setScope("this"); study.setOpen(false); rootRef.current?.querySelector<HTMLElement>(".shelf-marks")?.focus({ preventScroll: true }); }} />}
-      {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760} dates={dates}
+      {!presenting && labs.panel && <LabPanels key={labs.panel} api={labs} s={s} narrow={width > 0 && width <= 760} dates={dates} fill={fill.start && !cover.on && !draw.on ? () => { labs.close(); fill.start?.(); } : undefined}
         onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
       {!presenting && refs.open && <RefsPanel api={refs} style={cite.style} onStyle={cite.setStyle} label={(n) => pageLabels?.[n - 1] || String(n)} narrow={width > 0 && width <= 760}
         onLoadFailed={() => { refs.close(); setNotice("Couldn’t open the references. Your PDF is still open."); }} />}

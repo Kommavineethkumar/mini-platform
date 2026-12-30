@@ -15,7 +15,7 @@ const TITLE = "Blanks in this form";
 const SHOWN = 300;
 const NONE = { spots: [], read: 0, unread: 0, cut: false, xfa: false };
 
-export function BlanksPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narrow: boolean }) {
+export function BlanksPanel({ api, s, narrow, fill }: { api: LabsApi; s: DocState; narrow: boolean; /** "Fill in and sign" (fill/), where that switch is on: from the list on to the answers. */ fill?: () => void }) {
   const { deps } = api, { doc } = deps.session;
   const [got, setGot] = useState<{ spots: FieldSpot[]; read: number; unread: number; cut: boolean; xfa: boolean }>(NONE);
   const [at, setAt] = useState<FormField | null>(null);
@@ -49,15 +49,16 @@ export function BlanksPanel({ api, s, narrow }: { api: LabsApi; s: DocState; nar
   const done = got.read >= s.pages, progress = `Looking for fields… ${got.read} of ${s.pages} pages`;
   const label = (n: number) => (s.model ?? s.preview)?.pages[n - 1]?.label || String(n);
   const unread = got.unread > 0 && <p>{got.unread === 1 ? "One page" : `${got.unread} pages`} could not be read.</p>;
+  const foot = fill && !got.xfa && done && <Button size="sm" icon="edit" onClick={fill}>Fill in and sign</Button>;
   if (!form.total) {
     return (
-      <PanelShell title={TITLE} region="form-blanks" onClose={api.close}>
+      <PanelShell title={TITLE} region="form-blanks" onClose={api.close} foot={foot}>
         {!done ? <p class="labs-wait"><Spinner size={12} /><span>{progress}</span></p> : got.xfa ? <>
           <p class="labs-lead" role="status">Reader can’t read this kind of form.</p>
           <p class="labs-note">It is an XFA form, which only some PDF apps can open. Open it in Adobe Acrobat Reader to see its fields.</p>
         </> : <>
           <p class="labs-lead" role="status">{got.unread ? "No form fields were found." : "This PDF has no form fields."}</p>
-          <p class="labs-note">Reader looks for fields you can type in or tick. Lines printed on the page to write on are not fields, so they are not listed.</p>
+          <p class="labs-note">Reader looks for fields you can type in or tick. Lines printed on the page to write on are not fields, so they are not listed.{fill && " Fill in and sign writes on those too."}</p>
           <div class="labs-notes">{unread}</div>
         </>}
       </PanelShell>
@@ -87,7 +88,7 @@ export function BlanksPanel({ api, s, narrow }: { api: LabsApi; s: DocState; nar
   const small = folded && narrow, rows = all ? form.blanks : form.blanks.slice(0, SHOWN), rest = form.blanks.length - rows.length;
   const more = rest > 0 || (!all && form.unsure.length > SHOWN);
   return (
-    <PanelShell title={TITLE} region="form-blanks" onClose={api.close} folded={small} onUnfold={() => setFolded(false)}
+    <PanelShell title={TITLE} region="form-blanks" onClose={api.close} folded={small} onUnfold={() => setFolded(false)} foot={foot}
       status={small && at ? <><b>{at.label}</b> <span class="labs-page">p. {label(at.page)}</span></> : `${countLine(form)}${!done ? " so far" : missed ? ". Some may be missing" : ""}`}>
       {form.blanks.length > 0 ? <ol class="labs-list" aria-label="Fields still blank" onKeyDown={onRowKey}>{rows.map(row)}</ol>
         : done && <p class="labs-lead">{form.unsure.length ? "Only the fields below may be blank." : missed ? "No blank field was found." : "No field is blank."}</p>}
