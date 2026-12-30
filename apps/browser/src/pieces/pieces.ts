@@ -21,11 +21,14 @@ export { pieces, piecesLabOn } from "./piecesLab";
 const workspaceNow = (): string | undefined => mini.context?.workspace;
 let loadedFor: string | undefined | null = null;
 
-/** Read the kept pieces. Never throws: with nothing readable there are none. */
+/** Whether the pieces of this workspace have been read: until then nobody knows that it has none. */
+export const piecesKnown = (): boolean => loadedFor === workspaceNow();
+
+/** Read the kept pieces. Never throws: what can't be read now stays as it is. */
 export async function loadPieces(): Promise<void> {
   const workspace = workspaceNow();
   let next: KeptPiece[] = [];
-  try { next = piecesOf(await mini.kv.get<unknown>(KV.pieces)); } catch { if (loadedFor === workspace) return; }
+  try { next = piecesOf(await mini.kv.get<unknown>(KV.pieces)); } catch { return; }
   if (workspace !== workspaceNow()) return;
   loadedFor = workspace;
   if (JSON.stringify(next) !== JSON.stringify(pieces.peek())) pieces.value = next;
@@ -135,13 +138,14 @@ export function sitesForPiece(p: Piece): { site: string; title: string; url: str
 
 /** While the switch is on: read the kept pieces, and again when another view changes them. */
 export function startPieces(): () => void {
+  const tell = () => { if (piecesKnown()) tellSide(pieces.peek()); };
   let on = false;
   const stops = [
-    piecesLabOn.subscribe((v) => { if (v === on) return; on = v; if (v) void loadPieces().then(() => tellSide(pieces.peek())); else pieces.value = []; }),
+    piecesLabOn.subscribe((v) => { if (v === on) return; on = v; if (v) void loadPieces().then(tell); else { pieces.value = []; loadedFor = null; } }),
     mini.on("storage.changed", (e: { appId?: string; workspace?: string; key?: string } | undefined) => {
       if (on && (e?.appId === undefined || e.appId === mini.app.id) && e?.key === KV.pieces && (e.workspace === undefined || e.workspace === workspaceNow())) void loadPieces();
     }),
-    mini.on("context", () => { if (on && loadedFor !== workspaceNow()) { pieces.value = []; void loadPieces().then(() => tellSide(pieces.peek())); } }),
+    mini.on("context", () => { if (on && loadedFor !== workspaceNow()) { pieces.value = []; void loadPieces().then(tell); } }),
   ];
   return () => { for (const s of stops) s(); };
 }

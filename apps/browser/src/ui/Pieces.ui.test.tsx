@@ -131,6 +131,16 @@ describe("the view the sidebar and a window show", () => {
     await press("Search"); expect(f.opened).toEqual([]);
     expect(f.shell).toContainEqual({ type: "pieces", open: { url: "https://search.example/search?q=a", profile: "project-a1" } });
   });
+  it("never says that there are none before it has read them, nor when they can't be read", async () => {
+    piecesLabOn.value = true; f.data.set(KV.pieces, [{ ...BAR, place: { in: "side" } }]);
+    await show(<PiecesView params={undefined} />);
+    expect(f.shell.length).toBeGreaterThan(0);
+    expect(f.shell.filter((m) => (m as { side?: number }).side === 0)).toEqual([]);
+    render(null, root); resetPiecesForTests(); f.shell.length = 0; piecesLabOn.value = true;
+    const get = f.kv.get; f.kv.get = async () => { throw new Error("busy"); };
+    try { await show(<PiecesView params={undefined} />); } finally { f.kv.get = get; }
+    expect(f.shell).toEqual([]);
+  });
   it("moves one from the sidebar to a window", async () => {
     piecesLabOn.value = true; f.data.set(KV.pieces, [{ ...BAR, place: { in: "side" } }]);
     await show(<PiecesView params={undefined} />); f.menu.pick = "window"; await press("Search options");

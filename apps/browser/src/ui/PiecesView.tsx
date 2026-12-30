@@ -8,7 +8,7 @@ import { createLinkNotice } from "../linkNotice";
 import { mini, openBrowserView } from "../mini";
 import { postShell } from "../shell";
 import { mayBePiece, pieceOf, piecesInSide, type Box, type KeptPiece, type Piece } from "../pieces/piece";
-import { dropPiece, openPieceWindow, putPiece, restorePiece, startPieces } from "../pieces/pieces";
+import { dropPiece, openPieceWindow, piecesKnown, putPiece, restorePiece, startPieces } from "../pieces/pieces";
 import { pieces, piecesLabOn, windowRoom } from "../pieces/piecesLab";
 import { PieceSpot } from "./PieceSpot";
 import "./Pieces.css";
@@ -62,7 +62,8 @@ function SidePieces() {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const say = () => postShell({ type: "pieces", side: piecesInSide(pieces.peek()).length, height: Math.ceil(el.getBoundingClientRect().height) });
+    // Not before they are read: told that there are none, the shell takes this view away.
+    const say = () => { if (piecesKnown()) postShell({ type: "pieces", side: piecesInSide(pieces.peek()).length, height: Math.ceil(el.getBoundingClientRect().height) }); };
     const ro = new ResizeObserver(say);
     ro.observe(el); say();
     return () => ro.disconnect();
