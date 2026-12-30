@@ -10,6 +10,8 @@
 // Wire: the existing Remote link only, as `focus_app {appId: "core", viewId: "remotehand", openIfClosed: false, params}`; the host
 // passes a core focus straight to the desktop shell as `remote.command` and opens nothing. No new network path.
 
+import { oneLine } from "./tophone";
+
 export const REMOTEHAND_STATUS = "core.remotehand";
 export const REMOTEHAND_VIEW = "remotehand";
 /** Moves are sent at most this often while dragging (only the newest position goes; a click always goes at once). Each command
@@ -53,16 +55,7 @@ const unit = (v: unknown): v is number => typeof v === "number" && Number.isFini
 const seqOk = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= Number.MAX_SAFE_INTEGER;
 
 /** One line of plain words (control and direction characters out), cut to `max`. */
-export function plain(raw: unknown, max: number): string {
-  if (typeof raw !== "string") return "";
-  let out = "";
-  for (const ch of raw) {
-    const c = ch.codePointAt(0) ?? 0;
-    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff ? " " : ch;
-  }
-  const one = out.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
-}
+export const plain = (raw: unknown, max: number): string => oneLine(raw, max);
 
 export const clamp01 = (n: number) => Math.min(Math.max(n, 0), 1);
 

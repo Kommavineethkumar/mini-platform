@@ -13,6 +13,8 @@
 // Wire: the existing Remote link only, as `focus_app {appId: "core", viewId: "runcard", openIfClosed: false, params}`; the host
 // passes a core focus straight to the desktop shell as `remote.command` (marked `via: "paired"`) and opens nothing.
 
+import { oneLine } from "./tophone";
+
 export const RUNCARD_STATUS = "core.runcard";
 export const RUNCARD_VIEW = "runcard";
 /** The most cards, and steps on one card, the phone reads. */
@@ -87,16 +89,7 @@ const OUTCOMES: readonly Outcome[] = ["steered", "stopping", "approval", "denied
 const count = (v: unknown): number => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 100_000 ? (v as number) : 0);
 
 /** One line of plain words (control and direction characters out), cut to `max`. */
-export function plain(raw: unknown, max: number): string {
-  if (typeof raw !== "string") return "";
-  let out = "";
-  for (const ch of raw) {
-    const c = ch.codePointAt(0) ?? 0;
-    out += c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff ? " " : ch;
-  }
-  const one = out.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
-}
+export const plain = (raw: unknown, max: number): string => oneLine(raw, max);
 /** Words somebody wrote on the phone, for others to read: their lines, spaces and emoji stay, and only what hides or turns text around goes. */
 export function written(raw: unknown, max: number): string {
   if (typeof raw !== "string") return "";

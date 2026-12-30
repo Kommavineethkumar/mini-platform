@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { SAY_TEXT_MAX, landing, openChips, queueLine, settle, understand, whyLine, type SaySettled } from "../sayland";
-import { URL_MAX, checkLink } from "../tophone";
+import { URL_MAX, checkLink, cutAt } from "../tophone";
 import type { SayLand } from "./sayLandQueue";
 import { listen, recognizer, speechKind, type SpeechKind } from "./speech";
 import { useKept } from "./kept";
@@ -49,7 +49,7 @@ export function Capture({ land, say, haptic, now = () => new Date(), speech = gl
     const l = checkLink(raw);
     const tooLong = !l.ok && l.why === "too-long";
     if (tooLong) say("That link is too long to send.", "info");
-    const v = l.ok ? raw : tooLong ? "" : raw.slice(0, SAY_TEXT_MAX);
+    const v = l.ok ? raw : tooLong ? "" : cutAt(raw, SAY_TEXT_MAX);
     setText(v); setAlts([]); setSettled((s) => ({ ...s, heard: undefined })); setPicking(null);
     return v;
   };

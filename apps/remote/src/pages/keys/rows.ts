@@ -5,6 +5,7 @@ import type { LauncherAnswer, LauncherItem, LauncherTag } from "@mini/types/laun
 import type { ActionInfo } from "@mini/types";
 import type { RemoteAppDescriptor } from "../../protocol";
 import type { ButtonPage, PageButton, PagesDoc } from "../model";
+import { cutAt } from "../../tophone";
 import { EFFECT_WORDS, isRisky } from "../share/preview";
 import { BUTTON_PARAM, asksFirst, ownView, type OwnView } from "./own";
 
@@ -28,7 +29,7 @@ export function appsFrom(list: unknown): RemoteAppDescriptor[] {
 }
 
 /** One line the command bar takes: nothing in it that breaks, hides or turns the words around. */
-const line = (s: string, max: number): string => s.replace(/[\p{Cc}\u200b\u2028-\u202e\u2060-\u2069\ufeff]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
+const line = (s: string, max: number): string => cutAt(s.replace(/[\p{Cc}\u200b\u2028-\u202e\u2060-\u2069\ufeff]+/gu, " ").replace(/\s+/g, " ").trim(), max).trim();
 
 /** "Create a note in Notes", "Notes, then Board, then Notes". */
 export function rowSays(b: PageButton, view: OwnView | null): string {

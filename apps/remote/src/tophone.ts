@@ -51,8 +51,11 @@ const time = (v: unknown): number => (typeof v === "number" && Number.isFinite(v
 /** A control, format or direction-override character (line breaks and tabs are kept by `cleanText`). */
 const hidden = (c: number) => c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x061c || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff;
 
+/** A joiner holds an emoji together (U+200D), and parts the letters of a word in Persian and other scripts (U+200C): it stays in words. */
+const joins = (c: number) => c === 0x200c || c === 0x200d;
+
 /** Cut to `max` without leaving half a character. */
-function cutAt(s: string, max: number): string {
+export function cutAt(s: string, max: number): string {
   if (s.length <= max) return s;
   const end = s.charCodeAt(max - 1);
   return s.slice(0, end >= 0xd800 && end <= 0xdbff ? max - 1 : max);
@@ -62,19 +65,18 @@ function cutAt(s: string, max: number): string {
 export function oneLine(raw: unknown, max: number): string {
   if (typeof raw !== "string") return "";
   let out = "";
-  for (const ch of raw.slice(0, max * 8)) out += hidden(ch.codePointAt(0) ?? 0) ? " " : ch;
-  const one = out.replace(/\s+/g, " ").trim();
+  for (const ch of cutAt(raw, max * 8)) { const c = ch.codePointAt(0) ?? 0; out += hidden(c) && !joins(c) ? " " : ch; }
+  const one = out.replace(/\s+/g, " ").replace(/^[ \u200c\u200d]+|[ \u200c\u200d]+$/g, "");
   return one.length > max ? `${cutAt(one, max - 1).trimEnd()}…` : one;
 }
 
 /** Plain text with its lines kept: no hidden or direction characters, no trailing space, cut to TEXT_MAX. */
 export function cleanText(raw: unknown): { text: string; cut: boolean } {
   if (typeof raw !== "string") return { text: "", cut: false };
-  // A joiner (U+200D) holds an emoji together, so it stays.
   let out = "";
-  for (const ch of raw.slice(0, TEXT_MAX * 4).replace(/\r\n?/g, "\n")) {
+  for (const ch of cutAt(raw, TEXT_MAX * 4).replace(/\r\n?/g, "\n")) {
     const c = ch.codePointAt(0) ?? 0;
-    if (ch === "\n" || ch === "\t" || c === 0x200d || !hidden(c)) out += ch;
+    if (ch === "\n" || ch === "\t" || joins(c) || !hidden(c)) out += ch;
   }
   const whole = out.split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n{4,}/g, "\n\n\n").replace(/^\n+/, "").trimEnd();
   const text = cutAt(whole, TEXT_MAX).trimEnd();

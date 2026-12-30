@@ -6,6 +6,7 @@
 import { dataFor, firstLine, isLong, titled, tooLong, whenIn, type Dest } from "@mini/sdk/write-down";
 import { actionProvided, isObj } from "./model";
 import type { RemoteAppDescriptor, RemoteSnapshot } from "./protocol";
+import { cutAt } from "./tophone";
 
 export type Keep = Exclude<Dest, "ask">;
 export const KEEPS: readonly Keep[] = ["note", "task", "event"];
@@ -44,7 +45,7 @@ export function keepCall(to: Keep, text: string, now: number, s: Apps, at?: Slot
 const EVENT_TITLE = 120, EVENT_NOTES = 2000;
 function eventWords(text: string): { title: string; notes?: string } {
   const { title, notes } = titled(text);
-  return title.length <= EVENT_TITLE ? { title, ...(notes ? { notes } : {}) } : { title: `${title.slice(0, EVENT_TITLE - 1).trimEnd()}…`, notes: text.trim() };
+  return title.length <= EVENT_TITLE ? { title, ...(notes ? { notes } : {}) } : { title: `${cutAt(title, EVENT_TITLE - 1).trimEnd()}…`, notes: text.trim() };
 }
 const two = (n: number) => String(n).padStart(2, "0");
 const dayOf = (t: number): string => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };

@@ -13,7 +13,7 @@
 // A thought that is only a web address stays that address: it is never cut, capitalised, dated or read for words. When the
 // computer says it can (`can: ["open"]`, its Browser is there), it is offered "Open on your computer" first, and the shell opens it
 // in the Browser once the person has pressed that. An older computer never says so and gets it as a line, as before.
-import { siteOf, webLink } from "./tophone";
+import { oneLine, siteOf, webLink } from "./tophone";
 
 export const SAYLAND_STATUS = "core.sayland";
 export const SAYLAND_VIEW = "sayland";
@@ -49,20 +49,11 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 // ---------------------------------------------------------------- words
 
-/** A control, format or direction-override character: shown as a space, never kept. */
-const hidden = (c: number) => c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069) || c === 0xfeff;
-
 /** A captured line: a web address whole, anything else as `cleanLine` has it. */
 const lineIn = (raw: unknown): string => webLink(raw) ?? cleanLine(raw);
 
 /** Hidden and control characters out, line breaks and runs of space to one space, trimmed, cut to `max`. */
-export function cleanLine(raw: unknown, max = SAY_TEXT_MAX): string {
-  if (typeof raw !== "string") return "";
-  let plain = "";
-  for (const ch of raw) plain += hidden(ch.codePointAt(0) ?? 0) ? " " : ch;
-  const one = plain.replace(/\s+/g, " ").trim();
-  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
-}
+export const cleanLine = (raw: unknown, max = SAY_TEXT_MAX): string => oneLine(raw, max);
 
 const STOP = new Set(["a", "an", "the", "to", "of", "in", "on", "for", "and", "or", "please", "mini", "my", "me", "it", "this", "that", "with", "can", "you", "could", "would", "i", "want", "let", "lets", "s", "now", "up", "some", "from", "into", "at", "by", "is", "be", "just", "about", "add", "put", "note", "remember", "remind", "do", "we", "our", "us", "should", "need", "needs", "get", "two", "new", "line"]);
 const stem = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
