@@ -210,6 +210,18 @@ describe("changing and deleting", () => {
     await type("Title", "Dune Messiah"); await key(await type("Year", "1969"), "Enter"); expect(line("Dune Messiah")).toBe("Book · 1969 · from Ravi");
     await press("Undo"); expect(line("Dune")).toBe("Book · from Ravi");
   });
+  it("saves only what was changed in the form, and leaves what the Agent or another window changed meanwhile", async () => {
+    await seed("Dune book from Ravi"); const id = await idOf("Dune"); await mount(); await press("Dune"); await press("More for Dune"); await press("Edit");
+    await type("Who made it", "Frank Herbert");
+    await run("watchread.update.v1", { id, lists: ["Book club"], where: "Library", year: 1965 }); await send("storage.changed", { appId: "dev.mini.watchread", workspace: "local:ws_1", key: "w:x" });
+    await press("Save changes");
+    expect((await run<{ titles: unknown[] }>("watchread.list.v1", {})).titles[0]).toMatchObject({ name: "Dune", by: "Frank Herbert", from: "Ravi", lists: ["Book club"], where: "Library", year: 1965 });
+  });
+  it("still says when it would be finished before it was started", async () => {
+    await seed("Dune book"); await run("watchread.move.v1", { name: "dune", to: "underway", on: "2026-12-10" }); await run("watchread.move.v1", { name: "dune", to: "finished", on: "2026-12-20" });
+    await mount(); await press("Finished"); await press("Dune"); await press("More for Dune"); await press("Edit"); await type("Finished on", "2026-12-01"); await press("Save changes");
+    expect(top()?.textContent).toContain("It cannot be finished before the day you started");
+  });
   it("deletes, the keyboard goes to the next row, and it can come back later too", async () => {
     await seed("Heat film\nDune book\nEmma book"); await mount();
     await press("Dune"); await press("More for Dune"); await press("Delete"); await settle(30);

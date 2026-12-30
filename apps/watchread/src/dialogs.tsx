@@ -14,15 +14,19 @@ import type { Dates, Deleted, Details } from "./worker";
 export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; usual: Usual; today: string; onSave: (fields: Details & Dates) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row)), [began, setBegan] = useState(row.began ?? ""), [ended, setEnded] = useState(row.ended ?? "");
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [error, setError] = useState("");
+  const start = useRef({ draft, began, ended });
   const kept = useKeptForm(mini, `edit:${row.id}`, row.name, { draft, began, ended }, (v) => { setDraft((d) => ({ ...d, ...v.draft })); setBegan(v.began); setEnded(v.ended); });
   const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(0); setError(""); };
   async function save() {
     if (busy) return;
     if (!draft.name.trim()) { setMissing((n) => n + 1); return; }
     setBusy(true); setError("");
-    // Notes are written on the title's page.
-    const { notes: _notes, ...fields } = fieldsOf(draft);
-    try { await onSave({ ...fields, ...(row.state === "waiting" ? {} : { began }), ...(row.state === "finished" ? { ended } : {}) }); } catch (e) { setError(explain(e)); setBusy(false); }
+    // Only what was changed here: the rest may have been changed elsewhere while this was open. The year goes with the day it comes out,
+    // and the two dates go together, for each is checked by the other. Notes and lists are kept on the title's page.
+    const { notes: _notes, lists: _lists, ...all } = fieldsOf(draft), was = fieldsOf(start.current.draft), newOut = all.out !== was.out;
+    const fields: Details = Object.fromEntries(Object.entries(all).filter(([k, v]) => v !== was[k as keyof typeof was] || (k === "year" && newOut)));
+    const dated = began !== start.current.began || ended !== start.current.ended;
+    try { await onSave({ ...fields, ...(dated && row.state !== "waiting" ? { began } : {}), ...(dated && row.state === "finished" ? { ended } : {}) }); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
     <Dialog title="Edit title" width={500} typed={[draft, began, ended]} onClose={onClose}
