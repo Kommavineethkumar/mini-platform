@@ -17,6 +17,7 @@ use std::sync::Mutex;
 use tao::event_loop::EventLoopProxy;
 
 use crate::app::UserEvent;
+use crate::geometry::PageCorners;
 
 pub(crate) const EVENTFLAG_SHIFT_DOWN: u32 = 1 << 1;
 pub(crate) const EVENTFLAG_CONTROL_DOWN: u32 = 1 << 2;
@@ -324,7 +325,7 @@ pub(crate) enum CefUiCmd {
     SetBounds {
         id: String,
         bounds: (f64, f64, f64, f64),
-        radius: f64,
+        corners: PageCorners,
     },
     SetVisible {
         id: String,
@@ -395,7 +396,7 @@ impl CefSurfacePresenter for DesktopCefPresenter {
             .proxy
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .send_event(UserEvent::CefCmd(CefUiCmd::SetBounds { id: id.to_owned(), bounds, radius }));
+            .send_event(UserEvent::CefCmd(CefUiCmd::SetBounds { id: id.to_owned(), bounds, corners: PageCorners::bottom(radius) }));
     }
 
     fn set_visible(&self, id: &str, visible: bool) {
@@ -488,6 +489,7 @@ mod sleeping;
 #[cfg(target_os = "macos")]
 pub(crate) mod mac_impl {
     use super::{
+        PageCorners,
         cef_modifiers, classify_cmd_shortcut, ime_json, key_chars, macos_vk, modifier_vk, page_first_chord_packets, plan_key,
         CefTxMsg, CefUiCmd, CmdChord, ImeEvent, ImeSend, KeyAs, EVENTFLAG_LEFT_MOUSE_BUTTON, EVENTFLAG_RIGHT_MOUSE_BUTTON,
     };
@@ -1523,7 +1525,7 @@ pub(crate) mod mac_impl {
             let _: () = msg_send![layer, setBounds: NSRect::new(NSPoint::new(0.0, 0.0), size)];
         }
 
-        fn apply_bounds(s: &MountedSurface, bounds: (f64, f64, f64, f64), radius: f64, sliding: bool) {
+        fn apply_bounds(s: &MountedSurface, bounds: (f64, f64, f64, f64), corners: PageCorners, sliding: bool) {
             let Some(parent) = (unsafe { s.view.superview() }) else { return };
             let (x, y, bw, bh) = appkit_rect(bounds, parent.bounds().size.height, parent.isFlipped());
             objc2_quartz_core::CATransaction::begin();
@@ -1547,7 +1549,7 @@ pub(crate) mod mac_impl {
                 unsafe {
                     let layer = &*active.layer;
                     Self::layout_page(layer, host, bw);
-                    let _: () = msg_send![layer, setCornerRadius: radius];
+                    crate::macos::round_layer(layer, corners);
                     if let Some(frame) = staged {
                         active.present(frame);
                     } else if let Some([u, v, w, h]) = fallback {
@@ -1576,14 +1578,14 @@ pub(crate) mod mac_impl {
 
         fn shell_painted(&mut self, id: &str, ticket: u64) {
             let Some(s) = self.by_id.get_mut(id) else { return };
-            if let Some((bounds, radius)) = s.reveal.painted(ticket) {
-                self.set_bounds_from_ipc(id, bounds, radius, crate::ipc::PagePlacement::Commit);
+            if let Some((bounds, corners)) = s.reveal.painted(ticket) {
+                self.set_bounds_from_ipc(id, bounds, corners, crate::ipc::PagePlacement::Commit);
             }
         }
 
         /// Direct IPC fast-path for `ShellIpc::WebviewBounds`: moves/resizes `MiniCefView` and sends a zero-alloc
         /// 32-byte `CEF_BIN_RESIZE` packet directly over the Unix socket ONLY when logical width/height changed.
-        pub fn set_bounds_from_ipc(&mut self, id: &str, bounds: (f64, f64, f64, f64), radius: f64, phase: crate::ipc::PagePlacement) {
+        pub fn set_bounds_from_ipc(&mut self, id: &str, bounds: (f64, f64, f64, f64), corners: PageCorners, phase: crate::ipc::PagePlacement) {
             use crate::ipc::PagePlacement;
             let Some(s) = self.by_id.get_mut(id) else { return };
             if matches!(phase, PagePlacement::Preflight(_) | PagePlacement::Prepare) {
@@ -1599,10 +1601,10 @@ pub(crate) mod mac_impl {
                     }
                 });
             } else {
-                if phase == PagePlacement::Commit && s.reveal.defer(bounds, radius) { return; }
+                if phase == PagePlacement::Commit && s.reveal.defer(bounds, corners) { return; }
                 s.reveal.cancel();
                 s.bounds = bounds;
-                Self::apply_bounds(s, bounds, radius, phase == PagePlacement::Slide);
+                Self::apply_bounds(s, bounds, corners, phase == PagePlacement::Slide);
                 Self::sync_visible_rect(id, s);
             }
             // A zero or sliver pane (minimized, off-stage) keeps the engine at its last real size.
@@ -1713,7 +1715,7 @@ pub(crate) mod mac_impl {
                     Self::sync_visible_rect(&id, &surf);
                     self.by_id.insert(id, surf);
                 }
-                CefUiCmd::SetBounds { id, bounds, radius } => {
+                CefUiCmd::SetBounds { id, bounds, corners } => {
                     let Some(s) = self.by_id.get_mut(&id) else { return };
                     s.reveal.cancel();
                     s.bounds = bounds;
@@ -1721,7 +1723,7 @@ pub(crate) mod mac_impl {
                         s.last_w = w;
                         s.last_h = h;
                     }
-                    Self::apply_bounds(s, bounds, radius, false);
+                    Self::apply_bounds(s, bounds, corners, false);
                     Self::sync_visible_rect(&id, s);
                 }
                 CefUiCmd::SetVisible { id, visible } => {
@@ -1787,14 +1789,14 @@ pub(crate) mod mac_impl {
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) mod mac_impl {
-    use super::CefUiCmd;
+    use super::{CefUiCmd, PageCorners};
     use tao::window::Window;
 
     #[derive(Default)]
     pub struct CefViews;
 
     impl CefViews {
-        pub fn set_bounds_from_ipc(&mut self, _id: &str, _bounds: (f64, f64, f64, f64), _radius: f64, _phase: crate::ipc::PagePlacement) {}
+        pub fn set_bounds_from_ipc(&mut self, _id: &str, _bounds: (f64, f64, f64, f64), _corners: PageCorners, _phase: crate::ipc::PagePlacement) {}
         pub fn handle_cmd(&mut self, _cmd: CefUiCmd, _win: Option<std::rc::Rc<Window>>) {}
     }
 }

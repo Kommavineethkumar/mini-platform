@@ -16,7 +16,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { leaveRow } from "./exit";
 import { carry, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
-import { lift, namedGround } from "./lift";
+import { namedGround } from "./lift";
 import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
@@ -42,6 +42,19 @@ export function beforeUnfold(fold: HTMLElement, open: boolean): Unfold | null {
     places([...(head ? [head] : []), ...beside(fold)], stood);
   }
   return { fold, open, at: now(), stood, read: slidesBegun() };
+}
+
+/**
+ * Pure: the clip of something that opens at `top` to `bottom` while what stands under it goes down from `from` to `to`, as keyframes over
+ * the way of that slide (played with its duration and easing). Its lower edge is where the thing above which it opens is drawn, so the
+ * words of the two never cross, and nothing has to be painted between them: on a sidebar that is seen through there is no colour for it.
+ * Null when they do not meet. The other sides stay open for a ring or a shadow.
+ */
+export function uncover(top: number, bottom: number, from: number, to: number): Keyframe[] | null {
+  if (to <= from || from >= bottom || bottom <= top) return null;
+  const at = (p: number): Keyframe => ({ offset: p, clipPath: `inset(-4px -4px ${Math.min(Math.max(bottom - (from + (to - from) * p), 0), bottom - top)}px -4px)` });
+  const begins = Math.max(0, (top - from) / (to - from)), ends = Math.min(1, (bottom - from) / (to - from));
+  return [...new Set([0, begins, ends, 1])].map(at);
 }
 
 /** Bring the page from where `was` found it to where it is now that the fold is open, or closed. `content`: what it opened. */
@@ -87,14 +100,21 @@ export function afterUnfold(was: Unfold, content: readonly HTMLElement[]): void 
     const by = dy > 0 ? dy - over : dy;
     if (Math.abs(by) < 0.5) continue;
     carry(el, top, by, was.read);
-    // In a list that names its ground, a heading on its way down covers the words that come up where it still stands.
-    slide(el, 0, by, { duration, easing }, by < 0 && shown.length && namedGround(el) ? lift(el) : undefined);
+    slide(el, 0, by, { duration, easing });
   }
   // What opened waits a beat when something has to leave its place first, so words do not cross.
   const delay = slides.length ? toMs(token("--dur-fast", ""), 70) : 0;
   const drop = `translateY(-${token("--motion-shift", "6px")})`;
+  // In a list that names its ground, what opens is seen only as far as what it pushes has gone: their words do not cross.
+  const down = slides.filter((s) => s.dy < 0);
   for (const el of shown) {
-    if (full) play(el, [{ opacity: 0, transform: drop }, { opacity: 1, transform: "none" }], { duration, easing, delay, fill: "backwards" });
+    let clip: Animation | undefined;
+    if (full && down.length && namedGround(el)) {
+      const r = el.getBoundingClientRect(), next = down.filter((s) => s.top >= r.bottom - 1).sort((a, b) => a.top - b.top)[0];
+      const frames = next && uncover(r.top, r.bottom, next.top + next.dy, next.top);
+      if (frames) try { clip = el.animate(frames, { duration, easing }); } catch { /* it is simply there */ }
+    }
+    if (full) play(el, [{ opacity: 0, transform: drop }, { opacity: 1, transform: "none" }], { duration, easing, delay, fill: "backwards" }, () => clip?.cancel());
     else play(el, [{ opacity: 0 }, { opacity: 1 }], { duration, easing });
   }
   // Something set in another place of the row fades in there; the heading that was just pressed does not wait.

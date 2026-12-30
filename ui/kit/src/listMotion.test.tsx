@@ -168,6 +168,16 @@ describe("useListMotion", () => {
     expect(c.getAttribute("style") ?? "").toBe("");
   });
 
+  it("on a ground that is seen through, a row that overtakes the others fades in at its new place: no colour covers what it would pass", () => {
+    const list = document.head.appendChild(document.createElement("style"));
+    list.textContent = "li { --list-ground: none; }";
+    show(["a", "b", "c", "d"]); press(); show(["c", "a", "b", "d"]);
+    expect(of("c")[0]?.frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    expect(root.querySelector("#c")?.getAttribute("style") ?? "").not.toMatch(/background|z-index/);
+    expect(of("a")[0]?.frames[0]).toEqual({ transform: "translate(0px, -40px)" });
+    list.remove();
+  });
+
   it("stays still when the person did nothing here: a sync, an agent, another window", () => {
     show(["a", "b", "c"]); show(["a", "c"]);
     expect(played).toEqual([]);

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
-import { useOverlayHold, useOverlayReady } from "./overlay";
+import { useOverlayAtOnce, useOverlayHold, useOverlayReady } from "./overlay";
 import { HeatPick } from "./heatPick";
 import { useIconChange } from "./iconChange";
 import { DateInput } from "./dateBox";
@@ -1470,6 +1470,7 @@ function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Men
   useLayoutEffect(() => { const el = ref.current; return () => { if (el) groundBack(el); }; }, []);
   useExit(ref);
   useQuietTitles();
+  useOverlayAtOnce(ref);
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }
     : role === "dialog" ? { first: ["[autofocus]", "input,select,textarea"], restore: false, trap: modal, keep: !ownPlace }

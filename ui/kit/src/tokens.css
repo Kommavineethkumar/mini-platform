@@ -739,6 +739,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
   background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }
+/* Over a native page: whole in the step that makes room for it (overlay.ts, useOverlayAtOnce). */
+.mini-menu[data-at-once] { animation: none; }
 /* The tooltip (tooltip.css) is above every pop-up an icon button can sit in: menus and collab pop-overs 70, toasts 80, Circle it's prompt 85, Glide 86.
    Below the lock screen (1000), which has no icon buttons. The rest of its rules are in tooltip.css. */
 .mini-tooltip, .mini-hovercard { z-index: var(--z-tooltip); }

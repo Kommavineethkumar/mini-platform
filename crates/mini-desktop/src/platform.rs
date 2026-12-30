@@ -21,6 +21,15 @@ pub(crate) use macos::Mac as Current;
 #[cfg(windows)]
 pub(crate) use windows::Windows as Current;
 
+/// Whether this system draws its windows with the large corner: 16 points for a window without a toolbar, since macOS 26 (10
+/// before it). The shell then gives its page card the corner that runs beside the window's (`html.mini-round`, styles.css).
+pub(crate) fn round_windows() -> bool {
+    #[cfg(target_os = "macos")]
+    return objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion >= 26;
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 /// Defaults are Tao operations shared by all platforms. Overrides own the native exceptions.
 pub(crate) trait Backend: Sized {
     const ENGINE: Engine;

@@ -17,8 +17,10 @@ export function lift(el: HTMLElement): () => void {
   const cs = getComputedStyle(el);
   if (cs.position === "static") el.style.position = "relative";
   el.style.zIndex = "1";
-  // On a plane that is not drawn as a plain fill (a tinted or clear sidebar) the list says what stands for it.
-  const under = cs.getPropertyValue("--list-ground").trim() || ground(el);
+  // On a plane that is not drawn as a plain fill (a tinted sidebar) the list says what stands for it. On one that is seen through
+  // nothing can stand for it: any colour would be a patch on the glass.
+  const named = cs.getPropertyValue("--list-ground").trim();
+  const under = named === CLEAR ? null : named || ground(el);
   if (under && cs.backgroundImage === "none") {
     const own = cs.backgroundColor;
     // Rows ease their hover colour; the cover must be there, and gone, in one frame or words show through and the row blinks.
@@ -32,5 +34,9 @@ export function lift(el: HTMLElement): () => void {
   };
 }
 
+/** What a list says of a ground that is seen through (the wallpaper behind a glass window): no colour covers words there. */
+const CLEAR = "none";
 /** The ground a list names for its rows, "" where it names none (`--list-ground`). */
 export const namedGround = (el: Element): string => getComputedStyle(el).getPropertyValue("--list-ground").trim();
+/** Whether the list says that its ground is seen through, so a row cannot cover the words it passes. */
+export const clearGround = (el: Element): boolean => namedGround(el) === CLEAR;

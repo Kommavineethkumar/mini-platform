@@ -13,6 +13,10 @@ function Overlay({ reason }: { reason: string }) {
   useOverlayHold(reason);
   return h("div", { "data-ready": String(useOverlayReady()) });
 }
+/** A native page on screen: with none there is nothing to wait for. */
+const page = document.createElement("iframe");
+page.setAttribute("data-native", "");
+page.getBoundingClientRect = () => ({ left: 250, top: 48, width: 900, height: 700, right: 1150, bottom: 748, x: 250, y: 48, toJSON: () => ({}) }) as DOMRect;
 const ready = () => root.firstElementChild?.getAttribute("data-ready");
 
 beforeEach(() => {
@@ -20,11 +24,13 @@ beforeEach(() => {
   vi.stubGlobal("__MINI__", { desktop: true });
   vi.stubGlobal("ipc", { postMessage: (message: string) => sent.push(JSON.parse(message)) });
   installOcclusion();
+  document.body.append(page);
   sent.length = 0;
 });
 afterEach(() => {
   act(() => render(null, root));
   vi.advanceTimersByTime(RELEASE_DELAY_MS);
+  page.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -93,4 +99,10 @@ it("ignores hide after release and still supports a legacy desktop without hide 
   expect(ready()).toBe("true");
   expect(sent).toContainEqual({ type: "occlusionPainted", seq: 15 });
   receiveOcclusion({ seq: 15, pages: [], done: true });
+});
+
+it("does not wait where no native page is on screen", async () => {
+  page.remove();
+  act(() => render(h(Overlay, { reason: "menu" }), root));
+  expect(ready()).toBe("true");
 });

@@ -66,6 +66,21 @@ export function useOverlayReady(capMs = OVERLAY_READY_CAP_MS): boolean {
   return ok;
 }
 
+/** Whether a menu that opens now is shown whole at once (the host is making room for it in a native page). */
+let atOnce: (() => boolean) | null = null;
+/** Install (or with `null` remove) that answer. */
+export function setOverlayAtOnce(fn: (() => boolean) | null): void {
+  atOnce = fn;
+}
+/**
+ * The room a host makes in a native page is there in one step, with no fade of its own: a menu that fades in shows the dark
+ * ground of that room first, and is whole over the page later than beside it. So such a menu has no entrance.
+ * Declare it after `useOverlayHold`, which is what the host's answer goes by.
+ */
+export function useOverlayAtOnce(ref: { readonly current: HTMLElement | null }): void {
+  useLayoutEffect(() => { if (atOnce?.()) ref.current?.setAttribute("data-at-once", ""); }, []);
+}
+
 // ---------------------------------------------------------------- where an overlay box is (for a host's mask)
 
 /** A box in viewport CSS px. */
@@ -143,7 +158,7 @@ export const OVERLAY_FRAME_MS = 16;
  * Calls `fn` once on the next animation frame, or after `OVERLAY_FRAME_MS` if no frame comes first. Returns the cancel
  * function. `win` defaults to the global window.
  */
-export function nextOverlayFrame(fn: () => void, win: (Window & typeof globalThis) | null | undefined = typeof window === "undefined" ? undefined : window): () => void {
+export function nextOverlayFrame(fn: () => void, win: (Window & typeof globalThis) | null | undefined = typeof window === "undefined" ? undefined : window, capMs = OVERLAY_FRAME_MS): () => void {
   let done = false;
   let raf = 0;
   const run = () => {
@@ -153,7 +168,18 @@ export function nextOverlayFrame(fn: () => void, win: (Window & typeof globalThi
     if (raf) win?.cancelAnimationFrame?.(raf);
     fn();
   };
-  const timer = setTimeout(run, OVERLAY_FRAME_MS);
+  const timer = setTimeout(run, capMs);
   if (typeof win?.requestAnimationFrame === "function") raf = win.requestAnimationFrame(run);
   return () => { if (done) return; done = true; clearTimeout(timer); if (raf) win?.cancelAnimationFrame?.(raf); };
+}
+
+/** A frame that draws something new can be a slow one, and must be waited for; only a webview that draws no frames at all is not. */
+const OVERLAY_DRAWN_CAP_MS = 50;
+/** Run once the next frame has been drawn: room made in a native page for an overlay before that would show with nothing in it yet. */
+export function afterOverlayFrame(fn: () => void): () => void {
+  let cancel = nextOverlayFrame(() => {
+    const t = setTimeout(fn, 0);
+    cancel = () => clearTimeout(t);
+  }, undefined, OVERLAY_DRAWN_CAP_MS);
+  return () => cancel();
 }

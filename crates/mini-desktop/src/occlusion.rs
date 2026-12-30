@@ -286,6 +286,21 @@ impl Occlusion {
         self.start_capturing(gen, visible, now)
     }
 
+    /// [`Occlusion::on`] from a shell that says where its overlays are already. The lift then starts with them, so the
+    /// pages make room for a menu in the step that lifts it, not after the shell has heard of the lift and answered.
+    pub fn on_over(&mut self, visible: Vec<String>, lift: bool, over: Option<Region>, now: Instant) -> Vec<Effect> {
+        let mut fx = self.on(visible, lift, now);
+        if let (State::Lifted { region, .. }, Some(over)) = (&mut self.state, over) {
+            if *region != over {
+                *region = over;
+                if !fx.iter().any(|e| matches!(e, Effect::Lift { .. })) {
+                    fx.push(Effect::Region);
+                }
+            }
+        }
+        fx
+    }
+
     /// Only small boxes (a toast) hold occlusion now, over pages that are hidden. A page the app showed meanwhile has no
     /// picture, so its place would stay empty for as long as the box is up: show the pages and take new pictures. Each
     /// page is asked for once, so one that gives no picture does not make them come and go.
@@ -540,6 +555,26 @@ mod tests {
         assert_eq!(o.on(vec!["a".into()], true, t0), vec![Effect::Snapshot { gen: 1, ids: vec!["a".into()] }]);
         assert!(!o.lifted() && o.lift_region().is_none());
         assert!(o.region(1, region(&[Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }], false)).is_empty());
+    }
+
+    #[test]
+    fn a_lift_starts_with_the_overlays_that_came_with_the_hold() {
+        let t0 = Instant::now();
+        let mut o = Occlusion::with_mode(Mode::Lift);
+        let menu = region(&[rect(10.0, 10.0, 200.0, 80.0)], true);
+        assert_eq!(o.on_over(vec!["a".into()], true, Some(menu.clone()), t0), vec![Effect::Lift { gen: 1 }]);
+        assert_eq!(o.lift_region(), Some(&menu), "known before the window is asked to lift");
+        // The same boxes again (the shell reports them once it hears of the lift), and a beat with none, change nothing.
+        assert!(o.region(1, menu.clone()).is_empty());
+        assert!(o.on_over(vec!["a".into()], true, None, t0).is_empty() && o.lift_region() == Some(&menu));
+        // A second overlay that joins with the next message.
+        let two = region(&[rect(10.0, 10.0, 200.0, 80.0), rect(300.0, 10.0, 50.0, 50.0)], true);
+        assert_eq!(o.on_over(vec!["a".into()], true, Some(two.clone()), t0), vec![Effect::Region]);
+        assert_eq!(o.lift_region(), Some(&two));
+        // Pictures have no region to keep.
+        let mut s = Occlusion::new();
+        assert_eq!(s.on_over(vec!["a".into()], true, Some(two), t0), vec![Effect::Snapshot { gen: 1, ids: vec!["a".into()] }]);
+        assert!(s.lift_region().is_none());
     }
 
     #[test]

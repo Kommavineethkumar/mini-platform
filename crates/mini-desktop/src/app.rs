@@ -1059,7 +1059,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 tracing::debug!("could not open a link: {}", e.message);
                             }
                         }
-                        ShellIpc::Occlude { on, lift, backdrop } => native.occlude(&win, on, lift, backdrop),
+                        ShellIpc::Occlude { on, lift, backdrop, region } => native.occlude(&win, on, lift, backdrop, region),
                         ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(&win, seq),
                         ShellIpc::OverlayRects { seq, region } => native.overlay_region(&win, seq, region),
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
@@ -1233,10 +1233,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             }
                         }
                         ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
-                        ShellIpc::WebviewBounds { id, view_instance, bounds, radius, phase } => {
+                        ShellIpc::WebviewBounds { id, view_instance, bounds, corners, phase } => {
                             if id.starts_with("cef_") {
                                 let wb = native.to_window_bounds(&win, bounds);
-                                cef_views.set_bounds_from_ipc(&id, wb, radius.unwrap_or(0.0), phase);
+                                // The radius is in the shell's pixels, as the bounds were.
+                                cef_views.set_bounds_from_ipc(&id, wb, corners.unwrap_or_default().scaled(wb.2 / bounds.w), phase);
                                 native.cef_pages_changed();
                                 #[cfg(target_os = "macos")]
                                 if let crate::ipc::PagePlacement::Preflight(ticket) = phase {
@@ -1255,7 +1256,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                     }
                                 }
                             } else {
-                                native.place_from_ipc(&win, &id, &view_instance, bounds, radius);
+                                native.place_from_ipc(&win, &id, &view_instance, bounds, corners);
                             }
                         }
                         ShellIpc::WebviewSlide { from_x, to_x, duration_ms, hold } => native.slide_pages_in_window(&win, from_x, to_x, duration_ms, hold),

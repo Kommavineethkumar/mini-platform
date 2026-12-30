@@ -1,5 +1,6 @@
 //! Owned browser commands, child page lifetime, layout and downloads.
 use super::*;
+use crate::geometry::PageCorners;
 
 impl Native {
     pub(super) fn note_url(&self, id: &str, url: &str) {
@@ -188,7 +189,7 @@ impl Native {
             }
             NativeCmd::SetBounds { id, bounds, radius } => {
                 self.place(&id, bounds)?;
-                self.round_page(&id, radius);
+                self.round_page(&id, PageCorners::bottom(radius));
                 Ok(json!({}))
             }
             NativeCmd::SetMuted { id, muted } => {
@@ -273,21 +274,22 @@ impl Native {
         }
     }
 
-    /// Round the page's bottom two corners (`radius` in shell CSS pixels, scaled by the shell zoom like the bounds).
+    /// Round the page's corners (their radius in shell CSS pixels, scaled by the shell zoom like the bounds).
     /// macOS only: Windows and Linux pages stay square and ignore it.
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-    fn round_page(&mut self, id: &str, radius: f64) {
+    fn round_page(&mut self, id: &str, corners: PageCorners) {
         #[cfg(target_os = "macos")]
         {
             let zoom = self.children.get(id).and_then(|c| self.windows.get(&c.window)).map_or(1.0, |w| w.viewport.zoom);
-            let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
-            let scaled = if radius.is_finite() { (radius * zoom).max(0.0) } else { 0.0 };
+            let scaled = corners.scaled(zoom);
             if let Some(c) = self.children.get_mut(id) {
-                if c.last_radius.is_some_and(|prev| (prev - scaled).abs() < 0.01) {
+                if c.last_corners == Some(scaled) {
                     return;
                 }
-                c.last_radius = Some(scaled);
-                c.container.set_bottom_radius(scaled);
+                c.last_corners = Some(scaled);
+                if let Some(layer) = c.container.layer() {
+                    crate::macos::round_layer(&layer, scaled);
+                }
             }
         }
     }
@@ -348,14 +350,14 @@ impl Native {
     }
 
     /// Direct IPC fast-path for `webview.bounds`: verifies that `view_instance` owns `id` in `win`, then places
-    /// the native container and updates its bottom radius on the main thread with zero HTTP overhead.
-    pub fn place_from_ipc(&mut self, win: &str, id: &str, view_instance: &str, bounds: Bounds, radius: Option<f64>) {
+    /// the native container and updates its corners on the main thread with zero HTTP overhead.
+    pub fn place_from_ipc(&mut self, win: &str, id: &str, view_instance: &str, bounds: Bounds, corners: Option<PageCorners>) {
         if !self.registry.owns_in_window(id, view_instance, win) {
             return;
         }
         let _ = self.place(id, bounds);
-        if let Some(r) = radius {
-            self.round_page(id, r);
+        if let Some(corners) = corners {
+            self.round_page(id, corners);
         }
     }
 
@@ -697,7 +699,7 @@ impl Native {
             bounds,
             last_target: None,
             last_window_height: 0.0,
-            last_radius: None,
+            last_corners: None,
             last_native_visible: std::cell::Cell::new(Some(shown)),
         };
         apply_policy(&child, third_party.unwrap_or_else(|| shared.policy(store)), Box::new(|_| {}));

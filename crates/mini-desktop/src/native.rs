@@ -292,9 +292,9 @@ struct Child {
     last_target: Option<Bounds>,
     /// Window logical height when `last_target` was applied (macOS AppKit bottom-left Y depends on window height).
     last_window_height: f64,
-    /// Last bottom corner radius (in scaled points) applied to the native container (macOS).
+    /// Last corners (in scaled points) applied to the native container (macOS).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    last_radius: Option<f64>,
+    last_corners: Option<geometry::PageCorners>,
     /// Last native visibility applied to the OS webview, to skip redundant IPC on repeated show/hide calls.
     last_native_visible: std::cell::Cell<Option<bool>>,
 }

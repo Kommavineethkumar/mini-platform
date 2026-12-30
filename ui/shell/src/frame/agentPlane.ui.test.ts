@@ -215,6 +215,11 @@ describe("the plane's CSS", () => {
     expect(css).toMatch(/\.panes:has\(> \.pane\[data-plane\]\) > \.pane\[data-plane-edge\] \{[^}]*border-top-right-radius: var\(--pane-r\)/);
     expect(css).toMatch(/\.panes:has\(> \.pane\[data-plane\]\) > \.grip\.v\[data-plane-grip\]:not\(:hover, :focus-visible, \.on\)::before \{ background: transparent; \}/);
   });
+  it("rounds the outer corners of the card and the panel together, and keeps the seam between them straight", () => {
+    expect(css).toMatch(/\.panes:has\(> \.pane\[data-plane\]\) > \.pane\[data-pos="first"\] \{ border-top-left-radius: var\(--stage-r\); \}/);
+    expect(css).toMatch(/\.panes > \.pane\[data-plane\] \{ border-top-right-radius: var\(--stage-r\); \}/);
+    expect(css).toMatch(/:has\(> \.main \.panes > \.pane\[data-plane\]\)::before \{ border-radius: var\(--stage-r\) 0 0 var\(--stage-r\); \}/);
+  });
   it("draws the shell's header strip under the merged frame, with the body and frame host clear over it", () => {
     expect(css).toMatch(/\.pane > \.phead\.phead-under \{ position: absolute; left: 0; right: 0; top: 0;[^}]*height: max\(36px, var\(--hit\)\);/);
     expect(css).toMatch(/\.pane\[data-merged\] > \.pbody \{ background: transparent; \}/);
