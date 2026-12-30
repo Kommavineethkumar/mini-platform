@@ -81,6 +81,13 @@ describe("saved steps", () => {
     await expect(undo(one.undo)).rejects.toThrow("“Guest list” was changed again since, so it was left as it is.");
     expect((await run("texttools.sets.list.v1", {})).sets[0]?.steps).toHaveLength(3);
   });
+  it("says that they are gone when they were deleted in another window before a new name or new steps came", async () => {
+    const { set } = await run("texttools.sets.save.v1", { name: "Guest list", steps });
+    await run("texttools.sets.delete.v1", { id: set.id });
+    await expect(run("texttools.sets.save.v1", { id: set.id, name: "Guests" })).rejects.toMatchObject({ code: "not_found", message: "These steps are not saved any more." });
+    await expect(run("texttools.sets.save.v1", { id: set.id, steps })).rejects.toMatchObject({ code: "not_found", message: "These steps are not saved any more." });
+    expect(host.kv.size).toBe(0);
+  });
   it("says what is wrong", async () => {
     await run("texttools.sets.save.v1", { name: "One", steps }); await run("texttools.sets.save.v1", { name: "One more", steps });
     await expect(run("texttools.sets.save.v1", { name: "ONE", steps })).rejects.toThrow("You already have steps called “One”.");

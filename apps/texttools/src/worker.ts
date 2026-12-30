@@ -86,7 +86,8 @@ export default defineWorker<Actions>({
   /** With an id it changes that one, and only what is given; one that was deleted comes back whole, which is how a delete is undone. */
   async "texttools.sets.save.v1"(input, ctx) {
     const all = await setsOf(ctx), id = typeof input?.id === "string" && /^[a-z\d]{4,40}$/.test(input.id) ? input.id : "", old = id ? all.find((s) => s.id === id) : undefined;
-    if (input?.id && !id) throw new Refusal("These steps are not saved any more.", "not_found");
+    // One that is gone comes back only whole; a new name or new steps alone were meant for what is not there.
+    if (input?.id && (!id || (!old && (input.name === undefined || input.steps === undefined)))) throw new Refusal("These steps are not saved any more.", "not_found");
     if (old && !isStill(input?.expected, { name: old.name, steps: old.steps })) throw new Refusal(`“${old.name}” was changed again since, so it was left as it is.`, "conflict");
     const name = input?.name === undefined && old ? old.name : cleanName(input?.name), steps = input?.steps === undefined && old ? old.steps : stepsIn(input?.steps);
     if (!steps.length) throw new Refusal("Give at least one step to save.");
