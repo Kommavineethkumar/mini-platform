@@ -42,6 +42,35 @@ export function diffLines(before: string, after: string): LineRow[] {
   return rows;
 }
 
+/**
+ * `before` turned into `after`, whole lines at a time and only the ones that differ, for an open document: what stands in the
+ * other lines (the cursor, the places Undo puts text back) stays where it is. Places are in `before` with "\n" for every line end.
+ */
+export function lineChanges(before: string, after: string): { from: number; to: number; insert: string }[] {
+  const out: { from: number; to: number; insert: string }[] = [], a = splitLines(before), b = splitLines(after);
+  if (a.length === b.length && a.every((line, i) => line === b[i])) return out;
+  // The last line has no break of its own, so a break counts with the line after it, and the first line is handled as if one came before.
+  let at = -1, open: { from: number; to: number; add: string[] } | null = null;
+  const end = a.reduce((n, line) => n + line.length + 1, -1);
+  const shut = () => {
+    if (!open) return;
+    let { from, to } = open, insert = open.add.map((line) => `\n${line}`).join("");
+    if (from < 0) { // at the very top: the break goes with the line before it instead
+      from = 0;
+      if (to < end) { to = Math.max(0, to + 1); insert = insert && `${insert.slice(1)}\n`; } else { insert = insert.slice(1); }
+    }
+    out.push({ from, to, insert });
+    open = null;
+  };
+  for (const r of diffLines(before, after)) {
+    if (r.kind === "ctx") { shut(); at += r.text.length + 1; continue; }
+    open ??= { from: at, to: at, add: [] };
+    if (r.kind === "del") { at += r.text.length + 1; open.to = at; } else open.add.push(r.text);
+  }
+  shut();
+  return out;
+}
+
 export function diffStats(rows: DiffRow[]): { added: number; removed: number } {
   let added = 0, removed = 0;
   for (const r of rows) { if (r.kind === "add") added++; else if (r.kind === "del") removed++; }

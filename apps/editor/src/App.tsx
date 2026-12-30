@@ -10,7 +10,7 @@ import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/se
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { fileRequest, fileToTask } from "./sendTo";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
-import { checkpointShown, collapse, diffLines, diffStats, diskShown, parseUnified, type DiffRow } from "./diff";
+import { checkpointShown, collapse, diffLines, diffStats, diskShown, lineChanges, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage } from "./drafts";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaved } from "./saved";
@@ -1482,7 +1482,7 @@ export function App() {
     const reviewedBase = saved.current.get(path);
     if (!unlessEdited && (!reviewedDraft || saves.current.has(path))) return;
     try {
-      const [text, st] = await Promise.all([fsx.read(path), fsx.stat(path)]);
+      const st = await fsx.stat(path), text = await fsx.read(path); // in this order: a write in between is found by the next look
       if (!live(seq)) return;
       const cur = states.current.get(path), core = loadedEditorCore(); if (!cur || !core) return;
       if (unlessEdited && isEdited(path)) { patchTab(path, { external: true, mtime: st.mtime }); return; }
@@ -1492,14 +1492,18 @@ export function App() {
         if (isActive) mini.ui.toast("Kept your newer edits. Review your draft before discarding it again.");
         return;
       }
-      const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: core.Transaction.addToHistory.of(false) });
-      saved.current.set(path, tr.state.doc);
+      // Only the lines that differ are replaced, so the cursor and what Undo still holds stay with the text they belong to.
+      // Edits given up on a press are a step of their own, which Undo and the line's button take back.
+      const was = base.doc.toString(), given = !unlessEdited && isEdited(path);
+      const tr = base.update({ changes: lineChanges(was, text), annotations: given ? core.isolateHistory.of("full") : core.Transaction.addToHistory.of(false) });
+      saved.current.set(path, tr.state.doc); noteEnding(path, text);
       if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
       changes.begin(path, tr.state.doc); // what came from the disk is the new starting point
       indents.now()?.again(path, tr.state.doc.toString(), desks.tab(path)?.lang ?? null);
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
+      if (given && isActive) { givenUp.current = { path, text: was }; mini.ui.toast(`${basename(path)} is as it is on the disk`, EDITS_BACK); }
       if (pinsRef.current.has(path)) void act.current.refreshPlaces();
     } catch (e) { if (live(seq) && (unlessEdited || !(await noteMissing(path)))) setError(explain(e)); }
   }, [patchTab, saver, noteMissing]);

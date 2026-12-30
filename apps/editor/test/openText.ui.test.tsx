@@ -1,0 +1,92 @@
+// @vitest-environment happy-dom
+// The text in an open file while the file on disk changes under it, is copied, renamed or named again: nothing typed or saved is lost or mixed up.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { EditorView } from "@codemirror/view";
+import { App } from "../src/App";
+
+const host = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, disk: {} as Record<string, string>, mtime: {} as Record<string, number>, toasts: [] as string[], kv: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const listeners = vi.hoisted(() => new Map<string, Set<(data: unknown) => void>>());
+vi.mock("../src/lang", () => ({ loadLang: async () => null }));
+vi.mock("@mini/sdk", () => ({ mini: {
+  get settings() { return host.settings; }, fs: mocks, cap: vi.fn(async () => ({})),
+  kv: { get: async (k: string) => host.kv[k], set: async (k: string, v: unknown) => { host.kv[k] = v; }, delete: async (k: string) => { delete host.kv[k]; },
+    compareExchange: async (k: string, was: unknown, next: unknown) => { if (JSON.stringify(host.kv[k]) !== JSON.stringify(was)) return false; if (next == null) delete host.kv[k]; else host.kv[k] = JSON.parse(JSON.stringify(next)); return true; } }, context: { workspace: "ws-auto" }, view: { params: {} }, handle: () => () => {},
+  ui: { setTitle: () => {}, toast: (t: string) => { host.toasts.push(t); } },
+  on: (event: string, cb: (data: unknown) => void) => { const set = listeners.get(event) ?? new Set(); listeners.set(event, set); set.add(cb); return () => { set.delete(cb); }; },
+} }));
+
+// happy-dom fires "selectionchange" synchronously while CodeMirror writes the DOM selection (see reopen.test.tsx).
+const dispatchEvent = document.dispatchEvent.bind(document);
+document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : dispatchEvent(e));
+
+let root: HTMLDivElement;
+const name = (p: string) => p.split("/").pop() ?? "";
+const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
+const editor = () => EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement) as EditorView;
+const type = (text: string) => act(async () => { const v = editor(); v.dispatch({ changes: { from: v.state.doc.length, insert: text } }); });
+async function open(file: string) {
+  await click(`.trow[title="${file}"]`);
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+}
+const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
+const press = async (label: string) => { const b = button(label); expect(b, label).toBeTruthy(); await act(async () => { b?.click(); }); await flush(); };
+const back = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await flush(); };
+const GONE = "notes.txt was moved or deleted. Your text is still here, but it is not saved.";
+/** Another program writes the file: new text and a newer time on disk, with no word to the Editor. */
+const outside = (file: string, text: string) => { host.disk[file] = text; host.mtime[file] = (host.mtime[file] ?? 1) + 1; };
+
+beforeEach(async () => {
+  localStorage.clear(); listeners.clear(); vi.clearAllMocks();
+  host.settings = {}; host.toasts = []; host.kv = {};
+  host.disk = { "notes.txt": "one\n", "other.txt": "two\n" }; host.mtime = {};
+  mocks.list.mockImplementation(async () => Object.keys(host.disk).map((n) => ({ name: n, kind: "file" })));
+  mocks.stat.mockImplementation(async (p: string) => (!(name(p) in host.disk) ? { exists: false } : { exists: true, kind: "file", size: host.disk[name(p)]?.length ?? 0, mtime: host.mtime[name(p)] ?? 1 }));
+  mocks.read.mockImplementation(async (p: string) => { const text = host.disk[name(p)]; if (text === undefined) throw Object.assign(new Error("file not found"), { code: "not_found" }); return text; });
+  mocks.write.mockImplementation(async (p: string, text: string) => { outside(name(p), text); });
+  root = document.createElement("div"); document.body.appendChild(root);
+  await act(async () => { render(<App />, root); }); await flush();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+const undo = async () => { const { undo: back } = await import("@codemirror/commands"); await act(async () => { back(editor()); }); };
+const text = () => editor().state.doc.toString();
+const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const field = async (value: string) => { const f = document.querySelector<HTMLInputElement>('[role="dialog"] input'); expect(f).toBeTruthy(); await act(async () => { if (f) { f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); } }); };
+const pressDialog = async (label: string) => { const b = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((x) => x.textContent === label); expect(b, label).toBeTruthy(); await act(async () => { b?.click(); }); await flush(); };
+
+it("Undo after the file changed on disk never puts deleted text back in another place", async () => {
+  host.disk["notes.txt"] = "alpha\nbeta\ngamma\ndelta\n";
+  await open("notes.txt");
+  await act(async () => { editor().dispatch({ changes: { from: 6, to: 11 }, userEvent: "delete" }); }); // "beta\n" goes
+  await press("Save");
+  outside("notes.txt", "alpha\ngamma\ndelta\nepsilon\n");
+  await back();
+  expect(text()).toBe("alpha\ngamma\ndelta\nepsilon\n");
+  await undo();
+  expect(text()).toBe("alpha\nbeta\ngamma\ndelta\nepsilon\n");
+});
+
+it("keeps the cursor on its line when the file changed on disk above it", async () => {
+  host.disk["notes.txt"] = "alpha\nbeta\ngamma\n";
+  await open("notes.txt");
+  await act(async () => { editor().dispatch({ selection: { anchor: 13 } }); });
+  outside("notes.txt", "first\nalpha\nbeta\ngamma\n");
+  await back();
+  const s = editor().state;
+  expect(s.doc.lineAt(s.selection.main.head).text).toBe("gamma");
+});
+
+it("offers the edits back after the disk version was loaded over them, and Undo has them too", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  await press("Discard draft and load disk version");
+  expect(text()).toBe("theirs\n");
+  expect(host.toasts.at(-1)).toBe("notes.txt is as it is on the disk");
+  await undo();
+  expect(text()).toBe("one\nmine");
+  expect(host.disk["notes.txt"]).toBe("theirs\n");
+});

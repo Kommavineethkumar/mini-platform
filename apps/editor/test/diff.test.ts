@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedParts, collapse, diffLines, diffStats, parseUnified } from "../src/diff";
+import { changedParts, collapse, diffLines, lineChanges, diffStats, parseUnified } from "../src/diff";
 
 const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`);
 
@@ -104,5 +104,20 @@ describe("parseUnified", () => {
     expect(parseUnified("@@ -9,1 +9,0 @@\n--- Previous title").rows).toEqual([
       { kind: "del", a: 9, text: "-- Previous title" },
     ]);
+  });
+});
+
+describe("lineChanges", () => {
+  const put = (text: string, changes: { from: number; to: number; insert: string }[]) => [...changes].reverse().reduce((t, c) => t.slice(0, c.from) + c.insert + t.slice(c.to), text);
+  it("turns one text into the other, whatever is at the ends", () => {
+    const lines = ["", "a", "b", "c", "aa"];
+    let seed = 7;
+    const pick = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    const some = () => Array.from({ length: pick(7) + 1 }, () => lines[pick(lines.length)]).join("\n");
+    for (let i = 0; i < 3000; i++) { const a = some(), b = some(); expect(put(a, lineChanges(a, b)), JSON.stringify([a, b])).toBe(b); }
+  });
+  it("leaves the lines that are the same alone, and takes Windows line ends as line ends", () => {
+    expect(lineChanges("a\nb\nc\n", "a\r\nb\r\nc\r\n")).toEqual([]);
+    expect(lineChanges("a\nb\nc\n", "a\nx\nc\nd\n")).toEqual([{ from: 1, to: 3, insert: "\nx" }, { from: 5, to: 5, insert: "\nd" }]);
   });
 });
