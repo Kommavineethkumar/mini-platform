@@ -17,6 +17,9 @@ describe("parsePlan", () => {
     for (const v of [undefined, null, 3, [], { blocks: [] }, { day: "2026-06-03" }]) expect(parsePlan(v, "2026-06-03")).toEqual(plan());
     expect(parsePlan(plan(b("a")), "2026-06-04")).toEqual(plan());
   });
+  it("keeps a block of the shortest length there is, and of the longest", () => {
+    expect(parsePlan(plan(b("a", 10), b("b", 180), b("c", 9), b("d", 181)), "2026-06-03").blocks.map((x) => x.id)).toEqual(["a", "b"]);
+  });
   it("keeps a task only when it reads as one", () => {
     const v = { day: "2026-06-03", blocks: [{ ...b("a"), task: { taskId: "t" } }] };
     expect(parsePlan(v, "2026-06-03", () => undefined).blocks[0]).toEqual(b("a"));

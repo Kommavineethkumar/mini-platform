@@ -47,6 +47,17 @@ it("off: no way in, no plan, nothing read, and Enter starts", async () => {
 describe("on", () => {
   beforeEach(() => { host.state.settings = { [LAB]: true }; });
 
+  it("keeps a ten minute block, a length that Start takes too", async () => {
+    host.store().set("focus.presets", [{ title: "Quick", minutes: 10 }, { title: "Deep", minutes: 25 }]);
+    await mount();
+    await press("Plan a few blocks");
+    await add("Post", "10m");
+    await add("Report");
+    expect(rows()).toEqual(["Post", "Report"]);
+    await press("Start first block");
+    expect(session()).toMatchObject({ title: "Post", durationMin: 10 });
+  });
+
   it("lines blocks up with their times, starts only on a press, and offers the next one after each", async () => {
     await mount();
     expect(find("Start 25m focus")).toBeTruthy();

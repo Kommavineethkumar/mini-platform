@@ -2,6 +2,7 @@
 // break between them, for today only. The plan never starts anything: it remembers which of its blocks were begun, and works
 // out the times of the rest from now or from the block that runs. Pure: BlockPlanView.tsx keeps it and draws it.
 import type { TaskPlace } from "./focusTasks";
+import { BLOCK_MAX, BLOCK_MIN } from "./moreTime";
 import { NOT_READ } from "./store";
 
 /** The `storage.kv` key, one plan per workspace on this device. */
@@ -43,7 +44,7 @@ export function parsePlan(v: unknown, today: string, readTask: (v: unknown) => P
   const seen = new Set<string>();
   const blocks = o.blocks.flatMap((x): PlannedBlock[] => {
     const b = typeof x === "object" && x !== null ? (x as Record<string, unknown>) : {};
-    if (typeof b.id !== "string" || !b.id || seen.has(b.id) || typeof b.minutes !== "number" || !Number.isInteger(b.minutes) || b.minutes < 15 || b.minutes > 180) return [];
+    if (typeof b.id !== "string" || !b.id || seen.has(b.id) || typeof b.minutes !== "number" || !Number.isInteger(b.minutes) || b.minutes < BLOCK_MIN || b.minutes > BLOCK_MAX) return [];
     seen.add(b.id);
     const task = b.task === undefined ? undefined : readTask(b.task);
     return [{
