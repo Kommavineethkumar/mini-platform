@@ -174,6 +174,20 @@ describe("copies Articles makes by itself", () => {
     expect((await f.worker["articles.saved.progress.v1"]({ id: made.id, progress: 0.2, keep: true }, f.ctx)).page).not.toHaveProperty("auto");
     expect((await put(f, AUTO)).page, "a newer copy does not take it back").not.toHaveProperty("auto");
   });
+  it("stand in for a page the person removed, and Undo makes them theirs again as they were", async () => {
+    const f = fake();
+    const { page: one } = await put(f);
+    await f.worker["articles.saved.progress.v1"]({ id: one.id, progress: 0.4 }, f.ctx);
+    const was = (await f.worker["articles.saved.list.v1"]({}, f.ctx)).pages[0];
+    await f.worker["articles.saved.remove.v1"]({ id: one.id }, f.ctx);
+    await put(f, { auto: true });
+    const { page: back } = await f.worker["articles.saved.restore.v1"]({ id: one.id }, f.ctx);
+    expect(back).not.toHaveProperty("auto");
+    expect(back).toMatchObject({ progress: 0.4, savedAt: was?.savedAt });
+    expect((await f.worker["articles.saved.get.v1"]({ id: one.id }, f.ctx)).body.blocks).toHaveLength(2);
+    // Once it is back there is nothing left to put back, and a copy that goes takes the way back with it.
+    expect([...f.store.keys()].filter((k) => k.startsWith("keptpage:"))).toEqual([]);
+  });
   it("go after their days, or with their site's offline switch; saved pages stay", async () => {
     const f = fake({ web: { "https://river.example/feed": rss([{ n: 1, daysAgo: 1 }, { n: 2, daysAgo: 9 }]) } });
     const { site } = await f.worker["articles.site.follow.v1"]({ feed: "https://river.example/feed" }, f.ctx);

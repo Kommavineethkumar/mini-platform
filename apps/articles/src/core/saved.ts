@@ -52,9 +52,10 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
   await willChange(ctx, `p:${id}`);
   // The new text goes in first: when it cannot be written, the old copy is still whole.
   await set(ctx, KEYS.savedBody(id), body);
-  // The old copy goes, and so does one removed earlier: its pictures belong to other blocks.
+  // The old copy goes, and so does one removed earlier: its pictures belong to other blocks. A copy Articles makes by itself does not
+  // take the person's way back to the page they had.
   await deletePictures(ctx, id);
-  await del(ctx, keptPageKey(id));
+  if (made.auto !== true) await del(ctx, keptPageKey(id));
   let replaced = false;
   const page = await change<StoredPage>(ctx, KEYS.saved(id), (cur) => {
     replaced = !!cur;
@@ -173,8 +174,18 @@ export async function removePage(ctx: Ctx, id: string): Promise<StoredPage | nul
 
 export async function restorePage(ctx: Ctx, id: string): Promise<StoredPage> {
   const there = await get<StoredPage>(ctx, KEYS.saved(id));
-  if (there) return there; // put back already, or saved again since
   const kept = await get<Kept<StoredPage>>(ctx, keptPageKey(id));
+  if (there?.auto && kept) {
+    // Articles has made a copy by itself since. It becomes the person's page again, with the place they were at.
+    const { savedAt, progress, openedAt, finishedAt } = kept.it;
+    const back = await change<StoredPage>(ctx, KEYS.saved(id), (cur) => {
+      if (!cur) return undefined;
+      const { auto: _auto, ...rest } = cur;
+      return { ...rest, savedAt, ...(progress !== undefined ? { progress } : {}), ...(openedAt !== undefined ? { openedAt } : {}), ...(finishedAt !== undefined ? { finishedAt } : {}) };
+    });
+    if (back) { await del(ctx, keptPageKey(id)); return back; }
+  }
+  if (there) return there; // put back already, or saved again since
   if (!kept || Date.now() - kept.keptAt > KEPT_DAYS * 86_400_000) throw fail("not_found", `This page was removed more than ${KEPT_DAYS} days ago, so it cannot be put back.`);
   if ((await pageList(ctx)).length >= LIMITS.savedPages) throw fail("conflict", `You have ${LIMITS.savedPages} saved pages, which is the most Articles can keep. Remove one first.`);
   await willChange(ctx, `p:${id}`);
@@ -191,6 +202,8 @@ export async function dropAuto(ctx: Ctx, siteId?: string, now = Date.now()): Pro
     await deletePictures(ctx, p.id);
     await del(ctx, KEYS.savedBody(p.id));
     await del(ctx, KEYS.saved(p.id));
+    // A page the person removed before it was made has no text to come back to any more.
+    await del(ctx, keptPageKey(p.id));
     await markPost(ctx, p.from, p.id, false);
   }
   return gone.length;
