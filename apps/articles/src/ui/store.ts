@@ -93,7 +93,9 @@ export class Store {
   async renewMarked(): Promise<void> { if (this.state.ready) this.set({ marked: await this.marked() }); }
 
   /** The Browser may have saved one since. The ones on screen stay when they cannot be read. */
-  async renewSaved(): Promise<void> { if (this.state.ready) await call("articles.saved.list.v1", {}).then(({ pages }) => this.set({ saved: pages }), () => {}); }
+  async renewSaved(current: () => boolean = () => true): Promise<void> {
+    if (this.state.ready) await call("articles.saved.list.v1", {}).then(({ pages }) => { if (current()) this.set({ saved: pages }); }, () => {});
+  }
 
   async load(): Promise<void> {
     try {

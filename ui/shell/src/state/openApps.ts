@@ -2,6 +2,7 @@
 // on this device, so it is there again after a restart. An app joins when one of its views is shown in a pane or the dock and
 // leaves only when the person closes it. Switching goes through `openApp`, which brings the app's own running frame back.
 import { batch, computed, effect, signal } from "@preact/signals";
+import { audienceContext, lockedNow } from "./audience";
 import { CORE, columnSlots, type ViewItem } from "./layout";
 import { busyViews, closeParked, discarding, mountedFrames, parked, parkedTitle, unsavedViews } from "./frames";
 import { openApp } from "./launcher";
@@ -101,6 +102,8 @@ const atWork = computed<ReadonlyMap<string, string>>(() => {
 /** The rows the sidebar draws. An app that is not installed or is turned off here is left out, and is back when the app is. */
 export const openRows = computed<OpenRow[]>(() => {
   const front = frontId();
+  // View titles carry no per-title privacy mark. Like Home, keep them off the shell while locked or presenting.
+  const quiet = lockedNow.value || audienceContext.value.presenting;
   const shown = onScreen.value;
   const working = new Set(atWork.value.values());
   const out: OpenRow[] = [];
@@ -111,7 +114,7 @@ export const openRows = computed<OpenRow[]>(() => {
     const item = items.find((i) => i.id === focused.value?.id) ?? items[0];
     // Hidden, it is what it last said it was showing (its newest view, when it has several).
     const waiting = item ? undefined : parked.value.filter((p) => p.item.appId === o.appId && (!p.context || sameContext(p.context, activeContext.value))).sort((a, b) => b.lastActive - a.lastActive)[0];
-    const said = item ? titles.value[item.id] : waiting && parkedTitle(waiting.item.id);
+    const said = quiet ? undefined : item ? titles.value[item.id] : waiting && parkedTitle(waiting.item.id);
     const name = app.manifest.name;
     const title = [said?.title, said?.subtitle].find((t) => t && t !== name) ?? "";
     const kind = islands.value[o.appId]?.kind;

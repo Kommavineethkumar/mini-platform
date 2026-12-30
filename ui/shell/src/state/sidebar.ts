@@ -41,12 +41,15 @@ export const sidebarLayout = signal<SidebarLayout>(isLayout(windowChoice) ? wind
 if (!isLayout(sidebarLayout.value)) sidebarLayout.value = DEFAULT_LAYOUT;
 /** True once this window picked its own layout: later default changes from elsewhere leave it alone. */
 let ownChoice = isLayout(windowChoice);
+// Only the latest requested layout read, if no local choice followed it, may update the layout.
+let layoutRead = 0;
 
 /**
  * Pick a layout. `scope: "window"` (the sidebar's menu) keeps it for this window and also makes it the default for
  * new windows; `"default"` (Settings › General) sets the default and this window.
  */
 export function setSidebarLayout(l: SidebarLayout, scope: "window" | "default" = "window") {
+  ++layoutRead;
   sidebarLayout.value = l;
   ownChoice = scope === "window";
   store.set(session, WINDOW_KEY, l);
@@ -55,10 +58,11 @@ export function setSidebarLayout(l: SidebarLayout, scope: "window" | "default" =
 }
 
 async function readDefault() {
+  const mine = ++layoutRead;
   try {
     const s = await api.coreSettings();
     const v = readSetting<unknown>(s as Record<string, unknown>, "sidebar.layout", null);
-    if (isLayout(v)) { store.set(local, DEFAULT_KEY, v); if (!ownChoice) sidebarLayout.value = v; }
+    if (mine === layoutRead && isLayout(v)) { store.set(local, DEFAULT_KEY, v); if (!ownChoice) sidebarLayout.value = v; }
     hydrateSidebarPrefs(s as Record<string, unknown>);
   } catch { /* offline: keep the cached default */ }
 }

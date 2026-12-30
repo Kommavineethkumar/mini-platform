@@ -1340,6 +1340,36 @@ describe("joining with one press", () => {
     expect(openRoom).toHaveBeenCalledTimes(1);
     await rerender();
   });
+  it.each(["success", "refusal"] as const)("retires a one-press join after leaving and returning to its workspace (%s)", async result => {
+    let resolveRoom!: (value: typeof room) => void;
+    let rejectRoom!: (reason: Error) => void;
+    const held = new Promise<typeof room>((resolve, reject) => { resolveRoom = resolve; rejectRoom = reject; });
+    openRoom.mockReturnValueOnce(held);
+    const listeners = contextListeners.size;
+    const pending = join(invite);
+    expect(openRoom).toHaveBeenCalledExactlyOnceWith(mini.collab, invite.room);
+
+    await changeContext({ ...originalContext, workspace: "ws-other" });
+    await changeContext(originalContext);
+    await act(async () => {
+      if (result === "success") resolveRoom(room);
+      else rejectRoom(new Error("fixture refusal"));
+      await pending;
+    });
+    await rerender(); // Stock can have started a follower; afterEach must still be able to leave it.
+    expect(walkthroughOn()).toBe(false);
+    expect(follow).not.toHaveBeenCalled();
+    expect(room.close).toHaveBeenCalledTimes(result === "success" ? 1 : 0);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(contextListeners.size).toBe(listeners);
+    expect(openTab).not.toHaveBeenCalled();
+
+    await act(async () => { await join(invite); });
+    await rerender();
+    expect(openRoom).toHaveBeenCalledTimes(2);
+    expect(follow).toHaveBeenCalledExactlyOnceWith(room, invite.presenter);
+    expect(walkthroughOn()).toBe(true);
+  });
   it("does not join one's own, and says when the room could not be opened", async () => {
     await join({ ...invite, presenter: "u-me" });
     expect(openRoom).not.toHaveBeenCalled();

@@ -111,6 +111,31 @@ describe("what is noted", () => {
     expect(at("pj_1")).not.toBeNull();
     expect(at()).toEqual(["own.example"]);
   });
+  it("does not paint the held note from the previous visit when the same project is entered again", async () => {
+    const key = "browser.projectTrail.pj_a";
+    const original = kv.get.bind(kv);
+    const now = Date.now();
+    let old!: (v: unknown) => void, fresh!: (v: unknown) => void, reads = 0;
+    const read = vi.spyOn(kv, "get").mockImplementation(async (k) => {
+      if (k === key && ++reads === 1) return new Promise((resolve) => { old = resolve; });
+      if (k === key && reads === 2) return new Promise((resolve) => { fresh = resolve; });
+      return original(k);
+    });
+    try {
+      enter("pj_a");
+      await vi.waitFor(() => expect(old).toBeTypeOf("function"));
+      setProjectHere(null);
+      enter("pj_a");
+      expect(T.trailHere.value).toBeNull();
+      old({ v: 1, used: now, rows: [["old.example", now]] });
+      await vi.waitFor(() => expect(fresh).toBeTypeOf("function"));
+      expect(T.trailHere.value).toBeNull();
+      fresh({ v: 1, used: now, rows: [["fresh.example", now]] });
+      await vi.waitFor(() => expect([...T.trailHere.value?.trail.rows.keys() ?? []]).toEqual(["fresh.example"]));
+      expect(writes).toEqual([]);
+    } finally { old?.(undefined); fresh?.(undefined); read.mockRestore(); }
+  });
+
   it("starts over in another workspace", async () => {
     enter("pj_a"); await soon();
     visit(tab("own"));

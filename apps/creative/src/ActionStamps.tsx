@@ -15,7 +15,7 @@
 //
 // Reduced motion (Settings, else the system) or a hidden frame: nothing moves; the words say the same.
 import { createContext, type ComponentChildren, type JSX } from "preact";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, frameHidden, Icon, motionLevel, peerHue, peerInitials, Popover } from "@mini/kit";
 import {
@@ -48,7 +48,7 @@ const addressIn = (owner: Person, me: Person, people: readonly BoardPerson[]): s
   return p ? addressOf(p.id) : undefined;
 };
 
-interface Editing { card: string; x: number; y: number; from: HTMLElement | null; guessed: boolean }
+interface Editing { card: string; room: Room<Item>; actor: string; x: number; y: number; from: HTMLElement | null; guessed: boolean }
 
 export interface ActionItems {
   of(card: string): ActionView | undefined;
@@ -128,8 +128,9 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
     const t = setTimeout(() => setNow(Date.now()), 15_000);
     return () => clearTimeout(t);
   }, [actions, now]);
-  // An item whose card went away, or a session the person may now only view, closes its who-and-when.
-  useEffect(() => { if (editing && (readonly || !byCard.has(editing.card))) setEditing(null); }, [editing, byCard, readonly]);
+  // An editor belongs to the room and person that opened it, even if the same card id is still visible.
+  const editingHere = on && !readonly && editing && editing.room === room && editing.actor === me.id && byCard.has(editing.card) ? editing : null;
+  useLayoutEffect(() => { if (editing && !editingHere) setEditing(null); }, [editing, editingHere]);
 
   const writers = useMemo(() => {
     const out = new Map<string, Person>();
@@ -148,7 +149,7 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
     if (!on) return null;
     const people = [...here, ...writers];
     const edit = (card: string, from: HTMLElement | null) => {
-      if (readonly) return;
+      if (!room || readonly) return;
       const r = from?.getBoundingClientRect();
       const at = r ? { x: Math.max(8, Math.min(r.left, window.innerWidth - EDIT_WIDTH - 8)), y: r.bottom + 4 } : { x: 16, y: 96 };
       const have = byCard.get(card);
@@ -158,10 +159,10 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
         // Who and when it has on the timeline already, else what its words say.
         const had = saidBy(whens.current.get(card)), item = { ...newAction(c, card, people, me, Date.now()), ...had };
         void write(item);
-        setEditing({ card, ...at, from, guessed: item.owner !== null || item.due !== null });
+        setEditing({ card, room, actor: me.id, ...at, from, guessed: item.owner !== null || item.due !== null });
         return;
       }
-      setEditing({ card, ...at, from, guessed: false });
+      setEditing({ card, room, actor: me.id, ...at, from, guessed: false });
     };
     const follow = async (task: string, { owner, due }: Partial<Pick<ActionItem, "owner" | "due">>) => {
       const via = makingNow.current, to = !owner ? owner : addressIn(owner, me, via && via.where !== null && owner.id !== me.id ? await via.people() : []);
@@ -210,10 +211,10 @@ export function useActionItems({ on, room, entries, cards, me, here, hues, kind,
       marked: (a) => tasks.shown.has(a.card) || (a.task !== null && tasks.waiting),
       edit, claim, set, remove, send,
       open: tasks.open,
-      close: () => { const from = editing?.from; setEditing(null); if (from?.isConnected) from.focus(); },
-      readonly, me, today, hues, fresh, actions, editing: readonly ? null : editing, sending, said, problem, clearProblem: () => setProblem(null), choices, ended, now, canSend,
+      close: () => { const from = editingHere?.from; setEditing(null); if (from?.isConnected) from.focus(); },
+      readonly, me, today, hues, fresh, actions, editing: editingHere, sending, said, problem, clearProblem: () => setProblem(null), choices, ended, now, canSend,
     };
-  }, [on, byCard, actions, cards, editing, sending, said, problem, fresh, choices, readonly, me, today, hues, here, writers, kind, room, tasks, canSend, write, ended, now]);
+  }, [on, byCard, actions, cards, editingHere, sending, said, problem, fresh, choices, readonly, me, today, hues, here, writers, kind, room, tasks, canSend, write, ended, now]);
   return api;
 }
 

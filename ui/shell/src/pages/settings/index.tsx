@@ -216,7 +216,8 @@ export function SettingsPage(props: PageProps) {
   useEffect(() => {
     const again = rowAt > 0 && rowAt !== lastRowAt.current;
     lastRowAt.current = rowAt;
-    if (!routeRow) return;
+    // A route without a row retires the previous request, including a later visit to its section.
+    if (!routeRow) { setJump(null); return; }
     setJump((j) => (!again && j && j.section === fromRoute && j.row === routeRow ? j : { section: fromRoute, row: routeRow, n: Date.now() }));
     setDrill("page"); // a narrow Settings may be showing its list, also when the section is the same
   }, [fromRoute, routeRow, rowAt]);

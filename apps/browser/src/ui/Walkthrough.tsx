@@ -274,9 +274,14 @@ export async function join(invite: WalkthroughInvite): Promise<void> {
   if (mini.collab.scope().self?.id === invite.presenter) { mini.ui.toast("This walkthrough was yours, and it is over."); return; }
   if (joining) return;
   joining = true;
-  try { await connect(invite, context, () => !session.value && context === walkthroughContext()); }
-  catch { mini.ui.toastError("Couldn’t join the walkthrough. Check your connection, then try again."); }
-  finally { joining = false; }
+  let retired = false;
+  const off = mini.on("context", () => {
+    if (context !== walkthroughContext()) retired = true;
+  });
+  const current = () => !retired && !session.value && context === walkthroughContext();
+  try { await connect(invite, context, current); }
+  catch { if (current()) mini.ui.toastError("Couldn’t join the walkthrough. Check your connection, then try again."); }
+  finally { off(); joining = false; }
 }
 
 // ---------------------------------------------------------------- start / join dialog

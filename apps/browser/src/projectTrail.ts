@@ -199,10 +199,12 @@ function savedKeys(...lists: unknown[]): Set<string> | null {
 
 // ---------------------------------------------------------------- the project in front
 
-async function load(id: string): Promise<void> {
+async function load(id: string, current: () => boolean): Promise<boolean> {
   const ws = workspaceNow();
-  const trail = await serial(async () => readTrail(await mini.kv.get<unknown>(trailStoreKey(id), ws))).catch(() => undefined);
-  if (hereId() === id && workspaceNow() === ws) trailHere.value = { id, trail: addRows(trail ?? emptyTrail(), waiting.get(id) ?? new Map()) };
+  const trail = await serial(async () => current() ? readTrail(await mini.kv.get<unknown>(trailStoreKey(id), ws)) : undefined).catch(() => undefined);
+  if (!current() || hereId() !== id || workspaceNow() !== ws) return false;
+  trailHere.value = { id, trail: addRows(trail ?? emptyTrail(), waiting.get(id) ?? new Map()) };
+  return true;
 }
 
 let choiceRead = false, choiceVisit = 0;
@@ -225,15 +227,20 @@ export function setProjectOnly(on: boolean): void {
 
 /** Follow the project the shell names, and changes other Browser views make. Nothing is read before the shell names one. */
 export function startProjectTrail(): () => void {
-  let id: string | undefined;
+  let id: string | undefined, visit = 0, live = true;
+  const ownVisit = (at = visit) => () => live && visit === at;
   const enter = (p: ProjectHere | null) => {
     if (p) void loadChoice();
     if (p?.key === id) return;
     if (waiting.size) void flushTrail();
     id = p?.key;
+    visit++;
     since = Date.now();
     trailHere.value = null;
-    if (id) void load(id).then(() => tieTrail());
+    if (id) {
+      const current = ownVisit();
+      void load(id, current).then((accepted) => { if (accepted && current()) return tieTrail(); });
+    }
   };
   const hidden = () => { if (document.visibilityState === "hidden" && waiting.size) void flushTrail(); };
   const leaving = () => { if (waiting.size) void flushTrail(); };
@@ -241,12 +248,13 @@ export function startProjectTrail(): () => void {
     onProjectHere(enter),
     mini.on?.("context", () => {
       // Another workspace has other projects, and its own notes and choice.
+      visit++;
       waiting.clear(); opened.clear(); trailHere.value = null; projectOnly.value = false; ++choiceVisit; choiceRead = chosen = false; id = undefined; tiedId = undefined;
       enter(projectHere());
     }),
     mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
       if (!id || e.appId !== mini.app?.id || e.workspace !== workspaceNow()) return;
-      if (e.key === trailStoreKey(id)) void load(id);
+      if (e.key === trailStoreKey(id)) void load(id, ownVisit());
     }),
     // Settings deleted browsing data; the shell sends its word while Look again is on, and `tieTrail` sees to it otherwise.
     mini.on?.("command", (c: { name?: string; args?: unknown } | null) => {
@@ -257,6 +265,7 @@ export function startProjectTrail(): () => void {
   document.addEventListener("visibilitychange", hidden);
   window.addEventListener("pagehide", leaving);
   return () => {
+    live = false;
     for (const stop of stops) stop?.();
     document.removeEventListener("visibilitychange", hidden);
     window.removeEventListener("pagehide", leaving);
