@@ -135,6 +135,14 @@ describe("by place", () => {
     await press("Undo"); await settle(80);
     expect([kept(ids.Oven ?? ""), kept(ids.Kettle ?? "")]).toEqual(["Kitchen", "Kitchen"]); expect(root.querySelector(".bl-room h2")?.textContent).toBe("Kitchen");
   });
+  it("takes back what it can when one of the things was changed since", async () => {
+    const ids = await home(); await mount(); await press("By place"); await press("Kitchen");
+    await press("More for Kitchen"); await press("Rename…"); await type("Name", "Cooking"); await press("Rename", top() ?? document);
+    const [first = "", second = ""] = [ids.Kettle, ids.Oven];
+    await run("belongings.update.v1", { id: first, place: "Van" });
+    await press("Undo"); await settle(80);
+    expect([kept(first), kept(second)]).toEqual(["Van", "Kitchen"]); expect(text()).toContain("“Kettle” was changed again since");
+  });
   it("says when a new name puts two places together", async () => {
     const ids = await home(); await mount(); await press("By place"); await press("Shed 2");
     await press("More for Shed 2"); await press("Rename…"); await type("Name", "shed 10");

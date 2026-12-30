@@ -180,8 +180,11 @@ export function App() {
   }
   const say = (text: string, undo?: Undo | Undo[], show?: string) =>
     tell(text, undo && (async () => {
-      let left: string | undefined;
-      try { for (const u of [undo].flat()) left = (await mini.call<{ message?: string } | undefined>(u.action, u.input))?.message; } finally { await reload(); }
+      let left: string | undefined, wrong: unknown;
+      // One of several that cannot be taken back, because it was changed since, does not keep the others from it.
+      for (const u of [undo].flat()) try { left = (await mini.call<{ message?: string } | undefined>(u.action, u.input))?.message; } catch (e) { wrong ??= e; }
+      await reload();
+      if (wrong) throw wrong;
       // Taking back an import says what it left in place.
       if (left) tell(left);
     }), show ? () => openThing(show, true) : undefined);
