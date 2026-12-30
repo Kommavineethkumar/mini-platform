@@ -132,7 +132,7 @@ try {
     await opened(o);
     assert.deepEqual(await names(frame), ["Show where it started"]);
     await snap(page, `${at}-running`);
-    await card(frame).getByText("Done").waitFor({ timeout: 8000 });
+    await card(frame).getByText("Done").and(frame.locator(":not(.sr-only)")).waitFor({ timeout: 8000 });
     assert.equal((await names(frame))[1], "Run again");
   });
 
