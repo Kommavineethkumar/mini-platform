@@ -308,6 +308,7 @@ button.tr-night:hover { background: var(--press); color: var(--ink); }
 .tr-day[data-over] { outline: 2px dashed var(--a-drop-edge); outline-offset: -2px; background: var(--a-drop); }
 .tr-day-head { display: flex; align-items: center; gap: var(--sp-3); }
 .tr-day-head h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.tr-day-head p { overflow-wrap: anywhere; }
 .tr-day-date { display: grid; flex: none; place-items: center; align-content: center; box-sizing: border-box; width: 46px; height: 48px; border-radius: var(--r-lg); background: var(--fill2); line-height: 1.1; }
 .tr-day-date > small { color: var(--muted); font-size: var(--fs-meta); }
 .tr-day-date > b { font-size: calc(var(--fs-title) * 1.2); font-weight: var(--fw-semibold); }
