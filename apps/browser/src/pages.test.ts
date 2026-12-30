@@ -903,6 +903,15 @@ describe("iframe fallback", () => {
     expect(wv.create).not.toHaveBeenCalled();
   });
 
+  it.each([{ private: true }, { agent: true }])("says at once that such a tab will not load here, without waiting its time out: %o", async (flags) => {
+    roleNow = "server";
+    await open("isolated", "https://secret.example/", flags);
+    await P.ensurePage(S.tabs.value.tabs[0]!);
+    expect(P.pages.value.isolated?.failed).toContain("only in the Mini desktop app");
+    const waited = await Promise.race([P.waitLoaded("isolated", 5_000), new Promise((r) => setTimeout(() => r("still waiting"), 200))]);
+    expect(waited).toBe(false);
+  });
+
   it("does not fall back to an iframe for an isolated tab when the host role is unknown", async () => {
     wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
     await open("isolated", "https://secret.example/", { private: true });

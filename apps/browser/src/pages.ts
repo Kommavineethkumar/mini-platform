@@ -3457,6 +3457,10 @@ export function settled(tabId: string, graceMs = 600, timeoutMs = 15000): Promis
 export function waitLoaded(tabId: string, timeoutMs = 15000): Promise<boolean> {
   const idle = () => { const i = pages.value[tabId]; return !!i && !i.loading && (!!i.wvId || !!iframeSrc.value[tabId]); };
   if (idle()) return Promise.resolve(true);
+  // A tab that can have no page here (an agent's or a private one outside the desktop app) never loads. Each step of an agent waited
+  // the whole time before it was told so.
+  const tab = tabs.value.tabs.find((t) => t.id === tabId), page = pages.value[tabId];
+  if (tab && mode.value === "iframe" && !page?.loading && page?.failed && page.failed === iframeIsolationError(tab)) return Promise.resolve(false);
   return loads.wait(tabId, false, timeoutMs);
 }
 
