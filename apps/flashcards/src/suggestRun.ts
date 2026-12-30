@@ -2,7 +2,7 @@
 // what they ticked into cards. One record for each source, `suggest:<id>`, so making cards from a note again replaces the ones that
 // wait. `kept:<id>` is what keeping them did, for Undo.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { allCards, type Book, type Card, chunkOf, cleanCards, type Deck, deckId, DECKS_MAX, FIRST_DECK, isNewName, nameProblem, newDeck, pickDeck, Refusal, tidyName } from "./decks";
+import { allCards, type Book, type Card, chunkOf, cleanCards, cutTo, type Deck, deckId, DECKS_MAX, FIRST_DECK, isNewName, nameProblem, newDeck, pickDeck, Refusal, tidyName } from "./decks";
 import { deckNameFrom } from "./noteCards";
 import { askedSource, placeOf, type Reads, readerOf, sourceKey, type SourceRef, sourceTitle } from "./source";
 import { deleteDeck, editBooks, loadDecks, readBook, type Want } from "./store";
@@ -76,7 +76,7 @@ export async function suggest(ctx: WorkerCtx, input: { source?: unknown; deck?: 
   if (!given) throw new Refusal("Say where the cards are from: a note by its id, a web page by its url, or a PDF or file by its path in the workspace.");
   const read = await readSource(ctx, given, asked.flatMap((c) => c.page ?? []));
   if (read.missing) throw new Refusal("That note is not there, or it is in Trash. Find it with notes.search.v1 first.", "not_found");
-  const place = placeOf({ ...given, ...(read.title ? { title: read.title.slice(0, 200) } : {}) }), reads: Reads | null = read.text === null ? null : readerOf(read.text);
+  const place = placeOf({ ...given, ...(read.title ? { title: cutTo(read.title, 200) } : {}) }), reads: Reads | null = read.text === null ? null : readerOf(read.text);
   const decks = await loadDecks(ctx), mine = await cardsFrom(ctx, decks, place), id = suggestionId(place);
   const deck = goesTo(decks, tidyName(input.deck), place, mine);
   const there = deck.id ? allCards(await readBook(ctx, deck.id)).map((card): Held => ({ deck: deck.id ?? "", card })) : [];
@@ -92,7 +92,7 @@ export async function suggest(ctx: WorkerCtx, input: { source?: unknown; deck?: 
   const row = waitingRow(s);
   return {
     ...(items.length ? { id } : {}), deck, new: row.new, changed: row.changed, gone: row.gone, same, leftOut, checked: s.checked, text: said(row, same, leftOut.length),
-    ...(items.length ? { undo: { action: "flashcards.suggested.dismiss.v1", input: { id }, title: `Take back the cards from ${row.title}`.slice(0, 80) } } : {}),
+    ...(items.length ? { undo: { action: "flashcards.suggested.dismiss.v1", input: { id }, title: cutTo(`Take back the cards from ${row.title}`, 80) } } : {}),
   };
 }
 

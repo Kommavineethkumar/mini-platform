@@ -5,7 +5,7 @@ import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
-  addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
+  addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, cutTo, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
   findCards, type How, HOWS, isNewName, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
@@ -346,7 +346,7 @@ export default defineWorker<Actions>({
       const { deck } = oneBook(books), before = deck.how ?? "flip";
       if (expected !== undefined && expected !== before) throw new Refusal("This was changed since, so it was left as it is.", "conflict");
       if (how === "flip") delete deck.how; else deck.how = how;
-      return { deck: named(deck), how, undo: before === how ? null : { action: "flashcards.deck.how.v1", input: { deck: id, how: before, expected: how }, title: `Answer ${deck.name} as before`.slice(0, 80) } };
+      return { deck: named(deck), how, undo: before === how ? null : { action: "flashcards.deck.how.v1", input: { deck: id, how: before, expected: how }, title: cutTo(`Answer ${deck.name} as before`, 80) } };
     });
   },
 
@@ -423,9 +423,9 @@ export default defineWorker<Actions>({
     // What a person has learned is theirs to bring: an agent may add cards, and they begin as new ones.
     if (cards.some((c) => c.plan)) onlyThePerson(ctx);
     if (!text(input.deck)) throw new Refusal("Say which deck, by its name or its id.");
-    const { deck, create } = await deckToFill(ctx, text(input.deck)), name = tidyName(input.name).slice(0, 120) || "a file";
+    const { deck, create } = await deckToFill(ctx, text(input.deck)), name = cutTo(tidyName(input.name), 120) || "a file";
     const { id, added, known } = await addPart(ctx, { ...(input.import === undefined ? {} : { import: text(input.import) }), name, deck, create, cards });
-    return { deck: { ...named(deck), created: create }, added, alreadyHere: known, ...(id ? { import: id, undo: { action: "flashcards.import.undo.v1", input: { import: id }, title: `Take back the cards from ${name}`.slice(0, 80) } } : {}) };
+    return { deck: { ...named(deck), created: create }, added, alreadyHere: known, ...(id ? { import: id, undo: { action: "flashcards.import.undo.v1", input: { import: id }, title: cutTo(`Take back the cards from ${name}`, 80) } } : {}) };
   },
 
   async "flashcards.import.last.v1"(_input, ctx) {

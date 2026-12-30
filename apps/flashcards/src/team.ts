@@ -10,7 +10,7 @@
 //
 // A card remembers what it said when both sides last agreed (`Mark.as`). So it is known which side changed: here only, it is
 // sent; there only, it is taken over; on both, what the workspace has stands, since others have read it by then.
-import { type Book, type Card, type Deck, dropCard, insertCard, NAME_MAX, type Pair, pairKey, allCards, pairProblem, Refusal, replaceCard, tidy, tidyName } from "./decks";
+import { type Book, type Card, cutTo, type Deck, dropCard, insertCard, NAME_MAX, type Pair, pairKey, allCards, pairProblem, Refusal, replaceCard, tidy, tidyName } from "./decks";
 import { cleanPlan, type Plan } from "./schedule";
 
 export const INDEX_ROOM = "decks";
@@ -104,7 +104,7 @@ export function deckProblem(id: string, v: unknown): string | null {
   return tidy(v.front) === v.front && tidy(v.back) === v.back ? pairProblem({ front: v.front, back: v.back }) : "not a card";
 }
 /** A person's name as it is written into a room. */
-export const cleanWho = (name: string): string => tidyName(name).slice(0, WHO_MAX) || "Someone";
+export const cleanWho = (name: string): string => cutTo(tidyName(name), WHO_MAX) || "Someone";
 
 /** What a card says, short: two cards that say the same have the same. */
 export function saying({ front, back }: Pair): string {
@@ -171,7 +171,7 @@ export function freeName(name: string, where: string, taken: readonly string[]):
   const has = new Set(taken.map((t) => t.toLowerCase()));
   for (let n = 0; ; n++) {
     const end = n === 0 ? "" : n === 1 && where ? ` (${where})` : ` (${n})`;
-    const next = tidyName(`${name.slice(0, Math.max(1, NAME_MAX - end.length))}${end}`).slice(0, NAME_MAX);
+    const next = tidyName(`${cutTo(name, Math.max(1, NAME_MAX - end.length))}${end}`).slice(0, NAME_MAX);
     if (!has.has(next.toLowerCase())) return next;
   }
 }

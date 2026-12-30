@@ -1,10 +1,10 @@
 // What Mini's launcher shows of the decks and cards that have the words typed there. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { counted } from "./days";
-import type { Card, Deck } from "./decks";
+import { type Card, cutTo, type Deck } from "./decks";
 
 /** A side of a card can be a page long; a row is one line. */
-const line = (s: string): string => { const t = s.replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > 120 ? `${t.slice(0, 119)}…` : t; };
+const line = (s: string): string => { const t = s.replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > 120 ? `${cutTo(t, 119)}…` : t; };
 const plain = (s: string): string => s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
 const openDeck = (deck: Deck): LauncherAction => ({ do: "open", title: "Open deck", icon: "layers", view: "main", params: { deck: deck.id } });
 

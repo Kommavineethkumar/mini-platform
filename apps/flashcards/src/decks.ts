@@ -75,11 +75,14 @@ export const at = (ms: number): At => ({ ms, day: dayOf(ms) });
 
 // ---------------------------------------------------------------- text
 
-/** A side of a card or a name as it is kept: no odd control characters, no space at the ends, line breaks as they are. */
+/** The first `max` characters, and never half of an emoji. */
+export const cutTo = (s: string, max: number): string => s.slice(0, max).replace(/\p{Cs}$/u, "");
+
+/** A side of a card or a name as it is kept: no odd control characters, no half of an emoji that was cut through, no space at the ends, line breaks as they are. */
 export function tidy(v: unknown): string {
   if (typeof v !== "string") return "";
   // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to take out
-  return v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/[^\S\n]+$/gm, "").trim();
+  return v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/\p{Cs}/gu, "").replace(/[^\S\n]+$/gm, "").trim();
 }
 export const tidyName = (v: unknown): string => tidy(v).replace(/\s+/g, " ").trim();
 
@@ -427,7 +430,7 @@ export function pickDeck<T extends { id: string; name: string }>(decks: readonly
   if (named.length === 1 && named[0]) return named[0];
   if (named.length > 1) throw new Refusal(`${named.length} decks are called “${tidyName(wanted)}”. Use the id of one of them: ${named.map((d) => d.id).join(", ")}.`, "conflict");
   const some = decks.slice(0, 8).map((d) => d.name).join(", ");
-  throw new Refusal(decks.length ? `There is no deck called “${tidyName(wanted).slice(0, NAME_MAX)}”. Your decks: ${some}${decks.length > 8 ? " and more" : ""}.` : "There are no decks yet.", "not_found");
+  throw new Refusal(decks.length ? `There is no deck called “${cutTo(tidyName(wanted), NAME_MAX)}”. Your decks: ${some}${decks.length > 8 ? " and more" : ""}.` : "There are no decks yet.", "not_found");
 }
 
 /** Whether `pickDeck` found none because the name is new: then a deck of that name can be made. An id is that of a deck that was deleted. */

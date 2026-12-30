@@ -5,7 +5,7 @@
 // backs both come in, so a deck that Mini exported comes back whole.
 import type { CardsRead, FileCard, LeftWhy } from "./cardFile";
 import { counted } from "./days";
-import { type Card, DECK_CARDS_MAX, DECKS_MAX, NAME_MAX, type Pair, pairKey } from "./decks";
+import { type Card, cutTo, DECK_CARDS_MAX, DECKS_MAX, NAME_MAX, type Pair, pairKey } from "./decks";
 
 export const frontKey = (p: Pick<Pair, "front">): string => pairKey({ front: p.front, back: "" });
 /** Deck names are one name whatever their capitals. */
@@ -40,7 +40,7 @@ export interface HereDeck { id: string; name: string; team?: { where: string } }
 export function placeFor(name: string, decks: readonly HereDeck[]): { name: string; deck?: HereDeck; shared: HereDeck[] } {
   const byName = new Map(decks.map((d) => [nameKey(d.name), d])), shared: HereDeck[] = [];
   for (let n = 0; ; n++) {
-    const end = n === 0 ? "" : n === 1 ? " (imported)" : ` (imported ${n})`, here = `${Array.from(name).slice(0, NAME_MAX - end.length).join("")}${end}`, deck = byName.get(nameKey(here));
+    const end = n === 0 ? "" : n === 1 ? " (imported)" : ` (imported ${n})`, here = `${cutTo(name, NAME_MAX - end.length)}${end}`, deck = byName.get(nameKey(here));
     if (!deck?.team) return { name: here, shared, ...(deck ? { deck } : {}) };
     shared.push(deck);
   }

@@ -8,7 +8,7 @@
 import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { dayOrder, readDay } from "@mini/bring/day";
 import { htmlText } from "@mini/bring/html";
-import { type Card, NAME_MAX, type Pair, pairProblem, tidy, tidyName } from "./decks";
+import { type Card, cutTo, NAME_MAX, type Pair, pairProblem, tidy, tidyName } from "./decks";
 import { parseList } from "./paste";
 import { cleanPlan, NEW_PLAN, type Plan } from "./schedule";
 
@@ -91,8 +91,8 @@ function tabRows(text: string): { rows: Row[] } {
 const columnsOf = (rows: readonly Row[], names: readonly string[] | null, skip: readonly number[] = []): CardTable["columns"] => {
   const width = Math.min(COLUMNS_MAX, rows.reduce((n, r) => Math.max(n, r.cells.length), names?.length ?? 0));
   return Array.from({ length: width }, (_, at) => {
-    const name = tidyName(names?.[at] ?? ""), example = tidyName(rows.find((r) => r.cells[at]?.trim())?.cells[at]?.slice(0, 200) ?? "").slice(0, 30);
-    return { at, name: name.slice(0, 40) || (example ? `Column ${at + 1}: ${example}` : `Column ${at + 1}`) };
+    const name = tidyName(names?.[at] ?? ""), example = cutTo(tidyName(rows.find((r) => r.cells[at]?.trim())?.cells[at]?.slice(0, 200) ?? ""), 30);
+    return { at, name: cutTo(name, 40) || (example ? `Column ${at + 1}: ${example}` : `Column ${at + 1}`) };
   }).filter((c) => !skip.includes(c.at));
 };
 
@@ -165,14 +165,14 @@ function listTable(text: string): CardTable {
   const list = parseList(text);
   return {
     kind: "list", columns: [{ at: 0, name: "Front" }, { at: 1, name: "Back" }], rows: list.rows.map((r) => ({ line: r.line, cells: [r.front, r.back] })), header: null, html: false,
-    front: 0, back: 1, deckAt: -1, tagsAt: -1, deck: "", bad: list.bad.map((b) => ({ line: b.line, text: b.text.slice(0, 200), why: b.text.length > 1000 ? "long" : "back" })),
+    front: 0, back: 1, deckAt: -1, tagsAt: -1, deck: "", bad: list.bad.map((b) => ({ line: b.line, text: cutTo(b.text, 200), why: b.text.length > 1000 ? "long" : "back" })),
   };
 }
 
 // ------------------------------------------------------------------ in: the cards
 
 /** "Spanish::Food" is a deck inside a deck in Anki. Mini has one level, so both names stay in one. */
-export const deckName = (raw: string): string => Array.from(tidyName(raw.slice(0, 1000)).replace(/\s*::\s*/g, ": ")).slice(0, NAME_MAX).join("").trim();
+export const deckName = (raw: string): string => cutTo(tidyName(raw.slice(0, 1000)).replace(/\s*::\s*/g, ": "), NAME_MAX).trim();
 
 const CLOZE = /\{\{c(\d{1,3})::((?:(?!\}\}|::)[\s\S])*)(?:::((?:(?!\}\})[\s\S])*))?\}\}/g;
 /** A sentence with gaps makes one card for each number, as it does in Anki: the gap on the front, the whole sentence on the back. */
@@ -206,12 +206,12 @@ export function readCards(table: CardTable, front = table.front, back = table.ba
     if (table.tagsAt >= 0 && cell(table.tagsAt).trim()) out.tags = true;
     const pair: Pair = { front: side(cell(front)), back: backs.map(side).filter(Boolean).join("\n") };
     const pairs = (anki && pair.front.length <= CELL_MAX && gapped(pair.front, pair.back)) || [pair];
-    const deck = own ? tidyName(unguard(cell(table.deckAt))).slice(0, NAME_MAX) : deckName(table.deckAt >= 0 ? cell(table.deckAt) : table.deck);
+    const deck = own ? cutTo(tidyName(unguard(cell(table.deckAt))), NAME_MAX) : deckName(table.deckAt >= 0 ? cell(table.deckAt) : table.deck);
     for (const p of pairs) {
       const problem = pairProblem(p);
       if (!problem) { out.cards.push({ line, deck, ...p, ...progress?.(cells) }); continue; }
       const why: LeftWhy = !p.front ? (seen ? "picture" : "front") : !p.back ? (seen ? "picture" : "back") : "long";
-      out.left.push({ line, why, text: tidyName(p.front.slice(0, 400) || p.back.slice(0, 400)).slice(0, 120) });
+      out.left.push({ line, why, text: cutTo(tidyName(p.front.slice(0, 400) || p.back.slice(0, 400)), 120) });
     }
   }
   out.progress = out.cards.some((c) => c.plan && c.plan.k !== "new");

@@ -1,7 +1,7 @@
 // The web page a card of a shared deck is from, or that says more about it: everyone who has the deck opens it from the answer. Pure;
 // useWays.ts keeps it beside the ways to remember the card, one for a card, `s:<card>`. Only an address of the web is ever kept or
 // opened, and its site is always shown, so that a title cannot pass for another one.
-import { tidy } from "./decks";
+import { cutTo, tidy } from "./decks";
 import { cleanWho, shortWho, TAG } from "./team";
 
 export const URL_MAX = 1000, TITLE_MAX = 120;
@@ -26,7 +26,7 @@ export function webAddress(text: unknown): string | null {
 }
 /** The site, without "www.". */
 export const siteOf = (url: string): string => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return ""; } };
-export const tidyTitle = (v: unknown): string => tidy(v).replace(/[\s\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]+/gu, " ").trim().slice(0, TITLE_MAX).trim();
+export const tidyTitle = (v: unknown): string => cutTo(tidy(v).replace(/[\s\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]+/gu, " ").trim(), TITLE_MAX).trim();
 
 /** What another app handed over with a text: the page it was read on. */
 export function pageFrom(data: unknown): WebPage | undefined {

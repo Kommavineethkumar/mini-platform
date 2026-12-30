@@ -605,6 +605,16 @@ it("a day to know a deck by answers with a way back, and an agent cannot say whe
   expect((await run("flashcards.deck.get.v1", { deck: "Cells" })).cards[0]).not.toHaveProperty("source");
 });
 
+it("cuts what is too long between two emoji, not through one", async () => {
+  const half = /\p{Cs}/u, name = `${"a".repeat(54)}${"🎉".repeat(40)}.csv`;
+  const r = await run("flashcards.import.v1", { name, deck: "D", cards: pairs(1) });
+  expect(r.undo?.title).not.toMatch(half);
+  expect((await run("flashcards.import.last.v1", {})).last?.name).not.toMatch(half);
+  // A box that takes no more than 60 characters can hand over half of the last one.
+  await run("flashcards.deck.rename.v1", { deck: "D", name: `${"a".repeat(59)}🎉`.slice(0, 60) });
+  expect((await list()).decks[0]?.name).toBe("a".repeat(59));
+});
+
 describe("asking for something that is gone", () => {
   /** The code a caller gets: one that Mini does not know reads as a fault of the app (docs/dev/CONVENTIONS.md). */
   const code = (action: keyof Actions & string, input: object) => host.run(worker, action, input, { actor: { kind: "agent", runId: "r", appId: "dev.mini.agent" } }).then(() => "none", (e: { code?: string }) => e.code);

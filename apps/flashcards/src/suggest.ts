@@ -3,7 +3,7 @@
 // there the source no longer says. suggestRun.ts reads the source and keeps what waits; SuggestView.tsx is where the person checks it.
 //
 // Nothing here is a card yet. Only the person makes them ones, and only the rows they left ticked.
-import { type Card, cardIn, type Book, type Deck, pairKey, type Pair, pairProblem, planAdd, Refusal, replaceCard, addCard, removeCard, returnCard, tidy, tidyName } from "./decks";
+import { type Card, cardIn, type Book, type Deck, cutTo, pairKey, type Pair, pairProblem, planAdd, Refusal, replaceCard, addCard, removeCard, returnCard, tidy, tidyName } from "./decks";
 import { counted } from "./days";
 import { keptSource, kindWord, placeOf, type Reads, readerOf, saidAs, sourceKey, sourceOf, type SourceRef, sourceTitle } from "./source";
 
@@ -87,7 +87,7 @@ export function planSuggestion(asked: readonly Asked[], place: SourceRef, reads:
   const take = (h: Held) => { left.delete(`${h.deck}/${h.card.id}`); return h; };
   const good = asked.filter((c) => {
     const why = pairProblem(c) ?? (!c.quote ? NO_QUOTE : reads && !reads.has(c.quote) ? `The words in quote do not stand in the ${kindWord(place)}. Copy them exactly as they stand there.` : null);
-    if (why) out.leftOut.push({ front: c.front.slice(0, 200), why });
+    if (why) out.leftOut.push({ front: cutTo(c.front, 200), why });
     return !why && !seen.has(pairKey(c)) && !!seen.add(pairKey(c));
   });
   // The cards that stay as they are go first, so that none of them is taken for the old words of another.
@@ -173,7 +173,7 @@ export function keepPicked(s: Suggestion, picks: readonly Ticked[], target: Book
     }
     if (!pick) { if (book && was) settle(book, was); continue; }
     const pair = { front: pick.front === undefined ? i.front : tidy(pick.front), back: pick.back === undefined ? i.back : tidy(pick.back) }, problem = pairProblem(pair);
-    if (problem) throw new Refusal(`“${i.front.slice(0, 60)}”: ${problem}`);
+    if (problem) throw new Refusal(`“${cutTo(i.front, 60)}”: ${problem}`);
     const source = sourceOf(placeOf(s.source), i.quote, i.page);
     if (!book || !was) { add.push({ ...pair, ...(source ? { source } : {}) }); continue; }
     const next: Card = { ...was, ...pair, ...(source ? { source, made: saidAs(pair) } : {}) };

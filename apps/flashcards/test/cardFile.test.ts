@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ALL_OTHERS, type CardTable, deckAnki, deckCsv, deckName, isAnkiPackage, openCards, readCards } from "../src/cardFile";
-import { behindWords, freshCards, planImport } from "../src/importPlan";
-import type { Card } from "../src/decks";
+import { behindWords, freshCards, placeFor, planImport } from "../src/importPlan";
+import { type Card, nameProblem } from "../src/decks";
 import { NEW_PLAN } from "../src/schedule";
 
 const open = (name: string, text: string, header?: boolean): CardTable => { const t = openCards(name, text, header); if ("help" in t) throw new Error(t.help); return t; };
@@ -132,7 +132,13 @@ describe("files that mean harm, or nothing", () => {
     expect(t.unclosedAt).toBe(3);
     expect(sides(t)).toEqual([["a", "b"]]);
   });
-  it("cuts a deck's name to what a deck can have", () => { expect(deckName(`A :: ${"é".repeat(80)}`)).toHaveLength(60); });
+  it("cuts a deck's name to what a deck can have, and never through an emoji", () => {
+    expect(deckName(`A :: ${"é".repeat(80)}`)).toHaveLength(60);
+    expect(nameProblem(deckName("🎉".repeat(40)))).toBeNull();
+    expect(deckName(`a${"🎉".repeat(40)}`)).toBe(`a${"🎉".repeat(29)}`);
+    const shared = [{ id: "d_1", name: "🎉".repeat(30), team: { where: "Work" } }];
+    expect(nameProblem(placeFor("🎉".repeat(30), shared).name)).toBeNull();
+  });
 });
 
 describe("which cards are new", () => {
