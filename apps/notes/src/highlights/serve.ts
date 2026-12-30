@@ -30,14 +30,16 @@ const remembered = (v: unknown): Remembered | null => {
 };
 const live = (v: unknown): v is Note => { const n = v as Note | null | undefined; return !!n && typeof n === "object" && typeof n.text === "string" && !isTrashed(n); };
 const isMark = (v: unknown): v is string => typeof v === "string" && MARK.test(v);
+/** The asker's to put right, which is said as such: never a fault of Notes. */
+const wrong = (words: string): Error => Object.assign(new Error(words), { code: "invalid_input" });
 function sameWorkspace(asked: string | undefined, ctx: WorkerCtx): void {
-  if (asked !== undefined && asked !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+  if (asked !== undefined && asked !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
 }
 
 export async function checkWorks(input: WorkCheckInput | undefined, ctx: WorkerCtx, store: BringStore): Promise<WorkCheckOutput> {
   sameWorkspace(input?.expectedWorkspace, ctx);
   const works = input?.works;
-  if (!Array.isArray(works) || !works.every((w) => isMark(w?.key) && Array.isArray(w.marks) && w.marks.every(isMark)) || works.reduce((n, w) => n + 1 + w.marks.length, 0) > CHECK_UNITS) throw new Error(`"works" must be a list of books with their marks, at most ${CHECK_UNITS} together`);
+  if (!Array.isArray(works) || !works.every((w) => isMark(w?.key) && Array.isArray(w.marks) && w.marks.every(isMark)) || works.reduce((n, w) => n + 1 + w.marks.length, 0) > CHECK_UNITS) throw wrong(`"works" must be a list of books with their marks, at most ${CHECK_UNITS} together`);
   const known = await store.read(works.map((w) => keyOf(w.key))), had = works.flatMap((w) => { const r = remembered(known.get(keyOf(w.key))); return r ? [{ w, r }] : []; });
   const notes = await store.read([...new Set(had.map(({ r }) => KEY_PREFIX + r.note))]);
   return { works: had.flatMap(({ w, r }) => {
@@ -48,10 +50,10 @@ export async function checkWorks(input: WorkCheckInput | undefined, ctx: WorkerC
 
 function workFrom(raw: unknown): WorkAdd {
   const w = (raw && typeof raw === "object" ? raw : {}) as Partial<WorkAdd>, text = (v: unknown): v is string => typeof v === "string";
-  if (!isMark(w.key) || !text(w.lead) || !w.lead.trim() || w.lead.length > 2000 || !Array.isArray(w.units) || !w.units.length) throw new Error('each of "works" needs its "key", "lead" and "units"');
+  if (!isMark(w.key) || !text(w.lead) || !w.lead.trim() || w.lead.length > 2000 || !Array.isArray(w.units) || !w.units.length) throw wrong('each of "works" needs its "key", "lead" and "units"');
   const units = w.units.map((u): Unit => {
-    if (!isMark(u?.mark) || !text(u.quote) || !text(u.cite) || !text(u.note) || !(u.quote.trim() || u.note.trim())) throw new Error("a highlight needs its mark and its words");
-    if (unitLength(u) > UNIT_MAX) throw new Error("A highlight is too long for a note.");
+    if (!isMark(u?.mark) || !text(u.quote) || !text(u.cite) || !text(u.note) || !(u.quote.trim() || u.note.trim())) throw wrong("a highlight needs its mark and its words");
+    if (unitLength(u) > UNIT_MAX) throw wrong("A highlight is too long for a note.");
     return { mark: u.mark, quote: u.quote, cite: u.cite, note: u.note };
   });
   return { key: w.key, lead: w.lead.trim(), units, createdAt: w.createdAt, updatedAt: w.updatedAt };
@@ -76,12 +78,12 @@ const STEP_BYTES = 2_400_000;
 export async function addWorks(input: WorksAddInput, ctx: WorkerCtx, store: BringStore, recordOf: (v: unknown) => ImportRecord | null): Promise<WorksAddOutput> {
   sameWorkspace(input?.expectedWorkspace, ctx);
   const raw: unknown = input?.works;
-  if (!Array.isArray(raw) || !raw.length || raw.length > CALL_WORKS) throw new Error(`"works" must be a list of 1 to ${CALL_WORKS} books or pages`);
-  if (!isTool(input.from)) throw new Error(`"from" must be one of: ${Object.keys(TOOLS).join(", ")}`);
-  if (input.import !== undefined && !/^i_[a-z0-9]{1,40}$/.test(String(input.import))) throw new Error('"import" must be the id the first call answered');
+  if (!Array.isArray(raw) || !raw.length || raw.length > CALL_WORKS) throw wrong(`"works" must be a list of 1 to ${CALL_WORKS} books or pages`);
+  if (!isTool(input.from)) throw wrong(`"from" must be one of: ${Object.keys(TOOLS).join(", ")}`);
+  if (input.import !== undefined && !/^i_[a-z0-9]{1,40}$/.test(String(input.import))) throw wrong('"import" must be the id the first call answered');
   const works = raw.map(workFrom);
-  if (works.reduce((n, w) => n + w.units.length, 0) > CALL_UNITS) throw new Error(`One call adds at most ${CALL_UNITS} highlights`);
-  if (new Set(works.map((w) => w.key)).size < works.length) throw new Error("A book is there twice.");
+  if (works.reduce((n, w) => n + w.units.length, 0) > CALL_UNITS) throw wrong(`One call adds at most ${CALL_UNITS} highlights`);
+  if (new Set(works.map((w) => w.key)).size < works.length) throw wrong("A book is there twice.");
   const out: WorksAddOutput = { import: input.import ?? `i_${newId(Date.now()).slice(2)}`, added: 0, here: 0, made: 0, grown: 0 };
   for (let from = 0, begun = input.import !== undefined; from < works.length; ) {
     const step = await addSome(works.slice(from), input.from, out.import, begun, ctx, store, recordOf);
@@ -99,7 +101,7 @@ async function addSome(works: readonly WorkAdd[], from: Tool, id: string, begun:
   for (let attempt = 1; ; attempt++) {
     const read = await store.read([LAST_KEY, ...works.map((w) => keyOf(w.key))]);
     const stored = read.get(LAST_KEY), before = recordOf(stored);
-    if (begun && before?.id !== id) throw new Error("Another import began, so this one stopped. What it added stays.");
+    if (begun && before?.id !== id) throw Object.assign(new Error("Another import began, so this one stopped. What it added stays."), { code: "conflict" });
     const record: ImportRecord = begun && before ? { ...before, notes: before.notes.map((n) => [...n]) } : { id, from, at: now, notes: [] };
     const grown = new Map((record.grown ?? []).map((g) => [g.id, g])), done = new Map((record.works ?? []).map((w) => [w.key, { ...w, ids: [...w.ids] }]));
     const notes = await store.read(works.flatMap((w) => { const r = remembered(read.get(keyOf(w.key))); return r ? [KEY_PREFIX + r.note] : []; }));

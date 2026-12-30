@@ -1,7 +1,7 @@
 // The look of a part that comes from classes a tool makes (Tailwind and the like): other classes in the code that draws it. The one string
 // that has them is looked for: the whole class list as the page has it, else the string with those classes on the lines of the element the
 // page's build named. More than one, or none: nothing is written.
-import { sameFile, type LookDeps } from "./change";
+import { sameFile, type LookDeps, wrong } from "./change";
 
 export interface ClassesAsk { /** The element's class list, as the page has it. */ all: string; swap: { from: string; to: string }[]; file?: string; line?: number; /** Only there: the way back of an earlier change. */ exact?: boolean }
 export type ClassesAnswer = { state: "changed"; path: string; line: number } | { state: "several"; count: number } | { state: "none" };
@@ -60,10 +60,10 @@ export async function changeClasses(raw: unknown, d: LookDeps): Promise<ClassesA
   const a = (raw ?? {}) as Partial<Record<keyof ClassesAsk, unknown>>;
   const all = typeof a.all === "string" ? a.all.trim().split(/\s+/).filter(Boolean) : [], file = typeof a.file === "string" ? a.file.replace(/\\/g, "/") : "", line = typeof a.line === "number" && a.line >= 1 ? Math.floor(a.line) : 0;
   const swap = (Array.isArray(a.swap) ? a.swap : []).slice(0, 12).map((x) => x as Partial<{ from: unknown; to: unknown }> | null).map((x) => {
-    if (typeof x?.from !== "string" || typeof x.to !== "string" || !NAME.test(x.from) || !NAME.test(x.to)) throw new Error("A class that is not one");
+    if (typeof x?.from !== "string" || typeof x.to !== "string" || !NAME.test(x.from) || !NAME.test(x.to)) throw wrong("A class that is not one");
     return { from: x.from, to: x.to };
   });
-  if (!all.length || !swap.length || swap.some((s) => !all.includes(s.from))) throw new Error('"all" and "swap" say what to change');
+  if (!all.length || !swap.length || swap.some((s) => !all.includes(s.from))) throw wrong('"all" and "swap" say what to change');
   const from = swap.map((s) => s.from), whole = all.join(" "), found: { path: string; text: string; at: Text }[] = [], seen = new Set<string>();
   const read = async (path: string) => {
     if (seen.has(path) || seen.size >= MAX_FILES || NOT_SOURCE.test(path) || !CODE.test(path)) return;

@@ -30,14 +30,17 @@ function look(path: string, text: string, selector: string, media: readonly stri
   return sheets.flatMap(({ at, sheet }) => rulesFor(rulesOf(sheet, SASS.test(path)), selector, media).map((rule) => ({ path, text, rule, at, sheet })));
 }
 
+/** The asker's to put right, which is said as such: never a fault of the Editor. */
+export const wrong = (words: string): Error => Object.assign(new Error(words), { code: "invalid_input" });
+
 export async function changeLook(raw: unknown, d: LookDeps): Promise<LookAnswer> {
   const a = (raw ?? {}) as Partial<Record<keyof LookAsk, unknown>>, selector = typeof a.selector === "string" ? a.selector.trim() : "";
   const media = (Array.isArray(a.media) ? a.media : []).filter((m): m is string => typeof m === "string").slice(0, 5);
   const set = (Array.isArray(a.set) ? a.set : []).slice(0, 12).map((x) => x as Partial<LookValue> | null).flatMap((x): LookValue[] => {
-    if (typeof x?.prop !== "string" || !PROPS.has(x.prop) || !(x.value === null || (typeof x.value === "string" && VALUE.test(x.value.trim())))) throw new Error("A value that is not one of a part's look");
+    if (typeof x?.prop !== "string" || !PROPS.has(x.prop) || !(x.value === null || (typeof x.value === "string" && VALUE.test(x.value.trim())))) throw wrong("A value that is not one of a part's look");
     return [{ prop: x.prop, value: x.value === null ? null : x.value.trim() }];
   });
-  if (!selector || selector.length > 1000 || !set.length) throw new Error('"selector" and "set" say what to change');
+  if (!selector || selector.length > 1000 || !set.length) throw wrong('"selector" and "set" say what to change');
   const file = typeof a.file === "string" ? a.file.replace(/\\/g, "/") : "", seen = new Set<string>(), found: Found[] = [];
   const read = async (path: string) => {
     if (seen.has(path) || seen.size >= MAX_FILES || NOT_SOURCE.test(path) || !STYLES.test(path)) return;

@@ -115,8 +115,10 @@ describe("the same file again", () => {
       [{ works: [{ key, lead: "# A", units: [{ ...unit, quote: " " }] }], from: "kindle" }, /its words/], [{ works: [{ key, lead: "# A", units: [{ ...unit, quote: "x".repeat(MAX_TEXT) }] }], from: "kindle" }, /too long/],
       [{ works: [{ key, lead: "# A", units: [unit] }], from: "kindle", import: "i_gone" }, /Another import began/], [{ works: [{ key, lead: "# A", units: [unit] }], from: "kindle", expectedWorkspace: "other" }, /Workspace changed/],
     ];
-    for (const [input, words] of bad) await expect(worker["notes.highlights.add.v1"](input as WorksAddInput, ctx)).rejects.toThrow(words);
-    await expect(worker["notes.highlights.check.v1"]({ works: [{ key: "x", marks: [] }] }, ctx)).rejects.toThrow(/"works"/);
+    // With the code that says it is the asker's to put right: without one the Agent reads "Notes is broken".
+    const asked = { code: "invalid_input" }, meanwhile = { code: "conflict" };
+    for (const [input, words] of bad) await expect(worker["notes.highlights.add.v1"](input as WorksAddInput, ctx)).rejects.toMatchObject({ message: expect.stringMatching(words), ...(/began|changed/.test(words.source) ? meanwhile : asked) });
+    await expect(worker["notes.highlights.check.v1"]({ works: [{ key: "x", marks: [] }] }, ctx)).rejects.toMatchObject({ message: expect.stringMatching(/"works"/), ...asked });
     expect([...store.keys()]).toEqual([]);
   });
   it("knows where words were put in, and when something else happened too", () => {

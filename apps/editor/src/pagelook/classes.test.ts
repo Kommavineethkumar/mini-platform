@@ -36,7 +36,7 @@ describe("classes that a tool makes", () => {
   it("writes nothing when several have it, nor a class that is not one", async () => {
     const d = disk({ "a.jsx": `<i className="p-1" />`, "b.vue": `<i class="p-1" />` });
     expect(await changeClasses({ all: "p-1", swap: [{ from: "p-1", to: "p-2" }] }, d)).toEqual({ state: "several", count: 2 });
-    for (const to of ['p-2" onclick="x', "a b", ""]) await expect(changeClasses({ all: "p-1", swap: [{ from: "p-1", to }] }, d)).rejects.toThrow();
-    await expect(changeClasses({ all: "p-1", swap: [{ from: "p-9", to: "p-2" }] }, d)).rejects.toThrow();
+    for (const to of ['p-2" onclick="x', "a b", ""]) await expect(changeClasses({ all: "p-1", swap: [{ from: "p-1", to }] }, d)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(changeClasses({ all: "p-1", swap: [{ from: "p-9", to: "p-2" }] }, d)).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
