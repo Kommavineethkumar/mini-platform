@@ -17,7 +17,7 @@
 // row is follows from its words by a width of letters that is the same on every device (`lettersWide`), never from a screen's font.
 import { between, validPos } from "./fractional";
 import type { BoxShape, DocOp, Fill, Shape, ShapeId } from "./model";
-import { wrapLines } from "./textLayout";
+import { cutText, wrapLines } from "./textLayout";
 
 export type CellAlign = "left" | "center" | "right";
 interface StoredCol { p: string; w: number; a?: CellAlign }
@@ -212,7 +212,7 @@ export function drawnTable(w: number, h: number): StoredTable {
 /** A cell's words as they are kept: no control characters, no space at the end, never too long. */
 export const tidyCell = (s: string): string =>
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  s.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trimEnd().slice(0, TABLE_MAX.cell);
+  cutText(s.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").trimEnd(), TABLE_MAX.cell);
 
 /** How much room a table takes when it is written, and whether that is more than one may. */
 export const tableBytes = (t: StoredTable): number => new TextEncoder().encode(JSON.stringify(t)).length;

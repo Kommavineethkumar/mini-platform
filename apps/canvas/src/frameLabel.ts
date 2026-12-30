@@ -4,7 +4,7 @@
 import { inClips } from "./clip";
 import type { Rect, ShapeId } from "./model";
 import type { Layout } from "./spatial";
-import { FRAME_LABEL, LINE, TEXT_SIZE } from "./textLayout";
+import { FRAME_LABEL, LINE, TEXT_SIZE, cutText } from "./textLayout";
 import type { Pt, Viewport } from "./tools";
 import { apply, invert } from "./transform";
 
@@ -16,7 +16,7 @@ export const FRAME_NAME_ZOOM = 0.15;
 const FIELD = { min: 160, max: 360 } as const;
 
 /** A name as a frame keeps it: one line, single spaces, none at the ends. */
-export const frameNameOf = (typed: string): string => typed.replace(/\s+/g, " ").trim().slice(0, FRAME_NAME_MAX).trimEnd();
+export const frameNameOf = (typed: string): string => cutText(typed.replace(/\s+/g, " ").trim(), FRAME_NAME_MAX).trimEnd();
 
 /**
  * The frontmost frame whose name is under a board point, or null. The name reaches from the frame's left side as far as its

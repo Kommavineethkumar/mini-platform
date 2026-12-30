@@ -6,6 +6,7 @@
 // is dropped and what hung under it hangs from the node above; a label that opens with a task box loses the box; and
 // a label comes back trimmed and on one line. Pure: no board, no clipboard.
 import { MAX_LABEL, MAX_NODES, MAX_TREE_DEPTH, type TreeNode } from "./graph/types";
+import { cutText } from "./textLayout";
 
 export interface ReadOutline {
   tree: TreeNode;
@@ -34,7 +35,7 @@ export function parseOutline(text: string): ReadOutline | null {
     else { const bullet = BULLET.exec(label); if (bullet) label = (bullet[1] ?? "").replace(TASK, "").trim(); }
     if (!label) continue;
     if (nodes >= MAX_NODES) { left++; continue; }
-    const node: TreeNode = { id: `n${++nodes}`, label: label.slice(0, MAX_LABEL), children: [] };
+    const node: TreeNode = { id: `n${++nodes}`, label: cutText(label, MAX_LABEL), children: [] };
     if (!tree) { tree = node; open.push({ indent: -Infinity, node }); continue; }
     // The first line is never closed (nothing is shallower than it), so there is always a node to hang this one from.
     while (open.length > 1 && ((open.at(-1)?.indent ?? -Infinity) >= indent || open.length >= MAX_TREE_DEPTH)) open.pop();

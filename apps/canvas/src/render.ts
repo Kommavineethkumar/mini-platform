@@ -35,7 +35,7 @@ import type { Guide } from "./snap";
 import { FLAG_CLIPPED, FLAG_FRAME, FLAG_HAS_STROKE, FLAG_PLACED, FLAG_SIMPLE_BOX, HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
-import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
+import { FRAME_LABEL, LINE, TEXT_SIZE, cutText, labelPad, textPx, wholeLetters, wrapLines } from "./textLayout";
 import { fontCss, laidHere, layWords, type Measure, type Words } from "./wordLayout";
 import { readLook, wordLook, type Ink, type WordLook } from "./wordStyle";
 import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
@@ -376,7 +376,7 @@ export function fitLines(lines: readonly string[], room: number, step: number, w
   const n = Math.max(1, Math.floor(room / step + 0.1));
   if (lines.length <= n) return lines;
   let last = (lines[n - 1] ?? "").trimEnd();
-  while (last && measure(`${last}…`) > width) last = last.slice(0, -1).trimEnd();
+  while (last && measure(`${last}…`) > width) last = last.slice(0, wholeLetters(last, last.length - 1)).trimEnd();
   return [...lines.slice(0, n - 1), `${last}…`];
 }
 
@@ -385,7 +385,7 @@ export function nameWithin(name: string, width: number, measure: (t: string) => 
   if (measure(name) <= width) return name;
   let lo = 0, hi = name.length;
   while (lo < hi) { const n = Math.ceil((lo + hi) / 2); if (measure(`${name.slice(0, n).trimEnd()}…`) <= width) lo = n; else hi = n - 1; }
-  return `${name.slice(0, lo).trimEnd()}…`;
+  return `${name.slice(0, wholeLetters(name, lo)).trimEnd()}…`;
 }
 
 /** Text in the middle of a shape, wrapped to its width less a margin; what is too long for the shape ends in "…". A checklist's lines start under each other. */
@@ -1071,7 +1071,7 @@ const PLACEHOLDER_LABEL_MAX = 40;
 /** The label on a placeholder: the kind as it was stored, on one line (white space and control characters become single spaces) and cut short. */
 export function placeholderLabel(kind: string): string {
   const name = kindName(kind).replace(/[\s\p{Cc}]+/gu, " ").trim();
-  return name.length > PLACEHOLDER_LABEL_MAX ? `${name.slice(0, PLACEHOLDER_LABEL_MAX)}…` : name;
+  return name.length > PLACEHOLDER_LABEL_MAX ? `${cutText(name, PLACEHOLDER_LABEL_MAX)}…` : name;
 }
 
 /**

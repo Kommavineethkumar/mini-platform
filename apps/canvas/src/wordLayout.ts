@@ -7,7 +7,7 @@
 // the line goes on under the words, not under the dot. The shape keeps the characters that were typed, so a copy, a search and
 // Mermaid have them. Two lines of a kind make a list, or one that is all there is: a dash before a name under a quote stays a dash.
 import { isMoreKind, wordBox } from "./moreShapes";
-import { LINE, labelPad } from "./textLayout";
+import { LINE, labelPad, wholeLetters } from "./textLayout";
 import { type Align, type Look, type Place, type TextFont, type WordLook, readLook, usualAlign, usualPlace } from "./wordStyle";
 
 /** What a piece of text is set in, beside its size. */
@@ -141,7 +141,7 @@ export function layWords(kind: string, text: string, w: number, h: number, look:
   const last = lines[lines.length - 1];
   if (total > lines.length && last) {
     const key = chars?.[Math.max(last.from, last.to - 1)] ?? "", dots = by(key)("…");
-    while (last.to > last.from && (last.w + dots > wrap - last.hang || /\s/.test(text[last.to - 1] ?? ""))) { last.to--; last.w = wide(last.from, last.to); }
+    while (last.to > last.from && (last.w + dots > wrap - last.hang || /\s/.test(text[last.to - 1] ?? ""))) { last.to = Math.max(last.from, wholeLetters(text, last.to - 1)); last.w = wide(last.from, last.to); }
     more = { text: "…", look: key, x: last.w, w: dots };
     last.w += dots;
   }
@@ -175,7 +175,7 @@ function breaks(text: string, from: number, to: number, width: number, edge: num
     while (wide(a, b) > edge) {
       let lo = 0, hi = b - a;
       while (lo < hi) { const n = Math.ceil((lo + hi) / 2); if (wide(a, a + n) <= width) lo = n; else hi = n - 1; }
-      if (/[\uD800-\uDBFF]/.test(text.charAt(a + lo - 1))) lo--;
+      lo = wholeLetters(text, a + lo) - a;
       if (lo < 3) break;
       out.push([a, a + lo]);
       a += lo;
@@ -192,7 +192,7 @@ export function letterAt(text: string, words: Words, look: WordLook | null | und
   let best = line.from, gap = Infinity, i = line.from;
   for (const s of line.segs) {
     const l = readLook(s.look), m = inFace(measure, { bold: l.b, italic: l.i, font: look?.font });
-    for (let k = 0; k <= s.text.length; k++) { const d = Math.abs(s.x + m(s.text.slice(0, k)) - at.x); if (d < gap && i + k <= line.to) { gap = d; best = i + k; } }
+    for (let k = 0; k <= s.text.length; k++) { if (wholeLetters(s.text, k) !== k) continue; const d = Math.abs(s.x + m(s.text.slice(0, k)) - at.x); if (d < gap && i + k <= line.to) { gap = d; best = i + k; } }
     i += s.text.length;
   }
   return best;

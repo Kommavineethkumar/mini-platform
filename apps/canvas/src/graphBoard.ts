@@ -25,7 +25,7 @@ import {
   type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type Head, type Mark, type ParentId, type Rect, type Shape,
   type ShapeId, type Side, type Tree,
 } from "./model";
-import { FRAME_LABEL } from "./textLayout";
+import { FRAME_LABEL, cutText } from "./textLayout";
 import { apply, localMatrix, type Pt } from "./transform";
 
 // ---------------------------------------------------------------- the mapping
@@ -185,7 +185,7 @@ interface Writer { ops: DocOp[]; losses: Losses; text: (label: string) => string
 
 function writer(): Writer {
   const losses = noLosses();
-  return { ops: [], losses, text: (label) => { if (label.length <= MAX_TEXT) return label; losses.clipped++; return label.slice(0, MAX_TEXT); } };
+  return { ops: [], losses, text: (label) => { if (label.length <= MAX_TEXT) return label; losses.clipped++; return cutText(label, MAX_TEXT); } };
 }
 
 const whole = (n: number): number => (Number.isFinite(n) ? Math.round(n) : 0);

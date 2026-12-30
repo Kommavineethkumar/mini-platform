@@ -53,10 +53,32 @@ export function wrapLines(text: string, width: number, measure: (text: string) =
 function lettersIn(word: string, width: number, measure: (text: string) => number): number {
   let lo = 0, hi = word.length;
   while (lo < hi) { const n = Math.ceil((lo + hi) / 2); if (measure(word.slice(0, n)) <= width) lo = n; else hi = n - 1; }
-  // Never between the two halves of one character.
-  if (/[\uD800-\uDBFF]/.test(word.charAt(lo - 1))) lo--;
+  lo = wholeLetters(word, lo);
   return lo < 3 ? 0 : lo;
 }
+
+const LETTERS = typeof Intl === "object" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+/** Letters no other joins on to: a cut between two of these is a cut between letters. */
+const PLAIN = /^[\u0020-\u02ff\u3040-\u3098\u309b-\u30ff\u4e00-\u9fff]*$/;
+/**
+ * How much of the first `n` units of `text` is whole letters as a person sees them: a family emoji, a flag, a letter with its vowel
+ * sign or its accent is one, and is never cut in two. A piece of one draws as another picture or an empty box, and half a character
+ * is refused by whoever reads the board as JSON.
+ */
+export function wholeLetters(text: string, n: number): number {
+  if (n <= 0 || n >= text.length) return Math.max(0, Math.min(n, text.length));
+  if (PLAIN.test(text.slice(n - 1, n + 1))) return n;
+  // From a space before it, if there is one near: no letter reaches over that.
+  let from = Math.max(0, n - 80);
+  for (let i = n - 1; i > from; i--) if (text[i] === " " || text[i] === "\n") { from = i; break; }
+  let best = from;
+  if (LETTERS) for (const { index, segment } of LETTERS.segment(text.slice(from, n + 40))) { const end = from + index + segment.length; if (end > n) break; best = end; }
+  if (best > from || (LETTERS && from === 0)) return best;
+  // One letter longer than was looked at, or no way to tell letters apart here: at least not between the two halves of a character.
+  return /[\uD800-\uDBFF]/.test(text.charAt(n - 1)) ? n - 1 : n;
+}
+/** `text`, or its first `max` units without a piece of a letter at the end. */
+export const cutText = (text: string, max: number): string => (text.length <= max ? text : text.slice(0, wholeLetters(text, max)));
 
 /**
  * What a writer without a canvas needs to know about the font: how wide a piece of text is at a font size, and where

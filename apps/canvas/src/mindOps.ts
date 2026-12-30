@@ -20,7 +20,7 @@ import {
   type Shape, type ShapeId, type Tree,
 } from "./model";
 import { parseOutline, toOutline } from "./outline";
-import { TEXT_SIZE, textPx, type TextSize } from "./textLayout";
+import { TEXT_SIZE, cutText, textPx, type TextSize } from "./textLayout";
 import { inFace, listIn, type Measure } from "./wordLayout";
 import { readLook, wordLook, type Looks, type WordLook } from "./wordStyle";
 import type { Pt } from "./transform";
@@ -317,7 +317,7 @@ export function foldOps(ctx: MindCtx, id: ShapeId): MindEdit | null {
 export function textOps(ctx: MindCtx, id: ShapeId, text: string, marks?: Pick<BoxShape, "textMarks">): MindEdit | null {
   const s = ctx.doc.get(id);
   if (!isMindNode(s) || !mindForest(ctx.doc).nodes.has(id)) return null;
-  const next = text.slice(0, MAX_TEXT);
+  const next = cutText(text, MAX_TEXT);
   if (next === (s.text ?? "") && !marks) return { ops: [] };
   const o = openAt(ctx.doc, id);
   if (!o) return null;
@@ -357,7 +357,7 @@ export function nodeLookOps(ctx: MindCtx, ids: readonly ShapeId[], change: (s: B
  * cut to the text limit and the empty ones left out. Null when `id` is not a node or no label is left.
  */
 export function addChildrenOps(ctx: MindCtx, id: ShapeId, labels: readonly string[]): (MindEdit & { added: ShapeId[] }) | null {
-  const o = openAt(ctx.doc, id), texts = labels.map((l) => l.trim().slice(0, MAX_TEXT)).filter(Boolean);
+  const o = openAt(ctx.doc, id), texts = labels.map((l) => cutText(l.trim(), MAX_TEXT)).filter(Boolean);
   if (!o || !texts.length) return null;
   const { d, node: parent } = o;
   unfold(ctx, d, id);
@@ -413,7 +413,7 @@ export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): Mind
       let child = kept(c);
       if (child) {
         if (d.up.get(child.id) !== node) return null;
-        const s = ctx.doc.get(child.id as ShapeId) as BoxShape, text = c.label.slice(0, MAX_TEXT);
+        const s = ctx.doc.get(child.id as ShapeId) as BoxShape, text = cutText(c.label, MAX_TEXT);
         if (text !== (s.text ?? "")) {
           const size = sizeFor(text, s.kind, ctx.measure, textPx(s), wordLook(s, text));
           child.label = text;
@@ -423,7 +423,7 @@ export function replaceMapOps(ctx: MindCtx, root: ShapeId, plan: MindPlan): Mind
       } else {
         const side = top && d.dir === "both" ? (sides.left < sides.right ? "left" : "right") : undefined;
         if (side) sides[side]++;
-        child = born(ctx, d, node, ctx.nextId(), c.label.slice(0, MAX_TEXT), side);
+        child = born(ctx, d, node, ctx.nextId(), cutText(c.label, MAX_TEXT), side);
         if (top) d.tree.children.push(child);
         unfold(ctx, d, node.id as ShapeId);
       }
