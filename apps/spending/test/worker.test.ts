@@ -57,6 +57,13 @@ describe("adding", () => {
     expect((await run("spending.add.v1", { text: "40 refund fee", moneyBack: false })).entry.moneyBack).toBe(false);
     expect((await run("spending.month.v1", {})).total).toBe(-460);
   });
+  it("never cuts an emoji in half, so a long name from a file is known when the file comes again", async () => {
+    const file = { name: "x.csv", text: `Date,Description,Amount\n2026-12-01,${"b".repeat(119)}😀 more,5\n` };
+    await run("spending.import.v1", file);
+    const [e] = (await run("spending.month.v1", {})).entries;
+    expect(e?.what).toBe("b".repeat(119));
+    expect(await run("spending.import.v1", file)).toMatchObject({ added: 0, alreadyHere: 1 });
+  });
   it("learns the category from the person's own entries", async () => {
     const id = await add("80 lunch");
     await run("spending.update.v1", { id, category: "Fun" });
@@ -251,6 +258,7 @@ describe("the currency, limits and categories", () => {
     expect(await refusal("spending.currency.set.v1", euro.undo?.input as never)).toBe("The currency was changed again since, so it was left as it is.");
   });
   it("adds, renames, hides and shows a category", async () => {
+    expect(await refusal("spending.category.save.v1", { category: null, name: "Pets" })).toBe("category must be the name of a category. Leave it out for a new one.");
     expect((await run("spending.category.save.v1", { name: "Pets" })).category).toEqual({ id: "c_pets", name: "Pets", hidden: false, limit: null });
     await run("spending.add.v1", { amount: 20, what: "vet", category: "pets" });
     const named = await run("spending.category.save.v1", { category: "Pets", name: "Dog" });

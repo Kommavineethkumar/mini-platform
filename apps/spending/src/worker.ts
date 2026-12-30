@@ -457,6 +457,7 @@ export default defineWorker<Actions>({
   async "spending.category.save.v1"(input, ctx) {
     const name = input?.name === undefined ? undefined : textOf(input.name, "name", NAME_MAX);
     if (name === "") throw refuse("Give the category a name.");
+    if (input?.category !== undefined && typeof input.category !== "string") throw refuse("category must be the name of a category. Leave it out for a new one.");
     return change(ctx, [], (d) => {
       const was = input?.category === undefined ? undefined : findCategory(d.book, input.category);
       if (input?.category !== undefined && !was) throw refuse(`There is no category “${input.category}”.`, "not_found");

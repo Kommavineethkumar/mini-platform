@@ -7,8 +7,8 @@ import { amountHelp, type AmountProblem, type Cash, example, readDigits } from "
 
 export const WHAT_MAX = 120;
 
-/** One line without doubled spaces or control characters, cut at `max`. */
-export const oneLine = (text: string, max: number): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max).trim();
+/** One line without doubled spaces or control characters, cut at `max`, never in the middle of an emoji: half of one is kept as another sign. */
+export const oneLine = (text: string, max: number): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, "").trim();
 
 export type Reading =
   | { ok: true; minor: number; what: string; date: string; dated: boolean; /** Its words say that the money came back. */ back: boolean }
