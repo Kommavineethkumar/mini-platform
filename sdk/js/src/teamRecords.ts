@@ -1472,15 +1472,17 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       if (room.readOnly) throw new Error(READ_ONLY);
       if (theirs(t, id)) throw new Error(OWN_ONLY);
       if (offline || room.status === "offline") throw new Error("The workspace cannot be reached right now, so nothing was changed. Try again later.");
-      const k = `${t}/${id}`, seen = room.get(id)?.seq ?? 0;
+      const k = `${t}/${id}`, had = room.get(id), seen = had?.seq ?? 0;
       // Half a number: this device's own change to it is still on its way.
       if (!Number.isSafeInteger(seen)) throw new Error("This record is still being saved. Try again in a moment.");
       // The room hears of a change made this way a moment later, so a second one builds on what the Portal said of the first.
       const seq = Math.max(seen, sent.get(k) ?? 0);
+      // With what it was changed from, a teammate's change of another field a moment ago is no reason to refuse this one: the Portal keeps both.
+      const base = had && seq === seen ? room.sentAs(id, had.value) : undefined;
       /** Until the app shows it too: what is asked next may be about this record. */
       const shown = async (at: number) => { sent.set(k, at); for (let i = 0; i < 40 && !closed && (value ? (room.get(id)?.seq ?? 0) < at : !!room.get(id)); i++) await new Promise((r) => setTimeout(r, 50)); };
       let r: Record<string, unknown>;
-      try { r = await request<Record<string, unknown>>("POST", path(s, roomName(t), "/ops"), { session: `now_${Math.random().toString(36).slice(2)}`, ops: [value ? { op: "set", id, value, ifSeq: seq } : { op: "del", id, ifSeq: seq }] }); }
+      try { r = await request<Record<string, unknown>>("POST", path(s, roomName(t), "/ops"), { session: `now_${Math.random().toString(36).slice(2)}`, ops: [value ? { op: "set", id, value, ifSeq: seq, ...(base ? { base } : {}) } : { op: "del", id, ifSeq: seq }] }); }
       catch (e) {
         const why = plain(e);
         if (why.message !== OFFLINE) throw why;

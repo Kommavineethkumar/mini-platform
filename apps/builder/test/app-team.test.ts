@@ -585,6 +585,27 @@ window.other = () => { try { mini.comments("people", "x"); } catch (e) { return 
     await see(sam.list, "");
   });
 
+  it("two Agents that change different fields of one record at the same moment both keep theirs", async () => {
+    const d = draft(), o = office(d, { merges: true }), sam = o.person("Sam");
+    type Said = { output?: { item?: Record<string, unknown> }; error?: { message: string } };
+    const ask = async (p: typeof sam, args: object) => {
+      const id = `c${Math.random()}`;
+      p.send({ type: "command", id, name: `${d.id}.deals.change-shared.v1`, args });
+      return vi.waitFor(() => { const m = p.toShell.find((x) => x.re === id) as Said | undefined; if (!m) throw new Error("no answer"); return m; }, { timeout: 3000 });
+    };
+    await says(sam, "Only you");
+    sam.add("Acme"); await see(sam.list, "Acme:New");
+    sam.press("Share"); await says(sam, "Share this app"); sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records"); await see(kim.list, "Acme:New");
+    const both = await Promise.all([ask(sam, { id: "Acme", stage: "Won" }), ask(kim, { id: "Acme", name: "Acme Ltd" })]);
+    expect(both.map((x) => x.error?.message)).toEqual([undefined, undefined]);
+    for (const p of [sam, kim]) await see(p.list, "Acme Ltd:Won");
+    // The same field: whoever comes second is told, and the first one's stays.
+    const again = await Promise.all([ask(sam, { id: "Acme Ltd", name: "Acme A" }), ask(kim, { id: "Acme Ltd", name: "Acme B" })]);
+    expect(again.map((x) => x.error?.message)).toEqual([undefined, expect.stringContaining("changed this first")]);
+  });
+
   it("many shared records with one yes: each person only as far as they may, what was left out is said, and the old values put it back", async () => {
     const d = draft(), o = office(d, { levels: true }), sam = o.person("Sam");
     type Said = { output?: { changed: number; added: number; leftCount: number; problems: { row: number; message: string }[]; before: Record<string, unknown>[]; addedIds: string[] }; error?: { message: string } };
