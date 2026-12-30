@@ -1775,9 +1775,11 @@ fn finish_authorized_install(
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
     check_previous(previous.as_ref())?;
     // An app with its own server is mostly updated from a file, by the person or the agent who builds it. Another version of it
-    // is an update like any other: it is checked first and the version before stays for a day.
+    // is an update like any other: it is checked first and the version before stays for a day. So is any version that changes the
+    // shape of the stored data: without this the data from before it would be gone for good.
     let update = update.or_else(|| {
-        let prev = previous.as_ref().filter(|p| crate::service_data::has_own_data(&p.manifest) && p.version != pkg.manifest.version)?;
+        let keeps = |p: &InstalledApp| crate::service_data::has_own_data(&p.manifest) || pkg.manifest.data_version > p.manifest.data_version;
+        let prev = previous.as_ref().filter(|p| keeps(p) && p.version != pkg.manifest.version)?;
         Some(crate::updates::UpdateInfo { from: prev.version.clone(), added: vec![], via: "review".into() })
     });
     // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
@@ -3421,6 +3423,22 @@ mod express_install_tests {
         assert_eq!(state.store.app_get(&app.id, &app.scope).unwrap().unwrap().version, "9.9.9");
         assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })));
         assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+    }
+
+    /// A version from a file that changes the shape of the data is an update too: the version before and its data stay for a day.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_file_that_moves_the_data_can_be_taken_back() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let newer = notes_with(|m| {
+            m["version"] = json!("9.9.9");
+            m["dataVersion"] = json!(app.manifest.data_version + 1);
+        });
+        let now = finish_install_with(state, parse_package(newer).unwrap(), app.scope.clone(), "local", false, Accepted::Keep, None).unwrap();
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })));
+        crate::updates::rollback_by_person(state, &app.id, &app.scope, &now.sha256, now.installed_at).unwrap();
+        assert_eq!(state.store.app_get(&app.id, &app.scope).unwrap().unwrap().version, app.version);
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!("milk")));
     }
 
     /// With no other copy reading the moved data, the rollback puts it back and records the earlier data version.
