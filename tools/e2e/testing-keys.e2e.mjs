@@ -52,6 +52,14 @@ const waiting = () => until("a question", async () => { const l = await pending(
 /** The question comes as a notice with Review; the card is opened from it, as a person does. */
 const card = async (name) => { const d = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Don't allow", exact: true }) }).last(); if (!(await d.count())) await page.getByText("Review", { exact: true }).last().click(); await d.waitFor(); if (name) await snap(page, name); };
 const say = async (label) => { await card(); await page.getByRole("button", { name: label, exact: true }).last().click(); await until("the question is answered", async () => (await pending()).length === 0); };
+/** The lasting yes to a saved key waits behind "More ways to allow". */
+const sayAlways = async (name) => {
+  await card();
+  await page.getByRole("button", { name: "More ways to allow", exact: true }).last().click();
+  await page.getByRole("button", { name: "Always allow", exact: true }).last().waitFor();
+  if (name) await snap(page, name);
+  await say("Always allow");
+};
 const signIn = async (way, key) => {
   if (!(await frame.getByLabel("Sign in with").count())) await button(frame, /^Sign-in/, false).click();
   await frame.getByLabel("Sign in with").selectOption(way);
@@ -87,7 +95,7 @@ await check("Don't allow: nothing is sent, and it says so", async () => {
 });
 
 await check("Always allow, then bearer, header and query for the same key and server without a question", async () => {
-  await send(); await waiting(); await say("Always allow");
+  await send(); await waiting(); await sayAlways("keys-more-ways");
   await until("sent", async () => seen.at(-1).headers.authorization === `Bearer ${KEY}`);
   await signIn("header", "Shop test key");
   await send(); await until("header", async () => seen.at(-1).headers["x-api-key"] === KEY);
@@ -103,7 +111,7 @@ await check("another key is another question: a saved login as user name and pas
   const [q] = await waiting();
   assert.equal(q.summary, `Tests wants to send your saved password “Shop login” to http://127.0.0.1:${port}`);
   await card("keys-login-question");
-  await say("Always allow");
+  await sayAlways();
   await until("basic", async () => seen.at(-1).headers.authorization === `Basic ${Buffer.from(`${USER}:${PASS}`).toString("base64")}`);
 });
 
