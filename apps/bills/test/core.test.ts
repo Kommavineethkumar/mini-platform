@@ -285,6 +285,27 @@ describe("cancelling in time", () => {
     expect(() => edit(off, { amount: 1 })).toThrow("Use it again first");
     expect(() => cancelBill(off, TODAY)).toThrow("already");
   });
+  it("keeps what was paid early, or on the day itself, when it is cancelled then", () => {
+    let b = make({ next: "2026-11-24", payMyself: true }, "2026-11-20");
+    b = payBill(b, {}, INR, "2026-11-24").bill;
+    // December's on its day, and January's before its day, for 90.
+    b = payBill(b, {}, INR, TODAY).bill;
+    b = payBill(b, { amount: 90 }, INR, TODAY).bill;
+    const off = readBill(JSON.parse(JSON.stringify(cancelBill(b, TODAY))), INR) as Bill;
+    expect([dates(off, "2026-11-01", "2028-01-01"), amounts(off, "2026-11-01", "2028-01-01")]).toEqual([["2026-11-24", "2026-12-24", "2027-01-24"], [119, 119, 90]]);
+    expect(billPage(off, INR, TODAY).thisYear).toMatchObject({ count: 3, amount: 328 });
+    expect([toPay(off, "2027-06-01"), nextPayment(off, "2027-06-01"), stillToCome([off], INR, TODAY).count, row(off).when]).toEqual([[], undefined, 0, "cancelled 24 Dec"]);
+    // Taken up again much later: what was paid stays, and what was not in between stays away.
+    expect(dates(resumeBill(off, "2027-03-10"), "2026-12-01", "2027-04-30")).toEqual(["2026-12-24", "2027-01-24", "2027-03-24", "2027-04-24"]);
+    // Not paid after all: it was cancelled, so it is no payment any more.
+    expect(dates(payBill(off, { date: "2027-01-24", paid: false }, INR, TODAY).bill, "2026-12-01", "2028-01-01")).toEqual(["2026-12-24"]);
+  });
+  it("keeps the last known amount of one that changes each time and was paid early, then cancelled", () => {
+    let b = make({ next: "2026-11-24", payMyself: true, changesEachTime: true }, "2026-11-20");
+    b = payBill(b, { amount: 150 }, INR, "2026-11-24").bill;
+    b = payBill(b, {}, INR, TODAY).bill;
+    expect(amounts(cancelBill(b, TODAY), "2026-11-01", "2028-01-01")).toEqual([150, 150]);
+  });
   it("can cancel what was added today and still knows it when read back", () => {
     const off = readBill(JSON.parse(JSON.stringify(cancelBill(make({ next: TODAY }), TODAY))), INR);
     expect(off && row(off)).toMatchObject({ cancelled: true, amount: 119, howOften: "every month" });

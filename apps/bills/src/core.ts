@@ -153,20 +153,26 @@ export interface Payment { date: string; amount: number; /** An estimate: the bi
 function amountOn(b: Bill, t: Term, date: string): number {
   const own = b.log[date]?.amount;
   if (own !== undefined || !b.varies) return own ?? t.amount;
+  // Cancelling is no new estimate: what was known before it still counts.
+  const since = t.off ? b.terms[b.terms.indexOf(t) - 1]?.from ?? t.from : t.from;
   let latest = "", amount = t.amount;
-  for (const [day, e] of Object.entries(b.log)) if (e.amount !== undefined && day >= t.from && day < date && day > latest) { latest = day; amount = e.amount; }
+  for (const [day, e] of Object.entries(b.log)) if (e.amount !== undefined && day >= since && day < date && day > latest) { latest = day; amount = e.amount; }
   return amount;
 }
 
-/** Goes through the payments from `day` on, in order, until `see` answers true. */
+/** Goes through the payments from `day` on, in order, until `see` answers true. While a bill is cancelled there are none, but for
+ *  those the person had paid already: rent paid early, before the last month was over. */
 function walk(b: Bill, day: string, see: (p: Payment) => boolean): void {
+  const paid = (date: string): boolean => byHand(b, date) && b.log[date]?.paid !== undefined;
   for (const [i, t] of b.terms.entries()) {
-    const until = b.terms[i + 1]?.from;
-    if (t.off || (until !== undefined && until <= day)) continue;
+    const until = b.terms[i + 1]?.from, last = t.off ? Object.keys(b.log).filter(paid).sort().pop() ?? "" : undefined;
+    if ((until !== undefined && until <= day) || (last !== undefined && last < t.from)) continue;
     for (let k = firstFrom(t, day > t.from ? day : t.from), n = 0; n < WALK_MAX && !(t.once && k > 0); k++, n++) {
       const date = nth(t, k);
       if (until !== undefined && date >= until) break;
       if (b.ends !== undefined && date > b.ends) return;
+      if (last !== undefined && date > last) break;
+      if (last !== undefined && !paid(date)) continue;
       if (see({ date, amount: amountOn(b, t, date), estimated: !!b.varies && b.log[date]?.amount === undefined })) return;
     }
   }
