@@ -18,7 +18,7 @@ describe("a code with a look of its own", () => {
   it("leaves the middle free for a picture, and says so when the text leaves no room for one", () => {
     const { qr, hole } = styledQr("https://example.com", { sign: "heart" });
     expect(hole).toBeGreaterThanOrEqual(5); expect(qr.level).toMatch(/[HQM]/); expect(qr.version).toBeLessThanOrEqual(6);
-    expect(() => styledQr("x".repeat(200), { sign: "heart" })).toThrow(expect.objectContaining({ code: "too_long", message: expect.stringContaining("too much in this code for a picture") }));
+    expect(() => styledQr("x".repeat(200), { sign: "heart" })).toThrow(expect.objectContaining({ code: "invalid_input", message: expect.stringContaining("too much in this code for a picture") }));
     expect(styledQr("x".repeat(200), { shape: "dots" }).hole).toBe(0);
   });
   it("draws a plain code exactly as before", () => {

@@ -128,7 +128,7 @@ export function styledQr(text: string, d: Design | undefined): Styled {
       if (!best || s > score) { best = { qr: q, hole }; score = s; }
     }
   }
-  if (!best) throw problem(TOO_LONG, "too_long");
+  if (!best) throw problem(TOO_LONG, "invalid_input");
   return best;
 }
 

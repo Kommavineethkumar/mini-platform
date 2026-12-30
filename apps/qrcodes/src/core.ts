@@ -117,7 +117,7 @@ function upi(f: Fields): string {
 /** The text a code of this kind holds. Throws a plain sentence when something is missing, wrong or too long. */
 export function contentOf(kind: Kind, given: Fields): string {
   const f = fieldsFor(kind, given), text = build(kind, f), over = bytes(text) - MAX_BYTES;
-  if (over > 0) throw problem(`That is too long for one QR code. Shorten it by about ${tooMany(text)} characters${kind === "text" ? ", or put it online and use its link" : ""}.`, "too_long");
+  if (over > 0) throw problem(`That is too long for one QR code. Shorten it by about ${tooMany(text)} characters${kind === "text" ? ", or put it online and use its link" : ""}.`, "invalid_input");
   return text;
 }
 /** How many characters stand past what fits. */

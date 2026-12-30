@@ -59,7 +59,7 @@ describe("making", () => {
     await expect(run("qrcodes.make.v1", {})).rejects.toMatchObject({ message: "Enter a link or some text." });
     await expect(run("qrcodes.make.v1", { kind: "fax" as Kind })).rejects.toMatchObject({ message: expect.stringContaining("Choose one of these kinds: text, wifi") });
     await expect(run("qrcodes.make.v1", { ...wifi, security: "wpa9" as "wpa" })).rejects.toMatchObject({ message: "Choose wpa, wep or none as the Wi-Fi security." });
-    await expect(run("qrcodes.make.v1", { text: "a".repeat(5000) })).rejects.toMatchObject({ code: "too_long" });
+    await expect(run("qrcodes.make.v1", { text: "a".repeat(5000) })).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
 
@@ -196,7 +196,7 @@ describe("a look of its own", () => {
   it("warns when a phone may not read it, and refuses what is wrong or does not fit", async () => {
     expect(await run("qrcodes.make.v1", { text: "a", design: { ink: "#dddddd" } })).toMatchObject({ warning: expect.stringContaining("too close") });
     await expect(run("qrcodes.save.v1", { text: "a", design: { ink: "blue" } })).rejects.toMatchObject({ code: "invalid_input", message: expect.stringContaining("#1d4ed8") });
-    await expect(run("qrcodes.save.v1", { text: "a".repeat(200), design: { sign: "star" } })).rejects.toMatchObject({ code: "too_long" });
+    await expect(run("qrcodes.save.v1", { text: "a".repeat(200), design: { sign: "star" } })).rejects.toMatchObject({ code: "invalid_input" });
     expect(kept()).toEqual([]);
   });
   it("lets go of a stored look it does not know, and keeps the code", async () => {
