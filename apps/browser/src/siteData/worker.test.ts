@@ -80,6 +80,27 @@ describe("saving data from a page and reading it again", () => {
     expect((await read(w, s.id)).stale).toBeUndefined();
   });
 
+  it("does not lose the new rows to another read of the same moment that failed", async () => {
+    const w = world({ [PAGE]: rates() }), s = await save(w);
+    vi.setSystemTime(Date.now() + 20 * MIN);
+    // The first asker is told to wait; its answer comes after the second one already has the new rows.
+    const cap = w.ctx.cap;
+    let n = 0, later = () => {};
+    const wait = new Promise<void>((done) => { later = done; });
+    w.ctx.cap = async (c, op, a = {}) => {
+      if (c === "net.fetch" && a.url === PAGE && n++ === 0) { await wait; return { status: 429, url: PAGE, headers: {}, body: "" }; }
+      return cap(c, op, a);
+    };
+    w.pages[PAGE] = rates([["Indian rupee", "85.10", "+0.22%"], ["Euro", "0.9231", "-0.05%"], ["Pound", "0.7912", "+0.01%"], ["Yen", "151.20", "-0.40%"], ["Dirham", "3.6725", "0.00%"]]);
+    const first = read(w, s.id);
+    expect((await read(w, s.id)).rows[0]).toMatchObject({ rate: 85.1 });
+    later();
+    expect((await first).rows[0]).toMatchObject({ rate: 85.1 });
+    const after = await read(w, s.id);
+    expect(after.rows[0]).toMatchObject({ rate: 85.1 });
+    expect(after.stale).toBeUndefined();
+  });
+
   it("keeps every look when several pages are looked at together", async () => {
     const all = ["a", "b", "c"].map((x) => `https://site.example/${x}`), w = world(Object.fromEntries(all.map((u) => [u, books()])));
     const looks = await quick(Promise.all(all.map((url) => dataActions["browser.sitedata.look.v1"]({ url }, w.person))));

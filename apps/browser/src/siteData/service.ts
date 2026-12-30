@@ -83,7 +83,13 @@ export async function serve(ctx: DataCtx, s: Source, wants: Wants = {}): Promise
   const site = await siteFor(ctx, filled(s.page, input), !!wants.byPerson);
   if (site.rules.blocked(filled(s.page, input))) return kept?.at ? answerOf(s, input, { ...kept, problem: { code: "blocked", since: now, n: 1, tried: now, next: now + HOUR } }) : nothing("blocked");
   const like = kept?.rows.length ? kept.rows : (await readKept(ctx, s.id, inputKey(inputsOf(undefined, s.inputs))))?.rows ?? [];
-  const r = await readNow(site, s, input, kept?.at ? kept : undefined, like), next = keptAfter(s, kept, r, Date.now()) as Kept;
+  const r = await readNow(site, s, input, kept?.at ? kept : undefined, like);
+  if (!r.ok) {
+    // Somebody else asked at the same moment and got the rows: those stand.
+    const other = await readKept(ctx, s.id, key);
+    if (other && !other.problem && other.at > (kept?.at ?? 0)) return answerOf(s, input, other);
+  }
+  const next = keptAfter(s, kept, r, Date.now()) as Kept;
   await writeKept(ctx, s.id, key, next);
   let from = s;
   if (r.ok) from = (await settle(ctx, s, r)) ?? s;
