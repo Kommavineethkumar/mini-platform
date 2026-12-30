@@ -33,6 +33,10 @@ export function SessionNoteDialog(p: { source: NoteSource; onSend(title: string,
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
 
+  // Under a long text it would be out of sight, and the press on Open in Notes would seem to do nothing.
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) said.current?.scrollIntoView?.({ block: "nearest" }); }, [error]);
+
   const note = useMemo(() => (commands.length ? noteOf(commands.filter((c) => ticked.has(c.id)), output) : noteOfScreen(screen, cols)), [commands, screen, cols, ticked, output]);
   const change = (fn: () => void) => { setError(null); fn(); };
   const name = cleanTitle(title), badTitle = secretTitle(title);
@@ -98,7 +102,7 @@ export function SessionNoteDialog(p: { source: NoteSource; onSend(title: string,
           : "Terminal can't see your commands, so this is the end of what is in the terminal. To choose commands, turn on Shell integration in Terminal's settings, then open a new session."}</p>}
         <p>Notes adds a line that says it came from Terminal.</p>
       </div>
-      <ErrorNote error={error ?? (note.tooLong ? "This is too long for one note. Keep fewer commands." : null)} />
+      <div ref={said}><ErrorNote error={error ?? (note.tooLong ? "This is too long for one note. Keep fewer commands." : null)} /></div>
     </Dialog>
   );
 }
