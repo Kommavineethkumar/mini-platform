@@ -7,6 +7,7 @@
 import { shorten } from "@mini/boardkit";
 import { between } from "./fractional";
 import { edgePos, isBox, MAX_TEXT, textOf, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type Rect, type Shape, type ShapeId, type Tree } from "./model";
+import { cutText } from "./textLayout";
 
 export const boardTalkLab = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsBoardTalk === true;
 
@@ -23,7 +24,7 @@ export function notesOf(doc: Doc, tree: Tree, bounds: (id: ShapeId) => Rect | un
     return isBox(s) && text && at && !s.rot ? [{ id, s, text, at }] : [];
   });
   all.sort((a, b) => (Math.abs(a.at.y - b.at.y) > Math.min(a.at.h, b.at.h) / 2 ? a.at.y - b.at.y : a.at.x - b.at.x));
-  return all.slice(0, MAX_NOTES).map((x, i) => ({ n: `n${i + 1}`, id: x.id, text: x.text.slice(0, NOTE_CHARS), kind: x.s.kind, full: textOf(x.s) ?? "" }));
+  return all.slice(0, MAX_NOTES).map((x, i) => ({ n: `n${i + 1}`, id: x.id, text: cutText(x.text, NOTE_CHARS), kind: x.s.kind, full: textOf(x.s) ?? "" }));
 }
 
 export function boardPrompt(ask: string, notes: readonly Note[]): string {
@@ -54,7 +55,7 @@ export interface BoardAnswer {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A note's words: its lines stay as they are. */
-const noteWords = (v: unknown): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, MAX_TEXT) : "");
+const noteWords = (v: unknown): string => (typeof v === "string" ? cutText(v.replace(/\r\n?/g, "\n").trim(), MAX_TEXT) : "");
 const words = (v: unknown, most: number): string => (typeof v === "string" || typeof v === "number" ? shorten(String(v).replace(/\s+/g, " ").trim(), most) : "");
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null || v === "" ? [] : [v]);
 

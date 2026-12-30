@@ -17,6 +17,7 @@ import { MAX_NAME, isThreadId, isVersionId, type Author, type ThreadId, type Thr
 import { between } from "./fractional";
 import { FILLS, MAX_TEXT, boxOf, edgePos, isBox, isShapeId, type BoxKind, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
 import { MAX_COORD, MAX_SIZE, toDegrees, toRadians } from "./review";
+import { cutText } from "./textLayout";
 import { IDENTITY, boxBounds, localMatrix, multiply, placementOf, type Mat } from "./transform";
 
 export const AGENT_ASK = "agent.ask.v1";
@@ -38,7 +39,7 @@ export const MAX_ROUNDS = 50;
 
 const MINI_PREFIX = "bot:mini-review/";
 /** Receipts come from Mini, on the asker's behalf, so nobody mistakes the agent's words for theirs. */
-export const miniAuthor = (me: Author): Author => ({ id: `${MINI_PREFIX}${me.id}`.slice(0, MAX_NAME), name: `Mini for ${me.name}`.slice(0, MAX_NAME) });
+export const miniAuthor = (me: Author): Author => ({ id: `${MINI_PREFIX}${me.id}`.slice(0, MAX_NAME), name: cutText(`Mini for ${me.name}`, MAX_NAME) });
 export const isMiniReceipt = (a: Author): boolean => a.id.startsWith(MINI_PREFIX);
 
 // ------------------------------------------------------------------ what a frame holds
@@ -75,7 +76,7 @@ export function pieces(doc: Doc, tree: Tree, frame: ShapeId, max = MAX_VERSION_S
 export const frameLabel = (s: { text?: unknown } | undefined): string => (typeof s?.text === "string" ? s.text.trim() : "") || "Frame";
 const ROUND_TAG = /\s·\sv\d+$/;
 /** The label of round `n`: the frame's own name with its round after it. */
-export const versionLabel = (label: string, n: number): string => `${label.replace(ROUND_TAG, "").trim() || "Frame"} · v${n}`.slice(0, MAX_TEXT);
+export const versionLabel = (label: string, n: number): string => cutText(`${label.replace(ROUND_TAG, "").trim() || "Frame"} · v${n}`, MAX_TEXT);
 
 // ------------------------------------------------------------------ the comments a round answers
 
@@ -263,7 +264,7 @@ export interface Version { kind: "version"; frame: ShapeId; of: ShapeId; by: Aut
 
 export function newVersion(frame: ShapeId, of: ShapeId, by: Author, at: number, p: Proposal, from: [ShapeId, ShapeId][]): Version {
   return {
-    kind: "version", frame, of, by: { id: by.id.slice(0, MAX_NAME), name: by.name.slice(0, MAX_NAME) }, at, summary: p.summary,
+    kind: "version", frame, of, by: { id: by.id.slice(0, MAX_NAME), name: cutText(by.name, MAX_NAME) }, at, summary: p.summary,
     answered: p.answers.map((a) => a.thread), from: from.slice(0, MAX_VERSION_SHAPES),
   };
 }

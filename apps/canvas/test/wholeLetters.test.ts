@@ -1,9 +1,18 @@
 // Words are never cut inside what a person sees as one letter: a family emoji, a flag, a skin tone, a Hindi letter with its vowel sign.
 import { describe, expect, it } from "vitest";
+import { MAX_ANNOTATION, enqueue, target } from "../src/annotate";
+import { notesOf } from "../src/boardAsk";
+import { replyText } from "../src/boardBots";
+import { MAX_COMMENT } from "../src/feedback";
 import { FRAME_NAME_MAX, frameNameOf } from "../src/frameLabel";
-import { MAX_TEXT } from "../src/model";
+import { VERSION_NAME_MAX } from "../src/history";
+import { readList } from "../src/listNotes";
+import { stepLabel } from "../src/liveboard";
+import { MAX_TEXT, type Doc } from "../src/model";
 import { parseOutline } from "../src/outline";
 import { fitLines, nameWithin } from "../src/render";
+import { cleanName } from "../src/savedVersions";
+import { Layout } from "../src/spatial";
 import { TABLE_MAX, tidyCell } from "../src/table";
 import { caretAt } from "../src/textFit";
 import { cutText, wholeLetters, wrapLines } from "../src/textLayout";
@@ -57,4 +66,18 @@ it("what is kept of words that are too long is whole letters, which can be sent"
   sendable(parseOutline(`${long(MAX_TEXT)}\n  child`)?.tree.label);
   expect(cutText("short", 10)).toBe("short");
   expect(cutText(`${KI}${KI}`, 3)).toBe(KI);
+});
+
+it("no way onto the board, into a saved version or to a bot keeps half of an emoji", () => {
+  const long = (max: number) => `${"a".repeat(max - 1)}${SMILE} and more`, sendable = (t: string | undefined) => { expect(t?.length).toBeGreaterThan(20); expect(t).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/); };
+  sendable(readList(`- ${long(MAX_TEXT)}`)?.groups[0]?.items[0]);
+  sendable(cleanName(long(VERSION_NAME_MAX)));
+  sendable(stepLabel({ id: "s1", text: long(MAX_TEXT), status: "queued" } as unknown as Parameters<typeof stepLabel>[0]));
+  sendable(replyText(`${"a".repeat(MAX_COMMENT)}${SMILE.repeat(MAX_COMMENT)}`) ?? "");
+  sendable(replyText(`b${SMILE.repeat(MAX_COMMENT)}`) ?? "");
+  const t = target("a:1", { kind: "rect", text: `b${SMILE.repeat(MAX_ANNOTATION)}` } as unknown as Parameters<typeof target>[1], { x: 0, y: 0, w: 1, h: 1 });
+  sendable(t.text);
+  sendable(enqueue([], t, `b${SMILE.repeat(MAX_ANNOTATION)}`, "q1", 1)?.[0]?.text);
+  const doc: Doc = new Map([["a:1", { kind: "sticky", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 160, h: 160, rot: 0, fill: "accent", stroke: "none", text: `b${SMILE.repeat(1500)}` }]]), l = new Layout(doc);
+  sendable(notesOf(doc, l.tree, (id) => l.bounds(id), [])[0]?.text);
 });

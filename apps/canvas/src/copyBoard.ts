@@ -20,7 +20,7 @@ import { siteOf } from "./linkCards";
 import { connectorsOf, descendants, edgePos, isBox, MAX_TEXT, removeOps, type BoxShape, type Doc, type DocOp, type ParentId, type Rect, type ShapeId, type Tree } from "./model";
 import { FRAME_GAP, GAP, layStickies, NOTE_MIN, NOTE_W } from "./stickyRows";
 import { heightFor } from "./textFit";
-import { TEXT_SIZE } from "./textLayout";
+import { TEXT_SIZE, cutText } from "./textLayout";
 import { settledMarks, wordLook } from "./wordStyle";
 
 export interface BoardRead {
@@ -117,9 +117,9 @@ const ROOM = 2 * GAP;
 function newText(s: BoxShape, words: string, source: ReturnType<WordsBoard["sourceOf"]>, over = overWords): string {
   const text = s.text ?? "", own = ownWords(text, source), rows = text.trim().split(/\r\n?|\n/);
   const plain = over(own === text.replace(/\r\n?/g, "\n").trim() ? text : own, words);
-  if (!source || own === rows.join("\n")) return plain.slice(0, MAX_TEXT);
+  if (!source || own === rows.join("\n")) return cutText(plain, MAX_TEXT);
   const tail = own ? rows.slice(-1) : rows.slice(1), whole = [plain, ...tail].join("\n");
-  return whole.length <= MAX_TEXT && ownWords(whole, source) === plain ? whole : plain.slice(0, MAX_TEXT);
+  return whole.length <= MAX_TEXT && ownWords(whole, source) === plain ? whole : cutText(plain, MAX_TEXT);
 }
 
 export function boardOps(input: BoardOpsInput): BoardOps {
@@ -129,7 +129,7 @@ export function boardOps(input: BoardOpsInput): BoardOps {
   const moved = new Set(edits.flatMap((e) => (e.do === "move" ? [e.shape] : []))), removed = new Set(edits.flatMap((e) => (e.do === "remove" ? [e.shape] : [])));
 
   for (const e of edits) {
-    if (e.do === "name") { ops.push({ op: "update", id: e.frame, patch: { text: line(e.words).slice(0, MAX_TEXT) } }); continue; }
+    if (e.do === "name") { ops.push({ op: "update", id: e.frame, patch: { text: cutText(line(e.words), MAX_TEXT) } }); continue; }
     const s = e.do === "words" ? box(e.shape) : undefined;
     if (e.do !== "words" || !s) continue;
     if (cardOf(s)) { ops.push({ op: "update", id: e.shape, patch: editCard(s, { title: line(e.words) }) }); continue; }
@@ -165,7 +165,7 @@ export function boardOps(input: BoardOpsInput): BoardOps {
     const like = likeIn(parent);
     let down = layStickies(what.adds.map((a) => a.words), cols, y, last, (p, sx, sy, h, text) => {
       const id = input.nextId();
-      ops.push({ op: "create", id, shape: { kind: "sticky", parent: { id: parent, pos: p }, x: Math.round(x - GAP + sx), y: Math.round(sy), w: like.w, h, rot: 0, fill: like.fill, stroke: like.stroke, text: text.slice(0, MAX_TEXT) } });
+      ops.push({ op: "create", id, shape: { kind: "sticky", parent: { id: parent, pos: p }, x: Math.round(x - GAP + sx), y: Math.round(sy), w: like.w, h, rot: 0, fill: like.fill, stroke: like.stroke, text: cutText(text, MAX_TEXT) } });
       lines.set(what.adds[n++]?.key ?? "", id);
       added.push(id);
       pos = p;
@@ -258,7 +258,7 @@ export function boardOps(input: BoardOpsInput): BoardOps {
     const inside = input.scope && outer ? input.scope : null, y = inside ? Math.max(TOP, inner, ...kidsOf(inside).map((k) => k.s.y + k.s.h + GAP)) + GAP : top;
     const shape: BoxShape = {
       kind: "frame", parent: inside ? { id: inside, pos: between(lastInner ?? lastPos(inside), null) } : { id: "root", pos: atFront() },
-      x: inside ? GAP : Math.round(right), y: Math.round(y), w: cols * NOTE_W + (cols + 1) * GAP, h: NEW_FRAME_MIN, rot: 0, ...DEFAULT_FILL.frame, text: line(what.to.title).slice(0, MAX_TEXT),
+      x: inside ? GAP : Math.round(right), y: Math.round(y), w: cols * NOTE_W + (cols + 1) * GAP, h: NEW_FRAME_MIN, rot: 0, ...DEFAULT_FILL.frame, text: cutText(line(what.to.title), MAX_TEXT),
     };
     ops.push({ op: "create", id: frame, shape });
     frames.set(id, frame);

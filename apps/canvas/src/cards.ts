@@ -8,7 +8,7 @@ import type { ConnectorPath } from "./connector";
 import { approxMeasure } from "./graph/measure";
 import { attached, isBox, isConnector, MAX_TEXT, type BoxShape, type Connector, type Doc, type Rect, type Shape, type ShapeId } from "./model";
 import type { Palette } from "./render";
-import type { TextMeasure } from "./textLayout";
+import { cutText, type TextMeasure } from "./textLayout";
 import type { Pt } from "./transform";
 
 const CARD_AS: ReadonlySet<unknown> = new Set(["goal", "decision", "part", "check", "step", "thought"]);
@@ -191,7 +191,7 @@ export function editCard(s: BoxShape, change: CardChange, measure: CardMeasure =
   }
   if (Object.keys(edited).length) card.edited = edited; else delete card.edited;
   // A step's plain lines hold more than its card does (liveboard.ts), so only its words are changed there.
-  const text = (card.as === "step" && s.text?.startsWith(was.title) ? card.title + s.text.slice(was.title.length) : cardWords(card)).slice(0, MAX_TEXT);
+  const text = cutText(card.as === "step" && s.text?.startsWith(was.title) ? card.title + s.text.slice(was.title.length) : cardWords(card), MAX_TEXT);
   return { card, text, h: Math.max(card.as === "goal" || card.as === "step" ? s.h : 0, cardSvg(card, { w: s.w }, measure, { font: "" }).h) };
 }
 

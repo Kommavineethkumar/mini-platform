@@ -12,7 +12,7 @@ import { readRows } from "./lineup";
 import { edgePos, isBox, isConnector, MAX_TEXT, removeOps, textOf, toLocal, type BoxShape, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
 import { quoteStickyHeight } from "./seams";
 import type { Layout } from "./spatial";
-import { textPx, type TextSize } from "./textLayout";
+import { cutText, textPx, type TextSize } from "./textLayout";
 
 /** The Canvas app's own Labs switch (manifest setting `labsListNotes`): only an explicit `true` turns it on. */
 export const listNotesLab = (settings: unknown): boolean =>
@@ -58,7 +58,7 @@ export function noteWords(line: string): string {
   let s = line.replace(/\t+/g, " ").trim();
   for (let i = 0; i < 3 && MARK.test(s); i++) s = s.replace(MARK, "").trim();
   if (BARE_MARK.test(s)) return "";
-  return s.replace(/ {2,}/g, " ").slice(0, MAX_TEXT);
+  return cutText(s.replace(/ {2,}/g, " "), MAX_TEXT);
 }
 
 /** The heading a run of lines starts with, or null: a Markdown heading, or a short line ending in a colon. */

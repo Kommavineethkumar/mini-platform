@@ -13,6 +13,7 @@ import {
 } from "./history";
 import type { Doc } from "./model";
 import { besideBoard, isTeamBoard } from "./teamBoards";
+import { cutText } from "./textLayout";
 
 export const SAVED_ROOM = "canvas-saved";
 export const SAVED_COPY_PREFIX = "canvas.saved.";
@@ -30,7 +31,7 @@ export function savedRoomName(board: string | null): string | null {
 }
 
 /** One line, no space around it, as long as a name may be. "" when there is nothing in it. */
-export const cleanName = (text: string): string => [...text.replace(/\s+/g, " ").trim()].join("").slice(0, VERSION_NAME_MAX).trim();
+export const cleanName = (text: string): string => cutText(text.replace(/\s+/g, " ").trim(), VERSION_NAME_MAX).trim();
 
 /** The entries that keep `doc` under a name, in the order to write them. */
 export function savedEntries(

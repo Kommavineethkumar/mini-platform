@@ -12,6 +12,7 @@
 // I/O, which is passed in.
 import { readRun, RUN_GET } from "./boardBots";
 import { isShapeId, type ShapeId } from "./model";
+import { cutText } from "./textLayout";
 
 export const RUNS_LIST = "agent.runs.list.v1";
 /** How long after a send Canvas looks for the run, and how often. */
@@ -102,7 +103,7 @@ function readSentOne(v: unknown, now: number): Sent | null {
   return {
     id: v.id, items, prompt: v.prompt, sentAt: v.sentAt, state: v.state as SentState,
     ...(typeof v.runId === "string" && v.runId && v.runId.length <= 100 ? { runId: v.runId } : {}),
-    ...(typeof v.answer === "string" && v.answer ? { answer: v.answer.slice(0, MAX_ANSWER) } : {}),
+    ...(typeof v.answer === "string" && v.answer ? { answer: cutText(v.answer, MAX_ANSWER) } : {}),
     ...(typeof v.why === "string" && v.why ? { why: v.why.slice(0, 200) } : {}),
   };
 }

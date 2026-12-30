@@ -7,6 +7,7 @@ import { isOwnBoard } from "../boards";
 import { between } from "../fractional";
 import { ARRIVAL_SPACE, cut, HANDOFF_MAX_AGE_MS, line } from "../handoff";
 import { edgePos, MAX_TEXT, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type ParentId, type Rect, type ShapeId, type Tree } from "../model";
+import { cutText } from "../textLayout";
 import { CODE, CODE_AS, type CodeFace } from "./look";
 import { type MapAsk, mapOf } from "./since";
 import { MAX_VIA } from "./way";
@@ -92,7 +93,7 @@ export function codeOps(what: CodeArrival["what"], t: CodeTarget): CodePlaced {
   const gap = what.kind === "lines" ? 48 : ARRIVAL_SPACE, at = (w: number, h: number) => (t.beside ? { x: Math.round(t.beside.x + t.beside.w + gap), y: Math.round(t.beside.y) } : { x: Math.round(t.anchor.x - w / 2), y: Math.round(t.anchor.y - h / 2) });
   const ops: DocOp[] = [], make = (kind: "frame" | "rect", parent: ParentId, b: Rect, fill: Fill, stroke: Fill, text: string, more: Partial<BoxShape> = {}): ShapeId => {
     const id = t.nextId();
-    ops.push({ op: "create", id, shape: { kind, parent: { id: parent, pos: pos(parent) }, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), rot: 0, fill, stroke, ...(text ? { text: text.slice(0, MAX_TEXT) } : {}), ...more } });
+    ops.push({ op: "create", id, shape: { kind, parent: { id: parent, pos: pos(parent) }, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), rot: 0, fill, stroke, ...(text ? { text: cutText(text, MAX_TEXT) } : {}), ...more } });
     return id;
   };
   if (what.kind === "lines") {

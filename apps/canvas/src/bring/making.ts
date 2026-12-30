@@ -4,7 +4,7 @@
 import { parseSource } from "@mini/sdk";
 import { ROOM_MAX } from "../collab";
 import { heightFor } from "../textFit";
-import { textPx, type TextSize } from "../textLayout";
+import { cutText, textPx, type TextSize } from "../textLayout";
 import { isConnector, MAX_TEXT, type BoxKind, type BoxShape, type Connector, type End, type Fill, type Head, type Mark, type ParentId, type Rect, type Route, type Shape, type ShapeId } from "../model";
 
 /** As far from the middle as a shape may stand, and as large as one may be. */
@@ -70,8 +70,7 @@ export class Making {
     const text = plainWords(v);
     if (text.length <= MAX_TEXT) return text;
     this.clipped++;
-    // Never half of a character at the cut.
-    return text.slice(0, MAX_TEXT).replace(/[\uD800-\uDBFF]$/, "");
+    return cutText(text, MAX_TEXT);
   }
 
   box(kind: BoxKind, at: Rect & { rot?: number }, parent: ParentId, look: Look): ShapeId | null {

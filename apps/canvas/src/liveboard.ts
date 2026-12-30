@@ -28,6 +28,7 @@ import {
   attached, buildTree, CONNECTOR_STROKE, descendants, edgePos, isBox, isConnector, isOpaque, isPlaceholderBox, textOf, isShapeId, MAX_TEXT, removeOps,
   type BoxShape, type Connector, type Doc, type DocOp, type ParentId, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
+import { cutText } from "./textLayout";
 import { boxBounds, localMatrix, type Box } from "./transform";
 
 export const LIVEBOARD_ROOM = "canvas-liveboard";
@@ -315,7 +316,7 @@ function stepMarks(s: LiveStep): string[] {
   else if (detail.length) out.push(`+ ${detail.length} ${detail.length === 1 ? "detail" : "details"}`);
   return out;
 }
-export const stepLabel = (s: LiveStep): string => [s.text.trim() || "Step", ...stepMarks(s)].join("\n").slice(0, MAX_TEXT);
+export const stepLabel = (s: LiveStep): string => cutText([s.text.trim() || "Step", ...stepMarks(s)].join("\n"), MAX_TEXT);
 /** A step's text as a person left it, without the lines the board added. */
 export function ownText(text: string, s: LiveStep | undefined): string {
   if (!s) return text;
@@ -336,7 +337,7 @@ const moodOf = (d: LiveBoardDoc): CardFace["mood"] => {
 };
 /** The frame's name: the Agent's mark first, so it reads as the Agent's at any zoom. */
 export const frameLabel = (d: Pick<LiveBoardDoc, "title" | "owner" | "agent" | "status">): string =>
-  [`${d.agent?.trim() || "Agent"} · ${d.title.trim() || "Task"}`, ...(d.owner?.trim() ? [`for ${d.owner.trim()}`] : []), ...(d.status === "complete" ? ["Complete"] : [])].join(" · ").slice(0, MAX_TEXT);
+  cutText([`${d.agent?.trim() || "Agent"} · ${d.title.trim() || "Task"}`, ...(d.owner?.trim() ? [`for ${d.owner.trim()}`] : []), ...(d.status === "complete" ? ["Complete"] : [])].join(" · "), MAX_TEXT);
 
 // ---------------------------------------------------------------- placing
 

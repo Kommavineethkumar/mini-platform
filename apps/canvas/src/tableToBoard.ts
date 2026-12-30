@@ -15,6 +15,7 @@ import { line } from "./handoff";
 import { LONG, tidy } from "./inStep";
 import { LAY_LIMITS, type LayPlan, type PlanGroup } from "./layPlan";
 import { MAX_TEXT } from "./model";
+import { cutText } from "./textLayout";
 
 /** The most columns that stand under a row's words, and the longest a value of one may be. */
 export const PARTS = { columns: 4, value: 120 } as const;
@@ -100,7 +101,7 @@ export type TableTrouble = "rows" | "headings";
 
 /** What would go on the board, or why this file cannot be kept in step with one: too many rows, or headings that cannot be told apart. */
 export function planTable(s: TableSurvey, name: string, choice: TableChoice): TablePlan | { trouble: TableTrouble } {
-  const headOf = (at: number | null) => s.columns.find((c) => c.at === at)?.head ?? null, words = headOf(choice.words), title = (line(name) || "Table").slice(0, MAX_TEXT);
+  const headOf = (at: number | null) => s.columns.find((c) => c.at === at)?.head ?? null, words = headOf(choice.words), title = cutText(line(name) || "Table", MAX_TEXT);
   if (words === null) return { trouble: "headings" };
   const parts = partsOf(s, choice), t = readTable(s.text, { words, group: headOf(choice.group), parts }, [], null);
   // Read as it will be read from now on: were it to find other columns than the ones shown here, the two would differ from the start.
@@ -108,7 +109,7 @@ export function planTable(s: TableSurvey, name: string, choice: TableChoice): Ta
   if (!t || t.delim !== s.look.delim || t.head !== s.look.head || t.words !== choice.words || t.group !== (headOf(choice.group) === null ? null : choice.group) || t.parts.some((c, i) => c !== at(parts[i]?.head ?? ""))) return { trouble: "headings" };
   if (tooLong(t)) return { trouble: "rows" };
 
-  const side = tableSide(t, title), called = new Map(side.groups.map((g) => [g.key, g.title])), group = (key: string): PlanGroup => ({ key, title: (called.get(key) ?? "").slice(0, MAX_TEXT), lines: [], whole: true });
+  const side = tableSide(t, title), called = new Map(side.groups.map((g) => [g.key, g.title])), group = (key: string): PlanGroup => ({ key, title: cutText(called.get(key) ?? "", MAX_TEXT), lines: [], whole: true });
   const top = group(side.groups[0]?.key ?? ""), groups = new Map<string, PlanGroup>();
   let notes = 0, left = 0, long = 0;
   // Down the file, so that a table past the limit shows its first rows and not the whole of its first group.

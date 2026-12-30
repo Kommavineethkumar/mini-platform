@@ -21,6 +21,7 @@ import {
   MAX_TEXT, attached, boxOf, buildTree, edgePos, isBox, isConnector, removeOps, withContents,
   type BoxShape, type Connector, type Doc, type DocOp, type ParentId, type Shape, type ShapeId, type Tree,
 } from "./model";
+import { cutText } from "./textLayout";
 
 /** A diagram as it was on the board when a refine was asked for. */
 export interface RefineBase {
@@ -166,7 +167,7 @@ export function refineOps(base: RefineBase, next: Graph, target: RefineTarget): 
     changes.kept++;
     const patch: Partial<BoxShape> = {};
     if (was && n.label.trim() !== was.label.trim()) {
-      patch.text = n.label.slice(0, MAX_TEXT);
+      patch.text = cutText(n.label, MAX_TEXT);
       const fit = sketchBox(n.id);
       if (fit && fit.w > cur.w) patch.w = fit.w;
       if (fit && fit.h > cur.h) patch.h = fit.h;
@@ -252,7 +253,7 @@ export function refineOps(base: RefineBase, next: Graph, target: RefineTarget): 
     const id = i === undefined ? undefined : base.lines[i], cur = id ? doc.get(id) : undefined, was = i === undefined ? undefined : (base.seen.edges[i] ?? base.graph.edges[i]);
     if (id && isConnector(cur) && was && !deletes.has(id)) {
       const patch: Partial<Connector> = {};
-      if ((e.label ?? "").trim() !== (was.label ?? "").trim()) patch.text = (e.label ?? "").slice(0, MAX_TEXT);
+      if ((e.label ?? "").trim() !== (was.label ?? "").trim()) patch.text = cutText(e.label ?? "", MAX_TEXT);
       if (headOfArrow(e.head ?? "arrow") !== headOfArrow(was.head ?? "arrow")) patch.toHead = headOfArrow(e.head ?? "arrow");
       if (headOfArrow(e.tail ?? "none") !== headOfArrow(was.tail ?? "none")) patch.fromHead = headOfArrow(e.tail ?? "none");
       const ends = marksOf(e), had = marksOf(was);

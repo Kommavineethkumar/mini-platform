@@ -13,6 +13,7 @@ import { viaOf } from "../codemap/way";
 import { ROOM_MAX } from "../collab";
 import { attached, isBox, isConnector, isKnown, isPlaceholderBox, isShapeId, MAX_TEXT, validShape, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../model";
 import { pictureOf } from "../pictures";
+import { cutText } from "../textLayout";
 import { settledMarks } from "../wordStyle";
 import { FAR, LARGE, amount, type ReadBoard } from "./making";
 
@@ -85,7 +86,7 @@ export function readBoardFile(v: unknown): ReadBoard {
   for (const entry of shapes) {
     const [id, raw] = Array.isArray(entry) ? (entry as unknown[]) : [];
     if (doc.size >= ROOM_MAX) { over++; continue; }
-    const words = isObj(raw) && typeof raw.text === "string" ? raw.text.slice(0, MAX_TEXT) : "";
+    const words = isObj(raw) && typeof raw.text === "string" ? cutText(raw.text, MAX_TEXT) : "";
     if (!isShapeId(id) || doc.has(id)) { left.push({ text: words, reason: "is in the file twice, or has no name" }); continue; }
     const s = checked(id, raw);
     if (typeof s === "string") { left.push({ text: words, reason: s }); continue; }

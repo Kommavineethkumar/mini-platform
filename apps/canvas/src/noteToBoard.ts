@@ -14,6 +14,7 @@ import { line } from "./handoff";
 import { LONG } from "./inStep";
 import { LAY_LIMITS, type LayPlan, type PlanGroup } from "./layPlan";
 import { MAX_TEXT } from "./model";
+import { cutText } from "./textLayout";
 
 const UNTITLED = "Untitled note", UNNAMED = "Untitled heading";
 
@@ -47,12 +48,12 @@ export function planNote(note: NoteRead, title: string, only: string | null = nu
   const top = only === null && first ? take(first.key, "") : { key: first?.key ?? "", title: "", lines: [], whole: false };
   // A heading that says nothing and has nothing under it is not a frame.
   const said = heads.filter((g) => g.title !== null || side.lines.some((l) => l.group === g.key && !l.apart && l.words.length <= LONG));
-  const taken = said.map((g) => take(g.key, (g.title ?? UNNAMED).slice(0, MAX_TEXT)));
+  const taken = said.map((g) => take(g.key, cutText(g.title ?? UNNAMED, MAX_TEXT)));
   // Once a heading does not fit whole, a later one with nothing under it would stand on the board without the ones between.
   const cut = taken.findIndex((g) => !g.whole), groups = taken.slice(0, Math.min(LAY_LIMITS.frames, cut < 0 ? taken.length : cut + (taken[cut]?.lines.length ? 1 : 0)));
   for (const g of taken.slice(groups.length)) { left += g.lines.length; notes -= g.lines.length; }
   return {
-    title: (line(side.groups[0]?.title ?? title) || UNTITLED).slice(0, MAX_TEXT), top, groups, notes, stay, left, leftHeads: taken.length - groups.length,
+    title: cutText(line(side.groups[0]?.title ?? title) || UNTITLED, MAX_TEXT), top, groups, notes, stay, left, leftHeads: taken.length - groups.length,
     part: only !== null || left > 0 || groups.length < taken.length,
   };
 }

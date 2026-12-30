@@ -7,6 +7,7 @@ import type { JSX } from "preact";
 import { letterKey } from "./letterKey";
 import { INK_TOKENS } from "./render";
 import type { ShapeId } from "./model";
+import { wholeLetters } from "./textLayout";
 import { type WordDraft, wordsOf } from "./wordDraft";
 import { familyOf, listIn, type Words } from "./wordLayout";
 import { readLook, type Look, type TextFont } from "./wordStyle";
@@ -146,7 +147,7 @@ export function WordsField(p: WordsFieldProps) {
       const [r] = e.getTargetRanges?.() ?? [], sel = pickedIn(el) ?? { from: text.length, to: text.length };
       let { from, to } = r ? { from: lettersBefore(el, r.startContainer, r.startOffset), to: lettersBefore(el, r.endContainer, r.endOffset) } : sel;
       if (how.startsWith("delete")) {
-        if (from === to && !r) { if (how.endsWith("Forward")) to = Math.min(text.length, to + 1); else from = Math.max(0, from - 1); }
+        if (from === to && !r) { if (how.endsWith("Forward")) { to = Math.min(text.length, to + 1); while (to < text.length && wholeLetters(text, to) < to) to++; } else from = wholeLetters(text, from - 1); }
         // Back over a dot or a number takes the whole of it, and the line is a plain one.
         const sign = pastSign(kind, text, sel.from);
         if (sel.from === sel.to && sign && !how.endsWith("Forward") && sel.from === sign.end && from >= sign.start - 1 && from < sign.end) from = sign.start;

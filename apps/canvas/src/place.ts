@@ -12,6 +12,7 @@
 // so the Agent never sees or moves a spot, and nothing of the spot is in the published entry. Pure: no DOM, no host.
 
 import { leftOut, listIn } from "./stored";
+import { cutText } from "./textLayout";
 
 export const PLACES_PREFIX = "mini.canvas.places.v1:";
 export const placesKey = (workspace: string): string => `${PLACES_PREFIX}${encodeURIComponent(workspace)}`;
@@ -118,7 +119,7 @@ export function readPlaces(raw: unknown): Places {
     if (!p || typeof p.key !== "string" || !pinnable(p.key) || seen.has(p.key) || !finite(p.at)) continue;
     if (typeof p.title !== "string" || !KINDS.includes(p.kind as BoardKind)) continue;
     seen.add(p.key);
-    pins.push({ key: p.key, title: p.title.slice(0, MAX_TITLE), kind: p.kind as BoardKind, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}) });
+    pins.push({ key: p.key, title: cutText(p.title, MAX_TITLE), kind: p.kind as BoardKind, at: p.at, ...(isSpot(p.spot) ? { spot: p.spot } : {}) });
   }
   return { v: 1, pins: pins.slice(-MAX_PINS) };
 }
@@ -132,7 +133,7 @@ export function withPin(places: Places, board: BoardRef, spot: BoardSpot | null,
   const old = places.pins.find((p) => p.key === board.key);
   const rest = places.pins.filter((p) => p.key !== board.key);
   const keep = spot ?? old?.spot;
-  const pin: PinnedBoard = { key: board.key, title: (board.title.trim() || old?.title || "Canvas").slice(0, MAX_TITLE), kind: board.kind, at: old?.at ?? now, ...(keep ? { spot: keep } : {}) };
+  const pin: PinnedBoard = { key: board.key, title: cutText(board.title.trim() || old?.title || "Canvas", MAX_TITLE), kind: board.kind, at: old?.at ?? now, ...(keep ? { spot: keep } : {}) };
   return { v: 1, pins: [...rest, pin].slice(-MAX_PINS) };
 }
 

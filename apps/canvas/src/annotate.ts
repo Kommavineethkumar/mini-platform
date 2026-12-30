@@ -5,6 +5,7 @@
 import { MORE_KINDS, MORE_SHAPES } from "./moreShapes";
 import { kindName } from "./kinds";
 import { SHAPE_KINDS, isShapeId, textOf, type KnownShape, type Rect, type ShapeId, type ShapeKind } from "./model";
+import { cutText } from "./textLayout";
 
 /** The Canvas app's own Labs switch (manifest setting `labsAnnotate`): only an explicit `true` turns it on. */
 export const annotateLab = (settings: unknown): boolean =>
@@ -57,7 +58,7 @@ export function shapeLabel(s: { kind: string; text?: unknown }, frameName?: stri
 export interface Target { shape: ShapeId; label: string; kind: ShapeKind; rect: Rect; text?: string; frame?: string }
 
 export function target(id: ShapeId, s: Pick<KnownShape, "kind" | "text">, bounds: Rect, frameName?: string, inFrame?: string): Target {
-  const text = textOf(s)?.trim().slice(0, MAX_ANNOTATION) || undefined;
+  const text = cutText(textOf(s)?.trim() ?? "", MAX_ANNOTATION) || undefined;
   const frame = inFrame?.trim() ? clip(oneLine(inFrame), MAX_LABEL) : undefined;
   return {
     shape: id, label: shapeLabel(s, frameName), kind: s.kind,
@@ -100,7 +101,7 @@ export interface AgentLaunch {
   params: { source: "canvas"; attachments: [TextAttachment, ...(TextAttachment | ImageAttachment)[]]; prompt?: string; send?: true };
 }
 
-const attachment = (title: string, text: string): TextAttachment => ({ kind: "text", title: clip(title, MAX_TITLE), text: text.slice(0, MAX_ATTACHMENT) });
+const attachment = (title: string, text: string): TextAttachment => ({ kind: "text", title: clip(title, MAX_TITLE), text: cutText(text, MAX_ATTACHMENT) });
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** A picture fit to hand over: plain base64 PNG within the Agent's limit, or nothing (and the hand-off goes without it). */
@@ -114,12 +115,12 @@ const PICTURE_MANY = "The picture shows this part of the board, with each shape 
 
 /** The details, then the picture when there is one, with a line in the details that says what the picture marks. */
 function withPicture(details: TextAttachment, image: ImageAttachment | null, marks: string): [TextAttachment] | [TextAttachment, ImageAttachment] {
-  return image ? [{ ...details, text: `${details.text}\n\n${marks}`.slice(0, MAX_ATTACHMENT) }, image] : [details];
+  return image ? [{ ...details, text: cutText(`${details.text}\n\n${marks}`, MAX_ATTACHMENT) }, image] : [details];
 }
 
 /** Send one comment now: the comment, phrased with its shape, sent at once with the shape's details and a picture of it attached. */
 export function launchNow(t: Target, comment: string, picture?: Picture | null): AgentLaunch {
-  const prompt = `On my canvas, about ${targetPhrase(t)}: ${comment.trim()}`.slice(0, MAX_PROMPT);
+  const prompt = cutText(`On my canvas, about ${targetPhrase(t)}: ${comment.trim()}`, MAX_PROMPT);
   const image = pictureAttachment(`Canvas picture · ${t.label}`, picture);
   return { ...AGENT, params: { prompt, send: true, source: "canvas", attachments: withPicture(attachment(`Canvas · ${t.label}`, shapeDetails(t)), image, PICTURE_ONE) } };
 }
@@ -201,7 +202,7 @@ export const renumber = (q: readonly Annotation[]): Annotation[] => q.map((a, i)
 
 /** Queue a comment, checked. `null` when the queue is full (MAX_QUEUE) or the comment is empty. */
 export function enqueue(q: readonly Annotation[], t: Target, text: string, id: string, created: number): Annotation[] | null {
-  const body = text.trim().slice(0, MAX_ANNOTATION);
+  const body = cutText(text.trim(), MAX_ANNOTATION);
   if (!body || q.length >= MAX_QUEUE) return null;
   const a: Annotation = {
     id, n: q.length + 1, shape: t.shape, label: t.label, kind: t.kind, rect: t.rect, text: body,

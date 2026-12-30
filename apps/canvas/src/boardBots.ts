@@ -12,6 +12,7 @@ import { kindName } from "./kinds";
 import { leftOut } from "./stored";
 import { wordsIn } from "./table";
 import { FILLS, isConnector, isKnown, type BoxKind, type Fill, type OpaqueKind, type Rect, type Shape, type ShapeId, type Tree } from "./model";
+import { cutText } from "./textLayout";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
 export const LABS_TAG_BOTS = "labsTagBots";
@@ -287,7 +288,7 @@ export function replyText(text: string): string | null {
   if (!t) return null;
   if (t.length <= MAX_COMMENT) return t;
   const tail = "… (the rest is in the Agent)";
-  return t.slice(0, MAX_COMMENT - tail.length) + tail;
+  return cutText(t, MAX_COMMENT - tail.length) + tail;
 }
 
 /** What one tagged bot is doing in one thread. `key` is the board entry, so two bots tagged in one comment each keep a line. */

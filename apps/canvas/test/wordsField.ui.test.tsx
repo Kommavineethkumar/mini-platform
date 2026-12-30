@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { useState } from "preact/hooks";
 import { typedMarks, useWordDraft, type WordDraft } from "../src/wordDraft";
 import { layWords } from "../src/wordLayout";
-import { lettersBefore, pastSign, wordsIn, WordsField } from "../src/WordsField";
+import { lettersBefore, pastSign, pickIn, wordsIn, WordsField } from "../src/WordsField";
 import { looksOf } from "../src/wordStyle";
 import type { BoxShape, ShapeId } from "../src/model";
 
@@ -55,6 +55,20 @@ describe("typing words with looks", () => {
     act(() => now.edit(2, 2, "c"));
     act(() => now.edit(3, 3, "d"));
     expect([words, spans()]).toEqual(["abcd", [["ab", ""], ["cd", "italic"]]]);
+  });
+
+  it("takes a whole emoji with one Backspace or Delete, also where the browser does not say what it would take", () => {
+    const family = "👩‍👩‍👧‍👦";
+    open(box({ text: `ab${family}` }));
+    act(() => now.picked(0, 1));
+    act(() => now.change({ mark: "b" }));
+    pickIn(field() as HTMLElement, 2 + family.length, 2 + family.length);
+    press("deleteContentBackward");
+    expect(words).toBe("ab");
+    act(() => now.edit(0, 0, family));
+    pickIn(field() as HTMLElement, 0, 0);
+    press("deleteContentForward");
+    expect(words).toBe("ab");
   });
 
   it("goes back and on again, words and looks together", () => {
