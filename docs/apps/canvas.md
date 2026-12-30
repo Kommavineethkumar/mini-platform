@@ -18,7 +18,7 @@ After the tools, the toolbar holds the following controls, left to right. It sta
 
 | Control | What it does | When it is there |
 | --- | --- | --- |
-| `Undo`, `Redo` (icon buttons; their tooltips add `Mod+Z` and `Mod+Shift+Z`) | Step back or forward through your changes to this board. The board keeps the last 200 steps, and starts with none each time you open it. | Always shown, in the same place, so the bar never shifts. Greyed out when there is nothing to undo or redo. Hidden when the canvas is view only. |
+| `Undo`, `Redo` (icon buttons; their tooltips add `Mod+Z` and `Mod+Shift+Z`) | Step back or forward through your changes to this board. The board keeps the last 200 steps, and starts with none each time you open it. A shape someone else has changed since stays as they made it, and the rest of the step still goes back. | Always shown, in the same place, so the bar never shifts. Greyed out when there is nothing to undo or redo. Hidden when the canvas is view only. |
 | `Comment for the Agent` | Switches to picking a shape to comment on; also reached with `C` on one selected shape. | Only while that mode is on (it is turned on from `More`), with the Labs setting `Labs: Comments to the Agent` and edit access. |
 | `Delete`, `Arrange`, `Copy link to selection` (or `Copy link to this frame` with one frame selected) | Act on the selection. `Arrange` holds `Bring to front`, `Send to back`, and align and distribute for two or more shapes. | While something is selected. `Delete` and `Arrange` need edit access; `Copy link` works on a view-only board too. |
 | `Comment` | Starts a comment on the one selected frame. | While one frame is selected and you can comment. |

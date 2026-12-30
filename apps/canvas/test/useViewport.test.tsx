@@ -121,6 +121,25 @@ describe("useViewport", () => {
     expect(api.vp.x).toBeCloseTo(3600 - 400 / 0.1, 6);
   });
 
+  it("fit shows shapes also when they are farther apart than it can zoom out, most of them and not the one that strayed", () => {
+    const near = Array.from({ length: 5 }, (_, i): [ShapeId, Shape] => [`f:${i + 1}`, rect({ x: i * 200 })]), stray: [ShapeId, Shape] = ["f:9", rect({ x: 900_000, y: 40_000 })];
+    layout = new Layout(new Map<ShapeId, Shape>([stray, ...near]));
+    act(() => api.fit());
+    const { x, y, zoom } = api.vpRef.current;
+    expect(zoom).toBe(ZOOM_MIN);
+    for (const [, s] of near) {
+      const b = s as { x: number; y: number };
+      expect(b.x).toBeGreaterThan(x); expect(b.x + 100).toBeLessThan(x + 800 / zoom);
+      expect(b.y).toBeGreaterThan(y); expect(b.y + 100).toBeLessThan(y + 600 / zoom);
+    }
+  });
+
+  it("does not go to a view that is no place", () => {
+    act(() => api.setViewport({ x: 5, y: 6, zoom: 2 }, true));
+    for (const v of [{ x: Number.NaN, y: 0, zoom: 1 }, { x: 0, y: Infinity, zoom: 1 }, { x: 0, y: 0, zoom: Number.NaN }]) act(() => api.setViewport(v, true));
+    expect(api.vpRef.current).toEqual({ x: 5, y: 6, zoom: 2 });
+  });
+
   it("wheel: plain pans by delta/zoom, ctrl zooms by exp(-deltaY*0.01)", () => {
     act(() => api.setViewport({ x: 0, y: 0, zoom: 2 }, true));
     const e = wheel({ deltaX: 20, deltaY: 40 });

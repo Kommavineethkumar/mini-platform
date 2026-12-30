@@ -10,7 +10,9 @@
 import { platformKind, reducedMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { easeOutCubic, sameView, tweenViewport, ZOOM_EASE_MS } from "./motion";
-import type { Layout } from "./spatial";
+import { crowdedPart, worldBounds } from "./fit";
+import type { Rect } from "./model";
+import { intersects, type Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";
 import { restAtActual, WHEEL_REST_MS, wheelZoom } from "./wheelZoom";
 
@@ -79,6 +81,8 @@ export function useViewport(host: ViewportHost): ViewportApi {
   }, []);
 
   const setViewport = (v: Viewport, immediate = false) => {
+    // A view of nowhere (from a shape whose place is no number to work with) could not be panned or zoomed out of.
+    if (![v.x, v.y, v.zoom].every(Number.isFinite)) return;
     settle();
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom));
     vpRef.current = { ...v, zoom };
@@ -146,7 +150,14 @@ export function useViewport(host: ViewportHost): ViewportApi {
     // A teammate's newer shapes may be kept in the document without anything this build can draw.
     if (!all) { easeTo(HOME); return; }
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, all.w), (h - 80) / Math.max(1, all.h), 1)));
-    easeTo({ zoom, x: all.x + all.w / 2 - w / 2 / zoom, y: all.y + all.h / 2 - h / 2 / zoom });
+    const at = (r: Rect) => ({ zoom, x: r.x + r.w / 2 - w / 2 / zoom, y: r.y + r.h / 2 - h / 2 / zoom });
+    let to = at(all);
+    // Shapes farther apart than the board zooms out: the middle of them can be a view of nothing at all.
+    if (w / zoom < all.w || h / zoom < all.h) {
+      const view = { x: to.x, y: to.y, w: w / zoom, h: h / zoom };
+      if (!layout.seen(view).some((id) => { const b = worldBounds(layout, id); return b && intersects(b, view); })) to = at(crowdedPart(layout, layout.doc.keys()) ?? all);
+    }
+    easeTo(to);
   };
   /** The zoom under way with the wheel or a pinch on a trackpad: where it began, how far it has really gone while the view rests at 100%, and the view it left. */
   const wheeling = useRef<{ from: number; raw: number; at: number; view: Viewport } | null>(null);

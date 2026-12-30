@@ -45,3 +45,14 @@ export function fitViewport(r: Rect, o: FitOptions): { x: number; y: number; zoo
   const zoom = Math.min(o.zoomMax, Math.max(o.zoomMin, Math.min(Math.max(1, w - pad * 2) / Math.max(1, r.w), Math.max(1, h - pad * 2) / Math.max(1, r.h))));
   return { zoom, x: r.x + r.w / 2 - w / 2 / zoom, y: r.y + r.h / 2 - h / 2 / zoom };
 }
+
+/**
+ * Where to look on a board too spread out to be seen whole, when the middle of it is empty: the shape nearest the middle of the shapes, by
+ * their number and not by how far out the farthest is, so one stray shape does not take the view along. Null when none has a box.
+ */
+export function crowdedPart(layout: BoundsSource, ids: Iterable<ShapeId>): Rect | null {
+  const boxes = [...ids].flatMap((id) => worldBounds(layout, id) ?? []);
+  const middle = (at: (r: Rect) => number) => boxes.map(at).sort((a, b) => a - b)[boxes.length >> 1] ?? 0;
+  const x = middle((r) => r.x + r.w / 2), y = middle((r) => r.y + r.h / 2), far = (r: Rect) => Math.hypot(r.x + r.w / 2 - x, r.y + r.h / 2 - y);
+  return boxes.reduce<Rect | null>((best, r) => (!best || far(r) < far(best) ? r : best), null);
+}

@@ -37,6 +37,7 @@ export function resizeStepOps(doc: Doc, id: ShapeId, dir: Dir): DocOp[] {
 export function placedRect(middle: Pt, size: { w: number; h: number }, taken: Iterable<Rect>): Rect {
   const at = new Set([...taken].map((r) => `${Math.round(r.x)},${Math.round(r.y)}`));
   const r = { x: Math.round(middle.x - size.w / 2), y: Math.round(middle.y - size.h / 2), ...size };
-  while (at.has(`${r.x},${r.y}`)) { r.x += STACK_STEP; r.y += STACK_STEP; }
+  // One place more than are taken is enough; so far out that a step is lost in rounding, no number of them would be.
+  for (let tries = at.size; tries > 0 && at.has(`${r.x},${r.y}`); tries--) { r.x += STACK_STEP; r.y += STACK_STEP; }
   return r;
 }

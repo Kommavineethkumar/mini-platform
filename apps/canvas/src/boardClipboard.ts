@@ -99,7 +99,8 @@ export function pasteOps(layout: Layout, copied: CopiedShapes, at: Pt, newId: ()
   let dx = at.x - (box.x + box.w / 2), dy = at.y - (box.y + box.h / 2);
   const taken = new Set([...layout.doc.keys()].flatMap((id) => { const b = layout.bounds(id); return b ? [`${Math.round(b.x)},${Math.round(b.y)}`] : []; }));
   const lead = loose.bounds(first) ?? box;
-  while (taken.has(`${Math.round(lead.x + dx)},${Math.round(lead.y + dy)}`)) { dx += PASTE_STEP; dy += PASTE_STEP; }
+  // One place more than are taken is enough. So far out that a step is lost in rounding, no number of them would be.
+  for (let tries = taken.size; tries > 0 && taken.has(`${Math.round(lead.x + dx)},${Math.round(lead.y + dy)}`); tries--) { dx += PASTE_STEP; dy += PASTE_STEP; }
   const doc = transact(loose.doc, moveOps(loose, made.ids, dx, dy, true)).doc;
   const ops = made.ops.map((op): DocOp => (op.op === "create" ? { ...op, shape: doc.get(op.id) ?? op.shape } : op));
   const boxes = made.ids.filter((id) => !isConnector(doc.get(id)));

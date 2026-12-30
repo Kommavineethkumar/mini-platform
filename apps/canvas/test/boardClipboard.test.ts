@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { copiedWords, PASTE_STEP, pasteOps, pastePoint, readShapes, sameWords, takeShapes, WORDS_WIDTH, wordsBox, wordsOf, writeShapes, type CopiedShapes } from "../src/boardClipboard";
 import { isConnector, MAX_TEXT, transact, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../src/model";
+import { placedRect } from "../src/keyMoves";
 import { Layout } from "../src/spatial";
 import { connector, rect } from "./fixtures/boards";
 
@@ -136,6 +137,13 @@ describe("pasting", () => {
     const again = pasteOps(once.layout, copied, middle, () => id("m:1"));
     const layout = new Layout(transact(once.after, again.ops).doc);
     expect(layout.bounds(id("m:1"))).toMatchObject({ x: 2 * PASTE_STEP, y: 2 * PASTE_STEP });
+  });
+
+  it("ends also so far out that a step aside is lost in rounding", () => {
+    const far = 1e19, there: Doc = new Map([[A, rect({ x: far, y: far })]]), copied = must(takeShapes(there, [A]));
+    const once = paste(there, copied, { x: far, y: far });
+    expect(once.after.size).toBe(2);
+    expect(placedRect({ x: far, y: far }, { w: 0, h: 0 }, [{ x: far, y: far, w: 1, h: 1 }])).toEqual({ x: far, y: far, w: 0, h: 0 });
   });
 
   it("goes under the pointer while it is over the board, and in the middle of the view otherwise", () => {
