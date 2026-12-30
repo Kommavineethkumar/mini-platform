@@ -69,7 +69,7 @@ const mapLines = (t: string, f: (line: string) => string): string => linesOf(t).
 const filled = (t: string): string[] => linesOf(t).filter((l) => l.trim());
 const spaces = (t: string): string => mapLines(t.replace(/[\u200B\uFEFF]/g, ""), (l) => l.replace(SPACES, " ").trim()).replace(/\n{3,}/g, "\n\n").trim();
 
-const MARK = /^\s*(?:[-*•‣▪–☐☑☒]|\p{Nd}{1,4}[.)])\s+/u;
+const MARK = /^\s*(?:[-*•‣▪–☐☑☒]|\p{Nd}{1,7}[.)])\s+/u;
 /** The box of a checklist, as "- [ ] milk" has it. */
 const TICK = /^\[[ xX]?\]\s+/;
 /** Letters and marks of the languages that write no space between words: Chinese, Japanese, Thai, Lao, Khmer and Burmese. */

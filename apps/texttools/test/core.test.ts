@@ -55,6 +55,7 @@ describe("lines", () => {
   });
   it("numbers lines, and takes numbers and bullets off again", () => {
     expect(run("number", "a\n\n b")).toBe("1. a\n\n2. b");
+    expect(run("unmark", run("number", "a\n".repeat(12_000)))).toBe("a\n".repeat(12_000));
     expect(run("unmark", "1. a\n2) b\n- c\n• d\n१. e\n3.5 kg\n-5 degrees")).toBe("a\nb\nc\nd\ne\n3.5 kg\n-5 degrees");
   });
   it("makes a comma list and back, also of lines that hold a comma", () => {
