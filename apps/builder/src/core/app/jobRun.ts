@@ -29,7 +29,7 @@ async function runJob(runPass: JobPassRunner, test: JobTest, signal: AbortSignal
     const pass = await within(runPass, seed, signal, deadlineMs, test.steps.slice(from, to));
     if (!pass?.tried) return { job: test.job, state: "unclear" };
     const { failed, done } = pass.tried;
-    if (failed) return { job: test.job, state: "broken", at: from + done, ...(failed.saw ? { saw: failed.saw } : {}), ...(failed.after ? {} : { missing: true as const }) };
+    if (failed) return { job: test.job, state: "broken", at: from + done, ...(failed.saw ? { saw: failed.saw } : {}), ...(failed.at ? { where: failed.at } : {}), ...(failed.own ? { own: true as const } : {}), ...(failed.after ? {} : { missing: true as const }) };
     if (stop < 0) break;
     seed = pass.saved;
     from = stop + 1;

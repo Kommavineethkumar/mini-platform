@@ -32,6 +32,10 @@ export interface JobResult {
   /** Which step went wrong (from 0), and what the page read then. */
   at?: number;
   saw?: string;
+  /** The part that still shows what should be gone. */
+  where?: string;
+  /** The test had added a first record of the person's own, and the examples had gone by then. */
+  own?: true;
   /** The step's button or field was not there at all. */
   missing?: true;
 }
@@ -142,6 +146,8 @@ export function readTally(raw: unknown): JobTally | undefined {
 }
 export const tallyOf = (results: readonly JobResult[]): JobTally => ({ of: results.length, ok: results.filter((r) => r.state === "works").length });
 
+const OWN_THEN = " The examples had gone by then, as they should: a first record of the person's own ends them, and only what it is linked to stays. If the test still counts on them, correct the test.";
+
 /** The tests that failed, as problems for the engine. Warnings: the app runs, so the rest of it stays usable while these are fixed. */
 export function testProblems(tests: readonly JobTest[], results: readonly JobResult[]): SmokeProblem[] {
   return results.flatMap((r): SmokeProblem[] => {
@@ -149,14 +155,14 @@ export function testProblems(tests: readonly JobTest[], results: readonly JobRes
     if (r.state !== "broken" || !test) return [];
     const at = r.at ?? 0, step = test.steps[at], before = test.steps.slice(0, at).map(stepLine).join("; ");
     const what = !step ? "it did not finish" : `${stepLine(step)} ${r.missing ? "found no such control" : "did not hold"}`;
-    return [{ code: testCode(r.job), severity: "warn", message: `The app's own test "${r.job}" fails: ${before ? `after ${before}, ` : ""}${what}.${r.saw ? ` The page then read: "${r.saw}".` : ""}` }];
+    return [{ code: testCode(r.job), severity: "warn", message: `The app's own test "${r.job}" fails: ${before ? `after ${before}, ` : ""}${what}.${r.where ? ` It still stands in ${r.where}.` : ""}${r.saw ? ` The page then read: "${r.saw}".` : ""}${r.own ? OWN_THEN : ""}` }];
   });
 }
 /** What a person is told of a failing test. */
 export const testFailWords = (code: string): string => `“${code.slice(TEST_CODE.length)}” doesn't work`;
 
 const SHAPE = `<script type="application/json" ${TESTS_ATTR}>[{"job":"Add a lead","steps":["press \\"New lead\\"","fill \\"Company\\" with \\"Quill Test Ltd\\"","press \\"Save\\"","expect \\"Quill Test Ltd\\"","reopen","expect \\"Quill Test Ltd\\""]}]</script>`;
-const HOW = `Mini runs each by itself on the app as it opens the first time, examples showing. The steps are: press "a button, tab or tick box by its visible words or aria-label"; fill "a field's label or aria-label" with "text", an option's words, or a date as "today", "today+3" or "today-5"; expect "text on the page"; expect no "text"; reopen (what was saved is still there). Add in "words of a row or card" to act on or look at that one: press "Done" in "Quill Test Ltd". At most ${JOB_LIMITS.steps} steps, ending in an expect. Go by the exact words the page shows (the whole name of a control wins over a part of one; a passing message is no proof), opening the right tab and dialog first; name what you add so nothing else has that name; expect results worked out by hand ("$120.00"), and no date, time or random text. Where the app puts a thing in one of several places (a column, a list, a total), expect it in that place.`;
+const HOW = `Mini runs each by itself on the app as it opens the first time, examples showing. The steps are: press "a button, tab or tick box by its visible words or aria-label"; fill "a field's label or aria-label" with "text", an option's words, or a date as "today", "today+3" or "today-5"; expect "text on the page"; expect no "text"; reopen (what was saved is still there). Add in "words of a row or card" to act on or look at that one: press "Done" in "Quill Test Ltd". At most ${JOB_LIMITS.steps} steps, ending in an expect. Go by the exact words the page shows (the whole name of a control wins over a part of one; a passing message is no proof), opening the right tab and dialog first; name what you add so nothing else has that name; expect results worked out by hand ("$120.00"), and no date, time or random text. The first record a test adds ends the examples of every table, but for what it is linked to (a tick or a payment kept in a table is a record too): from then on count only what the test added. Where the app puts a thing in one of several places (a column, a list, a total), expect it in that place.`;
 /** Added to a new app's request: the tests come in the same reply, so they are no step of their own. */
 export const TESTS_ASK_NEW = `TESTS. In the same document, right before the app's main script, put 3 to 6 tests of the main jobs this app is for (for a game or a tool, what it does), each job named in 2 to 6 of the person's own words. If a thing can be added in more than one way, test each way up to where it lands (what "Add to Doing" adds is in Doing):
 ${SHAPE}

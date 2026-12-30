@@ -6,7 +6,9 @@ import { runJobs } from "../src/core/app/jobRun";
 import { hasTests, type JobResult, type JobTest, readStep, readTests, stepLine, stepWords, TESTS_ASK_NEW, testAskFor, testProblems, testsAskChange, testsGone, testsHeld, testsRetold, withTests } from "../src/core/app/jobTests";
 import { problemWords } from "../src/core/app/problemWords";
 import type { PromptMessage } from "../src/core/app/prompt";
-import type { SmokePass } from "../src/core/app/smoke";
+import { type SmokePass, tryProblem } from "../src/core/app/smoke";
+import { armTries } from "../src/core/app/tries";
+import type { TryStep } from "../src/core/app/planread";
 import { sanitize } from "../src/core/app/sanitize";
 import { draftOf } from "../src/core/blueprints";
 import { problemFindings } from "../src/core/testRun";
@@ -118,6 +120,36 @@ describe("the run", () => {
     expect(q?.message).toContain('press "Archive" found no such control');
     expect(problemWords(p as SmokeProblem)).toBe("“Keep a lead” doesn't work.");
     expect(problemFindings([p as SmokeProblem])).toMatchObject([{ key: "test:Keep a lead", kind: "job", title: "“Keep a lead” doesn't work" }]);
+  });
+
+  it("says that the examples had made room, and where words still stand that should be gone", async () => {
+    // A tick kept in a table of its own is the person's first record: only the habit it is for stays.
+    const HABITS = `<!doctype html><html><head></head><body><label>Kind <select><option>All kinds</option><option>Health</option></select></label><p id="n"></p><ul id="l"></ul><h2 id="open">Drink water</h2>
+<script type="application/json" data-mini-tables>{"habits":{"one":"habit","title":"name","fields":{"name":"text!"}},"checks":{"one":"check","title":"day","partOf":"habit","fields":{"habit":"link!: habits","day":"text"}}}</script>
+<script>const habits = mini.table("habits"), checks = mini.table("checks");
+habits.examples([{ id: "a", name: "Read" }, { id: "b", name: "Stretch" }, { id: "c", name: "Drink water" }]);
+checks.examples([{ id: "x", habit: "c", day: "1" }]);
+function draw() { const all = habits.all(); document.getElementById("n").textContent = checks.all().length + " of " + all.length + " done";
+  document.getElementById("l").replaceChildren(...all.map((h) => { const li = document.createElement("li"), b = document.createElement("button"); b.textContent = "Tick " + h.name; b.addEventListener("click", () => checks.add({ habit: h.id, day: "2" })); li.append(b); return li; })); }
+habits.onChange(draw); checks.onChange(draw); draw();</script></body></html>`;
+    const tests = [T("Tick a habit", 'expect "1 of 3 done"', 'press "Tick Read"', 'expect "2 of 3 done"'), T("Tick one of my own", 'press "Tick Read"', 'expect "1 of 1 done"', 'expect no "Drink water"'), T("Look first", 'expect "3 of 3 done"')];
+    const out = await run(HABITS, ...tests);
+    expect(out[0]).toMatchObject({ state: "broken", at: 2, own: true });
+    expect(out[0]?.saw).toContain("1 of 1 done");
+    expect(out[0]?.saw).not.toContain("Health");
+    expect(out[1]).toMatchObject({ state: "broken", at: 2, where: '<h2 id="open">' });
+    expect(out[2]).toMatchObject({ state: "broken", at: 0 });
+    expect(out[2]?.own).toBeUndefined();
+    const [a, b, c] = testProblems(tests, out).map((p) => p.message);
+    expect(a).toContain("correct the test");
+    expect(b).toContain('It still stands in <h2 id="open">.');
+    expect(c).not.toContain("examples had gone");
+    // The same in the brief's worked example, which the reviewer is not to bend the app to.
+    const steps: TryStep[] = [{ kind: "press", name: "Tick Read" }, { kind: "expect", text: "2 of 3 done" }], disarm = armTries(HABITS, steps);
+    const { tried } = await runApp(HABITS, {});
+    disarm();
+    expect(tried?.failed).toMatchObject({ after: true, own: true });
+    expect(tried && tryProblem(tried)?.message).toContain("A plan that still counts them is wrong, and the app is right.");
   });
 
   it("starts each test afresh and never blames the app for a frame that did not finish", async () => {

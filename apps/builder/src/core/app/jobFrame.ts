@@ -15,6 +15,8 @@ export interface JobFrameConfig {
   showMs: number;
   maxValue: number;
   maxSaw: number;
+  /** For an app with examples: the key that says a first record of the person's own ended them (records.ts). Else "". */
+  seeded: string;
 }
 
 export const jobScript = (cfg: JobFrameConfig): string => `function(w,s){(${jobInFrame.toString()})(w,s,${JSON.stringify(cfg)})}`;
@@ -93,6 +95,8 @@ function jobInFrame(win: Window & typeof globalThis & { __mb?: unknown }, store:
     (Array.from(root.querySelectorAll("input:not([type=search]), textarea")) as HTMLInputElement[]).filter((el) => norm(el.value) === norm(text) && !typed.has(el) && !["hidden", "checkbox", "radio"].includes(el.type) && shown(el));
   // biome-ignore lint/performance/useDomNodeTextContent: a test goes by the text a person can see, which textContent would not prove
   const reads = (el: Element) => (el as HTMLElement).innerText ?? el.textContent ?? "";
+  /** What a page reads to a person, for whoever mends it: of a list to choose from only the words that are chosen. */
+  const read = (el: Element) => Array.from(el.querySelectorAll("select")).reduce((t, s) => t.replace(reads(s) || "\n", () => s.selectedOptions[0]?.text ?? ""), reads(el)).replace(/\s+/g, " ").trim().slice(0, cfg.maxSaw);
   /** The lines, cards or rows that show `words`: around each place, out to the nearest box that `has` what is looked for. */
   const rowsWith = <T>(words: string, has: (box: Element) => T | null | undefined | false): T | null => {
     for (const root of front() === doc.body ? [doc.body] : [front(), doc.body]) {
@@ -175,11 +179,15 @@ function jobInFrame(win: Window & typeof globalThis & { __mb?: unknown }, store:
     if (go && el.form && el.tagName === "INPUT") el.form.requestSubmit();
   };
 
-  let tried: { done: number; total: number; failed?: { step: string; after: boolean; saw?: string } } = { done: 0, total: cfg.steps.length };
+  let tried: { done: number; total: number; failed?: { step: string; after: boolean; saw?: string; at?: string; own?: true } } = { done: 0, total: cfg.steps.length };
+  /** Whether the app's examples have made room for a first record of the person's own. */
+  const ended = () => cfg.seeded !== "" && String(store.dump()[cfg.seeded] ?? "") === "1";
+  let before = false;
   const run = async () => {
     if (doc.readyState !== "complete") await new Promise<void>((resolve) => win.addEventListener("load", () => resolve(), { once: true }));
     await wait(cfg.settleMs);
     await mb.flush();
+    before = ended();
     for (const [i, step] of cfg.steps.entries()) {
       let ok = false, missing = false;
       if (step.kind === "press") {
@@ -205,7 +213,10 @@ function jobInFrame(win: Window & typeof globalThis & { __mb?: unknown }, store:
       } else if (step.kind === "expect") ok = (await until(() => showing(step.text, step.row) || (step.or && showing(step.or, step.row)))) !== null;
       else if (step.kind === "absent") ok = (await until(() => absent(step.text, step.row) && (!step.or || absent(step.or, step.row)))) !== null;
       if (!ok) {
-        tried = { done: i, total: cfg.steps.length, failed: { step: step.kind, after: !missing, saw: reads(front()).replace(/\s+/g, " ").trim().slice(0, cfg.maxSaw) } };
+        // Where words still stand that should be gone: a list may be right and the part beside it not.
+        const left = step.kind === "absent" ? places(step.text, doc.body).find((el) => !passing(el)) : undefined;
+        const at = left ? (left.cloneNode(false) as Element).outerHTML.replace(/<\/[^>]*>$/, "").slice(0, 120) : "";
+        tried = { done: i, total: cfg.steps.length, failed: { step: step.kind, after: !missing, saw: read(front()), ...(at ? { at } : {}), ...(!before && ended() ? { own: true } : {}) } };
         return;
       }
       if (step.kind === "press" || step.kind === "fill") {

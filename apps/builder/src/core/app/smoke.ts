@@ -21,7 +21,7 @@ import { EVERYDAY_ERROR, EVERYDAY_PASS, type EverydayMode, type EverydayReport, 
 import { jobScript } from "./jobFrame";
 import { type JobMode, runJobs } from "./jobRun";
 import { type JobResult, type JobTest, testProblems } from "./jobTests";
-import { RECORD_PREFIX } from "./records";
+import { RECORD_PREFIX, SEEDED_KEY } from "./records";
 import { MAX_SEEN_BOXES, MAX_SEEN_TEXTS, readSeen, type Seen, type SeenScreens } from "./seen";
 import { armedTries } from "./tries";
 import { isPreviewNote, UNCAUGHT_MESSAGE } from "./uses";
@@ -113,7 +113,13 @@ export interface TryReport {
   done: number;
   total: number;
   /** The first step that failed: `after` is true when a press or fill came before it (the start state was as planned). */
-  failed?: { step: string; after: boolean; last?: string; saw?: string };
+  failed?: {
+    step: string; after: boolean; last?: string; saw?: string;
+    /** The part that still shows what should be gone. */
+    at?: string;
+    /** An earlier step added the first record of the person's own, and the examples had gone by then. */
+    own?: true;
+  };
 }
 /** What the app had saved on its first launch, before anything was pressed. */
 export interface LaunchReport {
@@ -190,6 +196,7 @@ const CLEAR_STEP_MS = 50;
 const JOB_SHOW_MS = 1200;
 const MAX_SAVED_VALUE = 256 * 1024;
 
+const examplesEnd = (html: string): string => (html.includes(".examples(") ? SEEDED_KEY : "");
 /** The frame's document: the app's preview (§1.9) with the smoke script booted on its store. */
 export function smokeDoc(
   html: string,
@@ -208,7 +215,7 @@ export function smokeDoc(
   if (mode?.kind === "job") {
     const code = wordsFor(pageLanguage(html));
     const steps = mode.steps.map((s) => ({ ...s, or: s.kind === "press" ? saidThere(s.name, code) : "text" in s ? saidThere(s.text, code) : undefined }));
-    return buildAppDoc(html, { theme: "light", kv: seed, smoke: jobScript({ channel, steps, ...timing, showMs: timing.stepMs === 0 ? 100 : JOB_SHOW_MS, maxValue: MAX_SAVED_VALUE, maxSaw: MAX_SAW_CHARS }) }, channel);
+    return buildAppDoc(html, { theme: "light", kv: seed, smoke: jobScript({ channel, steps, ...timing, showMs: timing.stepMs === 0 ? 100 : JOB_SHOW_MS, maxValue: MAX_SAVED_VALUE, maxSaw: MAX_SAW_CHARS, seeded: examplesEnd(html) }) }, channel);
   }
   if (mode && mode.kind !== "narrow") {
     const showMs = timing.stepMs === 0 ? 100 : EVERYDAY_SHOW_MS;
@@ -230,6 +237,7 @@ export function smokeDoc(
     seen: Object.keys(seed).length === 0 ? { texts: MAX_SEEN_TEXTS, boxes: MAX_SEEN_BOXES } : null,
     minField: MIN_FIELD_PX,
     maxSaw: MAX_SAW_CHARS,
+    seeded: examplesEnd(html),
     // The worked example runs only on the first launch, where the app has just saved its sample content.
     tries: Object.keys(seed).length === 0 && !narrow ? tries.slice(0, MAX_TRY_STEPS) : [],
   };
@@ -395,6 +403,8 @@ function readTried(t: Record<string, unknown>): TryReport {
     after: t.failed.after === true,
     ...(typeof t.failed.last === "string" && t.failed.last ? { last: t.failed.last.slice(0, 120) } : {}),
     ...(typeof t.failed.saw === "string" && t.failed.saw ? { saw: t.failed.saw.slice(0, MAX_SAW_CHARS) } : {}),
+    ...(typeof t.failed.at === "string" && t.failed.at ? { at: t.failed.at.slice(0, 120) } : {}),
+    ...(t.failed.own === true ? { own: true as const } : {}),
   } : undefined;
   return { done: Math.min(count0(t.done, MAX_TRY_STEPS), total), total, ...(failed ? { failed } : {}) };
 }
@@ -511,20 +521,23 @@ function record(name: string, pass: SmokePass | "timeout", steps: FixtureStep[],
   }
 }
 
+/** Why a count or a total of the examples does not come out after something was added: said wherever that happened. */
+export const OWN_FIRST = "The examples had gone by then, as they should: a first record of the person's own ends them, and only what it is linked to stays. A plan that still counts them is wrong, and the app is right. ";
+
 /**
  * A worked example that did not come out as planned. Always a warning: the brief's expected text may differ from a working
  * app's wording, so it goes to the review turn (engine.ts), which reads the code, rather than to a repair that must change it.
  */
 export function tryProblem(tried: TryReport): SmokeProblem | null {
   if (!tried.failed) return null;
-  const { step, after, last, saw } = tried.failed;
+  const { step, after, last, saw, own } = tried.failed;
   // What the page read at that moment, so whoever fixes it starts from what happened and not from a guess.
   const seen = saw ? ` The page then read: "${saw}".` : "";
   return after
     ? {
         code: "try.failed",
         severity: "warn",
-        message: `The worked example went wrong: after ${last ?? "the steps before it"}, ${step} did not hold.${seen} Trace the click handler, the calculation and the render, and fix the code, not the expected result.`,
+        message: `The worked example went wrong: after ${last ?? "the steps before it"}, ${step} did not hold.${seen} ${own ? OWN_FIRST : ""}Trace the click handler, the calculation and the render, and fix the code, not the expected result${own ? ", unless that is all there is to it" : ""}.`,
       }
     : { code: "try.missing", severity: "warn", message: `The worked example could not go on: ${step} did not hold${last ? ` after ${last}` : " on the first screen"}.${seen}` };
 }
@@ -592,6 +605,8 @@ interface FrameConfig extends SmokeTiming {
   minField: number;
   /** Most characters of the page's text told when a worked example fails. */
   maxSaw: number;
+  /** For an app with examples: the key that says a first record of the person's own ended them (records.ts). Else "". */
+  seeded: string;
   /** The brief's worked example: only in the Empty run (the first launch). */
   tries: readonly TryStep[];
   /** Only look, press nothing: the narrow window. */
@@ -1034,7 +1049,9 @@ function smokeInFrame(
   const saw = () => {
     const el = (doc.querySelector("dialog[open]") ?? doc.body) as HTMLElement | null;
     // biome-ignore lint/performance/useDomNodeTextContent: only text a person can see is worth telling
-    return String(el?.innerText ?? el?.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, cfg.maxSaw);
+    const read = (e: HTMLElement | null) => String(e?.innerText ?? e?.textContent ?? "");
+    // Of a list to choose from, only the words that are chosen.
+    return Array.from(el?.querySelectorAll("select") ?? []).reduce((t, s) => t.replace(read(s) || "\n", () => s.selectedOptions[0]?.text ?? ""), read(el)).replace(/\s+/g, " ").trim().slice(0, cfg.maxSaw);
   };
   /** What the last press brought may still be fading in: an Undo in a message, a dialog. */
   const soon = async <E extends Element>(find: () => E | null): Promise<E | null> => {
@@ -1051,6 +1068,7 @@ function smokeInFrame(
     let acted = false;
     let done = 0;
     let last = "";
+    const ended = () => cfg.seeded !== "" && String(store.dump()[cfg.seeded] ?? "") === "1", before = ended();
     for (const step of cfg.tries) {
       let ok = false;
       let said = "";
@@ -1088,7 +1106,7 @@ function smokeInFrame(
       }
       if (!ok) {
         // A control that cannot be found is a missing target, not a wrong result.
-        tried = { done, total, failed: { step: said, after: acted && step.kind !== "press" && step.kind !== "fill", ...(last ? { last } : {}), saw: saw() } };
+        tried = { done, total, failed: { step: said, after: acted && step.kind !== "press" && step.kind !== "fill", ...(last ? { last } : {}), saw: saw(), ...(!before && ended() ? { own: true } : {}) } };
         return;
       }
       if (step.kind === "press" || step.kind === "fill") {
