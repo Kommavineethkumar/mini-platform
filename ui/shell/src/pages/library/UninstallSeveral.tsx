@@ -61,7 +61,7 @@ export function UninstallSeveral({ apps, tree, onBusy, onClose, onDone }: {
       </ul>
       <fieldset class="lib-going-data" disabled={busy}>
         <legend class="sr-only">What to do with {one ? "its" : "their"} data</legend>
-        <Radio name="tidy-purge" checked={!purge} onChange={() => setPurge(false)} label={<b>Keep my data</b>} sub={`It stays on this computer for 30 days, so reinstalling brings it back.`} />
+        <Radio name="tidy-purge" checked={!purge} onChange={() => setPurge(false)} label={<b>Keep my data</b>} sub={`It stays on this computer, and reinstalling brings it back.`} />
         <Radio name="tidy-purge" checked={purge} onChange={() => setPurge(true)} label={<b>Delete my data now</b>}
           sub={`Everything ${one ? one.manifest.name : "these apps"} saved here${size ? ` (${bytes(size)})` : ""} is erased, ${one ? "its" : "their"} settings too. This cannot be undone.`} />
       </fieldset>

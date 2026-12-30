@@ -67,7 +67,7 @@ describe("installed apps, the words", () => {
   it("says how it went, and names what could not be", () => {
     expect(runWords("turned off", { done: [n], failed: [], left: false })).toBe("Notes turned off");
     expect(runWords("turned off", { done: [n, b], failed: [], left: false })).toBe("2 turned off");
-    expect(runWords("uninstalled", { done: [b, t], failed: [no(n)], left: false })).toBe("2 uninstalled, Notes could not be. Their data is kept for 30 days.");
+    expect(runWords("uninstalled", { done: [b, t], failed: [no(n)], left: false })).toBe("2 uninstalled, Notes could not be. Their data is kept on this computer.");
     expect(runWords("uninstalled", { done: [b], failed: [], left: false }, true)).toBe("Bills uninstalled. Its data was deleted.");
     expect(runWords("uninstalled", { done: [], failed: [no(n), no(b)], left: false })).toBe("Notes and Bills could not be uninstalled.");
     expect(runWords("turned off", { done: [n], failed: [], left: true })).toBe("Notes turned off. Mini stopped there, because you left this list.");

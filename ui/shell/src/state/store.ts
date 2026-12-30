@@ -837,6 +837,8 @@ setWebPopRefusalHandler((error) => { toast(error, { icon: "warn" }); });
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveWs = "";
 let windowClosing = false;
+/** The last save did not arrive (the host was away): it is written when the connection is back, not only at the next change. */
+let layoutUnsaved = false;
 function scheduleSave() {
   saveWs = activeWorkspaceId.value;
   clearTimeout(saveTimer);
@@ -855,7 +857,7 @@ export function flushSave(going?: unknown) {
     ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
     return;
   }
-  (going === undefined ? api.saveLayout(saveWs, toLayout(layout.value)) : api.saveLayout(saveWs, toLayout(layout.value), true)).catch((e) => console.warn("[mini] could not save layout", e));
+  (going === undefined ? api.saveLayout(saveWs, toLayout(layout.value)) : api.saveLayout(saveWs, toLayout(layout.value), true)).then(() => { layoutUnsaved = false; }, (e) => { layoutUnsaved = true; console.warn("[mini] could not save layout", e); });
 }
 
 const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;
@@ -1805,11 +1807,7 @@ export function forwardOpen(req: OpenRequest) {
 }
 
 /** Store `l` as another workspace's layout (it shows when that workspace is switched to). The open one is not touched. */
-export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
-  const rsid = layoutScope();
-  if (rsid) ls.set(relayLayoutKey(rsid, workspace), toLayout(l));
-  else await api.saveLayout(workspace, toLayout(l));
-}
+export const writeWorkspaceLayout = (workspace: string, l: ShellLayout): Promise<void> => writeWorkspaceStoredLayout(workspace, toLayout(l));
 
 /** A workspace's saved layout as stored (the one on screen for the open workspace), or null when it has none or it cannot be read. */
 export async function readWorkspaceLayout(workspace: string): Promise<Layout | null> {
@@ -1824,6 +1822,7 @@ export async function writeWorkspaceStoredLayout(workspace: string, l: Layout) {
   const rsid = layoutScope();
   if (rsid) ls.set(relayLayoutKey(rsid, workspace), l);
   else await api.saveLayout(workspace, l);
+  forgetWorkspace(workspace);
 }
 
 function layoutWithMovedView(raw: Layout | null, item: ViewItem): Layout {
@@ -1873,6 +1872,7 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
     // The stored layout is keyed by the device-local scope (the environment id in a remote window), as everywhere else.
     if (session) await insertInRelayLayout(deviceScope(session), targetWorkspace, item);
     else await insertInHostLayout(targetWorkspace, item);
+    forgetWorkspace(targetWorkspace);
     const current = findItem(layout.peek(), id);
     if (sameContext(source, activeContext.peek()) && relaySessionId.peek() === session
         && current?.appId === item.appId && current.viewId === item.viewId && current.slot === item.slot && current.params === item.params) {
@@ -2049,6 +2049,10 @@ function rememberWorkspaceSnapshot(c: Context | undefined): void {
 export function clearWorkspaceCache(c?: Context): void {
   if (c) workspaceCache.delete(contextCacheKey(c));
   else workspaceCache.clear();
+}
+/** Its stored layout changed: the switch there reads it, and does not show (and then save over it) the one it had before. */
+function forgetWorkspace(workspace: string): void {
+  for (const key of [...workspaceCache.keys()]) if (key.split("|")[2] === workspace) workspaceCache.delete(key);
 }
 
 export function loadContext(onlyIfChanged = false, reopen = true, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
@@ -2248,6 +2252,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
           }
           throw e;
         }
+        void refreshSessions().catch(() => {}); // the snapshot holds none, and what ran in the other workspace is not this one's
         timer.phase("activate");
         broadcast({ type: "context", context: nextTree.active }, (frame) => sameContext(frame.context, nextTree.active));
         timer.phase("refresh");
@@ -2392,7 +2397,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
     case "apps.changed": {
-      clearWorkspaceCache(activeContext.peek());
+      clearWorkspaceCache(); // an app can be in any of them
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
       const appId = s(ev.appId), change = s(ev.change);
       if (appId && change) hooks.appChanged(appId, change);
@@ -2763,7 +2768,15 @@ export async function init() {
       // The first connection opens after the first reads: an app installed or a request made in between came in neither.
       if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
       // Reconcile the workspace too: a switch may have happened while this client was offline.
-      if (online && again) { invalidateCoreSettingsCache(); invalidateAppSettingsCache(); void resyncAll().catch(() => {}); }
+      if (online && again) {
+        // What happened meanwhile came to nobody: whoever listens reads again, as after events that were dropped.
+        invalidateCoreSettingsCache(); invalidateAppSettingsCache();
+        readAnew();
+        if (layoutUnsaved) scheduleSave();
+        const lagged: MiniEvent = { type: "events.lagged", at: Date.now() };
+        for (const tap of eventTaps) { try { tap(lagged); } catch (e) { console.warn("[mini] event tap failed", e); } }
+        void resyncAll().catch(() => {});
+      }
     },
   });
 

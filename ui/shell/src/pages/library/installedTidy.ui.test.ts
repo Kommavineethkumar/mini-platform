@@ -115,7 +115,7 @@ describe("Library › Installed, several at once", () => {
     expect(un.mock.calls).toEqual([
       [ID("Bills"), "user", `keep-${ID("Bills")}-5`, false], [ID("Focus"), "user", `keep-${ID("Focus")}-4`, false], [ID("Notes"), "user", `keep-${ID("Notes")}-4`, false]]);
     expect(document.querySelector('[role="dialog"]:not([data-exit])')).toBeNull();
-    expect(toast).toHaveBeenLastCalledWith("2 uninstalled, Focus could not be. Their data is kept for 30 days.", undefined, "error");
+    expect(toast).toHaveBeenLastCalledWith("2 uninstalled, Focus could not be. Their data is kept on this computer.", undefined, "error");
     expect(shown()).toEqual(["agent", "focus", "tables"]);
     expect(picked()).toEqual(["focus"]);
   });
@@ -143,7 +143,7 @@ describe("Library › Installed, several at once", () => {
     await press("Uninstall 2 apps", dialog());
     expect(activeContext.peek()?.workspace).toBe("other");
     expect(un).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenLastCalledWith("Bills uninstalled. Its data is kept for 30 days. Mini stopped there, because you left this list.", undefined, undefined);
+    expect(toast).toHaveBeenLastCalledWith("Bills uninstalled. Its data is kept on this computer. Mini stopped there, because you left this list.", undefined, undefined);
     expect(bar()).toBeNull();
     contexts.value = before;
   });

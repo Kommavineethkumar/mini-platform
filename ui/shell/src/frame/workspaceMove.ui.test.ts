@@ -3,7 +3,7 @@ import type { Layout } from "@mini/types";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { contexts, flushSave, layout, status, toasts } from "../state/store";
+import { contexts, flushSave, layout, status, switchContext, toasts } from "../state/store";
 import { MoveDialog } from "./Overlays";
 
 const workspaces = [{ id: "local:source", name: "Source" }, { id: "local:destination", name: "Destination" }];
@@ -111,4 +111,22 @@ it("keeps the source when Relay's browser storage rejects the destination write"
   expect(request).toHaveBeenCalledWith("mini.relay.layout.fixture.local:destination", expect.any(Function));
   expect(setItem).toHaveBeenCalledTimes(1);
   expect(layout.value.items.map((item) => item.id)).toEqual(["left", "right"]);
+});
+
+it("shows the moved pane in a workspace that this window had open before", async () => {
+  let saved: Layout = { mode: "1", panes: [pane("existing")] };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (url.startsWith("/api/v1/layout/versioned")) {
+      if (init.method === "PUT") saved = (JSON.parse(String(init.body)) as { layout: Layout }).layout;
+      return response({ layout: saved, revision: "r" });
+    }
+    if (url.startsWith("/api/v1/layout?")) return response(url.includes("destination") ? saved : { mode: "2", panes: [pane("left"), pane("right")] });
+    return response(/apps|requests|sessions/.test(url) ? [] : {});
+  }));
+  await switchContext({ workspace: workspaces[1].id });
+  await switchContext({ workspace: workspaces[0].id });
+  chooseDestination("left");
+  await vi.waitFor(() => expect(toasts.value.at(-1)?.text).toBe("Moved to Destination."));
+  await switchContext({ workspace: workspaces[1].id });
+  expect(layout.value.items.map((item) => item.params)).toEqual([{ page: "existing" }, { page: "left" }]);
 });

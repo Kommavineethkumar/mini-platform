@@ -120,6 +120,42 @@ describe("first load", () => {
     for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
   }, 30_000); // The first import reads the whole shell from disk, several seconds on a busy computer.
 
+  it("has everything that listens read again after the connection was lost", async () => {
+    const sockets: { onopen?: () => void; onclose?: () => void }[] = [];
+    vi.stubGlobal("WebSocket", class { onopen?: () => void; onclose?: () => void; constructor() { sockets.push(this); } send() {} close() {} });
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const { s } = await boot();
+    const heard: string[] = [];
+    s.eventTaps.add((e) => heard.push(e.type));
+    sockets[0]?.onopen?.();
+    expect(heard).toEqual([]);
+    sockets[0]?.onclose?.();
+    await vi.advanceTimersByTimeAsync(20_000);
+    sockets.at(-1)?.onopen?.();
+    expect(heard).toEqual(["events.lagged"]);
+  }, 30_000);
+
+  it("saves an arrangement made while the host was away once it is back", async () => {
+    const sockets: { onopen?: () => void; onclose?: () => void }[] = [];
+    vi.stubGlobal("WebSocket", class { onopen?: () => void; onclose?: () => void; constructor() { sockets.push(this); } send() {} close() {} });
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const { s } = await boot();
+    sockets[0]?.onopen?.();
+    sockets[0]?.onclose?.();
+    answers["/api/v1/layout"] = { status: 503, body: {} };
+    s.openCore("settings");
+    await vi.advanceTimersByTimeAsync(1000);
+    const saves = () => calls.filter((c) => c.startsWith("PUT /api/v1/layout")).length;
+    expect(saves()).toBe(1);
+    delete answers["/api/v1/layout"];
+    responses["/api/v1/contexts"] = TREE;
+    responses["/api/v1/apps"] = BOOTSTRAP.apps;
+    await vi.advanceTimersByTimeAsync(20_000);
+    sockets.at(-1)?.onopen?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saves()).toBe(2);
+  }, 30_000);
+
   it("shows what was installed and asked between the first read and the first connection", async () => {
     const sockets: { onopen?: () => void }[] = [];
     vi.stubGlobal("WebSocket", class { onopen?: () => void; constructor() { sockets.push(this); } send() {} close() {} });

@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import type { AccountNode, Context, ContextsTree } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
-import { activeContext, appInventoryRefresh, apps, clearWorkspaceCache, contexts, loadContext, refreshApps, switchContext } from "../../state/store";
+import { activeContext, appInventoryRefresh, apps, clearWorkspaceCache, contexts, handleEvent, loadContext, refreshApps, sessions, switchContext } from "../../state/store";
 import { Accounts } from "./Accounts";
 
 vi.mock("../../api/client", async (original) => {
@@ -125,4 +125,19 @@ it("does not present a workspace inventory as either account’s requirements", 
   expect(api.saveLayout).not.toHaveBeenCalled();
   expect(api.rules).toHaveBeenCalledOnce();
   expect(shown).toEqual(Array.from({ length: 7 }, () => [LINE, LINE]));
+});
+
+it("shows an app changed since, and only its own sessions, in a workspace this window had open before", async () => {
+  vi.mocked(api.shellApps).mockImplementation(async (q) => (q?.get("account") === "acct_a" ? rows("a", "Before") : rows("b", "B")));
+  vi.mocked(api.setActive).mockImplementation(async (c) => c);
+  await loadContext(false, false, tree(a));
+  await switchContext(b);
+  sessions.value = [{ appId: "fixture.b", id: "s_b", title: "In B", status: "running", startedAt: 1 }];
+  await switchContext(a);
+  await vi.waitFor(() => expect(sessions.value).toEqual([]));
+  await switchContext(b);
+  handleEvent({ type: "apps.changed", at: 1, appId: "fixture.a", change: "updated" });
+  vi.mocked(api.shellApps).mockImplementation(async (q) => (q?.get("account") === "acct_a" ? rows("a", "After") : rows("b", "B")));
+  await switchContext(a);
+  expect(apps.value.map((x) => x.manifest.name)).toEqual(["After"]);
 });

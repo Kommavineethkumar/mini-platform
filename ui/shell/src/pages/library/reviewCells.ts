@@ -83,7 +83,7 @@ export function reviewCells(i: ReviewCellsInput): ReviewCells {
 /**
  * The Undo cell, only as far as Mini can really take it back. A replace removes the other app for good. An update can't be
  * stepped back from here, though its new access can be revoked; for 24 hours Mini keeps the version before it ready and
- * goes back to it if the new one fails to start (round sixty-one), which the cell says only when the host does that. An install can be uninstalled, keeping its data 30 days, but
+ * goes back to it if the new one fails to start (round sixty-one), which the cell says only when the host does that. An install can be uninstalled, keeping its data, but
  * what it does with access beyond its own space (a file it writes, a message it sends) stays done.
  */
 function undoCell(i: ReviewCellsInput, lit: readonly TouchTile[]): ReviewUndoCell {
@@ -107,8 +107,8 @@ function undoCell(i: ReviewCellsInput, lit: readonly TouchTile[]): ReviewUndoCel
   }
   const beyond = lit.some((t) => !AUTO_GRANTED.has(t.id));
   return beyond
-    ? { state: "partly", text: "Uninstall any time", sub: "It keeps its data 30 days. What it does with its access stays done." }
-    : { state: "undoable", text: "Uninstall any time", sub: "It keeps its data 30 days, so reinstalling brings it back." };
+    ? { state: "partly", text: "Uninstall any time", sub: "Its data stays on this computer. What it does with its access stays done." }
+    : { state: "undoable", text: "Uninstall any time", sub: "Its data stays on this computer, and reinstalling brings it back." };
 }
 
 // ---------------------------------------------------------------- the Installed view (portal.html#touch, "Installed: revoke")

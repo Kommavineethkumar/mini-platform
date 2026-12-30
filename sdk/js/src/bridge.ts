@@ -28,6 +28,9 @@ type Handler = (m: Envelope) => void;
 /** Gaps between the repeats of `hello` while the shell has not answered (250, 750, 1750, 3750 ms after the first). */
 export const HELLO_RETRY_GAPS_MS = [250, 500, 1000, 2000];
 
+/** How long an app waits for `init` once the shell has said that it is on its way (`hello.wait`). */
+export const INIT_WAIT_MS = 60_000;
+
 /** A random token for one document's handshake (`hello.doc`); not a secret. */
 function documentToken(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
@@ -66,14 +69,20 @@ export class Bridge {
     return new Promise<InitInfo>((resolve, reject) => {
       const resends: ReturnType<typeof setTimeout>[] = [];
       const stop = () => { resends.forEach(clearTimeout); resends.length = 0; };
-      const timer = setTimeout(() => {
+      const giveUp = () => {
         stop();
         this.off?.(); this.off = null;
         reject(new MiniApiError("not_in_mini", `Mini did not answer the handshake within ${timeoutMs} ms. Is this page loaded by the Mini shell? (The shell must reply to {mini:1,type:"hello"} with an "init" message.)`));
-      }, timeoutMs);
+      };
+      let timer = setTimeout(giveUp, timeoutMs), told = false;
       this.off = env.listen((data, fromParent) => {
         if (!fromParent || !isEnvelope(data)) return;
         if (!this.initDone) {
+          if (data.type === "hello.wait" && !told) {
+            told = true;
+            clearTimeout(timer);
+            timer = setTimeout(giveUp, Math.max(timeoutMs, INIT_WAIT_MS));
+          }
           if (data.type !== "init") return;
           const r = parseInit(data);
           if (!r.ok) { clearTimeout(timer); stop(); this.off?.(); this.off = null; reject(new MiniApiError("invalid_input", `Mini sent an invalid init message: ${r.problem}`)); return; }

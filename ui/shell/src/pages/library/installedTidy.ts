@@ -81,7 +81,7 @@ export interface TidyRun { done: ShellApp[]; failed: TidyFailure[]; /** It stopp
 /** How it went, for a toast: "3 uninstalled", "Notes turned off", "2 uninstalled, Notes could not be". */
 export function runWords(deed: TidyDeed, { done, failed, left }: TidyRun, purged = false): string {
   const missed = names(failed.map((f) => f.app));
-  const kept = deed !== "uninstalled" || !done.length ? "" : purged ? ` ${done.length === 1 ? "Its" : "Their"} data was deleted.` : ` ${done.length === 1 ? "Its" : "Their"} data is kept for 30 days.`;
+  const kept = deed !== "uninstalled" || !done.length ? "" : purged ? ` ${done.length === 1 ? "Its" : "Their"} data was deleted.` : ` ${done.length === 1 ? "Its" : "Their"} data is kept on this computer.`;
   const did = done.length === 1 ? `${names(done)} ${deed}` : `${done.length} ${deed}`;
   const said = failed.length ? (done.length ? `${did}, ${missed} could not be.${kept}` : `${missed} could not be ${deed}.`)
     : done.length ? (kept || left ? `${did}.${kept}` : did) : "Nothing was changed.";

@@ -365,7 +365,7 @@ export function AppSettings(props: {
         return;
       }
       setReviewedInstall(null);
-      props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept for 30 days.`);
+      props.toast(purge ? `${m.name} and its data were removed` : `${m.name} uninstalled. Its data is kept on this computer.`);
       props.onGone();
     } finally { uninstalling.current = false; }
   };
@@ -553,7 +553,7 @@ export function AppSettings(props: {
         <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm={purge ? "Uninstall and delete data" : "Uninstall"} danger busy={uninstall.busy} disabled={uninstallNeedsCheck} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => { if (!uninstalling.current) setReviewedInstall(null); }}>
           <fieldset disabled={uninstall.busy || uninstallNeedsCheck} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", margin: 0, padding: 0, border: 0 }}>
-            <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this computer for 30 days, so reinstalling brings it back." />
+            <Radio name="purge" checked={!purge} onChange={() => { if (!uninstalling.current) setPurge(false); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this computer, and reinstalling brings it back." />
             <Radio name="purge" checked={purge} onChange={() => { if (!uninstalling.current) setPurge(true); }} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub={`Everything ${m.name} saved here${a.storageBytes ? ` (${bytes(a.storageBytes)})` : ""} is erased, its settings too. This cannot be undone.`} />
           </fieldset>
           {uninstallNeedsCheck && <Button size="sm" onClick={() => {

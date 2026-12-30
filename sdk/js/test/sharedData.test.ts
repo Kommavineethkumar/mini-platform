@@ -49,6 +49,18 @@ describe("mini.sharedData", () => {
     expect([hear.length, seen.length, h.count("unwatch")]).toEqual([0, 0, 1]);
   });
 
+  it("begins again by itself when Mini did not answer, and says so once", async () => {
+    const { h, data } = host(), said: string[] = [];
+    h.fail = Object.assign(new Error("Mini did not answer."), { code: "network_error" });
+    const stop = data.watch(BILLS, () => {}, { onProblem: (s) => said.push(s) });
+    await vi.advanceTimersByTimeAsync(4000);
+    expect([said.length, h.count("watch")]).toEqual([1, 3]);
+    h.fail = null;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(h.ids).toBe(1);
+    stop();
+  });
+
   it("ends for good when the person stops it, and does not ask again by itself", async () => {
     const { h, data } = host(), said: string[] = [];
     data.watch(BILLS, () => {}, { onProblem: (_s, why) => said.push(why) });

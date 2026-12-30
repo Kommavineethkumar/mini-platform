@@ -2,6 +2,7 @@
 // checks and keeps them; a view asks for them, or watches them while it is on screen.
 import type { MiniEvent } from "@mini/types";
 import type { CapCaller } from "./caps";
+import { againIn, unanswered } from "./watchAgain";
 
 export type WebDataKind = "text" | "number" | "money" | "percent" | "date" | "link" | "flag";
 export interface WebDataField { id: string; name: string; kind: WebDataKind; /** The money it is in, such as INR. */ unit?: string }
@@ -52,7 +53,7 @@ export function makeWebData(c: CapCaller, events: AppEventSource, seen: { hidden
     read,
     async describe(source) { return (await c.cap<{ recipe: Record<string, unknown> }>("web.data", "describe", { source })).recipe; },
     watch(source, onRows, { onProblem, ...wants } = {}) {
-      let id: string | null = null, over = false, timer: ReturnType<typeof setTimeout> | undefined, starting = false, last = 0;
+      let id: string | null = null, over = false, timer: ReturnType<typeof setTimeout> | undefined, starting = false, last = 0, tries = 0;
       const show = (a: WebDataAnswer) => { last = a.at; if (!over) onRows(a); };
       const off = events("app.event", (e) => {
         const d = (e.name === "web.data" ? e.data : null) as Told | null;
@@ -78,9 +79,16 @@ export function makeWebData(c: CapCaller, events: AppEventSource, seen: { hidden
           const w = await c.cap<{ watchId: string; leaseMs: number; data?: WebDataAnswer; problem?: { says: string } }>("web.data", "watch", { source, ...wants });
           if (over) { void c.cap("web.data", "unwatch", { watchId: w.watchId }).catch(() => {}); return; }
           id = w.watchId;
+          tries = 0;
           renew(w.leaseMs);
           if (w.data) show(w.data); else if (w.problem) onProblem?.(w.problem.says);
-        } catch (e) { if (!over) onProblem?.(wordsOf(e)); } finally { starting = false; }
+        } catch (e) {
+          if (over) return;
+          if (!tries) onProblem?.(wordsOf(e));
+          if (!unanswered(e)) return;
+          clearTimeout(timer);
+          timer = setTimeout(() => void start(), againIn(tries++));
+        } finally { starting = false; }
       };
       const stopSeeing = seen.onChange(() => { if (!seen.hidden()) void start(); });
       void start();

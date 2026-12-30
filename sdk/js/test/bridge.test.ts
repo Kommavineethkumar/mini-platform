@@ -57,6 +57,15 @@ describe("bridge handshake", () => {
     expect(s.fromApp.filter((m) => m.type === "hello").length).toBe(2); // t=0 and t=250
   });
 
+  it("waits on once the shell said that init is on its way", async () => {
+    const s = shellOf({ autoInit: false });
+    const init = new Bridge(s.bridge).handshake(100);
+    s.send({ mini: 1, type: "hello.wait" });
+    await tick(250); // past the limit for a shell that is not there
+    s.send({ mini: 1, type: "init", ...INIT });
+    expect((await init).app).toEqual(INIT.app);
+  });
+
   it("fails fast when the page is not framed", async () => {
     await expect(new Bridge({ parent: null, isTop: true, listen: () => () => {} }).handshake(5000)).rejects.toMatchObject({ code: "not_in_mini" });
   });

@@ -69,7 +69,7 @@ import { peopleOnItems } from "../state/itemPeople";
 import { askShared, handTaps, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { LINK_NOT_YOURS, linkContext } from "../state/openLink";
 import { linkableOf, linkableSaid, openLinkedSheet } from "../state/linkedItems";
-import { onRenewTokens } from "../state/frameTokens";
+import { onNewHost, onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
 import { frameHidden } from "./focusKeeper";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
@@ -239,6 +239,7 @@ export function clearEntryUrlCache(): void {
   entryUrlHydrated = true;
   try { if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(GRANT_STORAGE_KEY); } catch { /* ignore */ }
 }
+onNewHost(clearEntryUrlCache);
 
 /**
  * One app view's iframe. `layered`: it lives in the frame layer (frame/layer/), which places it over its slot and
@@ -660,6 +661,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           break;
         case "hello": {
+          // Said before anything is awaited: on a busy computer the token can take longer than the app waits for a shell that is not there.
+          post(reg.ctx, { type: "hello.wait" });
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it

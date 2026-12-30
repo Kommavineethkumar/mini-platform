@@ -5,6 +5,7 @@
 //   const stop = mini.sharedData.watch(BILLS, (d) => show(d.rows), { onProblem: (says) => tell(says) });   // rows[0].amount: number | null
 import type { MiniEvent, SharedFieldKind, SharedRecordDef } from "@mini/types";
 import type { CapCaller } from "./caps";
+import { againIn, unanswered } from "./watchAgain";
 
 export type { SharedFieldKind } from "@mini/types";
 interface Values { text: string; number: number; date: string; time: number; flag: boolean }
@@ -62,7 +63,7 @@ export function makeSharedData(c: CapCaller, events: (type: "app.event", cb: (e:
     async find() { return (await c.cap<{ sets?: SharedDataListed[] }>(CAP, "find", {})).sets ?? []; },
     read,
     watch(set, onRows, { onProblem } = {}) {
-      let id: string | null = null, over = false, done = false, starting = false, turn = 0, timer: ReturnType<typeof setTimeout> | undefined;
+      let id: string | null = null, over = false, done = false, starting = false, turn = 0, tries = 0, timer: ReturnType<typeof setTimeout> | undefined;
       const problem = (says: string, w: SharedProblem) => { if (!over) onProblem?.(says, w); };
       const again = async () => {
         // The latest read wins: two changes close together must not leave the older rows on screen.
@@ -92,10 +93,16 @@ export function makeSharedData(c: CapCaller, events: (type: "app.event", cb: (e:
           const w = await c.cap<{ watchId: string; leaseMs: number; data?: Raw; problem?: { says: string } }>(CAP, "watch", { app: set.app, set: set.set });
           if (over) { void c.cap(CAP, "unwatch", { watchId: w.watchId }).catch(() => {}); return; }
           id = w.watchId;
+          tries = 0;
           renew(w.leaseMs);
           if (mine !== turn) return;
           if (w.data) onRows(typed(set, w.data)); else if (w.problem) problem(w.problem.says, "failed");
-        } catch (e) { problem(words(e), why(e)); } finally { starting = false; }
+        } catch (e) {
+          if (!tries) problem(words(e), why(e));
+          if (over || done || !unanswered(e)) return;
+          clearTimeout(timer);
+          timer = setTimeout(() => void start(), againIn(tries++));
+        } finally { starting = false; }
       };
       const stopSeeing = seen.onChange(() => { if (!seen.hidden()) void start(); });
       void start();
