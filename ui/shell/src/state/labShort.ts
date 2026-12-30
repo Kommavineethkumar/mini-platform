@@ -462,7 +462,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   weekreview: "Sums up your week, ready to write up in Notes.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   wentto: "Mini remembers which app you sent a note, task or event to.",
-  whatholds: "Release gates lists the tasks and sign-offs that stand in the way, not only how many.",
+  whatholds: "A milestone lists the tasks and sign-offs that stand in its way, not only how many.",
   wherechanged: "Points out each part of your app that just changed.",
   whohasroom: "See what each person has open and when they are away or busy, then hand over a task.",
   whosin: "Says how many people have checked in, and who has not yet.",

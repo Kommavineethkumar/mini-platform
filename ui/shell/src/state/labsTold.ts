@@ -1842,8 +1842,8 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
     where: "Under an open note, task or check-in, and in the command bar: Actions on something you found",
   },
   whatholds: {
-    sentence: "Under the readiness counts in Release gates, a list names the blocked, overdue and unapproved high-risk tasks and the open sign-offs behind them. Press a task to open it on the Board.",
-    where: "Check-ins, Release gates, under the readiness counts",
+    sentence: "Under the readiness counts of a milestone, a list names the blocked, overdue and unapproved high-risk tasks and the open sign-offs behind them. Press a task to open it on the Board.",
+    where: "Check-ins, Milestones, under the readiness counts",
   },
   wherechanged: {
     sentence: "Builder's pointer goes to each new or changed part and rings it for a moment. Move your own pointer and it steps aside. A line says how many places changed, and Show me plays it again.",
