@@ -10,7 +10,7 @@ import { keyLabel } from "./readable";
 /** The same shape `render` (core.ts) fills in. */
 const TEMPLATE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
 /** Stands where the number of a step was, once that step is gone. A run finds nothing there, as it would have before. */
-const GONE = "removed";
+export const GONE = "removed";
 
 const DATE_WORDS: Readonly<Record<string, string>> = {
   today: "Today’s date", yesterday: "Yesterday’s date", weekday: "Day of the week", now: "Date and time now", time: "Time now",

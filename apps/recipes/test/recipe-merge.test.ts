@@ -186,3 +186,32 @@ describe("mergeUpstreamRecipe", () => {
     expect(acceptDelete.recipe.steps).toHaveLength(1);
   });
 });
+
+describe("steps that use what another step gives", () => {
+  const FIND = { action: "notes.search.v1", label: "Find notes", input: { query: "{{topic}}" } };
+  const ADD = (n: number) => ({ action: "notes.append.v1", label: "Add them", input: { id: "log", text: `{{steps.${n}.output.text}}` } });
+  const of = (steps: Recipe["steps"], prompt = "", over: Partial<Recipe> = {}) => baseRecipe({ steps, prompt, actions: ["notes.*", "tasks.*"], ...over });
+  const CHECK = { action: "tasks.list.v1", label: "Check tasks", input: {} };
+
+  it("go on using that step when one side put a step before it", () => {
+    const base = of([FIND, ADD(0)], "Sum up {{steps.0.output.text}}");
+    // Here a step was put first; the teammate added one at the end and changed the words around it.
+    const local = of([CHECK, FIND, ADD(1)], "Sum up {{steps.1.output.text}}");
+    const upstream = of([FIND, ADD(0), { action: "notes.create.v1", label: "Tell them", input: { text: "Kept {{steps.1.output.id}}" } }], "Sum up {{steps.0.output.text}}\nBe brief");
+    const { recipe, conflicts } = mergeUpstreamRecipe(base, local, upstream);
+    expect(conflicts).toEqual([]);
+    expect(recipe.steps).toEqual([CHECK, FIND, ADD(1), { action: "notes.create.v1", label: "Tell them", input: { text: "Kept {{steps.2.output.id}}" } }]);
+    expect(recipe.prompt).toBe("Sum up {{steps.1.output.text}}\nBe brief");
+  });
+  it("does so for words changed here when only the teammate changed the steps", () => {
+    const base = of([FIND, ADD(0)], "Sum up"), local = of([FIND, ADD(0)], "Sum up {{steps.0.output.text}}"), upstream = of([CHECK, FIND, ADD(1)], "Sum up");
+    expect(mergeUpstreamRecipe(base, local, upstream).recipe).toMatchObject({ steps: [CHECK, FIND, ADD(1)], prompt: "Sum up {{steps.1.output.text}}" });
+  });
+  it("asks which steps to keep when the one that is used was taken out on the other side", () => {
+    const base = of([FIND, CHECK]), local = of([FIND, CHECK, ADD(0)]), upstream = of([CHECK, { action: "tasks.add.v1", label: "Add one", input: {} }]);
+    const mine = mergeUpstreamRecipe(base, local, upstream);
+    expect(mine.conflicts).toMatchObject([{ id: "steps", choice: "mine" }]);
+    expect(mine.recipe.steps).toEqual(local.steps);
+    expect(mergeUpstreamRecipe(base, local, upstream, { steps: "theirs" }).recipe.steps).toEqual(upstream.steps);
+  });
+});

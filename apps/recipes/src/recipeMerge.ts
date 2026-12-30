@@ -20,6 +20,7 @@ import {
 } from "./core";
 import { isQuestion } from "./question";
 import { cleanScheduleForFile } from "./recipeFile";
+import { GONE } from "./stepWords";
 
 export type ConflictChoice = "mine" | "theirs";
 
@@ -300,6 +301,21 @@ function mergeStringSet(base: readonly string[] | undefined, local: readonly str
   return [...out];
 }
 
+// ---------------------------------------------------------------- what a step uses of another one
+
+// A step uses another one's result by its place (`{{steps.0.output.text}}`), and the places of the two versions are not the same
+// once one of them has a step more. So for the merge every step has a name: `b0` for the one of the common version, wherever it
+// stands now, `l2` and `u2` for one that only the person's or the teammate's has. In the end each name is the place it came to.
+const textsIn = (v: unknown, to: (text: string) => string): unknown =>
+  typeof v === "string" ? to(v) : Array.isArray(v) ? v.map((x) => textsIn(x, to)) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, textsIn(x, to)])) : v;
+const renamed = (text: string, to: (step: string) => string | undefined): string =>
+  text.replace(/(\{\{\s*steps\.)([blu]?\d+)(?=[.\s}])/g, (all, head: string, step: string) => { const now = to(step); return now === undefined ? all : `${head}${now}`; });
+/** One version with names in place of places, and which step each of its new ones was, for the words of a question about it. */
+function named(r: Recipe, name: (at: number) => string, was: Map<RecipeStep, RecipeStep>): Recipe {
+  const to = (text: string) => renamed(text, (n) => (r.steps[Number(n)] ? name(Number(n)) : undefined));
+  return { ...r, prompt: to(r.prompt), steps: r.steps.map((s) => { const now = textsIn(s, to) as RecipeStep; was.set(now, s); return now; }) };
+}
+
 // ---------------------------------------------------------------- main merge
 
 /**
@@ -308,11 +324,20 @@ function mergeStringSet(base: readonly string[] | undefined, local: readonly str
  * conflicts defaulting to `"mine"` so local edits are never silently overwritten.
  */
 export function mergeUpstreamRecipe(
-  base: Recipe | undefined,
-  local: Recipe,
-  upstream: Recipe,
+  baseAsIs: Recipe | undefined,
+  localAsIs: Recipe,
+  upstreamAsIs: Recipe,
   choices: Readonly<Record<string, ConflictChoice>> = {},
 ): RecipeMerge {
+  // Without the common version nothing says which step is which, and the steps are taken whole.
+  const b2l = baseAsIs ? matchBaseSteps(baseAsIs.steps, localAsIs.steps) : new Map<number, number>(), b2u = baseAsIs ? matchBaseSteps(baseAsIs.steps, upstreamAsIs.steps) : new Map<number, number>();
+  const lToB = new Map([...b2l].map(([b, l]) => [l, b] as const)), uToB = new Map([...b2u].map(([b, u]) => [u, b] as const));
+  const sameSteps = same(localAsIs.steps, upstreamAsIs.steps);
+  const nameU = (i: number) => (uToB.has(i) ? `b${uToB.get(i)}` : `u${i}`), nameL = (i: number) => (sameSteps ? nameU(i) : lToB.has(i) ? `b${lToB.get(i)}` : `l${i}`);
+  const was = new Map<RecipeStep, RecipeStep>();
+  const base = baseAsIs && named(baseAsIs, (i) => `b${i}`, was), local = baseAsIs ? named(localAsIs, nameL, was) : localAsIs, upstream = baseAsIs ? named(upstreamAsIs, nameU, was) : upstreamAsIs;
+  const names = new Map<RecipeStep, string>([...upstream.steps.map((s, i) => [s, nameU(i)] as const), ...local.steps.map((s, i) => [s, nameL(i)] as const)]);
+  const inWords = (s: RecipeStep) => summarizeStep(was.get(s) ?? s);
   const keptLocal: string[] = [];
   const tookUpstream: string[] = [];
   const conflicts: MergeConflict[] = [];
@@ -381,7 +406,7 @@ export function mergeUpstreamRecipe(
   if (local.prompt === upstream.prompt) {
     prompt = upstream.prompt;
   } else if (!hasBase) {
-    prompt = choose("prompt", "What the agent is asked", shortText(local.prompt, 120), shortText(upstream.prompt, 120)) === "theirs" ? upstream.prompt : local.prompt;
+    prompt = choose("prompt", "What the agent is asked", shortText(localAsIs.prompt, 120), shortText(upstreamAsIs.prompt, 120)) === "theirs" ? upstream.prompt : local.prompt;
   } else if (local.prompt === base.prompt) {
     pushUnique(tookUpstream, "What the agent is asked");
     prompt = upstream.prompt;
@@ -395,7 +420,7 @@ export function mergeUpstreamRecipe(
       pushUnique(tookUpstream, "What the agent is asked");
       prompt = mergedText;
     } else {
-      prompt = choose("prompt", "What the agent is asked", shortText(local.prompt, 120), shortText(upstream.prompt, 120)) === "theirs" ? upstream.prompt : local.prompt;
+      prompt = choose("prompt", "What the agent is asked", shortText(localAsIs.prompt, 120), shortText(upstreamAsIs.prompt, 120)) === "theirs" ? upstream.prompt : local.prompt;
     }
   }
 
@@ -452,6 +477,8 @@ export function mergeUpstreamRecipe(
 
   // Steps: 3-way alignment against base.steps.
   let steps: RecipeStep[];
+  /** A step both sides added: the name one of them has for it, and the one it is kept by. */
+  const alias = new Map<string, string>();
   if (same(local.steps, upstream.steps)) {
     steps = upstream.steps;
   } else if (hasBase && same(base.steps, local.steps)) {
@@ -461,19 +488,16 @@ export function mergeUpstreamRecipe(
     pushUnique(keptLocal, "Steps");
     steps = local.steps;
   } else if (!hasBase) {
-    const pick = choose("steps", "Steps", local.steps.map(summarizeStep).join(" → ") || "No steps", upstream.steps.map(summarizeStep).join(" → ") || "No steps");
+    const pick = choose("steps", "Steps", local.steps.map(inWords).join(" → ") || "No steps", upstream.steps.map(inWords).join(" → ") || "No steps");
     steps = pick === "theirs" ? upstream.steps : local.steps;
   } else {
-    const b2l = matchBaseSteps(base.steps, local.steps);
-    const b2u = matchBaseSteps(base.steps, upstream.steps);
+    const before = { kept: [...keptLocal], took: [...tookUpstream], conflicts: [...conflicts] };
     const matchedLocal = new Set(b2l.values());
     const matchedUp = new Set(b2u.values());
 
     // Bucket inserted steps by the gap before base index `g` (g = base.steps.length means appended at end).
     const localGaps: RecipeStep[][] = Array.from({ length: base.steps.length + 1 }, () => []);
     const upGaps: RecipeStep[][] = Array.from({ length: base.steps.length + 1 }, () => []);
-    const lToB = new Map([...b2l.entries()].map(([b, l]) => [l, b] as const));
-    const uToB = new Map([...b2u.entries()].map(([b, u]) => [u, b] as const));
     for (let li = 0; li < local.steps.length; li++) {
       if (matchedLocal.has(li)) continue;
       let gap = base.steps.length;
@@ -492,10 +516,10 @@ export function mergeUpstreamRecipe(
       const lg = localGaps[g]!;
       const ug = upGaps[g]!;
       if (!lg.length && !ug.length) return;
-      if (same(lg, ug)) { assembled.push(...ug); return; }
+      if (same(lg, ug)) { lg.forEach((s, i) => { alias.set(names.get(s) ?? "", names.get(ug[i]!) ?? ""); }); assembled.push(...ug); return; }
       if (lg.length && !ug.length) { pushUnique(keptLocal, lg.length === 1 ? `Added step “${stepName(lg[0]!)}”` : `Added ${lg.length} steps`); assembled.push(...lg); return; }
       if (!lg.length && ug.length) { pushUnique(tookUpstream, ug.length === 1 ? `Added step “${stepName(ug[0]!)}”` : `Added ${ug.length} steps`); assembled.push(...ug); return; }
-      const pick = choose(`steps:gap:${g}`, "Added steps", lg.map(summarizeStep).join(" → "), ug.map(summarizeStep).join(" → "));
+      const pick = choose(`steps:gap:${g}`, "Added steps", lg.map(inWords).join(" → "), ug.map(inWords).join(" → "));
       assembled.push(...(pick === "theirs" ? ug : lg));
     };
 
@@ -510,31 +534,43 @@ export function mergeUpstreamRecipe(
       if (!lStep && !uStep) continue;
       if (lStep && !uStep) {
         if (same(bStep, lStep)) { pushUnique(tookUpstream, `${stepLabel} removed`); }
-        else if (choose(`step:${bi}`, stepLabel, `Keep edited (${summarizeStep(lStep)})`, "Remove it") === "mine") assembled.push(lStep);
+        else if (choose(`step:${bi}`, stepLabel, `Keep edited (${inWords(lStep)})`, "Remove it") === "mine") assembled.push(lStep);
       } else if (!lStep && uStep) {
         if (same(bStep, uStep)) { pushUnique(keptLocal, `${stepLabel} removed`); }
-        else if (choose(`step:${bi}`, stepLabel, "Keep removed", `Restore (${summarizeStep(uStep)})`) === "theirs") assembled.push(uStep);
+        else if (choose(`step:${bi}`, stepLabel, "Keep removed", `Restore (${inWords(uStep)})`) === "theirs") assembled.push(uStep);
       } else if (lStep && uStep) {
         const merged = mergeStep3Way(bStep, lStep, uStep);
         if (merged) {
           if (merged.kept) pushUnique(keptLocal, stepLabel);
           if (merged.took) pushUnique(tookUpstream, stepLabel);
+          names.set(merged.step, `b${bi}`);
           assembled.push(merged.step);
         } else {
-          const pick = choose(`step:${bi}`, stepLabel, summarizeStep(lStep), summarizeStep(uStep));
+          const pick = choose(`step:${bi}`, stepLabel, inWords(lStep), inWords(uStep));
           assembled.push(pick === "theirs" ? uStep : lStep);
         }
       }
     }
     emitGap(base.steps.length);
 
-    if (assembled.length > 10) {
+    const there = new Set(assembled.map((s) => names.get(s)));
+    let lost = false;
+    textsIn(assembled, (text) => renamed(text, (n) => { if (!/^\d/.test(n) && !there.has(alias.get(n) ?? n)) lost = true; return undefined; }));
+    if (lost) {
+      // One side goes on using a step the other took out. Put together they would run with nothing there, so it is one or the other.
+      keptLocal.splice(0, keptLocal.length, ...before.kept); tookUpstream.splice(0, tookUpstream.length, ...before.took); conflicts.splice(0, conflicts.length, ...before.conflicts);
+      const pick = choose("steps", "Steps", local.steps.map(inWords).join(" → ") || "No steps", upstream.steps.map(inWords).join(" → ") || "No steps");
+      steps = pick === "theirs" ? upstream.steps : local.steps;
+    } else if (assembled.length > 10) {
       const pick = choose("steps:limit", "Steps (more than 10 when combined)", `${local.steps.length} steps`, `${upstream.steps.length} steps`);
       steps = pick === "theirs" ? upstream.steps : local.steps;
     } else {
       steps = assembled;
     }
   }
+  const places = new Map(steps.map((s, i) => [names.get(s) ?? "", String(i)] as const));
+  const placed = (text: string) => renamed(text, (n) => (/^\d/.test(n) ? undefined : places.get(alias.get(n) ?? n) ?? GONE));
+  if (hasBase) steps = textsIn(steps, placed) as RecipeStep[];
 
   // Actions & apps: merge declared sets and always include every surviving step's action.
   const mergedActions = new Set(mergeStringSet(base?.actions, local.actions, upstream.actions));
@@ -552,7 +588,7 @@ export function mergeUpstreamRecipe(
     mode,
     inputs,
     steps,
-    prompt,
+    prompt: hasBase ? placed(prompt) : prompt,
     apps: mergedApps,
     actions: [...mergedActions],
     ...(suggested ? { suggested } : {}),
