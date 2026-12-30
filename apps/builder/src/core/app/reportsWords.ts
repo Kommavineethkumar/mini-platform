@@ -28,6 +28,7 @@ Change the report|Time it starts with|Who sees it|Only me|What it shows|Move up:
 Add the figures and charts you want to look at together.|Add a figure or chart|Remove this report|Cancel|
 Remove “{0}”?|It goes for everyone who can see these records. The records stay as they are.|It goes for everyone in {0}. The records stay as they are.|The records stay as they are.|Keep it|Remove|“{0}” was removed.|Undo|It is back.|
 What fits|Change it|About|Count|Split by|One step is a|Show as|Only those with|Anything|That is|How it looks|Back|Add|Done|
+And by|Nothing else|All|Total|Archived|With archived ({0})|Without archived|
 You were making this report. It is as you left it.`), ...REPORT_REFUSALS],
   said: {
     de: `Gesamter Zeitraum|Letzte 7 Tage|Letzte 30 Tage|Dieser Monat|Letzter Monat|Dieses Jahr|
@@ -48,6 +49,7 @@ Bericht ändern|Zeitraum zu Beginn|Wer ihn sieht|Nur ich|Was er zeigt|Nach oben:
 Fügen Sie die Zahlen und Diagramme hinzu, die Sie zusammen ansehen möchten.|Zahl oder Diagramm hinzufügen|Diesen Bericht entfernen|Abbrechen|
 „{0}“ entfernen?|Er verschwindet für alle, die diese Einträge sehen. Die Einträge bleiben, wie sie sind.|Er verschwindet für alle in {0}. Die Einträge bleiben, wie sie sind.|Die Einträge bleiben, wie sie sind.|Behalten|Entfernen|„{0}“ wurde entfernt.|Rückgängig|Der Bericht ist wieder da.|
 Passend zum Zeitraum|Ändern|Worum es geht|Zählen|Aufteilen nach|Ein Schritt ist|Anzeigen als|Nur mit|Beliebig|Und zwar|So sieht es aus|Zurück|Hinzufügen|Fertig|
+Und nach|Nichts weiter|Alle|Summe|Archiviert|Mit den archivierten ({0})|Ohne die archivierten|
 Sie waren gerade bei diesem Bericht. Alles ist, wie Sie es verlassen haben.|
 Es ist Platz für 40 geteilte Berichte. Bitte einen entfernen, den niemand braucht.|Dieser Bericht ist zu groß. Bitte einige Diagramme herausnehmen.|Jemand anders hat diesen Bericht zuerst geändert, deshalb wurde Ihre Änderung nicht gespeichert. Bitte ansehen und dann noch einmal ändern.|Sie können diesen Bericht ansehen, aber nicht ändern.|Sie sind offline. Bitte noch einmal versuchen, wenn Sie verbunden sind.|Die geteilten Einträge werden noch geöffnet. Bitte gleich noch einmal versuchen.`,
     fr: `Toute la période|7 derniers jours|30 derniers jours|Ce mois-ci|Le mois dernier|Cette année|
@@ -68,6 +70,7 @@ Modifier le rapport|Période au départ|Qui le voit|Moi uniquement|Ce qu’il mo
 Ajoutez les chiffres et les graphiques que vous voulez voir ensemble.|Ajouter un chiffre ou un graphique|Supprimer ce rapport|Annuler|
 Supprimer « {0} » ?|Il disparaît pour toute personne qui voit ces données. Les données restent telles quelles.|Il disparaît pour tout le monde dans {0}. Les données restent telles quelles.|Les données restent telles quelles.|Le garder|Supprimer|« {0} » a été supprimé.|Annuler l’action|Le rapport est de retour.|
 Selon la période|Modifier|Sujet|Compter|Répartir par|Un pas correspond à|Afficher en|Seulement selon|Tout|Valeur|Aperçu|Retour|Ajouter|Terminé|
+Et par|Rien d’autre|Ensemble|Total|Archivés|Avec les archivés ({0})|Sans les archivés|
 Vous étiez en train de créer ce rapport. Il est tel que vous l’avez laissé.|
 Il y a de la place pour 40 rapports partagés. Supprimez-en un dont personne n’a besoin.|Ce rapport est trop volumineux. Retirez quelques graphiques.|Quelqu’un d’autre a modifié ce rapport avant vous, votre version n’a donc pas été enregistrée. Regardez la sienne, puis modifiez-le de nouveau.|Vous pouvez voir ce rapport, mais pas le modifier.|Vous êtes hors ligne. Réessayez une fois la connexion rétablie.|Les données partagées sont en cours d’ouverture. Réessayez dans un instant.`,
     es: `Todo el tiempo|Últimos 7 días|Últimos 30 días|Este mes|El mes pasado|Este año|
@@ -88,6 +91,7 @@ Cambiar el informe|Periodo inicial|Quién lo ve|Solo yo|Qué muestra|Subir: {0}|
 Añada las cifras y los gráficos que quiera ver juntos.|Añadir una cifra o un gráfico|Eliminar este informe|Cancelar|
 ¿Eliminar “{0}”?|Desaparece para quien pueda ver estos registros. Los registros quedan como están.|Desaparece para todos en {0}. Los registros quedan como están.|Los registros quedan como están.|Conservarlo|Eliminar|“{0}” se eliminó.|Deshacer|El informe ha vuelto.|
 Lo que convenga|Cambiar|Sobre|Contar|Dividir por|Cada paso es|Mostrar como|Solo los que tengan|Cualquiera|Valor|Vista previa|Atrás|Añadir|Listo|
+Y por|Nada más|Todo|Total|Archivados|Con los archivados ({0})|Sin los archivados|
 Estaba usted haciendo este informe. Está como lo dejó.|
 Hay sitio para 40 informes compartidos. Elimine uno que nadie necesite.|Este informe es demasiado grande. Quite algunos gráficos.|Otra persona cambió este informe antes, así que su cambio no se guardó. Mire esa versión y vuelva a cambiarlo.|Puede ver este informe, pero no cambiarlo.|No tiene conexión. Inténtelo de nuevo cuando la tenga.|Los registros compartidos aún se están abriendo. Inténtelo de nuevo en un momento.`,
     pt: `Todo o período|Últimos 7 dias|Últimos 30 dias|Este mês|Mês passado|Este ano|
@@ -108,6 +112,7 @@ Alterar o relatório|Período inicial|Quem vê|Só eu|O que mostra|Mover para ci
 Adicione os números e gráficos que quer ver juntos.|Adicionar um número ou gráfico|Remover este relatório|Cancelar|
 Remover “{0}”?|Ele some para quem pode ver estes registros. Os registros ficam como estão.|Ele some para todos em {0}. Os registros ficam como estão.|Os registros ficam como estão.|Manter|Remover|“{0}” foi removido.|Desfazer|O relatório voltou.|
 O que couber|Alterar|Sobre|Contar|Dividir por|Cada passo é|Mostrar como|Só os que têm|Qualquer um|Valor|Prévia|Voltar|Adicionar|Concluir|
+E por|Mais nada|Tudo|Total|Arquivados|Com os arquivados ({0})|Sem os arquivados|
 Você estava fazendo este relatório. Ele está como você deixou.|
 Há espaço para 40 relatórios compartilhados. Remova um de que ninguém precise.|Este relatório é grande demais. Tire alguns gráficos.|Outra pessoa alterou este relatório antes, por isso o seu não foi salvo. Veja o dela e altere de novo.|Você pode ver este relatório, mas não alterá-lo.|Você está sem conexão. Tente de novo quando ela voltar.|Os registros compartilhados ainda estão sendo abertos. Tente de novo em um instante.`,
     it: `Tutto il periodo|Ultimi 7 giorni|Ultimi 30 giorni|Questo mese|Mese scorso|Quest’anno|
@@ -128,6 +133,7 @@ Modifica il report|Periodo iniziale|Chi lo vede|Solo io|Cosa mostra|Sposta su: {
 Aggiungi le cifre e i grafici che vuoi guardare insieme.|Aggiungi una cifra o un grafico|Rimuovi questo report|Annulla|
 Rimuovere “{0}”?|Scompare per chi può vedere questi dati. I dati restano come sono.|Scompare per tutti in {0}. I dati restano come sono.|I dati restano come sono.|Tienilo|Rimuovi|“{0}” è stato rimosso.|Annulla azione|Il report è di nuovo qui.|
 Quello che va bene|Modifica|Argomento|Conta|Suddividi per|Ogni passo è|Mostra come|Solo quelli con|Qualsiasi|Valore|Anteprima|Indietro|Aggiungi|Fatto|
+E per|Nient’altro|Tutti|Totale|Archiviati|Con gli archiviati ({0})|Senza gli archiviati|
 Stavi creando questo report. È come l’avevi lasciato.|
 C’è posto per 40 report condivisi. Rimuovine uno che non serve a nessuno.|Questo report è troppo grande. Togli qualche grafico.|Qualcun altro ha modificato questo report prima di te, quindi il tuo non è stato salvato. Guarda il suo e poi modificalo di nuovo.|Puoi guardare questo report, ma non modificarlo.|Non c’è connessione. Riprova quando sarà tornata.|I dati condivisi si stanno ancora aprendo. Riprova tra un momento.`,
     nl: `Hele periode|Laatste 7 dagen|Laatste 30 dagen|Deze maand|Vorige maand|Dit jaar|
@@ -148,6 +154,7 @@ Rapport wijzigen|Periode bij openen|Wie het ziet|Alleen ik|Wat het laat zien|Omh
 Voeg de cijfers en grafieken toe die u samen wilt bekijken.|Cijfer of grafiek toevoegen|Dit rapport verwijderen|Annuleren|
 “{0}” verwijderen?|Het verdwijnt voor iedereen die deze items ziet. De items blijven zoals ze zijn.|Het verdwijnt voor iedereen in {0}. De items blijven zoals ze zijn.|De items blijven zoals ze zijn.|Behouden|Verwijderen|“{0}” is verwijderd.|Ongedaan maken|Het rapport is terug.|
 Wat past|Wijzigen|Onderwerp|Tellen|Splitsen op|Eén stap is een|Tonen als|Alleen met|Alles|Waarde|Zo ziet het eruit|Terug|Toevoegen|Klaar|
+En op|Niets meer|Alles|Totaal|Gearchiveerd|Met wat gearchiveerd is ({0})|Zonder wat gearchiveerd is|
 U was dit rapport aan het maken. Het is zoals u het achterliet.|
 Er is ruimte voor 40 gedeelde rapporten. Verwijder er een die niemand nodig heeft.|Dit rapport is te groot. Haal er wat grafieken uit.|Iemand anders wijzigde dit rapport eerst, dus uw wijziging is niet opgeslagen. Bekijk die versie en wijzig het dan opnieuw.|U kunt dit rapport bekijken, maar niet wijzigen.|U bent offline. Probeer het opnieuw als u verbinding hebt.|De gedeelde items worden nog geopend. Probeer het zo opnieuw.`,
     sv: `Hela perioden|Senaste 7 dagarna|Senaste 30 dagarna|Den här månaden|Förra månaden|I år|
@@ -168,6 +175,7 @@ Ge rapporten ett namn.|Lägg till en siffra eller ett diagram först.|De delade 
 Lägg till de siffror och diagram som du vill se tillsammans.|Lägg till en siffra eller ett diagram|Ta bort rapporten|Avbryt|
 Ta bort ”{0}”?|Den försvinner för alla som ser de här posterna. Posterna är kvar som de är.|Den försvinner för alla i {0}. Posterna är kvar som de är.|Posterna är kvar som de är.|Behåll|Ta bort|”{0}” togs bort.|Ångra|Rapporten är tillbaka.|
 Det som passar|Ändra|Vad det gäller|Räkna|Dela upp efter|Ett steg är|Visa som|Bara de med|Vad som helst|Värde|Så ser det ut|Tillbaka|Lägg till|Klar|
+Och efter|Inget mer|Alla|Summa|Arkiverade|Med de arkiverade ({0})|Utan de arkiverade|
 Du höll på med den här rapporten. Den är som du lämnade den.|
 Det finns plats för 40 delade rapporter. Ta bort en som ingen behöver.|Rapporten är för stor. Plocka bort några diagram.|Någon annan ändrade rapporten först, så din sparades inte. Titta på den versionen och ändra sedan igen.|Du kan se rapporten men inte ändra den.|Du är offline. Försök igen när du är ansluten.|De delade posterna öppnas fortfarande. Försök igen om en stund.`,
     pl: `Cały okres|Ostatnie 7 dni|Ostatnie 30 dni|Ten miesiąc|Poprzedni miesiąc|Ten rok|
@@ -188,6 +196,7 @@ Zmień raport|Okres na początek|Kto go widzi|Tylko ja|Co pokazuje|Przesuń w g�
 Dodaj liczby i wykresy, które chcesz oglądać razem.|Dodaj liczbę lub wykres|Usuń ten raport|Anuluj|
 Usunąć „{0}”?|Zniknie dla każdego, kto widzi te dane. Dane pozostaną bez zmian.|Zniknie dla wszystkich w {0}. Dane pozostaną bez zmian.|Dane pozostaną bez zmian.|Zostaw|Usuń|Usunięto „{0}”.|Cofnij|Raport wrócił.|
 Dopasuj|Zmień|Czego dotyczy|Co liczyć|Podziel według|Jeden krok to|Pokaż jako|Tylko z polem|Dowolne|Wartość|Tak to wygląda|Wstecz|Dodaj|Gotowe|
+I według|Nic więcej|Wszystko|Suma|W archiwum|Z tymi w archiwum ({0})|Bez tych w archiwum|
 Ten raport był w trakcie tworzenia. Wszystko jest tak, jak zostało.|
 Limit udostępnionych raportów to 40. Usuń ten, którego nikt nie potrzebuje.|Ten raport jest za duży. Wyjmij kilka wykresów.|Ktoś inny wcześniej zmienił ten raport, więc Twoja wersja nie została zapisana. Obejrzyj tamtą i zmień ponownie.|Możesz oglądać ten raport, ale nie możesz go zmienić.|Brak połączenia. Spróbuj ponownie, gdy wróci.|Udostępnione dane jeszcze się otwierają. Spróbuj ponownie za chwilę.`,
     tr: `Tüm zamanlar|Son 7 gün|Son 30 gün|Bu ay|Geçen ay|Bu yıl|
@@ -208,6 +217,7 @@ Raporu değiştir|Başlangıçtaki zaman|Kim görür|Yalnızca ben|Ne gösterir|
 Birlikte görmek istediğiniz sayıları ve grafikleri ekleyin.|Sayı veya grafik ekle|Bu raporu kaldır|Vazgeç|
 “{0}” kaldırılsın mı?|Bu kayıtları görebilen herkes için kaybolur. Kayıtlar olduğu gibi kalır.|{0} içindeki herkes için kaybolur. Kayıtlar olduğu gibi kalır.|Kayıtlar olduğu gibi kalır.|Kalsın|Kaldır|“{0}” kaldırıldı.|Geri al|Rapor geri geldi.|
 Uygun olan|Değiştir|Konu|Say|Şuna göre ayır|Bir adım|Gösterim|Yalnızca şu alan|Hepsi|Değer|Görünümü|Geri|Ekle|Bitti|
+Ve şuna göre|Başka yok|Hepsi|Toplam|Arşivlenenler|Arşivlenenlerle birlikte ({0})|Arşivlenenler olmadan|
 Bu raporu hazırlıyordunuz. Bıraktığınız gibi duruyor.|
 Paylaşılan raporlar için 40 yer var. Kimseye gerekmeyen birini kaldırın.|Bu rapor çok büyük. Birkaç grafiği çıkarın.|Bu raporu önce başkası değiştirdi, bu yüzden sizinki kaydedilmedi. Onunkine bakıp yeniden değiştirin.|Bu rapora bakabilirsiniz ama değiştiremezsiniz.|Çevrimdışısınız. Bağlandığınızda tekrar deneyin.|Paylaşılan kayıtlar hâlâ açılıyor. Birazdan tekrar deneyin.`,
     ru: `Всё время|Последние 7 дней|Последние 30 дней|Этот месяц|Прошлый месяц|Этот год|
@@ -228,6 +238,7 @@ Paylaşılan raporlar için 40 yer var. Kimseye gerekmeyen birini kaldırın.|Bu
 Добавьте числа и графики, которые хотите видеть вместе.|Добавить число или график|Удалить этот отчёт|Отмена|
 Удалить «{0}»?|Он исчезнет у каждого, кто видит эти записи. Сами записи останутся как есть.|Он исчезнет у всех в {0}. Сами записи останутся как есть.|Записи останутся как есть.|Оставить|Удалить|Удалено: «{0}».|Отменить|Отчёт снова здесь.|
 По длине периода|Изменить|О чём|Что считать|Разбить по|Один шаг|Показать как|Только с полем|Любые|Значение|Как это выглядит|Назад|Добавить|Готово|
+И ещё по полю|Больше ничего|Все|Итого|В архиве|С архивными ({0})|Без архивных|
 Вы составляли этот отчёт. Всё осталось как было.|
 Общих отчётов может быть не больше 40. Удалите тот, что никому не нужен.|Этот отчёт слишком большой. Уберите несколько графиков.|Кто-то другой изменил этот отчёт раньше, поэтому ваш вариант не сохранён. Посмотрите чужой и измените ещё раз.|Этот отчёт можно смотреть, но не менять.|Нет связи. Попробуйте ещё раз, когда она появится.|Общие записи ещё открываются. Попробуйте чуть позже.`,
     id: `Sepanjang waktu|7 hari terakhir|30 hari terakhir|Bulan ini|Bulan lalu|Tahun ini|
@@ -248,6 +259,7 @@ Ubah laporan|Waktu awalnya|Siapa yang melihat|Hanya saya|Yang ditampilkan|Naikka
 Tambahkan angka dan grafik yang ingin Anda lihat bersama.|Tambah angka atau grafik|Hapus laporan ini|Batal|
 Hapus “{0}”?|Laporan ini hilang bagi semua yang bisa melihat catatan ini. Catatannya tetap seperti semula.|Laporan ini hilang bagi semua orang di {0}. Catatannya tetap seperti semula.|Catatannya tetap seperti semula.|Simpan saja|Hapus|“{0}” sudah dihapus.|Urungkan|Laporannya kembali.|
 Yang sesuai|Ubah|Tentang|Hitung|Bagi menurut|Satu langkah adalah|Tampilkan sebagai|Hanya yang punya|Apa saja|Nilainya|Tampilannya|Kembali|Tambah|Selesai|
+Dan menurut|Tidak ada lagi|Semua|Total|Diarsipkan|Dengan yang diarsipkan ({0})|Tanpa yang diarsipkan|
 Anda sedang membuat laporan ini. Semuanya masih seperti saat ditinggalkan.|
 Ada tempat untuk 40 laporan bersama. Hapus satu yang tidak diperlukan siapa pun.|Laporan ini terlalu besar. Keluarkan beberapa grafik.|Orang lain lebih dulu mengubah laporan ini, jadi milik Anda tidak disimpan. Lihat versinya, lalu ubah lagi.|Anda bisa melihat laporan ini, tetapi tidak bisa mengubahnya.|Anda sedang offline. Coba lagi saat sudah terhubung.|Catatan bersama masih dibuka. Coba lagi sebentar lagi.`,
     vi: `Toàn bộ thời gian|7 ngày qua|30 ngày qua|Tháng này|Tháng trước|Năm nay|
@@ -268,6 +280,7 @@ Thay đổi báo cáo|Thời gian ban đầu|Ai thấy|Chỉ mình tôi|Nội du
 Hãy thêm các con số và biểu đồ bạn muốn xem cùng nhau.|Thêm con số hoặc biểu đồ|Xóa báo cáo này|Hủy|
 Xóa “{0}”?|Báo cáo sẽ mất với mọi người xem được các mục này. Các mục vẫn giữ nguyên.|Báo cáo sẽ mất với mọi người trong {0}. Các mục vẫn giữ nguyên.|Các mục vẫn giữ nguyên.|Giữ lại|Xóa|Đã xóa “{0}”.|Hoàn tác|Báo cáo đã trở lại.|
 Tự chọn cho phù hợp|Thay đổi|Về|Đếm|Chia theo|Mỗi bước là một|Hiển thị dạng|Chỉ những mục có|Bất kỳ|Giá trị|Hình thức|Quay lại|Thêm|Xong|
+Và theo|Không thêm gì|Tất cả|Tổng|Đã lưu trữ|Gồm cả mục đã lưu trữ ({0})|Không gồm mục đã lưu trữ|
 Bạn đang tạo báo cáo này. Mọi thứ vẫn như lúc bạn rời đi.|
 Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cần.|Báo cáo này quá lớn. Hãy bỏ bớt vài biểu đồ.|Người khác đã thay đổi báo cáo này trước, nên bản của bạn chưa được lưu. Hãy xem bản của họ rồi thay đổi lại.|Bạn có thể xem báo cáo này nhưng không thể thay đổi.|Bạn đang ngoại tuyến. Hãy thử lại khi có kết nối.|Các mục dùng chung vẫn đang mở. Hãy thử lại sau giây lát.`,
     hi: `पूरा समय|पिछले 7 दिन|पिछले 30 दिन|इस महीने|पिछला महीना|इस साल|
@@ -288,6 +301,7 @@ Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cầ
 वे आँकड़े और चार्ट जोड़ें जिन्हें आप साथ में देखना चाहते हैं।|आँकड़ा या चार्ट जोड़ें|यह रिपोर्ट हटाएँ|रद्द करें|
 “{0}” हटाएँ?|यह उन सबके लिए हट जाएगी जो ये रिकॉर्ड देख सकते हैं। रिकॉर्ड जैसे हैं वैसे रहेंगे।|यह {0} में सभी लोगों के लिए हट जाएगी। रिकॉर्ड जैसे हैं वैसे रहेंगे।|रिकॉर्ड जैसे हैं वैसे रहेंगे।|रहने दें|हटाएँ|“{0}” हटाई गई।|वापस लाएँ|रिपोर्ट वापस आ गई है।|
 जो ठीक बैठे|बदलें|किसके बारे में|क्या गिनें|किसके अनुसार बाँटें|एक चरण|कैसे दिखाएँ|सिर्फ़ वे जिनमें|कुछ भी|मान|यह ऐसा दिखता है|वापस|जोड़ें|हो गया|
+और इसके अनुसार|और कुछ नहीं|सभी|कुल|संग्रहित|संग्रहित के साथ ({0})|संग्रहित के बिना|
 आप यह रिपोर्ट बना रहे थे। यह वैसी ही है जैसी आपने छोड़ी थी।|
 40 साझा रिपोर्टों के लिए जगह है। जिसकी किसी को ज़रूरत न हो, उसे हटाएँ।|यह रिपोर्ट बहुत बड़ी है। कुछ चार्ट निकालें।|किसी और ने यह रिपोर्ट पहले बदल दी, इसलिए आपका बदलाव सहेजा नहीं गया। उनका देखें, फिर दोबारा बदलें।|आप यह रिपोर्ट देख सकते हैं, पर बदल नहीं सकते।|आप ऑफ़लाइन हैं। कनेक्शन होने पर फिर कोशिश करें।|साझा रिकॉर्ड अभी खुल रहे हैं। थोड़ी देर में फिर कोशिश करें।`,
     ta: `எல்லா நாட்களும்|கடந்த 7 நாட்கள்|கடந்த 30 நாட்கள்|இந்த மாதம்|கடந்த மாதம்|இந்த ஆண்டு|
@@ -308,6 +322,7 @@ Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cầ
 நீங்கள் ஒன்றாகப் பார்க்க விரும்பும் எண்களையும் வரைபடங்களையும் சேர்க்கவும்.|எண் அல்லது வரைபடம் சேர்|இந்த அறிக்கையை நீக்கு|ரத்து செய்|
 “{0}” நீக்கவா?|இந்தப் பதிவுகளைப் பார்க்கக்கூடிய அனைவருக்கும் இது மறைந்துவிடும். பதிவுகள் அப்படியே இருக்கும்.|{0} குழுவில் உள்ள அனைவருக்கும் இது மறைந்துவிடும். பதிவுகள் அப்படியே இருக்கும்.|பதிவுகள் அப்படியே இருக்கும்.|வைத்திரு|நீக்கு|“{0}” நீக்கப்பட்டது.|செயல்தவிர்|அறிக்கை திரும்பிவிட்டது.|
 பொருத்தமானது|இதை மாற்று|எதைப் பற்றி|எதை எண்ணுவது|பிரிக்கும் முறை|ஒரு படி|காட்டும் வடிவம்|இது உள்ளவை மட்டும்|எதுவும்|மதிப்பு|இதன் தோற்றம்|பின்செல்|சேர்|முடிந்தது|
+மேலும் இதன்படி|வேறு எதுவும் இல்லை|அனைத்தும்|மொத்தம்|காப்பகத்தில்|காப்பகத்தில் உள்ளவற்றுடன் ({0})|காப்பகத்தில் உள்ளவை இல்லாமல்|
 இந்த அறிக்கையை உருவாக்கிக் கொண்டிருந்தீர்கள். நீங்கள் விட்டபடியே உள்ளது.|
 40 பகிர்ந்த அறிக்கைகளுக்கு இடம் உண்டு. யாருக்கும் தேவையில்லாத ஒன்றை நீக்கவும்.|இந்த அறிக்கை மிகப் பெரியது. சில வரைபடங்களை எடுத்துவிடவும்.|வேறொருவர் இந்த அறிக்கையை முதலில் மாற்றிவிட்டார், எனவே உங்களுடையது சேமிக்கப்படவில்லை. அவருடையதைப் பார்த்துவிட்டு மீண்டும் மாற்றவும்.|இந்த அறிக்கையைப் பார்க்கலாம், ஆனால் மாற்ற முடியாது.|நீங்கள் இணைப்பில் இல்லை. இணைந்ததும் மீண்டும் முயலவும்.|பகிர்ந்த பதிவுகள் இன்னும் திறக்கப்படுகின்றன. சற்று நேரத்தில் மீண்டும் முயலவும்.`,
     te: `మొత్తం కాలం|గత 7 రోజులు|గత 30 రోజులు|ఈ నెల|గత నెల|ఈ సంవత్సరం|
@@ -328,6 +343,7 @@ Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cầ
 మీరు కలిపి చూడాలనుకునే అంకెలను, చార్ట్‌లను జోడించండి.|అంకె లేదా చార్ట్ జోడించు|ఈ నివేదికను తీసివేయి|రద్దు చేయి|
 “{0}” తీసివేయాలా?|ఈ రికార్డులను చూడగలిగే అందరికీ ఇది కనిపించకుండా పోతుంది. రికార్డులు అలాగే ఉంటాయి.|{0} బృందంలోని అందరికీ ఇది కనిపించకుండా పోతుంది. రికార్డులు అలాగే ఉంటాయి.|రికార్డులు అలాగే ఉంటాయి.|ఉంచు|తీసివేయి|“{0}” తీసివేయబడింది.|చర్యరద్దు|నివేదిక తిరిగి వచ్చింది.|
 సరిపోయేది|దీన్ని మార్చు|దేని గురించి|ఏది లెక్కించాలి|దేని వారీగా విభజించాలి|ఒక్కో అడుగు|చూపే తీరు|ఇది ఉన్నవి మాత్రమే|ఏదైనా|విలువ|ఇది కనిపించే తీరు|వెనుకకు|జోడించు|పూర్తయింది|
+ఇంకా దీని ప్రకారం|ఇంకేమీ లేదు|అన్నీ|మొత్తం|ఆర్కైవ్‌లో|ఆర్కైవ్‌లో ఉన్నవాటితో ({0})|ఆర్కైవ్‌లో ఉన్నవి లేకుండా|
 మీరు ఈ నివేదికను తయారు చేస్తున్నారు. మీరు వదిలినట్టే ఉంది.|
 పంచుకున్న నివేదికలు 40 వరకు ఉంచవచ్చు. ఎవరికీ అవసరం లేనిదాన్ని తీసివేయండి.|ఈ నివేదిక చాలా పెద్దది. కొన్ని చార్ట్‌లను బయటకు తీయండి.|వేరొకరు ఈ నివేదికను ముందుగా మార్చారు, కాబట్టి మీది సేవ్ కాలేదు. వారిది చూసి, మళ్లీ మార్చండి.|మీరు ఈ నివేదికను చూడవచ్చు, కానీ మార్చలేరు.|మీరు ఆఫ్‌లైన్‌లో ఉన్నారు. కనెక్ట్ అయ్యాక మళ్లీ ప్రయత్నించండి.|పంచుకున్న రికార్డులు ఇంకా తెరుచుకుంటున్నాయి. కాసేపటిలో మళ్లీ ప్రయత్నించండి.`,
     ar: `كل الوقت|آخر 7 أيام|آخر 30 يومًا|هذا الشهر|الشهر الماضي|هذا العام|
@@ -348,6 +364,7 @@ Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cầ
 أضف الأرقام والرسوم التي تريد رؤيتها معًا.|إضافة رقم أو رسم بياني|إزالة هذا التقرير|إلغاء|
 إزالة “{0}”؟|سيختفي لدى كل من يرى هذه السجلات. وتبقى السجلات كما هي.|سيختفي لدى الجميع في {0}. وتبقى السجلات كما هي.|تبقى السجلات كما هي.|الاحتفاظ به|إزالة|تمت إزالة “{0}”.|تراجع|عاد التقرير.|
 ما يناسب|تغيير|الموضوع|ما يُحسب|التقسيم حسب|كل خطوة هي|العرض على هيئة|فقط ما فيه|أي شيء|القيمة|شكله|رجوع|إضافة|تم|
+وأيضًا حسب|لا شيء آخر|الكل|المجموع|في الأرشيف|مع ما في الأرشيف ({0})|بدون ما في الأرشيف|
 كنت تُعدّ هذا التقرير. وهو كما تركته.|
 الحد الأقصى للتقارير المشتركة 40. أزل تقريرًا لا يحتاج إليه أحد.|هذا التقرير كبير جدًا. أخرج منه بعض الرسوم.|غيّر شخص آخر هذا التقرير قبلك، لذلك لم تُحفظ نسختك. اطّلع على نسخته ثم غيّره مرة أخرى.|يمكنك رؤية هذا التقرير، لكن لا يمكنك تغييره.|أنت غير متصل. حاول مرة أخرى عند عودة الاتصال.|ما زالت السجلات المشتركة قيد الفتح. حاول مرة أخرى بعد لحظات.`,
     ja: `全期間|過去 7 日間|過去 30 日間|今月|先月|今年|
@@ -368,6 +385,7 @@ Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cầ
 まとめて見たい数字やグラフを追加してください。|数字かグラフを追加|このレポートを削除|キャンセル|
 「{0}」を削除しますか？|この記録を見られる人全員から見えなくなります。記録はそのまま残ります。|{0} の全員から見えなくなります。記録はそのまま残ります。|記録はそのまま残ります。|残す|削除|「{0}」を削除しました。|元に戻す|レポートが元に戻りました。|
 期間に合わせる|これを変更|対象|数えるもの|分け方|1 目盛り|表示形式|絞り込む項目|すべて|値|表示イメージ|戻る|追加|完了|
+さらに分ける項目|これだけ|すべて|合計|アーカイブ済み|アーカイブ済みも含める ({0})|アーカイブ済みを含めない|
 このレポートを作成中でした。前回のまま残っています。|
 共有レポートは 40 件までです。だれも使わないものを削除してください。|このレポートは大きすぎます。グラフをいくつか外してください。|ほかの人が先にこのレポートを変更したため、保存されませんでした。相手の内容を確認してから、もう一度変更してください。|このレポートは見るだけで、変更はできません。|オフラインです。接続したらもう一度お試しください。|共有の記録を開いています。少し待ってからもう一度お試しください。`,
     ko: `전체 기간|지난 7일|지난 30일|이번 달|지난달|올해|
@@ -388,6 +406,7 @@ Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cầ
 함께 보고 싶은 숫자와 차트를 추가하세요.|숫자나 차트 추가|이 보고서 삭제|취소|
 “{0}” 삭제할까요?|이 기록을 볼 수 있는 모든 사람에게서 사라집니다. 기록은 그대로 남습니다.|{0}의 모든 사람에게서 사라집니다. 기록은 그대로 남습니다.|기록은 그대로 남습니다.|그대로 두기|삭제|“{0}” 삭제됨.|실행 취소|보고서가 돌아왔습니다.|
 기간에 맞게|변경하기|대상|셀 항목|나누는 기준|한 칸|표시 방식|다음 항목만|모두|값|미리 보기|뒤로|추가|완료|
+추가로 나눌 기준|더 나누지 않음|전체|합계|보관됨|보관된 항목 포함 ({0})|보관된 항목 제외|
 이 보고서를 만드는 중이었습니다. 그대로 남아 있습니다.|
 공유 보고서는 40개까지 둘 수 있습니다. 아무도 쓰지 않는 것을 삭제하세요.|이 보고서는 너무 큽니다. 차트를 몇 개 빼세요.|다른 사람이 이 보고서를 먼저 변경해 저장되지 않았습니다. 그 내용을 확인한 뒤 다시 변경하세요.|이 보고서는 볼 수만 있고 변경할 수 없습니다.|오프라인 상태입니다. 연결되면 다시 시도하세요.|공유 기록을 아직 여는 중입니다. 잠시 후 다시 시도하세요.`,
     zh: `全部时间|最近 7 天|最近 30 天|本月|上个月|今年|
@@ -408,6 +427,7 @@ Có chỗ cho 40 báo cáo dùng chung. Hãy xóa một báo cáo không ai cầ
 添加您想放在一起查看的数字和图表。|添加数字或图表|移除此报告|取消|
 要移除“{0}”吗？|能看到这些记录的人都将不再看到它。记录保持不变。|{0} 中的所有人都将不再看到它。记录保持不变。|记录保持不变。|保留|移除|“{0}”已移除。|撤销|报告已恢复。|
 自动选择|更改此项|关于|统计|拆分依据|每一步为|显示为|仅限含有|任意|值|外观|返回|添加|完成|
+再按|不再拆分|全部|合计|已归档|包含已归档 ({0})|不含已归档|
 您之前正在制作此报告，内容保持原样。|
 最多可共享 40 份报告。请移除一份没人需要的。|此报告过大，请取出一些图表。|其他人先更改了此报告，因此您的更改未保存。请查看对方的版本，然后再次更改。|您可以查看此报告，但不能更改。|您已离线，请在连接后重试。|共享记录仍在打开，请稍后重试。`,
   },

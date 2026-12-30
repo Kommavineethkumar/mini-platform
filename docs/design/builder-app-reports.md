@@ -25,6 +25,13 @@ before this get it when they are published again; no line of the app is about it
   is the real one, from the real records.
 - **A part shows as** one figure, bars, a line, shares of the whole, or a table. Offered are only those that say something true:
   shares only for what adds up, a line only over time. After 8 names (6 in shares) the rest is one "Other", with how many there are.
+- **Split twice** ("Split by" owner, "And by" stage) is the table people make with a pivot in a spreadsheet: a row for each of the first,
+  a column for each of the second, what every row and column comes to, and a light tint of the accent that is deeper the more a cell holds. A
+  cell with nothing in it is empty. More than 8 columns: the largest ones and one "Other". Time goes down, never across. An average is that of
+  all its records, not of the other averages. Amounts in two currencies come to nothing together, so where one split is by currency that total
+  is left out. A Mini from before this shows the same report split once.
+- **Archived records count**, unlike in the app's own lists and totals. Where there are some, a choice beside the time says how many, and
+  leaves them out. A report keeps it, and paper and the file say it.
 - What is left out is said under the figure or chart ("7 of 64 visits have no cost", "5 without a day are left out"), because a total that
   quietly skips records is worse than none.
 - **Show the numbers** gives any chart as a table. A chart takes the keyboard as one stop: the arrows go along it, and it says each step.

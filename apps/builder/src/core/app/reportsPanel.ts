@@ -54,6 +54,12 @@ const DRAWN = [
   "$ td,$ th{padding-block:var(--sp-15);padding-inline:var(--sp-3) 0;border-top:1px solid var(--border,currentColor);text-align:end;font-weight:400;vertical-align:top}",
   "$ thead th{border-top:0;color:var(--muted,inherit)}",
   "$ tr>:first-child{padding-inline-start:0;text-align:start;overflow-wrap:anywhere}",
+  // Split twice: what is most is darkest, and what the rows and columns come to stands apart.
+  "$ .card:has(.across){grid-column:1/-1}",
+  "$ .across td{white-space:nowrap}",
+  "$ .across td[style]{background:color-mix(in srgb,var(--accent,currentColor) calc(var(--much)*24%),transparent)}",
+  "$ .across :is(td,th):not(:first-child){padding-inline:var(--sp-2);min-width:64px}",
+  "$ .across :is(.sum,tfoot *){font-weight:600}",
 ].join("");
 
 const CSS = [
@@ -68,7 +74,9 @@ const CSS = [
   ".more{justify-self:start;min-height:28px;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-body,1em);text-decoration:underline;text-underline-offset:3px;cursor:pointer}",
   ".more:hover{color:var(--text,inherit)}",
   ".tall{max-height:260px;overflow:auto}",
-  ".tall thead th{position:sticky;top:0;background:var(--card,Canvas)}",
+  ".tall thead th{position:sticky;top:0;z-index:1;background:var(--card,Canvas)}", // style-ok: over the rows of its own table
+  ".tall .across tr>:first-child{position:sticky;left:0;min-width:96px;max-width:200px;background:var(--card,Canvas)}", // style-ok: over the cells that slide under it
+  ".tall .across thead tr>:first-child{z-index:2}", // style-ok: over both
   "input[type=text]{width:100%;min-height:36px;padding:0 var(--sp-3);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);background:var(--card,transparent)}",
   ".parts{gap:0;width:100%;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
   ".parts li{display:flex;align-items:center;gap:var(--sp-1);padding:var(--sp-2);padding-inline-start:var(--sp-35)}",
@@ -90,6 +98,7 @@ const PAPER = [
   "[data-mini-report]>.figs{margin-bottom:var(--sp-3)}",
   "[data-mini-report] .sub{color:var(--muted);font-size:12px}", // style-ok: on paper
   DRAWN.replaceAll("$", "[data-mini-report]"),
+  "[data-mini-report] .across :is(td,th):not(:first-child){min-width:0;padding-inline:var(--sp-1)}",
   "[data-mini-report] :is(.fig,.card){break-inside:avoid}[data-mini-report] .card:has(tr:nth-child(25)){break-inside:auto}[data-mini-report] thead{display:table-header-group}",
 ].join("");
 
@@ -327,7 +336,22 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       })),
       el("ul", { class: "key", "aria-label": r.title }, ...parts.map((x, i) => el("li", {}, fill(el("i", { "aria-hidden": "true" }), i), el("span", { class: "name", title: x.label }, x.label), el("b", {}, shown(x.value)), el("span", { class: "part" }, share.format((x.value ?? 0) / whole))))));
   };
+  /** Split twice: a column for each of the second split, each cell the darker the more there is. */
+  const drawAcross = (r: ReportResult, across: NonNullable<ReportResult["across"]>) => {
+    const [head = [], ...rows] = about.lines(r);
+    const feet = across.under ? rows.splice(-1) : [];
+    const most = Math.max(...across.cells.flat().map((v) => Math.abs(v ?? 0)));
+    const last = across.sums ? head.length - 1 : -1;
+    const line = (row: (string | number)[], shade: boolean) => el("tr", {}, ...row.map((c, i) => {
+      if (i === 0) return el("th", { scope: "row" }, String(c));
+      const cell = el("td", i === last ? { class: "sum" } : {}, typeof c === "number" ? num(c) : c);
+      if (shade && i !== last && typeof c === "number" && c !== 0 && most > 0) cell.style.setProperty("--much", (Math.abs(c) / most).toFixed(2));
+      return cell;
+    }));
+    return el("table", { class: "across" }, el("thead", {}, el("tr", {}, ...head.map((h, i) => el("th", { scope: "col", ...(i === last ? { class: "sum" } : {}) }, String(h))))), el("tbody", {}, ...rows.map((row) => line(row, true))), feet.length > 0 && el("tfoot", {}, ...feet.map((row) => line(row, false))));
+  };
   const drawTable = (r: ReportResult) => {
+    if (r.across) return drawAcross(r, r.across);
     const [head = [], ...rows] = about.lines(r);
     return el("table", {}, el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col" }, String(h))))), el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((c, i) => (i === 0 ? el("th", { scope: "row" }, String(c)) : el("td", {}, typeof c === "number" ? num(c) : c)))))));
   };
@@ -339,7 +363,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     const card = el("div", { class: "card" }, el("h3", {}, r.title));
     const nothing = !r.rows.some((x) => x.value !== null && x.value !== 0);
     if (nothing) card.append(el("p", { class: "sub" }, say("Nothing to show for this time.")));
-    else if (r.look === "table") card.append(el("div", { class: live ? "tall" : "", ...(live && r.rows.length > 8 ? { tabindex: "0", role: "group", "aria-label": r.title } : {}) }, drawTable(r)));
+    else if (r.look === "table") card.append(el("div", { class: live ? "tall" : "", ...(live && (r.rows.length > 8 || r.across) ? { tabindex: "0", role: "group", "aria-label": r.title } : {}) }, drawTable(r)));
     else {
       const shares = r.look === "split" && !r.chart.some((x) => (x.value ?? 0) < 0);
       card.append(r.time ? overTime(r, width, live) : shares ? drawSplit(r) : drawBars(r));
@@ -365,7 +389,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     }
     return card;
   };
-  const results = (r: Report) => r.parts.map((p) => about.result(p, r.span, io.rows));
+  const results = (r: Report) => r.parts.map((p) => about.result(p, r.span, io.rows, new Date(), r.without));
   /** How wide one chart is in the window: the charts are drawn for it, so that their words keep their size. */
   const roomFor = (n: number) => {
     const inner = (body.clientWidth || 640) - 48;
@@ -385,6 +409,8 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
   let trouble = "";
   let at = "";
   let span: ReportSpan | null = null;
+  /** The archived ones left out or not, until another report is picked: null is as the report has it. */
+  let without: boolean | null = null;
   let heard: ReportStore | null = null;
   const shares = () => io.reports.shared();
   /** The workspace, and whether all of it sees what is shared or only those who may see the records. */
@@ -419,6 +445,12 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     kept = [...team, ...own.sort((a, b) => a.report.title.localeCompare(b.report.title))];
     if (dialog.open && screen === "view") view();
   };
+  const leaveOut = (r: Report, out: boolean) => {
+    if (out) r.without = true;
+    else delete r.without;
+  };
+  /** Whether the archived ones count. An app's own lists and totals leave them out, so a report says what it does. */
+  const archivedOnes = (r: Report, n: number, pick: (out: boolean) => void) => choose(say("Archived"), [{ label: say("With archived ({0})", num(n)), value: false }, { label: say("Without archived"), value: true }], (v) => v === !!r.without, pick);
   const overview = () => about.starting(io.rows, shares() !== null);
   const copyOf = (r: Report): Report => JSON.parse(JSON.stringify(r)) as Report;
 
@@ -430,6 +462,8 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
     if (!one) at = "";
     const report = { ...(one?.report ?? overview()) };
     if (span) report.span = span;
+    if (without !== null) leaveOut(report, without);
+    const old = about.archived(report, io.rows);
     const all = results(report);
     const names = [{ label: say("Overview"), value: "" }, ...kept.map((k) => ({ label: k.shared && k.by && !k.mine ? `${k.report.title} (${k.by})` : !k.shared && shares() ? say("{0} (only you)", k.report.title) : k.report.title, value: k.id }))];
     const may = one ? (storeOf(one.shared)?.may(one.id) ?? false) : false;
@@ -437,15 +471,16 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       : one.waiting ? say(some() ? "Only you see this report until the connection is back. Then everyone who can see these records does." : "Only you see this report until the connection is back. Then everyone in {0} does.", place())
       : one.shared ? `${say(some() ? "Everyone who can see these records sees this report." : "Everyone in {0} sees this report.", place())}${one.by && !one.mine ? ` ${say("{0} made it.", one.by)}` : ""}`
       : shares() ? say("Only you see this report.") : "";
-    const text = `${spanWords(report.span)}. ${new Date().toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}`;
+    const text = `${spanWords(report.span)}. ${old > 0 ? `${report.without ? say("Without archived") : say("With archived ({0})", num(old))}. ` : ""}${new Date().toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}`;
     const file = `${cfg.app} ${report.title}`;
     show("view", one ? report.title : say("Reports"), [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
       trouble && el("p", { class: "bad", role: "alert" }, trouble),
       el("div", { class: "picks" },
-        kept.length > 0 && choose(say("Report"), names, (v) => v === at, (v) => { at = v; span = null; view(); }),
+        kept.length > 0 && choose(say("Report"), names, (v) => v === at, (v) => { at = v; span = without = null; view(); }),
         choose(say("Time"), about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { span = v; view(); }),
-        button(say("New report"), () => begin({ title: "", span: report.span, parts: [] }))),
+        old > 0 && archivedOnes(report, old, (v) => { without = v; view(); }),
+        button(say("New report"), () => begin({ title: "", span: report.span, parts: [], ...(report.without ? { without: true } : {}) }))),
       el("div", { class: "report" }, ...draw(all, roomFor(all.filter((r) => r.split).length), true), all.length === 0 && el("p", { class: "sub" }, say("There is nothing in this report that the app still keeps."))),
       who && el("p", { class: "sub" }, who),
     ], [
@@ -533,7 +568,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
         return edit(said(err));
       }
       at = id;
-      span = null;
+      span = without = null;
       making = null;
       await readAll();
       // One that waits says so itself.
@@ -546,6 +581,7 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       el("div", { class: "two" },
         labelled(say("Name"), title),
         labelled(say("Time it starts with"), choose(say("Time it starts with"), about.spans.map((s) => ({ label: s.label, value: s.span })), (v) => v === report.span, (v) => { report.span = v; })),
+        about.archived(report, io.rows) > 0 && labelled(say("Archived"), archivedOnes(report, about.archived(report, io.rows), (v) => { leaveOut(report, v); })),
         shared && labelled(say("Who sees it"), choose(say("Who sees it"), [...(shared.may(m.was?.shared ? m.was.id : undefined) ? [{ label: readers(), value: true }] : []), { label: say("Only me"), value: false }], (v) => v === m.shared, (v) => { m.shared = v; }))),
       el("section", {}, el("h3", {}, say("What it shows")),
         report.parts.length > 0 && el("ul", { class: "parts" }, ...report.parts.map((p, i) => {
@@ -615,17 +651,20 @@ function reportsPanel(win: Window, io: RecordsIo, cfg: WindowConfig, kit: Window
       const values = p.only ? about.valuesOf(t, p.only.field, io.rows) : [];
       const can = about.looks(p);
       const { of: _of, average: _average, ...counted } = p;
-      const { by: _by, per: _per, ...unsplit } = p;
+      const { by: _by, per: _per, and: _and, ...unsplit } = p;
+      const { and: _twice, ...once } = p;
+      const second = splits.filter((s) => s.by && s.by !== p.by && !about.isDay(t, s.by));
       const { per: _step, ...fitting } = p;
       const { only: _only, ...every } = p;
       const PER: { label: string; value: ReportPer | undefined }[] = [{ label: say("What fits"), value: undefined }, { label: say("Day"), value: "day" }, { label: say("Week"), value: "week" }, { label: say("Month"), value: "month" }, { label: say("Year"), value: "year" }];
-      const result = about.result(p, m.report.span, io.rows);
+      const result = about.result(p, m.report.span, io.rows, new Date(), m.report.without);
       show("part", say(index < 0 ? "Add a figure or chart" : "Change it"), [
         el("div", { class: "two" },
           io.tables.length > 1 && labelled(say("About"), choose(say("About"), io.tables.map((x) => ({ label: `${x.many.charAt(0).toUpperCase()}${x.many.slice(1)}`, value: x.name })), (v) => v === p.table, (table) => set({ table, look: p.look }))),
           labelled(say("Count"), choose(say("Count"), measures.map((x) => ({ label: x.label, value: x })), (v) => v.of === p.of && !!v.average === !!p.average, (v) => set({ ...counted, ...(v.of ? { of: v.of } : {}), ...(v.average ? { average: true } : {}) }))),
-          labelled(say("Split by"), choose(say("Split by"), splits.map((x) => ({ label: x.label, value: x.by })), (v) => v === p.by, (by) => set({ ...unsplit, ...(by ? { by } : {}), ...(p.by ? {} : { look: about.looks({ ...unsplit, ...(by ? { by } : {}) })[0] as ReportLook }) }))),
+          labelled(say("Split by"), choose(say("Split by"), splits.map((x) => ({ label: x.label, value: x.by })), (v) => v === p.by, (by) => set({ ...unsplit, ...(by ? { by, ...(p.and && p.and !== by ? { and: p.and } : {}) } : {}), ...(p.by && !(p.and && (!by || p.and === by)) ? {} : { look: about.looks({ ...unsplit, ...(by ? { by } : {}) })[0] as ReportLook }) }))),
           about.isDay(t, p.by) && labelled(say("One step is a"), choose(say("One step is a"), PER, (v) => v === p.per, (per) => set({ ...fitting, ...(per ? { per } : {}) }))),
+          p.by && second.length > 0 && labelled(say("And by"), choose(say("And by"), [{ label: say("Nothing else"), value: undefined }, ...second.map((x) => ({ label: x.label, value: x.by }))], (v) => v === p.and, (and) => set(and ? { ...p, and } : { ...once, look: about.looks(once)[0] as ReportLook }))),
           can.length > 1 && labelled(say("Show as"), choose(say("Show as"), can.map((value) => ({ label: LOOK[value], value })), (v) => v === p.look, (look) => set({ ...p, look }))),
           only.length > 0 && labelled(say("Only those with"), choose(say("Only those with"), [{ label: say("Anything"), value: "" }, ...only.map((x) => ({ label: x.label, value: x.by as string }))], (v) => v === (p.only?.field ?? ""), (field) => set(field ? { ...every, only: { field, is: about.valuesOf(t, field, io.rows)[0]?.is ?? "" } } : every))),
           p.only && labelled(say("That is"), choose(say("That is"), values.map((v) => ({ label: v.label, value: v.is })), (v) => v === p.only?.is, (is) => set({ ...p, only: { field: p.only?.field ?? "", is } })))),

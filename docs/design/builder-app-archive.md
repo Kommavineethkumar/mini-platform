@@ -45,7 +45,7 @@ An older version of the app keeps the mark and goes on showing the record.
 | `get(id)`, links to it and their names | `all()`, `onChange`, totals, a choice of records for a new link |
 | A search, the launcher's and the Agent's (`find`), marked as archived | The Agent's plain list, which says how many there are |
 | "Only one may have it", and what must have it keeps it from being removed | Reminders, repeats and dates on the Schedule |
-| Copies, exports and reports | Your own work, what waits on you, what a week had late, a project's page |
+| Copies, exports, and reports, which can leave them out | Your own work, what waits on you, what a week had late, a project's page |
 | Its comments, history and what was handed over | The offers to comment or to look at together, unless it was searched for |
 
 ## Two people at once

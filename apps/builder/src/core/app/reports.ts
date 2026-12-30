@@ -19,6 +19,8 @@ export interface ReportPart {
   average?: true;
   /** A field, `@added` for the day a record was added, or `@who` for the person who added it. Missing: one figure. */
   by?: string;
+  /** Split once more, across: a field that is no day, or `@who`. Shown as a table with a column for each. */
+  and?: string;
   /** For a day: how long one step is. Missing: what fits. */
   per?: ReportPer;
   look: ReportLook;
@@ -28,6 +30,8 @@ export interface Report {
   title: string;
   span: ReportSpan;
   parts: ReportPart[];
+  /** The archived records are left out. */
+  without?: true;
 }
 
 /** A report as it is kept: the person's own in the app's storage, a shared one with the workspace's records. */
@@ -66,6 +70,8 @@ export interface ReportResult {
   look: ReportLook;
   /** Split by a stretch of time, so it is drawn along one. */
   time?: true;
+  /** Split twice: a column for each of the second split, a cell for each row and column, and what each column comes to. Null: nothing there. */
+  across?: { heads: string[]; cells: (number | null)[][]; feet: (number | null)[]; /** What all of them come to. */ all: number | null; /** What a row comes to is said behind it. */ sums: boolean; /** And a column's under it. */ under: boolean };
   /** Everything, for the table and the file. */
   rows: ReportRow[];
   /** The same with the small ones as one, for a chart. */
@@ -73,6 +79,8 @@ export interface ReportResult {
   /** All of it as one number. Null: no record has one. */
   total: number | null;
   many: number;
+  /** What is counted is an average. */
+  average?: true;
   /** How it stands against the time before, in words. */
   change?: string;
   /** What a reader has to know to read it right. */
@@ -156,9 +164,10 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     ...(shared ? [{ label: say("Who added it"), by: WHO }] : []),
   ];
   /** The ways a part can be drawn, the best one first. */
-  const looks = (part: Pick<ReportPart, "table" | "by" | "average">): ReportLook[] => {
+  const looks = (part: Pick<ReportPart, "table" | "by" | "and" | "average">): ReportLook[] => {
     const t = byName(part.table);
     if (!t || !part.by) return ["figure"];
+    if (part.and) return ["table"];
     if (isDay(t, part.by)) return ["line", "bars", "table"];
     // Shares only of a whole: an average has none, and one record can hold several of a list.
     return part.average || fieldOf(t, part.by)?.type === "list" ? ["bars", "table"] : ["bars", "split", "table"];
@@ -192,6 +201,9 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
         if (g.by !== ADDED && g.by !== WHO && !(f && (groupable(f) || isDay(t, f.name)))) continue;
         part.by = f?.name ?? String(g.by);
         if (isDay(t, part.by) && PERS.includes(g.per as ReportPer)) part.per = g.per as ReportPer;
+        // Without its second split it still says something true.
+        const and = g.and === undefined || g.and === g.by ? undefined : g.and === WHO ? WHO : meant(t, g.and);
+        if (and === WHO || (and && and !== f && groupable(and) && !isDay(t, and.name))) part.and = and === WHO ? WHO : and.name;
       }
       const only = g.only && typeof g.only === "object" ? (g.only as Record<string, unknown>) : null;
       if (only) {
@@ -204,7 +216,7 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       part.look = LOOKS.includes(g.look as ReportLook) && can.includes(g.look as ReportLook) ? (g.look as ReportLook) : (can[0] as ReportLook);
       parts.push(part);
     }
-    return { title: v.title.replace(/\s+/g, " ").trim().slice(0, limits.title) || say("Report"), span: SPANS.some((s) => s.span === v.span) ? (v.span as ReportSpan) : "all", parts };
+    return { title: v.title.replace(/\s+/g, " ").trim().slice(0, limits.title) || say("Report"), span: SPANS.some((s) => s.span === v.span) ? (v.span as ReportSpan) : "all", parts, ...(v.without === true ? { without: true as const } : {}) };
   };
 
   // ---- working it out
@@ -253,7 +265,12 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     if (!t) return "";
     const f = part.by ? fieldOf(t, part.by) : undefined;
     const main = what(t, part), step = part.by && isDay(t, part.by) ? per ?? part.per : undefined, only = onlyWords(t, part, rowsOf);
+    // What each split goes by, in one sentence: "by month and owner".
+    const word = (by: string) => { const g = fieldOf(t, by); return by === WHO ? say("Person") : g ? tools.say(g) : say("date"); };
+    const both = (a: string, b: string) => (say.and ? say.and([a, b]) : `${a} and ${b}`);
+    const small = (x: string) => (say.other ? x : x.toLowerCase());
     const whole = !part.by ? main
+      : part.and ? say("{0} by {1}", main, both(step ? small(say(step === "day" ? "Day" : step === "week" ? "Week" : step === "month" ? "Month" : "Year")) : part.by === WHO ? small(word(WHO)) : word(part.by), part.and === WHO ? small(word(WHO)) : word(part.and)))
       : part.by === WHO ? say("{0} by who added it", main)
       : step ? say(step === "day" ? "{0} by day" : step === "week" ? "{0} by week" : step === "month" ? "{0} by month" : "{0} by year", main)
       : !f ? say("{0} by day added", main)
@@ -294,11 +311,40 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     return { label: DAY.format(d), long: per === "week" ? say("Week of {0}", LONG.format(d)) : LONG.format(d) };
   };
 
-  const result = (part: ReportPart, span: ReportSpan, rowsOf: RowsOf, now = new Date()): ReportResult => {
+  /** The records in the groups of a field, in the order they are shown: `none` last, whatever its size. */
+  const parted = (t: TableSpec, by: string, part: ReportPart, rows: AppRecord[], rowsOf: RowsOf) => {
+    const f = fieldOf(t, by);
+    const g = grouper(t, by, rowsOf);
+    const groups = new Map<string, { label: string; rows: AppRecord[] }>();
+    // The options in the order the app gives them, also those nobody chose: an empty stage says something.
+    for (const o of f?.type === "choice" || f?.type === "list" ? (f.options ?? []) : []) groups.set(o.toLowerCase(), { label: o, rows: [] });
+    const ordered = groups.size > 0 && groups.size <= limits.groups;
+    for (const r of rows) for (const x of g.of(r)) {
+      const at = groups.get(x.key);
+      if (at) at.rows.push(r);
+      else groups.set(x.key, { label: x.label, rows: [r] });
+    }
+    const said = [...groups].map(([key, x]) => ({ key, label: x.label, rows: x.rows, ...measureOf(part, x.rows) }));
+    const kept = ordered ? said : said.filter((x) => x.many > 0 || x.key === "").sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.label.localeCompare(b.label));
+    return { list: [...kept.filter((x) => x.key !== ""), ...kept.filter((x) => x.key === "")], several: f?.type === "list" && rows.some((r) => g.of(r).length > 1) };
+  };
+  /** The second split of a result: `groups` are the records of its rows. */
+  const across = (t: TableSpec, part: ReportPart, and: string, rows: AppRecord[], groups: AppRecord[][], rowsOf: RowsOf, sums: boolean, under: boolean): { across: NonNullable<ReportResult["across"]>; several: boolean } => {
+    const { list, several } = parted(t, and, part, rows, rowsOf);
+    const most = limits.groups;
+    const top = list.length <= most ? list : list.filter((x) => x.key !== "").sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).slice(0, most - 1);
+    const rest = list.filter((x) => !top.includes(x));
+    const cols = [...list.filter((x) => top.includes(x)), ...(rest.length > 0 ? [{ label: say("Other ({0})", num(rest.length)), rows: [...new Set(rest.flatMap((x) => x.rows))] }] : [])];
+    const value = (some: AppRecord[]) => { const got = measureOf(part, some); return got.many > 0 ? got.value : null; };
+    const held = cols.map((c) => new Set(c.rows));
+    return { several, across: { heads: cols.map((c) => c.label), cells: groups.map((g) => held.map((set) => value(g.filter((r) => set.has(r))))), feet: cols.map((c) => value(c.rows)), all: value(rows), sums, under } };
+  };
+
+  const result = (part: ReportPart, span: ReportSpan, rowsOf: RowsOf, now = new Date(), without = false): ReportResult => {
     const t = byName(part.table);
     if (!t) return { title: "", measure: "", split: "", look: part.look, rows: [], chart: [], total: null, many: 0, notes: [] };
     const notes: string[] = [];
-    let all = rowsOf(t.name).map((r) => tools.work(t, r) as AppRecord);
+    let all = rowsOf(t.name).filter((r) => !without || !tools.old(r)).map((r) => tools.work(t, r) as AppRecord);
     if (part.only) {
       const { field, is } = part.only;
       const g = grouper(t, field, rowsOf);
@@ -318,11 +364,13 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     if (part.of && whole.many < rows.length) notes.push(say(rows.length - whole.many === 1 ? "{0} of {1} {2} has no {3}." : "{0} of {1} {2} have no {3}.", num(rows.length - whole.many), num(rows.length), rows.length === 1 ? t.one : t.many, tools.say(fieldOf(t, part.of) as TableField)));
     // Euros and rupees make no sum: whoever reads one has to know.
     const money = tools.moneyIn(t), amount = part.of ? fieldOf(t, part.of) : undefined;
+    let mixed = false;
     if (money && amount && tools.isMoney(t, amount) && part.by !== money.name) {
       const kinds = grouper(t, money.name, rowsOf), used = new Map(rows.filter((r) => typeof (r as Record<string, unknown>)[amount.name] === "number").flatMap((r) => kinds.of(r)).filter((x) => x.key).map((x) => [x.key, x.label] as const));
-      if (used.size > 1) notes.push(say(used.size > 4 ? "These are in {0} currencies ({1} and more) and are added up as they are. Split them by {2} to see each." : "These are in {0} currencies ({1}) and are added up as they are. Split them by {2} to see each.", num(used.size), [...used.values()].sort().slice(0, 4).join(", "), tools.say(money)));
+      mixed = used.size > 1;
+      if (mixed && part.and !== money.name) notes.push(say(used.size > 4 ? "These are in {0} currencies ({1} and more) and are added up as they are. Split them by {2} to see each." : "These are in {0} currencies ({1}) and are added up as they are. Split them by {2} to see each.", num(used.size), [...used.values()].sort().slice(0, 4).join(", "), tools.say(money)));
     }
-    const out: ReportResult = { title: "", measure: capital(what(t, part)), split: "", look: part.look, rows: [], chart: [], total: whole.value, many: rows.length, notes };
+    const out: ReportResult = { title: "", measure: capital(what(t, part)), split: "", look: part.look, rows: [], chart: [], total: whole.value, many: rows.length, ...(part.average ? { average: true as const } : {}), notes };
 
     if (when?.was) {
       const before = measureOf(part, within(when.was));
@@ -358,31 +406,32 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
       out.split = say(per === "day" ? "Day" : per === "week" ? "Week" : per === "month" ? "Month" : "Year");
       out.time = true;
       out.rows = [...bins].map(([b, list]) => ({ ...binWords(b, per), ...measureOf(part, list) }));
+      if (part.and) {
+        const more = across(t, part, part.and, dated.map(([, r]) => r), [...bins.values()], rowsOf, !(mixed && part.and === money?.name), true);
+        out.across = more.across;
+        if (more.several) notes.push(say("{0} with several counts in each.", capital(t.one)));
+        out.chart = out.rows;
+        return out;
+      }
       out.chart = out.rows.slice(-limits.bins);
       if (out.chart.length < out.rows.length) notes.push(say(per === "day" ? "The last {0} days are drawn. The table has all of them." : per === "week" ? "The last {0} weeks are drawn. The table has all of them." : per === "month" ? "The last {0} months are drawn. The table has all of them." : "The last {0} years are drawn. The table has all of them.", num(limits.bins)));
       return out;
     }
 
     const f = fieldOf(t, part.by);
-    const g = grouper(t, part.by, rowsOf);
-    const groups = new Map<string, { label: string; rows: AppRecord[] }>();
-    // The options in the order the app gives them, also those nobody chose: an empty stage says something.
-    for (const o of f?.type === "choice" || f?.type === "list" ? (f.options ?? []) : []) groups.set(o.toLowerCase(), { label: o, rows: [] });
     const most = part.look === "split" ? limits.shares : limits.groups;
-    const ordered = groups.size > 0 && groups.size <= limits.groups;
-    for (const r of rows) for (const x of g.of(r)) {
-      const at = groups.get(x.key);
-      if (at) at.rows.push(r);
-      else groups.set(x.key, { label: x.label, rows: [r] });
-    }
-    const said = [...groups].map(([key, x]) => ({ key, label: x.label, ...measureOf(part, x.rows) }));
-    const kept = ordered ? said : said.filter((x) => x.many > 0 || x.key === "").sort((a, b) => (b.value ?? 0) - (a.value ?? 0) || a.label.localeCompare(b.label));
-    // None comes last, whatever its size.
-    const list = [...kept.filter((x) => x.key !== ""), ...kept.filter((x) => x.key === "")];
+    const { list, several } = parted(t, part.by, part, rows, rowsOf);
     out.title = titleOf(part, rowsOf);
     out.split = part.by === WHO ? say("Person") : capital(f ? tools.say(f) : "");
     out.rows = list.map(({ label, value, many }) => ({ label, value, many }));
-    if (f?.type === "list" && rows.some((r) => g.of(r).length > 1)) notes.push(say("{0} with several counts in each.", capital(t.one)));
+    // Amounts in several currencies come to nothing together: not along a row of them, and not down a column.
+    const more = part.and ? across(t, part, part.and, rows, list.map((x) => x.rows), rowsOf, !(mixed && part.and === money?.name), !(part.by === money?.name && amount && tools.isMoney(t, amount) && list.length > 1)) : null;
+    if (several || more?.several) notes.push(say("{0} with several counts in each.", capital(t.one)));
+    if (more) {
+      out.across = more.across;
+      out.chart = out.rows;
+      return out;
+    }
     if (list.length <= most) out.chart = out.rows;
     else {
       const top = list.filter((x) => x.key !== "").sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).slice(0, most - 1);
@@ -447,10 +496,18 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
   };
 
   /** One result as lines of cells, for the file and the table on the screen. */
-  const lines = (r: ReportResult): (string | number)[][] => [
-    [r.split, r.measure],
-    ...r.rows.map((x) => [x.long ?? x.label, x.value === null ? "" : Math.round(x.value * 100) / 100]),
-  ];
+  const lines = (r: ReportResult): (string | number)[][] => {
+    const cell = (v: number | null) => (v === null ? "" : Math.round(v * 100) / 100);
+    const { across } = r;
+    if (!across) return [[r.split, r.measure], ...r.rows.map((x) => [x.long ?? x.label, cell(x.value)])];
+    // The last row and the last column say what the others come to; of an average, the average of all.
+    const all = say(r.average ? "All" : "Total");
+    return [
+      [r.split, ...across.heads, ...(across.sums ? [all] : [])],
+      ...r.rows.map((x, i) => [x.long ?? x.label, ...(across.cells[i] ?? []).map(cell), ...(across.sums ? [cell(x.many > 0 ? x.value : null)] : [])]),
+      ...(across.under ? [[all, ...across.feet.map(cell), ...(across.sums ? [cell(across.all)] : [])]] : []),
+    ];
+  };
   /** The numbers of a whole report as a spreadsheet file. No text in it runs as a formula there. */
   const csv = (title: string, results: ReportResult[], words: string): string => {
     const cell = (v: string | number) => {
@@ -465,5 +522,8 @@ export function reportTools(tools: ReturnType<typeof recordTools>, limits: typeo
     return `\ufeff${out.map((l) => l.map(cell).join(",")).join("\r\n")}\r\n`;
   };
 
-  return { read, result, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
+  /** Archived records among what a report counts, whether it counts them or not. */
+  const archived = (r: Report, rowsOf: RowsOf): number => [...new Set(r.parts.map((p) => p.table))].reduce((n, table) => n + rowsOf(table).filter((x) => tools.old(x)).length, 0);
+
+  return { read, result, archived, titleOf, starting, measures, splits, looks, valuesOf, csv, lines, num, spans: SPANS, fieldOf, byName, isDay, ownDay, WHO, ADDED, groupable };
 }

@@ -98,6 +98,59 @@ describe("working a report out", () => {
   });
 });
 
+describe("a report split twice", () => {
+  const list = [visit("a", { status: "Done", hours: 2, firm: "f1", day: "2026-11-03" }), visit("b", { status: "Done", hours: 3, firm: "f2", day: "2026-12-01" }), visit("c", { hours: 1, firm: "f1", day: "2026-12-02" }), visit("d", { status: "Done", firm: "f1" }), visit("e", { hours: 4 })];
+  const firms = [{ id: "f1", createdAt: 1, updatedAt: 1, name: "Harbor" }, { id: "f2", createdAt: 1, updatedAt: 1, name: "Pine" }] as AppRecord[];
+  const from = rows(list, firms);
+  it("has a column for each of the second, a gap where there is nothing, and what each row and column comes to", () => {
+    const r = about.result(part({ of: "hours", by: "firm", and: "status", look: "table" }), "all", from, NOW);
+    expect([r.title, r.notes]).toEqual(["Total hours by firm and status", ["1 of 5 visits has no hours."]]);
+    expect(about.lines(r)).toEqual([["Firm", "Planned", "Done", "Cancelled", "Total"], ["Harbor", 1, 2, "", 3], ["Pine", "", 3, "", 3], ["No firm", 4, "", "", 4], ["Total", 5, 5, "", 10]]);
+    expect(about.csv("R", [r], "All time")).toContain("Firm,Planned,Done,Cancelled,Total\r\nHarbor,1,2,,3\r\n");
+    const mean = about.result(part({ of: "hours", average: true, by: "status", and: "firm", look: "table" }), "all", from, NOW);
+    expect(about.lines(mean)).toEqual([["Status", "Pine", "Harbor", "No firm", "All"], ["Planned", "", 1, 4, 2.5], ["Done", 3, 2, "", 2.5], ["Cancelled", "", "", "", ""], ["All", 3, 1.5, 4, 2.5]]);
+  });
+  it("goes down over time, and what has no day is in none of its totals", () => {
+    const r = about.result(part({ by: "day", per: "month", and: "status", look: "table" }), "all", from, NOW);
+    expect(r).toMatchObject({ title: "Visits by month and status", notes: ["2 without a day are left out."] });
+    expect(about.lines(r).slice(1).map((l) => l.slice(1))).toEqual([["", 1, "", 1], [1, 1, "", 2], [1, 2, "", 3]]);
+  });
+  it("puts what is too many for columns in one, each record once", () => {
+    const many = Array.from({ length: 12 }, (_, i) => visit(`v${i}`, { tags: [`t${i}`, "x"], hours: 1 }));
+    const r = about.result(part({ of: "hours", by: "paid", and: "tags", look: "table" }), "all", rows(many), NOW);
+    expect([r.across?.heads.length, r.across?.heads.at(-1), r.across?.cells[0]?.at(-1), r.across?.all]).toEqual([REPORT_LIMITS.groups, "Other (6)", 6, 12]);
+    expect(r.notes).toEqual(["Visit with several counts in each."]);
+  });
+  it("never adds up two currencies, along a row or down a column", () => {
+    const own = tablesOf('<script type="application/json" data-mini-tables>{"bills":{"one":"bill","title":"what","fields":{"what":"text!","amount":"number","currency":"choice: EUR | INR","paid":"yesno"}}}</script>');
+    const bills = reportTools(tools, REPORT_LIMITS, own);
+    const all = [["a", 5, "EUR", true], ["b", 100, "INR", true], ["c", 7, "EUR", false]].map(([id, amount, currency, paid]) => ({ id, createdAt: 1, updatedAt: 1, what: id, amount, currency, paid })) as unknown as AppRecord[];
+    const lines = (by: string, and: string) => { const r = bills.result({ table: "bills", of: "amount", by, and, look: "table" }, "all", () => all, NOW); return [bills.lines(r), r.notes]; };
+    expect(lines("paid", "currency")).toEqual([[["Paid", "EUR", "INR"], ["Yes", 5, 100], ["No", 7, ""], ["Total", 12, 100]], []]);
+    expect(lines("currency", "paid")).toEqual([[["Currency", "Yes", "No", "Total"], ["EUR", 5, 7, 12], ["INR", 100, "", 100]], []]);
+  });
+  it("is read back, and by a field that is gone it is split once", () => {
+    const read = (more: object) => about.read({ title: "x", span: "all", parts: [{ table: "visits", look: "table", by: "firm", ...more }] })?.parts[0];
+    expect(read({ and: "status" })).toEqual({ table: "visits", by: "firm", and: "status", look: "table" });
+    expect(read({ and: "@who" })).toMatchObject({ and: "@who" });
+    for (const and of ["gone", "firm", "day", 7]) expect(read({ and })).toEqual({ table: "visits", by: "firm", look: "table" });
+    // An earlier Mini knows nothing of the second split: what it reads is a table by the first.
+    expect(about.looks(part({ by: "firm" }))).toContain("table");
+  });
+});
+
+describe("archived records in a report", () => {
+  it("count unless the report leaves them out, and it says how many there are", () => {
+    const from = rows([visit("a", { hours: 2 }), tools.shelve(visit("b", { hours: 3 }), "Asha")]);
+    const p = part({ of: "hours" });
+    expect(about.result(p, "all", from, NOW).total).toBe(5);
+    expect(about.result(p, "all", from, NOW, true).total).toBe(2);
+    expect(about.archived({ title: "", span: "all", parts: [p, p] }, from)).toBe(1);
+    expect(about.read({ title: "x", span: "all", parts: [], without: true })).toEqual({ title: "x", span: "all", parts: [], without: true });
+    expect(about.read({ title: "x", span: "all", parts: [], without: "yes" })).not.toHaveProperty("without");
+  });
+});
+
 describe("a report as it was saved", () => {
   const saved = (parts: unknown[]) => about.read({ title: " My  report ", span: "week", parts });
 

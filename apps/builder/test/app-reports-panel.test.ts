@@ -131,6 +131,53 @@ describe("reports of an app one person uses", () => {
     expect(again.h.figures()).toEqual([["Total value", "150.5", "1 of 3 deals has no value."]]);
   });
 
+  it("are split twice as a table with a column for each, and kept that way", async () => {
+    const { h } = await alone([...THREE, [`tb:firms:f`, { id: "f", createdAt: 1, updatedAt: 1, name: "Harbor" }], deal("e", { firm: "f", value: 10 })]);
+    const table = () => [...h.dialog().querySelectorAll(".across tr")].map((r) => [...r.children].map((c) => c.textContent));
+    await h.open();
+    await h.press("New report");
+    h.name("Firms");
+    await h.press("Add a figure or chart");
+    h.choose("About", "Deals");
+    h.choose("Count", "Total value");
+    expect(h.select("And by")).toBeUndefined();
+    h.choose("Split by", "Firm");
+    expect([...h.select("And by").options].map((o) => o.textContent)).toEqual(["Nothing else", "Name", "Stage"]);
+    h.choose("And by", "Stage");
+    expect(table()).toEqual([["Firm", "New", "Won", "Total"], ["Harbor", "10", "", "10"], ["No firm", "100", "50.5", "150.5"], ["Total", "110", "50.5", "160.5"]]);
+    // The first split becomes the second one: that one is not kept beside itself.
+    h.choose("Split by", "Stage");
+    expect([h.select("And by").selectedOptions[0]?.textContent, h.bars().length]).toEqual(["Nothing else", 2]);
+    h.choose("And by", "Firm");
+    await h.press("Add");
+    await h.says("Total value by stage and firm");
+    await h.press("Save");
+    await h.says("Saved.");
+    expect(h.kept()[0]?.parts).toEqual([{ table: "deals", of: "value", by: "stage", and: "firm", look: "table" }]);
+    expect(table()[0]).toEqual(["Stage", "Harbor", "No firm", "Total"]);
+  });
+
+  it("say whether archived records count, only where there are some", async () => {
+    const { h } = await alone();
+    const old = () => [...(h.select("Archived")?.options ?? [])].map((o) => o.textContent);
+    await h.open();
+    expect(old()).toEqual([]);
+    (h.api().deals as unknown as { archive(id: string): void }).archive("a");
+    await wait(() => expect(old()).toEqual(["With archived (1)", "Without archived"]));
+    expect(h.figures()[1]?.slice(0, 2)).toEqual(["Total value", "150.5"]);
+    h.choose("Archived", "Without archived");
+    expect(h.figures()[1]?.slice(0, 2)).toEqual(["Total value", "50.5"]);
+    // One made from it starts that way, and stays that way.
+    await h.press("Make your own from this");
+    expect(h.select("Archived").selectedOptions[0]?.textContent).toBe("Without archived");
+    h.name("Open");
+    await h.press("Save");
+    await h.says("Saved.");
+    expect(h.kept()[0]).toMatchObject({ title: "Open", without: true });
+    h.choose("Report", "Overview");
+    expect(h.figures()[1]?.slice(0, 2)).toEqual(["Total value", "150.5"]);
+  });
+
   it("keep what somebody was making while the window is closed", async () => {
     const { p, h } = await alone();
     await h.open();
