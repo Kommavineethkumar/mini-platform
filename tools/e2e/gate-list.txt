@@ -323,3 +323,8 @@ advanced-server.e2e.mjs
 advanced-web.e2e.mjs
 # A stand-in for Claude Code in a project folder: 5 checks, about 12 seconds. Needs the packed Agent (`pnpm build`).
 advanced-agent-folder.e2e.mjs
+
+# Added 2026-12-30: "Dates from your apps" in Schedule beside Car and bike and Trips, in Mini's real shell: picked, shown on their days, gone
+# while an app is turned off and back when it is on, and opened in their own app. 3 of 3 checks, three runs against debug binaries
+# built from the same tree. About half a minute.
+dates-from-apps.e2e.mjs
