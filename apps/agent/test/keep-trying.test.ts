@@ -46,6 +46,26 @@ describe("a model that does not answer", () => {
     expect(r.run.attempts?.length).toBeLessThanOrEqual(30);
   });
 
+  it("gives the new reply alone when the line broke in the middle of the first ones, and keeps half a reply that nothing replaced", async () => {
+    const half = async function* (): AsyncGenerator<ModelChunk> { yield text("Half an ans"); throw new Error("connection reset"); };
+    const p = platform(undefined, () => []);
+    p.complete = async function* (req) { p.requests.push(req); yield* p.requests.length <= 2 ? half() : (async function* () { yield text("The whole answer."); yield done(); })(); };
+    const seen: string[] = [];
+    const emit = p.emit.bind(p);
+    p.emit = (e) => { if (e.type === "run") seen.push(e.run.segments.map((s) => (s.type === "text" ? s.text : s.type)).join("|")); emit(e); };
+    const { r } = await play(p);
+    expect(r.text).toBe("The whole answer.");
+    expect(r.run.segments.filter((s) => s.type === "text" || s.type === "notice")).toEqual([{ type: "text", text: "The whole answer." }]);
+    // until then the half stays in view, with why
+    expect(seen).toContain("Half an ans|notice");
+
+    const gone = platform(undefined, () => []);
+    gone.complete = async function* (req) { gone.requests.push(req); if (gone.requests.length > 1) down(); yield* half(); };
+    const lost = await play(gone);
+    expect(lost.r.run.status).toBe("error");
+    expect(lost.r.text).toContain("Half an ans");
+  });
+
   it("does not wait for a quota that is used up", async () => {
     const p = platform(readOnce, () => down("You exceeded your current quota, please check your plan and billing details", { status: 429 }));
     const { r, ms } = await play(p);

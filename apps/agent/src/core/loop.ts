@@ -2189,8 +2189,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let shrinkThresholdActive = false;
   let lastUsage: Usage | undefined;
 
+  /** Half a reply whose line broke, with the notice under it: shown until the next try has words of its own, which take its place. */
+  let halfReply: Run["segments"] = [];
+  const dropHalfReply = () => {
+    if (!halfReply.length) return;
+    run.segments = run.segments.filter((s) => !halfReply.includes(s));
+    halfReply = [];
+    saveRunSoon();
+  };
+
   const appendText = (delta: string) => {
     if (!delta) return;
+    dropHalfReply();
     if (!textSeg) {
       textSeg = { type: "text", text: "" };
       run.segments.push(textSeg);
@@ -5877,7 +5887,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         // A reply that a new message cut off says nothing about the pictures yet.
-        if (failure === undefined) { if (asm.done && !link.signal.aborted) { answeredWithout(); noteAnswered({ provider: activeProvider, model: activeModel }); } if (words) appendText(words.end()); break; }
+        if (failure === undefined) { if (asm.done && !link.signal.aborted) { dropHalfReply(); answeredWithout(); noteAnswered({ provider: activeProvider, model: activeModel }); } if (words) appendText(words.end()); break; }
         if (!signal?.aborted) drafts?.failAll();
         if (!workStarted && !signal?.aborted && leavePicturesOut(failure)) continue;
         // A last word that fails is not worth a wait: the run ends the way its limit ends it.
@@ -5908,7 +5918,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           textSeg = before.seg;
           thinkSeg = undefined;
         } else if (textSeg || thinkSeg) {
-          run.segments.push({ type: "notice", kind: "info", text: "The model stopped mid-reply. Trying again; the new reply replaces the partial one above." });
+          const notice: Run["segments"][number] = { type: "notice", kind: "info", text: "The model stopped mid-reply. Trying again; the new reply replaces the partial one above." };
+          run.segments.push(notice);
+          for (const s of [textSeg, thinkSeg, notice]) if (s) halfReply.push(s);
           textSeg = undefined;
           thinkSeg = undefined;
         }
