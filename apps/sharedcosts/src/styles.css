@@ -37,6 +37,9 @@ body { margin: 0; overflow: hidden; }
 /* The one question to a teammate, above everything that waits for its answer. */
 .who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); }
 .who h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+/* Where the answers stand on a card of their own, the card lines up with the ones under it. */
+.who:has(> .pays) { padding: 0; }
+.who:has(> .pays) > :is(h2, p) { padding-inline: var(--sp-3); }
 
 /* ---------------------------------------------------------------- lists */
 /* What can be done with an entry stays in sight, so no gap at the end asks what it is for. */
@@ -69,10 +72,11 @@ body { margin: 0; overflow: hidden; }
 .side .pays { gap: 0; }
 .pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
 .who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
-.side .pays > .pay { padding: var(--sp-15) var(--sp-3); }
+:is(.side, .who) .pays > .pay { padding: var(--sp-15) var(--sp-3); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* In the question to whoever got one, a narrow pane puts the buttons under the words. */
 .who .pay-who { flex: 1 1 12em; }
+@container page (max-width: 420px) { .who .pay-who { flex-basis: 100%; } }
 /* A question about a cost. While it is open it reads as strongly as the title. */
 .asks { color: var(--muted); overflow-wrap: anywhere; }
 .asks[data-open] { color: var(--ink); font-weight: var(--fw-medium); }
