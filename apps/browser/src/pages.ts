@@ -134,6 +134,8 @@ const pendingLoads = new Map<string, Set<symbol>>();
 const beginLoad = (id: string) => { const token = Symbol(); const pending = pendingLoads.get(id) ?? new Set<symbol>(); pending.add(token); pendingLoads.set(id, pending); return token; };
 const endLoad = (id: string, token: symbol) => { const pending = pendingLoads.get(id); pending?.delete(token); if (!pending?.size) pendingLoads.delete(id); };
 const creating = new Map<string, Promise<void>>();
+/** The page generation each of those began in: closing the tab's page meanwhile means that what is being made is thrown away. */
+const createdIn = new WeakMap<Promise<void>, number>();
 const closing = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
 const loads = new PageLoads();
@@ -1284,7 +1286,12 @@ export function ensurePage(tab: Tab): Promise<void> {
   if (holdIfProfileMissing(tab)) { if (pages.value[tab.id]?.wvId) void closePage(tab.id); return Promise.resolve(); }
   if (held(tab.id)) return Promise.resolve();
   const inflight = creating.get(tab.id);
-  if (inflight) return inflight;
+  if (inflight) {
+    if (createdIn.get(inflight) === epochOf(tab.id)) return inflight;
+    // The tab slept and woke while the engine was making its page, so that page will be let go: another one is made after it.
+    return inflight.catch(() => {}).then(() => { const fresh = findTab(tabs.value.tabs, tab.id); return fresh ? ensurePage(fresh) : undefined; });
+  }
+  const began = epochOf(tab.id);
   const p = (async () => {
     if (mode.value === "unknown") await resolveMode();
     await enginesSettled();
@@ -1320,6 +1327,7 @@ export function ensurePage(tab: Tab): Promise<void> {
     }
     await createNative(tab, target);
   })().finally(() => creating.delete(tab.id));
+  createdIn.set(p, began);
   creating.set(tab.id, p);
   return p;
 }

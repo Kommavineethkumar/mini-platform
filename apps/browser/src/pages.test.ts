@@ -1469,6 +1469,18 @@ describe("a tab used while its page is still being made", () => {
     expect(P.pages.value.a?.wvId).toBeUndefined();
   });
 
+  it("shows its page when it was put to sleep and opened again meanwhile", async () => {
+    const made = await making();
+    await open("b", "https://b.example/");
+    await P.sleepTab("a");
+    await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+    await flush();
+    made();
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    expect(P.pages.value.a?.wvId).not.toBe("late");
+    expect(wv.close).toHaveBeenCalledWith("late");
+  });
+
   it("asks the engine for the newest address when none was asked for yet", async () => {
     await open("a", "https://a.example/");
     expect(wv.create).not.toHaveBeenCalled();
