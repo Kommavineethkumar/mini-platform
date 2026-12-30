@@ -9,7 +9,9 @@ export const SANS = 'Helvetica, Arial, "Liberation Sans", sans-serif';
 /** Handwriting as each system has it, then a slanted book face: a plain `cursive` is a comic face on Windows. */
 export const SCRIPT = '"Snell Roundhand", "Savoye LET", "Segoe Script", "Apple Chancery", "URW Chancery L", Z003, "Lucida Handwriting", "Liberation Serif", "Times New Roman", serif';
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
-export const isRtl = (s: string): boolean => RTL.test(s);
+const isRtl = (s: string): boolean => RTL.test(s);
+/** Which way a line runs: the way of its first letter, as the box it was typed in (`dir="auto"`). A Hebrew name after English words stays after them. */
+export const runsRtl = (s: string): boolean => isRtl(/\p{L}/u.exec(s)?.[0] ?? "");
 /** Points to an em in a letter's picture: sharp at any size a form is printed. */
 const EM = 160, MAX_SIDE = 12_000;
 
@@ -49,7 +51,7 @@ function picture(text: string, advance: number): LetterPicture {
   const em = Math.min(EM, MAX_SIDE / (advance + 1.5)), pad = 0.6 * em, foot = 1.35 * em, ctx = sheet(advance * em + 2 * pad, 2 * em);
   ctx.font = `${em}px ${SANS}`;
   ctx.textAlign = "left";
-  ctx.direction = isRtl(text) ? "rtl" : "ltr";
+  ctx.direction = runsRtl(text) ? "rtl" : "ltr";
   ctx.fillText(text, pad, foot);
   const { width: W, height: H } = ctx.canvas, { data } = ctx.getImageData(0, 0, W, H);
   let x0 = W, y0 = H, x1 = -1, y1 = -1;
@@ -103,7 +105,7 @@ export function typedLook(name: string): Look | null {
   ctx = sheet(w, size * 2.2);
   ctx.font = font;
   ctx.textAlign = "left";
-  ctx.direction = isRtl(text) ? "rtl" : "ltr";
+  ctx.direction = runsRtl(text) ? "rtl" : "ltr";
   ctx.fillText(text, size * 0.6, size * 1.45);
   const { width: W, height: H } = ctx.canvas, { data } = ctx.getImageData(0, 0, W, H);
   let x0 = W, y0 = H, x1 = -1, y1 = -1;

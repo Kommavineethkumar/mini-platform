@@ -5,7 +5,7 @@ import type { JSX, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { Rotation } from "../core";
-import { isRtl } from "../fill/canvas";
+import { runsRtl } from "../fill/canvas";
 import { svgPath, type Dot } from "../fill/look";
 import { extent } from "../fill/items";
 import { BASE, LEAD } from "../fill/text";
@@ -197,7 +197,7 @@ function Note({ m, desk }: { m: NoteMark; desk: DrawDesk }) {
   return (
     <g>
       <path d={svgPath(card(b.x, b.y, b.w, b.h))} class="draw-paper" style={{ "--draw-paper": `var(--draw-wash-${m.colour})` } as JSX.CSSProperties} />
-      <g class="draw-words" style={{ fontSize: `${m.width}px` }}>{lines.map((l, i) => <text key={i} x={t.x} y={t.y + (BASE + i * LEAD) * t.size} {...(isRtl(l) ? { direction: "rtl", "text-anchor": "end" } : {})}>{l}</text>)}</g>
+      <g class="draw-words" style={{ fontSize: `${m.width}px` }}>{lines.map((l, i) => <text key={i} x={t.x} y={t.y + (BASE + i * LEAD) * t.size} {...(runsRtl(l) ? { direction: "rtl", "text-anchor": "end" } : {})}>{l}</text>)}</g>
     </g>
   );
 }
@@ -215,7 +215,7 @@ function Stop({ desk, m, k }: { desk: DrawDesk; m: Mark; k: number }) {
 function Writing({ desk, m, k }: { desk: DrawDesk; m: NoteMark; k: number }) {
   const el: RefObject<HTMLTextAreaElement> = useRef(null), b = boundsOf(m, desk.deps.measure);
   useLayoutEffect(() => { const e = el.current; if (e) { e.focus({ preventScroll: true }); e.setSelectionRange(e.value.length, e.value.length); } }, []);
-  return <textarea ref={el} class="draw-writing" aria-label="Note" placeholder="Write here" rows={1} spellcheck={false} value={m.text}
+  return <textarea ref={el} dir="auto" class="draw-writing" aria-label="Note" placeholder="Write here" rows={1} spellcheck={false} value={m.text}
     style={{ left: `${b.x * k}px`, top: `${b.y * k}px`, width: `${b.w * k}px`, height: `${b.h * k}px`, padding: `${PAD * k}px`, fontSize: `${m.width * k}px`, "--draw-paper": `var(--draw-wash-${m.colour})` } as JSX.CSSProperties}
     onPointerDown={(e) => e.stopPropagation()} onInput={(e) => desk.type(e.currentTarget.value)}
     onBlur={(e) => { if (!(e.relatedTarget as HTMLElement | null)?.closest(".draw-bar, .mini-menu")) desk.commit(); }} />;

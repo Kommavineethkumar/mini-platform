@@ -6,7 +6,7 @@ import { Icon } from "@mini/kit";
 import type { Rotation } from "../core";
 import type { PageBox } from "../view/layout";
 import type { Blank } from "./blanks";
-import { isRtl, measure, pngUrl } from "./canvas";
+import { runsRtl, measure, pngUrl } from "./canvas";
 import { blankId, wantsSign, type FillDesk } from "./desk";
 import { isPressed, type Field } from "./fields";
 import { extent, fitted, stretched, type Item, type TextItem } from "./items";
@@ -92,7 +92,7 @@ function Ink({ i }: { i: Item }) {
     return <g class="fill-words" style={{ fontSize: `${i.size}px` }}>{[...i.text].slice(0, i.cells.length).map((c, n) => { const cell = i.cells?.[n]; return cell && <text key={n} x={i.x + cell.x - from + cell.w / 2} y={i.y + BASE * i.size} text-anchor="middle">{c}</text>; })}</g>;
   }
   const { lines } = extent(i, measure);
-  return <g class="fill-words" style={{ fontSize: `${i.size}px` }}>{lines.map((l, n) => <text key={n} x={i.x} y={i.y + (BASE + n * LEAD) * i.size} {...(isRtl(l) ? { direction: "rtl", "text-anchor": "end" } : {})}>{l}</text>)}</g>;
+  return <g class="fill-words" style={{ fontSize: `${i.size}px` }}>{lines.map((l, n) => <text key={n} x={i.x} y={i.y + (BASE + n * LEAD) * i.size} {...(runsRtl(l) ? { direction: "rtl", "text-anchor": "end" } : {})}>{l}</text>)}</g>;
 }
 /** The picture's ink takes the colour of the pen, so it is seen on a dark page too. */
 function InkPicture({ i }: { i: Extract<Item, { kind: "sign" }> }) {
@@ -124,7 +124,7 @@ function FieldBox({ desk, f, style, k, onFocus, onBlur }: { desk: FillDesk; f: F
   const words = typeof v === "string" ? v : "", most = f.size ?? Math.min(12, f.h * 0.72);
   const size = f.lines ? f.size ?? sizeThatFits(words, { w: f.w - 4, h: f.h - 4 }, 12, measure) : f.size ? sizeThatFits(words, { w: f.w - 4, h: f.h + 4 }, most, measure) : sizeThatFits(words, { w: f.w - 4, h: f.h }, most, measure);
   const look: Style = { ...style, fontSize: `${size * k}px`, textAlign: f.align === 1 ? "center" : f.align === 2 ? "right" : "left", padding: `0 ${2 * k}px` };
-  if (f.kind === "choice" && f.editable) return <><input {...id} style={look} aria-label={label} disabled={off} value={words} list={`list-${f.id}`} onInput={(e) => desk.answer(f, e.currentTarget.value)} /><datalist id={`list-${f.id}`}>{f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</datalist></>;
+  if (f.kind === "choice" && f.editable) return <><input {...id} dir="auto" style={look} aria-label={label} disabled={off} value={words} list={`list-${f.id}`} onInput={(e) => desk.answer(f, e.currentTarget.value)} /><datalist id={`list-${f.id}`}>{f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</datalist></>;
   if (f.kind === "choice") {
     const now = Array.isArray(v) ? v : words ? [words] : [];
     return (
@@ -134,9 +134,9 @@ function FieldBox({ desk, f, style, k, onFocus, onBlur }: { desk: FillDesk; f: F
       </select>
     );
   }
-  if (f.lines) return <textarea {...id} style={{ ...look, lineHeight: LEAD, padding: `${2 * k}px` }} aria-label={label} readOnly={off} maxLength={f.most} value={words} onInput={(e) => desk.answer(f, e.currentTarget.value)} onKeyDown={(e) => offerKey(e)} />;
+  if (f.lines) return <textarea {...id} dir="auto" style={{ ...look, lineHeight: LEAD, padding: `${2 * k}px` }} aria-label={label} readOnly={off} maxLength={f.most} value={words} onInput={(e) => desk.answer(f, e.currentTarget.value)} onKeyDown={(e) => offerKey(e)} />;
   const cell = f.comb ? (f.w * k) / f.comb : 0;
-  return <input {...id} class={`fill-field${f.comb ? " comb" : ""}`} type={f.secret ? "password" : "text"} autocomplete="off" spellcheck={false} aria-label={label} readOnly={off} maxLength={f.most}
+  return <input {...id} dir="auto" class={`fill-field${f.comb ? " comb" : ""}`} type={f.secret ? "password" : "text"} autocomplete="off" spellcheck={false} aria-label={label} readOnly={off} maxLength={f.most}
     style={f.comb ? { ...look, fontSize: `${Math.min(size, f.h * 0.72) * k}px`, letterSpacing: `calc(${cell}px - 1ch)`, padding: `0 0 0 calc(${cell / 2}px - .5ch)`, backgroundSize: `${cell}px 100%` /* style-ok: the form's own squares, at the page's scale */ } : look} value={words}
     onInput={(e) => desk.answer(f, e.currentTarget.value)}
     onKeyDown={(e) => { if (offerKey(e)) return; if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); onward(e.currentTarget, e.shiftKey); } }} />;
@@ -211,7 +211,7 @@ function Typing({ desk, t, k, room, blanks }: { desk: FillDesk; t: TextItem; k: 
   return (
     <>
       {t.cells && !even && <svg class="fill-ink" viewBox={`${t.x} ${t.y} ${t.w} ${t.h}`} style={{ left: `${t.x * k}px`, top: `${t.y * k}px` }} width={t.w * k} height={t.h * k} aria-hidden="true">{next && <rect class="fill-next" x={t.x + next.x - (t.cells[0]?.x ?? 0)} y={t.y - 1} width={next.w} height={t.h + 2} />}<Ink i={t} /></svg>}
-      <textarea ref={el} class={`fill-typing${t.cells ? " comb" : ""}`} data-fill={t.id} data-gaps={t.cells && !even ? "" : undefined} rows={1} spellcheck={false} aria-label={t.label ? `Write: ${t.label}` : "Write here"} value={t.text}
+      <textarea ref={el} dir="auto" class={`fill-typing${t.cells ? " comb" : ""}`} data-fill={t.id} data-gaps={t.cells && !even ? "" : undefined} rows={1} spellcheck={false} aria-label={t.label ? `Write: ${t.label}` : "Write here"} value={t.text}
         style={{ left: `${t.x * k}px`, top: `${now.y * k}px`, width: `${w * k}px`, height: `${Math.max(size.h, now.w && !single ? t.h : 0, now.size * LEAD) * k}px`, fontSize: `${now.size * k}px`, whiteSpace: now.w && !t.cells ? "pre-wrap" : "pre", ...(even ? { letterSpacing: `calc(${cell}px - 1ch)`, paddingLeft: `calc(${cell / 2}px - .5ch)` /* style-ok: the page's own squares */ } : {}) }}
         onInput={(e) => desk.type(e.currentTarget.value)}
         onBlur={(e) => { const to = e.relatedTarget as HTMLElement | null; if (!to?.closest(".fill-tools, .fill-offers")) desk.commit(); }}
