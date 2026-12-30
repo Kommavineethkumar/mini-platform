@@ -1718,7 +1718,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "givefloor",
     name: "Give the floor",
-    sentence: "Whoever runs a live Creative session can hand the floor to one person, raised hands first, and that hand goes down by itself. Everyone sees a banner in that person's colour with how long they have had it. With the room quiet, floating reactions rest while they speak and rise together for them when they pass the floor back.",
+    sentence: "Whoever runs a live Creative session can hand the floor to one person, raised hands first, and that hand goes down. Everyone sees a banner in their colour with how long they have had it. With the room quiet, floating reactions rest while they speak and rise together for them when they pass the floor back.",
     where: "Creative, under the live bar of a running session",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsGiveFloor" },
   },
@@ -1811,7 +1811,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "wrapupcreative",
     name: "Wrap-up when a session ends",
-    sentence: "When a live Creative session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person with what they brought and the kudos they were given, what happens next ready to send to Builder or Canvas or copy as a checklist, and the board filling up again over time, to play or scrub through.",
+    sentence: "When a live Creative session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, kudos included, what happens next ready to send to Builder or Canvas or copy as a checklist, and the board filling up again over time, to play or scrub through.",
     where: "Creative, when a live session ends, and Wrap-up in the session's recap",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsWrapUp" },
   },
