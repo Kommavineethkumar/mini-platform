@@ -19,6 +19,40 @@ describe("a bank's file", () => {
       expect(read(lines(head, out, into), INR), head).toEqual({ rows: [["2025-04-01", 10_000_000, "Shop"]], left: ["in"] });
     }
   });
+  it("never takes what came in for money spent when a word or a letter says so, as banks in Germany and the Netherlands write it", () => {
+    const head = "Buchungstag;Valuta;Zahlungsempfänger;IBAN;Vorgang/Verwendungszweck;Währung;Umsatz", rows = (out: string, into: string) => `03.12.2026;03.12.2026;REWE;DE1;Einkauf;EUR;12,50;${out}\n01.12.2026;01.12.2026;Firma;DE2;Gehalt;EUR;3.000,00;${into}\n`;
+    for (const [last, out, into] of [["Soll/Haben", "S", "H"], ['" "', "S", "H"], ["Soll/Haben", "Soll", "Haben"]] as const) expect(read(`${head};${last}\n${rows(out, into)}`, EUR), last).toMatchObject({ rows: [["2026-12-03", 1250, "Einkauf"]], left: ["in"] });
+    const nl = '"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen"\n"20261203";"Albert Heijn";"NL1";"";"BA";"Af";"12,50";"Betaalautomaat";"Pas"\n"20261201";"Werkgever";"NL1";"NL2";"OV";"Bij";"3000,00";"Overschrijving";"Salaris"\n';
+    expect(read(nl, EUR)).toEqual({ rows: [["2026-12-03", 1250, "Albert Heijn"]], left: ["in"] });
+    const cn = "交易时间,交易对方,商品,收/支,金额(元),支付方式\n2026-12-03 10:00:00,美团,外卖订单,支出,¥12.50,零钱\n2026-12-01 10:00:00,张三,转账,收入,¥500.00,/\n";
+    expect(read(cn, { code: "CNY", scale: 2 })).toMatchObject({ rows: [["2026-12-03", 1250, expect.anything()]], left: ["in"] });
+    // A column of letters beside amounts with a minus, or one that means something else, decides nothing.
+    expect(read("Datum;Text;Betrag;Art\n03.12.2026;Laden;-12,50;S\n02.12.2026;Lohn;30,00;S\n", EUR)).toEqual({ rows: [["2026-12-03", 1250, "Laden"]], left: ["in"] });
+    expect(read("Datum;Text;Betrag;Art\n03.12.2026;Laden;12,50;S\n02.12.2026;Kino;30,00;K\n", EUR).rows).toHaveLength(2);
+  });
+  it("does not take what is left in the account for the amount", () => {
+    const text = "Umsatzanzeige;Datei erstellt am: 03.12.2026 10:00\nSaldo;1.234,56;EUR\n\nBuchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung\n03.12.2026;03.12.2026;REWE;Lastschrift;Einkauf;1.234,56;EUR;-12,50;EUR\n01.12.2026;01.12.2026;Firma;Gutschrift;Gehalt;1.247,06;EUR;3.000,00;EUR\n";
+    expect(read(text, EUR)).toEqual({ rows: [["2026-12-03", 1250, "Einkauf"]], left: ["in"] });
+  });
+  it("says what each payment was for, whatever the bank calls that column", () => {
+    expect(read('"Booking Date","Value Date","Partner Name",Type,"Payment Reference","Amount (EUR)"\n2026-12-03,2026-12-03,REWE,Presentment,,-12.50\n', EUR).rows).toEqual([["2026-12-03", 1250, "REWE"]]);
+    expect(read("date,title,amount\n2026-12-03,Padaria,12.50\n", { code: "BRL", scale: 2 }).rows).toEqual([["2026-12-03", 1250, "Padaria"]]);
+    expect(read("Bank Account,Date,Narrative,Debit Amount,Credit Amount,Balance,Categories\n123,03/12/2026,WOOLWORTHS,12.50,,100.00,POS\n", { code: "AUD", scale: 2 }).rows).toEqual([["2026-12-03", 1250, "WOOLWORTHS"]]);
+    expect(read("Trans. Date,Post Date,Description,Amount,Category\n12/13/2026,12/14/2026,TARGET,12.50,Merchandise\n", USD).rows).toEqual([["2026-12-13", 1250, "TARGET"]]);
+    // A name nobody told us: the column with the most to say, however short the first row of it is, so the next file reads the same.
+    expect(read("dateOp;label;category;amount;accountLabel\n2026-12-03;CB LIDL;Alimentation;-12,50;Mon compte\n2026-12-04;PRLV ELECTRICITE DE FRANCE;Maison;-80,00;Mon compte\n", EUR).rows).toEqual([["2026-12-03", 1250, "CB LIDL"], ["2026-12-04", 8000, "PRLV ELECTRICITE DE FRANCE"]]);
+    expect(read("2026-12-03,Shop,Card payment,-12.50\n2026-12-04,Electricity of the North,Card payment,-80.00\n", USD).rows).toEqual([["2026-12-03", 1250, "Shop"], ["2026-12-04", 8000, "Electricity of the North"]]);
+    expect(read("Data;Valuta;Descrizione;Dare;Avere\n03/12/2026;03/12/2026;ESSELUNGA;12,50;\n01/12/2026;01/12/2026;STIPENDIO;;3.000,00\n", EUR)).toEqual({ rows: [["2026-12-03", 1250, "ESSELUNGA"]], left: ["in"] });
+  });
+  it("knows a payment again when an earlier version took its words from another column, or found none", () => {
+    const file = readFile("Booking Date,Partner Name,Partner Iban,Type,Amount (EUR)\n2026-12-03,REWE,DE1,Card payment,-12.50\n2026-12-03,Kiosk,DE2,Card payment,-3.00\n2026-12-04,Bakery,DE3,Card payment,-3.00\n2026-12-05,Bus,DE4,Card payment,-2.00\n", EUR);
+    if ("help" in file) throw new Error(file.help);
+    const book = { cash: EUR, categories: [{ id: "other", name: "Other" }] } as unknown as Book;
+    const kept = (date: string, amount: number, what: string, x: Partial<Entry> = {}): Entry => ({ id: `${date}${amount}${what}`, date, amount, what, cat: "other", at: 0, from: "i_1", ...x });
+    const plan = planImport(file, [kept("2026-12-03", 1250, "Card payment"), kept("2026-12-03", 300, ""), kept("2026-12-04", 300, "Something else"), kept("2026-12-05", 200, "", { from: undefined })], book, []);
+    // The words of another payment say nothing, and neither does one the person typed without words.
+    expect([plan.known, plan.entries.map((e) => e.what)]).toEqual([2, ["Bakery", "Bus"]]);
+  });
   it("knows the short names of the columns", () => {
     const text = "Tran Date,CHQNO,PARTICULARS,DR,CR,BAL\n01-04-2025,,Salary,,90000.00,95000.00\n15-04-2025,000123,UPI/Shop,500.00,,94500.00\n";
     expect(read(text, INR)).toEqual({ rows: [["2025-04-15", 50_000, "UPI/Shop"]], left: ["in"] });

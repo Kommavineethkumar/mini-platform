@@ -23,6 +23,8 @@ export interface RawRow {
   currency: string;
   /** The bank's own id for this payment, with the account it is of. */
   ref?: string;
+  /** What else the row says, for an entry that was named by another column of it. */
+  others?: string[];
   /** Known already to be no spending. */
   skip?: LeftReason | undefined;
   /** Money that came in is a refund here, not income. */
