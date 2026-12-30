@@ -14,7 +14,7 @@ try {
  const timerHeading = (name) => frame.getByRole("region",{name:"Focus timer"}).getByRole("heading",{name});
  await check("saves and selects a custom preset",async()=>{
   await frame.getByText("Add or remove a length",{exact:true}).click();
-  await frame.getByLabel("Name",{exact:true}).fill("Writing");
+  await frame.getByLabel("Name (optional)",{exact:true}).fill("Writing");
   await frame.getByLabel("Minutes",{exact:true}).fill("35");
   await frame.getByRole("button",{name:"Save",exact:true}).click();
   await duration(35,"Writing").click();
@@ -31,7 +31,7 @@ try {
   await frame.getByRole("button",{name:"Pause"}).click();
   await frame.getByRole("button",{name:"Resume"}).click();
   await frame.getByRole("button",{name:"Finish early"}).click();
-  await frame.locator(".done").filter({hasText:/^Focused \d+ min on "Quiet work"\. Take a breath\.$/}).waitFor();
+  await frame.locator(".done").filter({hasText:/^Focused (\d+ min|under a minute) on "Quiet work"\. Take a breath\.$/}).waitFor();
  });
  await check("a second start is refused with readable text, not a 500",async()=>{
   // Another view starts a block a moment before this one's Start reaches the host: the worker's designed refusal
@@ -72,14 +72,19 @@ try {
   const token = (await (await fetch(`${t.host.url}/api/v1/apps/dev.mini.focus/token`,{method:"POST",headers:{Authorization:`Bearer ${shellToken}`}})).json()).token;
   const headers = {Authorization:`Bearer ${token}`,"Content-Type":"application/json"};
   const invoke = (action,input) => fetch(`${t.host.url}/api/v1/actions/invoke`,{method:"POST",headers,body:JSON.stringify({action,input})});
-  assert.equal((await invoke("focus.session.start.v1",{minutes:15,title:"Linked",linkedHourId:"hour-123"})).status,200);
+  // Capital opens the hour it is given only when it has it, so one is planned there first. The person's own shell does that, as Mini does.
+  await t.host.install?.("dev.mini.capital");
+  const planned = await fetch(`${t.host.url}/api/v1/actions/invoke`,{method:"POST",headers:{...headers,Authorization:`Bearer ${shellToken}`},body:JSON.stringify({action:"capital.hour.plan.v1",input:{intention:"Linked",category:"Learning",workMode:"human",date:new Date().toLocaleDateString("en-CA"),startTime:"09:00"}})});
+  assert.equal(planned.status,200,await planned.clone().text());
+  const hourId = JSON.stringify(await planned.json()).match(/"id":"([^"]+)"/)[1];
+  assert.equal((await invoke("focus.session.start.v1",{minutes:15,title:"Linked",linkedHourId:hourId})).status,200);
   const get = await fetch(`${t.host.url}/api/v1/cap/storage.kv/get`,{method:"POST",headers,body:JSON.stringify({key:"focus.session"})});
   const session=(await get.json()).value;
   session.endsAt=new Date(Date.now()-1000).toISOString();
   assert.equal((await fetch(`${t.host.url}/api/v1/cap/storage.kv/set`,{method:"POST",headers,body:JSON.stringify({key:"focus.session",value:session})})).status,200);
   await frame.getByRole("button",{name:"Close out hour in Capital"}).click();
-  await page.waitForFunction(()=>window.__shell.messages.some(m=>m.type === "openView" && m.params?.closeHourId === "hour-123"));
-  const message=await page.evaluate(()=>window.__shell.messages.find(m=>m.type === "openView" && m.params?.closeHourId === "hour-123"));
+  await page.waitForFunction((id)=>window.__shell.messages.some(m=>m.type === "openView" && m.params?.closeHourId === id),hourId);
+  const message=await page.evaluate((id)=>window.__shell.messages.find(m=>m.type === "openView" && m.params?.closeHourId === id),hourId);
   assert.equal(message.app,"dev.mini.capital");
   const target=await t.open(message.app,{params:message.params,w:320});
   await target.frame.getByLabel("What happened").waitFor();

@@ -4,8 +4,8 @@
 //
 //   MINI_E2E_BINARY=target/release/mini node tools/e2e/dashboard.e2e.mjs      (or: ... --binary target/release/mini)
 //
-// Console: the Agent is not installed here, so the Dashboard's inbox asks the host for agent.conversations.list.v1 and
-// agent.runs.list.v1 and gets 404 "not_found". That is the host's designed answer; those two requests are the only failed requests
+// Console: the Agent is not installed here, so the Dashboard's inbox asks the host for agent.conversations.list.v1,
+// agent.runs.list.v1 and agent.ready.v1 and gets 404 "not_found". That is the host's designed answer; those three requests are the only failed requests
 // allowed, they are checked by name, and their console lines are taken out of the error list. Anything else stays an error.
 import assert from "node:assert/strict";
 import { check as rawCheck, done, setup, snap } from "./lib.mjs";
@@ -43,8 +43,8 @@ const openDash = async (opts = {}) => {
   return { page, frame };
 };
 
-// What is on the grid: [{ kind, label }] in reading order.
-const tiles = (f) => f.locator(".grid section[data-id]").evaluateAll((els) => els.map((e) => ({ id: e.dataset.id, kind: e.dataset.kind, label: e.getAttribute("aria-label") })));
+// What is on the grid: [{ kind, label }] in reading order, without what is still fading out (`data-exit`, the kit's listMotion.ts).
+const tiles = (f) => f.locator(".grid section[data-id]").evaluateAll((els) => els.filter((e) => !e.closest("[data-exit]")).map((e) => ({ id: e.dataset.id, kind: e.dataset.kind, label: e.getAttribute("aria-label") })));
 const labels = async (f) => (await tiles(f)).map((x) => x.label.replace(/, (small|medium|large|extra large), \d+ of \d+(\. .*)?$/s, ""));
 const status = (f, re, timeout = 8000) => f.waitForFunction((src) => [...document.querySelectorAll("[aria-live]")].some((e) => new RegExp(src).test(e.textContent ?? "")), re.source, { timeout });
 const editMode = async (f, on) => {
@@ -53,6 +53,8 @@ const editMode = async (f, on) => {
   if (!on && inEdit) await f.getByRole("button", { name: "Done", exact: true }).click();
   await f.getByRole("button", { name: on ? "Done" : "Edit", exact: true }).waitFor();
 };
+/** What is needed less often waits behind More while the Dashboard is edited. */
+const more = async (f, name) => { await f.getByRole("toolbar", { name: "Edit dashboard" }).getByRole("button", { name: "More", exact: true }).click(); await f.getByRole("menuitem", { name }).click(); };
 const dialog = (f, name) => f.getByRole("dialog", { name });
 /** A failed check must not leave a dialog open over the next one. */
 const check = (name, fn) => rawCheck(name, async () => {
@@ -89,13 +91,13 @@ try {
     assert.ok(!/couldn.t|failed|error/i.test(text), `Pinned notes shows an error-like text: ${text}`);
   });
 
-  await check("the setup checklist starts at 1 of 4 and Quick links lists the shell's places", async () => {
-    await frame.getByText(/^[1-2] of 4 ready$/).waitFor();
+  await check("the setup checklist starts with nothing done and Quick links lists the shell's places", async () => {
+    await frame.getByRole("button", { name: /^Finish setting up\s*0 of \d done$/ }).waitFor();
     for (const n of ["Agent", "Library", "Requests", "Activity", "Map", "Settings"]) await frame.locator(".lk, [role=listitem]", { hasText: new RegExp(`^${n}$`) }).first().waitFor();
   });
 
   // ── Ask the Agent ─────────────────────────────────────────────────────────────────────────────────────────────
-  const ready = async () => Number(/(\d) of 4 ready/.exec(await renderedText(frame.locator("body")))?.[1] ?? NaN);
+  const ready = async () => Number(/(\d) of \d done/.exec(await renderedText(frame.locator("body")))?.[1] ?? NaN);
   await check("an empty question does nothing", async () => {
     const box = frame.getByPlaceholder("Ask the Agent, or write something down…");
     await box.press("Enter");
@@ -138,14 +140,17 @@ try {
       window.__seen = seen;
       new MutationObserver(() => { for (const e of document.querySelectorAll("[aria-live]")) if (e.textContent) seen.push(e.textContent); }).observe(document.body, { subtree: true, childList: true, characterData: true });
     });
-    await frame.getByRole("button", { name: "What needs my attention today?" }).click();
+    // A new Mini suggests other questions than one in use, and the first of those shows what the Agent can do instead of asking it.
+    await frame.getByRole("group", { name: "Suggestions" }).getByRole("button").last().click();
     await frame.waitForFunction(() => window.__seen.some((x) => /Asking the Agent/.test(x)), null, { timeout: 8000 });
     const seen = await frame.evaluate(() => window.__seen);
     assert.ok(!seen.some((x) => /isn.t installed|Couldn.t reach/.test(x)), `unexpected refusal: ${seen.join(" | ")}`);
+    // The answer comes in a panel beside the Dashboard. Closed again, the Dashboard has the whole width, as before.
+    await page.getByRole("button", { name: "Close agent panel" }).first().click();
   });
 
   await check("the setup checklist can be dismissed, and stays dismissed after a reload", async () => {
-    await frame.getByRole("button", { name: "Dismiss setup" }).click();
+    await frame.getByRole("button", { name: "Hide this card" }).click();
     await frame.getByText("Finish setting up").waitFor({ state: "detached" });
     await reopen();
     assert.equal(await frame.getByText("Finish setting up").count(), 0);
@@ -175,20 +180,17 @@ try {
     await until(async () => (await labels(frame)).includes("Clock and date"), "the Clock tile on the grid");
   });
 
-  await check("a tile can be resized with its size buttons, and the choice is announced", async () => {
-    await frame.getByRole("button", { name: "Size S", exact: true }).first().waitFor();
-    const tile = frame.locator(".grid section[data-id]", { hasText: "Clock and date" });
-    await tile.getByRole("button", { name: "Size S", exact: true }).click();
-    await status(frame, /Clock and date, size S\./);
-    assert.equal(await tile.getByRole("button", { name: "Size S", exact: true }).getAttribute("aria-pressed"), "true");
-    await tile.getByRole("button", { name: "Size M", exact: true }).click();
-    assert.equal(await tile.getByRole("button", { name: "Size M", exact: true }).getAttribute("aria-pressed"), "true");
-  });
-
-  await check("Edit widget opens a panel with size, theme and tint; a tint is applied and Reset look undoes it", async () => {
+  await check("Edit widget opens a panel with size, theme and tint; the size is announced, a tint is applied and Reset look undoes it", async () => {
     await frame.getByRole("button", { name: "Edit widget Clock and date", exact: true }).click();
-    const panel = frame.getByTestId("edit-widget");
+    const panel = frame.getByTestId("edit-widget"), size = (s) => panel.getByRole("tablist", { name: "Size" }).getByRole("tab", { name: s, exact: true });
     await panel.waitFor();
+    await size("M").click();
+    await status(frame, /Clock and date: size M\./);
+    assert.equal(await size("M").getAttribute("aria-selected"), "true");
+    await size("S").click();
+    await status(frame, /Clock and date: size S\./);
+    assert.equal(await size("S").getAttribute("aria-selected"), "true");
+    await panel.getByRole("button", { name: "More look options" }).click();
     await panel.getByRole("radio", { name: "Green" }).click();
     await status(frame, /Clock and date: green tint\./);
     assert.equal(await panel.getByRole("radio", { name: "Green" }).getAttribute("aria-checked"), "true");
@@ -218,7 +220,7 @@ try {
   // ── Build a widget ──────────────────────────────────────────────────────────────────────────────────────────
   await check("Build widget: pick a read-only action, run it, see its output, show it as a list, name it, add it", async () => {
     await editMode(frame, true);
-    await frame.getByRole("button", { name: "Build widget", exact: true }).click();
+    await more(frame, "Build widget…");
     const d = dialog(frame, "Build a widget");
     await d.waitFor();
     await d.getByPlaceholder("Search actions").fill("notes.list");
@@ -249,7 +251,7 @@ try {
   });
   await check("Build widget reports a missing choice instead of adding an empty tile", async () => {
     await editMode(frame, true);
-    await frame.getByRole("button", { name: "Build widget", exact: true }).click();
+    await more(frame, "Build widget…");
     const d = dialog(frame, "Build a widget");
     await d.waitFor();
     const before = (await labels(frame)).length;
@@ -265,7 +267,7 @@ try {
   // ── Export, import, reset, layouts ───────────────────────────────────────────────────────────────────────────
   let exported = "";
   await check("Export shows the dashboard as JSON with its widgets", async () => {
-    await frame.getByRole("button", { name: "Export or import", exact: true }).click();
+    await more(frame, "Export or import…");
     const d = dialog(frame, "Export or import");
     await d.waitFor();
     exported = await d.getByRole("textbox", { name: "Dashboard JSON" }).inputValue();
@@ -280,7 +282,7 @@ try {
 
   await check("Import refuses text that is not a dashboard, with a reason, and does not change anything", async () => {
     const before = await labels(frame);
-    await frame.getByRole("button", { name: "Export or import", exact: true }).click();
+    await more(frame, "Export or import…");
     const d = dialog(frame, "Export or import");
     await d.getByRole("tab", { name: "Import" }).click();
     const replace = d.getByRole("button", { name: "Replace my dashboard" });
@@ -299,13 +301,13 @@ try {
 
   await check("Reset asks first; Keep my dashboard changes nothing; Use the default puts the default back", async () => {
     const before = await labels(frame);
-    await frame.getByRole("button", { name: "Reset", exact: true }).click();
+    await more(frame, "Reset…");
     let d = dialog(frame, "Start over with the default dashboard?");
     await d.waitFor();
     await d.getByRole("button", { name: "Keep my dashboard" }).click();
     await d.waitFor({ state: "detached" });
     assert.deepEqual(await labels(frame), before);
-    await frame.getByRole("button", { name: "Reset", exact: true }).click();
+    await more(frame, "Reset…");
     d = dialog(frame, "Start over with the default dashboard?");
     await d.getByRole("button", { name: "Use the default" }).click();
     await d.waitFor({ state: "detached" });
@@ -315,7 +317,7 @@ try {
   });
 
   await check("Import of the earlier export brings the built widget and the clock back", async () => {
-    await frame.getByRole("button", { name: "Export or import", exact: true }).click();
+    await more(frame, "Export or import…");
     const d = dialog(frame, "Export or import");
     await d.getByRole("tab", { name: "Import" }).click();
     await d.getByRole("textbox", { name: /paste it here/i }).fill(exported);
@@ -327,7 +329,7 @@ try {
   });
 
   await check("a layout preset replaces the arrangement (Minimal), and Default brings the standard one back", async () => {
-    await frame.getByRole("button", { name: "Layouts", exact: true }).click();
+    await more(frame, "Layouts…");
     let d = dialog(frame, "Choose a layout");
     await d.waitFor();
     await d.getByRole("button", { name: "Use the Minimal layout" }).click();
@@ -336,7 +338,7 @@ try {
     assert.equal(min.length, 3, `Minimal should be 3 tiles, got ${min}`);
     assert.ok(!min.includes("My notes list"));
     await snap(page, "dashboard-minimal");
-    await frame.getByRole("button", { name: "Layouts", exact: true }).click();
+    await more(frame, "Layouts…");
     d = dialog(frame, "Choose a layout");
     await d.getByRole("button", { name: "Use the Default layout" }).click();
     await d.waitFor({ state: "detached" });
@@ -345,7 +347,7 @@ try {
 
   await check("Add Today and Bots adds the briefing cards to the current arrangement", async () => {
     const before = await labels(frame);
-    await frame.getByRole("button", { name: "Layouts", exact: true }).click();
+    await more(frame, "Layouts…");
     const d = dialog(frame, "Choose a layout");
     await d.getByRole("button", { name: "Add Today and Bots" }).click();
     await d.waitFor({ state: "detached" });
@@ -369,11 +371,11 @@ try {
   });
 
   // ── Console ──────────────────────────────────────────────────────────────────────────────────────────────────
-  await check("the only failed requests were the Agent's two lists, answered 404 because the Agent is not installed", async () => {
+  await check("the only failed requests were the three to the Agent, answered 404 because the Agent is not installed", async () => {
     assert.ok(failed.length > 0, "expected the inbox asks to be refused");
     for (const f of failed) {
       assert.equal(f.status, 404, `${f.status} ${f.url} ${f.body}`);
-      assert.match(f.body, /"action":"agent\.(conversations|runs)\.list\.v1"/, `unexpected failed request ${f.url} ${f.body}`);
+      assert.match(f.body, /"action":"agent\.((conversations|runs)\.list|ready)\.v1"/, `unexpected failed request ${f.url} ${f.body}`);
     }
     // Those requests also log one console error each: drop exactly that many, keep everything else.
     let drop = failed.length;
@@ -382,4 +384,5 @@ try {
 } finally {
   await t.close();
 }
-done(t.errors);
+// Chrome's notes on the shell page's own stylesheet preload, and on focus in a frame of another origin, say nothing about the Dashboard.
+done(t.errors.filter((e) => !/preload|focus-without-user-activation/.test(e)));

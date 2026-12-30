@@ -96,11 +96,11 @@ try {
     const { value } = await kv("get", { key: "focus.session" });
     await kv("set", { key: "focus.session", value: { ...value, endsAt: new Date(Date.now() - 500).toISOString() } });
     await lookAgain(frame);
-    await button(frame, "Mark done on Board").waitFor();
+    await button(frame, "Mark done in Board").waitFor();
     await button(frame, "Keep going").waitFor();
     assert.equal(await frame.locator(".planned").count(), 0, "the plan waits for the answer");
     await snap(page, "finished-light");
-    await tabTo(/^Mark done on Board/); await press("Enter");
+    await tabTo(/^Mark done in Board/); await press("Enter");
     await frame.locator(".task-after", { hasText: "Moved to Done on Board." }).waitFor();
     assert.equal(await columnOf(announce), 0);
     await frame.locator(".planned .next-say", { hasText: "Focus time" }).waitFor();
@@ -109,7 +109,7 @@ try {
     await press("Enter");
     await frame.locator(".task-after", { hasText: "Moved back to Doing." }).waitFor();
     assert.notEqual(await columnOf(announce), 0);
-    await tabTo(/^Mark done on Board/); await press("Enter");
+    await tabTo(/^Mark done in Board/); await press("Enter");
     await frame.locator(".task-after", { hasText: "Moved to Done on Board." }).waitFor();
   });
 
