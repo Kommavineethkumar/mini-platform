@@ -876,7 +876,7 @@ describe("Canvas in a team workspace", () => {
     } finally { net.resume(); }
   });
 
-  it("does not select or duplicate again when the SDK queues the exact shared duplicate", async () => {
+  it("selects a duplicate that waits for a connection, so that the next one goes on from it", async () => {
     const asha = await teammate(), first = "asha1:1";
     await asha.update(first, rect());
     const driver = net.driver;
@@ -899,10 +899,13 @@ describe("Canvas in a team workspace", () => {
       const before = net.log.length;
       await key("d", { ctrlKey: true });
       await waitFor(() => expect(attempts).toBe(1));
-      await tick(120);
-      expect(peerOf(asha, "usr_me")?.selection).toEqual([first]);
+      await waitFor(() => { const s = peerOf(asha, "usr_me")?.selection; expect(s).toHaveLength(1); expect(s).not.toEqual([first]); });
+      const copy = peerOf(asha, "usr_me")?.selection;
+      expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
       await key("d", { ctrlKey: true });
-      expect(attempts).toBe(1);
+      await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 3 shapes, 1 selected"));
+      await waitFor(() => expect(peerOf(asha, "usr_me")?.selection).not.toEqual(copy));
+      expect(attempts).toBeGreaterThan(1);
       expect(asha.entries()).toHaveLength(1);
       expect(net.log).toHaveLength(before);
     } finally { spy.mockRestore(); }

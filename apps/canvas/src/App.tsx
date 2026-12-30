@@ -1324,11 +1324,9 @@ export function App() {
     fromSource(selected, ids);
     void saving.then(receipt => {
       settle();
-      if (receipt === "confirmed" && roomRef.current === board && edits.current === edit && boardEpoch.current === epoch &&
-          selRef.current === selected && mode.current.kind === "idle" && ids.every(id => {
-            const entry = board.get(id);
-            return entry && !entry.pending && entry.seq > 0;
-          })) { lastCopy.current = last; setSelection(ids); }
+      // Without a connection the copies wait here to be sent, and are the person's to go on with; what was refused is not on the board.
+      if (receipt !== "not-started" && roomRef.current === board && edits.current === edit && boardEpoch.current === epoch &&
+          selRef.current === selected && mode.current.kind === "idle" && ids.every(id => board.get(id))) { lastCopy.current = last; setSelection(ids); }
     }, settle);
   };
   /** Put a frame round the selection (framing.ts), as one undo step, and open its name for typing. */
