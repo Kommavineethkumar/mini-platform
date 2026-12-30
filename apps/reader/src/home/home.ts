@@ -24,7 +24,7 @@ function weigh(v: PdfHome | Moved): number {
   if (n === undefined) { n = JSON.stringify(v).replace(/[^\0-\x7f]/g, "...").length + 1; weights.set(v, n); }
   return n;
 }
-const within = <T extends PdfHome | Moved>(all: readonly T[], most: number): T[] => { let left = most; return all.filter((x) => (left -= weigh(x)) >= 0); };
+const within = <T extends PdfHome | Moved>(all: readonly T[], most: number): T[] => { let left = most; return all.filter((x) => { left -= weigh(x); return left >= 0; }); };
 const MAX_PATH = 900;
 
 /** The page of the web a PDF came from. */
