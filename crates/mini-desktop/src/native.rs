@@ -1675,12 +1675,12 @@ impl Native {
             return None;
         }
         for page in self.registry.ids_in_window(id) {
-            let _ = self.close(&page);
+            let _ = self.close_with_view(&page);
         }
         // Pages the registry does not know (a create that gave up) still go with their window.
         let stray: Vec<String> = self.children.iter().filter(|(_, c)| c.window == id).map(|(page, _)| page.clone()).collect();
         for page in stray {
-            let _ = self.close(&page);
+            let _ = self.close_with_view(&page);
         }
         let mut ctx = self.windows.remove(id)?;
         self.bridges.forget(id);

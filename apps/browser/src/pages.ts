@@ -3189,6 +3189,17 @@ function leaveQuestions(tabId: string, from: string, to: string) {
   dropTabPrompts(tabId, (p) => !same || p.kind === "auth" || p.kind === "dialog");
 }
 
+/** The view that had page `wvId` has closed: its tab is free at once, without waiting for that view to stop renewing its hold. */
+async function viewGone(wvId: string): Promise<void> {
+  const freed = await updateOwners((o) => {
+    const tabId = Object.keys(o).find((id) => o[id]?.wvId === wvId);
+    if (!tabId || held(tabId)) return undefined;
+    delete o[tabId];
+    return o;
+  });
+  if (freed) await ownershipBeat();
+}
+
 function onEvent(e: WebviewEvent) {
   const tabId = wvToTab.get(e.id);
   if (!tabId) {
@@ -3198,6 +3209,7 @@ function onEvent(e: WebviewEvent) {
       handleMuteState(e.id, e);
       return;
     }
+    if (e.event === "closed" && e.reason === "view_closed") void viewGone(e.id).catch(() => {});
     if (pendingCreates && earlyEvents.size < 128) earlyEvents.set(e.id, [...(earlyEvents.get(e.id) ?? []).slice(-63), e]);
     return;
   }

@@ -1625,7 +1625,7 @@ impl Engines {
             }
         }
         for (id, app) in self.chromium.ids_for_instance(view_instance) {
-            if self.chromium.close(&id, &app, Some(view_instance)).await.is_ok() {
+            if self.chromium.close_with_view(&id, &app, view_instance).await.is_ok() {
                 closed += 1;
             }
         }

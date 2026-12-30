@@ -1910,10 +1910,15 @@ impl Chromium {
     }
 
     pub async fn close(&self, id: &str, app: &str, instance: Option<&str>) -> MiniResult<()> {
-        self.close_page(id, app, instance, false).await
+        self.close_page(id, app, instance, false, json!({})).await
     }
 
-    async fn close_page(&self, id: &str, app: &str, instance: Option<&str>, revoke: bool) -> MiniResult<()> {
+    /// The view that showed the page has closed, or its window: another view of the app may have the page's tab now.
+    pub(super) async fn close_with_view(&self, id: &str, app: &str, instance: &str) -> MiniResult<()> {
+        self.close_page(id, app, Some(instance), false, json!({ "reason": "view_closed" })).await
+    }
+
+    async fn close_page(&self, id: &str, app: &str, instance: Option<&str>, revoke: bool, said: Value) -> MiniResult<()> {
         let t = self.tab_of(id, app)?;
         let gen = if revoke { t.owner_gen } else { t.owner_snapshot(instance)? };
         let _guard = t.stream_lock.lock().await;
@@ -1931,7 +1936,7 @@ impl Chromium {
             let _ = b.cdp.send("Target.closeTarget", json!({ "targetId": t.target }), None).await;
             b.touch();
         }
-        self.page_event(app, id, "closed", json!({}));
+        self.page_event(app, id, "closed", said);
         Ok(())
     }
 
@@ -1939,7 +1944,7 @@ impl Chromium {
     pub async fn close_owner(&self, app: &str) -> usize {
         let ids = self.ids_for(app, None);
         for id in &ids {
-            let _ = self.close_page(id, app, None, true).await;
+            let _ = self.close_page(id, app, None, true, json!({})).await;
         }
         ids.len()
     }

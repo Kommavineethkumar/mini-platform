@@ -2139,6 +2139,20 @@ describe("multi-tab ownership lifecycle regressions", () => {
     expect(P.pages.value.t1).toBeUndefined();
   });
 
+  it("shows a tab again at once when the window that had it closes", async () => {
+    await open("t1", "https://mine.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    store.set("browser.owners", { ...(store.get("browser.owners") as Owners), t2: { instance: "pop_win_1.v1", at: Date.now(), wvId: "wv_there" } });
+    await open("t2", "https://held.example/");
+    await vi.waitFor(() => expect(P.pages.value.t2?.elsewhere).toBe(true));
+    emit({ type: "webview.event", id: "wv_there", event: "closed" });
+    await flush();
+    expect(P.pages.value.t2?.elsewhere, "a page put to sleep there is still that window's").toBe(true);
+    emit({ type: "webview.event", id: "wv_there", event: "closed", reason: "view_closed" });
+    await vi.waitFor(() => expect(P.pages.value.t2?.wvId).toBeTruthy());
+    expect(P.pages.value.t2?.elsewhere).toBeFalsy();
+  });
+
   it("recovers via takePage ('Show it here') after another view held the tab", async () => {
     store.set("browser.owners", { t2: { instance: "other-view", at: Date.now(), wvId: "wv_other" } });
     await open("t2", "https://held.example/");

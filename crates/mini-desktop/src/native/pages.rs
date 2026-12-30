@@ -443,7 +443,7 @@ impl Native {
     /// Close every native page owned by a shell view instance that just closed.
     pub fn close_pages_for_instance(&mut self, view_instance: &str) {
         for id in self.registry.ids_for_instance(view_instance) {
-            let _ = self.close(&id);
+            let _ = self.close_with_view(&id);
         }
     }
 
@@ -455,6 +455,15 @@ impl Native {
     }
 
     pub(super) fn close(&mut self, id: &str) -> MiniResult<()> {
+        self.close_saying(id, Value::Null)
+    }
+
+    /// The view that showed the page has closed, or its window: another view of the app may have the page's tab now.
+    pub(super) fn close_with_view(&mut self, id: &str) -> MiniResult<()> {
+        self.close_saying(id, json!({ "reason": "view_closed" }))
+    }
+
+    fn close_saying(&mut self, id: &str, said: Value) -> MiniResult<()> {
         self.close_inspectors_for_page(id);
         // Whatever the page was waiting for is answered (dismissed, denied, cancelled) before it goes.
         self.shared.drop_page(id);
@@ -480,7 +489,7 @@ impl Native {
         #[cfg(not(target_os = "linux"))]
         drop(removed);
         if let Some(e) = entry {
-            Emitter { sink: self.sink.clone(), app_id: e.app_id, id: id.to_string() }.emit("closed", Value::Null);
+            Emitter { sink: self.sink.clone(), app_id: e.app_id, id: id.to_string() }.emit("closed", said);
         }
         Ok(())
     }

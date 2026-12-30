@@ -18,7 +18,7 @@ import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
 import { startCloseTimer } from "./closeTiming";
-import { canPlace } from "./core/ownership";
+import { canPlace, ownerOf } from "./core/ownership";
 import { keepsTime, nextReturn } from "./core/snooze";
 import { canCloseDuplicates, duplicatesToClose, type DuplicatePick } from "./core/sameTabs";
 import { closePage, hidePageNow, navigate, owners, preconnectUrl, restoreScrollOnLoad, scrollOf, sleepTab, waitingScroll } from "./pages";
@@ -757,7 +757,9 @@ export async function copyAndToast(text: string, done: string, failed: string, c
 
 
 // Split and pop-out are deliberate moves; passive and Shell layout hand-offs do not ask for this feedback.
-const explicitMoveParams = (id: string, from = viewInstance()) => ({ tabId: id, adoptFrom: from, moveTab: true, reportMissingMove: true });
+/** The Browser view that shows the tab's page: this one, one beside it, or one in another window. */
+const holderOf = (id: string) => ownerOf(owners.peek(), id, Date.now()) ?? viewInstance();
+const explicitMoveParams = (id: string, from = holderOf(id)) => ({ tabId: id, adoptFrom: from, moveTab: true, reportMissingMove: true });
 
 export async function splitTab(id: string) {
   openBrowserView({ view: "main", slot: "pane", newInstance: true, params: explicitMoveParams(id) });
@@ -776,6 +778,9 @@ export function newTabInSplit(): void {
   openBrowserView({ view: "main", slot: "pane", newInstance: true, undoName: "New tab" });
 }
 export function windowTab(id: string) {
+  const holder = holderOf(id);
+  // It is in a window of its own already: that one comes to the front, where a second one would only say so.
+  if (holder?.startsWith("pop_") && holder !== viewInstance()) { openBrowserView({ view: "main", params: { tabId: id, routedTo: holder }, instance: holder }); return; }
   openBrowserView({ view: "main", slot: "window", newInstance: true, params: explicitMoveParams(id) });
 }
 

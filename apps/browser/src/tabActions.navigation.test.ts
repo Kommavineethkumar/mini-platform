@@ -59,6 +59,16 @@ it("reports a missing explicit split or pop-out without changing the move target
   ]);
 });
 
+it("opens a tab in a window of its own from the view that shows it, and brings that window forward when it has one", async () => {
+  const show = vi.spyOn(browser, "openBrowserView").mockImplementation(() => {});
+  const id = await openTab("https://moved.example/", { activate: false });
+  const held = (instance: string) => { owners.value = { [id]: { at: Date.now(), instance } }; };
+  held("beside"); windowTab(id);
+  expect(show.mock.lastCall?.[0]).toMatchObject({ slot: "window", params: { tabId: id, adoptFrom: "beside", moveTab: true } });
+  held("pop_win_2.v1"); windowTab(id);
+  expect(show.mock.lastCall?.[0]).toEqual({ view: "main", params: { tabId: id, routedTo: "pop_win_2.v1" }, instance: "pop_win_2.v1" });
+});
+
 it("prefers the local tab after a close even when a different pane was more recently active", async () => {
   const local = await openTab("https://local.example/");
   const remote = await openTab("https://remote.example/");
