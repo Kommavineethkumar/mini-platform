@@ -1,6 +1,6 @@
 // See what you changed (Labs, `labsChanges`): which lines of a file differ from how it was when it was opened, as parts a
 // mark can stand for, and what putting one back does to the lines. Lines in, lines out: no view, nothing stored.
-import { diffLines } from "../diff";
+import { diffLines, held } from "../diff";
 
 export type ChangeKind = "added" | "changed" | "removed";
 /**
@@ -57,27 +57,6 @@ export function changesBetween(a: readonly string[], b: readonly string[]): Chan
 }
 
 const kindOf = (c: Pick<Change, "was" | "wasTo" | "now" | "nowTo">): ChangeKind => (c.wasTo < c.was ? "added" : c.nowTo < c.now ? "removed" : "changed");
-
-/** The lines that stand exactly once on both sides between `head` and the ends, in an order both keep, as pairs of places from 0. */
-function held(a: readonly string[], b: readonly string[], head: number, aEnd: number, bEnd: number): [number, number][] {
-  const once = new Map<string, number>();
-  for (let x = head; x < aEnd; x++) { const l = a[x] ?? ""; if (l.trim()) once.set(l, once.has(l) ? -1 : x); }
-  const here = new Map<string, number>();
-  for (let y = head; y < bEnd; y++) { const l = b[y] ?? ""; if (l.trim() && (once.get(l) ?? -1) >= 0) here.set(l, here.has(l) ? -1 : y); }
-  // The longest run of pairs that go down on both sides (`here` keeps the order of `b`).
-  const pairs: { x: number; y: number; prev: number }[] = [], tops: number[] = [];
-  for (const [l, y] of here) {
-    const x = once.get(l) ?? -1;
-    if (y < 0 || x < 0) continue;
-    let lo = 0, hi = tops.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if ((pairs[tops[mid] ?? 0]?.x ?? 0) < x) lo = mid + 1; else hi = mid; }
-    pairs.push({ x, y, prev: lo ? tops[lo - 1] ?? -1 : -1 });
-    tops[lo] = pairs.length - 1;
-  }
-  const out: [number, number][] = [];
-  for (let k = tops[tops.length - 1] ?? -1; k >= 0;) { const p = pairs[k]; if (!p) break; out.push([p.x, p.y]); k = p.prev; }
-  return out.reverse();
-}
 
 const some = (n: number): string => `${n} ${n === 1 ? "line" : "lines"}`;
 const span = (from: number, to: number): string => (from === to ? `Line ${from}` : `Lines ${from}–${to}`);

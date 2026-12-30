@@ -121,3 +121,15 @@ describe("lineChanges", () => {
     expect(lineChanges("a\nb\nc\n", "a\nx\nc\nd\n")).toEqual([{ from: 1, to: 3, insert: "\nx" }, { from: 5, to: 5, insert: "\nd" }]);
   });
 });
+
+it("keeps edits near both ends of a very long file small", () => {
+  const a = numbered(20_000), b = [...a];
+  b.splice(19_990, 1, "changed at the end"); b.splice(3, 0, "new at the top");
+  const rows = diffLines(a.join("\n"), b.join("\n"));
+  expect(diffStats(rows)).toEqual({ added: 2, removed: 1 });
+  expect(rows.filter((r) => r.kind !== "add").map((r) => (r as { text: string }).text)).toEqual(a);
+  expect(rows.filter((r) => r.kind !== "del").map((r) => (r as { text: string }).text)).toEqual(b);
+  // Nothing to hold on to: all removed, all added, as ever.
+  const x = Array.from({ length: 3000 }, (_, i) => `x${i}`), y = Array.from({ length: 3000 }, (_, i) => `y${i}`);
+  expect(diffStats(diffLines(x.join("\n"), y.join("\n")))).toEqual({ added: 3000, removed: 3000 });
+});

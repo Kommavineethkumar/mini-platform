@@ -7,12 +7,13 @@ export type DiffRow = LineRow | { kind: "gap"; count: number; /** The lines them
 
 export const splitLines = (text: string): string[] => text.split(/\r\n?|\n/);
 
-/** Above this many cell comparisons the changed middle is shown as "all removed, all added" instead of being aligned. */
+/** Above this many cell comparisons a part is shown as "all removed, all added" instead of being aligned. */
 const MAX_CELLS = 4_000_000;
 
 /**
  * Every line of both sides in order, marked unchanged, added or removed. The common start and end are skipped first, so
- * the usual case (a few edits in a long file) only aligns the part that changed.
+ * the usual case (a few edits in a long file) only aligns the part that changed. Where even that is too much at once, as with an
+ * edit near each end of a long file, lines that are in both exactly once hold the two together, and only what lies between is aligned.
  */
 export function diffLines(before: string, after: string): LineRow[] {
   const a = splitLines(before), b = splitLines(after);
@@ -23,21 +24,33 @@ export function diffLines(before: string, after: string): LineRow[] {
   const rows: LineRow[] = [];
   for (let i = 0; i < head; i++) rows.push({ kind: "ctx", a: i + 1, b: i + 1, text: a[i] });
 
-  const n = a.length - head - tail, m = b.length - head - tail;
-  let i = 0, j = 0;
-  const del = () => { rows.push({ kind: "del", a: head + i + 1, text: a[head + i] }); i++; };
-  const add = () => { rows.push({ kind: "add", b: head + j + 1, text: b[head + j] }); j++; };
-  if (n * m > MAX_CELLS) { while (i < n) del(); while (j < m) add(); }
-  else {
+  let i = head, j = head, left = MAX_CELLS;
+  const ctx = () => { rows.push({ kind: "ctx", a: i + 1, b: j + 1, text: a[i] }); i++; j++; };
+  const del = () => { rows.push({ kind: "del", a: i + 1, text: a[i] }); i++; };
+  const add = () => { rows.push({ kind: "add", b: j + 1, text: b[j] }); j++; };
+  /** The two sides from (i, j) up to (x1, y1). */
+  const align = (x1: number, y1: number) => {
+    const x0 = i, y0 = j, n = x1 - x0, m = y1 - y0;
+    if (n * m > left) { while (i < x1) del(); while (j < y1) add(); return; }
+    left -= n * m;
     // Longest common subsequence, filled from the end so the walk below goes forward. n*m is bounded, so the shorter side is under 2,000 lines and fits 16 bits.
     const w = m + 1, t = new Uint16Array((n + 1) * w);
-    for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) t[x * w + y] = a[head + x] === b[head + y] ? t[(x + 1) * w + y + 1] + 1 : Math.max(t[(x + 1) * w + y], t[x * w + y + 1]);
-    while (i < n || j < m) {
-      if (i < n && j < m && a[head + i] === b[head + j]) { rows.push({ kind: "ctx", a: head + i + 1, b: head + j + 1, text: a[head + i] }); i++; j++; }
-      else if (i < n && (j === m || t[(i + 1) * w + j] >= t[i * w + j + 1])) del(); // removals before additions, as in a patch
+    for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) t[x * w + y] = a[x0 + x] === b[y0 + y] ? t[(x + 1) * w + y + 1] + 1 : Math.max(t[(x + 1) * w + y], t[x * w + y + 1]);
+    while (i < x1 || j < y1) {
+      if (i < x1 && j < y1 && a[i] === b[j]) ctx();
+      else if (i < x1 && (j === y1 || t[(i - x0 + 1) * w + j - y0] >= t[(i - x0) * w + j - y0 + 1])) del(); // removals before additions, as in a patch
       else add();
     }
+  };
+  const aEnd = a.length - tail, bEnd = b.length - tail;
+  if ((aEnd - head) * (bEnd - head) > MAX_CELLS) for (const [x, y] of held(a, b, head, aEnd, bEnd)) {
+    while (i < x && j < y && a[i] === b[j]) ctx();
+    let same = 0;
+    while (x - same > i && y - same > j && a[x - same - 1] === b[y - same - 1]) same++;
+    align(x - same, y - same);
+    while (i <= x) ctx();
   }
+  align(aEnd, bEnd);
   for (let k = tail; k > 0; k--) rows.push({ kind: "ctx", a: a.length - k + 1, b: b.length - k + 1, text: a[a.length - k] });
   return rows;
 }
@@ -69,6 +82,27 @@ export function lineChanges(before: string, after: string): { from: number; to: 
   }
   shut();
   return out;
+}
+
+/** The lines that stand exactly once on both sides between `head` and the ends, in an order both keep, as pairs of places from 0. */
+export function held(a: readonly string[], b: readonly string[], head: number, aEnd: number, bEnd: number): [number, number][] {
+  const once = new Map<string, number>();
+  for (let x = head; x < aEnd; x++) { const l = a[x] ?? ""; if (l.trim()) once.set(l, once.has(l) ? -1 : x); }
+  const here = new Map<string, number>();
+  for (let y = head; y < bEnd; y++) { const l = b[y] ?? ""; if (l.trim() && (once.get(l) ?? -1) >= 0) here.set(l, here.has(l) ? -1 : y); }
+  // The longest run of pairs that go down on both sides (`here` keeps the order of `b`).
+  const pairs: { x: number; y: number; prev: number }[] = [], tops: number[] = [];
+  for (const [l, y] of here) {
+    const x = once.get(l) ?? -1;
+    if (y < 0 || x < 0) continue;
+    let lo = 0, hi = tops.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if ((pairs[tops[mid] ?? 0]?.x ?? 0) < x) lo = mid + 1; else hi = mid; }
+    pairs.push({ x, y, prev: lo ? tops[lo - 1] ?? -1 : -1 });
+    tops[lo] = pairs.length - 1;
+  }
+  const out: [number, number][] = [];
+  for (let k = tops[tops.length - 1] ?? -1; k >= 0;) { const p = pairs[k]; if (!p) break; out.push([p.x, p.y]); k = p.prev; }
+  return out.reverse();
 }
 
 export function diffStats(rows: DiffRow[]): { added: number; removed: number } {
