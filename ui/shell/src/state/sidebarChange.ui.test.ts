@@ -13,7 +13,7 @@ let reads = 0;
 vi.setConfig({ testTimeout: 30_000 }); // the shell's state is loaded afresh
 beforeEach(() => { vi.resetModules(); reads = 0; });
 
-async function start() {
+async function start(on: string[] = []) {
   (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(`${HOST}/`);
   (window as unknown as Record<string, unknown>).__MINI__ = { token: "shell-token", hostUrl: HOST };
   vi.stubGlobal("fetch", async (u: string | URL | Request) => {
@@ -25,6 +25,7 @@ async function start() {
   const store = await import("./store");
   const sb = await import("./sidebar");
   store.contexts.value = { active: { workspace: "w" }, accounts: [], local: [{ id: "w", name: "W" }] } as never;
+  store.apps.value = on.map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [], views: [{ id: "main" }] } })) as never;
   sb.seedSidebar({ entries: [row("a", 0), row("b", 1), row("c", 2), other] }, "w");
   sb.wireSidebar();
   store.boot.value = { state: "ready" } as never;
@@ -50,4 +51,30 @@ it("reads the list when a row that moved is not one it has", async () => {
   w.change({ entries: [], ids: [], places: { missed: 4 } });
   await vi.waitFor(() => expect(w.sb.sidebarEntries.value.map((e) => e.id)).toEqual(["read"]));
   expect(reads).toBe(1);
+});
+
+it("keeps a tab that was just snoozed where it went while the Browser and other apps say other things", async () => {
+  const w = await start([APP, other.appId]);
+  const until = Date.now() + 3_600_000;
+  const b = () => w.sb.entries.value.find((e) => e.id === "b")?.snoozedUntil;
+  w.sb.snoozeOptimistically(row("b", 1) as never, until);
+  expect(b()).toBe(until);
+  w.change({ appId: other.appId, entries: [{ ...other, title: "Another word" }] });
+  w.change({ entries: [{ ...row("c", 2), title: "Loaded" }] });
+  expect(b()).toBe(until);
+  // The Browser has it: from now on its own word counts, a tab that is taken back out too.
+  w.change({ entries: [{ ...row("b", 1), snoozedUntil: until + 1 }] });
+  expect(b()).toBe(until + 1);
+  w.change({ entries: [row("b", 1)] });
+  expect(b()).toBeUndefined();
+});
+
+it("shows a tab again whose snooze the Browser never took", async () => {
+  const w = await start([APP]);
+  vi.useFakeTimers();
+  try {
+    w.sb.snoozeOptimistically(row("b", 1) as never, Date.now() + 3_600_000);
+    vi.advanceTimersByTime(w.sb.SNOOZE_ANSWER_MS);
+    expect(w.sb.entries.value.find((e) => e.id === "b")?.snoozedUntil).toBeUndefined();
+  } finally { vi.useRealTimers(); }
 });

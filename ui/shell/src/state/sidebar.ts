@@ -122,6 +122,22 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 // An unrelated app can publish while the Browser is still processing a close.
 const closing = new Map<string, { timeout: ReturnType<typeof setTimeout>; openedAt?: number }>();
 const snoozed = signal<Record<string, number>>({});
+const snoozing = new Map<string, ReturnType<typeof setTimeout>>();
+/** An app has this long to put a snoozed row where it goes (as long as it has to answer, frame/sidebar/commands.ts). */
+export const SNOOZE_ANSWER_MS = 5000;
+/** Rows whose snooze is told by the app now, refused, or gone with the row. */
+function unsnooze(keys: readonly string[]) {
+  const had = keys.filter((k) => k in snoozed.peek());
+  for (const k of keys) { clearTimeout(snoozing.get(k)); snoozing.delete(k); }
+  if (had.length) snoozed.value = Object.fromEntries(Object.entries(snoozed.peek()).filter(([k]) => !had.includes(k)));
+}
+/** The rows are new, whoever's word they are: a snooze its app has not got to yet stays as the person left it. */
+function settleSnoozes(rows: readonly SbEntry[]) {
+  const waiting = new Set(Object.keys(snoozed.peek()));
+  if (!waiting.size) return;
+  for (const e of rows) if (!e.snoozedUntil) waiting.delete(keyOf(e));
+  unsnooze([...waiting]);
+}
 
 let seq = 0;
 let rowsWorkspace: string | undefined;
@@ -165,7 +181,7 @@ export async function refreshSidebar() {
     batch(() => {
       sidebarEntries.value = next;
       if (hidden.peek().size) hidden.value = new Set(closing.keys());
-      if (Object.keys(snoozed.peek()).length) snoozed.value = {};
+      settleSnoozes(next);
     });
   } catch (e) {
     if (my === seq) console.warn("[mini] could not load sidebar entries", e);
@@ -237,7 +253,7 @@ function resetRows(workspace: string | undefined, rows?: SbEntry[]) {
   batch(() => {
     sidebarEntries.value = rows ?? cached ?? [];
     hidden.value = new Set();
-    snoozed.value = {};
+    unsnooze([...snoozing.keys()]);
     sidebarLoaded.value = hasSnapshot || cached !== undefined;
   });
 }
@@ -437,7 +453,12 @@ export function showKept(e: SbEntry) {
   next.delete(key);
   hidden.value = next;
 }
-export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
+export function snoozeOptimistically(e: SbEntry, until: number) {
+  const key = keyOf(e);
+  clearTimeout(snoozing.get(key));
+  snoozing.set(key, setTimeout(() => unsnooze([key]), SNOOZE_ANSWER_MS));
+  snoozed.value = { ...snoozed.value, [key]: until };
+}
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);
 
 // ---------------------------------------------------------------- lens (per app)
@@ -654,7 +675,7 @@ function applySidebarDelta(ev: MiniEvent): boolean {
     if (clearedClosing.length || (hidden.peek().size && !closing.size)) {
       hidden.value = new Set(closing.keys());
     }
-    if (Object.keys(snoozed.peek()).length) snoozed.value = {};
+    settleSnoozes(next);
   });
   return true;
 }
