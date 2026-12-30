@@ -498,3 +498,10 @@ it("takes changes to one trip back newest first, and makes them again", async ()
   for (const [i, u] of undos.entries()) { again.unshift(await turn(u)); expect(await all()).toEqual(stands[stands.length - 2 - i]); }
   for (const [i, u] of again.entries()) { await turn(u); expect(await all()).toEqual(stands[i + 1]); }
 });
+
+it("a list asked for by a word it does not know is refused, not answered with the trips ahead", async () => {
+  await run("trips.add.v1", { name: "Lisbon", from: "2020-03-01", to: "2020-03-04" });
+  await expect(run("trips.list.v1", { filter: "old" as never })).rejects.toMatchObject({ code: "invalid_input", message: "“filter” is ahead, past or all." });
+  // Left out, empty or null, it is both.
+  for (const filter of [undefined, null, "", "past"]) expect((await run("trips.list.v1", { filter: filter as never })).trips.map((t) => t.name), String(filter)).toEqual(["Lisbon"]);
+});

@@ -274,7 +274,8 @@ function answers(i: Extract<StartFrom, { from: "questions" }>, trip: TripRow, c:
 export default defineWorker<Actions>({
   async "trips.list.v1"(input, ctx) {
     const day = today(), [all, gone] = await Promise.all([readTrips(ctx), readGone(ctx)]);
-    const rows = all.map((t) => rowOf(t, day)).sort(compareTrips), first = rows[0], filter = input?.filter ?? "all";
+    const rows = all.map((t) => rowOf(t, day)).sort(compareTrips), first = rows[0], filter = input?.filter || "all";
+    if (!["ahead", "past", "all"].includes(filter)) throw problem("“filter” is ahead, past or all.");
     const main = first && isAhead(first) ? glimpse(first, await readOne(ctx, first.id), day, teamsOf(all).get(first.id)) : null;
     return {
       today: day, trips: rows.filter((r) => filter === "all" || (r.status === "past") === (filter === "past")),
