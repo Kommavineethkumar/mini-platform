@@ -1805,6 +1805,50 @@ describe("a lost load event does not leave the spinner spinning", () => {
   });
 });
 
+describe("a page caught in its own script", () => {
+  const opened = async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  };
+  const waited = () => vi.advanceTimersByTimeAsync(P.HUNG_AFTER_MS + P.HUNG_ANSWER_MS + 50);
+  afterEach(() => { vi.useRealTimers(); wv.eval.mockImplementation(async () => ({})); });
+
+  it.each(["navigate", "reload"] as const)("gives the tab a new page when %s brings nothing and the page does not answer", async (op) => {
+    await opened();
+    wv.eval.mockImplementation(() => new Promise(() => {}));
+    if (op === "navigate") await P.navigate("a", "https://b.example/"); else await P.control("a", "reload");
+    await waited();
+    expect(wv.close).toHaveBeenCalledWith("wv1");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv2"));
+    expect(wv.create).toHaveBeenLastCalledWith(expect.objectContaining({ url: op === "navigate" ? "https://b.example/" : "https://a.example/" }));
+  });
+
+  it("leaves a page alone that answers while the next site is slow, also when it answers with a refusal", async () => {
+    await opened();
+    await P.navigate("a", "https://slow.example/");
+    await waited();
+    wv.eval.mockImplementation(async () => { throw new Error("A message of the page is open."); });
+    await P.navigate("a", "https://slow.example/2");
+    await waited();
+    expect(P.pages.value.a).toMatchObject({ wvId: "wv1", loading: true });
+  });
+
+  it("leaves a page alone whose next page has begun, and one that was stopped", async () => {
+    await opened();
+    wv.eval.mockImplementation(() => new Promise(() => {}));
+    await P.navigate("a", "https://b.example/");
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://b.example/" });
+    emit({ type: "webview.event", id: "wv1", event: "loading", url: "https://b.example/" });
+    await waited();
+    await P.navigate("a", "https://c.example/");
+    await P.control("a", "stop");
+    await waited();
+    expect(P.pages.value.a?.wvId).toBe("wv1");
+  });
+});
+
 describe("the Browser's own pop-ups over its native page", () => {
   it("puts a still of the page in place and hides the view before telling the shell, then shows it again", async () => {
     const Sh = await import("./shell");

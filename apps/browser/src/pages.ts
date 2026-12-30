@@ -2340,6 +2340,27 @@ export function startPageEffects() {
 /** The engine's own word that an address did not open ("Could not open <address>: net::ERR_CONNECTION_REFUSED"). */
 const ADDRESS_FAILED = /\bERR_[A-Z_]+$/;
 
+/** A page this long without a sign of the load it was asked for is asked whether it is still there. */
+export const HUNG_AFTER_MS = 3000;
+/** Long for a page at work, short for a person who waits. */
+export const HUNG_ANSWER_MS = 2000;
+/**
+ * A page caught in its own script answers nothing, and no engine takes it away: a new address, Reload and Back all wait for that page
+ * to be done with, for ever. So where the load asked for did not begin and the page does not answer, a new page takes the tab, at the
+ * tab's address. A site that is slow to answer is no such case: the old page still does.
+ */
+function leaveIfHung(tabId: string, wvId: string, pending: symbol) {
+  const waits = () => pages.value[tabId]?.wvId === wvId && !!pendingLoads.get(wvId)?.has(pending);
+  setTimeout(async () => {
+    if (!waits() || !answersScripts(tabId)) return;
+    // Any answer will do, a refusal too: a page that shows a message is there, and waits for the person.
+    if (await Promise.race([evalIn(tabId, "1").then(() => true, () => true), sleep(HUNG_ANSWER_MS).then(() => false)]) || !waits()) return;
+    await closePage(tabId);
+    const tab = tabs.value.tabs.find((t) => t.id === tabId);
+    if (tab && !tab.sleeping) await ensurePage(tab);
+  }, HUNG_AFTER_MS);
+}
+
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
@@ -2384,6 +2405,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     loadBegan.set(tabId, Date.now());
     const loadVer = loads.begin(tabId);
     const pending = beginLoad(info.wvId);
+    leaveIfHung(tabId, info.wvId, pending);
     try {
       const result = await wv.navigate(info.wvId, url);
       if (result?.navigated === false || result?.loading === false) endLoad(info.wvId, pending);
@@ -2725,6 +2747,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
       return;
     }
     const pending = beginLoad(info.wvId);
+    leaveIfHung(tabId, info.wvId, pending);
     // The note of a page that did not open goes with that page, and comes back when there is nowhere to go.
     const { failed, failedEngine } = info;
     setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined, failed: undefined, failedEngine: undefined });
