@@ -348,7 +348,7 @@ function asText() {
   const s = study(), all = mostSaid(s), decided = allIdeas(s).filter(made);
   return [s.ask, `${count(doneIn(s), "interview")}, ${dateWords(today())}`, ...all.flatMap((f) => ["", `${f.what} (${ofAll(f)})`, ...(f.more ? [f.more] : []), ...quotesOf(f).slice(0, 2).map((n) => `- "${n.said}"`), ...ideasOf(f).filter((i) => !made(i)).map((i) => `- An idea: ${i.idea}`)]), ...(decided.length ? ["", "What we decided", ...decided.map((i) => `- ${i.idea}: ${made(i)}${i.why ? `. ${i.why}` : ""}`)] : [])].join("\n");
 }
-$("tell").addEventListener("click", () => copyText("Copy as text", asText()));
+$("tell").addEventListener("click", () => copyText("Copy as text", asText));
 const newStudy = (then) => edit("studies", { given: { people: 5, lead: me() }, ...(then && { title: "First, what do you want to find out?", why: "Write it as a question. The interviews go under it." }), then: (s) => { save("study", s.id); show("talks"); then?.(s); } });
 const newFinding = (then, why = "Say it as one sentence that somebody outside your team understands.") => edit("findings", { given: { study: study().id }, why, then });
 const newIdea = (f) => edit("ideas", { given: { finding: f.id }, title: "An idea", why: `For: ${f.what}` });

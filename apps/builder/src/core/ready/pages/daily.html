@@ -185,7 +185,7 @@ $("more").addEventListener("click", () => { most += 100; redraw(); });
 for (const id of ["first", "add-branch"]) $(id).addEventListener("click", () => edit("branches"));
 $("copy-week").addEventListener("click", () => {
   const dates = week(shown), all = branches();
-  copyText("The week as text", [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...all.map((b) => { const days = dates.map((d) => dayOfBranch(b, d)).filter(Boolean), gone = dates.filter((d) => isMissing(b, d)); return line(`${b.name}: ${said(sum(days.map(took)))}`, gone.length && `missing: ${gone.map((d) => asDate(d).toLocaleDateString(undefined, { weekday: "short" })).join(", ")}`); }),
+  copyText("The week as text", () => [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...all.map((b) => { const days = dates.map((d) => dayOfBranch(b, d)).filter(Boolean), gone = dates.filter((d) => isMissing(b, d)); return line(`${b.name}: ${said(sum(days.map(took)))}`, gone.length && `missing: ${gone.map((d) => asDate(d).toLocaleDateString(undefined, { weekday: "short" })).join(", ")}`); }),
     `All: ${said(sum(all.flatMap((b) => dates.map((d) => took(dayOfBranch(b, d))))))}`, ...all.flatMap((b) => dates.map((d) => dayOfBranch(b, d)).filter((d) => d?.note).map((d) => `- ${b.name}, ${dateWords(d.day)}: ${d.note}`))].join("\n"));
 });
 function openRecord(table, r) { const b = table === "days" ? TABLES.branches.get(r.branch) : r; if (b) see(b); }

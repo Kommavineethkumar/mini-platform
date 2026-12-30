@@ -250,11 +250,11 @@ $("before").addEventListener("click", () => { shown = addDays(shown, -7); redraw
 $("after").addEventListener("click", () => { shown = addDays(shown, 7); redraw(); });
 $("copy-hours").addEventListener("click", () => {
   const { dates, all, crews } = hoursTable();
-  copyText("The hours as text", [`${where ? siteName(where) : "All sites"}, ${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...crews.map((c) => `${c.name}: ${tell(hoursOf(c.all))} h (${dates.filter((d) => c.all.some((e) => e.day === d)).map((d) => `${asDate(d).toLocaleDateString(undefined, { weekday: "short" })} ${tell(hoursOf(c.all.filter((e) => e.day === d)))}`).join(", ")})`), `All: ${tell(hoursOf(all))} h`].join("\n"));
+  copyText("The hours as text", () => [`${where ? siteName(where) : "All sites"}, ${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...crews.map((c) => `${c.name}: ${tell(hoursOf(c.all))} h (${dates.filter((d) => c.all.some((e) => e.day === d)).map((d) => `${asDate(d).toLocaleDateString(undefined, { weekday: "short" })} ${tell(hoursOf(c.all.filter((e) => e.day === d)))}`).join(", ")})`), `All: ${tell(hoursOf(all))} h`].join("\n"));
 });
 $("copy-week").addEventListener("click", () => {
   const s = here(), days = [6, 5, 4, 3, 2, 1, 0].map((n) => inDays(-n)).filter((d) => entriesOn(s.id, d).length || cameOn(s.id, d).length);
-  copyText("The last 7 days as text", [s.site, ...days.flatMap((d) => { const on = entriesOn(s.id, d), came = cameOn(s.id, d); return ["", line(dateWords(d), force(on), [...new Set(on.map((e) => e.weather).filter(Boolean))].join(", ")), ...on.map((e) => `- ${e.crew}: ${line(e.did, isHeld(e) && `held up by ${e.held.toLowerCase()}${e.lost ? `, ${tell(e.lost)} h each` : ""}`, e.photos?.length && count(e.photos.length, "photo")) || "on site"}`), ...(came.length ? [`- Came: ${came.map((n) => [n.what, n.amount].filter(Boolean).join(", ")).join("; ")}`] : [])]; })].join("\n"));
+  copyText("The last 7 days as text", () => [s.site, ...days.flatMap((d) => { const on = entriesOn(s.id, d), came = cameOn(s.id, d); return ["", line(dateWords(d), force(on), [...new Set(on.map((e) => e.weather).filter(Boolean))].join(", ")), ...on.map((e) => `- ${e.crew}: ${line(e.did, isHeld(e) && `held up by ${e.held.toLowerCase()}${e.lost ? `, ${tell(e.lost)} h each` : ""}`, e.photos?.length && count(e.photos.length, "photo")) || "on site"}`), ...(came.length ? [`- Came: ${came.map((n) => [n.what, n.amount].filter(Boolean).join(", ")).join("; ")}`] : [])]; })].join("\n"));
 });
 function openRecord(table, r) { if (table === "needs") { show("needs"); return; } see(table === "sites" ? r.id : r.site); }
 let last = today();

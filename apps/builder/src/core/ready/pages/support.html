@@ -438,7 +438,7 @@ function recap() {
     x.quick !== null && `Half of them had a first reply within ${long(x.quick)}${x.was === null ? "" : ` (${long(x.was)} the week before)`}.`,
     ...(x.topics.length ? ["", "What they were about, in 4 weeks", ...x.topics.map((t) => `- ${t.topic}: ${t.now}, ${moved(t.now, t.before)}`)] : []), ...(most.length ? ["", "Answers used most", ...most.map(({ a, times }) => `- ${a.title}: ${times}`)] : [])].filter((l) => l !== false).join("\n");
 }
-$("recap").addEventListener("click", () => copyText("For the weekly meeting", recap()));
+$("recap").addEventListener("click", () => copyText("For the weekly meeting", recap));
 
 // ---- Moving about ----
 function openRequest(id) {

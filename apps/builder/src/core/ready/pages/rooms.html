@@ -330,7 +330,7 @@ $("again").addEventListener("click", () => {
 });
 $("copy-week").addEventListener("click", () => {
   const dates = week();
-  copyText("The week as text", [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...rooms().flatMap((r) => ["", r.name, ...dates.flatMap((d) => { const some = usesOf(r.id).filter((u) => dayIs(u) === d).sort(byStart); return some.length ? [`${dateWords(d)}: ${some.map((u) => `${times(u)} ${u.what}${u.who ? `, ${u.who}` : ""}`).join("; ")}`] : []; })])].join("\n"));
+  copyText("The week as text", () => [`${dateWords(dates[0])} to ${dateWords(dates[6])}`, ...rooms().flatMap((r) => ["", r.name, ...dates.flatMap((d) => { const some = usesOf(r.id).filter((u) => dayIs(u) === d).sort(byStart); return some.length ? [`${dateWords(d)}: ${some.map((u) => `${times(u)} ${u.what}${u.who ? `, ${u.who}` : ""}`).join("; ")}`] : []; })])].join("\n"));
 });
 function openRecord(table, r) {
   if (table === "uses") day = dayIs(r);

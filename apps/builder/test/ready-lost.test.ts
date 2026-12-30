@@ -14,6 +14,7 @@ import hotel from "../src/core/ready/pages/hotel";
 import jobs from "../src/core/ready/pages/jobs";
 import oncall from "../src/core/ready/pages/oncall";
 import roadmap from "../src/core/ready/pages/roadmap";
+import rooms from "../src/core/ready/pages/rooms";
 import { openApp } from "./smokeRun";
 
 type Row = Record<string, unknown> & { id: string; demo?: boolean };
@@ -268,3 +269,13 @@ it("Mood calendar: whoever writes over midnight writes on about the same day", a
     });
   } finally { vi.useRealTimers(); }
 });
+
+it.each([["Rooms", rooms, "#copy-week", "uses"], ["Product roadmap", roadmap, "#copy-map", "items"]] as const)("%s: copying as text reads each list once, however many rooms or ideas there are", (_name, page, press, table) => use(page, async (by) => {
+  const list = by.kept[table] as Kept, all = list.all;
+  let read = 0;
+  Object.defineProperty(by.kept, table, { value: { ...list, all: () => { read++; return all(); } } });
+  (by.win.document.querySelector(press) as unknown as HTMLElement).click();
+  await drawn();
+  expect((by.win.document.querySelector("#copy-text") as unknown as HTMLTextAreaElement).value).toContain("\n");
+  expect(read).toBeLessThanOrEqual(2);
+}));

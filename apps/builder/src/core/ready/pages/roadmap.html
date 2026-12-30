@@ -398,7 +398,7 @@ $("new-item").addEventListener("click", () => edit("items", { then: (i) => openI
 $("first").addEventListener("click", planRelease);
 $("plan").addEventListener("click", planRelease);
 $("find").addEventListener("input", redraw);
-$("copy-map").addEventListener("click", () => copyText("Our roadmap", mapText() || "Nothing is planned yet."));
+$("copy-map").addEventListener("click", () => copyText("Our roadmap", () => mapText() || "Nothing is planned yet."));
 
 // ---- Examples ----
 // They show until the person adds a first record of their own, and are never saved.

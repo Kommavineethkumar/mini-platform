@@ -308,7 +308,7 @@ function asText() {
   return ["The next courses", ...free.map((s) => { const p = placesOf(s); return `- ${line(called(s), dateWords(dayIn(s)), times(s), s.where, p.left ? `${count(p.left, "place")} free` : "full, with a waiting list")}`; })].join("\n");
 }
 $("which").addEventListener("change", (e) => { which = e.target.value; save("which", which); redraw(); });
-$("tell").addEventListener("click", () => copyText("Copy as text", asText()));
+$("tell").addEventListener("click", () => copyText("Copy as text", asText));
 $("new").addEventListener("click", () => newDate(which || undefined));
 $("first").addEventListener("click", () => newDate());
 
