@@ -245,9 +245,9 @@ function CatalogCard({ e, isNew, here, zone }: { e: CatEntry; isNew?: boolean; /
   // With no sample to draw, a picture would only say the name and the description a second time: the card is dragged by its name.
   const drawn = !!e.preview || e.builtinId === "countdown";
   return (
-    <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${isNew ? ", new" : ""}${here ? ", on your dashboard" : ""}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}. Press Enter to add it.`}
+    <article class="cat-card" role="listitem" tabIndex={0} aria-label={`${e.title}, ${e.appName}${isNew ? ", new" : ""}${here ? ", on your dashboard" : ""}${ok ? "" : e.kind === "library" ? ", not installed" : ", not available on the Dashboard"}.${ok ? " Press Enter to add it." : e.kind === "library" ? " Press Enter for install options." : ""}`}
       data-entry={e.key} data-ok={ok ? "1" : "no"}
-      onKeyDown={(ev) => { if (ev.key === "Enter" && ev.target === ev.currentTarget) { ev.preventDefault(); add(); } }}>
+      onKeyDown={(ev) => { if (ev.key === "Enter" && ev.target === ev.currentTarget && !ev.isComposing && ev.keyCode !== 229 && !ev.repeat) { ev.preventDefault(); add(); } }}>
       <div class={drawn ? "cat-grab" : "cat-grab cat-plain"} onPointerDown={start} title={ok ? "Drag onto your dashboard" : undefined}>
         {drawn ? <CatalogPreview e={e} size={size} width={232} /> : name}
         {!ok && <span class="cat-na">{e.kind === "library" ? "Not installed" : "Not available on the Dashboard"}</span>}

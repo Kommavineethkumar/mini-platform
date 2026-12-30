@@ -28,8 +28,9 @@ const ASK_AFTER_MS = 60;
 const FRESH_MS = 20_000, KEPT_MS = 10 * 60_000;
 const TICK_MS = 5_000;
 
-/** Schedule answers for a project apart from its workspace. */
-const placeOf = (workspace: string, context?: Context): string => `${workspace} ${context?.project ?? ""}`;
+/** Schedule answers for the whole current context, including the account and organisation that can see them. */
+const placeOf = (workspace: string, context?: Context): string =>
+  JSON.stringify([workspace, context?.account ?? null, context?.org ?? null, context?.workspace ?? null, context?.project ?? null]);
 let kept: { ws: string; at: number; things: Thing[] } | null = null;
 const keptFor = (ws: string, now: number) => (kept && kept.ws === ws && now - kept.at < KEPT_MS && now >= kept.at ? kept : null);
 /** Tests only. */

@@ -1810,7 +1810,7 @@ function Composer({ kind, subject: thread, people, canAdd, onPoll, onLater, onSe
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}
-            role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
+            role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={options.length ? listId : undefined} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
             onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
           {options.length > 0 && (
@@ -1964,7 +1964,7 @@ function RecipientPicker({ r, label, id, hint, onEdit, onDone }: { r: Recipients
               onClick={e => remove(e, c.address)}><Icon name="x" size={12} /></button>
           </span>;
         })}
-        <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+        <input ref={input} id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={options.length ? listId : undefined}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
           placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
           onInput={e => {

@@ -69,6 +69,8 @@ export function FifteenSentence(p: FifteenProps) {
   // The seconds-so-far line moves once a second while the choices are up.
   useEffect(() => { if (!shown) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [shown]);
   const listRef = useRef<HTMLUListElement>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(focusTimer.current), []);
 
   const ctx = useMemo(() => setupPlanContext(p.entries, p.installed, core), [p.entries, p.installed, core, labSeasons.value]);
   const plan = useMemo(() => planFifteen(answers, ctx), [answers, ctx]);
@@ -83,11 +85,18 @@ export function FifteenSentence(p: FifteenProps) {
     const changed = planFifteen(next, ctx).find((c) => (k === "purpose" ? c.id === "room" : k === "leash" ? c.id === "leash" : c.id === "quiet"));
     if (changed) setSaid(`Changed: ${changed.sentence}`);
   };
-  const show = () => {
+  const show = (origin: HTMLButtonElement) => {
     touch();
     setShown(true);
     setSaid(`Here is what Mini will set up: ${plan.length} choices. Undo any of them before you press That's it.`);
-    setTimeout(() => listRef.current?.querySelector<HTMLButtonElement>("button")?.focus(), 0);
+    clearTimeout(focusTimer.current);
+    const doc = origin.ownerDocument;
+    focusTimer.current = setTimeout(() => {
+      const list = listRef.current;
+      if (!list?.isConnected || list.ownerDocument !== doc || !doc.hasFocus()) return;
+      if (doc.activeElement !== origin && doc.activeElement !== doc.body) return;
+      list.querySelector<HTMLButtonElement>("button")?.focus();
+    }, 0);
   };
   const toggle = (c: FifteenChoice) => {
     const off = undone.includes(c.id);
@@ -116,7 +125,7 @@ export function FifteenSentence(p: FifteenProps) {
       {!shown ? (
         <div class="fif-foot">
           <span class="muted onb-fine">Mini shows each choice before anything is kept. Nothing leaves this computer.</span>
-          <button type="button" class="btn onb-act onb-press" data-fif-show onClick={show} disabled={p.busy}>Set me up<Icon name="right" size={13} /></button>
+          <button type="button" class="btn onb-act onb-press" data-fif-show onClick={(e) => show(e.currentTarget)} disabled={p.busy}>Set me up<Icon name="right" size={13} /></button>
         </div>
       ) : (
         <>

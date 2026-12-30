@@ -30,6 +30,8 @@ const tracks = new Map<string, Track>();
 const spots = new Map<string, Spot>();
 /** Paused for the person's voice: the load it was paused on, and when. */
 const held = new Map<string, { load: string; at: number }>();
+let playerVisit = 0;
+const currentVisit = (visit: number): boolean => visit === playerVisit && settings.peek().labsPlayer === true;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const tabOf = (id: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === id);
@@ -53,6 +55,8 @@ const forget = (id: string) => { tracks.delete(id); held.delete(id); restUntil(i
 
 /** Read one tab and move its player on. Nothing is kept when the tab, its view or its load changed while the page answered. */
 async function look(id: string, now = Date.now()): Promise<Track | undefined> {
+  const visit = playerVisit;
+  if (!currentVisit(visit)) return undefined;
   const t = tabOf(id), page = pages.peek()[id], load = loadOf(id);
   if (!t || t.sleeping || !page?.wvId || !load) { forget(id); return undefined; }
   const before = tracks.get(id);
@@ -61,13 +65,13 @@ async function look(id: string, now = Date.now()): Promise<Track | undefined> {
   const native = authoritativeAudio.has(page.wvId);
   if (!plainTab(t)) {
     const on = native || !answersScripts(id) ? undefined : await inTime(evalIn<unknown>(id, audibleScript));
-    if (loadOf(id) !== load) return undefined;
+    if (!currentVisit(visit) || loadOf(id) !== load) return undefined;
     if (typeof on === "boolean") noteSound(id, on, tabOf(id)?.muted);
     heard = audible.peek().has(id);
   } else {
     const raw = answersScripts(id) ? await inTime(evalIn<unknown>(id, playerScript({ do: "read" }))) : undefined;
     const still = tabOf(id);
-    if (loadOf(id) !== load || !still || !plainTab(still)) return undefined;
+    if (!currentVisit(visit) || loadOf(id) !== load || !still || !plainTab(still)) return undefined;
     const got = readPlayer(raw);
     answered = !!got;
     read = got ?? tracks.get(id)?.read;
@@ -137,7 +141,9 @@ const wanted = (): string[] => {
 /** What plays, or stopped a moment ago, in the pages this view runs. `plain`: someone else can see the screen, so no page is named. */
 export async function listPlayers(plain: boolean): Promise<PlayerItem[]> {
   startPlayer();
+  const visit = playerVisit;
   await Promise.all(wanted().map((id) => look(id)));
+  if (!currentVisit(visit)) return [];
   return [...tracks.keys()].flatMap((id) => itemOf(id, plain) ?? []).slice(0, MAX_PLAYERS);
 }
 
@@ -297,6 +303,7 @@ export function startPlayer(): void {
   const offs = [
     effect(() => {
       if (settings.value.labsPlayer) return;
+      playerVisit++;
       queueMicrotask(() => { if (!settings.peek().labsPlayer) resetPlayer(); });
     }),
     effect(() => {
@@ -326,4 +333,4 @@ export function startPlayer(): void {
   });
   stop = () => { offCommand(); offered = undefined; for (const off of offs) off(); };
 }
-export function resetPlayer(): void { stop?.(); stop = undefined; for (const id of tracks.keys()) restUntil(id, undefined); tracks.clear(); spots.clear(); held.clear(); }
+export function resetPlayer(): void { playerVisit++; stop?.(); stop = undefined; for (const id of tracks.keys()) restUntil(id, undefined); tracks.clear(); spots.clear(); held.clear(); }

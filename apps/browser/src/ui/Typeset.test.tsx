@@ -252,6 +252,36 @@ describe("margin notes", () => {
     expect(root.querySelector(".ts-mine textarea")).not.toBeNull();
   });
 
+  it("keeps the passage lit for a keyboard-focused margin note when the pointer leaves it", async () => {
+    const saved = { [article.url]: { ...page, updatedAt: 1, items: [
+      { id: "h1", color: "green", at: 1, note: "A fictional note.", parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] },
+    ] } };
+    kv.m.set(KV.highlights, saved);
+    await show();
+    const mine = must(root.querySelector<HTMLElement>(".ts-mine"), "margin note");
+    const button = must(mine.querySelector<HTMLButtonElement>(".ts-mine-text"), "margin note button");
+    const elsewhere = must(root.querySelector<HTMLButtonElement>(".ts-ref"), "outside reference");
+    const lit = () => must(root.querySelector('mark[data-hl="h1"]'), "passage").classList.contains("ts-lit");
+    const write = vi.spyOn(kv, "set");
+    try {
+      await act(() => button.focus());
+      expect(document.activeElement).toBe(button);
+      expect(lit()).toBe(true);
+      await act(() => {
+        mine.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        mine.dispatchEvent(new MouseEvent("mouseenter"));
+        mine.dispatchEvent(new MouseEvent("mouseleave"));
+      });
+      expect(document.activeElement).toBe(button);
+      expect(lit()).toBe(true);
+      await act(() => elsewhere.focus());
+      expect(document.activeElement).toBe(elsewhere);
+      expect(lit()).toBe(false);
+      expect(kv.m.get(KV.highlights)).toEqual(saved);
+      expect(write).not.toHaveBeenCalled();
+    } finally { write.mockRestore(); }
+  });
+
   it.each(["Escape", "Cancel", "focus moved"] as const)(
     "keeps the right keyboard place after cancelling a saved margin note (%s)", async path => {
       const saved = { [article.url]: { ...page, updatedAt: 1, items: [

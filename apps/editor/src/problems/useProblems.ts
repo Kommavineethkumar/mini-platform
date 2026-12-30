@@ -99,7 +99,12 @@ export function useProblems(view: RefObject<EditorView>, active: RefObject<strin
       show(list);
     }, () => { /* the next edit tries again */ });
   };
-  useEffect(() => { editedAt.current = 0; look.current(); return () => clearTimeout(timer.current); }, [lab, watched, front, name]);
+  useEffect(() => {
+    editedAt.current = 0;
+    told.tell({ note: undefined });
+    look.current();
+    return () => { clearTimeout(timer.current); clearTimeout(noted.current); };
+  }, [lab, watched, front, name, told]);
 
   // The program has something new to say: said at once in a text that rests, else with the look that follows the edit.
   const subscribe = program?.subscribe;

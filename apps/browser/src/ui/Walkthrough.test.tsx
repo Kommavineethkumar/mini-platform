@@ -982,6 +982,36 @@ describe("presenter", () => {
     }
   });
 
+  it("returns Invite menu focus on Escape but leaves a newer control focused", async () => {
+    await start();
+    const opener = need(button("Invite"), "Invite"), end = need(button("End"), "End");
+    const menuRow = async () => {
+      opener.focus();
+      await act(() => opener.click());
+      await vi.waitFor(() => expect(item("Copy invite code")).toBeDefined());
+      const row = need(item("Copy invite code"), "Invite menu row");
+      await act(() => row.focus());
+      expect(document.activeElement).toBe(row);
+      return row;
+    };
+    const row = await menuRow();
+    await act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(item("Copy invite code")).toBeUndefined();
+    expect(document.activeElement).toBe(opener);
+
+    await menuRow();
+    await act(() => end.focus());
+    expect(item("Copy invite code")).toBeUndefined();
+    expect(document.activeElement).toBe(end);
+    expect(inviteTeammate).not.toHaveBeenCalled();
+    expect(callTeam).not.toHaveBeenCalled();
+    expect(copyText).not.toHaveBeenCalled();
+    expect(presenter.invite).not.toHaveBeenCalled();
+    expect(presenter.share).not.toHaveBeenCalled();
+    expect(presenter.end).not.toHaveBeenCalled();
+    expect(openTab).not.toHaveBeenCalled();
+  });
+
   it("invites a teammate by name only when asked, and never where the team cannot be told", async () => {
     await start();
     expect(inviteTeammate).not.toHaveBeenCalled();

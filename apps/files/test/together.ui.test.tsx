@@ -167,3 +167,37 @@ it("has the sign of the rules in every view: on the row, on its picture, and in 
   expect(row("In", ".views-column")?.textContent).toContain("1 rule sorts new files here");
   expect(signed("Trip", ".views-column")).toBe(false);
 }, 20_000);
+
+it("moves from a folder column only on an ordinary Right key", async () => {
+  sdk.settings = { labsViews: true };
+  disk.fake = fakeCtx(FILES); disk.fake.ctx.settings = sdk.settings;
+  await act(async () => { render(<App />, root); });
+  const row = (name: string, within = ".file-list") => [...root.querySelectorAll<HTMLElement>(`${within} .file-row`)].find((el) => el.textContent?.startsWith(name));
+  await until(() => expect(row("Trip")).toBeTruthy());
+  await press(row("Trip"));
+  await until(() => expect(row("plan.md")).toBeTruthy());
+  await key("3", { altKey: true, code: "Digit3" });
+  await until(() => expect(row("In", ".views-column")).toBeTruthy());
+  const source = row("In", ".views-column"), destination = root.querySelector<HTMLElement>(".file-list");
+  if (!source || !destination) throw new Error("Missing column or current folder list");
+  for (const [init, handled, legacy] of [
+    [{ isComposing: true }, false, false],
+    [{}, false, true],
+    [{}, true, false],
+    [{ shiftKey: true }, false, false],
+  ] as const) {
+    source.focus();
+    expect(document.activeElement).toBe(source);
+    const event = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true, ...init });
+    if (handled) event.preventDefault();
+    if (legacy) Object.defineProperty(event, "keyCode", { value: 229 });
+    await act(() => { source.dispatchEvent(event); });
+    expect(document.activeElement).toBe(source);
+    expect(event.defaultPrevented).toBe(handled);
+  }
+  const right = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+  await act(() => { source.dispatchEvent(right); });
+  expect(document.activeElement).toBe(destination);
+  expect(right.defaultPrevented).toBe(true);
+  expect([...disk.fake.files.keys()].sort()).toEqual(Object.keys(FILES).sort());
+}, 20_000);

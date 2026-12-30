@@ -127,6 +127,13 @@ describe("ariaKeyShortcuts", () => {
     expect(ariaKeyShortcuts("Mod+K", "ios")).toBe("Meta+K");
     expect(ariaKeyShortcuts("Mod+Shift+A", "windows")).toBe("Control+Shift+A");
   });
+  it("does not turn inherited object names into shortcut keys", () => {
+    for (const word of ["constructor", "Constructor", "__proto__"]) {
+      expect(ariaKeyShortcuts(word, "mac"), word).toBeUndefined();
+      expect(ariaKeyShortcuts(`Ctrl+${word}`, "windows"), word).toBeUndefined();
+      expect(ariaKeyShortcuts(`Hyper ${word}`, "linux"), word).toBeUndefined();
+    }
+  });
   it("leaves words that are not a key chord alone: a time, a day, a count, a share, a click", () => {
     for (const words of ["8 PM", "Sat", "Tomorrow", "50%", "3", "12", "⌥-click", "Alt-click", "", "  ", "Shift+", "⌘⇧", "Foo+K"]) {
       expect(ariaKeyShortcuts(words, "mac"), words).toBeUndefined();

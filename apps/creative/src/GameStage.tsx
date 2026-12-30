@@ -95,7 +95,11 @@ export function GameStage(props: GameStageProps) {
   const textOf = useCallback((id: string) => cards.get(id)?.card.text ?? GONE, [cards]);
   const picks = useMemo(() => picksOf(entries, game), [entries, game]);
   const builds = useMemo(() => buildsOf(entries, game), [entries, game]);
-  const [small, setSmall] = useState(false);
+  // Shrinking is only for this person's current visible game, not the next game or a different visit.
+  const stageOwner = useMemo(() => shown && game ? { room, starts: game.starts, mode: game.mode, actor: me.id } : null,
+    [shown, room, game?.starts, game?.mode, me.id]);
+  const [smallOwner, setSmallOwner] = useState<typeof stageOwner>(null);
+  const small = stageOwner !== null && smallOwner === stageOwner;
 
   const gameNow = useRef(game);
   gameNow.current = game;
@@ -105,7 +109,7 @@ export function GameStage(props: GameStageProps) {
     const g = newGame(mode, ids, personOf(me), Date.now());
     const ops = [{ op: "set" as const, id: GAME_ID, value: g as unknown as Item }, ...leftoversOf(entries).map((id) => ({ op: "del" as const, id }))];
     track(room.batch(ops)).catch(failed(GAME_FAILED));
-    setSmall(false);
+    setSmallOwner(null);
   }, [room, me, entries, track, failed]);
 
   /** Close the current match or seat: the winner from the picks so far, then the next one. */
@@ -204,7 +208,7 @@ export function GameStage(props: GameStageProps) {
           <span class="muted">{stepText(game)}</span>
           <span class="grow" />
           {!done && <span class="game-clock" role="timer">{clockText(left)}</span>}
-          <Button size="sm" kind="ghost" icon="up" onClick={() => setSmall(false)}>Back to the game</Button>
+          <Button size="sm" kind="ghost" icon="up" onClick={() => setSmallOwner(null)}>Back to the game</Button>
         </section>
         {chooserSheet}
       </>
@@ -223,7 +227,7 @@ export function GameStage(props: GameStageProps) {
             <Button size="sm" kind="ghost" icon="right" onClick={next}>{game.mode === "hotseat" ? "Next seat" : "Close this match"}</Button>
           )}
           {canRun && !readOnly && <Button size="sm" kind="ghost" onClick={end}>{done ? "Back to the board" : "End the game"}</Button>}
-          <Button size="sm" kind="ghost" icon="down" label="Make the game smaller" title="Make the game smaller" onClick={() => setSmall(true)} />
+          <Button size="sm" kind="ghost" icon="down" label="Make the game smaller" title="Make the game smaller" onClick={() => setSmallOwner(stageOwner)} />
         </header>
 
         {settled ? (

@@ -62,7 +62,13 @@ function Column({ host, folder, chosen, last }: { host: ColumnsHost; folder: str
   const drop = host.drop(folder);
   return <section class={`views-column${last ? " ahead" : ""}`} aria-label={leaf(folder)}>
     <header {...drop} class={`views-column-head ${drop.class ?? ""}`}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} />{host.sign(folder)}</span><button type="button" title={folder || "Workspace"} onClick={() => host.enter(folder)}>{leaf(folder)}{host.signWords(folder)}</button></header>
-    <div ref={list} class="views-column-list mini-scroll-fade" data-drop-folder={folder} onContextMenu={(e) => host.menu(e, rows)} onKeyDown={(e) => { if (e.key === "ArrowRight" && !last) { e.preventDefault(); host.toList(); } else keys.onKeyDown?.(e); }}>
+    <div ref={list} class="views-column-list mini-scroll-fade" data-drop-folder={folder} onContextMenu={(e) => host.menu(e, rows)} onKeyDown={(e) => {
+      if (e.key === "ArrowRight" && !last) {
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+            !(e.target instanceof HTMLButtonElement) || !e.target.matches("button.file-row:not(:disabled)")) return;
+        e.preventDefault(); host.toList();
+      } else keys.onKeyDown?.(e);
+    }}>
       {!read ? <p class="views-column-note"><Spinner size={12} label="" /> Reading…</p> : "failed" in read ? <p class="views-column-note" role="status">{read.failed}</p> : !rows.length ? <p class="views-column-note">Empty</p>
         : runs.flatMap((run, n) => [win.long && <div key={`skip:${run.key}`} aria-hidden="true" style={{ height: `${win.room(run.skip, n > 0)}px` }} />, ...rows.slice(run.from, run.to).map((row) => {
           const dir = row.kind === "dir", [head, tail] = splitName(row.name), into = dir && !row.blocked ? host.drop(row.path) : undefined;

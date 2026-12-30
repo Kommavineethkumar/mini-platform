@@ -282,6 +282,12 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
  * app for. Resolves with the first real answer, or null on any error, a timeout, `not_found` from every frame, or no frame.
  */
 export async function sidebarQuery(appId: string, cmd: SidebarCmd, args: Record<string, unknown>, ms = 1500): Promise<unknown> {
+  const owner = activeContext.value;
+  // A passive question belongs to the context that asked it, not whichever context is in front when a frame answers.
+  const current = () => {
+    const now = activeContext.value;
+    return owner ? sameContext(owner, now) : !now;
+  };
   const app = appById.value.get(appId);
   if (!app?.enabled) return null;
   const mainView = app.manifest.views[0]?.id;
@@ -291,7 +297,9 @@ export async function sidebarQuery(appId: string, cmd: SidebarCmd, args: Record<
       .find((f) => f.ctx.ready && !tried.has(f.ctx.itemId));
     if (!next) return null;
     tried.add(next.ctx.itemId);
+    if (!current()) return null;
     const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, ms).catch(() => null);
+    if (!current()) return null;
     if (!res || isNoHandler(res.error) || res.error?.code === "timeout") continue;
     return res.error ? null : res.output ?? null;
   }

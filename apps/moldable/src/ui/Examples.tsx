@@ -41,11 +41,17 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
 
   const failed = rows.filter((r) => r.status === "fail");
   const shown = useMemo(() => {
-    const value = (r: ExampleRow): string | number => ({ status: ORDER[r.status], name: r.name.toLowerCase(), ms: r.ms ?? -1, after: r.after.join(", "), page: pageOf.get(r.origin ?? "") ?? "" })[sort?.key ?? "name"];
+    const value = (r: ExampleRow): string | number | undefined => ({ status: ORDER[r.status], name: r.name.toLowerCase(), ms: r.ms, after: r.after.join(", ") || undefined, page: pageOf.get(r.origin ?? "") || undefined })[sort?.key ?? "name"];
     const q = query.trim().toLowerCase();
     const base = failedOnly ? failed : rows;
     const list = q ? base.filter((r) => r.name.toLowerCase().includes(q) || (pageOf.get(r.origin ?? "") ?? "").toLowerCase().includes(q)) : base;
-    return sort ? [...list].sort((a, b) => (value(a) < value(b) ? -sort.dir : value(a) > value(b) ? sort.dir : 0)) : list;
+    return sort ? [...list].sort((a, b) => {
+      const left = value(a), right = value(b);
+      // A missing result, dependency or page is not an actual sortable value. Keep it last in either direction.
+      if (left === undefined) return right === undefined ? 0 : 1;
+      if (right === undefined) return -1;
+      return left < right ? -sort.dir : left > right ? sort.dir : 0;
+    }) : list;
   }, [rows, failedOnly, sort, pageOf, query]);
 
   // Sorted or filtered another way, the rows settle as a whole.

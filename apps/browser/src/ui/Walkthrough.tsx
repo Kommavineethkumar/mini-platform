@@ -1112,7 +1112,16 @@ function PresenterBar({ s }: { s: PresenterSession }) {
     if (come.length) void presenter.invite(come).catch(() => { /* they stand in the list, with Invite beside them */ });
   });
   const [menu, setMenu] = useState<{ x: number; y: number; opener: HTMLElement } | null>(null);
-  const closeMenu = () => { const opener = menu?.opener; setMenu(null); if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  const closeMenu = () => {
+    const opener = menu?.opener;
+    setMenu(null);
+    if (!opener?.isConnected || !isCurrent() || opener.matches(":disabled")) return;
+    const doc = opener.ownerDocument, active = doc.activeElement;
+    // The popup manager closes on outside focus too. Only take focus back from this menu.
+    if (doc.hasFocus() && (!active || active === doc.body || active === opener || active.closest('[role="menu"][aria-label="Invite"]'))) {
+      opener.focus({ preventScroll: true });
+    }
+  };
   async function openToTeam() {
     if (!isCurrent()) return;
     if (toTeam) { hangUp(); setNote("Closed to the team. Whoever is here stays, and new people wait for you to invite them."); return; }

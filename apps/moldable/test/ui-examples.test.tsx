@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { savePage } from "../src/pages";
 import { Examples } from "../src/ui/Examples";
 import { requestNav } from "../src/ui/nav";
@@ -94,6 +94,28 @@ describe("Examples", () => {
     expect(header("Name").getAttribute("aria-sort")).toBe("descending");
     expect(names(t.ui)).toEqual(["two", "one", "boom"]);
     expect(header("Status").getAttribute("aria-sort")).toBe("none");
+  });
+
+  it("keeps empty times and dependencies last in either sort direction, including a real zero time", async () => {
+    const t = makeProps();
+    const fn = vi.fn(() => { throw new Error("sorting must not run an example"); });
+    vi.spyOn(t.services.session.examples, "list").mockReturnValue([
+      { name: "missing", fn, after: [], status: "idle" },
+      { name: "slow", fn, after: ["beta"], status: "pass", ms: 12 },
+      { name: "zero", fn, after: ["alpha"], status: "pass", ms: 0 },
+      { name: "unknown", fn, after: [], status: "idle" },
+    ]);
+    current = mount(<Examples {...t.props} />);
+    await settle();
+    const ui = current;
+    const header = (title: string) => ui.qa("th").find((h) => h.textContent?.includes(title))?.querySelector("button");
+    for (const title of ["Time", "Runs after"]) {
+      await click(header(title));
+      expect(names(ui)).toEqual(["zero", "slow", "missing", "unknown"]);
+      await click(header(title));
+      expect(names(ui)).toEqual(["slow", "zero", "missing", "unknown"]);
+    }
+    expect(fn).not.toHaveBeenCalled();
   });
 
   it("follows examples being defined later, and highlights the one asked for", async () => {

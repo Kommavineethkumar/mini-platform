@@ -3,6 +3,7 @@
 // is saved, and leads the one who is named back to it. The note keeps plain Markdown.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Stage } from "./note-people";
+import { act } from "preact/test-utils";
 
 const stage = vi.hoisted((): Stage => ({ settings: {}, toast: vi.fn(), toastError: vi.fn(), board: null }));
 vi.mock("../src/api", () => ({ api: { list: async () => [], trash: async () => [], search: async () => [], revisions: async () => [] }, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
@@ -174,6 +175,33 @@ describe("what is shown", () => {
     await type(kim, "Send the deck", " @");
     expect(rows()).toEqual([]);
     expect(team.inbox.bodies()).toEqual([]);
+  });
+
+  it("a viewer's newer Show mark stays for its own full moment", async () => {
+    team.end(); team = new Team(stage, {}, { n_a: `${PLAN}\n- [ ] Look @Ben` });
+    const ben = new Person(team, "Ben", "viewer");
+    await ben.open();
+    expect(yours(ben)?.textContent).toContain("1 to-do here is yours");
+    await ben.press("Preview");
+    const show = ben.find("Show");
+    if (!show) throw new Error("Missing Show in the viewer's preview");
+    const mark = () => ben.host.querySelector("[data-who-shown]");
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => { show.click(); await vi.advanceTimersByTimeAsync(1); });
+      const first = mark();
+      expect(first).not.toBeNull();
+      expect(first?.textContent).toContain("Look");
+      await advance(800);
+      await act(async () => { show.click(); await vi.advanceTimersByTimeAsync(1); });
+      expect(mark()).toBe(first);
+      await advance(800);
+      expect(mark()).toBe(first);
+      await advance(800);
+      expect(mark()).toBeNull();
+      expect(team.inbox.bodies()).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("off: nothing is shown, offered or told, and a link still leads to the to-do", async () => {

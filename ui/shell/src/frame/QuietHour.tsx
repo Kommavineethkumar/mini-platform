@@ -66,6 +66,8 @@ function runAction(a: QuietAccount, e: QuietEntry): void {
 }
 
 function Row({ e, a, close }: { e: QuietEntry; a: QuietAccount; close: () => void }) {
+  // The existing visible quiet clock also refreshes the recap's expiry labels, without a press.
+  void quietNow.value;
   const act = entryAction(e, Date.now());
   const state = e.requestId ? a.requestState[e.requestId] ?? "gone" : null;
   return (

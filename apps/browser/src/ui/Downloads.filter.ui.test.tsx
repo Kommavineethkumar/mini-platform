@@ -79,6 +79,42 @@ describe("searching and filtering downloads", () => {
     expect(names()).toHaveLength(4);
   });
 
+  it.each(["kind", "search"])("retires a download's More menu when the %s filter hides its row", async (how) => {
+    live.downloads.value = [row("a.pdf", 1), row("b.png", 2), row("c.png", 3), row("d.zip", 4)];
+    await mount();
+    const more = () => document.body.querySelector<HTMLButtonElement>('button[aria-label="More for a.pdf"]');
+    const shown = () => document.body.querySelector(".dl-more");
+    const search = document.body.querySelector<HTMLInputElement>(".dl-search");
+    if (!search) throw new Error("missing search");
+    await act(() => more()?.click());
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+    expect(shown()?.textContent).toContain("Copy address it came from");
+    if (how === "kind") {
+      const images = chip("Images");
+      if (!images) throw new Error("missing Images filter");
+      await act(() => { images.focus(); images.click(); });
+    } else {
+      await act(() => { search.focus(); search.value = "b.png"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    expect(more()).toBeNull();
+    expect(shown()).toBeNull();
+    if (how === "kind") {
+      const all = chip("All");
+      if (!all) throw new Error("missing All filter");
+      await act(() => { all.focus(); all.click(); });
+      expect(document.activeElement).toBe(all);
+    } else {
+      await act(() => { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(document.activeElement).toBe(search);
+    }
+    expect(more()).not.toBeNull();
+    expect(shown()).toBeNull();
+    expect(more()?.getAttribute("aria-expanded")).not.toBe("true");
+    await act(() => more()?.click());
+    expect(shown()?.textContent).toContain("Copy address it came from");
+    expect(more()?.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("can return to all matching files without clearing the search", async () => {
     live.downloads.value = [row("trip.pdf", 1), row("trip.eml", 2), row("photo.png", 3), row("bundle.zip", 4)];
     await mount();

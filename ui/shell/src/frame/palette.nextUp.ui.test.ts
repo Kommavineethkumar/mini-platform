@@ -184,6 +184,27 @@ describe("before anything is typed", () => {
     expect(did("schedule.events.list.v1").at(-1)).toMatchObject({ context: { project: "p2" }, input: { to: "2026-12-25" } });
     contexts.value = null;
   });
+  it.each(["account", "org"] as const)("does not reuse a known event when only the current %s changes", async (changed) => {
+    const at = (account: string, org: string) => {
+      contexts.value = { active: { account, org, workspace: "same-space", project: "same-project" }, local: [], accounts: [] } as never;
+    };
+    try {
+      at("person-a", "org-a");
+      events({ ...review, title: "Fictional earlier visit", link: undefined });
+      await open();
+      expect(next().map(title)).toEqual(["Fictional earlier visit starts in 8 min"]);
+      shut();
+      events({ ...review, title: "Fictional current visit", link: undefined });
+      at(changed === "account" ? "person-b" : "person-a", changed === "org" ? "org-b" : "org-a");
+      act(() => render(h(Palette, {}), root));
+      expect(next()).toEqual([]);
+      await flush(); // Let the action catalogue render before the delayed Schedule read, as in open().
+      await flush(260);
+      expect(next().map(title)).toEqual(["Fictional current visit starts in 8 min"]);
+      expect(did("schedule.events.list.v1")).toHaveLength(2);
+      expect(did("schedule.event.join.v1")).toEqual([]);
+    } finally { contexts.value = null; }
+  });
   it("shows nothing and asks nothing in the floating launcher while Mini is locked", async () => {
     paletteSession.value = { shown: true, locked: true, seq: 1 };
     await open("", { standalone: true });

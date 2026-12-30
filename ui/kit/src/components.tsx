@@ -662,9 +662,9 @@ function ClickableCard({ children, style, onClick, selected }: { children?: Comp
   });
   const button = !inner;
   const press = (e: KeyboardEvent) => {
-    if (e.target !== e.currentTarget || e.defaultPrevented || (e.key !== "Enter" && e.key !== " ")) return;
+    if (e.target !== e.currentTarget || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
-    onClick();
+    if (!e.repeat) onClick();
   };
   return (
     <div ref={ref} class="card" role={button ? "button" : undefined} tabIndex={button ? 0 : undefined} aria-current={button && selected ? "true" : undefined}

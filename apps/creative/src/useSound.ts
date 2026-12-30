@@ -97,18 +97,20 @@ export function useSessionSound({ kind, meId, peers, board, arrived, hidden, rou
     for (const p of peers) if (p.id && p.id !== meId && !before.has(p.id)) cue("join", { voice: p.hue });
   }, [peers, meId, on]);
 
-  // Another person's card lands.
-  const heardCards = useRef<ReadonlySet<string>>(new Set());
+  // Another person's card lands. The first readable board is a baseline, not news. A New mark can outlive its card
+  // or the view it came from, and cannot sound for a card outside the board this person now sees.
+  const heardCards = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
     const before = heardCards.current;
-    heardCards.current = arrived;
-    if (!on) return;
+    heardCards.current = ready ? arrived : null;
+    if (!before || !on || !ready) return;
     for (const id of arrived) {
       if (before.has(id)) continue;
       const card = board.lanes.flatMap((l) => l.cards).find((c) => c.id === id)?.card;
-      cue("land", { lane: laneSpot(board, id), voice: voiceOf(card?.by?.id, peers), mine: card?.by?.id === meId });
+      if (!card) continue;
+      cue("land", { lane: laneSpot(board, id), voice: voiceOf(card.by?.id, peers), mine: card.by?.id === meId });
     }
-  }, [arrived]);
+  }, [arrived, ready]);
 
   // Votes shown, or a round's cards turning over.
   const heardHidden = useRef<boolean | null>(null);

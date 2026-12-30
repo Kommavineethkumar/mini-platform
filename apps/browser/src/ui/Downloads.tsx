@@ -74,6 +74,10 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   }, [filtering]);
   // The row whose "More" is open. It opens in the row itself: the list is a menu, and a second menu over it would close it.
   const [more, setMore] = useState<string>();
+  // An expanded row belongs to the visible list visit, not a later return after it was filtered away.
+  useLayoutEffect(() => {
+    if (more !== undefined && !visible.some(d => d.id === more && (hasLocation(d) || sourceAddress(d)))) setMore(undefined);
+  }, [more, visible]);
   const closeMore = (id: string) => { setMore(undefined); rowsBox.current?.querySelector<HTMLElement>(`[data-more-for="${CSS.escape(id)}"] button`)?.focus({ preventScroll: true }); };
   // Clear takes the whole list, or, while only the project's downloads show, just the ones that show.
   const finished = (project.on ? shown : list).filter(d => d.state !== "started");

@@ -148,6 +148,30 @@ describe("what the shell is told", () => {
     go();
     expect(await asked).toEqual([]);
   });
+  it.each([false, true])("drops a held player read after Off and On (same turn: %s)", async (sameTurn) => {
+    await heard();
+    pageOf("t1").on = false;
+    let finish = () => {};
+    slow = new Promise<void>(resolve => { finish = resolve; });
+    const retired = list();
+    await wait(0);
+    // The held fake page read has begun. It will return the earlier silent player.
+    expect(scripts.at(-1)?.id).toBe("t1");
+    settings.value = { ...settings.value, labsPlayer: false };
+    if (!sameTurn) await wait(1);
+    settings.value = { ...settings.value, labsPlayer: true };
+    slow = undefined;
+    world.set("t1", long({ title: "Fresh player" }));
+    A.audible.value = new Set(["t1"]);
+    await list();
+    expect(A.audible.peek().has("t1")).toBe(true);
+    finish();
+    expect(await retired).toEqual([]);
+    expect(A.audible.peek().has("t1")).toBe(true);
+    await wait(2100);
+    expect(await list()).toEqual([expect.objectContaining({ title: "Fresh player", playing: true })]);
+    expect(scripts.every(s => s.script.includes('var op="read"'))).toBe(true);
+  });
   it("a page that does not answer in time keeps what it said", async () => {
     await heard();
     slow = new Promise(() => {});
