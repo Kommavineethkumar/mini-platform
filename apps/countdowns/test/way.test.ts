@@ -38,6 +38,10 @@ describe("how far along", () => {
     const half = alongOf(row({ name: "Exam", date: "2027-01-03", start: "2026-12-14" }), TODAY, NOW);
     expect(half?.part).toBeCloseTo(0.525, 2);
     expect(startOf(row({ name: "Mum's birthday", date: "1960-02-03", yearly: true }), TODAY)).toBe("2026-02-03");
+    // The one before 28 February was on the 31st or the 29th, and not a month or a year before the 28th.
+    const at = (f: Fields, day: string) => startOf(rowOf(newCountdown(ID, { name: "Rent", ...f }, day), new Date(`${day}T12:00`).getTime()), day);
+    expect(at({ date: "2026-10-31", every: "month" }, "2027-02-10")).toBe("2027-01-31"); expect(at({ date: "2026-10-31", every: "month" }, "2027-03-10")).toBe("2027-02-28");
+    expect(at({ date: "2024-02-29", yearly: true }, "2028-06-01")).toBe("2028-02-29"); expect(at({ date: "2024-02-29", yearly: true }, "2027-06-01")).toBe("2027-02-28");
     expect(startOf(row({ name: "Bins", date: "2026-12-01", every: "week" }), TODAY)).toBe("2026-12-22");
   });
   it("goes to the next round number when it counts up, and says nothing of what has passed", () => {

@@ -1,7 +1,7 @@
 // The way to a day, or on from one: how far along it is, the moments on it, the person's own steps, and the same length in other words. Pure.
 import { madeOn, type Row, type Step } from "./core";
 import { standingOf } from "./runs";
-import { addDays, addMonths, dateText, daysBetween, momentOf, plural, spanText, workingDays } from "./days";
+import { addDays, addMonths, dateText, dayInYear, daysBetween, momentOf, parts, plural, spanText, workingDays } from "./days";
 
 export interface Along { from: string; to: string; /** From 0 to 1. */ part: number; /** What it goes to, when that is not the day itself: "1,000 days". */ next?: string }
 export interface Mark { key: string; day?: string; text: string; past: boolean; /** The person's own. */ step?: Step; /** The day itself. */ goal?: true }
@@ -19,8 +19,9 @@ function rounds(day: string): { day: string; text: string }[] {
 
 /** The day that the way begins: the one before, when it comes round; else the one chosen, or when it was added. */
 export function startOf(r: Row, today: string): string {
-  if (r.yearly) return addMonths(r.day, -12);
-  if (r.every && r.day !== r.date) return r.every === "week" ? addDays(r.day, -7) : addMonths(r.day, -1);
+  // Counted from its own day: the time before 28 February may have been the 29th, and before 30 April the 31st.
+  if (r.yearly) return dayInYear(r.date, parts(r.day)[0] - 1);
+  if (r.every && r.day !== r.date) { const [y1, m1] = parts(r.date), [y2, m2] = parts(r.day); return r.every === "week" ? addDays(r.day, -7) : addMonths(r.date, (y2 - y1) * 12 + (m2 - m1) - 1); }
   return r.start ?? madeOn(r, today);
 }
 
