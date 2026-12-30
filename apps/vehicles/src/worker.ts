@@ -78,11 +78,13 @@ const papersOf = (ctx: WorkerCtx, v: Vehicle) => all(ctx, `${PAPERS}${part(v.id)
 
 /** Lets go of what can no longer be brought back, with everything written down about a vehicle deleted that long ago. A way back without a readable day may be of today: it stays. */
 async function prune(ctx: WorkerCtx): Promise<void> {
-  const old = (await prefix(ctx, BIN)).filter(({ value }) => { const at = (value as Kept | null)?.at; return typeof at === "number" && at <= Date.now() - BIN_DAYS * DAY_MS; });
+  const bin = await prefix(ctx, BIN), old = bin.filter(({ value }) => { const at = (value as Kept | null)?.at; return typeof at === "number" && at <= Date.now() - BIN_DAYS * DAY_MS; });
+  // Deleted, brought back and deleted again: what is written down about it goes by the last time.
+  const again = new Set(bin.filter((e) => !old.includes(e)).flatMap(({ value }) => { const k = value as Kept | null; return k && !k.now ? [k.key] : []; }));
   const keys = old.map((e) => e.key);
   for (const { value } of old) {
     const k = value as Kept | null;
-    if (k?.key?.startsWith(CAR) && !k.now && !(await get(ctx, k.key))) for (const type of ["fill:", "work:", PAPERS]) keys.push(...(await prefix(ctx, `${type}${part(k.key)}:`)).map((e) => e.key));
+    if (k?.key?.startsWith(CAR) && !k.now && !again.has(k.key) && !(await get(ctx, k.key))) for (const type of ["fill:", "work:", PAPERS]) keys.push(...(await prefix(ctx, `${type}${part(k.key)}:`)).map((e) => e.key));
   }
   for (let i = 0; i < keys.length; i += 400) await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(i, i + 400) });
 }

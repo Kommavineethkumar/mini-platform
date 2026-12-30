@@ -72,6 +72,20 @@ describe("vehicles", () => {
   });
 });
 
+it("keeps the fill-ups of a vehicle that was deleted again for 30 days from then on", async () => {
+  const later = (days: number): void => { restore(); host.clock.advance(days * 86_400_000); restore = host.clock.install(); };
+  const { id } = await add();
+  await run("vehicles.fill.v1", { odometer: 1000, amount: 30 });
+  // The page's Undo goes by the history.
+  await run("vehicles.history.restore.v1", { undo: [(await run("vehicles.delete.v1", { id })).version ?? ""] });
+  later(20);
+  const { version } = await run("vehicles.delete.v1", { id });
+  later(12);
+  await add("Activa");
+  await run("vehicles.history.restore.v1", { undo: [version ?? ""] });
+  expect((await book("Swift")).fills).toHaveLength(1);
+});
+
 describe("fill-ups", () => {
   beforeEach(async () => { await add(); });
   it("needs three numbers, and works out the rest", async () => {
