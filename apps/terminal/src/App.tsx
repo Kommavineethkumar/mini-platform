@@ -845,7 +845,7 @@ export function App() {
       agentChanges.current?.started(folder ?? (prof.cwd || undefined), created.cwd);
       startedIn(folder ?? (prof.cwd || undefined), created.cwd);
       if (!opening.current.has(s)) return id;
-      s.bind(id, link(id), recover(id));
+      s.bind(id, link(id), recover(id), true);
       // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
       if (ptyTaken()) s.hold(true);
       live.current.set(id, s);

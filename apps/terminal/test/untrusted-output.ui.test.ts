@@ -1,0 +1,99 @@
+// @vitest-environment happy-dom
+// What a program prints is not to be trusted, and what it printed yesterday is not to be answered today. The real `LiveSession`, real
+// xterm and the real `PtyLink`; only the WebSocket is a fake.
+import { Terminal, type ILinkProvider, type ILink } from "@xterm/xterm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LiveSession, type LiveHooks } from "../src/live";
+import { PtyLink, type LinkSocket } from "../src/ptylink";
+import { DEFAULTS } from "../src/settings";
+
+class FakeWs implements LinkSocket {
+  binaryType = "blob"; readyState = 0;
+  onopen: LinkSocket["onopen"] = null; onclose: LinkSocket["onclose"] = null; onerror: LinkSocket["onerror"] = null; onmessage: LinkSocket["onmessage"] = null;
+  sent: unknown[] = [];
+  send(d: unknown) { this.sent.push(d); }
+  close() { this.readyState = 3; }
+  open() { this.readyState = 1; this.onopen?.(); }
+  recv(s: string) { this.onmessage?.({ data: new TextEncoder().encode(s).buffer }); }
+  input(): string { return this.sent.filter((x): x is Uint8Array => x instanceof Uint8Array).map((x) => new TextDecoder().decode(x)).join(""); }
+}
+const flush = () => vi.advanceTimersByTimeAsync(20);
+let session: LiveSession | undefined;
+
+async function setup(first = "~/app $ ", born = false) {
+  const ws = new FakeWs(), links: string[] = [], files: unknown[] = [];
+  const hooks: LiveHooks = {
+    onSelection() {}, onContextMenu() {}, onAskAgent() {}, onCopied() {}, onExit() {}, onFind() {}, onFindStep() {}, onZoom() {},
+    onConfirmPaste: () => Promise.resolve(false), onLink: (uri) => { links.push(uri); }, onFileLink: (l, cwd) => { files.push([l.path, l.line, cwd]); },
+  };
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const s = session = new LiveSession(host, { dark: true, settings: { ...DEFAULTS, renderer: "dom" }, os: "linux", hooks, cwd: "/w" });
+  s.show();
+  s.bind("7", new PtyLink("ws://host/api/v1/ws/pty/7", () => ws), undefined, born);
+  ws.open();
+  ws.recv(first);
+  await flush();
+  return { ws, s, links, files };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => { session?.dispose(); session = undefined; vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe("questions a program asked of the terminal", () => {
+  // Where the cursor is, what the terminal is, its background colour, a mode: what vim, fzf and prompts ask when they start.
+  const ASKS = "\x1b[6n\x1b[c\x1b[>c\x1b]11;?\x1b\\\x1b[?2026$p\x1bP$qm\x1b\\";
+
+  it("are not answered again from the screen a window opens with: the answers would be typed at the prompt", async () => {
+    const { ws } = await setup(`$ vim\r\n${ASKS}\x1b[?1004h\x1b[?1004l$ `);
+    expect(ws.input()).toBe("");
+    // Typed keys go as ever, and a question asked now is answered.
+    session?.term.input("ls\r");
+    expect(ws.input()).toBe("ls\r");
+    ws.recv("\x1b[c"); await flush();
+    expect(ws.input()).toMatch(/^ls\r\x1b\[\?[\d;]*c$/);
+  });
+
+  it("are answered from a shell that was started just now: it waits for them", async () => {
+    const { ws } = await setup("\x1b[c", true);
+    expect(ws.input()).toMatch(/^\x1b\[\?[\d;]*c$/);
+  });
+
+  it("are answered when they are asked in what comes after", async () => {
+    const { ws } = await setup();
+    ws.recv("\x1b[6n"); await flush();
+    expect(ws.input()).toBe("\x1b[1;9R");
+  });
+});
+
+describe("links", () => {
+  it("a link with other words over it opens with the same key as any link, through Mini, and says where it goes", async () => {
+    const asked = vi.fn(() => true), opened = vi.fn();
+    vi.stubGlobal("confirm", asked); vi.stubGlobal("open", opened);
+    const { s, links } = await setup();
+    const h = s.term.options.linkHandler;
+    if (!h) throw new Error("no handler");
+    const range = { start: { x: 1, y: 1 }, end: { x: 2, y: 1 } };
+    h.activate(new MouseEvent("click"), "https://evil.example/x", range);
+    expect(links).toEqual([]);
+    h.activate(new MouseEvent("click", { ctrlKey: true }), "https://evil.example/x", range);
+    expect(links).toEqual(["https://evil.example/x"]);
+    h.hover?.(new MouseEvent("mousemove"), "https://evil.example/x", range);
+    expect(s.el.title).toBe("https://evil.example/x");
+    h.leave?.(new MouseEvent("mousemove"), "https://evil.example/x", range);
+    expect(s.el.title).toBe("");
+    expect([asked.mock.calls.length, opened.mock.calls.length]).toEqual([0, 0]);
+    vi.unstubAllGlobals();
+  });
+
+  it("a file's place is where it stands on screen, after wide letters and emoji too", async () => {
+    let files: ILinkProvider | undefined;
+    const was = Terminal.prototype.registerLinkProvider;
+    vi.spyOn(Terminal.prototype, "registerLinkProvider").mockImplementation(function (this: Terminal, p: ILinkProvider) { files = p; return was.call(this, p); });
+    const { ws } = await setup("");
+    ws.recv("失敗 😀 e\u0301 src/a.ts:12 !"); await flush();
+    const found = await new Promise<ILink[] | undefined>((done) => { files?.provideLinks(1, done); });
+    // 失敗 and the emoji fill two columns each, the joined accent none.
+    expect(found?.map((l) => [l.text, l.range.start.x, l.range.end.x])).toEqual([["src/a.ts:12", 11, 21]]);
+  });
+});

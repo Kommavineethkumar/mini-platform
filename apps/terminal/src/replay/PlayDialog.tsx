@@ -66,7 +66,7 @@ function Stage({ app, cast, name, theme }: { app: RecordingsApp; cast: Cast; nam
     const host = view.current, stage = box.current;
     if (!host || !stage) return;
     const o = xtermOptions(app.settings, app.os);
-    const term = new Terminal({ ...o, theme: colors, cols: cast.cols, rows: cast.rows, scrollback: 2000, disableStdin: true, cursorBlink: false, cursorInactiveStyle: "block", allowProposedApi: true, smoothScrollDuration: 0 });
+    const term = new Terminal({ ...o, theme: colors, cols: cast.cols, rows: cast.rows, scrollback: 2000, disableStdin: true, cursorBlink: false, cursorInactiveStyle: "block", allowProposedApi: true, smoothScrollDuration: 0, linkHandler: { activate() { /* a recording is looked at: xterm's own way would open a window past Mini */ } } });
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = "11";
     term.open(host);

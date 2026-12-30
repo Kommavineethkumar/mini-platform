@@ -38,7 +38,7 @@ function readLine(b: IBuffer, row: number, end: number): Line {
 }
 
 /** The columns that hold characters `from` to `to` of a row's text: a wide character fills two, a joined one none of its own. */
-function columns(b: IBuffer, row: number, from: number, to: number, cols: number): Range | null {
+export function columns(b: IBuffer, row: number, from: number, to: number, cols: number): Range | null {
   const line = b.getLine(row);
   if (!line) return null;
   let at = 0, a = -1, z = -1;

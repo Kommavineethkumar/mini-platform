@@ -15,7 +15,7 @@ import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { leaveGhost } from "@mini/kit";
-import { SecretCovers } from "./coverSecrets";
+import { columns, SecretCovers } from "./coverSecrets";
 import type { HighlightLayer } from "./highlights/layer";
 import { LatestPill } from "./latest";
 import { isSecretPrompt } from "./history";
@@ -337,6 +337,13 @@ export class Reconnector {
   }
 }
 
+/**
+ * What xterm says back by itself when a program asks it something: where the cursor is, what it is, a colour, a mode, a setting, and
+ * that it got or lost the keyboard. All of it, and nothing a person types but Shift+F3, which reads as a cursor's place.
+ */
+// eslint-disable-next-line no-control-regex
+const ANSWERS = /^(?:\x1b\[[?>=]?[\d;]*(?:\$y|[cnRtu])|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/;
+
 /** Hears what the terminal receives, for a recording (replay/). Never what is typed. */
 export interface OutputTap { output(bytes: Uint8Array): void; wipe(): void; resized(cols: number, rows: number): void; over(why: "ended" | "closed"): void }
 
@@ -428,6 +435,8 @@ export class LiveSession {
   /** Pictures in the terminal (pictures/session.ts), and the filter for a replay that starts in the middle of one. */
   pictures: TermPictures | null = null;
   private readonly cut = new CutStart();
+  /** xterm is reading what this session printed before. The questions in it were for another day: an answer would be typed at the prompt. */
+  private rereading = false;
 
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
@@ -445,6 +454,13 @@ export class LiveSession {
       allowProposedApi: true,
       rightClickSelectsWord: false,
       allowTransparency: false,
+      // A link whose words a program chose (OSC 8). xterm's own way asks in a system box and opens a window past Mini, on a plain press.
+      // The words can say anything, so the address is said under the pointer.
+      linkHandler: {
+        activate: (e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); },
+        hover: (_e, uri) => { this.el.title = uri; },
+        leave: () => { this.el.title = ""; },
+      },
     });
     this.term.loadAddon(this.fit);
     this.term.loadAddon(new Unicode11Addon());
@@ -468,7 +484,7 @@ export class LiveSession {
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
-    const input = this.term.onData((data) => this.input(data));
+    const input = this.term.onData((data) => { if (!(this.rereading && ANSWERS.test(data))) this.input(data); });
     const binary = this.term.onBinary((data) => this.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     this.offs.push(() => input.dispose(), () => binary.dispose());
     const sel = this.term.onSelectionChange(() => { const text = this.term.getSelection(); this.blankSelection = !text.trim(); o.hooks.onSelection(text); this.refreshAskPill(); });
@@ -636,11 +652,13 @@ export class LiveSession {
     const links = t.registerLinkProvider({
       provideLinks: (y, cb) => {
         if (!this.settings.fileLinks) { cb(undefined); return; }
-        const line = t.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+        const buf = t.buffer.active, line = buf.getLine(y - 1)?.translateToString(true) ?? "";
         const found = findFileLinks(line, { windows: this.o.os === "win" });
         if (!found.length) { cb(undefined); return; }
+        // A wide letter before it fills two columns.
+        const place = (f: FileLink) => columns(buf, y - 1, f.start, f.end, t.cols) ?? [f.start, f.end];
         cb(found.map((f) => ({
-          range: { start: { x: f.start + 1, y }, end: { x: f.end, y } },
+          range: { start: { x: place(f)[0] + 1, y }, end: { x: place(f)[1], y } },
           text: line.slice(f.start, f.end),
           decorations: { pointerCursor: true, underline: true },
           activate: (e: MouseEvent) => { if (this.o.os === "mac" ? e.metaKey : e.ctrlKey) h.onFileLink?.(f, this.cwd, this.id); },
@@ -1054,13 +1072,14 @@ export class LiveSession {
   /**
    * Connect the output/input streams. The host replays scrollback to a new connection, so this works for reattach too.
    * With `recover`, a connection that is lost (as opposed to ended) is reopened by itself until the session is closed.
+   * `born`: its shell was started just now, so what the first link sends first is new, and its questions wait for an answer.
    */
-  bind(id: string, conn: PtyLink, recover?: { open(): PtyLink; exists(): Promise<boolean> }): void {
+  bind(id: string, conn: PtyLink, recover?: { open(): PtyLink; exists(): Promise<boolean> }, born = false): void {
     const ahead = this.conn ? null : this.ahead; // only the pane's first link is sent what was typed ahead
     this.id = id;
     const r = this.term.onResize(({ cols, rows }) => { this.conn?.resize(cols, rows); this.tap?.resized(cols, rows); });
     this.offs.push(() => r.dispose());
-    this.wire(conn, false);
+    this.wire(conn, false, born);
     if (ahead) this.sendAhead(ahead, conn); else this.ahead = null;
     if (recover) {
       this.reconnector = new Reconnector({
@@ -1116,7 +1135,7 @@ export class LiveSession {
     if (old && old !== link) old.close();
   }
 
-  private wire(conn: PtyLink, replaced: boolean): void {
+  private wire(conn: PtyLink, replaced: boolean, born = false): void {
     this.connOffs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.connOffs = [];
     this.conn = conn;
@@ -1163,7 +1182,10 @@ export class LiveSession {
       log?.chunk(late);
       this.last?.chunk(late);
       this.highlights?.chunk(late);
-      this.term.write(from ? bytes.subarray(from) : bytes, () => { log?.parsed(); this.last?.parsed(); this.highlights?.parsed(late); done(); });
+      // The host's own copy of the screen, not what followed: a link that goes on where the last one stopped brings unread questions.
+      const again = info.end === null ? wipe || (!born && conn.received === bytes.length) : info.fresh && !(born && conn.received === bytes.length);
+      if (again) this.term.write("", () => { this.rereading = true; });
+      this.term.write(from ? bytes.subarray(from) : bytes, () => { if (again) this.rereading = false; log?.parsed(); this.last?.parsed(); this.highlights?.parsed(late); done(); });
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
