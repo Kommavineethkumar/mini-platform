@@ -160,7 +160,19 @@ try {
     await page.evaluate(() => window.__shell.send({ type: "visibility", visible: true }));
     await frame.waitForSelector('.mini-banner-text[aria-live="assertive"]:has-text("changed on disk")');
     assert.match(await text(frame), /mine/);
-    await frame.click('button:has-text("Keep mine")');
+    // Both versions can be read side by side, and the draft goes on where it was.
+    await frame.getByRole("button", { name: "Compare versions" }).click();
+    const compare = frame.getByRole("dialog", { name: "Compare disk version and draft" });
+    assert.equal(await compare.getByRole("region", { name: "Disk version" }).locator("pre").textContent(), "fn main() {}\n");
+    assert.match(await compare.getByRole("region", { name: "Your draft" }).locator("pre").textContent(), /changed by agent[^]*mine/);
+    await compare.getByRole("button", { name: "Back to draft" }).click();
+    await compare.waitFor({ state: "detached" });
+    // A save is refused in words: neither version is written over.
+    await frame.click(".cm-content");
+    await page.keyboard.press("ControlOrMeta+s");
+    await frame.getByText("Your draft is still open and has not overwritten it").first().waitFor();
+    assert.equal(readFileSync(join(ws, "src/main.rs"), "utf8"), "fn main() {}\n");
+    assert.match(await text(frame), /mine/);
   });
 
   await check("headless actions: read, write, and open-in-view", async () => {
