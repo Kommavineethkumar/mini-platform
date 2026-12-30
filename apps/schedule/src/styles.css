@@ -896,7 +896,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known-fold :is(.who, .bring) { padding-bottom: 0; border-bottom: 0; }
 .known-fold .who + .who { padding-top: var(--sp-2); }
 /* The line that opened it has said its name. */
-.known-fold :is(.talk, .who:not(:has(.who-answers))) > .who-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.known-fold :is(.talk, .who:not(:has(.who-answers))) > .who-head, .known-fold > .mini-disc-body .bring-head h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .event-form .when-lines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); margin-top: calc(-1 * var(--sp-1)); }
 .event-form .when-lines .when-said { margin: 0; }
 /* How long it is, one press each: quiet words, with the one it has now marked. */
@@ -926,6 +926,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bring { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding-bottom: var(--sp-35); border-bottom: 1px solid var(--hair); }
 .bring-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: var(--row); }
 .bring-head h3 { flex: 1; min-width: 6em; margin: 0; }
+.known-fold > .mini-disc-body .bring-head { justify-content: flex-end; min-height: 0; }
 .bring-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .bring-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 /* The rows line up with the words around them, and their wash reaches past them. */
