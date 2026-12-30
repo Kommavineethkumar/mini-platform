@@ -432,7 +432,7 @@ export function App() {
   ownNoteRef.current ??= createOwnNote({
     get: api.get, update: api.update, composing: midWord,
     typed: () => { const text = pending.current; if (text !== null) { window.clearTimeout(timer.current); pending.current = null; } return text; },
-    show: (text) => { swapText(taRef.current, text); draftRef.current = text; setDraft(text); },
+    show: (text) => { undo.current?.joined(); swapText(taRef.current, text); draftRef.current = text; setDraft(text); },
     heldBack: (now) => batonS.batonOnRef.current && now.editedBy === "agent",
     keptBoth: () => { mini.ui.toast("This note was also changed somewhere else. That version is in History."); },
   });
@@ -442,7 +442,7 @@ export function App() {
     editorGeneration.current++; uncheckedSave.current = undefined;
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
-    setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); sync.forget();
+    setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); sync.forget(); undo.current?.forget();
     setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = [];
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
@@ -699,8 +699,8 @@ export function App() {
     const drawn = shownSel.current;
     if (drawn.kind === "note") sources.current.seen(drawn.id, text);
     navigation.current++;
-    if (roomRef.current) undo.current?.typed(pending.current ?? draftRef.current, text);
-    else if (pending.current === null && !saving.current && selRef.current.kind === "note") ownNote.typing(selRef.current.id, draftRef.current, notesRef.current);
+    undo.current?.typed(pending.current ?? draftRef.current, text);
+    if (!roomRef.current && pending.current === null && !saving.current && selRef.current.kind === "note") ownNote.typing(selRef.current.id, draftRef.current, notesRef.current);
     draftRef.current = text; setDraft(text); pending.current = text;
     window.clearTimeout(timer.current);
     if (store.current === api && uncheckedSave.current) return;
@@ -1146,7 +1146,7 @@ export function App() {
 
   const notesRef = useRef(notes); notesRef.current = notes;
   const refs: NotesRefs = { selRef, shownSel, draftRef, notesRef, taRef, previewRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, timer, navigation, listVersion };
-  undo.current = useSharedUndo(refs, { rootRef, composing: composingNote, onInput, announce });
+  undo.current = useSharedUndo(refs, { draft, rootRef, composing: composingNote, onInput, announce });
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
   const notePast = useNotePast(room, { noteId: sel.kind === "note" ? sel.id : null, asked: confirmDelete && room ? room.get(confirmDelete.id)?.value : null, announce, setError, reload: load });
   keepsPast.current = notePast;

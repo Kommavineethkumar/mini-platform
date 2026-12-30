@@ -131,6 +131,36 @@ it("keeps a line the Agent added while a line was being typed, with nothing left
   expect(editor().value).toBe((await stored()).text);
 });
 
+const press = (key: string, more: object = {}) => act(async () => { editor().dispatchEvent(Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), { key, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...more })); });
+
+it("takes back what was typed, and only that, after the Agent wrote in the note", async () => {
+  await type("Trip\n- tickets\n- hotel\n- sun cream\n");
+  await pass(2_000);
+  await vi.advanceTimersByTimeAsync(5);
+  await worker["notes.append.v1"]({ id: at.noteId, text: "Flight is at 9:40" } as never, { ...ctx(), actor: { kind: "agent" } } as never);
+  await type("Trip\n- tickets\n- hotel\n- sun cream\n- hats\n");
+  await pass(2_000);
+  expect((await stored()).text).toContain("- hats\n\nFlight is at 9:40");
+  await press("z");
+  expect(editor().value).toBe("Trip\n- tickets\n- hotel\n- sun cream\n\nFlight is at 9:40");
+  await press("z");
+  expect(editor().value).toBe("Trip\n- tickets\n- hotel\n\nFlight is at 9:40");
+  await press("Z", { shiftKey: true });
+  await pass(2_000);
+  expect((await stored()).text).toBe("Trip\n- tickets\n- hotel\n- sun cream\n\nFlight is at 9:40");
+});
+
+it("leaves the text box its own undo while nothing but typing went into it", async () => {
+  await type("Trip\n- tickets\n- hotel\n- food\n");
+  await pass(2_000);
+  let taken = false;
+  const seen = (e: Event) => { taken = e.defaultPrevented; };
+  document.addEventListener("keydown", seen);
+  await press("z");
+  document.removeEventListener("keydown", seen);
+  expect([taken, editor().value]).toEqual([false, "Trip\n- tickets\n- hotel\n- food\n"]);
+});
+
 it("keeps both when the note came with Windows line ends, which the text box does not have", async () => {
   await act(async () => { render(null, root); });
   at.noteId = (await worker["notes.create.v1"]({ text: "Trip\r\n- tickets\r\n- hotel\r\n" }, ctx())).id;
