@@ -4,7 +4,7 @@ import { BusyButton, Button, Dialog, ErrorNote, Field, Icon, Skeleton, TextArea 
 import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { plural } from "./core";
+import { clip, plural } from "./core";
 import { dayName } from "./days";
 import { BEST_MAX, coverOf, daysToTell, type JournalDay, photosOf, TEXT_MAX, TITLE_MAX } from "./journal";
 import { ACCEPT, pastedPictures } from "./photo";
@@ -37,8 +37,8 @@ function DayForm({ trip, day, book, onClose }: { trip: string; day: JournalDay; 
       <div class="tr-form" onKeyDown={(e) => { enterSaves(save)(e); if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); save(); } }}>
         <TypedBack kept={kept} />
         <TextArea label="How was the day?" rows={7} value={text} onInput={setText} maxLength={TEXT_MAX} placeholder="Where you went, who you met, what you ate" hint={day.did.length ? `On the plan: ${listed(day.did, 5)}` : undefined} />
-        <Field label="Best moment (optional)" value={best} onInput={(v) => setBest(v.slice(0, BEST_MAX))} onEnter={save} placeholder="The view from the tower at sunset" />
-        <Field label="A name for the day (optional)" value={title} onInput={(v) => setTitle(v.slice(0, TITLE_MAX))} onEnter={save} placeholder={day.did[0] ?? "Getting lost in the old town"} />
+        <Field label="Best moment (optional)" value={best} onInput={(v) => setBest(clip(v, BEST_MAX))} onEnter={save} placeholder="The view from the tower at sunset" />
+        <Field label="A name for the day (optional)" value={title} onInput={(v) => setTitle(clip(v, TITLE_MAX))} onEnter={save} placeholder={day.did[0] ?? "Getting lost in the old town"} />
         <ErrorNote id={errorId} error={error} />
       </div>
     </Dialog>

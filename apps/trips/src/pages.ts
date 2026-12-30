@@ -4,7 +4,7 @@
 // This is never part of a trip. It is kept by itself (pageStore.ts), so nothing that carries a trip further can take it along: not the
 // team's rooms, not a file, not a copy of the trip. What a page says is somebody else's text. It is shown as that, and it changes
 // nothing in the trip: the person does, in the booking's own form.
-import { problem, type Booking } from "./core";
+import { clip, problem, type Booking } from "./core";
 import { isDay } from "./days";
 import { TYPE_NAMES } from "./plan";
 
@@ -121,7 +121,7 @@ export function sinceText(at: number, now: number): string {
 /** A page's words on one line, without characters that hide or turn text around. */
 export const said = (v: unknown): string => {
   const s = (typeof v === "string" ? v.slice(0, SAID_MAX * 8) : "").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
-  return s.length <= SAID_MAX ? s : `${s.slice(0, SAID_MAX - 1).trim()}…`;
+  return s.length <= SAID_MAX ? s : `${clip(s, SAID_MAX - 1).trim()}…`;
 };
 
 /** Goes on from what is known of each detail: "B12 to B14" and then "B14 to C2" is "B12 to C2", and one that is back is no news. */

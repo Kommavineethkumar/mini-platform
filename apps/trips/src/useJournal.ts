@@ -1,7 +1,7 @@
 // The journal of the trip on screen, and every change to it with its way back. Pictures are read when they are drawn, several at once.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { problem, plural } from "./core";
+import { clip, problem, plural } from "./core";
 import { DAY_PHOTOS, type DayPage, type Journal, type PhotoRef, photosOf, sortByDay, TRIP_PHOTOS, withCaption, withWords } from "./journal";
 import { addPicture, changeBook, changePage, dropPictures, isJournalKey, type Kv, readJournal, readPictures, tidy } from "./journalStore";
 import { dayTitle } from "./days";
@@ -176,7 +176,7 @@ export function useJournal(trip: string, today: string, days: readonly string[],
     }),
     whole: async (words) => {
       const put = (w: string | undefined) => changeBook(kv, trip, ({ words: _w, ...b }) => ({ ...b, ...(w ? { words: w } : {}) }));
-      const { before } = await put(words.trim().slice(0, 2000) || undefined);
+      const { before } = await put(clip(words.trim(), 2000) || undefined);
       await load();
       if ((before.words ?? "") !== words.trim()) tell("Saved what you say of the trip", undoing(() => put(before.words)));
     },

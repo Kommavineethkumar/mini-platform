@@ -1,5 +1,5 @@
 // The plan of a trip, day by day: its own items and, on their days, the bookings. Pure.
-import { capital, sitsOut, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
+import { capital, clip, sitsOut, type Booking, type BookingType, type Contents, type PlanItem, type Trip, type TripRow } from "./core";
 import { addDays, dayTitle, isTime } from "./days";
 import { names } from "./people";
 import { dueText, type Due } from "./todo";
@@ -135,7 +135,7 @@ export interface TripEvent { title: string; date: string; time: string; minutes:
 function eventOf(title: string, day?: string, time?: string, end?: string): TripEvent | null {
   if (!day || !time) return null;
   const long = isTime(end) ? minutesOf(end) - minutesOf(time) : 0;
-  return { title: title.slice(0, 120), date: day, time, minutes: long >= 5 ? long : EVENT_MINUTES };
+  return { title: clip(title, 120), date: day, time, minutes: long >= 5 ? long : EVENT_MINUTES };
 }
 export const itemEvent = (e: Pick<Entry, "text" | "day" | "time">): TripEvent | null => { const until = /, until ([\d:]{5})$/.exec(e.text); return eventOf(until ? e.text.slice(0, until.index) : e.text, e.day, e.time, until?.[1]); };
 /** Where a booking has two ends, its event is about the first one: "Hotel Giotto: check in". */

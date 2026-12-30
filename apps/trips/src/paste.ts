@@ -183,7 +183,7 @@ function codesIn(text: string): string[] {
   return [];
 }
 
-const tidy = (s: string | undefined): string | undefined => s?.replace(/\s*\([A-Z]{3}\)/g, "").replace(/\s+/g, " ").replace(/^[\s,.:-]+|[\s,.:-]+$/g, "").slice(0, 120) || undefined;
+const tidy = (s: string | undefined): string | undefined => s?.replace(/\s*\([A-Z]{3}\)/g, "").replace(/\s+/g, " ").replace(/^[\s,.:-]+|[\s,.:-]+$/g, "").slice(0, 120).replace(/[\uD800-\uDBFF]$/, "") || undefined;
 /** What stands after one of these words and a colon, on its line or alone on the next. */
 const labelled = (text: string, words: string): string | undefined => tidy(new RegExp(`^(?:${words})[ \\t]*:[ \\t]*\\n?[ \\t]*(\\S.*)$`, "im").exec(text)?.[1]);
 

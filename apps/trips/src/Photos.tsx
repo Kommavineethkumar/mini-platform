@@ -2,6 +2,7 @@
 import { Button, Dialog, Field, IconButton, MenuItem, Popover } from "@mini/kit";
 import { saveFile } from "@mini/bring/save";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { clip } from "./core";
 import { CAPTION_MAX, type PhotoRef } from "./journal";
 import { dayTitle } from "./days";
 import { jpegOf } from "./photo";
@@ -64,7 +65,7 @@ export function PhotoView({ trip, name, photos, start, cover, book, desk, onClos
           {url ? <img key={photo.id} src={url} alt={photo.caption ?? `Photo ${index + 1}`} /> : <span aria-hidden="true" />}
           {photos.length > 1 && <><IconButton icon="left" label="Photo before" onClick={() => go(-1)} /><IconButton icon="right" label="Next photo" onClick={() => go(1)} /></>}
         </figure>
-        <div onFocusOut={keep}><Field ariaLabel="Words under this photo" placeholder="Say something about this photo" value={words} onInput={(v) => setWords(v.slice(0, CAPTION_MAX))} onEnter={close} /></div>
+        <div onFocusOut={keep}><Field ariaLabel="Words under this photo" placeholder="Say something about this photo" value={words} onInput={(v) => setWords(clip(v, CAPTION_MAX))} onEnter={close} /></div>
       </div>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More for this photo" onClose={() => setMenu(null)}>
         {cover !== photo.id && <MenuItem icon="image" onClick={() => { setMenu(null); void book.cover(photo.id); }}>Make it the cover</MenuItem>}

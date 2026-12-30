@@ -90,6 +90,8 @@ export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing
 /** A sentence for the person; the worker's errors are all of these. */
 export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+/** The first `max` letters of `s`, and never half of an emoji: nothing outside this window can read one. */
+export const clip = (s: string, max: number): string => s.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 // ---------------------------------------------------------------- what is stored
@@ -105,7 +107,7 @@ const time = (v: unknown): string | undefined => (isTime(v) ? v : undefined);
 const each = <T>(v: unknown, read: (o: Record<string, unknown>, id: string) => T | null): T[] =>
   (Array.isArray(v) ? v : []).flatMap((o) => (isObj(o) && text(o.id) ? (read(o, o.id as string) ?? []) : []));
 
-export const readTeammate = (v: unknown): Teammate | undefined => (isObj(v) && text(v.id) ? { id: v.id as string, name: (text(v.name) ?? "Someone").slice(0, NAME_MAX) } : undefined);
+export const readTeammate = (v: unknown): Teammate | undefined => (isObj(v) && text(v.id) ? { id: v.id as string, name: clip(text(v.name) ?? "Someone", NAME_MAX) } : undefined);
 function readTeam(v: unknown): TripTeam | undefined {
   const by = isObj(v) ? readTeammate(v.by) : undefined, self = isObj(v) ? readTeammate(v.self) : undefined;
   if (!isObj(v) || !by || !self || typeof v.scope !== "string") return undefined;

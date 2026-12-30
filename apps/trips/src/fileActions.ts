@@ -4,7 +4,7 @@ import { type Found, leftParts, short } from "@mini/bring/found";
 import { icsFile } from "@mini/bring/ics";
 import { ICS_READ_MAX, isIcs, readIcs } from "@mini/bring/icsRead";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type Booking, compareTrips, type Contents, emptyContents, full, type PlanItem, plural, problem, rowOf, type Trip, TRIPS_MAX, type TripRow } from "./core";
+import { type Booking, clip, compareTrips, type Contents, emptyContents, full, type PlanItem, plural, problem, rowOf, type Trip, TRIPS_MAX, type TripRow } from "./core";
 import { localDay, rangeText } from "./days";
 import { bestTrip, type CalendarRead, partsWord, type Plan, planCalendar, readCalendar, REASONS, sampleOf, tripEvents, tripMarkdown, type Where } from "./files";
 import { change, deleteTrip, getMany, newId, readOne, readTripById, readTrips, rewrite, tripEntries, type Values } from "./store";
@@ -116,7 +116,7 @@ export function fileActions(which: (ctx: WorkerCtx, ref: unknown) => Promise<Tri
       const itemsOf = (m: ReturnType<typeof made>): [string, string][] => [...m.plan, ...m.bookings].map((x) => [x.id, markOf(x)]);
       const done = (trip: Trip, pieces: Plan["pieces"], isNew: boolean) => ({
         id, added: pieces.length, trip: { id: trip.id, name: trip.name }, message: `Added ${partsWord(pieces)} to ${isNew ? "a new trip, " : ""}“${trip.name}”.`,
-        undo: { action: "trips.import.undo.v1", input: { id }, title: `Take back what came from ${from}`.slice(0, 80) },
+        undo: { action: "trips.import.undo.v1", input: { id }, title: clip(`Take back what came from ${from}`, 80) },
       });
       const none = { id: "", added: 0, message: "Nothing was added." };
 

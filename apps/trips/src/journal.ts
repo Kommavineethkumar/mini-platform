@@ -1,6 +1,7 @@
 // The journal of a trip: a few words, the best moment and photos for each of its days, a cover, and what the person says of the whole
 // trip. It is the person's own, also on a trip that a team shares: it stays on this computer and no action answers with any of it.
 // `storyOf` puts it beside the plan, the stays and the days, for the page that is kept of a trip and the file that is saved of it. Pure.
+import { clip } from "./core";
 import { dayTitle, isDay } from "./days";
 import type { Entry } from "./plan";
 import type { TripOut } from "./worker";
@@ -35,11 +36,11 @@ export function readBook(v: unknown): Book {
 }
 export const isBlank = (p: DayPage | undefined): boolean => !p || (!p.title && !p.text && !p.best && !p.photos.length);
 
-const oneLine = (s: string, max: number): string => s.replace(/\s+/g, " ").trim().slice(0, max);
+const oneLine = (s: string, max: number): string => clip(s.replace(/\s+/g, " ").trim(), max);
 /** What was typed for a day, over what was there. A field that is empty now is gone. */
 export function withWords(was: DayPage, f: { title: string; text: string; best: string }): DayPage {
   const { title: _t, text: _x, best: _b, ...rest } = was;
-  return { ...rest, ...some({ title: text(oneLine(f.title, TITLE_MAX)), text: text(f.text.replace(/\r\n?/g, "\n").trim().slice(0, TEXT_MAX)), best: text(oneLine(f.best, BEST_MAX)) }) };
+  return { ...rest, ...some({ title: text(oneLine(f.title, TITLE_MAX)), text: text(clip(f.text.replace(/\r\n?/g, "\n").trim(), TEXT_MAX)), best: text(oneLine(f.best, BEST_MAX)) }) };
 }
 export const withCaption = (p: DayPage, id: string, caption: string): DayPage => ({ ...p, photos: p.photos.map((x) => { if (x.id !== id) return x; const { caption: _c, ...rest } = x; return { ...rest, ...some({ caption: text(oneLine(caption, CAPTION_MAX)) }) }; }) });
 

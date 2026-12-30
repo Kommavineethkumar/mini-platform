@@ -5,7 +5,7 @@
 // out (`s.<user>`) and what they did of the things that everyone does for themselves (`e.<user>`), so two people who write at the same moment do not touch the same entry. A person's own packing list never goes there.
 // What a teammate's Mini wrote is read here as carefully as what was stored: anything may be missing, too long or made up. Pure.
 import {
-  AMOUNT_MAX, BOOKINGS_MAX, BRING_MAX, DATES_MAX, FOR_MAX, keptOf, LINE_MAX, NAME_MAX, NOTE_MAX, PACKING_MAX, PLAN_MAX, readContents, readTeammate, readTrip, TODO_MAX,
+  AMOUNT_MAX, BOOKINGS_MAX, BRING_MAX, clip, DATES_MAX, FOR_MAX, keptOf, LINE_MAX, NAME_MAX, NOTE_MAX, PACKING_MAX, PLAN_MAX, readContents, readTeammate, readTrip, TODO_MAX,
   type Booking, type Bring, type Contents, type DateIdea, type PackItem, type PlanItem, type Teammate, type Todo, type Trip, type TripTeam,
 } from "./core";
 import { isDay, localDay } from "./days";
@@ -24,8 +24,8 @@ export interface Listed { head: Trip; by: Teammate; at: number }
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const cut = (v: unknown, most: number): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]/gu, "").slice(0, most).trim() : "");
-const line = (v: unknown, most: number): string => cut(v, most * 2).replace(/\s+/g, " ").slice(0, most).trim();
+const cut = (v: unknown, most: number): string => (typeof v === "string" ? clip(v.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]/gu, ""), most).trim() : "");
+const line = (v: unknown, most: number): string => clip(cut(v, most * 2).replace(/\s+/g, " "), most).trim();
 const mate = (v: unknown): Teammate | undefined => { const t = readTeammate(v); return t && t.id.length <= 200 ? { id: t.id, name: line(t.name, NAME_MAX) || "Someone" } : undefined; };
 
 /** An id becomes part of a room's name and of keys in storage, so only the kind this app makes will do. */

@@ -231,6 +231,13 @@ describe("hostile files", () => {
     const many = cal(...Array.from({ length: 120 }, (_, i) => [`UID:f${i}`, "DTSTART:20270515T100000", `SUMMARY:Flight TP ${i} Lisbon to Pisa`]));
     expect(await look(many, id)).toMatchObject({ adds: 100, leftOut: 20, leftReasons: ["20 events do not fit in one trip."] });
   });
+  it("cuts no emoji in half, here or on the way to Schedule", async () => {
+    const id = await add(), long = `${"a".repeat(198)}🏖️ sun`;
+    expect((await bring(cal(["UID:e1", "DTSTART:20270515T100000", `SUMMARY:${long}`, `DESCRIPTION:${"b".repeat(1998)}🏖️ sun`]), id)).added).toBe(1);
+    await run("trips.plan.add.v1", { trip: id, day: "2027-05-16", text: `${"c".repeat(119)}🏖️ sun`, time: "10:00" });
+    const { dates } = await run("trips.dates.list.v1", { from: "2027-05-14", to: "2027-05-21" }), whole = (v: unknown) => !/\\ud[89a-f]/.test(JSON.stringify(v));
+    expect([whole(host.kv.get(`in:${id}`)), whole(dates)]).toEqual([true, true]);
+  });
   it("reads a large file in good time", async () => {
     const text = cal(...Array.from({ length: 2100 }, (_, i) => [`UID:e${i}`, `DTSTART:202705${String(1 + (i % 28)).padStart(2, "0")}T100000`, `SUMMARY:Meeting ${i}`, `DESCRIPTION:${"Booking room 12 with Sam. ".repeat(12)}`])), began = performance.now();
     const p = await look(text);

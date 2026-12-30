@@ -5,7 +5,7 @@
 // all-day event for each trip, and "[Flight]", "[Lodging]" and the like in the notes of the others.
 import type { IcsEvent } from "@mini/bring/ics";
 import type { IcsFile, IcsFound, IcsMoment } from "@mini/bring/icsRead";
-import { BOOKING_TYPES, BOOKINGS_MAX, type Booking, type BookingType, type Contents, DAYS_MAX, LINE_MAX, NAME_MAX, NOTE_MAX, PLAN_MAX, type PlanItem, plural, type Trip } from "./core";
+import { BOOKING_TYPES, BOOKINGS_MAX, type Booking, type BookingType, clip, type Contents, DAYS_MAX, LINE_MAX, NAME_MAX, NOTE_MAX, PLAN_MAX, type PlanItem, plural, type Trip } from "./core";
 import { dayTitle, daysBetween, isTime, MONTHS, rangeText, shortDate } from "./days";
 import { readBooking, typeOf } from "./paste";
 import { byDue, doneFor } from "./todo";
@@ -97,8 +97,8 @@ export const REASONS: Record<LeftReason, readonly [string, string]> = {
 type Bare<T> = Omit<T, "id">;
 export type Piece = { uid: string; from: string; to: string; cut: boolean; utc: boolean; repeats: boolean; ownId?: string } & ({ kind: "booking"; booking: Bare<Booking> } | { kind: "item"; item: Bare<PlanItem> });
 
-const cutTo = (s: string, max: number): string => { const one = s.replace(/[\s\p{Cc}]+/gu, " ").trim(); return one.length <= max ? one : `${one.slice(0, max - 1).trim()}…`; };
-const block = (s: string, max: number): string => { const t = s.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]/gu, "").trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trim()}…`; };
+const cutTo = (s: string, max: number): string => { const one = s.replace(/[\s\p{Cc}]+/gu, " ").trim(); return one.length <= max ? one : `${clip(one, max - 1).trim()}…`; };
+const block = (s: string, max: number): string => { const t = s.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]/gu, "").trim(); return t.length <= max ? t : `${clip(t, max - 1).trim()}…`; };
 
 /** The words travel planners put in square brackets in an event's notes. */
 const TAGS: readonly [RegExp, BookingType][] = [

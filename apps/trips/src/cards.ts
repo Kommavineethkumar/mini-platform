@@ -1,6 +1,6 @@
 // What other parts of Mini show of the trips: the "Next trip" widget and the command bar. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetChoice, WidgetData } from "@mini/types";
-import { isAhead, isTheirs, type Booking, type PackItem, type PlanItem, type Todo, type TripRow } from "./core";
+import { clip, isAhead, isTheirs, type Booking, type PackItem, type PlanItem, type Todo, type TripRow } from "./core";
 import { addDays, dayTitle, daysBetween } from "./days";
 import { progressText, type Progress } from "./packs";
 import { byStart, isOver, whatOf, type Entry } from "./plan";
@@ -73,7 +73,7 @@ function item(g: Glimpse, today: string, codes: boolean): LauncherItem {
   const { row, packing } = g, next = g.next[0], todo = toDoLine(g.toDo, today), toDo = ["To do before you go", todo && facts(todo.urgent ? todo.title : undefined, ...todo.about)] as const;
   const open: LauncherAction = { do: "open", title: "Open trip", icon: "right", view: "main", params: { trip: row.id } };
   const copies = g.bookings.filter((b) => b.code && !isOver(b, today)).sort(byStart).slice(0, CODES_MAX)
-    .map((b): LauncherAction => ({ do: "copy", title: `Copy the code for ${b.title}`.slice(0, 80), icon: "copy", text: b.code ?? "", section: "Booking codes" }));
+    .map((b): LauncherAction => ({ do: "copy", title: clip(`Copy the code for ${b.title}`, 80), icon: "copy", text: b.code ?? "", section: "Booking codes" }));
   const rows = [
     ...(todo?.urgent ? [toDo] : []),
     ["When", row.dates ?? row.when], ["Places", row.places], ["Shared", row.shared && `With ${row.shared.with}, by ${row.shared.mine ? "you" : row.shared.by}`], ["Next", next && facts(next.text, whenOf(next, today))],
@@ -103,7 +103,7 @@ const plainWords = (s: string): string => s.normalize("NFKD").replace(/[\u0300-\
  */
 export function findScreen(trips: readonly { glimpse: Glimpse; plan: readonly PlanItem[] }[], query: string, today: string, codes: boolean): LauncherAnswer {
   const within = (r: TripRow, id: string, title: string, about: string, icon: string, tab: string, words: (string | undefined)[], more: LauncherAction[] = []): LauncherItem => ({
-    id: `${r.id}/${id}`, title, subtitle: facts(r.name, about), icon, keywords: words.flatMap((w) => (w ? [w.replace(/\s+/g, " ").trim().slice(0, 100)] : [])),
+    id: `${r.id}/${id}`, title, subtitle: facts(r.name, about), icon, keywords: words.flatMap((w) => (w ? [clip(w.replace(/\s+/g, " ").trim(), 100)] : [])),
     actions: [{ do: "open", title: tab === "bookings" ? "Open the booking" : "Open the plan", icon: "right", view: "main", params: { trip: r.id, tab } }, ...more],
   });
   const bookings = trips.flatMap(({ glimpse: { row, bookings: all } }) => all.map((b) => within(row, b.id, b.title, whenOf({ day: b.from, time: b.fromTime }, today) || "No day yet", "bookmark", "bookings", [b.place, codes ? b.code : undefined],

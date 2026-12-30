@@ -2,7 +2,7 @@
 // and the lines of the page where that leaves something open. Pure. A page is untrusted: only the fields named here are read, each cut
 // to a length, and nothing is kept by reading it. The Browser finds them (apps/browser/src/core/pageBooking.ts) and leaves out who
 // travels, their papers and their cards. Which trip it belongs to, and whether it is there already, is worked out here.
-import { BOOKING_TYPES, type Booking, type BookingType, type TripRow } from "./core";
+import { BOOKING_TYPES, type Booking, type BookingType, clip, type TripRow } from "./core";
 import { addDays, dayTitle, isDay, isTime } from "./days";
 import { plainName } from "./files";
 import { MANY_CODES, readBookings, UNSURE, type Suggestion } from "./paste";
@@ -25,7 +25,7 @@ export interface FromPage {
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const say = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max * 4).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g, "").replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max) : "");
+const say = (v: unknown, max: number): string => (typeof v === "string" ? clip(v.slice(0, max * 4).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u00ad]/g, "").replace(/[\s\p{Cc}]+/gu, " ").trim(), max) : "");
 
 const MOMENT = /^(\d{4}-\d\d-\d\d)(?:T(\d\d:\d\d)(Z|[+-]\d\d:\d\d)?)?$/;
 interface Moment { day: string; time?: string; zone?: string }
