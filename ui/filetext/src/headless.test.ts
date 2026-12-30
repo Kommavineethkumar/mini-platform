@@ -32,6 +32,18 @@ describe("Office files", () => {
     // The styles are damaged: the words are still read.
     expect(await line([[1, "46380"]], { styles: "<cellXfs>" })).toEqual(["46380"]);
   });
+  it("an Excel file that is longer, wider or fuller than what is read says so", async () => {
+    const at = (i: number) => (i < 26 ? "" : "A") + String.fromCharCode(65 + (i % 26));
+    const line = (n: number, cells: number, value = "7") => `<row r="${n}">${Array.from({ length: cells }, (_, i) => `<c r="${at(i)}${n}"><v>${value}</v></c>`).join("")}</row>`;
+    const sheet = (rows: string) => read("a.xlsx", book([{ name: "S", rows }]));
+    const all = await sheet(line(1, 30)), long = await sheet(Array.from({ length: 250 }, (_, i) => line(i + 1, 1)).join("")), wide = await sheet(line(1, 3) + line(2, 40) + line(3, 35));
+    expect([all.cut, long.cut, wide.cut]).toEqual([false, true, true]);
+    expect(long.text.split("\n").at(-1)).toBe("50 more rows"); expect(wide.text.split("\n").at(-1)).toBe("10 more columns");
+    // Empty cells that only have a colour are no columns.
+    expect(await sheet(line(1, 2) + '<row r="2"><c r="AN2" s="0"/></row>')).toMatchObject({ text: "## S\n7\t7", cut: false });
+    const full = await sheet(`<row r="1"><c r="A1" t="str"><v>${"word ".repeat(200)}</v></c></row>`);
+    expect(full.cut).toBe(true); expect(full.text.endsWith("…")).toBe(true);
+  });
   it("Word's fields to fill in are read too, around a cell, a row or a whole part, and a box keeps its lines apart", async () => {
     const tc = (t: string) => `<w:tc>${p(t)}</w:tc>`, sdt = (inner: string) => `<w:sdt><w:sdtPr/><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
     const table = `<w:tbl><w:tr>${tc("Invoice no.")}${sdt(tc("AC-1042"))}</w:tr>${sdt(`<w:tr>${tc("Paper")}<w:customXml w:element="x">${tc("100.00")}</w:customXml></w:tr>`)}</w:tbl>`;

@@ -26,9 +26,9 @@ export async function officeWords(name: string, bytes: Uint8Array, maxChars: num
   let left = false;
   const engine: OfficeEngine = { xml: (text) => xmlRoot(text, ELEMENTS, () => { left = true; }) as unknown as Element | null, inflate, part: PART, total: TOTAL };
   try {
-    const { kind, text, cutFrom } = await readOfficeFile({ size: bytes.length, name, arrayBuffer: async () => (bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer) }, maxChars, engine);
+    const { kind, text, cutFrom, left: partly } = await readOfficeFile({ size: bytes.length, name, arrayBuffer: async () => (bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer) }, maxChars, engine);
     // The line that says it was cut is for a reader of the text; here `cut` says so.
-    return { kind, text: text.replace(/\n\[cut: only the first [\d,]+ characters of this file are shown\]$/, ""), cut: !!cutFrom || left };
+    return { kind, text: text.replace(/\n\[cut: only the first [\d,]+ characters of this file are shown\]$/, ""), cut: !!cutFrom || !!partly || left };
   } catch (e) { throw new Error(officeReadError(e)); }
 }
 

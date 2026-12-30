@@ -66,6 +66,8 @@ export type OfficeText = {
   kind: "word" | "sheet" | "slides";
   /** Set only when text was dropped. Reading stops once the output passes the limit, so this is at least that many characters, not always the whole length. */
   cutFrom?: number;
+  /** Rows, columns, sheets or the ends of long cells were left out: this is not everything the file says. */
+  left?: true;
 };
 
 /** One piece of a file for a page that shows it (show/office.ts), in the order of the file. All of it is somebody else's text. */
@@ -466,6 +468,8 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
   const types = await text("[Content_Types].xml");
   if (types && /macroEnabled/i.test(types)) throw refuse(OFFICE_ERRORS.macro);
   const out = collector(maxChars, look);
+  let partly = false;
+  const more = (n: number, what: string) => { if (n <= 0) return; partly = true; const words = `${n} more ${what}${n === 1 ? "" : "s"}`; out.add(words, false, { is: "more", text: words }); };
   /** Shows the pictures a part names, each read when it is asked for. */
   const pictures = async (part: string) => {
     const at = await relTargets(part);
@@ -495,25 +499,30 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
     for (const s of picks.slice(0, MAX_SHEETS)) {
       if (out.full) break;
       out.add(`## ${s.name}`, false, { is: "part", text: cleanText(s.name) });
-      let shown = 0, left = 0;
+      let shown = 0, left = 0, wide = 0;
       for (const r of kids(first(await xml(s.part), "sheetData"), "row")) {
         const cells: string[] = [];
         let pos = -1, seen = 0;
         for (const c of kids(r, "c")) {
-          if (++seen > MAX_CELLS_SEEN) break;
+          if (++seen > MAX_CELLS_SEEN) { partly = true; break; }
           const i = colIndex(attr(c, "r"));
           pos = i >= 0 ? i : pos + 1;
           // The first cell of a column wins, and a cell is cut before anything scans it.
-          if (pos < MAX_COLS && cells[pos] === undefined) { const v = cellValue(c, shared).slice(0, MAX_CELL_CHARS); cells[pos] = flat(cleanText(written(c, v))); }
+          if (pos >= MAX_COLS) { if (pos >= wide && cellValue(c, shared)) wide = pos + 1; continue; }
+          if (cells[pos] !== undefined) continue;
+          const all = cellValue(c, shared), v = all.length > MAX_CELL_CHARS ? `${all.slice(0, MAX_CELL_CHARS - 1)}…` : all;
+          if (v !== all) partly = true;
+          cells[pos] = flat(cleanText(written(c, v)));
         }
         const line = Array.from(cells, (x) => x ?? "").join("\t").replace(/\t+$/, "");
         if (!line.trim()) continue;
         if (shown < MAX_ROWS) { out.add(line, true, { is: "row", cells: look ? line.split("\t") : [], first: shown === 0 }); shown++; } else left++;
         if (out.full) break;
       }
-      if (left) { const words = `${left} more row${left === 1 ? "" : "s"}`; out.add(words, false, { is: "more", text: words }); }
+      more(left, "row");
+      more(wide - MAX_COLS, "column");
     }
-    if (picks.length > MAX_SHEETS) { const more = picks.length - MAX_SHEETS; const words = `${more} more sheet${more === 1 ? "" : "s"}`; out.add(words, false, { is: "more", text: words }); }
+    more(picks.length - MAX_SHEETS, "sheet");
   } else {
     const map = await relTargets("ppt/presentation.xml");
     let parts = kids(first(await xml("ppt/presentation.xml"), "sldIdLst"), "sldId").flatMap((s) => { const id = relId(s); const p = id ? map.get(id)?.part : undefined; return p ? [p] : []; });
@@ -535,5 +544,5 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
       if (noteLines.length) { const said = noteLines.map((l) => flat(l).trim()).join(" "); out.add(`Notes: ${said}`, true, { is: "note", text: cleanText(said) }); }
     }
   }
-  return { label: officeLabel(name), kind, ...out.finish() };
+  return { label: officeLabel(name), kind, ...out.finish(), ...(partly ? { left: true as const } : {}) };
 }

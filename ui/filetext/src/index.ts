@@ -39,8 +39,8 @@ export async function readFileWords(file: Blob & { name?: string }, maxChars: nu
   // A zip (what Office writes today) or an older Office file.
   if (starts(head, 0x50, 0x4b) || starts(head, 0xd0, 0xcf, 0x11, 0xe0)) {
     try {
-      const { kind, text, cutFrom } = await readOfficeFile(file, maxChars);
-      return { kind, text, cut: !!cutFrom };
+      const { kind, text, cutFrom, left } = await readOfficeFile(file, maxChars);
+      return { kind, text, cut: !!cutFrom || !!left };
     } catch (e) {
       const said = officeReadError(e);
       throw refuse(said === OFFICE_ERRORS.type ? FILE_ERRORS.kind : said);
