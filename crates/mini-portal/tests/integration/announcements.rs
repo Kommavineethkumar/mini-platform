@@ -260,3 +260,12 @@ fn the_stream_says_only_that_something_changed_and_a_confirmation_only_reaches_t
     assert!(author.collect_until("announcement.confirmed", Duration::from_secs(5)).is_some());
     assert!(member.collect_for(Duration::from_millis(300)).iter().all(|f| !format!("{:?}", f.json()).contains("announcement.confirmed")));
 }
+
+#[test]
+fn a_time_that_passed_however_long_ago_means_now() {
+    let t = T::new();
+    for at in [i64::MIN, -1, 0] {
+        t.write(&t.c.w.op, json!({"title": format!("At {at}"), "publishAt": at}));
+    }
+    assert_eq!(t.titles(&t.c.rahul, "").len(), 3);
+}

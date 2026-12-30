@@ -308,7 +308,7 @@ fn clean_pin(until: Option<i64>, from: i64) -> MiniResult<Option<i64>> {
 /// When a planned one goes out; `None` when that is now.
 fn clean_time(at: Option<i64>, now: i64) -> MiniResult<Option<i64>> {
     match at {
-        Some(at) if at - now > AHEAD_MAX => Err(MiniError::invalid("Plan it for a day within a year.").with_detail(json!({"field": "publishAt"}))),
+        Some(at) if at.saturating_sub(now) > AHEAD_MAX => Err(MiniError::invalid("Plan it for a day within a year.").with_detail(json!({"field": "publishAt"}))),
         Some(at) if at > now => Ok(Some(at)),
         _ => Ok(None),
     }
