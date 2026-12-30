@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextRun, scheduleSays } from "../src/core/scheduler";
 import { K } from "../src/core/store";
 import type { ChatSchedule } from "../src/core/types";
-import { stampText } from "../src/ui/bot";
+import { expressionOf, stampText, whenWords } from "../src/ui/bot";
 import { Chat } from "../src/ui/Chat";
 import { ScheduleRows, scheduleLine } from "../src/ui/ScheduleRows";
 import { button, chat, chatView, labelled, press, said } from "./chatView";
@@ -68,6 +68,63 @@ it("asks before it deletes one, keeps the keyboard's place, and then goes on in 
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("ag-input"));
 });
 
+describe("changing one in its row", () => {
+  const field = (label: string) => document.getElementById([...root.querySelectorAll<HTMLLabelElement>(".ag-sched label")].find((l) => l.textContent === label)?.htmlFor ?? "") as HTMLInputElement;
+  const fill = async (label: string, v: string) => act(async () => { const el = field(label); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const open = async () => { const b = labelled("Edit schedule: Sum up my inbox", root); await act(async () => { b.focus(); b.click(); }); await vi.waitFor(() => expect(document.activeElement).toBe(field("When"))); };
+
+  it("takes a time in plain words and other words to run, and says how it reads them before it saves", async () => {
+    const v = await start(schedule({ expression: "0 9 * * 1-5" }));
+    await open();
+    // the time stands there as a person says it, and an untouched one is saved as it was
+    expect(field("When").value).toMatch(/^Every weekday at /);
+    await act(async () => button("Save schedule", root).click());
+    await vi.waitFor(() => expect(root.querySelector(".ag-sched form")).toBeNull());
+    expect((await v.c.store.listSchedules())[0]).toMatchObject({ expression: "0 9 * * 1-5", nextRunAt: NEXT });
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Edit"));
+    await open();
+    await fill("When", "whenever");
+    expect(root.querySelector(".ag-sched form")?.textContent).toContain("Try “weekdays at 9:00”");
+    expect(button("Save schedule", root)).toHaveProperty("disabled", true);
+    await fill("When", "Mon and Fri at 17:00");
+    expect(root.querySelector(".ag-sched form [role=status]")?.textContent).toContain(`next ${stampText(nextRun("0 17 * * 1,5", Date.now()))}`);
+    await fill("What to run", "Sum up my week");
+    await act(async () => button("Save schedule", root).click());
+    await vi.waitFor(() => expect(rows()[0]).toContain("Sum up my week"));
+    expect((await v.c.store.listSchedules())).toEqual([schedule({ expression: "0 17 * * 1,5", prompt: "Sum up my week", nextRunAt: nextRun("0 17 * * 1,5", Date.now()) })]);
+  });
+
+  it("changes nothing on Cancel or Escape", async () => {
+    const v = await start(schedule());
+    for (const leave of [async () => { await act(async () => button("Cancel", root).click()); }, async () => { await press(document.activeElement ?? root, "Escape"); }]) {
+      await open();
+      await fill("When", "every 2 hours");
+      await leave();
+      await vi.waitFor(() => expect(root.querySelector(".ag-sched form")).toBeNull());
+    }
+    expect(await v.c.store.listSchedules()).toEqual([schedule()]);
+  });
+
+  it("does not run again what came due while its words were changed", async () => {
+    const v = await start(schedule());
+    const save = v.c.store.saveSchedule.bind(v.c.store);
+    const moved = NEXT + 86_400_000;
+    // the scheduler writes the run down between the read and the write
+    vi.spyOn(v.c.store, "saveSchedule").mockImplementationOnce(async (x, expected) => { await save(schedule({ nextRunAt: moved, lastRunAt: NEXT, lastStatus: "started" })); return save(x, expected); });
+    await v.c.editSchedule("schedule_1", { when: "every 1d", prompt: "Sum up my week" });
+    expect((await v.c.store.listSchedules())[0]).toMatchObject({ prompt: "Sum up my week", nextRunAt: moved, lastRunAt: NEXT });
+  });
+
+  it("keeps five fields and intervals as they were typed where words would not say the same", () => {
+    expect(whenWords("*/15 * * * *")).toBe("*/15 * * * *");
+    expect(whenWords("0 9 1 * *")).toBe("0 9 1 * *");
+    expect(whenWords("every 1d")).toBe("every 1d");
+    expect(expressionOf(whenWords("every 30m"))).toBe("every 30m");
+    expect(expressionOf(whenWords("0 9 * * 1-5"))).toBe("0 9 * * 1-5");
+    expect([expressionOf("weekdays at 9:00"), expressionOf("every 2 hours"), expressionOf("0 0 31 2 *"), expressionOf("first Monday of the month")]).toEqual(["0 9 * * 1-5", "every 2h", undefined, undefined]);
+  });
+});
+
 describe("a bot's schedule", () => {
   const trigger = { id: "schedule_1", kind: "schedule" as const, label: "/schedule 0 9 * * *", enabled: true, scheduleHint: "0 9 * * *", prompt: "Sum up my inbox" };
   const bot = () => ({ ...chat([said("m1", "Hello")]), bot: true, botTriggers: [trigger] });
@@ -116,6 +173,24 @@ describe("a bot's schedule", () => {
     await v.c.changeSchedule("schedule_1");
     expect(await kept(v)).toEqual({ row: undefined, trigger: undefined });
     expect(await v.c.store.kv.get(K.lock("conv_1"))).toBeUndefined();
+  });
+
+  it("changed in its row, changes the bot's trigger with it, tells the host, and waits for a run that would save over it", async () => {
+    const v = await startBot();
+    await v.c.store.kv.set(K.lock("conv_1"), { id: "run_1", at: Date.now() });
+    await expect(v.c.editSchedule("schedule_1", { when: "every 2 hours", prompt: "Look again" })).rejects.toThrow("working now");
+    await v.c.store.kv.delete!(K.lock("conv_1"));
+    const told: unknown[] = [];
+    vi.spyOn(v.c.mini, "invoke").mockImplementation(async (action, input) => { told.push([action, (input as { op?: string }).op]); return { status: "ok", output: {} } as never; });
+    await v.c.editSchedule("schedule_1", { when: "every 2 hours", prompt: "Look again" });
+    expect((await v.c.store.listSchedules())[0]).toMatchObject({ id: "schedule_1", expression: "every 2h", prompt: "Look again", bot: true });
+    expect((await v.c.store.getConversation("conv_1"))?.botTriggers).toEqual([{ id: "schedule_1", kind: "schedule", label: "/schedule every 2h", enabled: true, scheduleHint: "every 120 minutes", prompt: "Look again" }]);
+    expect(told).toContainEqual(["agent.bot.work.v1", "schedules"]);
+    // the host takes no more than a week between runs
+    await expect(v.c.editSchedule("schedule_1", { when: "every 30d", prompt: "Look again" })).rejects.toThrow("can't keep that time");
+    // and a save in the bot's settings leaves the row's own way of saying it
+    await v.c.saveBotTriggers("conv_1", (await v.c.store.getConversation("conv_1"))?.botTriggers ?? []);
+    expect((await v.c.store.listSchedules())[0]?.expression).toBe("every 2h");
   });
 
   it("shows when it runs next, not when it was first due (the host fires it, so the row does not move on)", () => {

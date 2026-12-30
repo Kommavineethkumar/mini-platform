@@ -1,10 +1,10 @@
 // The open chat's schedules (`/schedule`), over the message box: what each asks, how often, when it runs next, and the ways
-// to pause it or take it away. The id the command takes and the exact timing are in the row's tooltip.
-import { Button, Icon, SETTLE_SM, useMakesRoom } from "@mini/kit";
+// to change it, pause it or take it away. The id the command takes and the exact timing are in the row's tooltip.
+import { Button, Icon, SETTLE_SM, useFieldId, useMakesRoom } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { nextRun, scheduleSays } from "../core/scheduler";
 import type { ChatSchedule } from "../core/types";
-import { stampText } from "./bot";
+import { expressionOf, stampText, whenWords } from "./bot";
 import type { Controller } from "./controller";
 import { messageBox, useKeepFocus } from "./keyFocus";
 import { useActedSettle } from "./motion";
@@ -21,14 +21,59 @@ export function scheduleLine(x: ChatSchedule): string {
   return `${often}${next !== undefined ? ` · next ${stampText(next)}` : ""}${x.lastStatus === "skipped" ? " · skipped last time, the chat was busy" : ""}`;
 }
 
+/** One schedule's time and words, to change in its row. The line under the time says how Mini reads it and when it would run next. */
+function ScheduleForm({ c, x, onDone }: { c: Controller; x: ChatSchedule; onDone: () => void }) {
+  const [when, setWhen] = useState(() => whenWords(x.expression));
+  const [prompt, setPrompt] = useState(x.prompt);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const id = useFieldId("ag-sched");
+  const expression = expressionOf(when);
+  const save = async () => {
+    if (busy || !expression || !prompt.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await c.editSchedule(x.id, { when, prompt });
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <form class="ag-sched-form" aria-label="Edit schedule" aria-busy={busy || undefined} onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => {
+      if (e.key !== "Escape" || busy) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onDone();
+    }}>
+      <label class="lbl" for={`${id}-when`}>When</label>
+      <input id={`${id}-when`} class="inp" value={when} maxLength={120} placeholder="Weekdays at 9:00" aria-invalid={!expression || undefined} aria-describedby={`${id}-says`} onInput={(e) => setWhen(e.currentTarget.value)} />
+      <div id={`${id}-says`} class="hint" role="status">{expression ? scheduleLine({ ...x, expression, enabled: true, lastStatus: undefined, nextRunAt: expression === x.expression && x.enabled ? x.nextRunAt : nextRun(expression, Date.now(), x.timeZone) }) : "Try “weekdays at 9:00”, “every 2 hours” or “Mon and Fri at 17:00”."}</div>
+      <label class="lbl" for={`${id}-prompt`}>What to run</label>
+      <textarea id={`${id}-prompt`} class="inp" rows={2} value={prompt} onInput={(e) => setPrompt(e.currentTarget.value)} />
+      {error && <div class="bs-error" role="alert">{error}</div>}
+      <div class="bs-row">
+        <Button size="sm" kind="primary" type="submit" disabled={busy || !expression || !prompt.trim()}>{busy ? "Saving…" : "Save schedule"}</Button>
+        <Button size="sm" disabled={busy} onClick={onDone}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
 function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
   const [asking, setAsking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const row = useRef<HTMLDivElement>(null);
-  useMakesRoom(row, asking ? "ask" : "", ":scope > [role=alertdialog]");
+  useMakesRoom(row, asking ? "ask" : editing ? "edit" : "", ":scope > :is([role=alertdialog], form)");
   // Delete asks first, in its own place (keyed buttons, so a second Enter never lands on the one that deletes): the keyboard goes to Keep it, back to Delete, and on to the message box once the row is gone.
-  useKeepFocus(row, () => {
+  // Edit goes to the time, and comes back to Edit.
+  useKeepFocus(row, ({ gone }) => {
     const buttons = [...row.current?.querySelectorAll("button") ?? []];
+    if (editing) return row.current?.querySelector("input");
+    if (!asking && gone.closest("form")) return buttons[0];
     return (asking ? buttons[0] : buttons.at(-1)) ?? messageBox();
   });
   const prompt = x.prompt.replace(/\s+/g, " ").trim();
@@ -46,7 +91,7 @@ function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
         <Icon name="clock" size={14} color="var(--muted)" /> <span class="queue-quote">{quote}</span>
         <span class="muted"> · {scheduleLine(x)}</span>
       </span>
-      {asking ? <div role="alertdialog" aria-label={`Delete schedule: ${quote}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }} onKeyDown={(e) => {
+      {editing ? <ScheduleForm c={c} x={x} onDone={() => setEditing(false)} /> : asking ? <div role="alertdialog" aria-label={`Delete schedule: ${quote}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }} onKeyDown={(e) => {
         if (e.key !== "Escape" || busy) return;
         e.preventDefault();
         e.stopPropagation();
@@ -56,6 +101,7 @@ function ScheduleRow({ c, x }: { c: Controller; x: ChatSchedule }) {
         <Button key="keep" size="sm" disabled={busy} onClick={() => setAsking(false)}>Keep it</Button>
         <Button key="delete" size="sm" kind="danger" disabled={busy} onClick={() => void change()}>{busy ? "Deleting…" : "Delete schedule"}</Button>
       </div> : <>
+        <Button key="edit" size="sm" kind="ghost" disabled={busy} label={`Edit schedule: ${quote}`} onClick={() => setEditing(true)}>Edit</Button>
         <Button key="switch" size="sm" kind="ghost" disabled={busy} label={`${x.enabled ? "Pause" : "Resume"} schedule: ${quote}`} onClick={() => void change(!x.enabled)}>{x.enabled ? "Pause" : "Resume"}</Button>
         <Button key="ask" size="sm" kind="ghost" disabled={busy} label={`Delete schedule: ${quote}`} onClick={() => setAsking(true)}>Delete…</Button>
       </>}

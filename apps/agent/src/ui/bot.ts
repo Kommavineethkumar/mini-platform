@@ -7,7 +7,7 @@ import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrig
 import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { scheduleTriggerOf } from "../core/bot-schedules";
-import { nextRun, scheduleExpression } from "../core/scheduler";
+import { nextRun, scheduleExpression, scheduleSays } from "../core/scheduler";
 import { handedGoing } from "./bots/startedWork";
 import { childRequest, shownRunStatus } from "./childRequests";
 import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
@@ -678,6 +678,12 @@ export function expressionOf(when: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** An expression as a person would type it ("Every weekday at 09:00"), where that reads back to the very same; else as it is. */
+export function whenWords(expression: string): string {
+  const words = scheduleSays(expression).replace(/\s/g, " ");
+  return expressionOf(words) === expression.trim() ? words : expression.trim();
 }
 
 /** The expression for a bot's schedule on its row: the row's own while the time is the same (`every 2h` stays that). */

@@ -10,6 +10,7 @@ import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
 import type { BotLooks } from "../core/bot-looks";
 import type { BotUpdate } from "../core/bot-updates";
 import type { LookActions } from "./controllerLooks";
+import { hostScheduleOf } from "../core/bot-engine";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -144,7 +145,7 @@ import { prices, type PriceTable } from "../core/pricing";
 import { usageAdvice, usageQuestion, type UsageAdvice } from "../core/usage-advice";
 import { makeRoom } from "../core/context-fill";
 import { sessionWaste, type WasteReport } from "../core/session-waste";
-import { BOT_NAME_MAX } from "../core/bot-limits";
+import { BOT_NAME_MAX, keepTriggerMakers } from "../core/bot-limits";
 import { botOffer, type BotMatch, type BotProposal } from "../core/bot-offer";
 import type { Setup } from "../core/setups";
 import { SkillEditActions } from "./controllerSkillEdit";
@@ -156,7 +157,7 @@ import type { EffortLevel } from "@mini/kit";
 import { EFFORT_INFO, EFFORT_KEY, EFFORT_LEVELS, effortFor, isEffort, thinkingFor } from "./effort";
 // Bot actions load with their first use (a bot in the list, the Studio), so a chat-only boot does not carry them.
 import type { BotActions, RecoverBotOptions } from "./controllerBots";
-import { scheduleSuggestion } from "./bot";
+import { expressionOf, scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
@@ -9371,6 +9372,43 @@ export class Controller {
     });
     else await row();
     if (schedule.bot) await registerBotSchedules(this.mini);
+    await this.refreshSchedules();
+    await this.scheduler?.tick();
+    this.announce();
+  }
+
+  /**
+   * Change when a chat's schedule runs and what it asks. `when` is plain words ("weekdays at 9:00"), `every 30m` or five cron
+   * fields. A bot's is its trigger, and changes with its row; its next run is kept while its time is.
+   */
+  async editSchedule(id: string, o: { when: string; prompt: string }): Promise<void> {
+    const expression = expressionOf(o.when), prompt = o.prompt.trim();
+    if (!expression) throw new Error("Mini can't read that as a time.");
+    if (!prompt) throw new Error("Say what to run.");
+    const read = async () => {
+      const row = (await this.store.listSchedules()).find((s) => s.id === id);
+      if (!row) throw new Error("This schedule is no longer there.");
+      return row;
+    };
+    const edited = (row: ChatSchedule): ChatSchedule => ({ ...row, expression, prompt, nextRunAt: row.expression === expression ? row.nextRunAt : nextRun(expression, Date.now(), row.timeZone) });
+    const first = await read();
+    if (first.bot) {
+      const made = scheduleTriggerOf(edited(first));
+      if (!hostScheduleOf(made.scheduleHint)) throw new Error("Mini can't keep that time for a bot.");
+      await this.changeBotSchedules(first.chatId, async () => {
+        await this.store.modifyConversation(first.chatId, (c) => {
+          const was = c.botTriggers;
+          // what a person changed is theirs from then on, as in Bot Studio
+          c.botTriggers = keepTriggerMakers(was?.map((t) => (t.id === id ? { ...t, scheduleHint: made.scheduleHint, prompt, ...(/^\/schedule /.test(t.label) || t.label === t.scheduleHint ? { label: made.label } : {}) } : t)), was);
+        });
+        await this.store.saveSchedule(edited(await read()));
+      });
+      const r = await registerBotSchedules(this.mini);
+      if (!r.ok && r.error) this.set({ error: `The schedule is saved but Mini's host did not take it: ${r.error}` });
+    } else {
+      // It may come due while it is changed: saved over the run just written down, it would run that one again.
+      for (let row = first; ; row = await read()) if (await this.store.saveSchedule(edited(row), row.enabled ? row.nextRunAt : undefined)) break;
+    }
     await this.refreshSchedules();
     await this.scheduler?.tick();
     this.announce();
