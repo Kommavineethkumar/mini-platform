@@ -291,25 +291,24 @@ impl RateLimiter {
         }
         let b = self.limits.read().unwrap_or_else(|e| e.into_inner()).bucket(class);
         let mut g = self.shard_for(class.name(), client);
-        take(&mut g, self.max_keys_per_shard, class.name(), client, b, true)
+        take(&mut g, self.max_keys_per_shard, class.name(), client, b)
     }
 
-    /// Is the account still allowed another login attempt? Does not use up a token.
-    pub fn login_allowed(&self, account: &str) -> Result<(), Limited> {
+    /// Takes one attempt at a password from the account's failure budget, before the password is looked at: checking one takes
+    /// a moment, and attempts sent all at once would otherwise all be let in before the first of them had failed.
+    pub fn login_attempt(&self, account: &str) -> Result<(), Limited> {
         if !self.is_enabled() {
             return Ok(());
         }
         let b = self.limits.read().unwrap_or_else(|e| e.into_inner()).login_failures;
         let mut g = self.shard_for("login-failure", account);
-        take(&mut g, self.max_keys_per_shard, "login-failure", account, b, false)
+        take(&mut g, self.max_keys_per_shard, "login-failure", account, b)
     }
 
-    /// A login for `account` failed.
-    pub fn login_failed(&self, account: &str) {
-        if self.is_enabled() {
-            let b = self.limits.read().unwrap_or_else(|e| e.into_inner()).login_failures;
-            let mut g = self.shard_for("login-failure", account);
-            let _ = take(&mut g, self.max_keys_per_shard, "login-failure", account, b, true);
+    /// Gives an attempt back that ended before it was known whether the password was right.
+    pub fn login_undecided(&self, account: &str) {
+        if let Some(st) = self.shard_for("login-failure", account).buckets.get_mut(&format!("login-failure|{account}")) {
+            st.tokens += 1.0;
         }
     }
 
@@ -321,10 +320,10 @@ impl RateLimiter {
     }
 }
 
-/// Refills the bucket of `(class, client)` and (when `consume`) takes a token. Each shard stays within
+/// Refills the bucket of `(class, client)` and takes a token. Each shard stays within
 /// `max_keys` clients (and one overflow bucket per class) whatever clients are named, and is swept at most
 /// once a minute, or once a second while full, so no request pays for a global scan.
-fn take(g: &mut Shard, max_keys: usize, class: &str, client: &str, b: Bucket, consume: bool) -> Result<(), Limited> {
+fn take(g: &mut Shard, max_keys: usize, class: &str, client: &str, b: Bucket) -> Result<(), Limited> {
     let now = Instant::now();
     if now >= g.sweep_at {
         g.buckets.retain(|_, s| s.full_at > now);
@@ -346,9 +345,7 @@ fn take(g: &mut Shard, max_keys: usize, class: &str, client: &str, b: Bucket, co
     st.tokens = (st.tokens + now.duration_since(st.at).as_secs_f64() / refill).min(burst);
     st.at = now;
     if st.tokens >= 1.0 {
-        if consume {
-            st.tokens -= 1.0;
-        }
+        st.tokens -= 1.0;
         st.full_at = now + Duration::from_secs_f64((burst - st.tokens) * refill);
         Ok(())
     } else {
@@ -385,13 +382,15 @@ mod tests {
         let mut l = limits(3, 100);
         l.login_failures = Bucket::new(2, Duration::from_secs(60));
         let rl = RateLimiter::new(l);
-        assert!(rl.login_allowed("a@x.test").is_ok());
-        rl.login_failed("a@x.test");
-        rl.login_failed("a@x.test");
-        assert!(rl.login_allowed("a@x.test").is_err());
-        assert!(rl.login_allowed("b@x.test").is_ok());
+        assert!(rl.login_attempt("a@x.test").is_ok());
+        assert!(rl.login_attempt("a@x.test").is_ok(), "both are being checked, neither has failed yet");
+        assert!(rl.login_attempt("a@x.test").is_err());
+        assert!(rl.login_attempt("b@x.test").is_ok());
+        rl.login_undecided("a@x.test");
+        assert!(rl.login_attempt("a@x.test").is_ok(), "one that was never decided does not count");
+        assert!(rl.login_attempt("a@x.test").is_err());
         rl.login_succeeded("a@x.test");
-        assert!(rl.login_allowed("a@x.test").is_ok());
+        assert!(rl.login_attempt("a@x.test").is_ok());
     }
 
     /// Review finding 5: clients a caller names at will (remote senders, claimed portals) cannot grow the map without

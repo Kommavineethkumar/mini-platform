@@ -1314,25 +1314,27 @@ struct RecoverIn { email: String, code: String, password: String }
 async fn recover(State(s): State<PortalState>, JsonIn(b): JsonIn<RecoverIn>) -> Response {
     let account = b.email.trim().to_ascii_lowercase();
     let limiter = &s.inner.recovery_limiter;
-    if let Err(limited) = limiter.login_allowed(&account) { return limited.into_response(); }
+    if let Err(limited) = limiter.login_attempt(&account) { return limited.into_response(); }
     // Reject malformed credentials and wrong codes before consuming an Argon2 worker.
     if account.len() > 254 || account.is_empty() || b.code.len() > 128 ||
         b.code.chars().filter(|c| c.is_ascii_alphanumeric()).count() != 25 {
-        limiter.login_failed(&account);
         return ApiError(crate::recovery::invalid()).into_response();
     }
     let key = account.clone();
     let code = b.code.clone();
     match s.store.read(move |tx| crate::recovery::validate(tx, &key, &code)).await {
         Ok(()) => {}
-        Err(e) => { limiter.login_failed(&account); return ApiError(e).into_response(); }
+        Err(e) => return ApiError(e).into_response(),
     }
-    let hash = match hash_password(b.password).await { Ok(h) => h, Err(e) => return ApiError(e).into_response() };
+    let hash = match hash_password(b.password).await {
+        Ok(h) => h,
+        Err(e) => { limiter.login_undecided(&account); return ApiError(e).into_response(); }
+    };
     let key = account.clone();
     let result = s.store.write(move |tx| crate::recovery::redeem(tx, &key, &b.code, &hash)).await;
     match result {
         Ok(()) => { limiter.login_succeeded(&account); Json(json!({"ok": true})).into_response() }
-        Err(e) => { limiter.login_failed(&account); ApiError(e).into_response() }
+        Err(e) => ApiError(e).into_response(),
     }
 }
 
@@ -1347,7 +1349,7 @@ struct LoginIn {
 /// Login with a per-account failure budget on top of the per-address bucket (see `ratelimit`).
 async fn login(State(s): State<PortalState>, JsonIn(b): JsonIn<LoginIn>) -> Response {
     let account = b.email.trim().to_ascii_lowercase();
-    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+    if let Err(limited) = s.inner.limiter.login_attempt(&account) {
         return limited.into_response();
     }
     match login_inner(&s, b).await {
@@ -1356,8 +1358,8 @@ async fn login(State(s): State<PortalState>, JsonIn(b): JsonIn<LoginIn>) -> Resp
             v.into_response()
         }
         Err(e) => {
-            if e.0.code == ErrorCode::Unauthenticated {
-                s.inner.limiter.login_failed(&account);
+            if e.0.code != ErrorCode::Unauthenticated {
+                s.inner.limiter.login_undecided(&account);
             }
             e.into_response()
         }
@@ -1424,27 +1426,24 @@ struct VerifyPasswordIn {
 /// The stored hash that `password` matches, or `None` when it is wrong.
 async fn verify_account_password(s: &PortalState, email: &str, password: String) -> Result<Option<String>, Response> {
     let account = email.trim().to_ascii_lowercase();
-    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+    if let Err(limited) = s.inner.limiter.login_attempt(&account) {
         return Err(limited.into_response());
     }
     let key = account.clone();
-    let found = s
-        .store
-        .read(move |tx| tx.user_by_email(&key))
-        .await
-        .map_err(|e| ApiError(e).into_response())?;
-    let Some((_, hash)) = found else {
-        return Err(ApiError(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue.")).into_response());
+    let checked = async {
+        let Some((_, hash)) = s.store.read(move |tx| tx.user_by_email(&key)).await? else {
+            return Err(MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."));
+        };
+        Ok(verify_password(password, hash.clone()).await?.then_some(hash))
     };
-    let valid = verify_password(password, hash.clone())
-        .await
-        .map_err(|e| ApiError(e).into_response())?;
-    if valid {
+    let matched = checked.await.map_err(|e| {
+        s.inner.limiter.login_undecided(&account);
+        ApiError(e).into_response()
+    })?;
+    if matched.is_some() {
         s.inner.limiter.login_succeeded(&account);
-    } else {
-        s.inner.limiter.login_failed(&account);
     }
-    Ok(valid.then_some(hash))
+    Ok(matched)
 }
 
 /// Whether `password` is the signed-in account's password. Creates no device or token and writes no
