@@ -959,7 +959,7 @@ const TOLD: Partial<Record<LabId, LabTold>> = {
   },
   nightcrew: {
     sentence: "Helpers only read what you already let the Agent read, and each stops at its share of your budget. Nothing runs until you press Run the night, and nothing is sent. What needs your yes waits for you in the morning.",
-    where: "Agent, the command menu: \"Open the night crew\"",
+    where: "Agent, the command menu: \"Open overnight tasks\"",
   },
   nocode: {
     sentence: "Make an app by describing it, with the chat beside the live app, and change it by hand: select a part, edit its text or try another style.",
