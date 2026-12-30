@@ -177,13 +177,14 @@ const placeTitle = (place: Place, run: Run): string => place.title || place.labe
 /** The preview, or nothing while the run is in no app. `scroller` is the thread's own scroll box. */
 export function RunPreview({ c, s, scroller }: { c: Controller; s: UiState; scroller: () => HTMLElement | null }) {
   const lab = usePorthole(c);
-  const [now, setNow] = useState(() => Date.now());
-  const run = previewRun(s, lab, now);
+  const [, tick] = useState(0);
+  // A chat may have been open for much longer than this last run. Read the clock on its first archived paint too.
+  const run = previewRun(s, lab, Date.now());
   // An ended run's card goes by itself after a while.
   const ended = !!run && !isLive(phaseOf(run));
   useEffect(() => {
     if (!ended) return;
-    const t = setInterval(() => setNow(Date.now()), 30_000);
+    const t = setInterval(() => tick((n) => n + 1), 30_000);
     return () => clearInterval(t);
   }, [run?.id, ended]);
   const [gone, setGone] = useState<string | undefined>(undefined);

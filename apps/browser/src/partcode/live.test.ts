@@ -8,7 +8,10 @@ const TABS: TestTab[] = [{ id: "t1", url: PAGE }, { id: "p1", url: PAGE, private
 const tabs = signal<{ tabs: TestTab[] }>({ tabs: TABS });
 const settings = signal({ labsPartCode: true });
 vi.mock("../state", () => ({ tabs, settings }));
-vi.mock("../pages", () => ({ evalIn: vi.fn() }));
+type TestPage = { wvId?: string; loadStart?: number; loadCompletion?: number; loading?: boolean };
+const page = { wvId: "fixture-view", loadStart: 10, loadCompletion: 1, loading: false };
+const pages = signal<Record<string, TestPage>>({ t1: page });
+vi.mock("../pages", () => ({ evalIn: vi.fn(), pages }));
 vi.mock("../elementPop", () => ({ pickElement: vi.fn() }));
 vi.mock("../mini", () => ({ mini: { ui: { openView: vi.fn() } } }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
@@ -22,7 +25,7 @@ const deps = { evalIn, open, toast, sleep: () => new Promise<void>((r) => setTim
 const pick = (selector: string) => vi.fn(async () => ({ state: "picked" as const, selector, url: PAGE }));
 const opened = () => { const p = open.mock.calls[0]?.[0]; if (!p) throw new Error("nothing opened"); return p; };
 
-beforeEach(() => { tabs.value = { tabs: TABS }; settings.value = { labsPartCode: true }; for (const f of [evalIn, open, toast]) f.mockClear(); document.body.innerHTML = ""; });
+beforeEach(() => { tabs.value = { tabs: TABS }; pages.value = { t1: page }; settings.value = { labsPartCode: true }; for (const f of [evalIn, open, toast]) f.mockClear(); document.body.innerHTML = ""; });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("opening the code of a part", () => {
@@ -111,6 +114,38 @@ describe("opening the code of a part", () => {
     const leaves = vi.fn(async (_: string, s: string) => { tabs.value = { tabs: [{ id: "t1", url: "https://example.com/" }] }; return run(s); });
     expect(await openPartCode("t1", undefined, { ...deps, evalIn: leaves, pick: pick("#b") })).toBe("cancelled");
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it("does not poll the replacement document after a same-address reload during the first read", async () => {
+    let finish!: (value: unknown) => void;
+    const first = new Promise<unknown>((resolve) => { finish = resolve; });
+    const read = vi.fn().mockReturnValueOnce(first).mockResolvedValue({ done: true, part: { tag: "button", text: "Old part" } });
+    const opening = openPartCode("t1", { x: 1, y: 2 }, { ...deps, evalIn: read });
+    expect(read).toHaveBeenCalledTimes(1);
+    pages.value = { t1: { ...page, loadStart: 11, loadCompletion: 2 } };
+    finish(null);
+    expect(await opening).toBe("cancelled");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("does not open an old part after a completion-only same-address reload", async () => {
+    let finish!: (value: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => { finish = resolve; });
+    const read = vi.fn().mockResolvedValueOnce(null).mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(null).mockResolvedValueOnce({ done: true, part: { tag: "button", text: "Fresh part" } });
+    const opening = openPartCode("t1", { x: 1, y: 2 }, { ...deps, evalIn: read });
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(2);
+    pages.value = { t1: { ...page, loadCompletion: 2 } };
+    finish({ done: true, part: { tag: "button", text: "Old part" } });
+    expect(await opening).toBe("cancelled");
+    expect(open).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(await openPartCode("t1", { x: 1, y: 2 }, { ...deps, evalIn: read })).toBe("opened");
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(opened()).toMatchObject({ tag: "button", text: "Fresh part" });
   });
 
   it("says so when the page answers nothing", async () => {

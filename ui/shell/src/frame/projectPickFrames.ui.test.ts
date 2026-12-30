@@ -103,6 +103,28 @@ it("opens for no other app, another workspace, a frame without the keyboard, or 
   expect(projectPick.value).toBeNull();
 });
 
+it.each(["off", "presenting", "locked"] as const)("retires an open picker across a %s visit and requires a fresh request", async (why) => {
+  act(() => render(el(ProjectPickMount, {}), root));
+  ask(FILES);
+  expect(projectPick.value?.rows[0]?.id).toBe(ITEM.id);
+  expect(document.body.textContent).toContain("Add to project");
+  const set = (retire: boolean) => act(() => {
+    if (why === "off") labProjects.value = !retire;
+    else if (why === "presenting") presenting.value = retire;
+    else projectsLocked.value = retire;
+  });
+  await set(true);
+  expect(projectPick.value).toBeNull();
+  expect(document.body.textContent).not.toContain("Add to project");
+  await set(false);
+  expect(projectPick.value).toBeNull();
+  expect(document.body.textContent).not.toContain("Add to project");
+  ask(FILES);
+  expect(projectPick.value?.rows[0]?.id).toBe(ITEM.id);
+  expect(document.body.textContent).toContain("Add to project");
+  expect(projects.value).toEqual([]);
+});
+
 it("adds nothing without a press for Files or Reader, whatever they say", () => {
   const id = newProject([], { name: "Trip", enter: true });
   say(FILES, { type: "project.pick", items: [ITEM], here: true });

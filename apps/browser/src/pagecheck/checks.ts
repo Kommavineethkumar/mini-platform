@@ -37,25 +37,25 @@ async function read(prefix: string): Promise<{ key: string; value: unknown }[]> 
     : Promise.all((await kv.list(prefix, ws)).slice(0, CHECKS_MAX).map(async (key) => ({ key, value: await kv.get<unknown>(key, ws) })));
 }
 
-let reading = 0, flying = 0;
+let reading = 0, flying = 0, workspaceVisit = 0;
 /** A read under way began before the change just made and would put the old state back: read once more instead. */
 const again = (): void => { if (flying) void loadChecks(); };
 /** Read every check and its results. A read that ends in another workspace changes nothing; one that a newer read overtook ends with that one, so whoever waits finds the checks. */
 export const loadChecks = (): Promise<void> => (latest = readChecks());
 let latest: Promise<void> = Promise.resolve();
 async function readChecks(): Promise<void> {
-  const mine = ++reading, ws = workspace();
+  const mine = ++reading, ws = workspace(), visit = workspaceVisit;
   flying++;
   try {
     // Checks are shown even when the tasks they became can't be read.
     const [items, facts, made] = await Promise.all([read(CHECK_PREFIX), read(RUNS_PREFIX), read(TASK_PREFIX).catch(() => null)]);
+    if (visit !== workspaceVisit || ws !== workspace()) return;
     if (mine !== reading) return await latest;
-    if (ws !== workspace()) return;
     checks.value = items.map((r) => parseCheck(r.value, r.key.slice(CHECK_PREFIX.length))).filter((c): c is PageCheck => !!c).sort(byAge);
     runs.value = Object.fromEntries(facts.map((r) => [r.key.slice(RUNS_PREFIX.length), parseRuns(r.value)]));
     if (made) tasks.value = Object.fromEntries(made.flatMap((r) => { const t = parseTask(r.value); return t ? [[r.key.slice(TASK_PREFIX.length), t]] : []; }));
     loaded.value = "ready";
-  } catch { if (mine === reading && loaded.peek() !== "ready") loaded.value = "unavailable"; }
+  } catch { if (visit === workspaceVisit && ws === workspace() && mine === reading && loaded.peek() !== "ready") loaded.value = "unavailable"; }
   finally { flying--; }
 }
 
@@ -158,7 +158,7 @@ export function watchChecks(): () => void {
   const soon = () => { clearTimeout(timer); timer = setTimeout(() => void loadChecks(), 250); };
   const offs = [
     mini.on("storage.changed", (e) => { if (e.appId === mini.app.id && e.workspace === workspace() && typeof e.key === "string" && (e.key.startsWith(CHECK_PREFIX) || e.key.startsWith(RUNS_PREFIX) || e.key.startsWith(TASK_PREFIX))) soon(); }),
-    mini.on("context", () => { if (workspace() === shown) return; shown = workspace(); checks.value = []; runs.value = {}; tasks.value = {}; loaded.value = "loading"; soon(); }),
+    mini.on("context", () => { if (workspace() === shown) return; shown = workspace(); workspaceVisit++; checks.value = []; runs.value = {}; tasks.value = {}; loaded.value = "loading"; soon(); }),
   ];
   void loadChecks();
   return () => { clearTimeout(timer); offs.forEach((f) => { f(); }); };

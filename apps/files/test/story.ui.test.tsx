@@ -106,6 +106,42 @@ it("does nothing at all while the switch is off, and goes when it is switched of
   expect(panel()).toBeNull();
 });
 
+it.each(["painted", "batched"] as const)("does not reopen About this file after a %s Off and On", async (kind) => {
+  await mount(FILES, { notes: [NOTE()] });
+  await open("plan-final-2.pdf");
+  await about();
+  await vi.waitFor(() => {
+    expect(rows()).toContain("In the note “Lisbon plan”");
+    expect(panel()?.querySelector(".story-verdict")).not.toBeNull();
+    expect(it2.calls.some((call) => call.action === "notes.search.v1")).toBe(true);
+  });
+  const before = it2.calls.length;
+  const say = (settings: Record<string, unknown>) => {
+    it2.settings = settings;
+    for (const fn of it2.listeners.get("settings") ?? []) fn(settings);
+  };
+  if (kind === "batched") {
+    await act(() => { say({}); say(ON); });
+  } else {
+    await act(() => say({})); await settle();
+    expect(panel()).toBeNull();
+    await act(() => say(ON));
+  }
+  await settle(160);
+  expect(panel()).toBeNull();
+  expect(it2.calls).toHaveLength(before);
+
+  await about();
+  await vi.waitFor(() => {
+    expect(rows()).toContain("In the note “Lisbon plan”");
+    expect(panel()?.querySelector(".story-verdict")).not.toBeNull();
+    expect(it2.calls.length).toBeGreaterThan(before);
+  });
+  expect(it2.calls.some((call) => call.action === "notes.update.v1")).toBe(false);
+  expect(it2.openView).not.toHaveBeenCalled();
+  expect([...it2.fake.files.keys()].sort()).toEqual(Object.keys(FILES).sort());
+}, 15_000);
+
 it("tells what uses the open file and where it came from, and each line opens its place", async () => {
   await mount(FILES, { notes: [NOTE()], tasks: { "plan-final-2.pdf": [{ id: "t_1", title: "Send lease", column: "To do", done: false }] } });
   it2.fake.store.set(originKey("plan-final-2.pdf"), { path: "plan-final-2.pdf", at: Date.now() - 3 * 86_400_000, url: "https://www.fernhill.example/lisbon", title: "Lisbon in May" });
