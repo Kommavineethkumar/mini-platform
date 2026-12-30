@@ -5,7 +5,8 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Run, Step } from "../src/core/types";
-import { askedItem, inputPreview, ITEM_UNKNOWN, RequestCard } from "../src/ui/AskCard";
+import { storable } from "../src/core/prompt";
+import { askedItem, inputPreview, ITEM_UNKNOWN, NOT_WHOLE, RequestCard } from "../src/ui/AskCard";
 import type { Controller } from "../src/ui/controller";
 
 let host: HTMLElement;
@@ -74,6 +75,33 @@ describe("what a request carries", () => {
       "Date: Thu, Mar 12, 2026\nBlocks:\n• Write the report, at 09:15, 60 min, task board:t1, id b1\n• Call the bank, at 10:30, 30 min, whole\nRemove: none");
     expect(inputPreview({ rows: [{ a: { b: 1 } }] })).toBe('Rows: [{"a":{"b":1}}]');
     expect(inputPreview({ cards: [{ name: "Visa", number: "4242 4242 4242 4242" }] })).not.toContain("4242 4242");
+  });
+
+  describe("when the call is too long to keep whole with the chat", () => {
+    const body = `Hello all\n${"The rent is due on the 1st. ".repeat(180)}the end`;
+    const input = { subject: "Rent", body, to: "a@x.example", bcc: ["c@x.example"] };
+    const long = step({ action: "mail.send.v1", title: "Send a message", input: storable(input, 4000) });
+    const draw = async (request: (method: string, path: string) => Promise<unknown>) => {
+      const c = { state: { runs: {}, conv: { id: "c1", title: "x" }, actions: [] }, mini: { settings: {}, on: () => () => undefined, request } } as unknown as Controller;
+      await act(async () => { render(<RequestCard step={long} c={c} runId="r1" />, host); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    };
+    const said = () => host.querySelector(".req-preview")?.textContent ?? "";
+    const names = () => [...host.querySelectorAll(".req-field b")].map((b) => b.textContent);
+
+    it("reads it from Mini, so who gets it is said, first", async () => {
+      await draw(async () => ({ detail: { input } }));
+      expect(names()).toEqual(["To:", "Hidden copy to (Bcc):", "Subject:", "Text:"]);
+      expect(said()).toContain("To: a@x.example");
+      expect(said()).toContain("more characters are not shown here");
+    });
+    it("says that not all of it is here while Mini has not answered", async () => {
+      await draw(async () => { throw new Error("away"); });
+      expect(names()).toEqual(["Subject:", "Text:"]);
+      expect(said()).toContain("Hello all\nThe rent");
+      expect(said()).not.toContain("{");
+      expect(host.textContent).toContain(NOT_WHOLE);
+    });
   });
 
   it("says how much of a very long text is not shown", () => {

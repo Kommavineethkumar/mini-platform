@@ -14,6 +14,7 @@ import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
 import { landWords } from "./motion";
 import { type AskPart, useAskHere } from "./team/askHere";
+import { parseCut } from "./whereFromReads";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
 function expiresIn(at?: number): string {
@@ -212,20 +213,21 @@ function useThreadCard(c: Controller, requestId: string | undefined, rev = 0): T
 }
 
 /**
- * Stain (labs): the input a request waits with on the host after the person swapped an address on its card (`rev` swaps):
- * the step still holds the input the model wrote. Undefined with no swap, until it is read, and when the read fails.
+ * The input a request waits with on the host, where the step does not hold it: after the person swapped an address on its
+ * card (Stain, `rev` swaps), and when the call was too long to keep whole with the chat (`cut`). Undefined for any other,
+ * until it is read, and when the read fails.
  */
-function useSwappedInput(c: Controller, requestId: string | undefined, rev: number): unknown {
+function useHostInput(c: Controller, requestId: string | undefined, rev: number, cut: boolean): unknown {
   const [got, setGot] = useState<{ id?: string; rev?: number; input?: unknown }>({});
   const host = (c as Partial<Controller>).mini as HostReader | undefined;
   useEffect(() => {
-    if (!requestId || !rev || typeof host?.request !== "function") return;
+    if (!requestId || !(rev || cut) || typeof host?.request !== "function") return;
     let live = true;
     void host.request("GET", `/api/v1/requests/${encodeURIComponent(requestId)}`)
       .then((r) => { if (live) setGot({ id: requestId, rev, input: (r as { detail?: { input?: unknown } } | undefined)?.detail?.input }); })
       .catch(() => undefined);
     return () => { live = false; };
-  }, [requestId, rev]);
+  }, [requestId, rev, cut]);
   return got.id === requestId && got.rev === rev ? got.input : undefined;
 }
 
@@ -257,6 +259,13 @@ export const heldByMini = (run: Pick<Run, "mode" | "guard"> | undefined, risk: R
 const STEER_LABEL = "No, do this instead…";
 /** Over the fields a waiting call carries. */
 export const PREVIEW_LABEL = "What it would use";
+/** Said while the chat has only the start of a long call and Mini has not given the rest. */
+export const NOT_WHOLE = "This is only the start of it. Review shows all of it.";
+/** The start of a call's JSON, when it was too long to keep whole with the chat (`storable`). */
+const keptShort = (input: unknown): string | undefined => {
+  const o = input as { _truncated?: unknown; preview?: unknown } | null | undefined;
+  return o && typeof o === "object" && o._truncated === true && typeof o.preview === "string" ? o.preview : undefined;
+};
 /** The line under a request card: where else it is waiting. */
 export const REQUEST_NOTE = "This is also in Requests. If nobody answers in time, it is not done.";
 /** The card's one primary button. This pane never decides: the button says that the answer is given in the review it opens. */
@@ -281,7 +290,10 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // until that read is back the step's own (now old) input is not shown.
   const swaps = step.request && typeof (c as Partial<Controller>).stainSwapsOf === "function" ? c.stainSwapsOf(step.request).length : 0;
   const card = useThreadCard(c, step.request, swaps);
-  const swapped = useSwappedInput(c, step.request, swaps);
+  const short = keptShort(step.input);
+  const held = useHostInput(c, step.request, swaps, short !== undefined);
+  const asked = swaps ? held : short === undefined ? step.input : held ?? parseCut(short) ?? {};
+  const missing = !swaps && short !== undefined && held === undefined;
   const [steering, paintSteering] = useState(false);
   const steerOpen = useRef(false);
   const steerField = useRef<HTMLInputElement>(null);
@@ -298,7 +310,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // Round two hundred and eighteen: the step's title as the card shows it, a card or routing number in it masked.
   const stepTitle = numbersMasked(step.title);
   const what = stepTitle.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
-  const fields = step.diff ? [] : previewFields(swaps ? swapped : step.input);
+  const fields = step.diff ? [] : previewFields(asked);
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
   const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
@@ -378,7 +390,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
     }
   };
   // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
-  const hint = inputHint(swaps ? swapped : step.input);
+  const hint = inputHint(asked);
   // The app by its own name ("Notes"); the id's first word only when the catalog does not hold the action.
   const app = step.action && step.kind === "tool" ? c.state?.actions?.find((a) => a.id === step.action)?.appName || step.action.split(".")[0] : undefined;
   const placed = review?.path ?? step.diff?.path;
@@ -390,7 +402,6 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const title = card?.title ?? stepTitle.split(" · ")[0];
   // The compact card draws no sub line: a What that only repeats the title gives its place to the words of the input, or
   // is left out when all the input holds is an id (the review shows the item itself).
-  const asked = swaps ? swapped : step.input;
   const words = hint && typeof asked === "object" ? inputHint({ ...asked, id: undefined }) : "";
   // Which item, when the call holds only its id, and the words it carries, when the host's What only repeats the title.
   const here = (runId ? c.state?.runs?.[runId]?.conversationId : undefined) ?? c.state?.conv?.id;
@@ -451,6 +462,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
         </div>
       )}
       {card?.private && <div class="req-private" role="note"><Icon name="warn" size={14} /><span>{card.private}</span></div>}
+      {missing && !step.diff && <div class="muted" role="note">{NOT_WHOLE}</div>}
       {fields.length > 0 && !whole && <div class="req-what">
         <div class="muted">{PREVIEW_LABEL}</div>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, and the keyboard must reach what is past its edge */}
