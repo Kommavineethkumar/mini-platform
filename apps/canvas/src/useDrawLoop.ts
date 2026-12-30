@@ -1021,7 +1021,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
     mo.observe(document.documentElement, { attributes: true });
-    const offGrow = onGrow(invalidate), offPicture = onPicture(invalidate);
+    const offGrow = onGrow(invalidate);
+    // The kept picture of the board shows the colour that stood in for it, and nothing in the doc says that has changed.
+    const offPicture = onPicture(() => { vpCache.current?.forget(); invalidate(); });
     invalidate();
     return () => {
       offGrow(); offPicture();

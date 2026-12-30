@@ -100,6 +100,16 @@ describe("drawing one", () => {
     off();
     vi.unstubAllGlobals();
   });
+  it("opens each picture of a board full of them once, however many are in view", async () => {
+    let opened = 0;
+    vi.stubGlobal("Image", class { naturalWidth = 1; onload?: () => void; set src(_: string) { opened++; queueMicrotask(() => this.onload?.()); } });
+    const g = { fillRect() {}, drawImage() {}, fillStyle: "", imageSmoothingQuality: "low" } as unknown as CanvasRenderingContext2D;
+    const look = async () => { for (let i = 0; i < 400; i++) drawPicture(g, { src: `data:image/png;base64,many${i}`, w: 4, h: 3 }, { w: 40, h: 30 }, false); await Promise.resolve(); };
+    for (let n = 0; n < 3; n++) await look();
+    expect(opened).toBe(400);
+    vi.unstubAllGlobals();
+  });
+
   it("goes into an SVG as itself, with its caption as text", () => {
     const { id, shape } = put(sent({ title: "Tom & <b>Ann</b>" }));
     const fill = { fill: "#eee", stroke: "#ccc" };

@@ -6,6 +6,7 @@
 // Read strictly (`pictureOf`): a malformed copy is no picture, and the shape is drawn as the rectangle it is.
 import { isSmallPicture, PICTURE_KEPT, pictureName, type SmallPicture } from "@mini/sdk/picture";
 import type { SourceRef } from "@mini/sdk";
+import { COLLAB_LIMITS } from "@mini/types";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
 import { isOutlined, type BoxShape, type Doc, type Rect, type Shape, type ShapeId } from "./model";
@@ -102,9 +103,12 @@ export const picturesWords = (n: number): string => (n === 1 ? "The picture is o
 
 // ------------------------------------------------------------------ drawing
 
-/** Pictures opened for drawing, by their address: null while one opens, false when it cannot be. The oldest go past the limit. */
+/**
+ * Pictures opened for drawing, by their address: null while one opens, false when it cannot be. The oldest go past the limit, which is
+ * as many as a board can hold: with fewer, a board showing more than that opened them again and again, each in place of another.
+ */
 const opened = new Map<string, HTMLImageElement | null | false>();
-const OPENED_MAX = 240;
+const OPENED_MAX = COLLAB_LIMITS.roomEntries;
 const waiting = new Set<() => void>();
 /** Runs `draw` whenever a picture has become ready to draw. Returns what stops it. */
 export function onPicture(draw: () => void): () => void { waiting.add(draw); return () => { waiting.delete(draw); }; }

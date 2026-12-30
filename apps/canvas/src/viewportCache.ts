@@ -9,7 +9,7 @@
 // - Seamless pixel alignment: buffer world origins are snapped to integer device pixels so strip seams never shimmer.
 import type { Rect, ShapeId } from "./model";
 import { draw, type Palette, type Scene } from "./render";
-import type { Layout } from "./spatial";
+import { placedBounds, type Layout } from "./spatial";
 import type { Viewport } from "./tools";
 
 /** Hard VRAM ceiling (~36 MB RGBA at 3072x3072 physical px) regardless of display resolution or board size. */
@@ -89,18 +89,13 @@ function movedSafeOverStatic(scene: Scene): boolean {
       if (b.x + b.w > x1) x1 = b.x + b.w;
       if (b.y + b.h > y1) y1 = b.y + b.h;
     }
-    if ("path" in p && p.path) {
-      const pb = p.path.bounds;
+    // Where it is now, turned as it is: a turned shape reaches past the corner its size is measured from.
+    const pb = placedBounds(p);
+    if (pb) {
       if (pb.x < x0) x0 = pb.x;
       if (pb.y < y0) y0 = pb.y;
       if (pb.x + pb.w > x1) x1 = pb.x + pb.w;
       if (pb.y + pb.h > y1) y1 = pb.y + pb.h;
-    } else if (!("path" in p)) {
-      const px = p.m[4], py = p.m[5], pw = p.shape.w, ph = p.shape.h;
-      if (px < x0) x0 = px;
-      if (py < y0) y0 = py;
-      if (px + pw > x1) x1 = px + pw;
-      if (py + ph > y1) y1 = py + ph;
     }
   }
   if (!Number.isFinite(x0)) return true;
@@ -134,6 +129,9 @@ export class ViewportCache {
     this.state = null;
     this.hasLastVp = false;
   }
+
+  /** What is drawn has changed without the scene saying so (a picture has opened): the next frame is painted in full. */
+  forget(): void { this.state = null; }
 
   /** Compute bounded overscan margin in CSS pixels respecting MAX_BACKING_PIXELS. */
   private computeMargin(w: number, h: number, dpr: number): number {

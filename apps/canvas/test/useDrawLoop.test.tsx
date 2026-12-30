@@ -150,6 +150,24 @@ describe("useDrawLoop", () => {
     expect(paints()).toBe(1);
   });
 
+  it("a picture that opens after it came into view is drawn, not the colour that stood in for it", () => {
+    mount();
+    const loads: (() => void)[] = [], drawn: unknown[] = [];
+    class Photo { naturalWidth = 40; onload = () => {}; set src(_: string) { loads.push(() => this.onload()); } }
+    const contextOf = (c: unknown) => new Proxy({ canvas: c, drawImage: (what: unknown) => { if (what instanceof Photo) drawn.push(what); } } as Record<string, unknown>, { get: (t, k) => t[k as string] ?? (k === "measureText" ? () => ({ width: 7 }) : () => {}), set: () => true });
+    vi.stubGlobal("Image", Photo);
+    vi.stubGlobal("OffscreenCanvas", class { constructor(public width: number, public height: number) {} getContext() { return contextOf(this); } });
+    const canvas = must(host.canvasRef.current);
+    (canvas as unknown as { getContext: unknown }).getContext = () => contextOf(canvas);
+    host.store.current.update(new Map([[A, rect({ x: 10, y: 20, picture: { src: "data:image/png;base64,AAAA", w: 40, h: 30, tone: "#888888" } } as Partial<Shape>)]]) as Doc);
+    act(() => api.invalidate()); flush();
+    act(() => api.invalidate()); flush();
+    expect([loads.length, drawn.length]).toEqual([1, 0]);
+    loads[0]?.();
+    flush();
+    expect(drawn).toHaveLength(1);
+  });
+
   it("a window resize or scroll forgets where the canvas is on screen", () => {
     mount();
     host.canvasRect.current = new DOMRect(0, 0, 800, 600);

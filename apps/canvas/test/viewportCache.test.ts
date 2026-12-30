@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FILLS, transact, type Doc, type Shape, type ShapeId } from "../src/model";
+import { FILLS, transact, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { readPalette } from "../src/palette";
 import type { Scene } from "../src/render";
 import { Layout } from "../src/spatial";
+import type { Mat } from "../src/transform";
 import { MAX_BACKING_PIXELS, ViewportCache } from "../src/viewportCache";
 
 function makeCanvasCtx(w = 1280, h = 720) {
@@ -146,6 +147,20 @@ describe("ViewportCache synchronous overscanned pan & static-layer caching", () 
     expect(cache.stats.fullPaints).toBe(3);
 
     cache.dispose();
+  });
+
+  it("draws a turned shape in hand under what lies over it, wherever its turn takes it", () => {
+    stubOffscreenCanvas();
+    // A long thin shape, turned upside down: it reaches to the left of and above its own first corner.
+    const doc: Doc = new Map<ShapeId, Shape>([
+      ["s:1", { kind: "rect", x: 3000, y: 3000, w: 1200, h: 40, rot: Math.PI, parent: { id: "root", pos: "A" }, fill: FILLS[0]!, stroke: FILLS[1]! }],
+      ["s:2", { kind: "rect", x: 220, y: 270, w: 80, h: 60, rot: 0, parent: { id: "root", pos: "B" }, fill: FILLS[0]!, stroke: FILLS[1]! }],
+    ]);
+    const layout = new Layout(doc), shape = doc.get("s:1") as BoxShape, pal = readPalette(document.documentElement), cache = new ViewportCache(), size = { w: 800, h: 600, dpr: 1 };
+    // The corner in hand at 1400, 300: the shape covers 200 to 1400 across, and so the other shape.
+    const m: Mat = [-1, 0, 0, -1, 1400, 300];
+    cache.render(makeCanvasCtx(800, 600).ctx, sceneOf(layout, { moved: new Map([["s:1" as ShapeId, { shape, m, clips: [] }]]) }), { x: 0, y: 0, zoom: 1 }, size, pal);
+    expect(cache.stats).toMatchObject({ bypasses: 1, fullPaints: 0 });
   });
 
   it("enforces bounded backing surface VRAM budget even on extreme display dimensions", () => {
