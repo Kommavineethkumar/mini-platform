@@ -370,7 +370,7 @@ async function main() {
     await quiet();
     extra.session = await afterTrigger(f.getByRole("button", { name: /^Approvals\s*1$/ }), agentRequest);
     must(!extra.session.shownBeforeTrigger, `the Approvals badge read 1 before the request was made`);
-    must(extra.session.liveMs !== null, `the Approvals badge did not read 1 within ${LIVE_MS} ms of the request`);
+    must(extra.session.liveMs !== null, `the Approvals badge did not read 1 within ${LIVE_MS} ms of the request; the side nav reads "${(await f.getByRole("navigation").first().innerText()).replace(/\s+/g, " ")}"`);
     must(extra.session.framesNavigated === 0, `${extra.session.framesNavigated} frame navigation(s) during the change`);
     return extra.session;
   });
@@ -383,7 +383,7 @@ async function main() {
     const island = page.locator("button.island", { hasText: /2 approvals/ }).or(page.locator('button.island[aria-label*="2 approvals"]'));
     extra.island = await afterTrigger(island, agentRequest);
     must(!extra.island.shownBeforeTrigger, `the island read "2 approvals" before the second request was made`);
-    must(extra.island.liveMs !== null, `the island did not read "2 approvals" within ${LIVE_MS} ms of the request`);
+    must(extra.island.liveMs !== null, `the island did not read "2 approvals" within ${LIVE_MS} ms of the request; it reads "${await page.locator("button.island").first().getAttribute("aria-label").catch(() => "nothing")}"`);
     must(extra.island.framesNavigated === 0, `${extra.island.framesNavigated} frame navigation(s) during the change`);
     return extra.island;
   });
