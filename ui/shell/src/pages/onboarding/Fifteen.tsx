@@ -87,7 +87,12 @@ export function FifteenSentence(p: FifteenProps) {
     touch();
     setShown(true);
     setSaid(`Here is what Mini will set up: ${plan.length} choices. Undo any of them before you press That's it.`);
-    setTimeout(() => listRef.current?.querySelector<HTMLButtonElement>("button")?.focus(), 0);
+    setTimeout(() => {
+      const list = listRef.current;
+      // The choices open under the sentence, which stands at the foot of the page: bring them and That's it into sight.
+      list?.parentElement?.scrollIntoView?.({ block: "end" });
+      list?.querySelector<HTMLButtonElement>("button")?.focus();
+    }, 0);
   };
   const toggle = (c: FifteenChoice) => {
     const off = undone.includes(c.id);
@@ -140,7 +145,7 @@ export function FifteenSentence(p: FifteenProps) {
               {kept.length ? "That's it" : "That's it, change nothing"}<Icon name="check" size={13} />
             </button>
           </div>
-          <div class="muted onb-fine fif-fine">The starter apps install on the next screen, then these are set. Put it back stays in the toast for ten minutes.</div>
+          <div class="muted onb-fine fif-fine">The starter apps install on the next screen, then these are set. For ten minutes after that, Put it back undoes them all.</div>
         </>
       )}
       <div class="sr-only" role="status" aria-live="polite" data-fif-said>{said}</div>

@@ -87,7 +87,14 @@ describe("Fifteen seconds on setup's first screen", () => {
     labFifteen.value = true;
     await open();
     await choose("What you mostly use Mini for", "ship");
+    const into = vi.fn();
+    const was = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, o?: unknown) { into(this.hasAttribute("data-fifteen"), o); };
     await click(document.querySelector("[data-fif-show]"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    Element.prototype.scrollIntoView = was;
+    // The choices open at the foot of the page: they and That's it are brought into sight.
+    expect(into).toHaveBeenCalledWith(true, { block: "end" });
     expect([...document.querySelectorAll("[data-choice]")].map((li) => li.getAttribute("data-choice"))).toEqual(["room", "start", "quiet", "leash"]);
     expect(choiceText("room")).toBe("Your first room, Shipping: Editor and Terminal side by side, Editor wider. It sits at the top of Rooms.");
     expect(choiceText("leash")).toContain("Mini's default; nothing gets more room");
