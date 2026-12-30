@@ -116,6 +116,12 @@ describe("files that cannot be read", () => {
   });
 });
 
+it("takes off the marks that keep a spreadsheet from changing a number, and nothing else", () => {
+  const out = readCsv(`Name,Phone,Mobile\nAsha,"=""098400 12345""",'+44 20 7946 0958\nMei,'8.6E+12,1-800-O'NEIL`, "x.csv");
+  expect(out.drafts.map((d) => d.phones.map((p) => p.value))).toEqual([["098400 12345", "+44 20 7946 0958"], ["1-800-O'NEIL"]]);
+  expect(out.left).toEqual({ "unclear phone number": 1 });
+});
+
 it("reads who someone is connected to from Outlook's columns", () => {
   const out = readCsv(table({ "First Name": "Asha", "Last Name": "Rao", Spouse: "Dev Rao", Children: "Mira; Jo", "Manager's Name": "Lena Berg", "Assistant's Name": "Ida Holm", "Assistant's Phone": "555-0100" }), "contacts.csv");
   expect(out.drafts[0]?.related).toEqual([{ name: "Dev Rao", word: "partner" }, { name: "Mira", word: "child" }, { name: "Jo", word: "child" }, { name: "Lena Berg", word: "manager" }, { name: "Ida Holm", word: "assistant" }]);

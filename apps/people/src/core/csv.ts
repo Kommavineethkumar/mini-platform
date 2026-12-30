@@ -234,7 +234,9 @@ function fillSlot(card: Card, s: Slot, orders: (DayOrder | undefined)[]): void {
     else for (const v of values) for (const each of v.split(" ::: ")) card.detail("addresses", each, label);
     return;
   }
-  for (const v of values) {
+  for (const cell of values) {
+    // What keeps a spreadsheet from making a sum of a number, ="098400" and '+91…, is not part of it.
+    const v = s.kind === "phones" ? cell.replace(/^\s*="([^"]*)"\s*$/, "$1").replace(/^\s*'(?=[\d+(])/, "") : cell;
     if (s.kind === "phones" && /^\s*\d(\.\d+)?E\+?\d+\s*$/i.test(v)) { card.leave("unclear phone number"); continue; }
     // An email cannot hold a space, a comma or a semicolon, so a cell with one holds several. A number and a link can.
     for (const each of split(v, s.kind === "emails" ? /:::|[;,\s]+/ : /:::|\n/)) card.detail(s.kind, each, label);
