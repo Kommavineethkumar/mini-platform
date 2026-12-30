@@ -22,11 +22,14 @@ const PROMPT = /\b(?:password|passphrase|passcode|pin|verification code|security
 /** The same as sudo, ssh and passwd ask it in the language of the computer. */
 const PROMPT_ELSEWHERE = /(?:passwort|kennwort|passphrase|mot de passe|phrase secrète|contraseña|contrasenya|frase de contraseña|senha|palavra-passe|parola|wachtwoord|lösenord|løsenord|passord|adgangskode|salasana|hasło|heslo|jelszó|пароль|κωδικ|şifre|סיסמ|كلمة (?:ال)?(?:سر|مرور)|पासवर्ड|รหัสผ่าน|mật khẩu|kata sandi|密码|密碼|口令|パスワード|パスフレーズ|암호|비밀번호)[^:：\n]*[:：]\s*$/i;
 /** A password these take without a name for it. One that a variable holds is not in the line. */
-const OF_COMMAND = /\bcurl\b.*?\s(?:-u|--user)[\s=]\s?["']?[^\s:"'$]{1,200}:(?!["']?\$)[^\s"']|\b(?:mysql|mysqldump|mysqladmin|mariadb)\b.*?\s-p["']?[^\s"'$]|\bsshpass\s+-p\s?["']?[^\s"'$]|(?:^|\s)--?pass(?:phrase)?(?:=|\s+)(?!["']?\$)[^\s-]/;
+const OF_COMMAND = /\bcurl\b.*?\s(?:-u|--user)[\s=]\s?["']?[^\s:"'$]{1,200}:(?!["']?\$)[^\s"']|\b(?:mysql|mysqldump|mysqladmin|mariadb)\b.*?\s-p["']?[^\s"'$]|\bsshpass\s+-p\s?["']?[^\s"'$]|\b(?:docker|podman|nerdctl|buildah|skopeo|helm|oc|az)\b.*?\slogin\s(?:.*?\s)?-p[\s=]?["']?[^\s"'$]|\bredis-cli\b.*?\s-a\s?["']?[^\s"'$]|(?:^|\s)--?pass(?:phrase)?(?:=|\s+)(?!["']?\$)[^\s-]/;
+
+/** fish says it without an equals sign, and so does setx: `set -gx API_KEY …`. */
+const SECRET_SET = new RegExp(`(?:^|[\\s;])setx?\\s+(?:-\\S+\\s+)*\\w*(?:${NAMES})\\w*\\s+["']?[^\\s"'$(=]`, "i");
 
 /** True when the line looks like it carries a secret (assignment, flag, auth header, URL credentials, a password a command takes bare, a key known by its first letters). */
 export function isSecretLine(line: string): boolean {
-  return SECRET_ASSIGN.test(line) || SECRET_FLAG.test(line) || SECRET_HEADER.test(line) || URL_CREDS.test(line) || OF_COMMAND.test(line) || knownKeys(line).length > 0;
+  return SECRET_ASSIGN.test(line) || SECRET_FLAG.test(line) || SECRET_HEADER.test(line) || URL_CREDS.test(line) || OF_COMMAND.test(line) || SECRET_SET.test(line) || knownKeys(line).length > 0;
 }
 
 /** True when the line looks like an echo-off prompt ("Password:", "Enter passphrase for key:"): what is typed next is not history. */

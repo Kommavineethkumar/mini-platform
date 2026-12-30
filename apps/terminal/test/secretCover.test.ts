@@ -117,6 +117,12 @@ it("covers passwords that some commands take without a name for them", () => {
   expect(hid("$ curl --user 'me:s3cret' https://x.example")).toEqual(["s3cret"]);
   expect(hid("$ mysql -u root -ps3cret shop")).toEqual(["s3cret"]);
   expect(hid("$ sshpass -p s3cret ssh me@host")).toEqual(["s3cret"]);
+  expect(hid("$ docker login -u me -p s3cret registry.example")).toEqual(["s3cret"]);
+  expect(hid("$ podman login registry.example --username me -p 's3cret'")).toEqual(["s3cret"]);
+  expect(hid("$ redis-cli -h db -a s3cret ping")).toEqual(["s3cret"]);
+  expect(hid("> set -gx API_KEY s3cret")).toEqual(["s3cret"]);
+  expect(hid("setx DB_PASSWORD s3cret")).toEqual(["s3cret"]);
+  for (const l of ["docker run -p 8080:80 web", "docker login -u me --password-stdin", "docker login -p $PASS", "Please set password policy first", "set -x EDITOR vim", "set -x TOKEN_URL https://a.example"]) expect(hid(l), l).toEqual([]);
   for (const s of ["$ docker run -u 1000:1000 x", "$ mkdir -parents", "$ mysql -u root -p shop", "$ curl -u me https://x.example", "$ curl -u me:$PASS x"]) expect(hid(s), s).toEqual([]);
 });
 
@@ -126,7 +132,7 @@ it("masks a command of several lines", () => {
 
 it("is not slowed down by long or odd lines", () => {
   const from = performance.now();
-  for (const s of ["a".repeat(50_000), "a-".repeat(25_000), "token=".repeat(8000), "--a-".repeat(12_000), "://a:".repeat(10_000), "eyJ".repeat(16_000), " ".repeat(50_000), '"'.repeat(50_000), "cookie:a".repeat(6000), "bearer ".repeat(7000), "curl -u ".repeat(6000), "mysql -p".repeat(6000), "sshpass ".repeat(6000), `curl ${"-u a".repeat(12_000)}`]) secretRanges(s);
+  for (const s of ["a".repeat(50_000), "a-".repeat(25_000), "token=".repeat(8000), "--a-".repeat(12_000), "://a:".repeat(10_000), "eyJ".repeat(16_000), " ".repeat(50_000), '"'.repeat(50_000), "cookie:a".repeat(6000), "bearer ".repeat(7000), "curl -u ".repeat(6000), "mysql -p".repeat(6000), "sshpass ".repeat(6000), `curl ${"-u a".repeat(12_000)}`, "docker login ".repeat(4000), `docker login ${"-p ".repeat(15_000)}`, "set -x ".repeat(7000), `set -x ${"token".repeat(9000)}`]) secretRanges(s);
   for (const s of ["a".repeat(50_000), "1".repeat(50_000), `${"+".repeat(50_000)}!`, `${"=".repeat(50_000)}!`]) coverLines(["-----BEGIN PRIVATE KEY-----", s, "x"]);
   expect(performance.now() - from).toBeLessThan(3000);
 });

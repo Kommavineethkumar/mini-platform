@@ -37,11 +37,14 @@ const KEY_NOT = new Set(["public", "primary", "foreign", "sort", "partition", "c
 const NOT_A_VALUE = /^(?:true|false|null|nil|none|undefined|string|str|number|boolean|bool|any|unknown|yes|no|include|inherit|required|optional|missing|invalid|\*+|\.{3}|…|<[^>]*>|\$\{\{?[^}]*\}\}?|\$[A-Z_][A-Z0-9_]*|%[A-Z_][A-Z0-9_]*%|\$\([^)]*\)?|(?:process\.env|os\.environ|import\.meta\.env|Deno\.env)\b.*)[,;)\]}]*$/;
 const RANDOM = /^(?=\S*\d)(?=\S*[A-Za-z])\S{16,}$/;
 
-/** Passwords these take without a name for them: `curl -u me:secret`, `mysql -psecret`, `sshpass -p secret`. */
+/** Passwords these take without a name for them: `curl -u me:secret`, `mysql -psecret`, `sshpass -p secret`, `docker login -p secret`, and fish's `set -x TOKEN secret`. */
 const OF_COMMAND: readonly [command: RegExp, value: RegExp][] = [
   [/\bcurl\b/, /(?<!\S)(?:-u|--user)[\s=]{1,3}["']?[^\s:"']{1,200}:([^\s"']+)/g],
   [/\b(?:mysql|mariadb)/, /(?<!\S)-p["']?([^\s"']+)/g],
   [/\bsshpass\b/, /\bsshpass\s{1,3}-p\s{0,3}["']?([^\s"']+)/g],
+  [/\b(?:docker|podman|nerdctl|buildah|skopeo|helm|oc|az)\b.{0,200}\slogin\s/, /(?<!\S)-p[\s=]{0,3}["']?([^\s"']+)/g],
+  [/\bredis-cli\b/, /(?<!\S)-a[\s=]{0,3}["']?([^\s"']+)/g],
+  [/(?<!\S)setx?\s/i, /(?<!\S)(?:setx|set\s{1,3}(?=-))\s{0,3}(?:--?[a-z-]{1,20}\s{1,3}){0,4}\w{0,60}(?:token|passw(?:or)?d|passphrase|secret|credentials?|api_?key|access_?key|private_?key|secret_?key)\s{1,3}("[^"]+|'[^']+|[^\s"'=][^\s"']*)/gi],
 ];
 
 type Says = "yes" | "if-random" | "no";
