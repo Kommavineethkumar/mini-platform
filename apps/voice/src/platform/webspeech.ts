@@ -18,6 +18,9 @@ export function recognitionCtor(win: Window = window): RecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+/** The last words come within a second or two of `stop`. */
+const END_MS = 6000;
+
 export interface WebSession {
   /** Ask it to finish: the final words arrive through `done`. */
   stop(): void;
@@ -36,6 +39,7 @@ export function startWebSpeech(Ctor: RecognitionCtor, o: { lang: string; onInter
   let interim = "";
   let errorCode = "";
   let aborted = false;
+  let late: ReturnType<typeof setTimeout> | undefined;
   const done = new Promise<{ text: string; error?: VoiceError }>((resolve) => {
     rec.onresult = (e) => {
       interim = "";
@@ -47,6 +51,7 @@ export function startWebSpeech(Ctor: RecognitionCtor, o: { lang: string; onInter
     };
     rec.onerror = (e) => { if (e.error !== "aborted") errorCode = e.error; };
     rec.onend = () => {
+      clearTimeout(late);
       const text = (finals + interim).trim();
       if (aborted) return resolve({ text: "" });
       if (text) return resolve({ text });
@@ -55,8 +60,12 @@ export function startWebSpeech(Ctor: RecognitionCtor, o: { lang: string; onInter
   });
   rec.start();
   return {
-    stop: () => { try { rec.stop(); } catch { /* not started */ } },
-    abort: () => { aborted = true; try { rec.abort(); } catch { /* not started */ } },
+    stop: () => {
+      try { rec.stop(); } catch { /* not started */ }
+      // An engine that has gone (its service, or the microphone) may never say that it ended: what it heard until then is what there is.
+      late = setTimeout(() => { const end = rec.onend; try { rec.abort(); } catch { /* gone */ } end?.(); }, END_MS);
+    },
+    abort: () => { aborted = true; clearTimeout(late); try { rec.abort(); } catch { /* not started */ } },
     done,
   };
 }
