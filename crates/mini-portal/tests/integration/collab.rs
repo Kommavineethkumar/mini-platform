@@ -1673,3 +1673,29 @@ fn a_made_apps_changes_are_not_told_to_who_may_not_see_them() {
     assert!(told[1].contains("open to all"), "{}", told[1]);
     assert!(told[3].contains("ab12cd.t-leads") && !told[3].contains("for a few"), "{}", told[3]);
 }
+
+#[test]
+fn somebody_back_after_a_month_does_not_keep_what_was_deleted() {
+    let p = start();
+    let c = crew(&p);
+    let r = room(&c, "holiday");
+    p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "gone", "value": 1}, {"op": "set", "id": "kept", "value": 1}])));
+    // Priya's window last read the room here
+    let seen = p.ok(p.get(&r, &c.priya))["head"].as_i64().unwrap();
+    p.ok(ops(&p, &r, &c.rahul, json!([{"op": "del", "id": "gone"}])));
+    let read = |since: i64| p.ok(p.get(&format!("{r}?since={since}"), &c.priya));
+    assert_eq!(read(seen)["ops"][0]["op"], "del", "within the month the change list says it");
+
+    // a month later the room forgets the deletion with the next one
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute("UPDATE collab_entries SET at = at - ?1 WHERE room = 'holiday'", [31 * 86_400_000i64]).unwrap();
+    let head = p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "new", "value": 1}, {"op": "del", "id": "new"}])))["head"].as_i64().unwrap();
+    let doc = read(seen);
+    assert!(doc.get("ops").is_none(), "a change list would leave out the deletion: {doc}");
+    assert!(doc["entries"].get("gone").is_none_or(|e| e["tomb"] == true));
+    assert_eq!(doc["entries"]["kept"]["value"], 1);
+    // whoever kept up still gets only what is new
+    assert_eq!(read(head - 1)["ops"].as_array().unwrap().len(), 1);
+    assert_eq!(read(head)["ops"], json!([]));
+}

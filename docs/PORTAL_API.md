@@ -581,6 +581,8 @@ For each new event, the host:
 
 Room revisions restart at 1 after deletion. A revision alone cannot identify a document. Full and incremental reads of an existing room return an opaque `roomGeneration` alongside `head`. Successful writes and live room updates carry the same value. Compare it only within one account, scope, app and room. Existing rooms keep the marker `legacy` until deletion.
 
+A read with `?since=<seq>` answers `{since, ops}`, or the whole document where a list of changes would leave something out: `since` is past the room's `head`, or older than a deletion the room has forgotten. Deletions are kept for 30 days.
+
 A read may also carry `features`, a list of what the portal does for that room beyond storing it. The SDK shows it as `room.features`. `unsigned`: in a Creative session, a card saved without a name has no author in any answer or event, only its writer can sign it, and votes given while they are hidden are answered only to the person who gave them until they are shown. An older portal sends no list.
 
 In the core rooms of a team (what is shared, items, activity, goals, words, starters, rules, status and about), a name in an entry is the writer's own or one the entry already had. The portal stores the writer's in place of any other, and the receipt carries the stored value. An entry about one person is set by that person (`not_yours`); anyone who can write may still remove it.

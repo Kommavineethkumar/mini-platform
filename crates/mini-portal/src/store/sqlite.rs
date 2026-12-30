@@ -1625,7 +1625,13 @@ WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NO
     Migration { name: "project_shares", hooks: &[], sql: project_shares::SCHEMA },
     // What the shared records of an app made in Builder were before each change (service/collab_past.rs).
     Migration { name: "collab_past", hooks: &[], sql: collab_past::SCHEMA },
+    // Up to where a room has forgotten what was deleted: who last read before that reads the room whole (service/collab.rs).
+    Migration { name: "collab_forgotten", hooks: &[collab_forgotten_column], sql: "SELECT 1;" },
 ];
+
+fn collab_forgotten_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("collab_rooms", "forgotten", "ALTER TABLE collab_rooms ADD COLUMN forgotten INTEGER NOT NULL DEFAULT 0")])
+}
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
     ensure_columns(
@@ -8230,7 +8236,24 @@ impl SqliteTx<'_> {
             )?
             .unwrap_or((0, 0)))
     }
+    /// The newest deletion this room no longer knows of: a change list read on from before it would not say so.
+    pub fn collab_forgotten(&mut self, k: &CollabRoomKey) -> MiniResult<i64> {
+        Ok(self
+            .one(
+                &format!("SELECT forgotten FROM collab_rooms WHERE {COLLAB_ROOM_WHERE}"),
+                params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room],
+                |r| r.get(0),
+            )?
+            .unwrap_or(0))
+    }
     pub fn collab_purge_tombstones(&mut self, k: &CollabRoomKey, before: i64) -> MiniResult<u64> {
+        self.exec(
+            &format!(
+                "UPDATE collab_rooms SET forgotten = MAX(forgotten, COALESCE((SELECT MAX(seq) FROM collab_entries \
+                 WHERE {COLLAB_ROOM_WHERE} AND tomb = 1 AND at < ?6), 0)) WHERE {COLLAB_ROOM_WHERE}"
+            ),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, before],
+        )?;
         self.exec(
             &format!(
                 "DELETE FROM collab_named WHERE {COLLAB_ROOM_WHERE} AND key IN \

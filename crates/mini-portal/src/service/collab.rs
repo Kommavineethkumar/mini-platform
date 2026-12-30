@@ -358,7 +358,9 @@ pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> M
     // A guest change can hide or reveal an unchanged step. Refresh all three
     // entries together so a delta cannot leave the previous audience's view.
     let walkthrough = walkthrough_room(p);
-    if since > 0 && since <= head && (!walkthrough || since == head) {
+    // Somebody away for longer than deletions are kept would never hear of those, and would go on showing what is gone.
+    let covered = since > 0 && since <= head && (since == head || since >= tx.collab_forgotten(&room.key)?);
+    if covered && (!walkthrough || since == head) {
         let mut rows = tx.collab_entries_since(&room.key, since)?;
         if is_creative_room(p) {
             collab_unsigned::readable(tx, &room.key, &mut rows, &user.id)?;
