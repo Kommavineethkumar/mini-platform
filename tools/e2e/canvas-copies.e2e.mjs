@@ -5,6 +5,7 @@
 //   node tools/e2e/canvas-copies.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
+import { showLayers } from "./canvas.lib.mjs";
 
 const APP = "dev.mini.canvas", NOTES = "dev.mini.notes";
 const t = await setup();
@@ -36,7 +37,7 @@ try {
   }, text);
   const shapes = (f, n) => f.waitForFunction((want) => new RegExp(`^Canvas with ${want} shapes`).test(document.querySelector("canvas")?.getAttribute("aria-label") ?? ""), n);
   const words = async (f) => {
-    if (!(await f.locator("ul.layers").count())) await f.getByRole("button", { name: "Layers", exact: true }).click();
+    await showLayers(f);
     await f.locator("ul.layers").waitFor();
     const out = (await f.locator("ul.layers li button").allTextContents()).map((s) => s.trim());
     await f.getByRole("button", { name: "Close layers" }).click();
@@ -59,7 +60,7 @@ try {
   const { page, frame } = await look();
   await check("a frame becomes a note, and says so under its corner", async () => {
     await shapes(frame, 8);
-    await frame.getByRole("button", { name: "Layers", exact: true }).click();
+    await showLayers(frame);
     await frame.locator("ul.layers li button").filter({ hasText: "Launch plan" }).first().click();
     await frame.getByRole("button", { name: "Close layers" }).click();
     await frame.getByRole("button", { name: "Export", exact: true }).click();
@@ -76,7 +77,7 @@ try {
 
   const back = async () => { await page.waitForTimeout(3200); await frame.evaluate(() => window.dispatchEvent(new Event("focus"))); };
   const pick = async (words) => {
-    await frame.getByRole("button", { name: "Layers", exact: true }).click();
+    await showLayers(frame);
     await frame.locator("ul.layers li button").filter({ hasText: words }).first().click();
     await frame.getByRole("button", { name: "Close layers" }).click();
     await board(frame).focus();

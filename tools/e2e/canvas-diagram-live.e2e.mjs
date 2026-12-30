@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { join } from "node:path";
+import { emptyBoard, fromMore, showLayers } from "./canvas.lib.mjs";
 import { check, done, setup } from "./lib.mjs";
 
 // Describe a diagram (Labs) answered by a real model instead of a scripted one: the same dialog, driven the way a
@@ -207,7 +208,7 @@ try {
     await canvas.focus();
     await page.keyboard.press("Escape");
     if (a.pick) {
-      if (!(await frame.locator("ul.layers").count())) await frame.getByRole("button", { name: "Layers", exact: true }).click();
+      await showLayers(frame);
       await frame.locator("ul.layers").waitFor();
       // Layers name a shape by its kind, not its text, and list the newest first: the seed's nth node is the nth box from the end.
       // That the right one was picked is checked afterwards, against what was sent to the model.
@@ -222,7 +223,7 @@ try {
   };
   /** Open the dialog for the ask and send it. Children sends as it opens. */
   const send = async (a) => {
-    if (a.mode === "new") await frame.getByRole("button", { name: "Describe a diagram", exact: true }).click();
+    if (a.mode === "new") await fromMore(frame, /^Describe a diagram/);
     else {
       const ran = await command(TITLE[a.mode]);
       if (ran !== TITLE[a.mode] && !ran.startsWith(TITLE[a.mode])) throw new Error(`"${TITLE[a.mode]}" is not offered for this selection (the menu's first match was "${ran}")`);
@@ -288,7 +289,7 @@ try {
     console.log(`  ${r.outcome.padEnd(8)} ${a.id}${round > 1 ? ` (round ${round})` : ""}  ${took}  ${r.found || r.errors?.[0] || r.harness || ""}`);
   };
 
-  await frame.getByText("Pick a tool and drag on the canvas to draw.").waitFor();
+  await emptyBoard(frame);
   const wanted = ASKS.filter((a) => !ONLY || a.id.includes(ONLY));
   for (let round = 1; round <= ROUNDS; round++) for (const a of wanted) await run(a, round);
 
@@ -296,7 +297,7 @@ try {
     await check("cancel: the host hangs up on the model mid-answer, the model stops writing, and nothing is asked again or added", async () => {
       await clear();
       const from = relay.calls.length;
-      await frame.getByRole("button", { name: "Describe a diagram", exact: true }).click();
+      await fromMore(frame, /^Describe a diagram/);
       const dialog = frame.getByRole("dialog", { name: "Describe a diagram" });
       await dialog.getByRole("textbox", { name: "Describe the diagram" }).fill("Every step of building a house, from buying land to moving in, in as much detail as fits");
       await dialog.getByRole("button", { name: "Generate", exact: true }).click();
