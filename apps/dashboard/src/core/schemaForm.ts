@@ -86,3 +86,16 @@ export function buildInput(fields: Field[], raw: Raw): Built {
   }
   return { value, errors };
 }
+
+/**
+ * The settings to save: what the widget has `now`, with what the form changed since it opened (`was`, then `built`). A setting that has no
+ * field here (a choice made in "Choose what it shows") stays, and so does one that another window changed meanwhile.
+ */
+export function formInput(fields: readonly Field[], was: Record<string, unknown> | undefined, built: Record<string, unknown>, now: Record<string, unknown> | undefined): Record<string, unknown> {
+  const before = buildInput([...fields], initialValues([...fields], was)).value, out = { ...now };
+  for (const { key } of fields) {
+    if (JSON.stringify(before[key]) === JSON.stringify(built[key]) && key in out) continue;
+    if (key in built) out[key] = built[key]; else delete out[key];
+  }
+  return out;
+}

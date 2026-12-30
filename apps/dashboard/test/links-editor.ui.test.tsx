@@ -73,6 +73,15 @@ describe("the Quick links widget", () => {
     expect(saved(s)).toEqual(LINKS);
   });
 
+  it("keeps a link that another window added while the list was open here, and one it changed", async () => {
+    const s = await mount();
+    await open("Add a link");
+    await type(address(), "docs.example.com/plan");
+    s.setSettings("l", { links: [{ ...LINKS[0], title: "Rota 2027" }, LINKS[1], { id: "3", title: "Lunch", icon: "globe", url: "https://example.com/lunch" }] });
+    await press("Save");
+    expect(saved(s).map((l) => l.title)).toEqual(["Rota 2027", "Agent", "docs.example.com", "Lunch"]);
+  });
+
   it("keeps an unfinished link on screen and says what it needs", async () => {
     const s = await mount();
     await open("Add a link");

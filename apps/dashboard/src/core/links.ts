@@ -55,6 +55,17 @@ export function finishLinks(links: QuickLink[], nameOf: (l: QuickLink) => string
   return { links: out, errors };
 }
 
+/**
+ * The list to save when it was changed elsewhere while the editor was open: `mine` as the person left it, `was` as it was opened, `now` as
+ * it stands. What came or went there does so here, but for a link the person changed, which stays as they have it.
+ */
+export function mergeLinks(was: readonly QuickLink[], mine: readonly QuickLink[], now: readonly QuickLink[]): QuickLink[] {
+  const text = (l: QuickLink | undefined) => l && JSON.stringify([l.title, l.url, l.app, l.view]), by = (list: readonly QuickLink[]) => new Map(list.map((l) => [l.id, l]));
+  const old = by(was), there = by(now), here = by(mine);
+  const kept = mine.flatMap((l) => { const o = old.get(l.id), n = there.get(l.id); return !o || text(l) !== text(o) ? [l] : n ? [n] : []; });
+  return [...kept, ...now.filter((l) => !old.has(l.id) && !here.has(l.id))];
+}
+
 /** Move one link a place up (-1) or down (1). The same list when it is at the end already. */
 export function moveLink(links: QuickLink[], id: string, by: 1 | -1): QuickLink[] {
   const from = links.findIndex((l) => l.id === id), to = from + by;

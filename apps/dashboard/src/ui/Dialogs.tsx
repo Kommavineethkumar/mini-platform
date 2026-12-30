@@ -3,9 +3,9 @@ import { Button, Dialog, Field, Icon, TextArea } from "@mini/kit";
 import { builtinSpec, type QuickLink } from "../core/builtins";
 import { isPin } from "../core/pins";
 import { exportDoc, parseImport, uid, type Imported } from "../core/doc";
-import { finishLinks, newLink } from "../core/links";
+import { finishLinks, mergeLinks, newLink } from "../core/links";
 import { PRESETS } from "../core/presets";
-import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
+import { buildInput, fieldsOf, formInput, initialValues, type Raw } from "../core/schemaForm";
 import type { Instance } from "../core/types";
 import { modal, useStore } from "./ctx";
 import { LinksEditor, focusAddress, targetName } from "./LinksEditor";
@@ -39,7 +39,8 @@ export function SettingsDialog({ instance, add }: { instance: Instance; /** Quic
     if (Object.keys(built.errors).length) { setTried(true); return; }
     const wrong = spec?.settings === "links" ? Object.keys(done.errors)[0] : undefined;
     if (wrong) { setTried(true); focusAddress(wrong); return; }
-    const input = spec?.settings === "links" ? { ...instance.input, links: done.links } : fields.length ? built.value : instance.input;
+    const now = store.doc.peek()?.items.find((i) => i.id === instance.id)?.input, had = (v: Record<string, unknown> | undefined) => (Array.isArray(v?.links) ? (v.links as QuickLink[]) : []);
+    const input = spec?.settings === "links" ? { ...now, links: mergeLinks(had(instance.input), done.links, had(now)) } : formInput(fields, instance.input, built.value, now);
     store.asOne(`${name} has its old settings again.`, instance.id, () => {
       store.setSettings(instance.id, input && Object.keys(input).length ? input : undefined);
       if (title.trim() !== (instance.title ?? "")) store.rename(instance.id, title.trim());
