@@ -100,7 +100,7 @@ import { wordKeyOf, type WordChange } from "./wordOps";
 import { alignOf, fontOfWords, looksOf, placeOf, usualAlign, usualPlace, type WordLook } from "./wordStyle";
 import { FRAME_NAME_MAX, frameNameField } from "./frameLabel";
 import { SelectionDroplet } from "./SelectionDroplet";
-import { textPx } from "./textLayout";
+import { runsLeftward, textPx } from "./textLayout";
 import type { Tables } from "./useTables";
 import { takeAim, caretAt, editorLayout, endGrow, fontOf, grownFor, grows, growTo, heightFor, measureFor, setEditorField, shapeHeightFor, type Measure } from "./textFit";
 import { BoardLoading } from "./BoardLoading";
@@ -471,7 +471,7 @@ export function editorStyle(kind: string, text: string, box: Rect, h: number, vp
   const shift = !centre ? top : grows(kind) ? 0 : (box.h - h) / 2;
   return {
     left: (box.x - vp.x) * z, top: (box.y + shift - vp.y) * z, width: Math.max(40, box.w * z), minHeight: box.h * z, fontSize: px * z,
-    ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: look?.align ?? "center" } : look?.align ? { textAlign: look.align } : {}),
+    ...(centre ? { paddingTop: top * z, paddingLeft: side * z, paddingRight: side * z, textAlign: look?.align ?? "center" } : look?.align || runsLeftward(text) ? { textAlign: look?.align ?? "left" } : {}),
     ...(grows(kind) ? {} : { height: h * z }),
   };
 }
@@ -1290,7 +1290,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               act={(c) => p.setWords?.(c, editing)} setSize={(size) => p.setWords?.({ size }, editing)} />
           )}
           {editing && editShape && !(editBox && words.rich) && (
-            <textarea class="text-edit" aria-label={naming ? "Frame name" : "Text"} data-shape={editing} value={draft} data-frame-name={naming ? "" : undefined}
+            <textarea class="text-edit" dir={runsLeftward(draft) ? "rtl" : undefined} aria-label={naming ? "Frame name" : "Text"} data-shape={editing} value={draft} data-frame-name={naming ? "" : undefined}
               rows={naming ? 1 : undefined} maxLength={naming ? FRAME_NAME_MAX : undefined}
               placeholder={naming ? "Name this frame" : captioned ? "Add a caption" : typeHere(store.current.doc.get(editing)?.kind)} ref={(el) => {
                 setEditorField(el);

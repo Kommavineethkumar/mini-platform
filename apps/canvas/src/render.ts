@@ -35,7 +35,7 @@ import type { Guide } from "./snap";
 import { FLAG_CLIPPED, FLAG_FRAME, FLAG_HAS_STROKE, FLAG_PLACED, FLAG_SIMPLE_BOX, HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
-import { FRAME_LABEL, LINE, TEXT_SIZE, cutText, labelPad, textPx, wholeLetters, wrapLines } from "./textLayout";
+import { FRAME_LABEL, LINE, TEXT_SIZE, cutText, labelPad, runsLeftward, textPx, wholeLetters, wrapLines } from "./textLayout";
 import { fontCss, laidHere, layWords, type Measure, type Words } from "./wordLayout";
 import { readLook, wordLook, type Ink, type WordLook } from "./wordStyle";
 import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
@@ -395,6 +395,7 @@ function label(g: CanvasRenderingContext2D, text: string, box: Rect, pal: Palett
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.fillStyle = pal.ink; g.textAlign = list ? "left" : "center"; g.textBaseline = "middle";
+  if (!list && runsLeftward(text)) g.direction = "rtl";
   const top = box.y + box.h / 2 - ((lines.length - 1) * step) / 2, middle = box.x + box.w / 2;
   const x = list ? checkLeft(lines, middle, (t) => cachedTextWidth(g, t)) : middle;
   lines.forEach((line, i) => { g.fillText(line, x, crispAt(top + i * step, "y", 0)); });
@@ -424,6 +425,7 @@ function drawWords(g: CanvasRenderingContext2D, s: BoxShape, box: Rect, pal: Pal
   g.save();
   g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
   g.textAlign = "left"; g.textBaseline = up ? "top" : "middle";
+  if (words.leftward) g.direction = "rtl";
   const usual = isSourceLine(s) ? pal.muted : pal.ink, thick = Math.max(1, size / 15);
   for (const [i, line] of words.lines.entries()) {
     const top = box.y + words.top + i * words.step, y = up ? top : crispAt(top + words.step / 2, "y", 0), middle = up ? top + size / 2 : y;
@@ -593,6 +595,7 @@ function drawConnector(g: CanvasRenderingContext2D, c: DrawnLine, line: Connecto
     const b = labelBox(g, c.text, line.mid, textPx(c));
     g.fillStyle = patch; g.fillRect(b.x, b.y, b.w, b.h);
     g.fillStyle = pal.ink; g.textAlign = "center"; g.textBaseline = "middle";
+    if (runsLeftward(c.text)) g.direction = "rtl";
     g.fillText(c.text, line.mid.x, line.mid.y);
   } else if (loop && !editing) drawLoopMark(g, line.mid, stroke, pal, zoom);
   g.restore();
@@ -814,6 +817,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.textBaseline = "top";
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+    if (runsLeftward(s.text)) { g.direction = "rtl"; g.textAlign = "left"; }
     layout(g, s.text, s.w, s.w).forEach((line, i) => g.fillText(line, box.x, box.y + i * size * LINE));
     g.restore();
   }
@@ -840,7 +844,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : listed ? s.w - after / zoom : Math.max(s.w, 48 / zoom);
     const name = nameWithin(s.text || FRAME_LABEL.fallback, room, (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
     if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = named; }
-    g.fillText(name, exact.x, foot);
+    if (runsLeftward(name)) { g.direction = "rtl"; g.textAlign = "left"; g.fillText(name, exact.x, foot); g.direction = "ltr"; g.textAlign = "start"; }
+    else g.fillText(name, exact.x, foot);
     const end = exact.x + cachedTextWidth(g, name);
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
     if (listed) {

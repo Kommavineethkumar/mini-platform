@@ -7,7 +7,7 @@
 // the line goes on under the words, not under the dot. The shape keeps the characters that were typed, so a copy, a search and
 // Mermaid have them. Two lines of a kind make a list, or one that is all there is: a dash before a name under a quote stays a dash.
 import { isMoreKind, wordBox } from "./moreShapes";
-import { LINE, labelPad, wholeLetters } from "./textLayout";
+import { LINE, labelPad, runsLeftward, wholeLetters } from "./textLayout";
 import { type Align, type Look, type Place, type TextFont, type WordLook, readLook, usualAlign, usualPlace } from "./wordStyle";
 
 /** What a piece of text is set in, beside its size. */
@@ -78,6 +78,8 @@ export interface Words {
   left: number;
   /** The width the lines wrap to, and the room at the left and right sides. */
   wrap: number; side: number;
+  /** The words run from right to left (textLayout.ts `runsLeftward`). A list's dots stand at the left, so its lines run as they always did. */
+  leftward: boolean;
 }
 
 /** Room taken off the sides of a shape that is narrower than its box where words at a side or an end would stand. */
@@ -146,7 +148,7 @@ export function layWords(kind: string, text: string, w: number, h: number, look:
     last.w += dots;
   }
   const block = Math.max(0, ...lines.map((l) => l.hang + l.w)), startAt = (width: number) => room.x + (align === "left" ? 0 : align === "right" ? wrap - width : (wrap - width) / 2);
-  const left = listed ? startAt(block) : room.x;
+  const left = listed ? startAt(block) : room.x, leftward = !listed && runsLeftward(text);
   for (const l of lines) {
     const x = listed ? left : startAt(l.w);
     l.x = x + l.hang;
@@ -154,10 +156,12 @@ export function layWords(kind: string, text: string, w: number, h: number, look:
     let to = l.x;
     for (const r of runs(l.from, l.to)) { const rw = by(r.look)(r.text); l.segs.push({ ...r, x: to, w: rw }); to += rw; }
     if (more && l === last) l.segs.push({ ...more, x: l.x + more.x });
+    // Words from right to left: the first run stands at the right end of the line, and each next one to the left of it.
+    if (leftward) for (const s of l.segs) s.x = l.x + l.w - (s.x - l.x) - s.w;
   }
   const tall = lines.length * step, spare = Math.max(0, h - tall);
   const top = place === "middle" ? (kind === "text" ? spare : h - tall) / 2 : place === "top" ? Math.min(room.top, spare) : spare - Math.min(room.bottom, spare);
-  return { lines, total, top, step, left, wrap, side: room.x };
+  return { lines, total, top, step, left, wrap, side: room.x, leftward };
 }
 
 /** Where a paragraph breaks: `wrapLines` (textLayout.ts) on a stretch of the text, so that each line knows which letters it has. */
@@ -190,9 +194,10 @@ export function letterAt(text: string, words: Words, look: WordLook | null | und
   const line = words.lines[Math.min(words.lines.length - 1, Math.max(0, Math.floor((at.y - words.top) / words.step)))];
   if (!line) return text.length;
   let best = line.from, gap = Infinity, i = line.from;
+  const { leftward } = words;
   for (const s of line.segs) {
     const l = readLook(s.look), m = inFace(measure, { bold: l.b, italic: l.i, font: look?.font });
-    for (let k = 0; k <= s.text.length; k++) { if (wholeLetters(s.text, k) !== k) continue; const d = Math.abs(s.x + m(s.text.slice(0, k)) - at.x); if (d < gap && i + k <= line.to) { gap = d; best = i + k; } }
+    for (let k = 0; k <= s.text.length; k++) { if (wholeLetters(s.text, k) !== k) continue; const d = Math.abs(s.x + (leftward ? s.w - m(s.text.slice(0, k)) : m(s.text.slice(0, k))) - at.x); if (d < gap && i + k <= line.to) { gap = d; best = i + k; } }
     i += s.text.length;
   }
   return best;

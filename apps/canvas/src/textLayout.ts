@@ -77,6 +77,12 @@ export function wholeLetters(text: string, n: number): number {
   // One letter longer than was looked at, or no way to tell letters apart here: at least not between the two halves of a character.
   return /[\uD800-\uDBFF]/.test(text.charAt(n - 1)) ? n - 1 : n;
 }
+const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]|\ud83a[\udd00-\udd5f]/;
+/**
+ * Whether these words run from right to left, as Hebrew and Arabic do: by their first letter, as a browser tells it for a field that is
+ * left to decide. It says where a full stop and a number go among them, on the board, in the field and in a picture; not at which side they stand.
+ */
+export const runsLeftward = (text: string): boolean => RIGHT_TO_LEFT.test(text) && RIGHT_TO_LEFT.test(/\p{L}/u.exec(text)?.[0] ?? "");
 /** `text`, or its first `max` units without a piece of a letter at the end. */
 export const cutText = (text: string, max: number): string => (text.length <= max ? text : text.slice(0, wholeLetters(text, max)));
 

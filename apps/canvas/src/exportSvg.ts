@@ -23,7 +23,7 @@ import { capOf, nameWithin, shaftOf, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { checkLeft, checkText } from "./checklist";
-import { FRAME_LABEL, LINE, labelPad, textPx, wrapLines, type TextMeasure } from "./textLayout";
+import { FRAME_LABEL, LINE, labelPad, runsLeftward, textPx, wrapLines, type TextMeasure } from "./textLayout";
 import { familyOf, type inFace, laidHere, layWords, type Measure } from "./wordLayout";
 import { readLook, wordLook, type WordLook } from "./wordStyle";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
@@ -183,11 +183,20 @@ const cylinder: ShapeWriter = (s, r, cx) => {
   return out;
 };
 
+/**
+ * The side of its x a text stands at. Words from right to left (textLayout.ts `runsLeftward`) say so, and as a line of theirs starts at its
+ * right end, the two sides then swap names.
+ */
+const way = (text: string, anchor: "start" | "middle" | "end", plain = true): string => {
+  const leftward = runsLeftward(text), at = !leftward || anchor === "middle" ? anchor : anchor === "start" ? "end" : "start";
+  return `${leftward ? ' direction="rtl"' : ""}${leftward || plain ? ` text-anchor="${at}"` : ""}`;
+};
+
 /** Lines of text centred on a point, as the canvas centres them (`label` in render.ts); a checklist's lines start at `x`. */
 function centred(lines: readonly string[], x: number, y: number, cx: SvgContext, clip?: string, px = TEXT_SIZE, anchor: "middle" | "start" = "middle"): string {
   const step = px * LINE, first = y - ((lines.length - 1) * step) / 2 + (cx.text.ascent - 0.5) * px;
   const spans = lines.map((line, i) => (line ? `<tspan x="${num(x)}" y="${num(first + i * step)}">${xmlText(line)}</tspan>` : "")).join("");
-  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="${anchor}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
+  return `<text${clip ? ` clip-path="url(#${clip})"` : ""}${anchor === "start" ? ' text-anchor="start"' : way(lines.join("\n"), anchor)} font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
 }
 
 /** The words of a shape as `drawWords` in render.ts draws them: a piece for each look on each line, cut off at the box. */
@@ -201,7 +210,7 @@ function worded(s: BoxShape, box: Rect, cx: SvgContext, look: WordLook | null): 
   })).join("");
   if (!spans) return [];
   const clip = cx.uid("clip");
-  return [`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(familyOf(look?.font, pal.font)))}" font-size="${px}" ${paint("fill", usual)} xml:space="preserve">${spans}</text>`];
+  return [`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, `<text clip-path="url(#${clip})"${words.leftward ? way(s.text ?? "", "start", false) : ""} font-family="${xmlAttr(fontStack(familyOf(look?.font, pal.font)))}" font-size="${px}" ${paint("fill", usual)} xml:space="preserve">${spans}</text>`];
 }
 
 /** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
@@ -250,7 +259,7 @@ const text: ShapeWriter = (s, box, cx, id) => {
   const clip = cx.uid("clip");
   out.push(
     `<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`,
-    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", isSourceLine(s) ? cx.palette.muted : cx.palette.ink)} xml:space="preserve">${spans}</text>`,
+    `<text clip-path="url(#${clip})"${way(s.text, "start", false)} font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${px}" ${paint("fill", isSourceLine(s) ? cx.palette.muted : cx.palette.ink)} xml:space="preserve">${spans}</text>`,
   );
   return out;
 };
@@ -277,7 +286,7 @@ function timeline(s: BoxShape, box: Rect, cx: SvgContext): string[] {
 const frame: ShapeWriter = (s, box, cx, id) => {
   const out = [...withShadow(s, box, rect(s, box, cx, id), cx), ...timeline(s, box, cx)];
   const y = box.y - FRAME_LABEL.gap - cx.text.descent * FRAME_LABEL.size;
-  out.push(`<text x="${num(box.x)}" y="${num(y)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${FRAME_LABEL.size}" ${paint("fill", cx.palette.muted)} xml:space="preserve">${xmlText(s.text || FRAME_LABEL.fallback)}</text>`);
+  out.push(`<text x="${num(box.x)}" y="${num(y)}"${way(s.text ?? "", "start", false)} font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${FRAME_LABEL.size}" ${paint("fill", cx.palette.muted)} xml:space="preserve">${xmlText(s.text || FRAME_LABEL.fallback)}</text>`);
   return out;
 };
 
@@ -296,7 +305,7 @@ const table: ShapeWriter = (s, box, cx, id) => {
   const words = parts.words.map((w) => {
     const wide = (t: string) => cx.text.width(t, w.px) * (w.bold ? BOLD : 1), text = w.cut ? nameWithin(w.text, w.room, wide) : w.text;
     const anchor = w.align === "right" ? "end" : w.align === "center" ? "middle" : "start";
-    return `<text x="${num(box.x + w.x)}" y="${num(box.y + w.y + (cx.text.ascent - 0.5) * w.px)}" text-anchor="${anchor}" font-size="${w.px}"${w.bold ? ' font-weight="600"' : ""}${wide(text) > w.room ? ` textLength="${num(w.room)}" lengthAdjust="spacingAndGlyphs"` : ""}>${xmlText(text)}</text>`;
+    return `<text x="${num(box.x + w.x)}" y="${num(box.y + w.y + (cx.text.ascent - 0.5) * w.px)}"${way(text, anchor)} font-size="${w.px}"${w.bold ? ' font-weight="600"' : ""}${wide(text) > w.room ? ` textLength="${num(w.room)}" lengthAdjust="spacingAndGlyphs"` : ""}>${xmlText(text)}</text>`;
   });
   return [
     `<clipPath id="${clip}"><rect ${boxAttrs(box)} ${round}/></clipPath>`,

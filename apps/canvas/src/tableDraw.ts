@@ -4,6 +4,7 @@
 import type { BoxShape, Fill, Rect } from "./model";
 import type { Palette } from "./render";
 import { CELL_LINE, CELL_PAD, cellFill, layoutOf, tableOf, TITLE_H, type CellAlign, type Table } from "./table";
+import { runsLeftward } from "./textLayout";
 
 /** How round a table's corners are. */
 export const TABLE_ROUND = 8;
@@ -91,12 +92,14 @@ export function drawTable(g: CanvasRenderingContext2D, s: BoxShape, parts: Table
   g.restore();
   if (edge) { outline(); g.lineWidth = pen.line; g.strokeStyle = edge; g.stroke(); }
   g.fillStyle = pal.ink; g.textBaseline = "middle";
-  let font = "";
+  let font = "", back = false;
   for (const w of parts.words) {
     if (w.px * zoom < LEAST_PX || !seen(w.y - w.px, w.px * 2)) continue;
     const f = `${w.bold ? "600 " : ""}${w.px}px ${pal.font}`;
     if (f !== font) { g.font = f; font = f; }
     g.textAlign = w.align;
+    const leftward = runsLeftward(w.text);
+    if (leftward !== back) { g.direction = leftward ? "rtl" : "ltr"; back = leftward; }
     // The name is one line and is cut; a cell's lines were wrapped to fit, and one in a wider font than most is drawn a little closer.
     if (w.cut) g.fillText(pen.within(w.text, w.room), at.x + w.x, at.y + w.y);
     else g.fillText(w.text, at.x + w.x, at.y + w.y, w.room);

@@ -200,7 +200,7 @@ export function WordsField(p: WordsFieldProps) {
   });
   return (
     // biome-ignore lint/a11y/useSemanticElements: a textarea shows all its words in one look
-    <div class="text-edit words-field" role="textbox" tabIndex={0} aria-multiline="true" aria-label="Text" contentEditable spellcheck data-shape={p.id} data-empty={p.text ? undefined : p.placeholder}
+    <div class="text-edit words-field" role="textbox" dir={p.laid.leftward ? "rtl" : undefined} tabIndex={0} aria-multiline="true" aria-label="Text" contentEditable spellcheck data-shape={p.id} data-empty={p.text ? undefined : p.placeholder}
       style={{ ...p.style, ...(p.font ? { fontFamily: familyOf(p.font, "") } : {}) }} ref={(el) => { ref.current = el; p.hold(el); }}
       onBlur={() => p.onDone(live.current.words.text())}
       onPaste={(e) => {

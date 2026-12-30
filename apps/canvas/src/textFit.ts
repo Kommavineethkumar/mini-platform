@@ -7,7 +7,7 @@ import { canvasTextMeasure } from "./exportImage";
 import { fitEase } from "./motion";
 import type { Pt } from "./tools";
 import { isMoreKind, wordShare } from "./moreShapes";
-import { LINE, TEXT_SIZE, labelPad, wholeLetters, wrapLines } from "./textLayout";
+import { LINE, TEXT_SIZE, labelPad, runsLeftward, wholeLetters, wrapLines } from "./textLayout";
 import type { ShapeId } from "./model";
 import { fontCss, laidHere, layWords, letterAt, type Face, type Measure } from "./wordLayout";
 import type { WordLook } from "./wordStyle";
@@ -96,10 +96,11 @@ export function caretAt(kind: string, text: string, w: number, h: number, measur
   if (!rows.length) return 0;
   const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / (px * LINE))))];
   const left = side + (centre ? (inner - measure(row.line)) / 2 : 0);
+  const whole = runsLeftward(text) ? measure(row.line) : null;
   let best = 0, gap = Infinity;
   for (let k = 0; k <= row.line.length; k++) {
     if (wholeLetters(row.line, k) !== k) continue;
-    const d = Math.abs(left + measure(row.line.slice(0, k)) - at.x);
+    const wide = measure(row.line.slice(0, k)), d = Math.abs(left + (whole === null ? wide : whole - wide) - at.x);
     if (d < gap) { gap = d; best = k; }
   }
   return row.start + best;
