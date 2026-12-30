@@ -18,6 +18,9 @@ import {
   type ComputeJob, type ComputePools, type ComputeSummary, type GrantedPool, type JobDraft, type OwnedPool, type SummarizeOp,
 } from "../compute";
 
+/** How often jobs that wait or run are read again while they are on show. */
+const JOBS_MS = 10_000;
+
 export function Compute() {
   const s = useSession();
   const org = bare(s.org.id);
@@ -50,6 +53,18 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
       if (queued !== undefined) clearTimeout(queued);
     };
   }, [jobs.reload, workspace]);
+  // Nothing tells when a job starts or ends, so while one waits or runs the list is read again now and then, without a word about it.
+  const working = !!jobs.data?.some(jobIsOpen);
+  const jobsNow = useRef(jobs);
+  jobsNow.current = jobs;
+  useEffect(() => {
+    if (!working) return;
+    return mini.activeInterval?.(() => {
+      if (!isCurrent() || jobsNow.current.loading) return;
+      const set = jobsNow.current.captureSet();
+      void api.withFreshPortalReads(() => api.computeJobs(account, org)).then((now) => { if (isCurrent()) set(now); }, () => { /* the next one, or Refresh, says how it is */ });
+    }, JOBS_MS);
+  }, [working]);
   const jobStatus = jobs.data === undefined ? "unconfirmed" : jobs.error || jobs.loading ? "last-confirmed" : "current";
   const refresh = async () => { if (isCurrent()) await Promise.all([pools.reload(), jobs.reload()]); };
   const empty = (p: ComputePools) => p.owned.length === 0 && p.granted.length === 0 && !owner;

@@ -12,11 +12,11 @@ import { computeSubmissionStore } from "./computeReceipt";
 import { SessionProvider, type Session } from "./session";
 import { setAccount } from "./portal";
 
-const { request, confirm, saved, kv, context, activation } = vi.hoisted(() => {
+const { request, confirm, saved, kv, context, activation, intervals } = vi.hoisted(() => {
   const saved = new Map<string, unknown>();
   const activation = new Set<(shown:boolean) => void>();
-  const context = { workspace: "fixture-host" };
-  return { request: vi.fn(), confirm: vi.fn(), saved, context, activation, kv: {
+  const context = { workspace: "fixture-host" }, intervals = new Set<() => void>();
+  return { request: vi.fn(), confirm: vi.fn(), saved, context, activation, intervals, kv: {
     get: vi.fn(async (key: string, workspace: string) => {
       if (workspace !== context.workspace) throw new Error("Different test workspace");
       return saved.get(key);
@@ -31,7 +31,7 @@ const { request, confirm, saved, kv, context, activation } = vi.hoisted(() => {
 });
 vi.mock("./host", async (original) => ({
   ...await original<typeof import("./host")>(),
-  mini: { context, kv, portal: { request }, onActive: (fn: (shown:boolean) => void) => {
+  mini: { context, kv, portal: { request }, activeInterval: (fn: () => void) => { intervals.add(fn); return () => { intervals.delete(fn); }; }, onActive: (fn: (shown:boolean) => void) => {
     activation.add(fn); fn(true); return () => { activation.delete(fn); };
   } },
 }));
@@ -692,6 +692,25 @@ it("qualifies the last confirmed compute status after a failed live check, and r
     expect(view.root.textContent).not.toContain("Waiting for compatible runners to finish cleanup");
     expect(view.root.textContent).not.toContain("last confirmed");
     expect(request.mock.calls.every(([,method]) => method === "GET")).toBe(true);
+  } finally { view.close(); }
+});
+
+it("follows a job that waits or runs until it is done, and then stops asking", async () => {
+  const view = computeView();
+  let state = "queued", reads = 0;
+  request.mockReset().mockImplementation(async (_account, _method, path) => {
+    if (path === poolsPath) return fixturePools("Fixture pool");
+    reads++;
+    return { jobs: [{ id: "working", poolId: "pool-fixture", kind: "data.summarize", state, ...(state === "done" ? { result: { value: 6 } } : {}) }] };
+  });
+  try {
+    await view.show("alpha");
+    expect(intervals.size).toBe(1);
+    state = "done";
+    await act(async () => { for (const fn of intervals) fn(); });
+    await vi.waitFor(() => expect(view.root.textContent).toContain("jobs running"));
+    await vi.waitFor(() => expect(view.root.textContent).toContain("Done"));
+    expect([reads, intervals.size]).toEqual([2, 0]);
   } finally { view.close(); }
 });
 
