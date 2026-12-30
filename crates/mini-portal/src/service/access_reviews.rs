@@ -176,6 +176,30 @@ pub fn get(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
     full_review(tx, &r)
 }
 
+/// Only an owner (or the portal operator) takes an owner out, in a review as anywhere else.
+fn guard_owner(tx: &mut Tx<'_>, user: &User, r: &AccessReviewRow, user_id: &str) -> MiniResult<()> {
+    let owner = r.scope_kind != "workspace"
+        && tx
+            .org_member(&r.org_id, user_id)?
+            .is_some_and(|m| m.role == OrgRole::Owner && m.status != MemberStatus::Removed);
+    if owner && !super::orgs::caller_is_owner(tx, user, &r.org_id)? {
+        return Err(MiniError::forbidden("Only an owner can remove an owner."));
+    }
+    Ok(())
+}
+
+/// Who answers for a removal when the review closes: whoever closes it or, if that person may not, whoever decided it, as
+/// they stand now.
+fn guard_owner_at_close(tx: &mut Tx<'_>, user: &User, r: &AccessReviewRow, item: &AccessReviewItemRow) -> MiniResult<()> {
+    let Err(refused) = guard_owner(tx, user, r, &item.user_id) else {
+        return Ok(());
+    };
+    match item.reviewer_id.as_deref().map(|id| tx.user_by_id(id)).transpose()?.flatten() {
+        Some(reviewer) if guard_owner(tx, &reviewer, r, &item.user_id).is_ok() => Ok(()),
+        _ => Err(refused),
+    }
+}
+
 fn remove_member(
     tx: &mut Tx<'_>,
     user: &User,
@@ -251,6 +275,9 @@ pub fn decide(
     if note.chars().count() > 2000 {
         return Err(MiniError::invalid("note must be at most 2,000 characters."));
     }
+    if decision == "remove" {
+        guard_owner(tx, user, &r, user_id)?;
+    }
     let at = now_ms();
     if tx.decide_access_review_item(id, user_id, decision, &user.id, note, at)? == 0 {
         return Err(MiniError::not_found("Review item not found."));
@@ -284,6 +311,7 @@ pub fn close(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
         .into_iter()
         .filter(|i| i.decision == "remove")
     {
+        guard_owner_at_close(tx, user, &r, &i)?;
         remove_member(tx, user, &r, &i.user_id)?;
     }
     let closed_at = now_ms();

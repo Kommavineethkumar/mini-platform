@@ -1,5 +1,5 @@
 use crate::common;
-use common::{crew, start};
+use common::{crew, start, world};
 use mini_contract::now_ms;
 use mini_portal::service::hmac_sha256;
 use serde_json::json;
@@ -577,4 +577,42 @@ fn the_template_list_names_the_organizations_and_the_readers_own_workspaces() {
     assert_eq!(names(&c.rahul), ["Engineering kit", "Everyone"]);
     assert_eq!(names(&c.lena), ["Engineering kit", "Everyone"]);
     assert_eq!(names(&c.outsider), ["Everyone", "Support kit"]);
+}
+
+#[test]
+fn an_access_review_lets_only_an_owner_remove_an_owner() {
+    let p = start();
+    let w = world(&p);
+    let (owner, owner_id) = p.join(&w.op, &w.org, "owner@acme.test", "owner", &[]);
+    let (admin, admin_id) = p.join(&w.op, &w.org, "sam@acme.test", "admin", &[]);
+    let role = |id: &str| p.get(&format!("/orgs/{}/members/{id}", w.org), &w.op).1["member"]["status"].clone();
+    let review = |by: &str| p.ok(p.post(&format!("/orgs/{}/access-reviews", w.org), by, json!({})))["review"]["id"].as_str().unwrap().to_string();
+    let decide = |by: &str, review: &str, id: &str, now: bool| {
+        p.post(&format!("/access-reviews/{review}/items/{id}/decide"), by, json!({"decision": "remove", "note": "Left the team", "applyImmediately": now}))
+    };
+    let r = review(&admin);
+    for now in [true, false] {
+        let refused = decide(&admin, &r, &owner_id, now);
+        assert_eq!((refused.0, refused.1["error"]["message"].as_str()), (403, Some("Only an owner can remove an owner.")));
+    }
+    assert_eq!(p.get("/me", &owner).0, 200);
+    p.ok(p.post(&format!("/access-reviews/{r}/close"), &admin, json!({})));
+    assert_eq!(role(&owner_id), "active");
+
+    // Somebody who became an owner after an admin decided stays, whoever of the two it is that closes the review.
+    let (_, kim_id) = p.join(&w.op, &w.org, "kim@acme.test", "member", &[]);
+    let r = review(&admin);
+    p.ok(decide(&admin, &r, &kim_id, false));
+    p.ok(p.patch(&format!("/orgs/{}/members/{kim_id}", w.org), &w.op, json!({"role": "owner"})));
+    assert_eq!(p.post(&format!("/access-reviews/{r}/close"), &admin, json!({})).0, 403);
+    assert_eq!(role(&kim_id), "active");
+
+    // What an owner decided is carried out by whoever closes it, while that owner still is one.
+    let r = review(&admin);
+    p.ok(decide(&owner, &r, &kim_id, false));
+    p.ok(p.patch(&format!("/orgs/{}/members/{owner_id}", w.org), &w.op, json!({"role": "member"})));
+    assert_eq!(p.post(&format!("/access-reviews/{r}/close"), &admin, json!({})).0, 403);
+    p.ok(p.patch(&format!("/orgs/{}/members/{owner_id}", w.org), &w.op, json!({"role": "owner"})));
+    p.ok(p.post(&format!("/access-reviews/{r}/close"), &admin, json!({})));
+    assert_eq!((role(&kim_id), role(&admin_id)), (json!(null), json!("active")), "gone, and nobody else");
 }

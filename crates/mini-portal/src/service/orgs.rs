@@ -314,7 +314,7 @@ fn active_owner_count(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<usize> {
         .count())
 }
 
-fn caller_is_owner(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<bool> {
+pub(super) fn caller_is_owner(tx: &mut Tx<'_>, user: &User, org_id: &str) -> MiniResult<bool> {
     Ok(user.is_operator
         || tx
             .org_member(org_id, &user.id)?
