@@ -1,5 +1,5 @@
 // A made app run in a window as the smoke run runs it (core/app/smoke.ts), for the tests of apps Builder writes itself.
-import { Window } from "happy-dom";
+import { PropertySymbol, Window } from "happy-dom";
 import { type FrameMode, readSmokePass, smokeDoc, type SmokePass } from "../src/core/app/smoke";
 
 const scripts = (doc: string) => [...doc.matchAll(/<script\b(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
@@ -9,6 +9,16 @@ async function play(html: string, seed: Record<string, string>, settleMs: number
   const win = new Window({ url: "http://localhost:7561/" });
   const sent: unknown[] = [];
   Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 40 });
+  // happy-dom's own throws when what has the keyboard stands in another shadow root. A browser says null there.
+  Object.defineProperty(win.ShadowRoot.prototype, "activeElement", { configurable: true, get(this: unknown) {
+    let el = (win.document as unknown as Record<symbol, unknown>)[PropertySymbol.activeElement] as { getRootNode(): unknown } | null | undefined;
+    while (el) {
+      const root = el.getRootNode();
+      if (root === this) return el;
+      el = (root as { host?: typeof el }).host;
+    }
+    return null;
+  } });
   Object.defineProperty(win, "parent", { configurable: true, value: { postMessage: (message: unknown) => sent.push(message) } });
   const doc = smokeDoc(html, seed, "chan", { settleMs, stepMs: 0 }, undefined, everyday);
   win.document.write(doc.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/g, ""));
