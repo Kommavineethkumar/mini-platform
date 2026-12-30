@@ -1644,7 +1644,7 @@ An agreed human path, not a feed and not an approval bypass. A work order names 
 | --- | --- |
 | `GET /orgs/{org}/work-orders/{wo}/escalation-owners` | `{owners:{primary, fallback, primaryAway}}` (people are `{id,name}`) |
 | `PUT /orgs/{org}/work-orders/{wo}/escalation-owners` `{requesterWorkspaceId, deciderWorkspaceId, primaryUserId?, fallbackUserId?}` | name the two teams and the owners; the fallback must be a different person. Needs `ManageWorkspace` on the deciding team. Audited |
-| `PUT /orgs/{org}/work-orders/{wo}/escalation-owners/away` `{away}` | mark the primary away or back; audited |
+| `PUT /orgs/{org}/work-orders/{wo}/escalation-owners/away` `{away}` | mark the primary away or back; the primary (while they see the deciding team) or an admin of that team; audited |
 | `POST /orgs/{org}/work-orders/{wo}/decisions` `{decisionRef, kind: approval\|acceptance, deadlineAt}` | register a pending decision. Registering the same `decisionRef` again changes nothing |
 | `GET /orgs/{org}/blocked-decisions?workOrderId=&routedToMe=` | `{decisions:[decision]}` for the caller's teams, as they are now |
 | `POST /orgs/{org}/escalations/wake` | run the escalation rules now (the portal's periodic sweep does the same); `{created, rerouted}`. Safe to repeat |

@@ -461,3 +461,17 @@ fn a_routed_person_who_left_both_teams_no_longer_has_the_decision() {
     let err = c.as_user(&c.priya, move |tx, u| be::acknowledge(tx, u, &id, DEADLINE + 1)).unwrap_err();
     assert_eq!(err.code, ErrorCode::NotFound);
 }
+
+#[test]
+fn an_owner_who_left_the_deciding_team_no_longer_answers_for_its_work_order() {
+    let c = cast();
+    c.owners(&c.priya_id, &c.fiona_id);
+    let away = format!("/orgs/{}/work-orders/wo_1/escalation-owners/away", c.org);
+    c.p.ok(c.p.put(&away, &c.priya, json!({"away": true})));
+    c.p.ok(c.p.delete(&format!("/workspaces/{}/members/{}", c.eng, c.priya_id), &c.op));
+    assert_eq!(c.p.put(&away, &c.priya, json!({"away": false})).0, 404);
+    // Somebody of neither team is not told that the work order is there.
+    let register = |token: &str, wo: &str| c.p.post(&format!("/orgs/{}/work-orders/{wo}/decisions", c.org), token, json!({"decisionRef": "d", "kind": "approval", "deadlineAt": 1}));
+    assert_eq!(register(&c.fran, "wo_1"), register(&c.fran, "wo_none"));
+    assert_eq!(register(&c.rahul, "wo_1").0, 403);
+}

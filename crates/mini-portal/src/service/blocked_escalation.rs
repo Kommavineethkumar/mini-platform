@@ -154,13 +154,14 @@ pub fn put_work_order(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order_id
     work_order_json(tx, &row)
 }
 
-/// The primary owner (or an admin of the deciding team) marks the primary owner away or back.
+/// The primary owner, while they still see the deciding team, or an admin of it marks the primary owner away or back.
 pub fn set_primary_away(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order_id: &str, away: bool, now: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     let mut wo = must_work_order(tx, &org.id, work_order_id)?;
-    let is_primary = wo.primary_user.as_deref() == Some(user.id.as_str());
+    let decider = Target::Workspace(wo.decider_ws.clone());
+    let is_primary = wo.primary_user.as_deref() == Some(user.id.as_str()) && perm::can(tx, user, Perm::ViewWorkspace, &decider)?;
     if !is_primary {
-        perm::require(tx, user, Perm::ManageWorkspace, &Target::Workspace(wo.decider_ws.clone()))?;
+        perm::require(tx, user, Perm::ManageWorkspace, &decider)?;
     }
     if wo.primary_away != away {
         wo.primary_away = away;
@@ -182,7 +183,11 @@ pub fn register_decision(tx: &mut Tx<'_>, user: &User, org_key: &str, work_order
         .iter()
         .any(|ws| perm::can(tx, user, Perm::ManageWorkspace, &Target::Workspace((*ws).clone())).unwrap_or(false));
     if !allowed {
-        return Err(MiniError::forbidden("You don't have permission to do that here."));
+        return Err(if can_see(tx, user, &wo) {
+            MiniError::forbidden("You don't have permission to do that here.")
+        } else {
+            MiniError::not_found("Work order not found.")
+        });
     }
     let decision_ref = clean_id(body["decisionRef"].as_str().unwrap_or_default(), "decisionRef")?;
     let kind = body["kind"].as_str().unwrap_or_default();
