@@ -56,7 +56,8 @@ export const sourceLabel: Record<SourceId, string> = { board: "Board", schedule:
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-export const oneLine = (s: string, max = 140) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
+/** Never ends in half a character: the Portal refuses a check-in that holds one. */
+export const oneLine = (s: string, max = 140) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : t; };
 /**
  * What was made since a moment (`since`, in ms). A parser returns null when the payload has an unexpected shape (source
  * unavailable). An item that does not say when it is from is kept: these are only offered, never written unasked.

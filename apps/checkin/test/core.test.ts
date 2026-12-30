@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { explain, markdown, readiness, type Task } from "../src/core";
+import { explain, markdown, oneLine, readiness, type Task } from "../src/core";
 const task = (id: string, column: string, rest: Partial<Task> = {}): Task => ({ id, title: id, column, ...rest });
 describe("check-in and release calculations", () => {
   it("formats a readable check-in with empty sections", () => {
     expect(markdown({ done: "- Done", next: "", blockers: "  " })).toBe("## Completed\n- Done\n\n## Up next\nNone\n\n## Blockers\nNone");
+  });
+  it("cuts a long title between characters, as a check-in with half an emoji cannot be posted", () => {
+    expect(oneLine(`${"a".repeat(138)}😀 more`)).toBe(`${"a".repeat(138)}…`);
   });
   it("says what to do when the portal or Mini did not answer", () => {
     expect(explain({ code: "upstream_error", message: "Could not reach the portal: timeout: global" })).toBe("The portal could not be reached. Check your connection, then try again.");
