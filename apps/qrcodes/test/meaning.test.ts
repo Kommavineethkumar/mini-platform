@@ -13,6 +13,7 @@ describe("what a code says", () => {
       ["text", { text: "https://example.com/menu?a=1+2" }], ["text", { text: "Table 4\nby the window" }],
       ["wifi", { network: "Home;1, \\\"x\"", password: "a:b;c,d\\e f", security: "wpa" }], ["wifi", { network: "Café", security: "none" }], ["wifi", { network: "Old", password: "12345", security: "wep" }],
       ["contact", { person: "Asha Rao, PhD", phone: "+919876543210", email: "asha@example.com", company: "Rao; Sons", website: "https://example.com" }],
+      ["contact", { person: "R\\nD", company: "C:\\new; \\", phone: "112" }],
       ["phone", { phone: "+442079460958" }], ["email", { email: "ana@example.com", subject: "Hi + bye & more", message: "Two\nlines" }], ["sms", { phone: "+15550100", message: "On my way: 5 min?" }],
       ["upi", { upi: "asha@okbank", payee: "Asha & Co", amount: "250", note: "Tea" }], ["upi", { upi: "asha@okbank", payee: "Asha", amount: "99.50" }],
     ];

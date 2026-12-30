@@ -21,6 +21,11 @@ function marked(body: string): Map<string, string> {
   return out;
 }
 
+/** The words of a card or an event: a backslash with an n is a new line, and with anything else only that. Read in one go, for “\\n” is a backslash and an n. */
+const unmarked = (s: string): string => s.replace(/\\([\s\S])/g, (_, c: string) => (c === "n" || c === "N" ? " " : c)).trim();
+/** The parts between semicolons that stand by themselves. */
+const partsOf = (s: string): string[] => [...s.matchAll(/((?:\\[\s\S]|[^;])*)(?:;|$)/g)].map((m) => unmarked(m[1] ?? ""));
+
 const SHORT = new Set("bit.ly tinyurl.com t.co goo.gl is.gd ow.ly buff.ly cutt.ly rb.gy t.ly shorturl.at rebrand.ly tiny.cc bl.ink lnkd.in s.id v.gd qrco.de qr.net me-qr.com".split(" "));
 function linkWarnings(u: URL): string[] {
   const out: string[] = [], host = u.hostname;
@@ -55,13 +60,13 @@ function vcard(text: string): Meaning | null {
     const [, key = "", , raw = ""] = m;
     all.set(key.toUpperCase(), [...(all.get(key.toUpperCase()) ?? []), raw]);
   }
-  const plain = (s: string) => s.replace(/\\n/gi, " ").replace(/\\([\s\S])/g, "$1").trim(), one = (k: string) => plain((all.get(k)?.[0] ?? "").replace(/^(?:tel|mailto):/i, ""));
+  const one = (k: string) => unmarked((all.get(k)?.[0] ?? "").replace(/^(?:tel|mailto):/i, ""));
   // The family name comes first in N; a person reads it the other way round.
-  const parts = (all.get("N")?.[0] ?? "").split(/(?<!\\);/).map(plain), name = one("FN") || [parts[3], parts[1], parts[2], parts[0], parts[4]].filter(Boolean).join(" ");
-  const company = (all.get("ORG")?.[0] ?? "").split(/(?<!\\);/).map(plain).filter(Boolean).join(", "), f: Fields = {};
+  const parts = partsOf(all.get("N")?.[0] ?? ""), name = one("FN") || [parts[3], parts[1], parts[2], parts[0], parts[4]].filter(Boolean).join(" ");
+  const company = partsOf(all.get("ORG")?.[0] ?? "").filter(Boolean).join(", "), f: Fields = {};
   for (const [k, v] of [["company", company], ["phone", one("TEL")], ["email", one("EMAIL")], ["website", one("URL")]] as const) if (v) f[k] = v;
   if (!name && !Object.keys(f).length) return null;
-  const others = (k: string) => (all.get(k) ?? []).slice(1).map((v) => plain(v.replace(/^(?:tel|mailto):/i, ""))).join(", "), address = (all.get("ADR")?.[0] ?? "").split(/(?<!\\);/).map(plain).filter(Boolean).join(", ");
+  const others = (k: string) => (all.get(k) ?? []).slice(1).map((v) => unmarked(v.replace(/^(?:tel|mailto):/i, ""))).join(", "), address = partsOf(all.get("ADR")?.[0] ?? "").filter(Boolean).join(", ");
   return person(name, f, facts(["Job", one("TITLE")], ["Other phones", others("TEL")], ["Other emails", others("EMAIL")], ["Address", address], ["Note", one("NOTE")]));
 }
 function mecard(text: string): Meaning | null {
@@ -90,7 +95,7 @@ function upi(text: string): Meaning | null {
 }
 const when = (v: string | undefined): string | undefined => { const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d))?/.exec(v ?? ""); return m ? `${m[1]}-${m[2]}-${m[3]}${m[4] ? ` ${m[4]}:${m[5]}${v?.endsWith("Z") ? " UTC" : ""}` : ""}` : v; };
 function event(text: string): Meaning {
-  const get = (k: string) => new RegExp(`^${k}[^:\\r\\n]*:(.*)$`, "im").exec(text.replace(/\r?\n[ \t]/g, ""))?.[1]?.replace(/\\n/gi, " ").replace(/\\([\s\S])/g, "$1").trim(), what = get("SUMMARY") ?? "";
+  const get = (k: string) => { const said = new RegExp(`^${k}[^:\\r\\n]*:(.*)$`, "im").exec(text.replace(/\r?\n[ \t]/g, ""))?.[1]; return said && unmarked(said); }, what = get("SUMMARY") ?? "";
   return { kind: "text", other: "event", title: `An event: ${cut(what || "no name", 40)}`, facts: facts(["Event", what], ["Starts", when(get("DTSTART"))], ["Ends", when(get("DTEND"))], ["Place", get("LOCATION")], ["Note", get("DESCRIPTION")]), warnings: [], fields: { text } };
 }
 
