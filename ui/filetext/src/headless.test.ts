@@ -1,7 +1,7 @@
 // The words of Office files and plain texts read as an app's worker reads them: no DOMParser, no DecompressionStream, no Blob.
 import { inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { book, deck, office, shape, word } from "../../../apps/files/test/office-files";
+import { book, deck, notes, office, shape, word } from "../../../apps/files/test/office-files";
 import { headKind, OFFICE_ERRORS, officeWords, plainWords } from "./headless";
 import { xmlRoot } from "./xml";
 
@@ -50,6 +50,13 @@ describe("Office files", () => {
     const box = `<w:p><w:r><w:t>Seen</w:t></w:r><w:r><w:pict><w:txbxContent>${"<w:p><w:r><w:t>In 2026</w:t><w:noBreakHyphen/><w:t>27</w:t></w:r></w:p>"}${p("and below")}</w:txbxContent></w:pict></w:r></w:p>`;
     const w = await read("a.docx", word(table + `<w:customXml w:element="part">${p("Inside")}</w:customXml>` + box));
     expect(w.text.split("\n")).toEqual(["Invoice no.\tAC-1042", "Paper\t100.00", "Inside", "Seen In 2026-27 and below"]);
+  });
+  it("Word's footnotes follow the text, numbered as they are in it", async () => {
+    const note = (id: number, t: string, type = "") => `<w:footnote ${type} w:id="${id}">${p(t)}</w:footnote>`;
+    const parts = word(p("The rent is 900 a month."), notes(note(-1, "x", 'w:type="separator"') + note(1, "Without heating.") + note(2, "From May.")));
+    expect((await read("a.docx", parts)).text.split("\n")).toEqual(["The rent is 900 a month.", "Footnote 1: Without heating.", "Footnote 2: From May."]);
+    // Damaged ones cost no more than themselves, and it is said.
+    expect(await read("a.docx", { ...parts, "word/footnotes.xml": "<w:footnotes" })).toMatchObject({ text: "The rent is 900 a month.", cut: true });
   });
   it("a long one is cut, and says so apart from its words", async () => {
     const r = await read("a.docx", word(Array.from({ length: 300 }, (_, i) => p(`Line ${i} of it`)).join("")), 500);

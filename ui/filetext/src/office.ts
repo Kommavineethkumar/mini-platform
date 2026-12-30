@@ -5,7 +5,7 @@
 // PowerPoint's Selection Pane (cNvPr hidden), and Word runs with a direct w:vanish. That is the whole list. NOT skipped: hidden or
 // filtered Excel rows and columns, and Word text hidden through a style (w:rStyle / w:pStyle with w:vanish in styles.xml). So whoever
 // words a message for the person (the office-attach phase) must not promise that hidden text is never sent.
-// Layout, comments, tracked insertions, charts, links and embedded objects are not read, and pictures only for a page that shows the file (`look`). Invisible Unicode (tag
+// Layout, comments, page headers and footers, charts, links and embedded objects are not read, and pictures only for a page that shows the file (`look`). Invisible Unicode (tag
 // characters, bidi overrides, zero-width marks) is removed. The result is untrusted file content: whoever uses it must treat it as
 // data, never as instructions.
 //
@@ -483,6 +483,12 @@ export async function readOfficeFile(file: OfficeSource, maxChars = OFFICE_MAX_C
   if (kind === "word") {
     const body = first(await xml("word/document.xml"), "body");
     if (body) wordLines(body, out, look && { picture: await pictures("word/document.xml"), mark: listMarks(await xml("word/numbering.xml")), styled: styledLists(await xml("word/styles.xml")) });
+    // Footnotes and endnotes stand in files of their own, in the order of the text. They follow it, numbered as they are there.
+    for (const [part, name, called] of [["word/footnotes.xml", "footnote", "Footnote"], ["word/endnotes.xml", "endnote", "Endnote"]] as const) {
+      if (out.full || !has(part)) continue;
+      const root = await xml(part).catch(() => { partly = true; return undefined; });
+      kids(root, name).filter((note) => !attr(note, "type")).forEach((note, i) => { const said = cellText(note); if (said) out.add(`${called} ${i + 1}: ${said}`, true, { is: "text", text: cleanText(`${called} ${i + 1}: ${said}`) }); });
+    }
   } else if (kind === "sheet") {
     const book = await xml("xl/workbook.xml");
     // They only say how a number is written, so damaged ones, or more of them than there is room for, are no reason to read nothing.
