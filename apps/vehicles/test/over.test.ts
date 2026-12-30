@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookOf, type Fill, readVehicle, type Vehicle, type Work } from "../src/core";
+import { bookOf, economyText, type Fill, readVehicle, type Vehicle, type Work } from "../src/core";
 import { comparedWords, entriesIn, EVERY, lineWords, placed, slotWords, spanOf, spanSentence, yearsOf } from "../src/over";
 import { costsOut } from "../src/overAnswer";
 import { toKept } from "../src/money";
@@ -26,6 +26,11 @@ describe("a year", () => {
     // 600 km on 40 litres and 600 km on 30.
     expect(s.economy).toBeCloseTo(1200 / 70, 1);
     expect(s.price).toBe(toKept(104.29)); expect(s.perDistance).toBe(toKept(10.25));
+  });
+  it("says the same distance for a litre on the page, in the sentence and over all years", () => {
+    const one = book([fill("2026-01-05", 1000, 30), fill("2026-01-20", 1500, 33.008)]), all = spanOf(one, EVERY, TODAY);
+    expect(one.summary).toContain("15.1 km/L");
+    expect([one.economy, all.economy, one.fills[0]?.economy].map((e) => economyText(e ?? 0, one.vehicle))).toEqual(["15.1 km/L", "15.1 km/L", "15.1 km/L"]);
   });
   it("compares with the same days of the year before, only when both are known whole", () => {
     // By 20 March 2025: 3,000 on fuel and 9,000 on tyres.

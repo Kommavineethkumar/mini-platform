@@ -277,6 +277,8 @@ export interface Book { vehicle: VehicleRow; summary: string; odometer?: number;
 
 export const rowOf = ({ id, name, kind, distance, fuel, currency }: Vehicle): VehicleRow => ({ id, name, kind, distance, fuel, currency });
 export const money = (cost: number, currency: string): string => plainMoney(cost, currency);
+/** Finer than anything that is shown: 15.148 rounded to 15.15 first would read as 15.2 on the page, and 15.1 where it is worked out again. */
+const FINE = 10_000;
 const round = (n: number, by: number): number => Math.round(n * by) / by;
 const newest = (a: { day: string; at: number }, b: { day: string; at: number }): number => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.at - a.at);
 
@@ -290,11 +292,11 @@ export function bookOf(v: Vehicle, fills: readonly Fill[], works: readonly Work[
   const known = [economy === undefined ? "" : economyText(economy, v), perDistance === undefined ? "" : `${money(perDistance, v.currency)} per ${v.distance === "km" ? "km" : "mile"}`, odometer === undefined ? "" : `odometer at ${distanceText(odometer, v)}`].filter(Boolean);
   return {
     vehicle: rowOf(v), summary: known.length ? `${v.name}: ${known.join(", ")}` : `${v.name}: nothing worked out yet`,
-    ...(odometer === undefined ? {} : { odometer }), ...(economy === undefined ? {} : { economy: round(economy, 100) }), ...(perDistance === undefined ? {} : { costPerDistance: toDecimal(perDistance) }),
+    ...(odometer === undefined ? {} : { odometer }), ...(economy === undefined ? {} : { economy: round(economy, FINE) }), ...(perDistance === undefined ? {} : { costPerDistance: toDecimal(perDistance) }),
     fills: [...fills].sort((a, b) => newest(a, b) || byDistance(b, a)).map((f) => {
       const e = each.get(f.id);
       return {
-        id: f.id, day: f.day, odometer: f.odometer, amount: f.amount, ...(f.cost === undefined ? {} : { cost: toDecimal(f.cost) }), full: f.full, missed: !!f.missed, ...(e === undefined ? {} : { economy: round(e, 100) }),
+        id: f.id, day: f.day, odometer: f.odometer, amount: f.amount, ...(f.cost === undefined ? {} : { cost: toDecimal(f.cost) }), full: f.full, missed: !!f.missed, ...(e === undefined ? {} : { economy: round(e, FINE) }),
         text: [amountText(f.amount, v), f.cost === undefined ? "" : money(f.cost, v.currency), `at ${distanceText(f.odometer, v)}`, f.full ? "" : "not a full tank"].filter(Boolean).join(", "),
       };
     }),
