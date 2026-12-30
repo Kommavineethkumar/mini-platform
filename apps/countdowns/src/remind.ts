@@ -2,7 +2,7 @@
 // next round numbers of one that counts up. The reminder is Mini's own and opens the countdown again. Pure, but for the asking.
 import { remindMe } from "@mini/types/remindMe";
 import type { Row } from "./core";
-import { addDays, addMonths, momentOf, parts } from "./days";
+import { addDays, addMonths, dayInYear, daysBetween, momentOf, parts } from "./days";
 import { marksOf } from "./way";
 
 export interface Chance { key: string; label: string; day: string; at: number; /** What the reminder says. No dates in it: it stays true in another year. */ said: string; /** How it can come again by itself. */ again?: Record<string, unknown> }
@@ -12,6 +12,15 @@ export interface Reminded { /** The first of them. */ at: number; count: number 
 export const REACH_DAYS = 365;
 const STEPS_SHOWN = 4, NEXT_SHOWN = 2, HOUR = 3_600_000;
 
+/** How one of a yearly date comes again. A number of days before 29 February or the first days of March is another day in a leap year, so
+ *  that one comes once; the day itself and the month before keep their own day of the month, whatever a shorter month made of it. */
+function yearlyAgain(r: Row, key: string, day: string, date: number): Record<string, unknown> | undefined {
+  if (key === "eve" || key === "week") {
+    const before = daysBetween(day, r.day), at = (year: number) => addDays(dayInYear(r.date, year), -before).slice(5);
+    if (at(2027) !== at(2028)) return undefined;
+  } else if (parts(day)[2] < date) return { repeats: "year", day: date };
+  return { repeats: "year" };
+}
 /** Those that are still ahead, soonest first, each at `time`. */
 export function chancesOf(r: Row, today: string, time: string, now: number): Chance[] {
   if (r.group === "passed") return [];
@@ -25,7 +34,7 @@ export function chancesOf(r: Row, today: string, time: string, now: number): Cha
     if (event === null || momentOf(r.day, time) < event) put("day", "On the day", r.day, " is today");
     if (event !== null) put("hour", "An hour before", r.day, " is in an hour", event - HOUR);
     for (const c of all) {
-      if (r.yearly) c.again = { repeats: "year" };
+      if (r.yearly) { const again = yearlyAgain(r, c.key, c.day, date); if (again) c.again = again; }
       else if (r.every === "week") c.again = { every: "7d" };
       // The day before the last of a month is another day in each of them, so only the day itself comes again there.
       else if (r.every === "month" && (c.key === "day" || c.key === "hour")) c.again = { repeats: "month", day: date };

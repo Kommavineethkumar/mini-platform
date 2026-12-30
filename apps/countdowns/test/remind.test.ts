@@ -1,5 +1,6 @@
 // The moments a countdown can remind of, and what Mini is asked for.
 import { expect, it } from "vitest";
+import { nextMoment } from "@mini/types/reminderDays";
 import { newCountdown, rowOf, type Fields } from "../src/core";
 import { chancesOf, nameFor, ownChance, setReminders } from "../src/remind";
 
@@ -28,6 +29,11 @@ it("asks once for each, by a name of its own, and again every week, month or yea
   const ask = async (f: Fields, again: boolean, only: string) => { const sent: Record<string, unknown>[] = []; const r = row(f); await setReminders(async (_, i) => { sent.push(i as Record<string, unknown>); return { status: "ok", output: { id: "x", nextAt: 5 } }; }, r, "dev.mini.countdowns", "ws", chancesOf(r, TODAY, "09:00", NOW).filter((c) => c.key === only), again, () => {}); return sent[0] ?? {}; };
   const once = await ask({ date: "2027-03-14" }, true, "eve"); expect(once).toMatchObject({ id: "cd.c1.eve", text: "Exam is tomorrow", about: { app: "dev.mini.countdowns", params: { countdown: "c1" }, workspace: "ws" } }); expect(String(once.at)).toMatch(/^2027-03-13T09:00:00/); expect(once).not.toHaveProperty("repeats");
   expect(await ask({ date: "1990-01-09", yearly: true }, true, "eve")).toMatchObject({ repeats: "year", timeZone: expect.any(String) }); expect(await ask({ date: "1990-01-09", yearly: true }, false, "eve")).not.toHaveProperty("repeats");
+  // 29 February comes on the 28th in most years, and on its own day in a leap year; the day before it moves with it, and comes once.
+  const leap = await ask({ date: "1996-02-29", yearly: true }, true, "day"); expect(leap).toMatchObject({ repeats: "year", day: 29 }); expect(String(leap.at)).toMatch(/^2027-02-28T09:00:00/);
+  expect(new Date(nextMoment(Date.parse(String(leap.at)), "year", String(leap.timeZone), new Date(2027, 11, 1).getTime(), leap.day as number)).getDate()).toBe(29);
+  for (const [date, key] of [["1996-02-29", "eve"], ["1996-03-01", "eve"], ["1996-03-05", "week"]] as const) expect(await ask({ date, yearly: true }, true, key), date).not.toHaveProperty("repeats");
+  expect(await ask({ date: "1996-03-05", yearly: true }, true, "eve")).toMatchObject({ repeats: "year" }); expect(await ask({ date: "1996-03-31", yearly: true }, true, "month")).toMatchObject({ repeats: "year", day: 31 });
   expect(await ask({ date: "2026-10-31", every: "month" }, true, "day")).toMatchObject({ repeats: "month", day: 31 }); expect(await ask({ date: "2026-10-31", every: "month" }, true, "eve")).not.toHaveProperty("repeats");
   const weekly = await ask({ date: "2026-12-29", every: "week" }, true, "day"); expect(weekly).toMatchObject({ every: "7d" }); expect(String(weekly.starts)).toMatch(/^2026-12-29T09:00:00/); expect(weekly).not.toHaveProperty("at");
   expect(nameFor("a b/ü", "x".repeat(60))).toMatch(/^cd\.ab\.x{34}$/);

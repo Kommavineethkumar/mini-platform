@@ -36,7 +36,7 @@ export function RemindDialog({ row, onSet, onClose }: { row: Row; onSet: (r: Rem
         {all.length > 0 ? <div role="group" aria-label="When" class="cd-when">{all.map((c) => <Checkbox key={c.key} checked={ticked.has(c.key)} onChange={(on) => tick(c.key, on)} label={c.label} sub={c.key === "hour" ? momentText(c.at, today) : dateText(c.day, today)} />)}</div>
           : <p class="muted">{row.group === "coming" && row.days >= REACH_DAYS ? "Reminders reach a year ahead. Choose a day before then." : "Choose a day to be reminded on."}</p>}
         <div class="cd-two"><TimeField label="At" value={time} onInput={setTime} /><DateField label={all.length ? "Another day (optional)" : "Day"} value={own} onInput={(v) => { setOwn(v); setError(""); }} min={today} max={addDays(today, REACH_DAYS - 1)} /></div>
-        {round && all.some((c) => c.again && ticked.has(c.key)) && <Checkbox checked={again} onChange={setAgain} label={`Again every ${round}`} sub={round === "month" ? "For the day itself. The others come once." : "The steps and a day of your own come once."} />}
+        {round && all.some((c) => c.again && ticked.has(c.key)) && <Checkbox checked={again} onChange={setAgain} label={`Again every ${round}`} sub={round === "month" ? "For the day itself. The others come once." : all.some((c) => ticked.has(c.key) && !c.again) ? "The others come once." : "The steps and a day of your own come once."} />}
         <p class="muted">They stand on Mini's Reminders page. When you change the day, set them again.</p>
         <ErrorNote id={errorId} error={error} />
       </form>
