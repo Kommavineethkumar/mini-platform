@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { check, done, snap } from "./lib.mjs";
+import { check, done, snap, openSettingsTab } from "./lib.mjs";
 
 const bi = process.argv.indexOf("--binary");
 const binArg = bi >= 0 ? process.argv[bi + 1] : process.env.MINI_E2E_BINARY;
@@ -25,10 +25,12 @@ const cleanup = () => { for (const p of procs) { try { p.kill("SIGKILL"); } catc
 process.on("exit", cleanup);
 const waitFor = async (fn, what, ms = 20000) => { const end = Date.now() + ms; for (;;) { try { const v = await fn(); if (v) return v; } catch {} if (Date.now() > end) throw new Error(`timeout: ${what}`); await sleep(100); } };
 
+// The keystore is a key file in the profile: a computer with no keychain of its own would keep the vault locked (see lib.mjs).
+const env = { MINI_KEYSTORE: "keyfile", ...process.env };
 /** `resume` starts the portal again on the data and port of an earlier run (a restart): there is no setup code to wait for then. */
 async function startPortal(name, resume) {
   const port = resume?.port ?? await freePort(); let out = "";
-  const p = spawn(BIN, ["portal", "--data", join(dir, name), "--listen", `127.0.0.1:${port}`], { stdio: ["ignore", "pipe", "pipe"] });
+  const p = spawn(BIN, ["portal", "--data", join(dir, name), "--listen", `127.0.0.1:${port}`], { env, stdio: ["ignore", "pipe", "pipe"] });
   procs.add(p); p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d));
   const url = `http://127.0.0.1:${port}`;
   let code;
@@ -45,7 +47,7 @@ async function startPortal(name, resume) {
 async function startHost(name) {
   const home = join(dir, name); mkdirSync(home, { recursive: true });
   const port = await freePort(); let out = "";
-  const h = spawn(BIN, ["serve", "--dev", "--port", String(port), "--profile", home], { stdio: ["ignore", "pipe", "pipe"] });
+  const h = spawn(BIN, ["serve", "--dev", "--port", String(port), "--profile", home], { env, stdio: ["ignore", "pipe", "pipe"] });
   procs.add(h); h.stdout.on("data", (d) => (out += d)); h.stderr.on("data", (d) => (out += d));
   await waitFor(() => existsSync(join(home, "runtime.json")) && /Mini host running/.test(out), "host start");
   const token = JSON.parse(readFileSync(join(home, "runtime.json"), "utf8")).shellToken;
@@ -69,12 +71,17 @@ const newPage = async () => {
 const shape = (tree) => tree.accounts.flatMap((a) => a.orgs.map((o) => ({ org: o.name, role: o.role, workspaces: o.workspaces.map((w) => w.name) })));
 const heading = async (page) => ((await page.locator("h1").first().textContent()) ?? "").trim();
 
+/** Welcome asks who Mini is for first; the way chosen there leads to the workspace's name, and past it to that way's own steps. */
+async function pastWelcome(page, way, go) {
+  await page.getByRole("radio", { name: way }).click();
+  await btn(page, go).click();
+  await page.getByRole("heading", { name: "Name your workspace" }).waitFor();
+  await btn(page, "Continue").click();
+}
+
 async function operatorToTeamForm(page, host, portal, email = "olive@acme.test") {
   await page.goto(`${host.base}/`);
-  await btn(page, "Choose each step").click();
-  await btn(page, "Continue").click();
-  await page.getByRole("radio", { name: /Set up a team portal/ }).click();
-  await btn(page, "Continue").click();
+  await pastWelcome(page, /Set up a team portal/, "Continue");
   await page.getByText("Team server", { exact: true }).first().click();
   await btn(page, "Enter portal address").click();
   await page.getByText("Create an account", { exact: true }).first().click();
@@ -83,7 +90,7 @@ async function operatorToTeamForm(page, host, portal, email = "olive@acme.test")
   await page.getByLabel("Email").first().fill(email);
   await page.getByLabel("Password").first().fill("operator-pass-123");
   await page.getByLabel(/Setup code/).first().fill(portal.code);
-  await page.getByRole("button", { name: /Create/ }).last().click();
+  await btn(page, "Create account").click();
   await page.getByLabel("Team name").waitFor();
 }
 
@@ -140,8 +147,7 @@ async function joinByInvite(tag, email) {
   const token = await invite(email, tag === "with" ? [ws] : []);
   const host = await startHost(`profile-${tag}`); const page = await newPage();
   await page.goto(`${host.base}/`);
-  await btn(page, "Choose each step").click(); await btn(page, "Continue").click();
-  await page.getByRole("radio", { name: /Join my organisation/ }).click(); await btn(page, "Continue").click();
+  await pastWelcome(page, /Join my organisation/, "Choose each step");
   await page.getByLabel("Invite link or code").first().fill(token);
   await page.getByLabel("Portal address").first().fill(portalB.url);
   await page.getByLabel("Your name").first().fill("Mem");
@@ -196,8 +202,11 @@ await check("a portal that is stopped mid-setup and started again: an offline ca
   portal.kill();
   await btn(page, "Create team and workspace").click();
   await page.getByRole("heading", { name: "Your Portal is offline" }).waitFor();
-  const again = await startPortal("portal-restart", { port: portal.port });
   await btn(page, "Check Portal again").click();
+  await btn(page, "Check Portal again").waitFor(); // still down, so the card stays
+  const again = await startPortal("portal-restart", { port: portal.port });
+  // Mini often sees by itself that the portal is back, and then the card is gone before it can be pressed.
+  await btn(page, "Check Portal again").click({ timeout: 2000 }).catch(() => {});
   await page.getByLabel("Team name").waitFor();
   if ((await page.getByLabel("Team name").inputValue()) !== "Acme Labs" || (await page.getByLabel("First workspace").inputValue()) !== "Core") throw new Error("the typed names were lost");
   await btn(page, "Create team and workspace").click();
@@ -210,8 +219,7 @@ await check("a member with no workspace who opens Settings › Accounts › Work
   const { host, page } = await joinByInvite("settings", "settings@acme.test");
   await page.evaluate(() => { localStorage.setItem("mini.onboarded", "true"); localStorage.removeItem("mini.onboarding.progress"); });
   await page.reload();
-  await btn(page, "Settings").click();
-  await page.getByRole("button", { name: /^Workspaces/ }).first().click();
+  await openSettingsTab(page, "Accounts", "Workspaces");
   await page.getByText(/Ask an owner or admin/).waitFor();
   if (await page.getByLabel("First workspace").count()) throw new Error("a member was offered a workspace form in Settings");
   await snap(page, "portal-team-settings-member");
