@@ -49,12 +49,15 @@ export function App() {
   shown.current = { rows: 0, notes: 0 };
   const alive = useRef(false);
   const revision = useRef(0);
+  // The engine was read once. Until then nothing is on screen, so a download's progress must not put that first answer aside.
+  const known = useRef(false);
   const actionRevision = useRef(0);
   const refresh = async () => {
     const version = ++revision.current;
     try {
       const next = await load();
       if (alive.current && version === revision.current) {
+        known.current = next !== null;
         setEngine(next); setLoadError(undefined);
         // What the host reports changed (downloaded, selected, phase): an earlier failure no longer describes it.
         const signature = `${next?.downloaded}|${next?.selected}|${next?.available}|${next?.download?.phase ?? ""}`;
@@ -72,7 +75,7 @@ export function App() {
       off.push(mini.on("engine.progress", (ev) => {
         if (ev.id !== mini.app.id && ev.engineId !== mini.app.id) return;
         if (typeof ev.phase !== "string") return;
-        revision.current++;
+        if (known.current) revision.current++;
         const phase = ev.phase;
         if (!["ready", "error", "cancelled"].includes(phase)) { setFailure(undefined); setError(undefined); }
         setEngine((e) => e ? { ...e, download: { phase, received: typeof ev.received === "number" ? ev.received : 0, total: typeof ev.total === "number" ? ev.total : 0, error: typeof ev.error === "string" ? ev.error : undefined } } : e);

@@ -69,6 +69,17 @@ beforeEach(async () => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = async () => { await act(async () => render(<App />, root)); await tick(); };
+it("shows the page although a download reports its progress while the engine is first read", async () => {
+  let answer: (r: Response) => void = () => {};
+  vi.mocked(mini.hostFetch).mockImplementationOnce(() => new Promise<Response>((done) => { answer = done; }));
+  await mount();
+  await act(async () => { emit("engine.progress", { id: mini.app.id, phase: "downloading", received: 10 * 2 ** 20, total: 200 * 2 ** 20 }); });
+  await act(async () => { answer(new Response(JSON.stringify({ engines: [{ ...engine, download: { phase: "downloading", received: 9 * 2 ** 20, total: 200 * 2 ** 20 } }] }))); });
+  await tick();
+  expect(button("Cancel")).toBeTruthy();
+  await act(async () => { emit("engine.progress", { id: mini.app.id, phase: "downloading", received: 100 * 2 ** 20, total: 200 * 2 ** 20 }); });
+  expect(root.textContent).toContain("50%");
+});
 it("skips periodic engine requests while hidden, polls every 5s only while running, and avoids redundant setTitle IPC", async () => {
   vi.useFakeTimers();
   try {
