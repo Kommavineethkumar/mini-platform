@@ -35,3 +35,9 @@ it("puts a date and all later ones back as a series of their own", () => {
   expect([isBack(d, () => cut), isBack(d, () => series)]).toEqual([false, true]);
   expect(backTo(d, () => ({ value: cut, seq: 7 }), () => "new")).toEqual([{ id: "new", value: { ...series, start: on(13, 10), end: on(13, 11) }, ifSeq: 0 }]);
 });
+
+it("knows that a date of a monthly event is back", () => {
+  const monthly: ScheduleEvent = { ...series, repeat: "monthly" }, d = whatGoes([{ id: "a", value: monthly }], "day", "2024-03-06", o);
+  if (!d) throw new Error("nothing");
+  expect([isBack(d, () => ({ ...monthly, skipped: ["2024-03-06"] })), isBack(d, () => monthly)]).toEqual([false, true]);
+});

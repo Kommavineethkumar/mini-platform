@@ -6,7 +6,8 @@ import { endBefore, fromDate } from "../src/laterDates";
 import { dayToOpen } from "../src/dayToOpen";
 import { liveParams } from "../src/live";
 import { oneOf } from "../src/oneDate";
-import { dayFromKey, dayKeyOn, eventProblem, expandEvents, occurrenceNamed, shiftSeries, skipDay, startOnDay, type Occurrence, type Repeat, type ScheduleEvent, type Span } from "../src/model";
+import { nearestTime } from "../src/elsewhere";
+import { dayFromKey, dayKey, dayKeyOn, eventProblem, expandEvents, occurrenceNamed, shiftSeries, skipDay, startOnDay, type Occurrence, type Repeat, type ScheduleEvent, type Span } from "../src/model";
 import { lookOf } from "../src/quickLookWords";
 import { dayOfReply } from "../src/replies";
 
@@ -210,4 +211,13 @@ describe("calendar files with a series from another zone", () => {
 
 it("names days the same way everywhere", () => {
   for (const zone of PLACES) inZone(zone, () => { const e = made("Pacific/Apia", "2027-01-01T00:30", "2027-01-01T01:00"); expect(dayKeyOn(e, e.start)).toBe("2027-01-01"); expect(dayFromKey("2027-01-01")).not.toBeNull(); });
+});
+
+it("is found again at its next time from today on, not at one of yesterday evening", () => {
+  // Mornings in Lord Howe are the evening before in New York.
+  const e = made("Australia/Lord_Howe", "2026-12-01T09:15", "2026-12-01T12:45", { repeat: "weekdays" });
+  inZone("America/New_York", () => {
+    const o = nearestTime({ id: "e", value: e, private: false, readOnly: false }, new Date("2026-12-22T06:15").getTime());
+    expect(o && dayKey(o.value.start)).toBe("2026-12-22");
+  });
 });

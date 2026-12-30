@@ -16,9 +16,10 @@ export function nearestTime(s: Stored, now: number): Occurrence | null {
     const day = nthDay(e, k);
     if (last !== null && day > last) break;
     const found = on(s, day);
-    if (found) return found;
+    // On the clock of another zone its day can have begun before this one.
+    if (found && found.value.start >= startOfDay(now)) return found;
   }
-  for (let k = first - 1; k >= Math.max(0, first - LOOK); k--) {
+  for (let k = last === null ? first : Math.min(first, firstIndexFrom(e, last)); k >= Math.max(0, first - LOOK); k--) {
     const found = on(s, nthDay(e, k));
     if (found) return found;
   }
