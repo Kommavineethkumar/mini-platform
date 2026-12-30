@@ -249,11 +249,11 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
-    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, and goes on without them when they are not
+    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, Notes asks Terminal if it can run steps, and each goes on without them when they are not
     // installed, as in most scripts. Chrome writes each such refusal to the console by itself; these are the only messages left out,
     // before or after the answer is seen here.
     let left = 0;
-    const optional = /"(dashboard\.widgets\.read|recipes\.events\.wanted)\.v1"/;
+    const optional = /"(dashboard\.widgets\.read|recipes\.events\.wanted|terminal\.steps\.ready)\.v1"/;
     const missing = `[${app}] error: Failed to load resource: the server responded with a status of 404 (Not Found)`;
     page.on("response", (r) => {
       if (r.status() !== 404 || !r.url().endsWith("/api/v1/actions/invoke") || !optional.test(r.request().postData() ?? "")) return;

@@ -322,12 +322,16 @@ try {
 
   await check("a browser that does not space letters across pieces, and rounds lines another way: both are put right", async () => {
     // Room at the end of a piece makes Chrome shape each on its own, as Safari does. And each line stands a 64th of a pixel
-    // taller than the box's (24.89), as in a browser that rounds a line's height its own way.
+    // taller than the box's own, as in a browser that rounds a line's height its own way.
     const other = async (noteId) => {
       const v = await t.open(APP, { params: { noteId }, settings: on, w: 1100, h: 860 });
       await live(v.frame);
-      await v.frame.addStyleTag({ content: ".live-sheet span:not(.live-try) { padding-right: .016px; } .live-sheet > div { line-height: 24.91px; }" });
-      await v.frame.evaluate(() => document.documentElement.style.setProperty("--text-scale", "1.01"));
+      await v.frame.evaluate(() => {
+        document.documentElement.style.setProperty("--text-scale", "1.01");
+        const own = parseFloat(getComputedStyle(document.querySelector("textarea.body")).lineHeight), style = document.createElement("style");
+        style.textContent = `.live-sheet span:not(.live-try) { padding-right: .016px; } .live-sheet > div { line-height: ${own + 1 / 64}px; }`;
+        document.head.append(style);
+      });
       await v.page.waitForTimeout(1200);
       await live(v.frame);
       return v;
