@@ -994,7 +994,7 @@ export function App() {
     checkContext();
     twice = already();
     if (twice !== undefined) return twice; // opened twice at once
-    const old = text === null && await fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b)), () => false);
+    const old = text === null && !isPicture(name) && await fsx.readStart(path, LOOK_BYTES).then((b) => isOldText(bytesOf(b))).catch(() => false);
     checkContext();
     twice = already();
     if (twice !== undefined) return twice;
