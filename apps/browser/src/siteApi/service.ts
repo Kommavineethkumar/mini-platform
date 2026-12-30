@@ -10,7 +10,7 @@ import { answered, type Answered } from "./core/answer";
 import { inputsOf } from "./core/define";
 import { API_LIMITS, type ApiCall, type ApiProblem, type Done, type Effect, type SiteApi } from "./core/types";
 import { callFrom, elsewhere, sweep } from "./place";
-import { API_KV, noteUsed } from "./store";
+import { API_KV, changeEntry, noteUsed } from "./store";
 
 const hostOf = (api: SiteApi): string => new URL(api.origin).host;
 export function apiWords(p: ApiProblem, api: SiteApi, says?: string): string {
@@ -41,10 +41,11 @@ const knownOrigin = (call: ApiCall, api: SiteApi, url: string): boolean => { try
 
 /** Everybody's calls to one site share a minute's allowance: an API is no way to run at a site. */
 async function room(ctx: StoreCtx, api: SiteApi): Promise<boolean> {
-  const minute = Math.floor(Date.now() / MINUTE), had = await get<{ minute: number; n: number }>(ctx, API_KV.asked(hostOf(api))), n = had?.minute === minute ? had.n : 0;
-  if (n >= API_LIMITS.aMinute) return false;
-  await ctx.cap("storage.kv", "set", { key: API_KV.asked(hostOf(api)), value: { minute, n: n + 1 } });
-  return true;
+  const minute = Math.floor(Date.now() / MINUTE);
+  return changeEntry<{ minute: number; n: number }>(ctx, API_KV.asked(hostOf(api)), (had) => {
+    const n = had?.minute === minute ? had.n : 0;
+    return n >= API_LIMITS.aMinute ? null : { minute, n: n + 1 };
+  });
 }
 
 /** One answer, as every caller gets it. */

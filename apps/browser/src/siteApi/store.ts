@@ -22,11 +22,21 @@ export async function changeApis<T>(ctx: StoreCtx, plan: (apis: SiteApi[]) => { 
   throw Object.assign(new Error("The list of website APIs kept changing. Try again."), { code: "conflict" });
 }
 
+/** Change one entry over what another call made of it meanwhile: each call runs apart from the others. `plan` answers null to change nothing. False: not changed. */
+export async function changeEntry<T>(ctx: StoreCtx, key: string, plan: (had: T | undefined) => T | null): Promise<boolean> {
+  // Every turn that is lost is one that another call won, so this ends with the last of them.
+  for (let i = 0; i < 200; i++) {
+    const had = await get<T>(ctx, key), next = plan(had);
+    if (next === null) return false;
+    if ((await ctx.cap("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(had) }, entries: { [key]: next } }))?.swapped) return true;
+  }
+  return false;
+}
+
 /** Who called what, and how it went: the last ones, for the person. Never what was sent or answered. */
 export interface Used { at: number; call: string; by: string; how: "ok" | "failed" | "unknown" }
 const USED_MAX = 30;
 export async function noteUsed(ctx: StoreCtx, id: string, u: Used): Promise<void> {
-  const had = await get<Used[]>(ctx, API_KV.used(id));
-  await ctx.cap("storage.kv", "set", { key: API_KV.used(id), value: [...(Array.isArray(had) ? had : []), u].slice(-USED_MAX) });
+  await changeEntry<Used[]>(ctx, API_KV.used(id), (had) => [...(Array.isArray(had) ? had : []), u].slice(-USED_MAX));
 }
 export const readUsed = async (ctx: StoreCtx, id: string): Promise<Used[]> => { const v = await get<Used[]>(ctx, API_KV.used(id)); return Array.isArray(v) ? v : []; };

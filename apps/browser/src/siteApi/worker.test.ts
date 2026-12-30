@@ -166,3 +166,12 @@ it("takes no definition that reaches further than a learned one can", async () =
   expect(readApi({ ...good, calls: [{ ...c, page: "https://evil.example/" }] })?.calls).toEqual([]);
   expect(vi.isFakeTimers()).toBe(false);
 });
+
+it("notes every call for the person, also of an app that asks for several things at once", async () => {
+  const api = await saved();
+  await Promise.all([1, 2, 3, 4, 5].map(() => acts["browser.siteapi.call.v1"]({ api, call: "orders" }, w.person)));
+  const { apis } = await acts["browser.siteapi.list.v1"](undefined, w.person);
+  expect(apis[0]?.used).toHaveLength(5);
+  // They count against the minute's allowance of the site too.
+  expect(await w.person.cap("storage.kv", "get", { key: API_KV.asked(new URL(w.site).host) })).toMatchObject({ value: { n: 5 } });
+});
