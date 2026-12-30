@@ -174,7 +174,9 @@ function OneByOne({ d, now, set, form, first, busy, add, ask, keepIn, cards, the
     }
     setMissing(null);
     await add([pair], (r) => {
-      set({ front: "", back: "", sent: undefined, from: undefined, page: undefined, keep: undefined });
+      // The next card may have been begun while this one was being saved.
+      const next = now();
+      set({ front: next.front === d.front ? "" : next.front, back: next.back === d.back ? "" : next.back, sent: undefined, from: undefined, page: undefined, keep: undefined });
       if (r.added) { setRecent((list) => [{ ...pair, undo: r.undo }, ...list].slice(0, 5)); setCount((n) => n + r.added); }
       setAdded(r.added ? `Added: ${pair.front}` : "");
       setSaid(r.added ? "" : `${r.deck.name} already has this card, so it was not added again.`);

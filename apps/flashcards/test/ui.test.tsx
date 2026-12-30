@@ -653,3 +653,16 @@ describe("a card that changes elsewhere while it is being edited", () => {
     expect(await deck("Italian")).toMatchObject([{ front: "il pane, m.", back: "il pane back" }]);
   });
 });
+
+it("keeps the words of the next card that are typed while the last one is being added", async () => {
+  await add("Italian", ["il pane"]);
+  await open(); await press(/^Italian/); await press("Add cards");
+  await write("Front", "uno"); await write("Back", "one");
+  const box = (name: string) => find(name) as HTMLTextAreaElement;
+  const type = (name: string, value: string) => { box(name).value = value; box(name).dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(async () => { find("Add card").click(); });
+  await act(async () => { type("Front", "due"); });
+  await settle();
+  expect((await deck("Italian")).map((c) => c.front)).toEqual(["il pane", "uno"]);
+  expect([box("Front").value, box("Back").value]).toEqual(["due", ""]);
+});
