@@ -100,9 +100,14 @@ export function paneInfo(item: ViewItem, l: ShellLayout = layout.peek(), rows: r
   const appPrivate = sidebarRowsPrivate(app?.manifest);
   const list = paneRows(l, item, rows);
   const row = list.find((e) => e.state?.active) ?? list[0];
-  // A private row, a row hidden while locked or Presenting, or an app private by default with nothing public to say.
+  // An app that calls all its rows private (Notes, the Editor, the Terminal, the Agent) means their titles: its pane is a pane you left
+  // all the same, so it is named by the app alone, with no title, address or params. A row that is private itself (a private tab),
+  // or hidden while locked or Presenting, drafts nothing.
   const priv = row ? !!row.redacted || rowIsPrivate(appPrivate, row) : appPrivate;
   const t = itemTitle(item);
+  if (priv && !row?.redacted && row?.private !== true) {
+    return { paneId: item.id, appId: item.appId, viewId: item.viewId, app: t.app, title: t.app, kind: kindOf(item, undefined, app?.manifest.category) };
+  }
   const url = row?.url;
   return {
     paneId: item.id, appId: item.appId, viewId: item.viewId, app: t.app,

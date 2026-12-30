@@ -120,6 +120,21 @@ describe("Cairn", () => {
     expect(cairnState.value.stones.filter((s) => s.appId === BROWSER)).toHaveLength(0);
   });
 
+  it("names only the app for one that calls all its rows private, as Notes and the Terminal do: no title, address or params", () => {
+    act(() => { labCairn.value = true; });
+    const was = apps.value;
+    apps.value = was.map((a) => a.id !== BROWSER ? a : { ...a, manifest: { ...a.manifest, capabilities: [{ id: "shell.sidebar", privacy: "private" }] } }) as never;
+    sidebarEntries.value = [{ appId: BROWSER, id: "t1", kind: "tab", title: "My diary", url: "https://bank.example/", state: { active: true } }] as never;
+    wireCairn();
+    advance(DWELL_MS + 1000);
+    focus("n1");
+    advance(LEAVE_MS + 1000);
+    const [stone] = cairnState.value.stones;
+    expect(stone).toMatchObject({ appId: BROWSER, title: stone?.app, where: {} });
+    expect(JSON.stringify(cairnState.value)).not.toMatch(/diary|bank/);
+    apps.value = was;
+  });
+
   it("drafts at once when a pane you worked in closes, and when the window goes away", () => {
     act(() => { labCairn.value = true; });
     wireCairn();
