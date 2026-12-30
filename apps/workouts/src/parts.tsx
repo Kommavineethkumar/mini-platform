@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { timeWords } from "./sets";
 
 /** Text a person wrote, in its own direction (Arabic and Hebrew run from the right). */
 export const Words = ({ children }: { children: string }) => <span dir="auto" class="words">{children}</span>;
@@ -84,6 +85,13 @@ export function useLinkable(id: string | undefined, title: string | undefined): 
 export const LeaveDialog = ({ sub, onStay, onLeave }: { sub: string; onStay: () => void; onLeave: () => void }) => (
   <Dialog title="Leave without saving?" sub={sub} width={380} onClose={onStay} footer={<><Button onClick={onStay}>Keep editing</Button><Button kind="danger" onClick={onLeave}>Discard changes</Button></>} />
 );
+
+/** How long a rest is, 0 for none. */
+export const restWords = (seconds: number): string => (seconds ? timeWords(seconds) : "Off");
+const RESTS = [0, 30, 60, 90, 120, 180, 300];
+/** The rests to choose from, with the one there is. */
+export const restsWith = (now: number | undefined): { value: string; label: string }[] =>
+  (now === undefined || RESTS.includes(now) ? RESTS : [...RESTS, now].sort((a, b) => a - b)).map((s) => ({ value: String(s), label: restWords(s) }));
 
 /** Puts the focus on something once the screen has been drawn. */
 export const focusSoon = (find: () => HTMLElement | null | undefined): void => { requestAnimationFrame(() => find()?.focus()); };

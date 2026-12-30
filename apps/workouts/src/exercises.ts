@@ -2,7 +2,11 @@
 // person's list the first time they use it. Pure.
 import { counted, isKind, type Kind } from "./sets";
 
-export interface Exercise { id: string; name: string; kind: Kind }
+/** `restSeconds`: the rest after a set of it, 0 for none, where it is not the usual one (Setup.rest). */
+export interface Exercise { id: string; name: string; kind: Kind; restSeconds?: number }
+/** The longest rest that is timed, in seconds. */
+export const REST_MAX = 900;
+export const isRest = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= REST_MAX;
 export const NAME_MAX = 60;
 export const EXERCISES_MAX = 400;
 
@@ -89,7 +93,7 @@ export function readExercises(v: unknown): Exercise[] {
     if (!x || typeof x.id !== "string" || !x.id || typeof x.name !== "string" || !x.name || !isKind(x.kind) || seen.has(x.id)) return false;
     seen.add(x.id);
     return true;
-  }).map((e) => ({ id: e.id, name: e.name, kind: e.kind }));
+  }).map((e) => ({ id: e.id, name: e.name, kind: e.kind, ...(isRest(e.restSeconds) ? { restSeconds: e.restSeconds } : {}) }));
 }
 
 /** A few plain plans to begin with: names only. */

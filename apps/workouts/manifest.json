@@ -435,6 +435,7 @@
                 "id": {"type": "string"},
                 "name": {"type": "string"},
                 "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                "restSeconds": {"type": "integer", "description": "The rest after its sets, when it has one of its own; 0 is none"},
                 "last": {"type": "string", "description": "The last day it was done"}
               },
               "required": ["id", "name", "kind"]
@@ -466,7 +467,8 @@
             "properties": {
               "id": {"type": "string"},
               "name": {"type": "string"},
-              "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+              "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+              "restSeconds": {"type": "integer", "description": "The rest after its sets, when it has one of its own; 0 is none"}
             },
             "required": ["id", "name", "kind"]
           },
@@ -520,17 +522,17 @@
     },
     {
       "id": "workouts.exercise.save.v1",
-      "title": "Add or rename an exercise",
-      "description": "Use this to add an exercise to someone's list, or with an id to give one another name.",
+      "title": "Add or change an exercise",
+      "description": "Use this to add an exercise to someone's list, or with an id to give one another name or a rest time of its own between sets.",
       "input": {
         "type": "object",
         "properties": {
-          "id": {"type": "string", "description": "Of the one to rename"},
+          "id": {"type": "string", "description": "Of the one to change"},
           "name": {"type": "string"},
           "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+          "restSeconds": {"type": ["integer", "null"], "minimum": 0, "maximum": 900, "description": "The rest after its sets: 180 for 3 minutes, 0 for none, null for the usual one"},
           "expected": {"type": "object", "description": "For Undo only: what the change left. If it was changed again since, nothing happens."}
-        },
-        "required": ["name"]
+        }
       },
       "output": {
         "type": "object",
@@ -540,7 +542,8 @@
             "properties": {
               "id": {"type": "string"},
               "name": {"type": "string"},
-              "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+              "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+              "restSeconds": {"type": "integer", "description": "The rest after its sets, when it has one of its own; 0 is none"}
             },
             "required": ["id", "name", "kind"]
           },
@@ -824,7 +827,7 @@
               "startedAt": {"type": "integer"},
               "name": {"type": "string"},
               "note": {"type": "string"},
-              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": ["ends", "seconds"]},
+              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}, "ex": {"type": "string", "description": "The id of the exercise it comes after"}}, "required": ["ends", "seconds"]},
               "items": {
                 "type": "array",
                 "items": {
@@ -893,7 +896,8 @@
               "properties": {
                 "id": {"type": "string"},
                 "name": {"type": "string"},
-                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                "restSeconds": {"type": "integer", "description": "The rest after its sets, when it has one of its own; 0 is none"}
               },
               "required": ["id", "name", "kind"]
             }
@@ -948,7 +952,7 @@
               "startedAt": {"type": "integer"},
               "name": {"type": "string"},
               "note": {"type": "string"},
-              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": ["ends", "seconds"]},
+              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}, "ex": {"type": "string", "description": "The id of the exercise it comes after"}}, "required": ["ends", "seconds"]},
               "items": {
                 "type": "array",
                 "items": {
@@ -1017,7 +1021,8 @@
               "properties": {
                 "id": {"type": "string"},
                 "name": {"type": "string"},
-                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"}
+                "kind": {"type": "string", "enum": ["weight", "reps", "time", "distance"], "description": "weight: weight and reps; reps; time; distance: distance and time"},
+                "restSeconds": {"type": "integer", "description": "The rest after its sets, when it has one of its own; 0 is none"}
               },
               "required": ["id", "name", "kind"]
             }
@@ -1070,7 +1075,7 @@
               "startedAt": {"type": "integer"},
               "name": {"type": "string"},
               "note": {"type": "string"},
-              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}}, "required": ["ends", "seconds"]},
+              "rest": {"type": "object", "properties": {"ends": {"type": "integer"}, "seconds": {"type": "integer"}, "ex": {"type": "string", "description": "The id of the exercise it comes after"}}, "required": ["ends", "seconds"]},
               "items": {
                 "type": "array",
                 "items": {

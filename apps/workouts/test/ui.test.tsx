@@ -273,6 +273,30 @@ describe("the workout under way", () => {
     await press("Close rest timer");
     expect(document.querySelector(".rest")).toBeNull();
   });
+  it("rests longer after one exercise than after the others, set at the timer or in the exercise's menu", async () => {
+    await run("workouts.setup.set.v1", { restSeconds: 60 });
+    await begin();
+    const left = (): string => document.querySelector("[role=timer]")?.textContent ?? "";
+    const choose = async (v: string): Promise<void> => { const s = control("Rest timer") as HTMLSelectElement; await act(async () => { s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(150); };
+    await press("Bench press, set 1: write down 60 kg × 8");
+    expect(left()).toMatch(/^(1:00|0:59)$/);
+    await press("Rest time after Bench press");
+    expect(all<HTMLSelectElement>("[role=dialog] select")[0]?.selectedOptions[0]?.textContent).toBe("As usual (1 min)");
+    // The one that runs goes by it at once.
+    await choose("180");
+    expect(left()).toMatch(/^(3:00|2:5\d)$/);
+    await press("Done");
+    await press("Bench press, set 2: write down 60 kg × 8");
+    expect(left()).toMatch(/^(3:00|2:5\d)$/);
+    await type("Plank, set 1, time in seconds", "45"); await act(async () => { (document.activeElement as HTMLElement).blur(); }); await settle();
+    expect(left()).toMatch(/^(1:00|0:59)$/);
+    await press("More for Plank"); await press(/^Rest time…/, "[role=menuitem]"); await choose("0"); await press("Done");
+    expect(document.querySelector(".rest")).toBeNull();
+    // Off for all: the exercise with a rest of its own still has it.
+    await run("workouts.setup.set.v1", { restSeconds: 0 }); await fire("storage.changed", { key: "setup" });
+    await press("Bench press, set 3: write down 60 kg × 7");
+    expect(left()).toMatch(/^(3:00|2:5\d)$/);
+  });
   it("says in the title of its pane that there is a rest, how long, and that it is over", async () => {
     await run("workouts.setup.set.v1", { restSeconds: 90 });
     await begin();

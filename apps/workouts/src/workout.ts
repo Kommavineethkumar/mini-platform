@@ -26,7 +26,7 @@ export interface Plan { id: string; name: string; items: PlanItem[] }
 export interface OpenSet { v: SetVals; was?: SetVals }
 export interface OpenItem { key: string; ex: string; target?: Target; sets: OpenSet[] }
 /** The workout under way. `rev` goes up with every save, so two windows never overwrite each other unseen. */
-export interface UnderWay { id: string; rev: number; date: string; startedAt: number; name: string; note: string; items: OpenItem[]; /** When the rest after the last set is over (ms), and how long it is. */ rest?: { ends: number; seconds: number } }
+export interface UnderWay { id: string; rev: number; date: string; startedAt: number; name: string; note: string; items: OpenItem[]; /** When the rest after the last set is over (ms), how long it is, and the exercise it comes after. */ rest?: { ends: number; seconds: number; ex?: string } }
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -70,7 +70,7 @@ export const keepUnderWay = (u: UnderWay): unknown => ({
 });
 export function readUnderWay(v: unknown): UnderWay | null {
   if (!isObj(v) || typeof v.id !== "string" || !v.id || !isDay(v.date)) return null;
-  const rest = isObj(v.rest) && typeof v.rest.ends === "number" && typeof v.rest.seconds === "number" ? { ends: v.rest.ends, seconds: v.rest.seconds } : undefined;
+  const rest = isObj(v.rest) && typeof v.rest.ends === "number" && typeof v.rest.seconds === "number" ? { ends: v.rest.ends, seconds: v.rest.seconds, ...(typeof v.rest.ex === "string" ? { ex: v.rest.ex } : {}) } : undefined;
   return {
     id: v.id, rev: typeof v.rev === "number" ? v.rev : 0, date: v.date, startedAt: typeof v.startedAt === "number" ? v.startedAt : 0, name: text(v.name, TITLE_MAX), note: text(v.note, NOTE_MAX), ...(rest ? { rest } : {}),
     items: some(list(v.items).map((i, n) => {

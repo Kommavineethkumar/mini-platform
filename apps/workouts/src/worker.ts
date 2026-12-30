@@ -9,11 +9,11 @@ import { addExercise, bringBack, copyFile, type CopyOut, deleteCopy, listCopies 
 import { toCsv } from "./csv";
 import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
 import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
-import { byName, COMMON, type Exercise, findExact, meantBy, NAME_MAX, nameKey, oneLine, STARTERS } from "./exercises";
+import { byName, COMMON, type Exercise, findExact, isRest, meantBy, NAME_MAX, nameKey, oneLine, REST_MAX, STARTERS } from "./exercises";
 import { type Best, bests, type Entry } from "./history";
 import { LINE_MAX, readLine } from "./line";
-import { checkSet, counted, isBlank, isKind, isWhole, KIND_WORDS, type Kind, misfit, type SetVals, type Units } from "./sets";
-import { change, changeCurrent, type Draft, eachMonth, type Kept, lastDays, lastTimes, listMonths, lookFor, monthsWith, read, refuse, isWeekStart, REST_MAX, REWRITE_STEP, type Setup, type Trashed } from "./store";
+import { checkSet, counted, isBlank, isKind, isWhole, KIND_WORDS, type Kind, misfit, type SetVals, timeWords, type Units } from "./sets";
+import { change, changeCurrent, type Draft, eachMonth, type Kept, lastDays, lastTimes, listMonths, lookFor, monthsWith, read, refuse, isWeekStart, REWRITE_STEP, type Setup, type Trashed } from "./store";
 import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, nameIn, newestFirst, NOTE_MAX, type OpenItem, type Plan, type PlanItem, PLANS_MAX, SETS_MAX, type Target, titleOf, TITLE_MAX, type UnderWay, type Workout } from "./workout";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
@@ -40,7 +40,7 @@ export type Actions = {
   "workouts.restore.v1": { input: { id: string }; output: Done };
   "workouts.exercise.list.v1": { input: Record<string, never>; output: { exercises: ExerciseOut[] } };
   "workouts.exercise.history.v1": { input: { id?: string; name?: string; limit?: number }; output: HistoryOut };
-  "workouts.exercise.save.v1": { input: { id?: string; name: string; kind?: Kind; expected?: Record<string, unknown> }; output: { exercise: Exercise; message: string; undo?: Undo } };
+  "workouts.exercise.save.v1": { input: { id?: string; name?: string; kind?: Kind; /** null: the usual one again. */ restSeconds?: number | null; expected?: Record<string, unknown> }; output: { exercise: Exercise; message: string; undo?: Undo } };
   "workouts.exercise.delete.v1": { input: { id?: string; name?: string }; output: Done };
   "workouts.plan.list.v1": { input: Record<string, never>; output: { plans: PlanOut[]; text: string } };
   "workouts.plan.save.v1": { input: { id?: string; name?: string; exercises?: PlanItemInput[]; expected?: Record<string, unknown> }; output: { plan: PlanOut; message: string; undo: Undo } };
@@ -136,7 +136,7 @@ function again(d: Draft, e: Exercise): string {
 function known(d: Draft, id: string): string {
   if (d.exercise(id)) return id;
   const gone = d.trash.find((t) => t.kind === "exercise" && t.id === id), e = gone?.kind === "exercise" ? gone.exercise : COMMON.find((c) => c.id === id);
-  return e ? again(d, { id: e.id, name: e.name, kind: e.kind }) : id;
+  return e ? again(d, { id: e.id, name: e.name, kind: e.kind, ...("restSeconds" in e && isRest(e.restSeconds) ? { restSeconds: e.restSeconds } : {}) }) : id;
 }
 /** Years of an exercise do not fit in one write, so they go and come back some months at a time. At least one step, for its plans. */
 const stepsOf = (months: readonly string[]): string[][] => Array.from({ length: Math.max(1, Math.ceil(months.length / REWRITE_STEP)) }, (_, i) => months.slice(i * REWRITE_STEP, (i + 1) * REWRITE_STEP));
@@ -259,7 +259,7 @@ function underWayGiven(v: unknown, units: Units, exercises: readonly Exercise[])
   const { rest } = u, now = today();
   return {
     id: u.id, rev: u.rev, date: isDay(u.date) && u.date <= now ? u.date : now, startedAt: typeof u.startedAt === "number" ? u.startedAt : Date.now(), name: textOf(u.name ?? "", "name", TITLE_MAX), note: textOf(u.note ?? "", "note", NOTE_MAX, true),
-    ...(rest && typeof rest.ends === "number" && typeof rest.seconds === "number" ? { rest: { ends: rest.ends, seconds: rest.seconds } } : {}),
+    ...(rest && typeof rest.ends === "number" && typeof rest.seconds === "number" ? { rest: { ends: rest.ends, seconds: rest.seconds, ...(typeof rest.ex === "string" ? { ex: rest.ex } : {}) } } : {}),
     items: u.items.filter((i) => exercises.some((e) => e.id === i.ex)).map((i, n): OpenItem => {
       if (!Array.isArray(i.sets) || i.sets.length > SETS_MAX) throw refuse(`An exercise can have up to ${SETS_MAX} sets.`);
       return { key: String(i.key || `i${n}`), ex: i.ex, ...(i.target ? { target: i.target } : {}), sets: i.sets.map((s) => ({ v: one(s?.v), ...(s?.was ? { was: one(s.was) } : {}) })) };
@@ -392,25 +392,36 @@ export default defineWorker<Actions>({
   },
 
   async "workouts.exercise.save.v1"(input, ctx) {
-    const name = textOf(input?.name, "name", NAME_MAX);
-    if (!name) throw refuse("Give the exercise a name, like Bench press.");
+    // An exercise that is there keeps what is not given.
+    const name = input?.name === undefined && input?.id !== undefined ? undefined : textOf(input?.name, "name", NAME_MAX), rest = input.restSeconds;
+    if (name === "") throw refuse("Give the exercise a name, like Bench press.");
+    if (rest !== undefined && rest !== null && !isRest(rest)) throw refuse(`restSeconds must be a whole number from 0 (none) to ${REST_MAX}, or null for the usual rest.`);
+    if (name === undefined && rest === undefined && input.kind === undefined) throw refuse("Say what to change: a name, or restSeconds.");
     if (input.kind !== undefined && !isKind(input.kind)) throw refuse("kind must be weight, reps, time or distance.");
     return change(ctx, [], (d) => {
-      if (input.id === undefined) {
+      if (name !== undefined && input.id === undefined) {
         const there = findExact(d.exercises, name), was = d.exercises.length;
         if (there && input.kind !== undefined && there.kind !== input.kind) throw refuse(`${there.name} is there already, written down as ${KIND_WORDS[there.kind].toLowerCase()}. Give this one another name.`, "conflict");
         const exercise = join(d, there ?? { id: "", name, kind: input.kind ?? "weight" }), added = d.exercises.length > was;
+        if (added && isRest(rest)) exercise.restSeconds = rest;
+        else if (rest !== undefined && rest !== (exercise.restSeconds ?? null)) throw refuse(`${exercise.name} is in the list already. Give its id to change its rest.`, "conflict");
         return { exercise, message: added ? `Added ${exercise.name}.` : `${exercise.name} is in your list already.`, ...(added ? { undo: { action: "workouts.exercise.delete.v1", input: { id: exercise.id }, title: `Take back ${exercise.name}` } } : {}) };
       }
-      const e = d.exercise(input.id);
+      const e = d.exercise(input.id ?? "");
       if (!e) throw gone("exercise");
-      asLeft(e.name, input.expected, { name: e.name });
-      const taken = d.exercises.find((x) => x.id !== e.id && nameKey(x.name) === nameKey(name));
+      const held = (x: Exercise) => ({ name: x.name, restSeconds: x.restSeconds ?? null });
+      asLeft(e.name, input.expected, held(e));
+      const taken = name === undefined ? undefined : d.exercises.find((x) => x.id !== e.id && nameKey(x.name) === nameKey(name ?? ""));
       if (taken) throw refuse(`There is an exercise called ${taken.name} already.`, "conflict");
       if (input.kind !== undefined && input.kind !== e.kind) throw refuse(`${e.name} is written down as ${KIND_WORDS[e.kind].toLowerCase()}. For anything else, add an exercise with another name.`, "conflict");
-      const exercise = { ...e, name };
+      const { restSeconds: _was, ...bare } = e, own = rest === undefined ? e.restSeconds : rest ?? undefined, exercise: Exercise = { ...bare, name: name ?? e.name, ...(own === undefined ? {} : { restSeconds: own }) };
       d.exercises = d.exercises.map((x) => (x.id === e.id ? exercise : x));
-      return { exercise, message: `Renamed to ${name}.`, undo: { action: "workouts.exercise.save.v1", input: { id: e.id, name: e.name, expected: { name } }, title: `Call it ${e.name} again` } };
+      const now = held(exercise), before = held(e), given = <T extends ReturnType<typeof held>>(x: T) => ({ ...(name === undefined ? {} : { name: x.name }), ...(rest === undefined ? {} : { restSeconds: x.restSeconds }) });
+      const rests = own === undefined ? `The rest after ${exercise.name} is the usual one now.` : own ? `The rest after ${exercise.name} is ${timeWords(own)} now.` : `No rest is timed after ${exercise.name} now.`;
+      return {
+        exercise, message: rest === undefined ? `Renamed to ${exercise.name}.` : rests,
+        undo: { action: "workouts.exercise.save.v1", input: { id: e.id, ...given(before), expected: given(now) }, title: rest === undefined ? `Call it ${e.name} again` : `Put the rest after ${exercise.name} back`.slice(0, 80) },
+      };
     });
   },
 

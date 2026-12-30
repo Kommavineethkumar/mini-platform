@@ -17,10 +17,10 @@ import { CopiesDialog } from "./CopiesDialog";
 import { dayOf } from "./days";
 import { EntryLine } from "./EntryLine";
 import { ExercisePage, ExercisesTab, ImportWorkouts, Now, PlanForm, PlansTab, EditWorkout, WorkoutPage } from "./later";
-import { focusSoon, More, Rows, under } from "./parts";
+import { focusSoon, More, restsWith, Rows, under } from "./parts";
 import type { PlanDraft } from "./Plans";
 import { useRowStops } from "@mini/kit/src/rowStops";
-import { counted, guessUnits, timeWords } from "./sets";
+import { counted, guessUnits } from "./sets";
 import { WorkoutsTab } from "./WorkoutsTab";
 
 type Tab = "workouts" | "plans" | "exercises";
@@ -289,17 +289,15 @@ export function App() {
   );
 }
 
-const RESTS = [0, 30, 60, 90, 120, 180, 300];
 function Settings({ desk, onClose }: { desk: Desk; onClose: () => void }) {
   const { setup } = desk, set = (to: Partial<Omit<SetupOut, "decided" | "weekStart">>): void => { call("workouts.setup.set.v1", to).then(desk.refresh).catch(desk.fail); };
-  const rests = RESTS.includes(setup.restSeconds) ? RESTS : [...RESTS, setup.restSeconds].sort((a, b) => a - b);
   return (
     <Dialog title="Units and rest timer" width={380} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
       <div class="fields">
         <div class="unit"><span class="lbl">Weights</span><Segmented kind="choice" label="Weights" value={setup.weightUnit} onChange={(weightUnit) => set({ weightUnit })} items={[{ value: "kg", label: "Kilograms" }, { value: "lb", label: "Pounds" }]} /></div>
         <div class="unit"><span class="lbl">Distances</span><Segmented kind="choice" label="Distances" value={setup.distanceUnit} onChange={(distanceUnit) => set({ distanceUnit })} items={[{ value: "km", label: "Kilometres" }, { value: "mi", label: "Miles" }]} /></div>
         <p class="muted small">What you wrote down stays exact. Only how it shows changes.</p>
-        <Select label="Rest timer between sets" value={String(setup.restSeconds)} options={rests.map((s) => ({ value: String(s), label: s ? timeWords(s) : "Off" }))} onChange={(v) => set({ restSeconds: Number(v) })} hint="It starts when you fill in a set, and makes no sound." />
+        <Select label="Rest timer between sets" value={String(setup.restSeconds)} options={restsWith(setup.restSeconds)} onChange={(v) => set({ restSeconds: Number(v) })} hint="It starts when you fill in a set, and makes no sound. An exercise can have its own, in its menu." />
       </div>
     </Dialog>
   );

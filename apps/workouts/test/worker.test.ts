@@ -486,3 +486,38 @@ it("keeps a workout that goes on past midnight on the day it was begun, with its
   await undo(r.undo);
   expect((await now()).date).toBe("2026-12-31");
 });
+
+describe("a rest of its own for an exercise", () => {
+  const squat = async () => (await run("workouts.exercise.list.v1", {})).exercises.find((e) => e.id === "squat");
+  it("is kept with the exercise, taken back, and put back to the usual one", async () => {
+    await log("squat 100 kg 3x5, bench press 60 kg 3x8");
+    const r = await run("workouts.exercise.save.v1", { id: "squat", restSeconds: 180 });
+    expect(r.message).toBe("The rest after Squat is 3 min now.");
+    expect(await squat()).toMatchObject({ name: "Squat", kind: "weight", restSeconds: 180 });
+    expect((await run("workouts.exercise.list.v1", {})).exercises.find((e) => e.id === "bench-press")).not.toHaveProperty("restSeconds");
+    await undo(r.undo);
+    expect(await squat()).not.toHaveProperty("restSeconds");
+    await run("workouts.exercise.save.v1", { id: "squat", restSeconds: 0 });
+    expect(await squat()).toMatchObject({ restSeconds: 0 });
+    expect((await run("workouts.exercise.save.v1", { id: "squat", restSeconds: null })).message).toBe("The rest after Squat is the usual one now.");
+    expect(await squat()).not.toHaveProperty("restSeconds");
+  });
+  it("stays when the exercise is renamed, and comes back with a deleted one", async () => {
+    await log("squat 100 kg 3x5");
+    await run("workouts.exercise.save.v1", { id: "squat", restSeconds: 180 });
+    const named = await run("workouts.exercise.save.v1", { id: "squat", name: "Back squat" });
+    expect(named.exercise).toEqual({ id: "squat", name: "Back squat", kind: "weight", restSeconds: 180 });
+    await undo(named.undo);
+    await undo((await run("workouts.exercise.delete.v1", { id: "squat" })).undo);
+    expect(await squat()).toMatchObject({ name: "Squat", restSeconds: 180 });
+    expect((await run("workouts.plan.save.v1", { name: "Legs", exercises: [{ id: "squat", sets: 3 }] })).plan.exercises).toEqual([{ id: "squat", name: "Squat", kind: "weight", sets: 3, text: "3 sets" }]);
+  });
+  it("names what is wrong, and an exercise saved before there was one opens the same", async () => {
+    restore(); start(new Date(2026, 11, 23, 10), { exercises: { v: 1, items: [{ id: "squat", name: "Squat", kind: "weight" }, { id: "x_1", name: "Sled", kind: "weight", restSeconds: "long" }] } });
+    expect((await run("workouts.exercise.list.v1", {})).exercises).toEqual([{ id: "x_1", name: "Sled", kind: "weight" }, { id: "squat", name: "Squat", kind: "weight" }]);
+    for (const restSeconds of [-1, 901, 1.5, "3 min"]) expect(await refusal("workouts.exercise.save.v1", { id: "squat", restSeconds })).toContain("restSeconds must be a whole number from 0 (none) to 900");
+    expect(await refusal("workouts.exercise.save.v1", { id: "squat" })).toBe("Say what to change: a name, or restSeconds.");
+    expect(await refusal("workouts.exercise.save.v1", { name: "Squat", restSeconds: 90 })).toContain("is in the list already");
+    expect((await run("workouts.exercise.save.v1", { name: "Cossack squat", restSeconds: 90 })).exercise).toMatchObject({ name: "Cossack squat", restSeconds: 90 });
+  });
+});

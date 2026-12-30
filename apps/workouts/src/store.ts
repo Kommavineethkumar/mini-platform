@@ -6,7 +6,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { ASIDE } from "./aside";
 import { isDay, isMonth, monthOf } from "./days";
-import { type Exercise, EXERCISES_MAX, readExercises } from "./exercises";
+import { type Exercise, EXERCISES_MAX, readExercises, REST_MAX } from "./exercises";
 import { guessUnits, type SetVals, type Units } from "./sets";
 import { keepPlan, keepUnderWay, keepWorkout, MONTH_MAX, newestFirst, type Plan, type PlanItem, readMonth, readPlans, readUnderWay, type UnderWay, type Workout } from "./workout";
 
@@ -29,7 +29,6 @@ const isObj = (v: unknown): v is Values => typeof v === "object" && v !== null &
  *  weeks begin on, 1 for Monday to 7 for Sunday, as the view last saw it: a worker cannot ask where the person is. */
 export interface Setup { units: Units; rest: number; decided: boolean; week: number }
 export const isWeekStart = (v: unknown): v is number => v === 1 || v === 6 || v === 7;
-export const REST_MAX = 900;
 
 function placeUnits(): Units {
   let zone: string | undefined;

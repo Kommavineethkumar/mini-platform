@@ -6,7 +6,7 @@ import type { Desk } from "./api";
 import { dayInWords } from "./days";
 import type { Exercise } from "./exercises";
 import { usePop } from "./motion";
-import { More, Words } from "./parts";
+import { More, restWords, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
 import { type AnyDistance, bareTime, clock, distanceOf, inDistance, isBlank, isWhole, type Kind, readNumber, readTime, readWeight, REPS_MAX, DISTANCE_MAX, SECONDS_MAX, type SetVals, setsText, setText, shownIn, timeWords, WEIGHT_MAX } from "./sets";
 import { StepField } from "./StepField";
@@ -21,8 +21,10 @@ export interface EditorProps {
   /** Makes an exercise known, with its last time. */
   onKnow: (e: Exercise) => Promise<Last | undefined>;
   about: { name: string; date: string; note: string }; onAbout: (to: { name?: string; date?: string; note?: string }) => void;
-  /** A set has just been written down. */
-  onSet?: () => void;
+  /** A set of this exercise has just been written down. */
+  onSet?: (ex: string) => void;
+  /** Asks how long the rest after an exercise is, where it is timed. */
+  onRest?: (e: Exercise) => void;
 }
 
 const WEIGHT_STEP = { kg: 2.5, lb: 5 }, DISTANCE_STEP: Record<AnyDistance, number> = { km: 0.5, mi: 0.5, m: 100 };
@@ -87,7 +89,7 @@ export function Editor(p: EditorProps) {
       {items.map((item, i) => {
         const e = exercises.get(item.ex);
         return e && (
-          <ExerciseCard key={item.key} desk={desk} item={item} exercise={e} last={p.last.get(item.ex)} onSet={p.onSet}
+          <ExerciseCard key={item.key} desk={desk} item={item} exercise={e} last={p.last.get(item.ex)} onSet={p.onSet && (() => p.onSet?.(item.ex))} onRest={p.onRest && (() => p.onRest?.(e))}
             change={(sets) => change((list) => list.map((x) => (x.key === item.key ? { ...x, sets: sets(x.sets) } : x)))}
             onUp={i > 0 ? () => move(item.key, -1, e.name) : undefined} onDown={i < items.length - 1 ? () => move(item.key, 1, e.name) : undefined} onLater={i < items.length - 2 ? () => later(item, e.name) : undefined} onSwap={() => setSwapping(item)} onRemove={() => remove(item, e.name)} />
         );
@@ -108,8 +110,8 @@ export function Editor(p: EditorProps) {
   );
 }
 
-function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDown, onLater, onSwap, onRemove }: {
-  desk: Desk; item: OpenItem; exercise: Exercise; last?: Last; change: (to: (sets: OpenSet[]) => OpenSet[]) => void; onSet?: () => void; onUp?: () => void; onDown?: () => void; onLater?: () => void; onSwap: () => void; onRemove: () => void;
+function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onRest, onUp, onDown, onLater, onSwap, onRemove }: {
+  desk: Desk; item: OpenItem; exercise: Exercise; last?: Last; change: (to: (sets: OpenSet[]) => OpenSet[]) => void; onSet?: () => void; onRest?: () => void; onUp?: () => void; onDown?: () => void; onLater?: () => void; onSwap: () => void; onRemove: () => void;
 }) {
   const { kind } = e, { units } = desk, box = useRef<HTMLElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -146,6 +148,7 @@ function ExerciseCard({ desk, item, exercise: e, last, change, onSet, onUp, onDo
           ...(onUp ? [{ label: "Move up", icon: "up" as const, onSelect: onUp }] : []),
           ...(onDown ? [{ label: "Move down", icon: "down" as const, onSelect: onDown }] : []),
           ...(onLater ? [{ label: "Do it last", icon: "down" as const, onSelect: onLater }] : []),
+          ...(onRest ? [{ label: "Rest time…", icon: "clock" as const, ...(e.restSeconds === undefined ? {} : { sub: restWords(e.restSeconds) }), onSelect: onRest }] : []),
           { label: "Swap for another…", icon: "refresh", onSelect: onSwap },
           ...(item.sets.length > 1 ? [{ label: "Take out the last set", icon: "minus" as const, onSelect: takeLast }] : []),
           { label: "Take out exercise", icon: "trash", danger: true, onSelect: onRemove },

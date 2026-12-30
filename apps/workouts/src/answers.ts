@@ -17,7 +17,7 @@ export function workoutOut(w: Workout, exercises: readonly Exercise[], units: Un
 }
 
 export function planOut(p: Plan, exercises: readonly Exercise[], units: Units): PlanOut {
-  const items = p.items.flatMap((i) => { const e = exercises.find((x) => x.id === i.ex), { ex: _ex, ...target } = i; return e ? [{ ...e, ...target, text: targetText(e.kind, i, units) }] : []; });
+  const items = p.items.flatMap((i) => { const e = exercises.find((x) => x.id === i.ex), { ex: _ex, ...target } = i; return e ? [{ id: e.id, name: e.name, kind: e.kind, ...target, text: targetText(e.kind, i, units) }] : []; });
   return { id: p.id, name: p.name, exercises: items, text: items.map((i) => (i.text ? `${i.name} ${i.text}` : i.name)).join(", ") };
 }
 
