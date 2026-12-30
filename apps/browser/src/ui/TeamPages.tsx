@@ -223,7 +223,7 @@ function Replies({ list, to, words, readOnly, onRemove }: { list: readonly TeamR
   useLayoutEffect(() => { if (all && focusFell()) box.current?.focus({ preventScroll: true }); }, [all]);
   const shown = all || words.length || list.length <= REPLIES_SHOWN + 1 ? list : list.slice(-REPLIES_SHOWN), about = shortQuote(to.quote, 40);
   return (
-    <ul ref={box} class="ty-list" tabIndex={-1} aria-label={`Replies to “${about}”`}>
+    <ul ref={box} class="tp-replies" tabIndex={-1} aria-label={`Replies to “${about}”`}>
       {shown.length < list.length && <li><Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${list.length - shown.length} earlier`}</Button></li>}
       {shown.map((r) => (
         <li key={r.id}>
