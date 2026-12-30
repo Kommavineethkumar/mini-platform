@@ -76,6 +76,10 @@ describe("letters", () => {
     expect(applyStep("What I said", { do: "sentence" }, "it")).toBe("What I said");
     expect(applyStep("so i said", { do: "sentence" }, "en-IN")).toBe("So I said"); expect(applyStep("so i said", { do: "sentence" })).toBe("So I said");
   });
+  it("makes one capital of a joined letter, as text from a PDF has them", () => {
+    expect(run("sentence", "ﬁrst things")).toBe("First things"); expect(run("title", "ﬁve ﬂat ﬃns")).toBe("Five Flat Ffins");
+    expect(run("title", "e\u0301lan ǆep")).toBe("E\u0301lan Ǆep");
+  });
   it("does not start a sentence inside 3.5 or e.mail", () => expect(run("sentence", "it is 3.5 km. ok")).toBe("It is 3.5 km. Ok"));
   it("writes Title Case with small words small, but not at the ends", () => {
     expect(run("title", "the lord of the rings\nwhat to look for")).toBe("The Lord of the Rings\nWhat to Look For");

@@ -155,7 +155,8 @@ const shouted = (given: string): boolean => { const t = given.replace(new RegExp
 const ownLetters = (w: string): boolean => /^.+\p{Lu}/u.test(w);
 /** The English word: one letter that is always a capital. */
 const I_WORD = /^i(?:['’](?:m|ll|d|ve))?$/i;
-const first = (w: string, lang?: string): string => { const c = [...w][0] ?? ""; return upper(c, lang) + w.slice(c.length); };
+/** One capital in front. A joined letter such as ﬁ becomes two of them, and only the first one is a capital then. */
+const first = (w: string, lang?: string): string => { const c = [...w][0] ?? "", [head = "", ...more] = [...upper(c, lang)]; return head + lower(more.join(""), lang) + w.slice(c.length); };
 
 function sentence(t: string, lang?: string): string {
   const loud = shouted(t), english = !lang || /^en\b/i.test(lang);
