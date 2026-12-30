@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // A person's page: copying, editing in place, a card that changed elsewhere, About, tags, and removing.
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../src/ui/TogetherSection", () => ({ TogetherSection: () => null }));
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./uiHarness")).mini }));
 import { App } from "../src/ui/App";
-import { button, call, field, flush, key, mount, named, person, press, reset, root, rows, says, store, type } from "./uiHarness";
+import { button, call, field, flush, key, mount, named, person, press, reset, root, rows, says, store, tell, type } from "./uiHarness";
 
 const asha = () => person("Asha Rao", { role: "Editor", phones: [{ value: "+91 98400 12345", label: "mobile" }], emails: [{ value: "asha@example.com" }], links: [{ value: "javascript:alert(1)" }, { value: "asha.example/writing" }], about: "Met at the book fair." });
 const open = async (more = {}) => { const a = { ...asha(), ...more }; await mount(App, [a, person("Zoe Park")], { left: { person: a.id, top: 0 } }); };
@@ -82,6 +83,30 @@ it("says when the card changed somewhere else, keeps what was typed, and saves o
   await press("Save mine");
   expect(first()?.name).toBe("Asha R. Rao");
   expect(root.querySelector("main h1")?.textContent).toBe("Asha R. Rao");
+});
+
+it("does not write over what changed somewhere else while the fields were open and the page had heard of it", async () => {
+  await open();
+  const elsewhere = async (more: object) => { store.people = store.people.map((c, i) => (i ? c : { ...c, ...more, updatedAt: c.updatedAt + 1000 })); await tell("storage.changed", {}); await flush(320); };
+  await press("Edit");
+  await elsewhere({ role: "Publisher" });
+  await press("Save");
+  expect([first()?.role, call.mock.calls.filter(([a]) => a === "people.save.v1").length]).toEqual(["Publisher", 0]);
+  await press("Edit");
+  await type("Name", "Asha R. Rao");
+  await elsewhere({ role: "Writer", tags: ["choir"] });
+  await press("Save");
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain("This card changed somewhere else");
+  await press("Save mine");
+  expect(first()).toMatchObject({ name: "Asha R. Rao", role: "Writer", tags: ["choir"] });
+});
+
+it("keeps two changes of one card that are made before the first is saved", async () => {
+  await open({ tags: ["choir", "family", "work"] });
+  await act(async () => { button("Take off the tag choir").click(); button("Take off the tag family").click(); button("Star, to keep at the top").click(); });
+  await flush();
+  expect(says()).not.toContain("changed somewhere else");
+  expect(first()).toMatchObject({ tags: ["work"], starred: true });
 });
 
 it("keeps About when the box is left, once, and also when someone else is opened", async () => {

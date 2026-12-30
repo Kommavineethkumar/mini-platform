@@ -12,7 +12,7 @@ import { type At, Connected, type ConnectedProps } from "./Connected";
 import { copyText } from "@mini/kit/src/copyText";
 import { dialled, mailLink, safeLink } from "./device";
 import { howSoon } from "./days";
-import { dayProblem, type Form, formOf, PersonFields, tidyForm, WRONG_ID } from "./PersonFields";
+import { dayProblem, type Form, formOf, formOfCard, PersonFields, tidyForm, WRONG_ID } from "./PersonFields";
 import { hasNamesake } from "../core/beside";
 import { KeepInTouchSection, type KeepInTouchProps } from "./KeepInTouchSection";
 import { Face, PagePhoto, type PagePhotoProps, PhotoRows } from "./Photo";
@@ -29,8 +29,8 @@ export interface PersonPageProps {
   /** What is being changed and not saved yet; the app holds it, so looking at someone else loses nothing. */
   form: Form | null;
   onForm: (f: Form | null) => void;
-  /** Saves the card over the one last seen. `anyway` saves over a newer one. Throws the reason when it is refused. `said` is the toast. */
-  onSave: (next: Draft & { id: string }, said: string, anyway?: boolean) => Promise<void>;
+  /** Saves the card that was made of `from`. `anyway`: when that is not the newest any more, what was changed goes on the newer one. Throws the reason when it is refused. `said` is the toast. */
+  onSave: (next: Draft & { id: string }, said: string, from: Contact, anyway?: boolean) => Promise<void>;
   /** Reads the cards again: this one changed somewhere else. */
   onReload: () => Promise<void>;
   onRemove: () => void;
@@ -77,7 +77,7 @@ export function PersonPage(p: PersonPageProps) {
     setError(null);
     const next = { ...without(c), ...part };
     for (const k of Object.keys(part) as (keyof Draft)[]) if (next[k] === undefined) delete next[k];
-    try { await onSave(next, said); } catch (e) { setError(isConflict(e) ? "This card changed somewhere else, so that was not saved. Here is how it is now; try again." : explain(e)); if (isConflict(e)) await p.onReload(); }
+    try { await onSave(next, said, c); } catch (e) { setError(isConflict(e) ? "This card changed somewhere else, so that was not saved. Here is how it is now; try again." : explain(e)); if (isConflict(e)) await p.onReload(); }
   };
   const name = shownName(c);
   /** In one press what is otherwise a press for each line, to pass on to somebody. */
@@ -94,7 +94,7 @@ export function PersonPage(p: PersonPageProps) {
         <span class="pp-grow" />
         <button type="button" class="ib mini-ib" aria-pressed={!!c.starred} aria-label={c.starred ? "Starred. Take the star off" : "Star, to keep at the top"} title={c.starred ? "Take the star off" : "Keep at the top of the list"}
           onClick={() => void change({ starred: c.starred ? undefined : true }, c.starred ? "Star taken off" : "Kept at the top")}><StarMark on={!!c.starred} /></button>
-        <span data-edit=""><Button icon="edit" onClick={() => onForm(formOf(c))}>Edit</Button></span>
+        <span data-edit=""><Button icon="edit" onClick={() => onForm(formOfCard(c))}>Edit</Button></span>
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 220, y: r.bottom + 4 }); }} />
       </header>
       <div class="pp-who">
@@ -108,7 +108,7 @@ export function PersonPage(p: PersonPageProps) {
       {error && <ErrorNote error={error} />}
       {p.onYes && <IsThisYou onYes={p.onYes} />}
       <TagRow tags={c.tags} all={p.tags} onTags={(tags, said) => change({ tags }, said)} />
-      <Details contact={c} today={today} onAdd={() => onForm(formOf(c))} />
+      <Details contact={c} today={today} onAdd={() => onForm(formOfCard(c))} />
       <Connected {...p.connected} contact={c} mine={p.mine} picking={picking} onPick={setPicking} />
       <About key={c.id} contact={c} onSave={onSave} onError={setError} onReload={p.onReload} onLost={p.onLost} />
       {!p.mine && <KeepInTouchSection contact={c} namesake={hasNamesake(c, p.connected.people)} today={today} onSay={p.onSay} />}
@@ -208,7 +208,7 @@ function About({ contact: c, onSave, onError, onReload, onLost }: { contact: Con
     if (next === (c.about ?? "").trim() || next === sent.current) return;
     sent.current = next;
     const { about: _a, ...rest } = without(c);
-    try { onError(null); await onSave({ ...rest, ...(next ? { about: next } : {}) }, next ? "Saved what you wrote" : "Cleared what you wrote"); }
+    try { onError(null); await onSave({ ...rest, ...(next ? { about: next } : {}) }, next ? "Saved what you wrote" : "Cleared what you wrote", c); }
     catch (e) {
       if (gone) { onLost(shownName(c), next); return; }
       onError(isConflict(e) ? "This card changed somewhere else, so what you wrote is not saved yet. It is still in the box: go in and out of it to save." : explain(e));
@@ -272,19 +272,23 @@ function EditPerson({ contact: c, form, onForm, onSave, onReload, tags, back }: 
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const keep = useRef<HTMLSpanElement>(null);
-  const dirty = JSON.stringify(tidyForm(form)) !== JSON.stringify(tidyForm(formOf(c)));
+  const start = form.start ?? c;
+  const dirty = JSON.stringify(tidyForm(form)) !== JSON.stringify(tidyForm(formOf(start)));
+  /** Said at once, before the button says "Saving…": a second press saves nothing twice. */
+  const sending = useRef(false);
   const save = async (anyway?: boolean) => {
-    if (busy) return;
+    if (sending.current) return;
     setError(null); setAsking(false);
     const wrong = dayProblem(form);
     if (wrong) { setError(wrong); return; }
     let clean: Draft;
     try { clean = cleanDraft(tidyForm(form)); } catch (e) { setError(explain(e)); return; }
     if (!dirty && !anyway) { onForm(null); return; }
+    sending.current = true;
     setBusy(true);
-    try { await onSave({ ...clean, id: c.id }, `Saved ${shownName(clean)}`, anyway); onForm(null); }
+    try { await onSave({ ...clean, id: c.id }, `Saved ${shownName(clean)}`, start, anyway); onForm(null); }
     catch (e) { if (isConflict(e)) setConflict(true); else setError(explain(e)); }
-    finally { setBusy(false); }
+    finally { sending.current = false; setBusy(false); }
   };
   // "Save what you changed?" goes with its own Save: when that is refused, the keyboard goes to the Save that stays.
   const foot = useRef<HTMLDivElement>(null);

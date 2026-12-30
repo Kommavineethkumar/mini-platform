@@ -4,12 +4,12 @@ import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Field, IconButton, Select, TextArea, useFieldId } from "@mini/kit";
 import { type PlaceForm, placeForm, placeProblem, TheirTimeField } from "./TheirTime";
-import { LIMITS, type Detail, type Draft, type YearDay } from "../types";
+import { type Contact, LIMITS, type Detail, type Draft, type YearDay } from "../types";
 
 /** A day being filled in: any part can still be missing. */
 export interface DayForm { day: string; month: string; year: string }
 type ListKey = "phones" | "emails" | "links" | "addresses";
-export interface Form extends Omit<Draft, "birthday" | "dates" | "zone"> { bday: DayForm; place: PlaceForm; days: (DayForm & { label: string })[]; tagLine: string }
+export interface Form extends Omit<Draft, "birthday" | "dates" | "zone"> { bday: DayForm; place: PlaceForm; days: (DayForm & { label: string })[]; tagLine: string; /** The card as it was when its fields were opened: what was typed is a change of this one. */ start?: Contact }
 
 const NO_DAY: DayForm = { day: "", month: "", year: "" };
 const dayForm = (d?: YearDay): DayForm => (d ? { day: String(d.day), month: String(d.month), year: d.year ? String(d.year) : "" } : { ...NO_DAY });
@@ -20,6 +20,9 @@ export function formOf(c: Draft): Form {
   return { ...rest, phones: one(rest.phones), emails: one(rest.emails), bday: dayForm(birthday), place: placeForm(zone), days: dates.map((d) => ({ label: d.label, ...dayForm(d) })), tagLine: c.tags.join(", ") };
 }
 
+/** The fields of a card that is here already, which may change somewhere else while they are open. */
+export const formOfCard = (c: Contact): Form => ({ ...formOf(c), start: c });
+
 function dayOf(d: DayForm): YearDay | undefined {
   const day = Number(d.day), month = Number(d.month), year = Number(d.year);
   // A day with a part missing is passed on as it is typed; the check on the card says what is wrong with it.
@@ -29,7 +32,7 @@ function dayOf(d: DayForm): YearDay | undefined {
 
 /** The card the fields make: empty rows gone, words trimmed. */
 export function tidyForm(f: Form): Draft {
-  const { bday, place, days, tagLine, ...rest } = f;
+  const { bday, place, days, tagLine, start: _start, ...rest } = f;
   const list = (l: Detail[]) => l.map((d) => ({ value: d.value.trim(), ...(d.label?.trim() ? { label: d.label.trim() } : {}) })).filter((d) => d.value);
   const d: Draft = { ...rest, name: rest.name.trim(), phones: list(rest.phones), emails: list(rest.emails), links: list(rest.links), addresses: list(rest.addresses),
     tags: [...new Set(tagLine.split(/[,\n]/).map((t) => t.trim().replace(/^#/, "")).filter(Boolean))], dates: [] };

@@ -17,6 +17,7 @@ import { byGroupName, inGroup } from "../core/groups";
 import { fits, type Lack, lacks, lacksOf, type Only } from "../core/lacks";
 import { byPerson, type Connection, connectionsOf } from "../core/links";
 import { companiesOf, companyKey, lastNameOf, type Order } from "../core/order";
+import { overNewer } from "../core/newer";
 import { planImport, samePairs } from "../core/same";
 import { writeVcard } from "../core/vcard";
 import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine, SavedGroup } from "../types";
@@ -326,16 +327,35 @@ export function App() {
   const undoLast = () => { void [...toasts].reverse().find((x) => x.change)?.actions?.[0]?.run(); };
 
   // ---- writing
-  const put = (c: Contact) => setPeople((was) => { const list = was ?? []; return list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]; });
-  const saveContact = async (next: Draft & { id: string }, said: string, anyway?: boolean, o: { photo?: string; sub?: string } = {}) => {
-    let was = now.current.people.find((c) => c.id === next.id)?.updatedAt;
-    if (anyway) was = (await load())?.find((c) => c.id === next.id)?.updatedAt;
-    const before = going.current;
-    const r = await call("people.save.v1", { contact: next, ...(was === undefined ? {} : { was }), ...(o.photo ? { photo: o.photo } : {}) });
-    showPhoto(r.contact.photo, o.photo);
-    put(r.contact);
-    const sub = o.sub ?? goOn(r.contact, before);
-    say(said, { change: r.change, ...(sub ? { sub } : {}) });
+  const put = (c: Contact) => {
+    const into = (list: Contact[]) => (list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]);
+    now.current.people = into(now.current.people);
+    setPeople((was) => into(was ?? []));
+  };
+  /** Saves go one after the other, so that the second of two quick ones starts from the card that the first one made. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  /** The cards written from here: which `updatedAt` came after which. A card that only went on here did not change "somewhere else". */
+  const ours = useRef(new Map<string, number>());
+  const wrote = (was: Contact | undefined, c: Contact) => { if (was && was.updatedAt !== c.updatedAt) ours.current.set(`${c.id} ${c.updatedAt}`, was.updatedAt); };
+  const onlyHere = (from: Contact, c: Contact): boolean => { for (let at: number | undefined = c.updatedAt; at !== undefined; at = ours.current.get(`${c.id} ${at}`)) if (at === from.updatedAt) return true; return false; };
+  /** `from`: the card that `next` was made of. When there is a newer one by now, only what was changed is put on it. */
+  const saveContact = (next: Draft & { id: string }, said: string, from: Contact, anyway?: boolean, o: { photo?: string; sub?: string } = {}) => {
+    const run = async () => {
+      const newest = ((anyway && await load()) || now.current.people).find((c) => c.id === next.id) ?? from;
+      const over = newest.updatedAt !== from.updatedAt && (anyway || onlyHere(from, newest));
+      const before = going.current;
+      const r = await call("people.save.v1", { contact: over ? { ...overNewer(from, next, newest), id: next.id } : next, was: over ? newest.updatedAt : from.updatedAt, ...(o.photo ? { photo: o.photo } : {}) });
+      wrote(newest, r.contact);
+      showPhoto(r.contact.photo, o.photo);
+      put(r.contact);
+      return { r, before };
+    };
+    const done = saving.current.then(run);
+    saving.current = done.catch(() => {});
+    return done.then(({ r, before }) => {
+      const sub = o.sub ?? goOn(r.contact, before);
+      say(said, { change: r.change, ...(sub ? { sub } : {}) });
+    });
   };
   const add = async (draft: Draft, card: HTMLElement | null) => {
     const parting = partFrom(card);
@@ -353,8 +373,8 @@ export function App() {
   };
   const fill = async (next: Contact) => {
     const { createdAt: _c, updatedAt: _u, ...card } = next;
-    const { photo } = adding;
-    await saveContact(card, `Added to ${shownName(next)}`, false, photo ? (next.photo ? { sub: "They have a photo already, and it stays." } : { photo }) : {});
+    const { photo } = adding, from = now.current.people.find((c) => c.id === next.id) ?? next;
+    await saveContact(card, `Added to ${shownName(next)}`, from, false, photo ? (next.photo ? { sub: "They have a photo already, and it stays." } : { photo }) : {});
     setAdding(NOTHING_TYPED);
     openPerson(next.id);
   };
@@ -372,7 +392,7 @@ export function App() {
   };
 
   const setPhoto = async (c: Contact, files: File[] | null) => {
-    try { const r = await changePhoto(c.id, files); put(r.contact); if (r.change) say(r.change.label, { change: r.change }); } catch (e) { say(explain(e), { kind: "danger" }); }
+    try { const r = await changePhoto(c.id, files); wrote(c, r.contact); put(r.contact); if (r.change) say(r.change.label, { change: r.change }); } catch (e) { say(explain(e), { kind: "danger" }); }
   };
 
   /** A picture for whoever is being added: made small now, and kept with the card. The last one chosen counts, and none that comes after the box started over. */
@@ -409,8 +429,9 @@ export function App() {
   };
   const tagSeveral = async (tag: string, adding: boolean) => {
     try {
-      const r = await call("people.tag.v1", { ids: picks.picked.map((c) => c.id), ...(adding ? { add: tag } : { remove: tag }) });
+      const some = picks.picked, r = await call("people.tag.v1", { ids: some.map((c) => c.id), ...(adding ? { add: tag } : { remove: tag }) });
       const after = await load();
+      for (const c of some) { const next = after?.find((x) => x.id === c.id); if (next) wrote(c, next); }
       setForms((was) => Object.fromEntries(Object.entries(was).map(([id, f]) => [id, after?.find((c) => c.id === id)?.tags.includes(tag) === adding ? formWithTag(f, tag, adding) : f])));
       say(taggedSaid(tag, adding, r), r.change ? { change: r.change } : {});
     } catch (e) { say(explain(e), { kind: "danger" }); await load(); }
