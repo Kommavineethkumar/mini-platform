@@ -1,0 +1,81 @@
+// What a person typed or attached in a chat is never lost, sent twice or left behind: long drafts, edited queued messages,
+// double presses, a message that did not go through, two windows on one chat. Real Controller, sessions and stores over a
+// stub host that keeps the host's rules for storage (compare-and-swap, 1 MiB a value).
+import { afterEach, expect, it } from "vitest";
+import type { CompleteRequest } from "../src/core/types";
+import { Controller } from "../src/ui/controller";
+import { UNSENT_KEY } from "../src/ui/unsent";
+import type { RecoveredDraft } from "../src/ui/uiState";
+
+const init = { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" };
+const open: Controller[] = [];
+afterEach(async () => { await Promise.all(open.splice(0).map((c) => c.dispose())); });
+
+/** A window on the Agent. Two made on the same `kv` are two windows on the same chats. */
+async function view(kv = new Map<string, unknown>()) {
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const requests: CompleteRequest[] = [];
+  let gate: Promise<void> | undefined;
+  const put = (key: string, v: unknown) => {
+    if (new TextEncoder().encode(JSON.stringify(v)).byteLength > 1024 * 1024) throw Object.assign(new Error("Value is over 1 MiB."), { code: "too_large" });
+    kv.set(key, structuredClone(v));
+  };
+  const mini = {
+    context: { workspace: "local:w" }, settings: {},
+    on(ev: string, cb: (v: unknown) => void) {
+      listeners.set(ev, (listeners.get(ev) ?? new Set()).add(cb));
+      return () => listeners.get(ev)?.delete(cb);
+    },
+    kv: {
+      get: async (k: string) => structuredClone(kv.get(k)), set: async (k: string, v: unknown) => put(k, v),
+      delete: async (k: string) => void kv.delete(k), list: async (p: string) => [...kv.keys()].filter((k) => k.startsWith(p)),
+    },
+    model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
+    // biome-ignore lint/suspicious/noExplicitAny: the host's calls carry anything
+    cap: async (c: string, op: string, arg?: any) => {
+      if (c === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(kv.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) put(arg.key, arg.replacement.value); else kv.delete(arg.key);
+        return { swapped: true };
+      }
+      return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
+    },
+    capStream: async function* (_c: string, _op: string, req: CompleteRequest) {
+      requests.push(structuredClone(req));
+      await gate;
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    },
+    actions: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView() {} }, invoke: async () => ({ status: "ok", output: {} }),
+  };
+  const c = new Controller(mini as never, init as never);
+  open.push(c);
+  await c.load({ openLast: false });
+  /** Hold the model's answers until what this returns is called. */
+  const hold = () => { let go!: () => void; gate = new Promise((r) => { go = r; }); return () => { gate = undefined; go(); }; };
+  return { c, kv, requests, hold };
+}
+
+const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+/** A chat with one answered message, open in a new window. */
+async function chat() {
+  const v = await view();
+  await v.c.send("Hello");
+  await v.c.session.idle();
+  await wait();
+  const id = v.c.state.conv?.id;
+  if (!id) throw new Error("no chat");
+  return { ...v, id };
+}
+const kept = (kv: Map<string, unknown>) => (kv.get(UNSENT_KEY) as RecoveredDraft[] | undefined) ?? [];
+
+it("a long unsent message comes back whole", async () => {
+  const { c, kv, id } = await chat();
+  const long = "Every word of this was typed. ".repeat(2000);
+  c.saveDraft(id, long);
+  await c.flushDrafts();
+  const next = await view(kv);
+  await next.c.open(id);
+  expect((await next.c.draftOf(id)).length).toBe(long.length);
+});

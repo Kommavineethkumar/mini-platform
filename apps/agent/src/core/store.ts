@@ -570,6 +570,8 @@ export const MAX_LATEST_TURN_BYTES = 950_000;
 /** Over this, checkpoints lose their inline file previews (full copies stay out of band), then kept branches their history. */
 export const MAX_COMPACT_STATE_BYTES = 800_000;
 const TRIMMED_ITEM_TEXT = 200;
+/** What a chat's unsent words may take: under the host's 1 MiB in any script (three bytes a letter), and more than one message can carry. */
+export const MAX_DRAFT_CHARS = 300_000;
 
 const PRUNED_BLOCK = { type: "text", text: PRUNED_IMAGE } as const;
 const encoder = new TextEncoder();
@@ -2862,7 +2864,7 @@ export class AgentStore {
       await this.kv.delete?.(K.draft(convId));
       return;
     }
-    await this.kv.set(K.draft(convId), text.slice(0, 20_000));
+    await this.kv.set(K.draft(convId), text.slice(0, MAX_DRAFT_CHARS));
   }
 
   /** Several chats with the runs in them, for a search that shows the messages themselves. One that is gone is left out. */
