@@ -1,6 +1,6 @@
 # Live pieces of websites
 
-Status: built 2026-12-24 behind the Labs switch **Live pieces of websites** (core setting `labs.pieces`, off). Covered by unit tests; not yet seen in a running Mini.
+Status: built 2026-12-24 behind the Labs switch **Live pieces of websites** (core setting `labs.pieces`, off). Covered by unit tests, and driven on 2026-12-30 in Mini's own window on Linux (WebKitGTK) with a local website: the small window, the sidebar, the strip over another website, and the results of a search.
 
 Pick a part of a web page (a search bar, a player, a timer) and keep using the real thing in a small window, in the sidebar, or on another website. A live card ([live-cards.md](live-cards.md)) is a copy that can't be typed in. A piece is the site's page opened a second time with everything but the part hidden, so it works, updates and stays signed in.
 
@@ -36,7 +36,7 @@ Pick a part of a web page (a search bar, a player, a timer) and keep using the r
 
 ## Not seen yet
 
-In a real engine: the hiding on many sites, typing with an input method, zoom in a narrow place, the raise on macOS and Windows, and the window without a title bar. `spikes/live-pieces/stack.py` showed on Linux that a page made later takes presses meant for the piece until it is raised.
+In a real engine other than WebKitGTK on Linux: the hiding on many sites, typing with an input method, zoom in a narrow place, the raise on macOS and Windows, and the window without a title bar. `spikes/live-pieces/stack.py` showed on Linux that a page made later takes presses meant for the piece until it is raised.
 
 ## Later
 
