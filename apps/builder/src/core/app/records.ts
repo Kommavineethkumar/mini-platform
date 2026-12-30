@@ -1809,16 +1809,21 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       // Numbers of the person's own records (`giveNumbers`). While the records are shared the workspace gives them.
       const numbered = cfg.tables.filter((t) => tools.numbers(t));
       const high: Record<string, Record<string, number>> = {};
-      try {
-        const saved = numbered.length ? (JSON.parse(local.getItem(cfg.numbers) ?? "{}") as Record<string, Record<string, unknown>> | null) : null;
-        for (const t of numbered) high[t.name] = Object.fromEntries(Object.entries(saved?.[t.name] ?? {}).filter((e): e is [string, number] => typeof e[1] === "number"));
-      } catch {
-        // Then the records themselves say how far it went.
-      }
+      for (const t of numbered) high[t.name] = {};
+      /** How far it went by now: the Agent, or this app on another computer, may have given some since. */
+      const readHigh = () => {
+        try {
+          const saved = numbered.length ? (JSON.parse(local.getItem(cfg.numbers) ?? "{}") as Record<string, Record<string, unknown>> | null) : null;
+          for (const t of numbered) for (const [lead, n] of Object.entries(saved?.[t.name] ?? {})) if (typeof n === "number") (high[t.name] as Record<string, number>)[lead] = Math.max(high[t.name]?.[lead] ?? 0, n);
+        } catch {
+          // Then the records themselves say how far it went.
+        }
+      };
       const numbering = <R extends AppRecord>(t: TableSpec, r: R): R => {
         const to = high[t.name];
         if (!to || !real || r.demo === true || store?.sharing?.()) return r;
         // One that has its number, as from a copy that was put back, says how far they went.
+        readHigh();
         const [given] = tools.giveNumbers(t, [r], to);
         keepHigh();
         return (given as R | undefined) ?? r;
@@ -1834,6 +1839,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       /** Records without a number get one: from before the table had numbers, or made while the app was closed. Of two alike the later one does. */
       const renumber = () => {
         if (!numbered.length || !real || store?.sharing?.()) return;
+        readHigh();
         for (const t of numbered) {
           const own = rows.get(t.name) as Map<string, AppRecord>;
           if (own.size === 0) continue;

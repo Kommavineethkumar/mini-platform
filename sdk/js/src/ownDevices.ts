@@ -22,6 +22,8 @@ export interface OwnKept {
   stays?: readonly string[];
   /** Starts of the settings that hold a list of saved views or templates (`[{id, …}]`, as text): two lists are put together one by one. */
   lists?: readonly string[];
+  /** Settings that say how far something was counted (`{table: {lead: 42}}`, as text): the highest of both computers holds. */
+  counts?: readonly string[];
   /** `fn` hears the storage keys that changed, by whom ever; null when some may have been missed. */
   watch?(fn: (keys: string[] | null) => void): void;
   /** Settled once what was typed a moment ago is stored. */
@@ -122,6 +124,11 @@ function joinLists(base: unknown, mine: unknown, theirs: unknown): { value: unkn
     else if (!b || !same(m ?? t, b)) out.push((m ?? t) as { id: string });
   }
   return { value: JSON.stringify(out), lost };
+}
+/** Two counts of the same things: the higher of each, so that no number is given again. */
+function furthest(mine: unknown, theirs: unknown): unknown {
+  if (isRow(mine) && isRow(theirs)) return Object.fromEntries([...new Set([...Object.keys(theirs), ...Object.keys(mine)])].map((k) => [k, furthest(mine[k], theirs[k])]));
+  return typeof mine === "number" && typeof theirs === "number" ? Math.max(mine, theirs) : (theirs ?? mine);
 }
 /** A setting that both computers changed. An object is put together field by field where they do not disagree. */
 function joinSettings(base: unknown, mine: unknown, theirs: unknown, lists: boolean): { value: unknown; lost: boolean } {
@@ -288,7 +295,7 @@ export function openOwnDevices(host: OwnHost, o: { key: string; tables: readonly
             if (fields.length) lost.push({ table: p.table, id, mine: Object.fromEntries(fields.map((f) => [f, (l.value as RecordValue)[f]])), at: Date.now() });
             if (!same(value, r.value)) set(value);
           } else {
-            const { value, lost: gone } = joinSettings((b?.v as { v?: unknown } | undefined)?.v, (l.value as { v: unknown }).v, (r.value as { v: unknown }).v, !!kept.lists?.some((x) => l.name.startsWith(x)));
+            const { value, lost: gone } = kept.counts?.includes(l.name) ? { value: JSON.stringify(furthest(parsed((l.value as { v: unknown }).v), parsed((r.value as { v: unknown }).v))), lost: false } : joinSettings((b?.v as { v?: unknown } | undefined)?.v, (l.value as { v: unknown }).v, (r.value as { v: unknown }).v, !!kept.lists?.some((x) => l.name.startsWith(x)));
             if (!(await bring(id, { v: value }, r.seq, l.raw))) return;
             // Two computers that never met: the layout of the ones that are on is what the person asked for.
             if (gone && b) lost.push({ table: "", id, mine: { v: (l.value as { v: unknown }).v }, at: Date.now() });

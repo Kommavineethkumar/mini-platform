@@ -49,7 +49,7 @@ function home() {
       },
     });
     hosts.push({ host, who });
-    const kept: OwnKept = { records: "tb:", settings: "ls:", stays: ["app:widget"], lists: ["app:views:", "app:starts:"], watch: (fn) => { watchers.push(fn); } };
+    const kept: OwnKept = { records: "tb:", settings: "ls:", stays: ["app:widget"], lists: ["app:views:", "app:starts:"], counts: ["app:numbers"], watch: (fn) => { watchers.push(fn); } };
     const open = async () => { const d = openOwnDevices(ownHost(host.host), { key: "k3y9", tables: ["deals"], kept }); opened.push(d); await d.ready; return d; };
     let clock = 1000 * n;
     const put = (row: string, value: object) => kv.set(`tb:deals:${row}`, { id: row, createdAt: 1, ...value, updatedAt: ++clock });
@@ -157,6 +157,27 @@ describe("two computers of one person", () => {
     expect(again.clashes()).toEqual([]);
   });
 
+  it("numbers that both gave while apart are no question, and the count goes on from the higher one", async () => {
+    const h = home(), a = h.computer(), b = h.computer();
+    await a.put("r1", { name: "One", "~:no": "INV-0001" }); await a.set("app:numbers", { deals: { "INV-": 1 } });
+    const da = await a.open(); await da.start();
+    const db = await b.open(); await soon();
+    h.state.up = false;
+    await a.put("r2", { name: "Here", "~:no": "INV-0002" }); await a.set("app:numbers", { deals: { "INV-": 2 } });
+    await b.put("r3", { name: "There", "~:no": "INV-0002" }); await b.put("r4", { name: "There too", "~:no": "INV-0003" }); await b.set("app:numbers", { deals: { "INV-": 3, "2027/": 1 } });
+    await soon();
+    h.state.up = true;
+    await da.sync(); await db.sync(); await da.sync(); await soon();
+    for (const c of [a, b]) expect(JSON.parse(String(await c.setting("app:numbers")))).toEqual({ deals: { "INV-": 3, "2027/": 1 } });
+    // Each page saw two alike and gave the later one the next, as far as it knew.
+    h.state.up = false;
+    await a.put("r3", { name: "There", "~:no": "INV-0004" }); await b.put("r3", { name: "There", "~:no": "INV-0005" });
+    await soon();
+    h.state.up = true;
+    await da.sync(); await db.sync(); await da.sync(); await soon();
+    expect((await a.rows()).r3).toEqual((await b.rows()).r3);
+    expect([da.clashes(), db.clashes()]).toEqual([[], []]);
+  }, 20_000);
   it("a record removed on one and changed on the other stays, and that is said", async () => {
     const { a, b, da, db } = await both();
     await a.put("c", { name: "C" });

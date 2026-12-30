@@ -59,7 +59,7 @@ describe("giving numbers", () => {
 
 interface Invoices { all(): AppRecord[]; add(v: object): AppRecord; get(id: string): AppRecord; update(id: string, v: object): AppRecord; remove(id: string): void; reason(r: object, f: string): string }
 const draft: Draft = {
-  ...withApp(draftOf("focus"), { html: html({ number: "numbered: INV-0001", client: "text!", amount: "number" }, `const invoices = mini.table("invoices"), list = document.getElementById("list"); window.api = invoices;
+  ...withApp(draftOf("focus"), { html: html({ number: "numbered: INV-0001", client: "text!", amount: "number" }, `const invoices = mini.table("invoices"), list = document.getElementById("list"); window.api = invoices; window.kept = localStorage;
 const draw = () => { list.textContent = invoices.all().map((r) => (r.number || "?") + " " + r.client).sort().join(", "); }; invoices.onChange(draw); draw();
 document.body.setAttribute("data-started", "");`), header: { name: "Invoices", description: "Invoices.", icon: "list", permissions: [] }, turns: [], head: -1, snapshots: {} }),
   name: "Invoices",
@@ -90,6 +90,13 @@ describe("one person", () => {
     expect(api(again).update(a.id, { amount: 5 }).number).toBe("INV-0001");
     // Like a field that is worked out: what a script gives for it changes nothing.
     expect(api(again).update(a.id, { number: "INV-0007" }).number).toBe("INV-0001");
+  });
+  it("does not give a number again that the Agent, or another computer, gave to one that is gone", async () => {
+    const p = await alone();
+    api(p).add({ client: "Harbor" });
+    // They write how far the numbers went where this page keeps it, and it hears of that while it is open.
+    (p.win as unknown as { kept: Storage }).kept.setItem("app:numbers", JSON.stringify({ invoices: { "INV-": 4 } }));
+    expect(api(p).add({ client: "Quarry" }).number).toBe("INV-0005");
   });
   it("gets numbers for the records that were there before the table had any", async () => {
     const p = await alone([kept("b", 2), kept("a", 1)]);

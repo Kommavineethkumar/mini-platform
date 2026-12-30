@@ -23,6 +23,7 @@ with their workspace came along already (`builder-team-data.md`); this is for th
 | Removed on one, changed on the other | The changed record stays, and the app says so |
 | Two saved views, or two templates | Both |
 | The same saved view, or the same setting | The other computer's, and a question |
+| Both gave a new record the same number (INV-0042) | The later one gets the next number, without a question |
 
 Offline, the app goes on as before and says that the changes wait. They go when the connection is back.
 
