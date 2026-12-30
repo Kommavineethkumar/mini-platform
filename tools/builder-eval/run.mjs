@@ -315,9 +315,9 @@ async function runOne(p, sample) {
   else try {
     // App.tsx runAsk: first turn has clarify: !answered = true.
     result = argv.from ? await startFrom(argv.from, fresh, p.ask) : await turn(true);
-    if (result.question) {
-      // The planner asked one question: mirror the person pressing Skip (App.tsx:1256 runAsk(..., {})) -> clarify false.
-      question = result.question;
+    if (result.questions?.length) {
+      // The planner asked one or two questions: mirror the person pressing Skip (App.tsx:1256 runAsk(..., {})) -> clarify false.
+      question = result.questions.map((q) => q.question).join(" ");
       console.log(`[eval] ${key}: planner asked "${question}" -> skipping, as a person pressing Skip`);
       result = await turn(false);
     }
