@@ -11,7 +11,7 @@ import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { AutoBackupDialog } from "./AutoBackupDialog";
 import { KeptCopies } from "./KeptCopies";
-import { autoBackupLine, BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, needsSecret, olderLeftOutLine, picturesNote, undoLine, undoneLine } from "./backupModel";
+import { autoBackupLine, BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, needsSecret, olderLeftOutLine, picturesNote, undoLine, undoneLine, unreadableLine } from "./backupModel";
 import { MissingApps } from "./MissingApps";
 import { RestoreDialog } from "./RestoreDialog";
 import { backupFileName, backupSecretProblem, base64ToBytes, sizeLabel } from "./privacyModel";
@@ -126,8 +126,8 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
     setP(""); setP2(""); setRk("");
     if (!r) return;
     downloadBytes(backupFileName(), base64ToBytes(r.file));
-    const older = olderLeftOutLine(r.olderLeftOut);
-    onDone(`Your backup is ready: ${backupFileName()} (${sizeLabel(r.bytes)}). Check that it is where you save files. Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.${older ? ` ${older}` : ""}`);
+    const missing = [olderLeftOutLine(r.olderLeftOut), unreadableLine(r.unreadable)].filter(Boolean).join(" ");
+    onDone(`Your backup is ready: ${backupFileName()} (${sizeLabel(r.bytes)}). Check that it is where you save files. Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.${missing ? ` ${missing}` : ""}`);
   };
   return (
     <Dialog title="Make a backup" sub="The file is encrypted. Only the passphrase or recovery key you use here opens it." width={520} onClose={onClose}

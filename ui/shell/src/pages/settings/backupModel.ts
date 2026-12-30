@@ -40,6 +40,7 @@ export function autoBackupLine(s: AutoBackupStatus, now: number, locale?: string
   return sentences([
     `Last automatic backup: ${day}, ${clock(last.at, locale)}, in ${last.folderName}.`,
     last.vault === "locked" && "Your vault was locked, so it is not in it.",
+    unreadableLine(last.unreadable),
     !s.problem && s.nextAt !== null && `Next: ${nextDay(s.nextAt, now, locale)}.`,
   ]);
 }
@@ -201,6 +202,10 @@ const OLDER: Record<string, string> = { activity: "activity", requests: "request
 export function olderLeftOutLine(kinds: readonly string[] | undefined): string | undefined {
   const named = (kinds ?? []).flatMap((k) => OLDER[k] ?? []);
   return named.length ? `There was too much ${named.join(" and ")} for one file, so the oldest is not in it.` : undefined;
+}
+/** Said after a backup when the disk damaged something that was saved. */
+export function unreadableLine(n: number | undefined): string | undefined {
+  return n ? `${count(n, "saved entry", "saved entries")} could not be read and ${n === 1 ? "is" : "are"} not in it.` : undefined;
 }
 /** How many pictures the file has, under the tick in "Make a backup". */
 export function picturesNote(c: BackupContents["pictures"]): string {

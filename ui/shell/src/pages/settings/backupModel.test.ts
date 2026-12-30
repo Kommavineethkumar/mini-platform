@@ -1,7 +1,7 @@
 // The words and choices of a backup, a restore and its undo (backupModel.ts).
 import { describe, expect, it } from "vitest";
 import type { RestorePreview, RestorePreviewApp } from "../../api/client";
-import { differWords, lastBackupLine, missingLines, olderLeftOutLine, restoreChoice, restoreLines, restoreSummary, restoreTotals, undoLine, undoneLine, workspaceLine } from "./backupModel";
+import { differWords, lastBackupLine, missingLines, olderLeftOutLine, unreadableLine, restoreChoice, restoreLines, restoreSummary, restoreTotals, undoLine, undoneLine, workspaceLine } from "./backupModel";
 
 const app = (id: string, name: string, o: Partial<RestorePreviewApp> = {}): RestorePreviewApp => ({ id, name, installed: true, add: 0, same: 0, differ: 0, backupNewer: 0, hereNewer: 0, ...o });
 const preview = (o: Partial<RestorePreview> = {}): RestorePreview => ({
@@ -26,6 +26,9 @@ describe("the backup row", () => {
   it("says when the oldest records did not fit", () => {
     expect(olderLeftOutLine(undefined)).toBeUndefined();
     expect(olderLeftOutLine([])).toBeUndefined();
+    expect(unreadableLine(0)).toBeUndefined();
+    expect(unreadableLine(1)).toBe("1 saved entry could not be read and is not in it.");
+    expect(unreadableLine(3)).toBe("3 saved entries could not be read and are not in it.");
     expect(olderLeftOutLine(["activity", "history", "later-kind"])).toBe("There was too much activity and browsing history for one file, so the oldest is not in it.");
   });
 });

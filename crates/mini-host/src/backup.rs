@@ -146,7 +146,7 @@ async fn backup_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> Ap
     let Made { bytes, counts, left_out, info } = blocking(move || create(&st, &secret, with)).await?;
     s.store.setting_set(LAST_AT, &json!(now_ms()))?;
     s.log(&c.actor, None, "data.backup", Some("data.backup"), "Made an encrypted backup", "ok", json!({ "via": via, "counts": counts, "vault": with.vault == Vault::Include, "bytes": bytes.len() }), None, None);
-    let about = json!({ "bytes": bytes.len(), "counts": counts, "olderLeftOut": left_out.older, "picturesLeftOut": left_out.pictures, "info": info });
+    let about = json!({ "bytes": bytes.len(), "counts": counts, "olderLeftOut": left_out.older, "picturesLeftOut": left_out.pictures, "unreadable": left_out.unreadable, "info": info });
     Ok(with_file(bytes, &about).into_response())
 }
 
@@ -236,6 +236,8 @@ pub(crate) struct LeftOut {
     pub older: Vec<&'static str>,
     /// Pictures past the most a backup takes, the oldest.
     pub pictures: usize,
+    /// Rows of apps' data that could not be read: the disk damaged them.
+    pub unreadable: usize,
 }
 
 /// What goes into the file, before it is sealed.
@@ -371,8 +373,9 @@ fn collect(s: &S, vault: Option<Vec<Value>>, with_pictures: bool) -> MiniResult<
     }
     w.list("workspaces", workspaces.iter().map(|ws| serde_json::to_value(ws).unwrap_or(Value::Null)))?;
     let mut apps = std::collections::BTreeSet::new();
+    let mut unreadable = 0;
     w.section("kv", |put| {
-        s.store.kv_dump_each(|ns, k, v, at| {
+        unreadable = s.store.kv_dump_each(|ns, k, v, at| {
             if this_computer(ns) {
                 return Ok(());
             }
@@ -383,9 +386,13 @@ fn collect(s: &S, vault: Option<Vec<Value>>, with_pictures: bool) -> MiniResult<
                 named.note(ns, &v);
             }
             put(json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at }))
-        })
+        })?;
+        Ok(())
     })?;
-    let mut left_out = LeftOut { older: vec![], pictures: 0 };
+    if unreadable > 0 {
+        tracing::warn!(unreadable, "rows that could not be read are not in the backup");
+    }
+    let mut left_out = LeftOut { older: vec![], pictures: 0, unreadable };
     let (activity, activity_cut) = page_activity(s)?;
     w.list("activity", activity)?;
     let requests = s.store.request_list(None, MAX_REQUESTS)?;

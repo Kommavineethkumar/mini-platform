@@ -854,6 +854,16 @@ impl Store {
         Ok(store)
     }
 
+    /// Look at a profile that no Mini has open, and change nothing: no new tables, and a damaged journal stays for the next real
+    /// start to find and tell about. What is sealed cannot be read.
+    pub fn look(path: &Path) -> MiniResult<Store> {
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags).map_err(db_err)?;
+        let store = Store::from_conn(conn, None);
+        store.protection.set_locked("starting");
+        Ok(store)
+    }
+
     /// Where a copy of the database is, as it was before this open, because its journal was damaged: what was saved last may
     /// be missing here, and only that copy still has it.
     pub fn kept_copy(&self) -> Option<&Path> {
@@ -1517,6 +1527,28 @@ impl Store {
         })
     }
 
+    /// An installed app whose record cannot be read (a newer Mini wrote it, or the disk damaged it) is left out, so that it does not
+    /// take every other app with it. Its files and data stay, and installing it again writes a good record.
+    fn readable_app(c: [String; 9]) -> Option<InstalledApp> {
+        Self::finish_app(c).ok()
+    }
+
+    /// The ids of apps that are installed with a record that cannot be read: they are not listed, but nobody removed them.
+    pub fn apps_unreadable(&self) -> MiniResult<Vec<String>> {
+        let conn = self.reader();
+        let mut st = conn.prepare("SELECT id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at FROM apps").map_err(db_err)?;
+        let rows = st.query_map([], Self::app_from_row).map_err(db_err)?;
+        let mut ids = Vec::new();
+        for row in rows {
+            let row = row.map_err(db_err)?;
+            let id = row[0].clone();
+            if Self::finish_app(row).is_err() {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
+    }
+
     pub fn app_rollback_if_unchanged(&self, expected: &InstalledApp, app: &InstalledApp, expected_grants: &[Grant], grants: &[Grant], probation: Option<(&str, &str, &Value)>) -> MiniResult<bool> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(db_err)?;
@@ -1788,7 +1820,7 @@ impl Store {
             let rows = st.query_map([], Self::app_from_row).map_err(db_err)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
         };
-        let list: Vec<InstalledApp> = raw.into_iter().map(Self::finish_app).collect::<MiniResult<_>>()?;
+        let list: Vec<InstalledApp> = raw.into_iter().filter_map(Self::readable_app).collect();
         *self.apps.lock().unwrap_or_else(|e| e.into_inner()) = Some((rev, list.clone()));
         Ok(list)
     }
@@ -1804,7 +1836,7 @@ impl Store {
             let rows = st.query_map([id], Self::app_from_row).map_err(db_err)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
         };
-        raw.into_iter().map(Self::finish_app).collect()
+        Ok(raw.into_iter().filter_map(Self::readable_app).collect())
     }
 
     pub fn app_get(&self, id: &str, scope: &Scope) -> MiniResult<Option<InstalledApp>> {
@@ -1826,7 +1858,7 @@ impl Store {
             .optional()
             .map_err(db_err)?
         };
-        raw.map(Self::finish_app).transpose()
+        Ok(raw.and_then(Self::readable_app))
     }
 
     pub fn app_set_enabled(&self, id: &str, scope: &Scope, enabled: bool) -> MiniResult<bool> {
@@ -4848,6 +4880,45 @@ mod tests {
         assert_eq!(s.active_get().unwrap(), Some(ctx));
         assert!(s.workspace_delete("local:ws_1").unwrap());
         assert!(s.workspace_list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn one_damaged_app_record_does_not_take_the_other_apps_with_it() {
+        let (_d, s) = store();
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        for id in ["dev.test.good", "dev.test.bad"] {
+            s.app_upsert(&InstalledApp {
+                id: id.into(),
+                version: "1.0.0".into(),
+                manifest: manifest().into(),
+                scope: scope.clone(),
+                enabled: true,
+                required: false,
+                source: "file".into(),
+                sha256: "abc".into(),
+                installed_at: 5,
+                dir: PathBuf::from("/x"),
+            })
+            .unwrap();
+        }
+        s.conn().execute("UPDATE apps SET manifest_json = '{\"id\":7}' WHERE id = 'dev.test.bad'", []).unwrap();
+        s.invalidate_app_cache();
+        let ids: Vec<_> = s.app_list().unwrap().into_iter().map(|a| a.id).collect();
+        assert_eq!(ids, ["dev.test.good"]);
+        assert_eq!(s.app_get("dev.test.bad", &scope).unwrap().map(|a| a.id), None);
+        assert_eq!(s.apps_unreadable().unwrap(), ["dev.test.bad"], "still known to be there");
+    }
+
+    #[test]
+    fn a_damaged_value_is_counted_and_the_rest_is_still_backed_up() {
+        let (_d, s) = store();
+        for key in ["a", "b", "c"] {
+            s.kv_set("app:dev.test.notes:local:ws_1", key, &serde_json::json!(key)).unwrap();
+        }
+        s.conn().execute("UPDATE kv SET value = '\"cut o' WHERE key = 'b'", []).unwrap();
+        let mut kept = Vec::new();
+        let unreadable = s.kv_dump_each(|_, key, _, _| { kept.push(key.to_string()); Ok(()) }).unwrap();
+        assert_eq!((kept, unreadable), (vec!["a".to_string(), "c".to_string()], 1));
     }
 
     #[test]

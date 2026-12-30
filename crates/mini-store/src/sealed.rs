@@ -280,27 +280,27 @@ impl Store {
     }
 
     /// Delete kv rows of `app:<app_id>:*` whose key starts with `key_prefix` and were last written before `cutoff`.
-    pub fn kv_delete_older(
-        &self,
-        app_id: &str,
-        key_prefix: &str,
-        cutoff: i64,
-    ) -> MiniResult<usize> {
+    pub fn kv_delete_older(&self, app_id: &str, key_prefix: &str, cutoff: i64) -> MiniResult<usize> {
+        self.kv_delete_between(app_id, key_prefix, i64::MIN, cutoff)
+    }
+
+    /// The same, for rows last written at `from` or later and before `cutoff`: what was there before `from` stays.
+    pub fn kv_delete_between(&self, app_id: &str, key_prefix: &str, from: i64, cutoff: i64) -> MiniResult<usize> {
         let ns = format!("app:{app_id}:");
         let ns_upper = next_prefix(&ns);
         let deleted = match (ns_upper, next_prefix(key_prefix)) {
             (Some(nu), Some(ku)) => self.delete_batched(
                 "kv",
-                "namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at < ?5",
-                params![ns, nu, key_prefix, ku, cutoff],
+                "namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at >= ?5 AND updated_at < ?6",
+                params![ns, nu, key_prefix, ku, from, cutoff],
             ),
             (Some(nu), None) if key_prefix.is_empty() => {
-                self.delete_batched("kv", "namespace >= ?1 AND namespace < ?2 AND updated_at < ?3", params![ns, nu, cutoff])
+                self.delete_batched("kv", "namespace >= ?1 AND namespace < ?2 AND updated_at >= ?3 AND updated_at < ?4", params![ns, nu, from, cutoff])
             }
             _ => self.delete_batched(
                 "kv",
-                "substr(namespace, 1, length(?1)) = ?1 AND substr(key, 1, length(?2)) = ?2 AND updated_at < ?3",
-                params![ns, key_prefix, cutoff],
+                "substr(namespace, 1, length(?1)) = ?1 AND substr(key, 1, length(?2)) = ?2 AND updated_at >= ?3 AND updated_at < ?4",
+                params![ns, key_prefix, from, cutoff],
             ),
         };
         // Batches commit one by one, so a failed run may still have deleted rows: clear either way.
@@ -351,7 +351,10 @@ impl Store {
 
     /// The same, one row at a time, so that what is made of a row can take the place of the row itself: a backup reads everything
     /// once, and holding all of it as values beside the file would need several times its size.
-    pub fn kv_dump_each(&self, mut row: impl FnMut(&str, &str, Value, i64) -> MiniResult<()>) -> MiniResult<()> {
+    ///
+    /// Returns how many rows could not be read. A failing disk can damage one, and then everything else must still get into a backup.
+    /// A store that is locked reads nothing, and that is an error.
+    pub fn kv_dump_each(&self, mut row: impl FnMut(&str, &str, Value, i64) -> MiniResult<()>) -> MiniResult<usize> {
         let raw: Vec<(String, String, String, i64)> = {
             let conn = self.reader();
             let mut st = conn
@@ -362,12 +365,15 @@ impl Store {
                 .map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
-        for (ns, k, v, at) in raw {
-            if protect::kv_sealed(&ns) {
-                row(&ns, &k, self.kv_value(&ns, &k, &v)?, at)?;
+        let mut unreadable = 0;
+        for (ns, k, v, at) in raw.into_iter().filter(|(ns, ..)| protect::kv_sealed(ns)) {
+            match self.kv_value(&ns, &k, &v) {
+                Ok(v) => row(&ns, &k, v, at)?,
+                Err(e) if !self.protection.is_ready() && !self.protection.is_off() => return Err(e),
+                Err(_) => unreadable += 1,
             }
         }
-        Ok(())
+        Ok(unreadable)
     }
 
     /// Namespaces of apps whose name starts with `app:<app_id>:` that hold `key`.

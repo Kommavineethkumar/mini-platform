@@ -491,7 +491,7 @@ export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boole
 /** What the header of a `.minibackup` says (readable without the secret). `wrap` is how it is sealed. */
 export interface BackupInfo { version: number; createdAt: number; wrap: "passphrase" | "recovery"; recoveryFingerprint?: string | null; producer: string }
 /** `olderLeftOut`: the kinds that were too many for one file, so the oldest of them are not in it (`activity`, `requests`, `history`). */
-export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; /** Pictures past the most one backup takes, the oldest. */ picturesLeftOut?: number; info: BackupInfo }
+export interface BackupResult { file: string; bytes: number; counts: Record<string, number>; olderLeftOut?: string[]; /** Pictures past the most one backup takes, the oldest. */ picturesLeftOut?: number; /** Saved entries that could not be read, so they are not in the file. */ unreadable?: number; info: BackupInfo }
 /** What a backup made now would hold beside the data of apps. An older Mini does not say. */
 export interface BackupContents { pictures: { count: number; bytes: number; leftOut: number; leftOutBytes: number }; skills: number }
 export type RestoreSection = { restored: number; skipped: number };
@@ -546,7 +546,7 @@ export interface AutoBackupStatus {
   locked?: boolean; canChange: boolean;
   on: boolean; every: BackupEvery; /** The full path; left out where Mini runs on another computer. */ folder?: string; folderName: string; keep: number; includeVault: boolean;
   opensWith: "passphrase" | "recovery" | null; running: boolean;
-  last: { at: number; name: string; folderName: string; /** `locked`: wanted, but the vault was locked. */ vault: "in" | "locked" | "off" } | null;
+  last: { at: number; name: string; folderName: string; /** `locked`: wanted, but the vault was locked. */ vault: "in" | "locked" | "off"; /** Saved entries that could not be read, so they are not in it. */ unreadable?: number } | null;
   nextAt: number | null;
   problem: { reason: string; message: string } | null;
 }

@@ -100,6 +100,9 @@ struct Last {
     folder: PathBuf,
     /// `in`, `locked` (wanted, but the vault was locked) or `off`.
     vault: String,
+    /// How many rows could not be read, and so are not in it.
+    #[serde(default)]
+    unreadable: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -292,7 +295,7 @@ impl AutoBackup {
         };
         let look = match made {
             Ok(None) => return Look::NotNow,
-            Ok(Some((written, vault))) => self.succeeded(written, vault),
+            Ok(Some((written, vault, unreadable))) => self.succeeded(written, vault, unreadable),
             Err(trouble) => self.failed(trouble, asked),
         };
         self.state.emit(Event::new(CHANGED_EVENT, json!({})));
@@ -300,7 +303,7 @@ impl AutoBackup {
     }
 
     /// Collect, seal, write and read back. `None`: not now.
-    fn made(&self) -> Result<Option<(Written, &'static str)>, Trouble> {
+    fn made(&self) -> Result<Option<(Written, &'static str, usize)>, Trouble> {
         let s = &self.state;
         if self.locked() {
             return Ok(None);
@@ -332,6 +335,7 @@ impl AutoBackup {
             (true, true) => "in",
             (true, false) => "locked",
         };
+        let unreadable = doc.left_out.unreadable;
         let digest = Sha256::digest(&doc.plain);
         let secret = BackupSecret::Standing(&key);
         let bytes = backup::seal(&doc.plain, &secret).map_err(|_| Trouble::NotMade)?;
@@ -339,7 +343,7 @@ impl AutoBackup {
         let made_at = mini_seal::backup::inspect(&bytes).map_err(|_| Trouble::NotMade)?.created_at;
         let name = file_name((self.clock)());
         let written = self.write(&folder, &name, bytes, |back| mini_seal::backup::open(back, &secret).is_ok_and(|plain| Sha256::digest(&plain) == digest))?;
-        Ok(Some((Written { made_at, vault: Some(vault == "in"), ..written }, vault)))
+        Ok(Some((Written { made_at, vault: Some(vault == "in"), ..written }, vault, unreadable)))
     }
 
     /// Write `bytes` in `folder` under a temporary name, let `check` read them back, then give the file a name nothing there has.
@@ -404,9 +408,9 @@ impl AutoBackup {
         let _ = self.change(|p| p.writing = None);
     }
 
-    fn succeeded(&self, written: Written, vault: &str) -> MiniResult<Look> {
+    fn succeeded(&self, written: Written, vault: &str, unreadable: usize) -> MiniResult<Look> {
         let now = (self.clock)();
-        let last = Last { at: now, name: written.name.clone(), folder: written.folder.clone(), vault: vault.into() };
+        let last = Last { at: now, name: written.name.clone(), folder: written.folder.clone(), vault: vault.into(), unreadable };
         let key = self.key().ok().flatten();
         let next = self.change(|p| {
             p.files.push(written);
@@ -418,7 +422,7 @@ impl AutoBackup {
             now + p.every.ms()
         })?;
         self.state.store.setting_set(backup::LAST_AT, &json!(now))?;
-        self.state.log(&Actor::System, None, "data.backup", Some("data.backup"), "Made an automatic backup", "ok", json!({ "automatic": true, "vault": vault }), None, None);
+        self.state.log(&Actor::System, None, "data.backup", Some("data.backup"), "Made an automatic backup", "ok", json!({ "automatic": true, "vault": vault, "unreadable": unreadable }), None, None);
         Ok(Look::Made { next })
     }
 
@@ -467,7 +471,7 @@ impl AutoBackup {
             "includeVault": plan.vault,
             "opensWith": key.as_ref().map(StandingKey::wrap),
             "running": self.running.load(Ordering::Relaxed),
-            "last": plan.last.as_ref().map(|l| json!({ "at": l.at, "name": l.name, "folderName": folder_name(&l.folder), "vault": l.vault })),
+            "last": plan.last.as_ref().map(|l| json!({ "at": l.at, "name": l.name, "folderName": folder_name(&l.folder), "vault": l.vault, "unreadable": l.unreadable })),
             "nextAt": if plan.on { next } else { None },
             "problem": problem.map(|p| json!({ "reason": p, "message": p.words(&plan.folder) })),
         }))

@@ -175,6 +175,15 @@ pub fn answer_preview(state: &HostState, choice: &str, now: i64) -> MiniResult<V
     Ok(preview(state, now))
 }
 
+/// A restore brought back conversations older than the limit. They are asked about like the ones an upgrade finds, and held back
+/// until then, or the next daily sweep would take what the person just got back. An answer of "keep" already covers them.
+pub fn ask_again_after_restore(state: &HostState, now: i64) -> MiniResult<()> {
+    if preview_doc(state)["answered"] == "keep" || transcripts_older(state, now) == 0 {
+        return Ok(());
+    }
+    state.store.kv_set(NS, "preview", &json!({ "firstSeenAt": now }))
+}
+
 /// A write the sweep makes to an app's data is skipped (0 rows) while that app's data is being moved to a new version (Task 13).
 fn skip_moving(r: MiniResult<usize>) -> MiniResult<usize> {
     match r {
@@ -214,13 +223,14 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
                 if days <= 0 {
                     continue;
                 }
-                let mut cutoff = now - days * DAY_MS;
-                if answered == Some("keep") {
-                    // Only rows older than the limit that were also written after the answer can expire.
-                    cutoff = cutoff.min(doc["keepBefore"].as_i64().unwrap_or(cutoff));
-                }
+                let cutoff = now - days * DAY_MS;
+                // "Keep older items": what was last written before that answer never expires, except under an organisation's own limit.
+                let kept_before = match doc["keepBefore"].as_i64() {
+                    Some(t) if answered == Some("keep") && eff["transcripts"]["source"] != "org_max" => t,
+                    _ => i64::MIN,
+                };
                 // An app whose data is being moved to a new version is skipped this time; the next sweep catches up.
-                n += skip_moving(crate::apps::migrate::app_write(state, &d.app, || state.store.kv_delete_older(&d.app, &d.prefix, cutoff)))?;
+                n += skip_moving(crate::apps::migrate::app_write(state, &d.app, || state.store.kv_delete_between(&d.app, &d.prefix, kept_before, cutoff)))?;
             }
             report["transcripts"] = json!(n);
             doc["sweptOnce"] = json!(true);
@@ -343,62 +353,59 @@ fn rewrite_browser_list(state: &HostState, ns: &str, hit: impl Fn(&Value) -> boo
 
 /// Delete Browsing Data for history, across every store that holds it: the host's history table and the
 /// Browser app's list. `since` limits it to recent visits; `agent_only` to visits marked as the agent's.
+///
+/// It blocks (the deletes, and a WAL checkpoint that waits for every reader), like the other deletes here: async handlers call it
+/// through `api::off_worker`.
 pub fn clear_history(state: &HostState, since: Option<i64>, agent_only: bool, run: Option<&str>) -> MiniResult<Value> {
-    // Its callers are async handlers: the deletes and the WAL checkpoint (which waits for every reader) must not hold a worker.
-    off_worker(|| clear_history_now(state, since, agent_only, run))
+    clear_history_now(state, since, agent_only, run)
 }
 
-/// Delete one visit from the host's history table, off the async worker like [`clear_history`]. Returns how many rows went.
+/// Delete one visit from the host's history table. Returns how many rows went.
 pub fn delete_history_visit(state: &HostState, id: &str) -> MiniResult<usize> {
-    off_worker(|| state.store.history_delete_id(id))
+    state.store.history_delete_id(id)
 }
 
 /// Delete every visit of one profile from the host's history table (the Browser clears its own list first). A profile can
-/// hold many rows, so like [`clear_history`] it runs off the async worker, then drops the names of runs left without a
-/// visit and checkpoints the WAL so the deleted pages do not linger there.
+/// hold many rows. Then drops the names of runs left without a visit and checkpoints the WAL so the deleted pages do not linger there.
 pub fn delete_history_profile(state: &HostState, profile: &str) -> MiniResult<usize> {
-    off_worker(|| {
-        let n = state.store.history_delete_profile(profile)?;
-        forget_run_names(state);
-        let _ = state.store.checkpoint();
-        Ok(n)
-    })
+    let n = state.store.history_delete_profile(profile)?;
+    forget_run_names(state);
+    let _ = state.store.checkpoint();
+    Ok(n)
 }
 
 /// Delete one workspace's browsing history (Labs: History by workspace): the visits that say they were made there, the Browser's own
 /// list of that workspace, and the host's rows for exactly the visits in that list. `left` is how many visits in the range do not say
 /// their workspace and are still kept: nobody can tell whose they are, so the page says so instead of guessing.
 pub fn clear_history_workspace(state: &HostState, workspace: &str, since: Option<i64>) -> MiniResult<Value> {
-    off_worker(|| {
-        // Before anything goes: a Browser that is being updated answers "try again", and its list would otherwise stay.
-        ensure_browser_data_writable(state)?;
-        let ns = format!("app:{BROWSER_APP}:{workspace}");
-        let in_range = |e: &Value| since.is_none_or(|s| e["visitedAt"].as_i64().unwrap_or(0) >= s);
-        let own = state.store.kv_get(&ns, BROWSER_HISTORY_KEY)?;
-        let own: Vec<UnplacedVisit> = own
-            .as_ref()
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|e| in_range(e))
-            .filter_map(|e| {
-                Some(UnplacedVisit {
-                    url: e["url"].as_str()?.into(),
-                    visited_at: e["visitedAt"].as_i64()?,
-                    kind: if e["by"] == "agent" { "agent" } else { "person" },
-                    profile: e["profile"].as_str().map(String::from),
-                })
+    // Before anything goes: a Browser that is being updated answers "try again", and its list would otherwise stay.
+    ensure_browser_data_writable(state)?;
+    let ns = format!("app:{BROWSER_APP}:{workspace}");
+    let in_range = |e: &Value| since.is_none_or(|s| e["visitedAt"].as_i64().unwrap_or(0) >= s);
+    let own = state.store.kv_get(&ns, BROWSER_HISTORY_KEY)?;
+    let own: Vec<UnplacedVisit> = own
+        .as_ref()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|e| in_range(e))
+        .filter_map(|e| {
+            Some(UnplacedVisit {
+                url: e["url"].as_str()?.into(),
+                visited_at: e["visitedAt"].as_i64()?,
+                kind: if e["by"] == "agent" { "agent" } else { "person" },
+                profile: e["profile"].as_str().map(String::from),
             })
-            .collect();
-        let mut host = state.store.history_delete_unplaced(&own)?;
-        host += state.store.history_delete_workspace(workspace, since)?;
-        let app = rewrite_browser_list(state, &ns, in_range, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
-        let left = state.store.history_count_unplaced(since)?;
-        forget_run_names(state);
-        let _ = state.store.checkpoint();
-        state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": false, "since": since }), None, None);
-        Ok(json!({ "cleared": host + app, "host": host, "browserApp": app, "left": left }))
-    })
+        })
+        .collect();
+    let mut host = state.store.history_delete_unplaced(&own)?;
+    host += state.store.history_delete_workspace(workspace, since)?;
+    let app = rewrite_browser_list(state, &ns, in_range, || state.store.kv_get(&ns, BROWSER_HISTORY_KEY))?;
+    let left = state.store.history_count_unplaced(since)?;
+    forget_run_names(state);
+    let _ = state.store.checkpoint();
+    state.log(&Actor::User, None, "history.cleared", None, "Browsing history cleared", "ok", json!({ "host": host, "app": app, "agentOnly": false, "since": since }), None, None);
+    Ok(json!({ "cleared": host + app, "host": host, "browserApp": app, "left": left }))
 }
 
 /// Answers with the plain "the Browser is updating, try again" error while the Browser's data is being moved to a new version,
@@ -413,40 +420,28 @@ pub fn ensure_browser_data_writable(state: &HostState) -> MiniResult<()> {
 /// is updating, so a person who asked to delete is told it has not happened instead of being told it has. The activity row is
 /// written as the person's own action because only the shell and the Browser, acting for the person, may ask for this delete.
 pub fn clear_agent_storage(state: &HostState) -> MiniResult<usize> {
-    off_worker(|| {
-        let n = crate::apps::migrate::app_write(state, BROWSER_APP, || {
-            state
-                .store
-                .kv_delete_older(BROWSER_APP, BROWSER_AGENT_STORAGE_PREFIX, i64::MAX)
-        })?;
-        if n > 0 {
-            // One word for every site at once (naming the prefix, not each key), so an open agent storage view reads again.
-            state.emit(Event::new("storage.changed", json!({ "prefix": BROWSER_AGENT_STORAGE_PREFIX })).for_app(BROWSER_APP));
-        }
-        let _ = state.store.checkpoint();
-        state.log(
-            &Actor::User,
-            None,
-            "agentStorage.cleared",
-            None,
-            "Agent storage cleared",
-            "ok",
-            json!({ "sites": n }),
-            None,
-            None,
-        );
-        Ok(n)
-    })
-}
-
-/// Run `f`, which blocks on the database, without stalling the async runtime: on a multi-thread runtime's worker the runtime
-/// first hands that worker's other tasks on (`block_in_place`); on a blocking thread, a current-thread runtime or outside
-/// any runtime it simply runs. Either way `f` has finished when this returns.
-fn off_worker<T>(f: impl FnOnce() -> T) -> T {
-    match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
-        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
-        _ => f(),
+    let n = crate::apps::migrate::app_write(state, BROWSER_APP, || {
+        state
+            .store
+            .kv_delete_older(BROWSER_APP, BROWSER_AGENT_STORAGE_PREFIX, i64::MAX)
+    })?;
+    if n > 0 {
+        // One word for every site at once (naming the prefix, not each key), so an open agent storage view reads again.
+        state.emit(Event::new("storage.changed", json!({ "prefix": BROWSER_AGENT_STORAGE_PREFIX })).for_app(BROWSER_APP));
     }
+    let _ = state.store.checkpoint();
+    state.log(
+        &Actor::User,
+        None,
+        "agentStorage.cleared",
+        None,
+        "Agent storage cleared",
+        "ok",
+        json!({ "sites": n }),
+        None,
+        None,
+    );
+    Ok(n)
 }
 
 fn clear_history_now(state: &HostState, since: Option<i64>, agent_only: bool, run: Option<&str>) -> MiniResult<Value> {
@@ -530,7 +525,8 @@ const CLAIM_MS: i64 = 10 * 60_000;
 pub fn due(state: &HostState, now_ms_: i64) -> bool {
     // Read the last sweep under the lock: a sweep records itself before it lets go of its claim.
     let mut claims = CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
-    if !last_sweep(state).is_none_or(|t| now_ms_ - t >= DAY_MS) {
+    // A last sweep in the future was made while the clock was wrong. Waiting for that day could stop the job for years.
+    if !last_sweep(state).is_none_or(|t| now_ms_ - t >= DAY_MS || t - now_ms_ >= DAY_MS) {
         return false;
     }
     claims.retain(|(w, at)| w.strong_count() > 0 && now_ms_ - at < CLAIM_MS);
@@ -617,6 +613,53 @@ mod tests {
         assert!(super::due(&state, now + super::DAY_MS), "a day later it is");
     }
 
+    const AGENT_NS: &str = "app:dev.mini.agent:local:ws_1";
+
+    fn has(state: &super::HostState, key: &str) -> bool {
+        state.store.kv_get(AGENT_NS, key).unwrap().is_some()
+    }
+
+    #[test]
+    fn keep_older_items_keeps_them_and_later_ones_still_expire() {
+        let (_dir, state) = host();
+        state.store.kv_set(AGENT_NS, "conv:old", &json!("x")).unwrap();
+        let answered = super::now_ms() + 1;
+        super::answer_preview(&state, "keep", answered).unwrap();
+        while super::now_ms() <= answered {
+            std::thread::yield_now();
+        }
+        state.store.kv_set(AGENT_NS, "conv:new", &json!("y")).unwrap();
+        super::sweep(&state, answered + 32 * super::DAY_MS).unwrap();
+        assert!(has(&state, "conv:old"), "the person chose to keep it");
+        assert!(!has(&state, "conv:new"), "written after the answer, so it expires");
+    }
+
+    #[test]
+    fn old_conversations_a_restore_brought_back_are_asked_about_first() {
+        let (_dir, state) = host();
+        let now = super::now_ms();
+        super::sweep(&state, now).unwrap();
+        state.store.kv_set(AGENT_NS, "conv:back", &json!("x")).unwrap();
+        let later = now + 60 * super::DAY_MS;
+        super::ask_again_after_restore(&state, later).unwrap();
+        super::sweep(&state, later + super::DAY_MS).unwrap();
+        assert!(has(&state, "conv:back"), "held back until the person answers");
+        assert!(super::preview(&state, later)["answered"].is_null());
+        super::answer_preview(&state, "delete", later).unwrap();
+        super::sweep(&state, later + 2 * super::DAY_MS).unwrap();
+        assert!(!has(&state, "conv:back"));
+    }
+
+    #[test]
+    fn a_sweep_made_while_the_clock_was_ahead_does_not_stop_later_ones() {
+        let (_dir, state) = host();
+        let now = super::now_ms();
+        super::sweep(&state, now + 400 * super::DAY_MS).unwrap();
+        assert!(super::due(&state, now + super::DAY_MS));
+        super::sweep(&state, now + super::DAY_MS).unwrap();
+        assert!(!super::due(&state, now + super::DAY_MS + 1), "back to once a day");
+    }
+
     #[test]
     fn a_claim_ends_with_its_sweep_or_expires() {
         let (_dir, state) = host();
@@ -634,31 +677,6 @@ mod tests {
         // an explicit sweep (Settings, "Run now") is never held back by a claim
         super::sweep(&other, now).unwrap();
         assert_eq!(sweeps(&other), 1);
-    }
-
-    /// `clear_history` runs from async handlers: on a multi-thread worker it gets out of the runtime's way, and it neither
-    /// panics on a current-thread runtime, on a blocking thread nor outside any runtime.
-    #[test]
-    fn clear_history_runs_from_every_kind_of_thread() {
-        let (_dir, state) = host();
-        assert!(super::clear_history(&state, None, false, None).is_ok(), "no runtime");
-        let st = state.clone();
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
-            assert!(super::clear_history(&st, None, false, None).is_ok(), "current-thread runtime");
-        });
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-        let st = state.clone();
-        rt.block_on(async move {
-            let on_worker = tokio::spawn({
-                let st = st.clone();
-                async move { super::clear_history(&st, None, true, None).map(|_| ()) }
-            });
-            // the other worker keeps serving tasks meanwhile
-            assert!(tokio::spawn(async { 1 }).await.is_ok());
-            assert!(on_worker.await.unwrap().is_ok(), "multi-thread worker");
-            let blocking = tokio::task::spawn_blocking(move || super::clear_history(&st, None, false, Some("run_1")).map(|_| ()));
-            assert!(blocking.await.unwrap().is_ok(), "blocking thread");
-        });
     }
 
     /// Deleting agent storage takes every site's key (in every workspace) and nothing else: not the Browser's history list, not

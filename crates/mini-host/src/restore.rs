@@ -666,6 +666,9 @@ fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
     // The restore's transaction writes workspaces without moving the host's copy of the list.
     s.forget_cached_workspaces();
     let mut report = restored?;
+    if let Err(e) = crate::retention::ask_again_after_restore(s, now_ms()) {
+        tracing::warn!("restored conversations may expire without a question: {}", e.message);
+    }
     if report["workspaces"]["restored"] != 0 {
         s.emit(Event::new("contexts.changed", json!({ "restored": report["workspaces"]["restored"] })));
     }
