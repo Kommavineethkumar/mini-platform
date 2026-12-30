@@ -117,12 +117,14 @@ export function useTeamMarks(p: TeamDeps): TeamState {
   const kept = held && held.doc === doc ? held.kept : null;
   const now = useRef({ doc, storedAt: study.storedAt, pages: s.pages });
   now.current = { doc, storedAt: study.storedAt, pages: s.pages };
-  const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const writes = useRef<Promise<unknown>>(Promise.resolve()), asked = useRef(0);
   const keep = useCallback((d: string, fn: (k: Kept) => Kept): Promise<void> => {
+    const mine = ++asked.current;
     const run = writes.current.then(async () => {
       let next: Kept = {};
       await onTop(mini.kv, keptKey(scope.key, d), workspace, (raw) => { next = fn(readKept(raw)); return { v: 1, ...next }; });
-      if (now.current.doc === d || now.current.doc === null) setHeld({ doc: d, kept: next });
+      // One asked for after it shows already, and answers for both.
+      if (mine === asked.current && (now.current.doc === d || now.current.doc === null)) setHeld({ doc: d, kept: next });
     });
     writes.current = run.catch(() => {});
     return run;
