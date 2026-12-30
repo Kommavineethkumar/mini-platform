@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_OTHERS, type CardTable, deckAnki, deckCsv, deckName, isAnkiPackage, openCards, readCards } from "../src/cardFile";
-import { behindWords, freshCards, placeFor, planImport } from "../src/importPlan";
+import { behindWords, freshCards, placeFor, planImport, seenIn } from "../src/importPlan";
 import { type Card, nameProblem } from "../src/decks";
 import { NEW_PLAN } from "../src/schedule";
 
@@ -144,7 +144,7 @@ describe("files that mean harm, or nothing", () => {
 describe("which cards are new", () => {
   const here = [card("1-1", "El  Pan", "bread")];
   it("goes by the front in the deck, and by both sides inside the file", () => {
-    const { add, known } = freshCards([{ front: "el pan", back: "loaf" }, { front: "la sal", back: "salt" }, { front: "la sal", back: "the salt" }, { front: "LA SAL", back: "salt" }], here);
+    const { add, known } = freshCards([{ front: "el pan", back: "loaf" }, { front: "la sal", back: "salt" }, { front: "la sal", back: "the salt" }, { front: "LA SAL", back: "salt" }], seenIn(here));
     expect([add.map((c) => c.back), known]).toEqual([["salt", "the salt"], 2]);
   });
   it("finds a deck by its name, and says when there is no room", () => {

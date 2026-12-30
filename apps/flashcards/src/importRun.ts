@@ -2,9 +2,9 @@
 // sends is checked again here. Each part and the note of what it added (`import:<id>`) are written in one step, so whatever was
 // added can always be taken back, also when a later part fails.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { addCard, allCards, cardIn, chunkOf, type Deck, markOf, Refusal, removeCard, tidy, pairKey } from "./decks";
+import { addCard, allCards, cardIn, chunkOf, chunksFor, type Deck, markOf, Refusal, removeCard, tidy } from "./decks";
 import { counted } from "./days";
-import { freshCards } from "./importPlan";
+import { freshCards, type Seen, seenIn } from "./importPlan";
 import type { FileCard } from "./cardFile";
 import { deleteDeck, editBooks } from "./store";
 
@@ -12,6 +12,8 @@ import { deleteDeck, editBooks } from "./store";
 export const PART_MAX = 200;
 export const IMPORT_CARDS_MAX = 20_000;
 const IMPORT = "import:";
+/** What the last part of an import found in its deck, so that the next one need not read all the cards again: a full deck of long ones takes seconds. */
+const SEEN = "import-seen";
 /** How many imports can be taken back later. */
 const KEEP = 5;
 /** Chunks of a deck changed in one step when cards are taken out: full of the longest cards, they still fit one write. */
@@ -37,13 +39,22 @@ export async function imports(ctx: WorkerCtx): Promise<Imported[]> {
 
 const newId = (): string => `i_${Date.now().toString(36)}${Math.floor(Math.random() * 36 ** 5).toString(36).padStart(5, "0")}`;
 
+interface Kept { v: 1; import: string; deck: string; /** How the deck stood when this was written: it counts only while that is so. */ as: string; fronts: string[]; pairs: string[] }
+const standing = (d: Deck, changedAt = d.changedAt): string => `${changedAt} ${d.seq} ${d.total}`;
+const keptFor = (v: unknown, id: string, deck: Deck): Seen | null => {
+  const k = v as Partial<Kept> | null | undefined;
+  return k?.import === id && k.deck === deck.id && k.as === standing(deck) && Array.isArray(k.fronts) && Array.isArray(k.pairs) ? { fronts: new Set(k.fronts), pairs: new Set(k.pairs) } : null;
+};
+
 export interface PartInput { import?: string; name: string; deck: Deck; create: boolean; cards: Omit<FileCard, "line" | "deck">[] }
 
 export async function addPart(ctx: WorkerCtx, part: PartInput): Promise<{ /** Null when there is nothing to take back. */ id: string | null; added: number; known: number }> {
   if (part.import !== undefined && !/^i_[a-z0-9]{8,20}$/.test(part.import)) throw new Refusal("That import is not known.");
   const id = part.import ?? newId(), key = IMPORT + id, { deck } = part;
   if (part.import === undefined) for (const old of (await imports(ctx)).slice(KEEP - 1)) await ctx.cap("storage.kv", "deleteMany", { keys: [IMPORT + old.id] });
-  const done = await editBooks(ctx, [{ id: deck.id, ...(part.create ? { create: deck } : {}) }], ([book], beside) => {
+  const before = part.create ? undefined : (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: SEEN })).value;
+  // Only the chunks the cards go to, while what was found the last time still holds. Null: it no longer did, so all of the deck is read.
+  const add = (some: boolean) => editBooks(ctx, [{ id: deck.id, ...(part.create ? { create: deck } : some ? { chunks: (d: Deck) => chunksFor(d, part.cards.length) } : {}) }], ([book], beside, at) => {
     if (!book) throw new Refusal("That deck is no longer here.", "not_found");
     // What is in a shared deck goes to everyone there. An import is for the person alone.
     if (book.deck.team) throw new Refusal(`${book.deck.name} is shared with ${book.deck.team.where}. Import into a deck of your own instead.`, "conflict");
@@ -51,13 +62,19 @@ export async function addPart(ctx: WorkerCtx, part: PartInput): Promise<{ /** Nu
     if (part.import !== undefined && !was) throw new Refusal("That import was taken back meanwhile, so nothing more was added.", "conflict");
     const all: Imported = was ?? { v: 1, id, name: part.name, at: Date.now(), decks: [] };
     const here = all.decks.find((d) => d.id === deck.id) ?? { id: deck.id, made: part.create, cards: [] };
-    const ids = new Set(here.cards.map(([c]) => c)), there = allCards(book);
-    const { add, known } = freshCards(part.cards, there, new Set(there.filter((c) => ids.has(c.id)).map(pairKey)));
+    const kept = some ? keptFor(beside[SEEN], id, book.deck) : null;
+    if (some && !kept) return null;
+    const seen = kept ?? seenIn(allCards(book), new Set(here.cards.map(([c]) => c))), { add, known } = freshCards(part.cards, seen);
     if (cardsIn(all) + add.length > IMPORT_CARDS_MAX) throw new Refusal(`One import holds up to ${IMPORT_CARDS_MAX / 1000},000 cards. Import the rest from a file of its own.`);
     for (const c of add) { const card = addCard(book, c); here.cards.push([card.id, markOf(card)]); }
     if (add.length) beside[key] = { ...all, decks: [...all.decks.filter((d) => d !== here && d.id !== here.id), here] };
+    // A part that is not full is the last one of its deck.
+    if (part.cards.length < PART_MAX) beside[SEEN] = undefined;
+    else if (add.length) beside[SEEN] = { v: 1, import: id, deck: deck.id, as: standing(book.deck, at), fronts: [...seen.fronts], pairs: [...seen.pairs] } satisfies Kept;
     return { added: add.length, known };
-  }, [key]);
+  }, [key, SEEN]);
+  const done = (keptFor(before, id, deck) && await add(true)) || await add(false);
+  if (!done) throw new Refusal("This deck is being changed somewhere else. Try again in a moment.", "conflict");
   return { id: part.import !== undefined || done.added ? id : null, ...done };
 }
 

@@ -11,13 +11,29 @@ export const frontKey = (p: Pick<Pair, "front">): string => pairKey({ front: p.f
 /** Deck names are one name whatever their capitals. */
 export const nameKey = (name: string): string => pairKey({ front: name, back: "" });
 
-/** Which of `cards` are new. `there`: the cards the deck has. `mine`: the keys of those this import added before. */
-export function freshCards<T extends Pair>(cards: readonly T[], there: readonly Pair[], mine: ReadonlySet<string> = new Set()): { add: T[]; known: number } {
-  const fronts = new Set(there.filter((c) => !mine.has(pairKey(c))).map(frontKey)), pairs = new Set([...there.map(pairKey), ...mine]);
+/** What a new card is held against, as short marks: the fronts of the cards a deck has, and front and back of those this import added. */
+export interface Seen { fronts: Set<string>; pairs: Set<string> }
+
+/** Two sums over the text: long enough that no two cards share a mark, and short enough to keep beside an import. */
+function shortKey(text: string): string {
+  let a = 0x811c9dc5, b = 0x2f0b4a17;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x5bd1e995); b ^= b >>> 13; }
+  return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
+
+/** `there`: the cards the deck has. `mine`: the ids of those this import added before. */
+export function seenIn(there: readonly (Pair & { id?: string })[], mine: ReadonlySet<string> = new Set()): Seen {
+  const seen: Seen = { fronts: new Set(), pairs: new Set() };
+  for (const c of there) if (c.id !== undefined && mine.has(c.id)) seen.pairs.add(shortKey(pairKey(c))); else seen.fronts.add(shortKey(frontKey(c)));
+  return seen;
+}
+
+/** Which of `cards` are new. They are in `seen` from then on. */
+export function freshCards<T extends Pair>(cards: readonly T[], { fronts, pairs }: Seen): { add: T[]; known: number } {
   const add: T[] = [];
   for (const c of cards) {
-    const key = pairKey(c);
-    if (fronts.has(frontKey(c)) || pairs.has(key)) continue;
+    const key = shortKey(pairKey(c));
+    if (fronts.has(shortKey(frontKey(c))) || pairs.has(key)) continue;
     pairs.add(key);
     add.push(c);
   }
@@ -62,7 +78,7 @@ export function planImport(cards: readonly FileCard[], target: Target, decks: re
   let made = 0;
   for (const w of wanted) {
     const { deck, name, shared }: ReturnType<typeof placeFor> = target.to === "deck" ? { deck: target, name: target.name, shared: [] } : placeFor(w.name, decks);
-    const there = (deck && cardsOf.get(deck.id)) ?? [], { add, known } = freshCards(w.cards, [...there, ...shared.flatMap((d) => cardsOf.get(d.id) ?? [])]);
+    const there = (deck && cardsOf.get(deck.id)) ?? [], { add, known } = freshCards(w.cards, seenIn([...there, ...shared.flatMap((d) => cardsOf.get(d.id) ?? [])]));
     plan.known += known;
     if (!add.length) continue;
     if (!deck) made++;

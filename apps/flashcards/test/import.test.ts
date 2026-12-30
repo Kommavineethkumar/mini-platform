@@ -36,6 +36,30 @@ describe("importing in parts", () => {
     expect(await run("flashcards.import.v1", { name: "x again", deck: "D", cards: [{ front: "bank", back: "third" }] })).toEqual({ deck: expect.objectContaining({ created: false }), added: 0, alreadyHere: 1 });
     expect(keys()).toHaveLength(1);
   });
+  it("reads only where the next cards go, not the whole deck again for each part", async () => {
+    let id: string | undefined;
+    const read = () => host.calls.flatMap((c) => (c.op === "getMany" ? (c.args as { keys: string[] }).keys.filter((k) => k.startsWith("cards:")) : [])).length, reads: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const before = read();
+      id = (await run("flashcards.import.v1", { ...(id ? { import: id } : {}), name: "f", deck: "D", cards: pairs(200, i * 200) })).import;
+      reads.push(read() - before);
+    }
+    expect(Math.max(...reads)).toBeLessThanOrEqual(5);
+    // The last part is not full: it leaves no note of what was found behind.
+    expect(await run("flashcards.import.v1", { import: id, name: "f", deck: "D", cards: [...pairs(2, 10), ...pairs(3, 1600)] })).toMatchObject({ added: 3, alreadyHere: 2 });
+    expect(host.kv.has("import-seen")).toBe(false);
+    expect(await cards("D")).toHaveLength(1603);
+  });
+  it("sees what was added, changed and deleted in the deck between two parts", async () => {
+    await run("flashcards.cards.add.v1", { deck: "D", front: "old", back: "o" });
+    const a = await run("flashcards.import.v1", { name: "f", deck: "D", cards: pairs(200) }), [old, one] = await cards("D");
+    await run("flashcards.cards.add.v1", { deck: "D", front: "front 300", back: "mine" });
+    await run("flashcards.cards.update.v1", { deck: "D", card: old?.id ?? "", front: "front 301" });
+    await run("flashcards.cards.delete.v1", { deck: "D", cards: [one?.id ?? ""] });
+    const b = await run("flashcards.import.v1", { import: a.import, name: "f", deck: "D", cards: [...pairs(199, 201), { front: "old", back: "o" }] });
+    expect(b).toMatchObject({ added: 198, alreadyHere: 2 });
+    expect(await run("flashcards.import.v1", { import: a.import, name: "f", deck: "D", cards: pairs(1) })).toMatchObject({ added: 1 });
+  });
   it("leaves what was changed, practised, moved or deleted since", async () => {
     const r = await run("flashcards.import.v1", { name: "f.csv", deck: "D", cards: pairs(6) }), [a, b, c, d] = await cards("D");
     if (!a || !b || !c || !d) throw new Error("no cards");

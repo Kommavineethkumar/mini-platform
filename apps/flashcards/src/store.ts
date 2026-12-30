@@ -90,8 +90,8 @@ export interface Want {
 /** Other values that change together with the decks, by key. Set one to write it, to undefined to delete it. */
 export type Beside = Record<string, unknown>;
 
-/** Change one or more decks in one go. `change` works on the books in the order of `wants` and may run again. */
-export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], change: (books: Book[], beside: Beside) => T, besideKeys: string[] = []): Promise<T> {
+/** Change one or more decks in one go. `change` works on the books in the order of `wants` and may run again. `at`: when the decks will say they were changed. */
+export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], change: (books: Book[], beside: Beside, at: number) => T, besideKeys: string[] = []): Promise<T> {
   for (let attempt = 0; attempt < TRIES; attempt++) {
     const checks: Record<string, Check> = {};
     const books: Book[] = [], reads: Read[] = [];
@@ -115,7 +115,7 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
       books.push(read.book);
     }
     const kept = besideKeys.length ? (await ctx.cap<{ values: Beside }>("storage.kv", "getMany", { keys: besideKeys })).values : {}, beside = { ...kept };
-    const result = change(books, beside);
+    const at = Date.now(), result = change(books, beside, at);
     const other = besideKeys.filter((k) => JSON.stringify(beside[k]) !== JSON.stringify(kept[k]));
     if (!other.length && books.every((b, i) => !b.touched.size && JSON.stringify(b.deck) === was[i])) return result;
     const entries: Record<string, unknown> = {}, deleteKeys: string[] = [];
@@ -126,7 +126,7 @@ export async function editBooks<T>(ctx: WorkerCtx, wants: readonly Want[], chang
       const full = new Map([...touched].map((n) => [n, [...(chunks.get(n) ?? []), ...(odd.get(n) ?? [])]]));
       // A chunk that keeps a card nobody can read is as full as it is, and is not begun again.
       for (const n of odd.keys()) if (touched.has(n)) deck.chunks = [...deck.chunks.filter(([c]) => c !== n), [n, full.get(n)?.length ?? 0]];
-      entries[DECK + deck.id] = { ...deck, changedAt: Date.now() };
+      entries[DECK + deck.id] = { ...deck, changedAt: at };
       for (const [n, cards] of full) {
         if (cards.length) entries[chunkKey(deck.id, n)] = { v: 1, cards };
         else deleteKeys.push(chunkKey(deck.id, n));
