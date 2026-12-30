@@ -2864,7 +2864,22 @@ export class AgentStore {
       await this.kv.delete?.(K.draft(convId));
       return;
     }
-    await this.kv.set(K.draft(convId), text.slice(0, MAX_DRAFT_CHARS));
+    await this.keepForChat(convId, K.draft(convId), text.slice(0, MAX_DRAFT_CHARS));
+  }
+
+  /** The saved copy of a message of this chat that did not go through. */
+  async setFailedSend(convId: string, message: unknown): Promise<void> {
+    await this.keepForChat(convId, K.failedSend(convId), message);
+  }
+
+  /**
+   * Keep `value` beside chat `convId`. A window still open on a chat deleted in another one goes on typing in it: what it saves
+   * would outlast the chat with nothing left to delete it by. The chat's tombstone is read after the write, so whichever of the
+   * two came first, the value goes.
+   */
+  private async keepForChat(convId: string, key: string, value: unknown): Promise<void> {
+    await this.kv.set(key, value);
+    if (await this.isDeleted(convId)) await this.kv.delete?.(key);
   }
 
   /** Several chats with the runs in them, for a search that shows the messages themselves. One that is gone is left out. */

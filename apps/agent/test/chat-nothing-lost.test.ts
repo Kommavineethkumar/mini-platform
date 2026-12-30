@@ -187,3 +187,18 @@ it("a starter, a template or Continue pressed twice at once goes out once", asyn
   await c.session.idle();
   expect(requests).toHaveLength(4);
 });
+
+it("a window still open on a chat deleted in another one leaves nothing of it behind", async () => {
+  const a = await chat();
+  const b = await view(a.kv);
+  await b.c.open(a.id);
+  await a.c.remove(a.id);
+  b.c.saveDraft(a.id, "typed after it was gone");
+  await b.c.flushDrafts();
+  await b.c.send("typed after it was gone", { fromDraft: true });
+  await b.c.session.idle();
+  await b.c.flushDrafts();
+  expect(b.requests).toHaveLength(0);
+  // (Which chat was last in front is only a pointer, and the next start forgets one that leads nowhere.)
+  expect([...a.kv].filter(([key]) => !key.startsWith("ui:lastConversation")).filter(([key, v]) => `${key} ${JSON.stringify(v)}`.includes(a.id) || JSON.stringify(v)?.includes("typed after it was gone")).map(([key]) => key)).toEqual([]);
+});

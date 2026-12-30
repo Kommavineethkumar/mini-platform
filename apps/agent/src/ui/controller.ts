@@ -1103,7 +1103,7 @@ export class Controller {
         // A bot's journaled message is the journal's to settle: what is shown is read from it, never assumed.
         if (q.id.startsWith("out_")) { await this.showJournal(id); return; }
         if (this.state.conv?.id === id) this.set({ failedSend: q });
-        await this.platform.store.set(K.failedSend(id), q);
+        await this.store.setFailedSend(id, q);
       },
       async (q, id, runId) => {
         if (!id || !q.id.startsWith("out_")) return;
