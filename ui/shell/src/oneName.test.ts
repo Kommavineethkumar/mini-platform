@@ -56,5 +56,5 @@ describe("one name for one thing", () => {
     const found = ["ui/shell/src", "ui/kit/src", "sdk/types", "apps"].flatMap((dir) => filesUnder(join(REPO, dir))).flatMap((file) =>
       readFileSync(file, "utf8").split("\n").flatMap((line, i) => { const why = retiredName(line); return why ? [`${relative(REPO, file)}:${i + 1} ${why}`] : []; }));
     expect(found).toEqual([]);
-  });
+  }, 60_000); // it reads some thousands of files, which takes a busy computer longer than the usual five seconds
 });
