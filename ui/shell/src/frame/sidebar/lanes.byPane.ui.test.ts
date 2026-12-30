@@ -80,6 +80,15 @@ describe("By pane in the Rooms sidebar", () => {
     expect(root.querySelector(".rm-plane")).toBeNull();
   });
 
+  it("is not offered in a room of one pane, which has nothing to split", () => {
+    labLanes.value = true;
+    layout.value = { mode: 1, items: [v("b", B)] };
+    saveAsRoom({ name: "Write" });
+    draw();
+    expect(root.querySelector(".rm-lanes-tgl")).not.toBeNull();
+    expect(root.querySelector(".rm-panes-tgl")).toBeNull();
+  });
+
   it("splits the room into a lane per pane, zips them into one timeline marked by pane, and goes back to the list", () => {
     labLanes.value = true;
     saveAsRoom({ name: "Write" });
