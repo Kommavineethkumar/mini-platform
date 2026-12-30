@@ -332,7 +332,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reflow ul, .reflow ol { margin: 0 0 1em; padding-inline-start: 1.4em; }
 .reflow ol { padding-inline-start: calc(var(--digits, 1) * 1ch + 1.2em); } /* style-ok: as wide as the list's own numbers, in the text's size */
 .reflow li { margin: .2em 0; }
-.reflow blockquote { margin: 1em 0; padding: .1em 0; padding-inline-start: 1em; border-inline-start: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
+.reflow blockquote { margin: 1em 0; padding: .1em 0; padding-inline-start: 1em; border-inline-start: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; } /* style-ok: in em, so it grows with the size of the text being read */
 .reflow pre { margin: 1em 0; padding: .8em 1em; overflow: auto; border-radius: var(--r-md); background: var(--code-bg); font: .8em/1.5 var(--mono); hyphens: none; tab-size: 2; }
 .reflow pre code { font: inherit; white-space: pre; }
 .reflow .eq { margin: 1em 0; text-align: center; font-family: "STIX Two Text", "Cambria Math", serif; font-style: italic; overflow-x: auto; }
