@@ -336,7 +336,8 @@ const moves = (old: Shape, now: Shape) => {
   const a = boxed(old), b = boxed(now);
   // A connector or a hidden element has no place of its own: it moves only by becoming, or ceasing to be, a box or another kind.
   if (!a || !b) return a !== b || old.kind !== now.kind;
-  return a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.rot !== b.rot || clipping(a) !== clipping(b);
+  // Another kind has another outline, and a line held to it ends on that outline (connector.ts `sideAnchor`).
+  return a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.rot !== b.rot || a.kind !== b.kind || clipping(a) !== clipping(b);
 };
 /** Whether a box is a frame that clips what it holds. Only a frame does: the field on any other kind means nothing. */
 const clipping = (s: BoxShape): boolean => s.kind === "frame" && s.clip === true;
@@ -867,8 +868,9 @@ export class Layout implements World {
       }
       // If tree changed (e.g. a frame was deleted/reparented), ensure any shape whose effective parent changed is also re-placed.
       if (tree !== was) {
+        const already = new Set(dirty);
         for (const [id, p] of tree.parents) {
-          if (was.parents.get(id) !== p && !dirty.includes(id)) {
+          if (was.parents.get(id) !== p && !already.has(id)) {
             const s = doc.get(id);
             if (s && isConnector(s)) {
               this.indexConnector(id, s, p);
