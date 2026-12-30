@@ -321,3 +321,15 @@ it("finds no conflict where another pane or the Agent wrote the very text that i
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await flush();
   expect(root.textContent).not.toContain("changed on disk");
 });
+
+it("keeps this pane's unsaved text once the other pane, whose draft was in its place, has saved the file", async () => {
+  await open("notes.txt");
+  const key = "mini.editor.fileDraft.v2:notes.txt";
+  host.kv[key] = { text: "one\nother pane", mtime: 1, at: 1 }; // typed there first
+  await type("mine"); await wait(800);
+  expect((host.kv[key] as { text: string }).text).toBe("one\nother pane");
+  expect(root.textContent).toContain("Could not save a recovery draft");
+  delete host.kv[key]; outside("notes.txt", "one\nother pane"); await back(); await wait(800);
+  expect((host.kv[key] as { text?: string } | undefined)?.text).toBe("one\nmine");
+  expect(root.textContent).not.toContain("Could not save a recovery draft");
+});

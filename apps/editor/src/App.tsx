@@ -1604,7 +1604,9 @@ export function App() {
     if (seq !== contextSeq.current || !now) return;
     const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
     if (what === "same") { if (mtime !== now.mtime || undone(now)) patchTab(path, { mtime, ...(undone(now) ? { external: false } : {}) }); }
-    else if (what === "changed") { const ours = saves.current.has(path) ? undefined : oursOn(path, text); if (ours) heldAs(path, ours, text, mtime); else patchTab(path, { external: true, mtime }); }
+    else if (what === "changed") { const ours = saves.current.has(path) ? undefined : oursOn(path, text); if (ours) heldAs(path, ours, text, mtime);
+      // Another pane that saved it had its own draft under this name until now: this one's is kept again.
+      else { patchTab(path, { external: true, mtime }); const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } }
     else await reload(path, true);
   }, [patchTab, reload]);
 
