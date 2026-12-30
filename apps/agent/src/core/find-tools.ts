@@ -157,13 +157,31 @@ export function askedFor(input: unknown): string[] {
   return [...new Set(all.filter((q): q is string => typeof q === "string").map((q) => q.trim()).filter(Boolean))].slice(0, QUERIES_MAX);
 }
 
-/** The best actions for each query, together at most `FIND_TOOLS_MAX`: the first choice of every query, then every second choice. */
-export function findAll(offered: readonly ActionInfo[], queries: readonly string[], limit?: number): ActionInfo[] {
+/** How many of the tools a search loads come from the person's request, how much of it is read, and the fewest words it needs. */
+const FROM_REQUEST = 2;
+const REQUEST_CHARS = 400;
+const REQUEST_WORDS_MIN = 3;
+
+function bestOfEach(offered: readonly ActionInfo[], queries: readonly string[], limit?: number): ActionInfo[] {
   if (queries.length < 2) return findTools(offered, queries[0] ?? "", limit);
   const lists = queries.map((q) => findTools(offered, q, limit ?? EACH_OF_SEVERAL));
   const found = new Set<ActionInfo>();
   for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i] && found.size < FIND_TOOLS_MAX) found.add(l[i]);
   return [...found];
+}
+
+/**
+ * The best actions for each query, together at most `FIND_TOOLS_MAX`: the first choice of every query, then every second choice.
+ * The last places go to what the person's own `request` finds: a model often searches for a step it guessed at, while the
+ * person named the thing. As many tools load as without it, and the first choice of every query stays (test/tool-search).
+ */
+export function findAll(offered: readonly ActionInfo[], queries: readonly string[], limit?: number, request = ""): ActionInfo[] {
+  const found = bestOfEach(offered, queries, limit);
+  const said = request.slice(0, REQUEST_CHARS);
+  // "Yes, go on" names nothing to look for.
+  if (found.length <= queries.length || new Set(words(said)).size < REQUEST_WORDS_MIN) return found;
+  const kept = found.slice(0, Math.max(queries.length, found.length - FROM_REQUEST));
+  return [...new Set([...kept, ...findTools(offered, said, FROM_REQUEST), ...found])].slice(0, found.length);
 }
 
 /** Load exactly these actions into `tools`, leaving the rest of their app out. Returns the names that are new. */

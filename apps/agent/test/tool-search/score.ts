@@ -2,14 +2,18 @@
 // `asked.json` (30 December 2026): for actions drawn at random, a local model (Muse Glimmer 1.5) wrote an everyday request.
 // It then got that request as Mini really sends one, with Mini's own system prompt and tools, and `queries` is what it
 // searched for. Even entries were looked at while the search was being worked on; odd ones are held back.
-// `asked-unread.json` is a second set, made the same way for 120 other actions and not scored by anyone yet: keep it for
-// the last check of the next change to the search. Tried on 30 December 2026 and left out: naming 20 close matches beside
-// the tools loaded. The right tool was then in view for 81% of requests and not 57%, but over 19 of them, most of them
-// ones the search had missed, the model called it in 4 and not 3, for 6% to 12% more input.
+// `asked-second.json` is a second set, made the same way for 120 other actions. It was read once, on 30 December 2026, to
+// check that the person's own words belong in the search: 58% got their tool before and 77% after, 7.8 tools a search both
+// times. All three sets have now been read, so the next change to the search needs new requests for its last check.
+// Through the real loop, on the 20 of those requests where the two searches differ, the model called the right tool in
+// 9 and not 6, for 7% less input.
+// Tried and left out: naming 20 close matches beside the tools loaded. The right tool was then in view for 81% of requests
+// and not 57%, but over 19 of them the model called it in 4 and not 3, for 6% to 12% more input.
 import { findAll } from "../../src/core/find-tools";
 import { filterActions } from "../../src/core/tools";
 import type { ActionInfo } from "../../src/core/types";
 import { realActions } from "../harness-eval/cost-eval";
+import second from "./asked-second.json";
 import asked from "./asked.json";
 
 export interface Asked { id: string; request: string; queries: string[] }
@@ -17,6 +21,7 @@ export interface Asked { id: string; request: string; queries: string[] }
 const searched = (half: number): Asked[] => asked.filter((a, i) => i % 2 === half && a.queries.length > 0);
 export const TUNING = searched(0);
 export const HELD_BACK = searched(1);
+export const SECOND: Asked[] = second.filter((a) => a.queries.length > 0);
 
 export interface Score { of: number; tool: number; app: number; loaded: number; misses: { asked: Asked; found: string[] }[] }
 /** Percent of `set` that got its tool, and any tool of its app; and how many tools a search loads. A miss may still have loaded one that does. */
@@ -26,7 +31,7 @@ export function score(set: readonly Asked[], find: typeof findAll = findAll, all
   const misses: Score["misses"] = [];
   let app = 0, loaded = 0;
   for (const a of there) {
-    const found = find(all, a.queries);
+    const found = find(all, a.queries, undefined, a.request);
     loaded += found.length;
     if (!found.some((f) => f.id === a.id)) misses.push({ asked: a, found: found.map((f) => f.id) });
     if (found.some((f) => f.appId === appOf.get(a.id))) app++;

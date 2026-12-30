@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../src/core/compact";
-import { activateActions, findTools, foundWords } from "../src/core/find-tools";
+import { activateActions, findAll, findTools, foundWords } from "../src/core/find-tools";
 import { actionNamespace, buildTools, initialActiveTools, letGoOfTools } from "../src/core/tools";
 import { realActions } from "./harness-eval/cost-eval";
 
@@ -208,5 +208,22 @@ describe("find_tools", () => {
     expect(ids("rename a Builder project")).toContain("builder.app.rename.v1");
     expect(ids("list what Builder can make")).toContain("builder.capabilities.list.v1");
     expect(ids("Builder capabilities and presets")).toContain("builder.capabilities.list.v1");
+  });
+
+  it("gives its last places to what the person's own words find, and loads no more tools for it", () => {
+    const ids = (queries: string[], request?: string) => findAll(offered, queries, undefined, request).map((a) => a.id);
+    const queries = ["list notes", "search files"], before = ids(queries), after = ids(queries, "Take a screenshot of the web page for me");
+    expect(before).not.toContain("browser.screenshot.v1");
+    expect(after).toContain("browser.screenshot.v1");
+    expect(after).toHaveLength(before.length);
+    // The first choice of every search stays.
+    expect(after.slice(0, queries.length)).toEqual(before.slice(0, queries.length));
+  });
+
+  it("leaves a search alone when it names one tool, or the person said nothing to look for", () => {
+    const ids = (queries: string[], request?: string) => findAll(offered, queries, undefined, request).map((a) => a.id);
+    expect(ids(["notes.create.v1"], "Take a screenshot of the web page for me")).toEqual(["notes.create.v1"]);
+    expect(ids(["list notes"], "Yes, go on")).toEqual(ids(["list notes"]));
+    expect(ids(["zzqx"], "Take a screenshot of the web page for me")).toEqual([]);
   });
 });

@@ -2745,7 +2745,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       if (!progressive) return res("Every tool is loaded already.", true);
       if (!queries.length) return res("queries is required: a few words about each thing you want to do.", true);
       const limit = isPlain(tu.input) && typeof tu.input.limit === "number" ? tu.input.limit : undefined;
-      const found = findAll(offered, queries, limit);
+      const found = findAll(offered, queries, limit, input.resume?.prompt ?? input.text);
       const told = guidesFor([...activeActionIds]);
       const loaded = activateActions(found, allTools, tools, activeActionIds);
       if (loaded.length) {
