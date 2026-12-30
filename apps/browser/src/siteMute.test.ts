@@ -8,6 +8,9 @@ const KEY = "browser.siteMute";
 const store = new Map<string, unknown>();
 let workspace = "w1";
 const contextHandlers = new Set<() => void>();
+const storageHandlers = new Set<(e: unknown) => void>();
+/** Another Browser window keeps other rules. */
+const elsewhere = (next: unknown) => { store.set(scoped(KEY), next); for (const fn of [...storageHandlers]) fn({ appId: "dev.mini.browser", workspace, key: KEY }); };
 let afterRead: (() => void) | undefined;
 let failRead = false;
 /** Tab saves (any key but the site rules) are refused by the host. */
@@ -37,7 +40,9 @@ vi.mock("./mini", () => ({
   mini: {
     get context() { return { workspace }; },
     handle: (a: string, f: (i: unknown) => Promise<unknown>) => { handlers.set(a, f); },
+    app: { id: "dev.mini.browser" },
     on: (event: string, fn: () => void) => {
+      if (event === "storage.changed") { storageHandlers.add(fn); return () => { storageHandlers.delete(fn); }; }
       if (event !== "context") return () => {};
       contextHandlers.add(fn);
       return () => { contextHandlers.delete(fn); };
@@ -612,4 +617,18 @@ describe("the sidebar's use of site mute", () => {
     expect(rules()).toBeUndefined();
     expect(mutedOf("p")).toBeUndefined();
   });
+});
+
+it("a site muted or unmuted in another window counts here too, for the tabs that open next", async () => {
+  await start();
+  await open("x", "https://video.example/1");
+  await M.setSiteMute("x", true);
+  elsewhere({});
+  await tick();
+  await open("y", "https://video.example/2");
+  expect(mutedOf("y")).toBeFalsy();
+  elsewhere(M.withSiteMute({}, "https://radio.example/", true));
+  await tick();
+  await open("z", "https://radio.example/");
+  expect(mutedOf("z")).toBe(true);
 });

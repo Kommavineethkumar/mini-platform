@@ -172,6 +172,10 @@ export function startSiteMute(): () => void {
     if (todo.length) void dispatch(...todo).catch(() => {});
   });
   const stopContext = mini.on?.("context", () => { void load(); }) ?? (() => {});
+  // A site muted or unmuted in another window counts for the tabs that open next in this one.
+  const stopStored = mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
+    if (e.key === KV.siteMute && e.appId === mini.app?.id && e.workspace === ws && ready.peek()) void loadSiteMutes();
+  }) ?? (() => {});
   void load(true);
-  return () => { live = false; round++; stopEffect(); stopContext(); };
+  return () => { live = false; round++; stopEffect(); stopContext(); stopStored(); };
 }
