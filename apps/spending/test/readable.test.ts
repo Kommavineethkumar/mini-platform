@@ -13,3 +13,8 @@ it("writes a long name under itself instead of cutting it, with larger text or i
   const name = /\.row-name \{([^}]*)\}/.exec(css)?.[1] ?? "";
   expect(name).toContain("line-clamp: 3"); expect(name).not.toContain("nowrap");
 });
+
+it("leaves the mark behind the chosen tab to the kit, which calls it “bar” too", () => {
+  const css = readFileSync(fileURLToPath(new URL("../src/styles.css", import.meta.url)), "utf8");
+  expect(css.match(/(?<!\.bars )\.bar(?![\w-])/g)).toBeNull();
+});

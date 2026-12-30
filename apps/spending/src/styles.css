@@ -67,17 +67,17 @@ body { overflow: hidden; }
 .to-come li[data-late] .to-come-day { color: var(--warn-ink); }
 
 .bars { display: grid; margin-inline: calc(-1 * var(--sp-2)); margin-top: var(--sp-2); }
-.bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-2); width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
-.bar > .track { grid-column: 1 / -1; margin-top: var(--sp-05); }
-.bar > .track > span { min-width: 2px; background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
-:is(.limit, .bar)[data-over] > .track > span { background: var(--warn); }
+.bars .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-2); width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh-tight); text-align: start; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.bars .bar > .track { grid-column: 1 / -1; margin-top: var(--sp-05); }
+.bars .bar > .track > span { min-width: 2px; background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
+:is(.limit, .bars .bar)[data-over] > .track > span { background: var(--warn); }
 /* A kind can have that amber as its own colour, so what is over is said in it too. */
-.limit[data-over] .side-line, .bar[data-over] .bar-limit { color: var(--warn-ink); }
+.limit[data-over] .side-line, .bars .bar[data-over] .bar-limit { color: var(--warn-ink); }
 .bar-limit { grid-column: 1 / -1; margin-top: var(--sp-05); font-size: var(--fs-sm); }
-.bar:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
-.bar[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.bar[aria-pressed="true"] .bar-name { font-weight: var(--fw-semibold); }
-.bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.bars .bar:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
+.bars .bar[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.bars .bar[aria-pressed="true"] .bar-name { font-weight: var(--fw-semibold); }
+.bars .bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* ---------------------------------------------------------------- entries */
 .list { min-width: 0; }
@@ -157,6 +157,6 @@ body { overflow: hidden; }
   .day > ul { border: 1px solid CanvasText; }
   .track { border: 1px solid CanvasText; }
   .track > span { background: CanvasText; forced-color-adjust: none; }
-  .bar[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .bars .bar[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .entry-panel { border: 1px solid CanvasText; }
 }
