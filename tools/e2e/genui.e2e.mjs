@@ -199,6 +199,8 @@ try {
     trace(`http ${sent}`);
     if (r.status() === 404 && /"action":"editor\.read\.v1","input":\{"path":"(AGENTS\.md|CLAUDE\.md|\.mini\/AGENT\.md|\.mini\/hooks\.json)"\}/.test(sent)) return;
     const answer = await r.text().catch(() => "");
+    // Builder's start page asks which websites a new app could read from. This Mini has no Browser, and says so.
+    if (r.status() === 422 && /^422 POST \/api\/v1\/cap\/web\.data\/list /.test(sent) && /"no_browser"/.test(answer)) return;
     note("http", `${sent} -> ${answer.slice(0, 300)}`);
   });
   page.on("pageerror", (e) => note("page", e.message));
@@ -510,25 +512,32 @@ try {
     // The counters are written through the host's own route, the one the shell calls on a press; no press is driven here.
     const steps = [["dev.mini.focus", "focus.session.start.v1"], ["dev.mini.notes", "notes.create.v1"], ["dev.mini.notes", "notes.search.v1"]];
     for (const [app, action] of steps) for (let i = 0; i < 5; i++) assert.equal((await api("POST", "usage/record", { app, action })).recorded, true, "the host counted the press");
-    const sentence = "A small app with a button for each of these: Session start (Focus), Create a note (Notes) and Search notes (Notes)";
+    const sentence = "A small app with a button for each of these: Start a focus block (Focus), Create a note (Notes) and Search notes (Notes)";
     const draftsBefore = await builderDrafts();
     const before = await savedDraft();
     await page.reload();
     await page.locator('.sb-foot button[aria-label="Settings"]').waitFor();
     const dash = await openApp("Dashboard");
+    // While the Dashboard still shows a new person's first steps, its suggestions wait behind one button.
+    const waiting = dash.getByRole("button", { name: /^Show \d+ suggestions?$/ }), shelf = dash.locator('[data-testid="suggested-shelf"]');
+    await waiting.or(shelf).first().waitFor({ timeout: 30000 });
+    if (await waiting.count()) await waiting.click();
     const build = dash.locator('[data-testid="suggested-shelf"] article[data-suggestion][aria-label^="Suggested: a small app for this"]');
     await build.first().waitFor({ timeout: 30000 });
     trace("suggest, the card:", JSON.stringify(await build.first().getAttribute("aria-label")), JSON.stringify(((await build.first().textContent()) ?? "").replace(/\s+/g, " ")));
     assert.match(await build.first().getAttribute("aria-label"), /a small app for this/);
     await snap(page, "genui-suggestion-card");
+    const askedBefore = model.calls.length;
     await build.first().getByRole("button", { name: "Build one", exact: true }).click();
-    const box = builder.locator('section[aria-label="Rapid"] #rp-in');
+    // With a model at hand Builder opens on its start page, and the sentence waits in the one box there.
+    const box = builder.getByRole("textbox", { name: "Describe your app" });
     await box.waitFor();
-    assert.equal(await box.inputValue(), sentence, "the sentence is in Rapid's box");
+    assert.equal(await box.inputValue(), sentence, "the sentence is in the box");
     await delay(1000);
     assert.equal(await builder.locator("li.rp-take").count(), 0, "no take was made by itself");
     assert.equal((await builderDrafts()).length, draftsBefore.length, "no draft was added");
     assert.deepEqual(await savedDraft(), before, "the draft in hand is unchanged");
+    assert.equal(model.calls.length, askedBefore, "the model was not asked by itself");
     await snap(page, "genui-suggestion-prefill");
   });
 } finally {
