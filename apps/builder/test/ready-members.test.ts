@@ -91,3 +91,47 @@ it("asks the members for a new term, whoever paid the one before", () => club(as
   expect(p.text()).toContain("1 to pay for Summer");
   expect(p.list().find((l) => l.includes("Winter"))).toContain("1 of 1 paid");
 }));
+
+// What came in was worked out from the fee of today: half a fee from this term on turned the terms before it into half as well.
+it("leaves what came in as it was when a fee changes later", () => club(async (p) => {
+  const cameIn = async (term: string) => { await p.press("Terms"); await p.press(term); return /Came in\D*(\d+)/.exec(p.text())?.[1]; };
+  expect(await cameIn("Autumn term")).toBe("180");
+  await p.press("Members");
+  await p.press("Zoya Rahman");
+  await p.press("Edit");
+  p.type("ownFee", "10");
+  await p.save();
+  expect(await cameIn("Autumn term")).toBe("180");
+  await p.press("Edit");
+  p.type("fee", "90");
+  await p.save();
+  expect(await cameIn("Autumn term")).toBe("180");
+  // The next payment is what she pays now, and stands on her page.
+  await p.press("Fees");
+  await p.tick("Zoya Rahman");
+  expect(p.said()).toContain("Not paid: Zoya Rahman");
+  expect(await cameIn("Spring term")).toBe("40");
+  await p.press("Fees");
+  await p.tick("Zoya Rahman");
+  expect(await cameIn("Spring term")).toBe("50");
+  // A wrong tick is taken back with Undo, the payment too.
+  await p.press("Fees");
+  await p.tick("Oskar Lind");
+  await p.press("Undo");
+  expect(await cameIn("Spring term")).toBe("50");
+}));
+
+it("takes a payment of another amount on the member's page", () => club(async (p) => {
+  await p.press("Terms"); await p.press("New term"); p.type("name", "Winter"); p.type("starts", "2020-01-06"); p.type("fee", "30"); await p.save();
+  await p.press("Members"); await p.press("New member"); p.type("name", "Ida Moss"); p.type("joined", "2020-01-10"); await p.save();
+  await p.press("Ida Moss");
+  await p.press("Add payment");
+  p.type("amount", "25");
+  await p.save();
+  expect(p.text()).toMatch(/Has paid forWinter/);
+  expect(p.list().join("|")).toMatch(/Winter.*25/);
+  await p.press("Terms");
+  await p.press("Winter");
+  expect(p.text()).toMatch(/Came in\D*25/);
+  expect(p.list().join("|")).toMatch(/Ida Moss.*25/);
+}));

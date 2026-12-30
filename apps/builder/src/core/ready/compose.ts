@@ -222,7 +222,7 @@ function usesOf(spec: ReadySpec, tables: readonly TableSpec[], own: string): Set
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.notes))) uses.add("notes");
   if (spec.reminders) uses.add("remind");
   if (tables.some((t) => t.rules)) uses.add("why");
-  for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); if (show.tickOn) uses.add("tickon"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
+  for (const show of Object.values(spec.show)) { if (show.tick || show.done) uses.add("tick"); if (show.tickOn) uses.add("tickon"); if (show.ticks) uses.add("ticks"); for (const k of ["bar", "steps"] as const) if (show[k]) uses.add(k); }
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.every))) uses.add("every");
   if (Object.values(spec.pages).some((p) => p.lists?.some((l) => l.start))) uses.add("start");
   if (spec.own) uses.add("own");

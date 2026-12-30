@@ -96,6 +96,8 @@ export interface ReadyShow {
   done?: Js;
   /** What ticking a record changes, with the word for it ("Done"). */
   tick?: Js;
+  /** `tick` does the whole step by itself, with its Undo: what a tick means is kept in another table (a payment). */
+  ticks?: boolean;
   tickWord?: string;
   /** The one view where the box stands, when ticking makes no sense in the others (who is here, at the door). */
   tickOn?: string;

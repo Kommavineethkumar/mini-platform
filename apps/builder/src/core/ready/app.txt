@@ -114,6 +114,9 @@ function remove(table, id) {
   }, Object.values(PAGES).flatMap((p) => p.lists || [])/*#stays*/.filter((l) => !l.stays)/*#end*/.map((l) => [l.table, l.by]));
 }
 function tick(table, r) {
+//#ticks
+  if (SHOW[table].ticks) return SHOW[table].tick(r);
+//#end
   const { done: over, tick: next, tickWord } = SHOW[table], was = over(r), values = next(r), check = CHECK[table], wrong = check && !check(r, r.id) && check({ ...r, ...values }, r.id);
   if (wrong) { draw(); return undoToast(wrong); }
   const done = [[TABLES[table].get(r.id), change(table, r.id, values)]];
