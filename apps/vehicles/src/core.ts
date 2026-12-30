@@ -118,6 +118,9 @@ function costOf(v: unknown, currency: string): number {
   return kept;
 }
 
+/** A cost from before the vehicle's currency was changed can have more decimals than the new one has. It stays while nobody gives another. */
+const costGiven = (x: unknown, was: number | undefined, currency: string): number => (was !== undefined && x === toDecimal(was) ? was : costOf(x, currency));
+
 /** What was given laid over what was there. What `without` names is taken away. */
 function over(was: Given | undefined, i: Given): Given {
   const out: Given = { ...was };
@@ -143,14 +146,14 @@ export function makeFill(i: Given, was: Fill | undefined, id: string, at: number
   if (!given(x.odometer)) throw problem("Give what the odometer shows, like 23410.");
   const unit = FUEL_WORDS[v.fuel];
   if (!isNumber(x.amount) || x.amount === 0) throw problem(`Give how much went in, in ${v.fuel === "l" || v.fuel === "gal" ? unit.many.toLowerCase() : unit.unit}, like 32.5.`);
-  return { v: 1, id: was?.id ?? id, day: dayOf(x.day ?? today, today, false), odometer: odometerOf(x.odometer), amount: x.amount, ...(given(x.cost) ? { cost: costOf(x.cost, v.currency) } : {}), full: x.full !== false, ...(x.missed === true ? { missed: true } : {}), at: was?.at ?? at };
+  return { v: 1, id: was?.id ?? id, day: dayOf(x.day ?? today, today, false), odometer: odometerOf(x.odometer), amount: x.amount, ...(given(x.cost) ? { cost: costGiven(x.cost, was?.cost, v.currency) } : {}), full: x.full !== false, ...(x.missed === true ? { missed: true } : {}), at: was?.at ?? at };
 }
 export function makeWork(i: Given, was: Work | undefined, id: string, at: number, today: string, v: Vehicle): Work {
   const x = over(asGiven(was), i), note = typeof x.note === "string" ? x.note.trim() : "";
   if (note.length > NOTE_MAX) throw problem(`That note is too long. Use up to ${NOTE_MAX} letters.`);
   return {
     v: 1, id: was?.id ?? id, what: named(x.what, "Say what was done, like Service or Tyres."), day: dayOf(x.day ?? today, today, false),
-    ...(given(x.odometer) ? { odometer: odometerOf(x.odometer) } : {}), ...(given(x.cost) ? { cost: costOf(x.cost, v.currency) } : {}), ...(note ? { note } : {}), at: was?.at ?? at,
+    ...(given(x.odometer) ? { odometer: odometerOf(x.odometer) } : {}), ...(given(x.cost) ? { cost: costGiven(x.cost, was?.cost, v.currency) } : {}), ...(note ? { note } : {}), at: was?.at ?? at,
   };
 }
 export function makePaper(i: Given, was: Paper | undefined, id: string, at: number, today: string): Paper {

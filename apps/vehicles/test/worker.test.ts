@@ -102,6 +102,14 @@ describe("fill-ups", () => {
     await undo(c);
     expect((await book()).fills[0]).toMatchObject({ amount: 30, cost: 3000, full: true });
   });
+  it("can be corrected after the vehicle's currency was changed to one with fewer decimals", async () => {
+    const { id } = await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 12.55 }), w = await run("vehicles.work.v1", { what: "Wash", cost: 3.25 });
+    await run("vehicles.vehicle.v1", { id: (await book()).vehicle.id, currency: "JPY" });
+    await run("vehicles.fill.v1", { id, amount: 31 });
+    await run("vehicles.work.v1", { id: w.id, what: "Wash and wax", cost: 3.25 });
+    expect(await book()).toMatchObject({ fills: [{ amount: 31, cost: 12.55 }], works: [{ what: "Wash and wax", cost: 3.25 }] });
+    await expect(run("vehicles.fill.v1", { id, cost: 12.5 })).rejects.toThrow("Give the cost as a number, like 1250.");
+  });
   it("does not take back a change that was changed again", async () => {
     const { id } = await run("vehicles.fill.v1", { odometer: 1000, amount: 30 }), first = await run("vehicles.fill.v1", { id, amount: 31 });
     await run("vehicles.fill.v1", { id, amount: 32 });
