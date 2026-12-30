@@ -618,6 +618,12 @@ const retryDelayMs = (e: unknown, attempt: number): number => {
   const asked = e instanceof MiniApiError ? e.retryAfterMs : undefined;
   return Math.min(60_000, Math.max(250, asked ?? 500 * 2 ** attempt));
 };
+/**
+ * JSON without halves of characters. An app that cuts a text at its limit can leave half an emoji at the end, and a host or a portal
+ * refuses a whole request that holds one, with every other change in it. (`JSON.stringify` writes such a half as an escape, and
+ * nothing else; a backslash that somebody typed is two.)
+ */
+const wholeChars = (json: string): string => (json.includes("\\ud") ? json.replace(/(\\\\)|\\ud[89a-f][0-9a-f]{2}/g, (_half, typed: string | undefined) => typed ?? "") : json);
 /** The portal takes no more into this room (its `room is full` answer), as against one change that is too large by itself. */
 const isFull = (e: unknown): boolean => e instanceof MiniApiError && e.status === 413 && isRecord(e.detail) && num(e.detail.maxEntries);
 const FULL_WORDS = "There is no room left here for more. Something has to be removed first.";
@@ -2470,6 +2476,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     let json: string | undefined;
     try { json = JSON.stringify(value); } catch { json = undefined; }
     if (json === undefined) throw new CollabError("collab_invalid", `The value of "${id}" cannot be stored: it must be JSON.`);
+    json = wholeChars(json);
     const size = byteLength(json);
     if (size > maxBytes) throw new CollabError("collab_too_large", `"${id}" is ${size} bytes; the limit for one entry is ${maxBytes}.`, { size, limit: maxBytes });
     return JSON.parse(json) as unknown;

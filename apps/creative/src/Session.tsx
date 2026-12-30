@@ -27,6 +27,7 @@ import { mediaLab, type CardMedia as CardMediaValue } from "./media";
 import { useMediaDrop } from "./mediaDrop";
 import { COMMANDS_TITLE, SessionCommands, useCommandsLab, type SessionKeys } from "./CommandBar";
 import { BRING_LABEL, commandsFor, REACT_TEXT, type CommandCard, type CommandDo, type CommandPerson, type CommandWorld } from "./commands";
+import { cut } from "./cut";
 import { AWARD_TITLE, awardsOf, awardsText, peopleCount, reactionsLab, reactWho, REACT_WIDTH, REACT_LABEL, type Award } from "./reactions";
 import { KeyboardSheet, SHORTCUTS_TITLE, useHelpKey } from "./KeyboardSheet";
 import { recapFileName, saveText } from "./saveFile";
@@ -1140,7 +1141,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
         </>
       ) : (
         <form class="card-edit" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={onEditKey}>
-          <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ base: draft.base, text: v.slice(0, LIMITS.text) })} onEnter={save} />
+          <CardField ariaLabel="Card text" value={draft.text} onInput={(v) => setDraft({ base: draft.base, text: cut(v, LIMITS.text) })} onEnter={save} />
           {away !== undefined && <p class="card-text card-away" role="status">{EDIT_MOVED} {away}.</p>}
           {changed && <p class="card-text" role="alert">This card changed. Copy your draft before cancelling to review the new text: {card.text}</p>}
           <Button size="sm" kind="primary" type="submit" disabled={readonly || changed || draft.text.trim() === ""}>Save</Button>
@@ -1574,14 +1575,14 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
     if (pasting.current) pasting.current = false;
     else if (offer) setOffer(null);
     setLeft(false);
-    setText(v.slice(0, LIMITS.text));
+    setText(cut(v, LIMITS.text));
   };
   const addAll = () => {
     if (!offer) return;
     wrote.current = true;
     const n = pasteGroup(offer.lines.length), rest = offer.lines.slice(n);
     // What is left of a long list stays in the field, and the offer goes on to its next group.
-    const all = rest.join("\n"), left = all.slice(0, LIMITS.text);
+    const all = rest.join("\n"), left = cut(all, LIMITS.text);
     // Undo puts the list back in the field too, offered again, unless something else has been typed there since.
     const back = () => {
       if (!textNow.current || textNow.current.text !== left) return;

@@ -45,6 +45,14 @@ describe("write guards", () => {
     expect(d.sends).toHaveLength(1);
   });
 
+  it("leaves out half a character where a text was cut in the middle of an emoji, and keeps what somebody typed", async () => {
+    const { d, room } = await open();
+    const title = String.raw`\ud83d is an escape, ` + "Launch \u{1F680}\u{1F680}".slice(0, -1);
+    await room.update("c1", { title });
+    expect(room.get("c1")?.value.title).toBe(title.slice(0, -1));
+    expect(JSON.stringify(d.sends)).toContain(JSON.stringify(title.slice(0, -1)));
+  });
+
   it("#6 tryUpdate and tryArrange return {ok: false, error} and do not throw", async () => {
     const { d, room } = await open("guest");
     const r = await room.tryUpdate("c1", { title: "x" });
