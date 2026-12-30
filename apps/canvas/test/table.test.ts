@@ -48,6 +48,16 @@ describe("the stored form", () => {
   });
 });
 
+describe("a column of numbers", () => {
+  it.each(["Rs. 500", "INR 4,000", "₹1,20,000", "1.234,56 €", "−5", "(₩900)", "१२३", "٤٥٦", "1’234", "20%", "5 km"])("stands to the right, and is no heading: %s", (n) => {
+    expect(of([["Item", "Price"], ["Tea", n]]).cols[1]?.align).toBe("right");
+    expect(readsAsHead([["Tea", n], ["Milk", n]])).toBe(false);
+  });
+  it.each(["Q3", "Day 1", "Rs. many", "2024 plan", "12 people", "€", "−"])("is not made of words that hold a digit or a sign: %s", (words) => {
+    expect(of([["Item", "Note"], ["Tea", words]]).cols[1]?.align).toBe("left");
+  });
+});
+
 describe("rows and columns", () => {
   const t = of([["A", "B", "C"], ["1", "2", "3"], ["4", "5", "6"]], false);
   it("are added, moved and taken off, and what they hold goes along", () => {

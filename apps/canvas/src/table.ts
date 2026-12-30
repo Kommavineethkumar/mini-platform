@@ -183,7 +183,8 @@ const places = (n: number, after: string | null, before: string | null): string[
   return out;
 };
 
-const NUMBER = /^[-+(]?\s*[$€£¥₹]?\s*[-+]?\d[\d\s.,]*\s*(?:%|[a-zA-Z]{1,3})?\)?$/;
+// Digits of any script, a money sign on either side or the short name of a currency before it, and the long minus that sheets type.
+const NUMBER = /^[-+(\u2212]?\s*(?:\p{Sc}|(?:Rs\.?|INR|USD|EUR|GBP|CHF|JPY|CNY|AUD|CAD|SGD|AED)(?=[\s\d]))?\s*[-+\u2212]?\p{Nd}[\p{Nd}\s.,'\u2019]*\s*(?:%|\p{Sc}|[a-zA-Z]{1,3})?\)?$/iu;
 /** Whether a cell reads as a number: with a currency, a percent or a short unit too. */
 export const isNumber = (s: string): boolean => NUMBER.test(s.trim());
 
