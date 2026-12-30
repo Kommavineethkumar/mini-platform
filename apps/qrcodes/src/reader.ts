@@ -12,6 +12,17 @@ export function wordsIn(code: Pick<QRCode, "data" | "binaryData">): string {
   if (code.data || !code.binaryData.length) return code.data;
   return new TextDecoder("windows-1252").decode(new Uint8Array(code.binaryData));
 }
+/** Paints the frame around a picture in the lightest colour along the picture's own edge. A code that was cut out to its very edge gets the
+ *  quiet margin it is found by. White would do for most, but beside white a strong pink or green paper looks dark, and the code in it is lost. */
+export function edged(pixels: Uint8ClampedArray, w: number, h: number, edge: number): void {
+  if (edge < 1) return;
+  let light = -1, at = 0;
+  const look = (x: number, y: number) => { const i = 4 * (y * w + x), l = 0.2126 * (pixels[i] ?? 0) + 0.7152 * (pixels[i + 1] ?? 0) + 0.0722 * (pixels[i + 2] ?? 0); if (l > light) { light = l; at = i; } };
+  for (let x = edge; x < w - edge; x++) { look(x, edge); look(x, h - edge - 1); }
+  for (let y = edge; y < h - edge; y++) { look(edge, y); look(w - edge - 1, y); }
+  const paper = pixels.slice(at, at + 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (y >= edge && y < h - edge && x === edge) x = w - edge; pixels.set(paper, 4 * (y * w + x)); }
+}
 /** Lets the window draw and answer between two looks. */
 const rest = () => new Promise((r) => setTimeout(r, 0));
 /** Windows on the picture: all of it, then a smaller one at each place, half over the next. Codes side by side hide each other from a reader that looks at all of them at once. */
@@ -56,10 +67,11 @@ export async function readPicture(image: HTMLImageElement): Promise<string[]> {
     const canvas = document.createElement("canvas"), pen = canvas.getContext("2d", { willReadFrequently: true });
     canvas.width = w + 2 * edge; canvas.height = h + 2 * edge;
     if (!pen) throw new Error("This window could not open the picture.");
-    // White around it: a code that was cut out to its very edge has none of the quiet margin that it is found by.
     pen.imageSmoothingQuality = "high";
     pen.fillStyle = "white"; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(image, edge, edge, w, h);
-    const { data } = pen.getImageData(0, 0, canvas.width, canvas.height), found = await codesIn(data, canvas.width, canvas.height, (d, x, y) => find(d, x, y));
+    const { data } = pen.getImageData(0, 0, canvas.width, canvas.height);
+    edged(data, canvas.width, canvas.height, edge);
+    const found = await codesIn(data, canvas.width, canvas.height, (d, x, y) => find(d, x, y));
     if (found.length > best.length) best = found;
     if (best.length) break;
   }

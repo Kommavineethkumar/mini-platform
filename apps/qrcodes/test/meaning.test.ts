@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { contentOf, type Fields, fieldsFor, type Kind } from "../src/core";
 import { meaningOf } from "../src/meaning";
 import { designOf, MARGIN, styledQr } from "../src/design";
-import { codesIn, SIDES, wordsIn } from "../src/reader";
+import { codesIn, edged, SIDES, wordsIn } from "../src/reader";
 
 const shown = (text: string) => { const m = meaningOf(text); return { title: m.title, facts: Object.fromEntries(m.facts.map((f) => [f.label, f.value])), warnings: m.warnings.join(" ") }; };
 
@@ -83,5 +83,19 @@ describe("finding codes in a picture", () => {
     };
     for (const text of ["https://example.com", "WIFI:T:WPA;S:Home;P:correct horse battery;;", "Grüße, नमस्ते 😀", "y".repeat(110)]) expect(SIDES.some((side) => find(dotted(text, side), side, side)?.data === text), text).toBe(true);
   }, 60_000);
+  it("reads a dark code on strong pink paper, and one that was cut out to its very edge", () => {
+    // White beside strong paper makes the paper look dark, so the frame that is put around a picture takes the picture's own light colour.
+    const paint = (quiet: number, paper: [number, number, number]) => {
+      const { modules, size } = encodeQr("https://example.com/m"), scale = 8, edge = 20, w = (size + 2 * quiet) * scale + 2 * edge, d = new Uint8ClampedArray(w * w * 4).fill(255);
+      for (let y = edge; y < w - edge; y++) for (let x = edge; x < w - edge; x++) d.set(modules[Math.floor((y - edge) / scale) - quiet]?.[Math.floor((x - edge) / scale) - quiet] ? [31, 4, 26] : paper, 4 * (y * w + x));
+      return { d, w, edge };
+    };
+    for (const [quiet, paper] of [[4, [234, 47, 97]], [0, [234, 47, 97]], [0, [255, 255, 255]]] as const) {
+      const { d, w, edge } = paint(quiet, [...paper]);
+      edged(d, w, w, edge);
+      expect([...d.slice(0, 3)]).toEqual([...paper]);
+      expect(find(d, w, w)?.data, `${quiet} ${paper}`).toBe("https://example.com/m");
+    }
+  });
   it("reads the letters of an old maker", () => { expect(wordsIn({ data: "", binaryData: [0x43, 0x61, 0x66, 0xe9] })).toBe("Café"); });
 });
