@@ -80,8 +80,8 @@ describe("tab groups in an overflow shard", () => {
     const expected = rows.map(t => [t.id, t.group]);
     const activeId = rows.at(-1)?.id;
     expect(pairs(before.S)).toEqual(expected);
-    const root = await before.mini.kv.get<TabsState & { shards: number }>(KV.tabs);
-    const shard = await before.mini.kv.get<TabsState>(`${KV.tabs}.shard.1`);
+    const root = await before.mini.kv.get<TabsState & { shards: number; parts: string[] }>(KV.tabs);
+    const shard = await before.mini.kv.get<TabsState>(root?.parts[0] ?? "");
     expect(root).toMatchObject({ groups: [rootGroup, namesake], shards: 1, activeId });
     expect(root?.tabs).toHaveLength(1500);
     expect(shard?.groups).toEqual([]);
@@ -93,7 +93,7 @@ describe("tab groups in an overflow shard", () => {
     expect(pairs(after.S), "exact group membership must survive the shard boundary").toEqual(expected);
     // A later ordinary edit re-reads the saved state before writing. It must not persist flattened memberships.
     await after.S.dispatch({ type: "update", id: rows[0].id, patch: { title: "Fixture retitled" } });
-    const savedAgain = await after.mini.kv.get<TabsState>(`${KV.tabs}.shard.1`);
+    const savedAgain = await after.mini.kv.get<TabsState>((await after.mini.kv.get<{ parts: string[] }>(KV.tabs))?.parts[0] ?? "");
     expect(savedAgain?.groups).toEqual([]);
     expect(savedAgain?.tabs.map(t => [t.id, t.group])).toEqual(expected.slice(1500));
     const reopened = await start();
@@ -130,11 +130,11 @@ it.each(["read refused", "read missing", "incomplete rows"] as const)(
       id: `fixture-overflow-${i}`, url: "mini://newtab", title: `Fixture tab ${i}`, now: i + 1,
     }));
     await before.S.dispatch({ type: "openMany", items: rows, activateLast: true });
-    const shardKey = `${KV.tabs}.shard.1`;
     const ids = rows.map(row => row.id);
     const active = ids.at(-1);
     const get = before.mini.kv.get.bind(before.mini.kv);
-    const storedRoot = await get<TabsState & { shards: number }>(KV.tabs);
+    const storedRoot = await get<TabsState & { shards: number; parts: string[] }>(KV.tabs);
+    const shardKey = storedRoot?.parts[0] ?? "";
     const storedShard = await get<TabsState>(shardKey);
     expect(storedRoot?.tabs).toHaveLength(1500);
     expect(storedRoot?.shards).toBe(1);

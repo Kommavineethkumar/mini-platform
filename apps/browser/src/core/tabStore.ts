@@ -11,6 +11,22 @@ function casUnavailable(error: unknown): boolean {
 
 export const TAB_WRITE_ATTEMPTS = 12;
 
+/** The most parts beside its first that a saved tab list may name. */
+export const TAB_PARTS_MAX = 200;
+
+/**
+ * The storage keys that hold the rest of a tab list too long for one value. The first value names them (`parts`), so a list always
+ * goes with its own parts. A list saved before that only says how many there are (`shards`), under fixed keys.
+ */
+export function tabPartKeys(root: unknown, base: string): string[] {
+  if (!root || typeof root !== "object") return [];
+  const { parts, shards } = root as { parts?: unknown; shards?: unknown };
+  const prefix = `${base}.shard.`;
+  if (Array.isArray(parts)) return parts.filter((k): k is string => typeof k === "string" && k.startsWith(prefix)).slice(0, TAB_PARTS_MAX);
+  const count = typeof shards === "number" ? Math.min(32, Math.max(0, Math.floor(shards))) : 0;
+  return Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`);
+}
+
 /** False means read again and recompute. This includes the first attempt on a host without CAS. */
 export function tabWriter(cap: Cap, set: (key: string, value: unknown) => Promise<unknown>) {
   let legacy = false;

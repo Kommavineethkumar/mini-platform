@@ -9,7 +9,7 @@ import { ABOUT_DEFAULT, ABOUT_MAX, LIST_DEFAULT, LIST_MAX, copiesToSearch, keptA
 import { COPIES_MS, searchCopies } from "./keptCopies";
 import { parseKeptItemInput } from "@mini/sdk/kept";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
-import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { TAB_WRITE_ATTEMPTS, tabPartKeys, tabWriter } from "./core/tabStore";
 import { readAcross, readReceipt, receiveTabs, takeBack } from "./core/across";
 import { mayOpenSources, openSources, readSourcePages } from "./core/noteSources";
 import { dissolveConflict, planGroupEdits, type GroupEdit } from "./core/groupEdit";
@@ -74,10 +74,9 @@ async function readExportTabs(ctx: Ctx): Promise<TabsState | undefined> {
   const count = root?.shards ?? 0;
   if (count === 0) return root;
   const incomplete = () => new Error("Couldn’t read all saved tabs for export.");
-  // The Browser's session reader also bounds overflow reads to 32 shards.
-  if (!root || !Array.isArray(root.tabs) || !Number.isInteger(count) || count < 1 || count > 32) throw incomplete();
-  const shards = await Promise.all(Array.from({ length: count }, (_, i) =>
-    get<Pick<TabsState, "tabs">>(ctx, `${KV.tabs}.shard.${i + 1}`).catch(() => undefined)));
+  const keys = tabPartKeys(root, KV.tabs);
+  if (!root || !Array.isArray(root.tabs) || !keys.length || keys.length !== count) throw incomplete();
+  const shards = await Promise.all(keys.map((k) => get<Pick<TabsState, "tabs">>(ctx, k).catch(() => undefined)));
   const tabs = root.tabs.slice();
   const seen = new Set(tabs.map(t => t?.id));
   for (const shard of shards) {

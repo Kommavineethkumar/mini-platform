@@ -3,6 +3,7 @@
 import { blockedBy, parsePolicy } from "../core/orgRules";
 import { admit, emptyLedger, finished, started, type Conditions, type Ledger } from "../core/backgroundLimits";
 import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/neverList";
+import { tabPartKeys } from "../core/tabStore";
 import { KV, type Tab, type TabsState } from "../core/types";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { watchUrl } from "./core/page";
@@ -69,8 +70,8 @@ export async function pageToWatch(ctx: StoreCtx, input: { url?: unknown; tabId?:
   return url;
 }
 export async function tabOf(ctx: StoreCtx, id: string): Promise<Tab | undefined> {
-  const root = await get<TabsState & { shards?: number }>(ctx, KV.tabs), found = root?.tabs?.find((t) => t.id === id);
-  if (found || !root?.shards) return found;
-  const shards = await Promise.all(Array.from({ length: Math.min(root.shards, 32) }, (_, i) => get<TabsState>(ctx, `${KV.tabs}.shard.${i + 1}`).catch(() => undefined)));
+  const root = await get<TabsState>(ctx, KV.tabs), found = root?.tabs?.find((t) => t.id === id), more = tabPartKeys(root, KV.tabs);
+  if (found || !more.length) return found;
+  const shards = await Promise.all(more.map((k) => get<TabsState>(ctx, k).catch(() => undefined)));
   return shards.flatMap((s) => s?.tabs ?? []).find((t) => t.id === id);
 }

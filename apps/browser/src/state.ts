@@ -5,7 +5,7 @@ import { addBookmark, addFolder, editBookmark, emptyBookmarks, removeBookmark, r
 import { historyScope, historyTitle, historyUrlKey, historyWindow, lastTitle, ownTitle, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
-import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { TAB_WRITE_ATTEMPTS, tabPartKeys, tabWriter } from "./core/tabStore";
 import { openedJustNow, setTabs, setsDue } from "./core/pageSets";
 import { returnsAt } from "./core/snooze";
 import { emptyTabs, findTab, findTabIndex, restoreTabs, splitPrivate, tabsReducer, tabSummary, groupOpens, topOpens, type TabAction } from "./core/tabs";
@@ -110,9 +110,35 @@ export function applySettings(raw: Record<string, unknown> | undefined): void {
 
 // ---------------------------------------------------------------- tabs persistence
 
-/** Shard chunk size well below storage.kv's 1 MB per-key cap so 10,000+ tabs persist losslessly across overflow keys. */
-const SHARD_CHUNK_TABS = 1500;
-const shardKey = (base: string, idx: number) => `${base}.shard.${idx}`;
+/**
+ * storage.kv keeps at most 1 MB under one key. A longer list goes on in more values ("parts"), each with at most this many tabs and
+ * this many bytes, so neither thousands of tabs nor a few hundred with very long addresses stop the list from being saved.
+ */
+const PART_TABS = 1500;
+const PART_BYTES = 900 * 1024;
+
+const encoder = new TextEncoder();
+/** At least the UTF-8 size of `value` as JSON; exact only where it matters (one UTF-16 unit takes at most three bytes). */
+const jsonBytes = (value: unknown, enough = 0): number => {
+  const json = JSON.stringify(value) ?? "";
+  return json.length * 3 <= enough ? json.length * 3 : encoder.encode(json).length;
+};
+
+/** The tabs of `payload` cut into parts; the first goes with everything that is not a tab. */
+function partsOf(payload: TabsState | SavedPrivate): Tab[][] {
+  const { tabs: list, ...rest } = payload;
+  if (list.length <= PART_TABS && jsonBytes(payload, PART_BYTES) <= PART_BYTES) return [list];
+  const parts: Tab[][] = [];
+  let part: Tab[] = [], bytes = jsonBytes(rest);
+  for (const t of list) {
+    const size = jsonBytes(t) + 1;
+    if (part.length && (part.length >= PART_TABS || bytes + size > PART_BYTES)) { parts.push(part); part = []; bytes = 0; }
+    part.push(t);
+    bytes += size;
+  }
+  parts.push(part);
+  return parts;
+}
 
 function workspaceWriter(workspace: string | undefined) {
   return tabWriter(
@@ -143,57 +169,67 @@ function same(a: unknown, b: unknown): boolean {
   return ak === bk;
 }
 
-async function restoreMaybeSharded(raw: unknown, key: string, kind: "shared" | "private", workspace: string | undefined, requireCompleteShards: boolean): Promise<TabsState> {
+/** A saved list with its parts, and the tabs each part holds, so an unchanged part is not written again. */
+interface SavedTabs { state: TabsState; parts: Map<string, Tab[]> }
+
+async function restoreParts(raw: unknown, key: string, kind: "shared" | "private", workspace: string | undefined, requireAll: boolean): Promise<SavedTabs> {
   const base = restoreTabs(raw, kind);
-  const extraShards = raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { shards?: unknown }).shards === "number"
-    ? Math.min(32, Math.max(0, Math.floor((raw as { shards: number }).shards)))
-    : 0;
-  if (extraShards === 0) return base;
-  const shardValues = await Promise.all(
-    Array.from({ length: extraShards }, (_, i) => {
-      const read = mini.kv.get<unknown>(shardKey(key, i + 1), workspace);
-      return requireCompleteShards ? read : read.catch(() => null);
-    }),
-  );
+  const parts = new Map<string, Tab[]>();
+  const keys = tabPartKeys(raw, key);
+  if (!keys.length) return { state: base, parts };
+  const values = await Promise.all(keys.map((k) => {
+    const read = mini.kv.get<unknown>(k, workspace);
+    return requireAll ? read : read.catch(() => null);
+  }));
   const merged = base.tabs.slice();
   const seen = new Set<string>(merged.map((t) => t.id));
   // Shared overflow keys hold tabs, not independent group definitions.
   const rootGroupIds = kind === "shared" ? new Set(base.groups.map(g => g.id)) : undefined;
-  for (const sv of shardValues) {
+  keys.forEach((k, i) => {
+    const sv = values[i];
     const part = restoreTabs(sv, kind, rootGroupIds);
-    if (requireCompleteShards && (!sv || typeof sv !== "object" || !("tabs" in sv) || !Array.isArray(sv.tabs) ||
+    if (requireAll && (!sv || typeof sv !== "object" || !("tabs" in sv) || !Array.isArray(sv.tabs) ||
         !part.tabs.length || part.tabs.length !== sv.tabs.length)) {
-      throw new Error("Couldn’t read the complete saved tab shard.");
+      throw new Error("Couldn’t read the complete saved tab list.");
     }
-    for (const t of part.tabs) {
-      if (seen.has(t.id)) {
-        if (requireCompleteShards) throw new Error("Saved tab shards overlap.");
-        continue;
-      }
-      seen.add(t.id);
-      merged.push(t);
-    }
-  }
+    // Parts with fixed keys (an older Mini) could be left half written: a tab in both is one tab, and the next save writes them anew.
+    const fresh = part.tabs.filter((t) => !seen.has(t.id));
+    for (const t of fresh) { seen.add(t.id); merged.push(t); }
+    if (fresh.length === part.tabs.length) parts.set(k, part.tabs);
+  });
   const activeId = (raw as { activeId?: unknown }).activeId;
   const validActive = typeof activeId === "string" && seen.has(activeId) ? activeId : base.activeId;
-  return { ...base, tabs: merged, activeId: validActive };
+  return { state: { ...base, tabs: merged, activeId: validActive }, parts };
+}
+
+/** `restoreParts` of the value under `key` now. Another view that saves meanwhile takes the parts we were about to read: look again. */
+async function readList(key: string, kind: "shared" | "private", workspace: string | undefined, requireAll: boolean): Promise<SavedTabs & { raw: unknown }> {
+  let raw = await mini.kv.get<unknown>(key, workspace);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return { raw, ...await restoreParts(raw, key, kind, workspace, requireAll) };
+    } catch (e) {
+      const again = await mini.kv.get<unknown>(key, workspace);
+      if (attempt >= TAB_WRITE_ATTEMPTS || same(again, raw)) throw e;
+      raw = again;
+    }
+  }
 }
 
 /**
- * The saved tabs (shared and private), checked by restoreTabs. Cold start can show available shards;
- * saves and live refreshes need all shards so incomplete storage cannot displace a known session.
+ * The saved tabs (shared and private), checked by restoreTabs. Cold start can show the parts it can read;
+ * saves and live refreshes need all of them so incomplete storage cannot displace a known session.
  * Compare-and-swap needs the original root values.
  */
-async function readSavedTabs(withPrivate: boolean, requireCompleteShards = false) {
+async function readSavedTabs(withPrivate: boolean, requireAll = false) {
   // Each compare-and-swap attempt needs a fresh host read, including writes from another pane.
   const workspace = mini.context?.workspace;
-  const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs, workspace), withPrivate ? mini.kv.get<unknown>(KV.private, workspace) : null]);
-  if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
   const [shared, priv] = await Promise.all([
-    restoreMaybeSharded(rawShared, KV.tabs, "shared", workspace, requireCompleteShards),
-    restoreMaybeSharded(rawPriv, KV.private, "private", workspace, requireCompleteShards),
+    readList(KV.tabs, "shared", workspace, requireAll),
+    withPrivate ? readList(KV.private, "private", workspace, requireAll) : { raw: null, state: restoreTabs(null, "private"), parts: new Map<string, Tab[]>() },
   ]);
-  return { rawShared, rawPriv, shared, priv, all: [...shared.tabs, ...priv.tabs] };
+  if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
+  return { rawShared: shared.raw, rawPriv: priv.raw, shared: shared.state, priv: priv.state, parts: new Map([...shared.parts, ...priv.parts]), all: [...shared.state.tabs, ...priv.state.tabs] };
 }
 
 type SavedPrivate = Pick<TabsState, "tabs" | "rev">;
@@ -212,47 +248,50 @@ function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): T
   return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev), ...(shared.sets ? { sets: shared.sets } : {}) };
 }
 
-const lastWrittenShard = new Map<string, readonly Tab[]>();
+/** Let go of parts no saved list names. One that can't be deleted now goes when the Browser next starts (`dropLostParts`). */
+const dropParts = (keys: readonly string[], workspace: string | undefined) =>
+  Promise.all(keys.map((k) => Promise.resolve().then(() => mini.kv.delete(k, workspace)).catch(() => {})));
 
-function sameTabSlice(a: readonly Tab[] | undefined, b: readonly Tab[]): boolean {
-  if (!a || a.length !== b.length) return false;
-  for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
-async function writeMaybeSharded(
+/**
+ * Save a list whole or not at all. Its parts go first, under new keys, and the first value, exchanged last, names them: a crash, a
+ * failure or another view in between leaves the list as it was, with every part it names. A part that did not change keeps its key.
+ */
+async function writeList(
   writeTabs: (key: string, expected: unknown, replacement: unknown) => Promise<boolean>,
   key: string,
   rawExpected: unknown,
+  held: ReadonlyMap<string, Tab[]>,
   payload: TabsState | SavedPrivate,
   workspace: string | undefined,
 ): Promise<boolean> {
-  // Fast path for normal tab counts (<= 1,500 tabs): single KV write identical to legacy format.
-  if (payload.tabs.length <= SHARD_CHUNK_TABS) {
-    return writeTabs(key, rawExpected, payload);
-  }
-  // 10,000+ tabs overflow: shard tabs into <=SHARD_CHUNK_TABS slices so every KV value stays well under 1 MB,
-  // and write ONLY shards whose Tab[] slice actually changed since the last save (cuts 10K disk I/O by ~86%).
-  const chunks: Tab[][] = [];
-  for (let i = 0; i < payload.tabs.length; i += SHARD_CHUNK_TABS) {
-    chunks.push(payload.tabs.slice(i, i + SHARD_CHUNK_TABS));
-  }
-  const extraCount = chunks.length - 1;
-  const dirtyWrites: Promise<unknown>[] = [];
-  for (let i = 1; i < chunks.length; i++) {
-    const slice = chunks[i];
-    const sk = `${workspace ?? ""}::${shardKey(key, i)}`;
-    if (!sameTabSlice(lastWrittenShard.get(sk), slice)) {
-      dirtyWrites.push(
-        mini.kv.set(shardKey(key, i), { tabs: slice, groups: [], activeId: null, rev: payload.rev }, workspace).then(() => {
-          lastWrittenShard.set(sk, slice);
-        }),
-      );
-    }
-  }
-  if (dirtyWrites.length > 0) await Promise.all(dirtyWrites);
-  const root = { ...payload, tabs: chunks[0] ?? [], shards: extraCount };
-  return writeTabs(key, rawExpected, root);
+  const before = tabPartKeys(rawExpected, key);
+  const [first = [], ...more] = partsOf(payload);
+  const added: string[] = [];
+  const parts = await Promise.all(more.map(async (list, i) => {
+    const had = before[i];
+    if (had !== undefined && same(held.get(had), list)) return had;
+    const k = `${key}.shard.${uid("p")}`;
+    added.push(k);
+    await mini.kv.set(k, { tabs: list, groups: [], activeId: null, rev: payload.rev }, workspace);
+    return k;
+  }));
+  const swapped = await writeTabs(key, rawExpected, parts.length ? { ...payload, tabs: first, shards: parts.length, parts } : payload);
+  // A write that failed without an answer may have landed, so nothing is deleted after a throw.
+  await dropParts(swapped ? before.filter((k) => !parts.includes(k)) : added, workspace);
+  return swapped;
+}
+
+const LOST_PART_MS = 10 * 60_000;
+/** The first Browser view of a session: nothing of the last one's private tabs stays, nor parts that a crash left without a list. */
+async function dropLostParts(): Promise<void> {
+  const workspace = mini.context?.workspace;
+  try {
+    const found = await mini.kv.list(`${KV.tabs}.shard.`, workspace);
+    const named = new Set(found.length ? tabPartKeys(await mini.kv.get<unknown>(KV.tabs, workspace), KV.tabs) : []);
+    // One made just now may belong to a save that is still on its way.
+    const old = (k: string) => !(Number.parseInt(/^p_(\w{8})/.exec(k.slice(KV.tabs.length + 7))?.[1] ?? "0", 36) > Date.now() - LOST_PART_MS);
+    await dropParts([...found.filter((k) => !named.has(k) && old(k)), ...await mini.kv.list(`${KV.private}.shard.`, workspace)], workspace);
+  } catch { /* the next start tries again */ }
 }
 
 async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsState> {
@@ -261,7 +300,7 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
   let sharedCommitted: { before: TabsState } | undefined;
   for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
     if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
-    const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true, true);
+    const { rawShared, rawPriv, shared, priv, parts } = await readSavedTabs(true, true);
     // A private conflict replays against the pre-write public state. A mixed batch's public changes commit only once.
     const base = combineTabs(sharedCommitted ? sharedCommitted.before : shared, priv, local);
     const next = actions.reduce(tabsReducer, base);
@@ -286,14 +325,14 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
       }
       if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || !same(sets, shared.sets) || activeId !== storedActive) {
         savedShared = { tabs: publicTabs, groups, activeId, rev, ...(sets ? { sets } : {}) };
-        if (!await writeMaybeSharded(writeTabs, KV.tabs, rawShared, savedShared, workspace)) continue;
+        if (!await writeList(writeTabs, KV.tabs, rawShared, parts, savedShared, workspace)) continue;
       }
       sharedCommitted = { before: shared };
     }
     let savedPrivate: SavedPrivate = priv;
     if (!same(split.priv, priv.tabs)) {
       savedPrivate = { tabs: split.priv, rev };
-      if (!await writeMaybeSharded(writeTabs, KV.private, rawPriv, savedPrivate, workspace)) continue;
+      if (!await writeList(writeTabs, KV.private, rawPriv, parts, savedPrivate, workspace)) continue;
     }
     return combineTabs(savedShared, savedPrivate, next);
   }
@@ -937,6 +976,8 @@ export async function boot(opts: { wipePrivate: boolean }) {
   if (opts.wipePrivate) {
     // A fresh Browser session never restores private tabs (their webview data is gone).
     try { await mini.kv.delete(KV.private); } catch { /* nothing stored */ }
+    // In line before any save of this view, which makes parts of its own.
+    void enqueue(dropLostParts);
   }
   const { shared, all } = await readSavedTabs(!opts.wipePrivate);
   const wanted = viewParams().tabId as string | undefined;

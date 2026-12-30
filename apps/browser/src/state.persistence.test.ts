@@ -1,5 +1,6 @@
 import { effect } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_SAVED_TABS_BYTES } from "./core/tabs";
 import { KV, type Tab, type TabsState } from "./core/types";
 import { asHostRead } from "./test-support/hostJson";
 
@@ -12,6 +13,11 @@ let setCalls: string[] = [];
 
 type Value = { present: false } | { present: true; value: unknown };
 const serialize = (value: unknown) => JSON.stringify(asHostRead(value));
+
+/** The host keeps at most 1 MB under one key (crates/mini-caps/src/kv.rs). */
+const fits = (value: unknown) => {
+  if (new TextEncoder().encode(JSON.stringify(value) ?? "").length > MAX_SAVED_TABS_BYTES) throw Object.assign(new Error("value is larger than 1 MB"), { code: "invalid_input" });
+};
 
 /** Isolated copies of the state module, as in two view documents sharing one app KV. */
 async function frame(view: string, cas = true) {
@@ -34,14 +40,18 @@ async function frame(view: string, cas = true) {
           setCalls.push(key);
           if (failSet) throw new Error("storage unavailable");
           await beforeWrite?.(view, key);
+          fits(value);
           storage.set(key, structuredClone(value));
         },
+        delete: async (key: string) => { storage.delete(key); },
+        list: async (prefix = "") => [...storage.keys()].filter((k) => k.startsWith(prefix)).sort(),
       },
       cap: async (cap: string, op: string, { key, expected, replacement }: { key: string; expected: Value; replacement: Value }) => {
         expect([cap, op]).toEqual(["storage.kv", "compareExchange"]);
         if (!cas) throw Object.assign(new Error("storage.kv has no operation `compareExchange`"), { code: "invalid_input" });
         await beforeWrite?.(view, key);
         if (serialize(storage.get(key)) !== serialize(expected.present ? expected.value : undefined)) return { swapped: false };
+        if (replacement.present) fits(replacement.value);
         if (replacement.present) storage.set(key, structuredClone(replacement.value));
         else storage.delete(key);
         return { swapped: true };
@@ -261,6 +271,74 @@ describe("while storage does not answer for a moment", () => {
     beforeWrite = undefined;
     await open(a, "next", 2);
     expect(stored().tabs.map(t => t.id)).toEqual(["next"]);
+  });
+});
+
+describe("a tab list too long for one stored value", () => {
+  const PARTS = `${KV.tabs}.shard.`;
+  const partKeys = () => [...storage.keys()].filter((k) => k.startsWith(PARTS));
+  const many = (n: number, query = "") => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, url: `https://many.example/${i}${query}`, now: i }));
+  const shown = (view: View) => view.tabs.value.tabs.map((t) => t.id);
+  beforeEach(() => { vi.spyOn(console, "warn").mockImplementation(() => {}); });
+
+  it("keeps saving when a few hundred tabs have very long addresses", async () => {
+    const a = await frame("a");
+    const items = many(700, `?q=${"x".repeat(1600)}`);
+    for (let i = 0; i < items.length; i += 100) await a.dispatch({ type: "openMany", items: items.slice(i, i + 100) });
+    await open(a, "one-more", 1000);
+    const b = await frame("b");
+    await b.boot({ wipePrivate: true });
+    expect(shown(b)).toEqual([...items.map((t) => t.id), "one-more"]);
+    // And back to one value, with nothing left behind.
+    await b.dispatch(...items.slice(10).map((t) => ({ type: "close" as const, id: t.id })));
+    expect(partKeys()).toEqual([]);
+    expect((storage.get(KV.tabs) as TabsState).tabs).toHaveLength(11);
+  });
+
+  it("keeps every tab, and goes on saving, after Mini stopped half way through a save", async () => {
+    const a = await frame("a");
+    await a.dispatch({ type: "openMany", items: many(1600) });
+    // The first value is never written: Mini was closed just then.
+    beforeWrite = async (_view, key) => { if (key === KV.tabs) throw new Error("stopped"); };
+    await a.dispatch({ type: "open", id: "first", url: "https://first.example/", before: [], now: 2000 });
+    beforeWrite = undefined;
+    const b = await frame("b");
+    await b.boot({ wipePrivate: true });
+    expect(shown(b)).toEqual(many(1600).map((t) => t.id));
+    await open(b, "later", 3000);
+    await b.refreshTabs();
+    const c = await frame("c");
+    await c.boot({ wipePrivate: false });
+    expect(shown(c)).toEqual([...many(1600).map((t) => t.id), "later"]);
+  });
+
+  it("goes on saving a list an older Mini left with a tab in two parts", async () => {
+    const row = (id: string) => ({ id, url: `https://${id}.example/`, title: "", pinned: false, private: false, agent: false, lastActive: 1 });
+    storage.set(KV.tabs, { tabs: [row("a"), row("b")], groups: [], activeId: "a", rev: 3, shards: 1 });
+    storage.set(`${PARTS}1`, { tabs: [row("b"), row("c")], groups: [], activeId: null, rev: 4 });
+    const view = await frame("a");
+    await view.boot({ wipePrivate: false });
+    await open(view, "d", 5);
+    expect((storage.get(KV.tabs) as TabsState).tabs.map((t) => t.id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("loses no other tab when two windows close tabs at once", async () => {
+    const a = await frame("a"), b = await frame("b");
+    await a.dispatch({ type: "openMany", items: many(1600) });
+    await b.refreshTabs();
+    await Promise.all([a.dispatch({ type: "close", id: "t0" }), b.dispatch({ type: "close", id: "t1" }, { type: "close", id: "t2" })]);
+    await a.refreshTabs();
+    expect(shown(a)).toEqual(many(1600).slice(3).map((t) => t.id));
+    expect(partKeys()).toEqual((storage.get(KV.tabs) as { parts: string[] }).parts);
+  });
+
+  it("deletes every part of the last session's private tabs when the Browser starts", async () => {
+    const a = await frame("a");
+    await a.dispatch({ type: "openMany", items: many(1600).map((t) => ({ ...t, private: true })) });
+    expect([...storage.keys()].some((k) => k.startsWith(`${KV.private}.shard.`))).toBe(true);
+    const b = await frame("b");
+    await b.boot({ wipePrivate: true });
+    await vi.waitFor(() => expect([...storage.entries()].filter(([k, v]) => k.startsWith(KV.private) || JSON.stringify(v).includes("many.example"))).toEqual([]));
   });
 });
 
