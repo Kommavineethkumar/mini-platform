@@ -107,12 +107,14 @@ for (const [p, c] of Object.entries(ORIGINAL)) { mkdirSync(dirname(join(repo, p)
 git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "init");
 
 // Reading a file that does not exist yet (the proposal's new docs/USAGE.md) is answered `not_found`, which the host
-// sends as HTTP 404 and Chrome logs as a console error. Those are expected; any other 404 is not.
+// sends as HTTP 404 and Chrome logs as a console error. Those are expected; any other 404 is not. The Agent asks through the
+// one invoke address every action has, so there the action must be the Editor's read.
 const notFound = [];
 const watch404 = (pg) => pg.on("response", async (r) => {
   if (r.status() !== 404) return;
   const body = await r.text().catch(() => "");
-  notFound.push({ expected: /\/api\/v1\/cap\/(actions\.invoke\/invoke|host\.fs\/read)$/.test(r.url()) && /"code":"not_found"/.test(body) && /"message":"file not found"/.test(body), url: r.url(), body: body.slice(0, 200) });
+  const asked = r.url().endsWith("/api/v1/actions/invoke") ? /"action":"editor\.read\.v1"/.test(r.request().postData() ?? "") : /\/api\/v1\/cap\/(actions\.invoke\/invoke|host\.fs\/read)$/.test(r.url());
+  notFound.push({ expected: asked && /"code":"not_found"/.test(body) && /"message":"file not found"/.test(body), url: r.url(), body: body.slice(0, 200) });
 });
 try {
   await host.install(AGENT); await host.install(EDITOR);
