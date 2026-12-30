@@ -135,4 +135,10 @@ describe("Capital worker", () => {
     expect(await worker["capital.hour.close.v1"]({id, ...answers, notes:""}, ctx)).toMatchObject({hour:{notes:""}});
     await expect(worker["capital.hour.close.v1"]({id:"gone", ...answers}, ctx)).rejects.toMatchObject({code:"not_found"});
   });
+  it("a day it cannot read is said to be one, not answered with an empty list", async () => {
+    const {ctx} = fake();
+    for (const input of [{date:"tomorrow"}, {date:"2027-02-30"}, {to:"next week"}, {date:5}]) await expect(worker["capital.hour.list.v1"](input, ctx)).rejects.toMatchObject({code:"invalid_input", message: expect.stringMatching(/^(date|to) must be a day/)});
+    expect(await worker["capital.hour.list.v1"]({date:"2027-02-28", to:"2027-02-28"}, ctx)).toEqual({hours:[]});
+    await expect(worker["capital.review.restore.v1"]({from:"2026-12-28", was:null, expected:null}, ctx)).rejects.toMatchObject({code:"conflict"});
+  });
 });

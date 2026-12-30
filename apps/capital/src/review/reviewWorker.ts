@@ -92,7 +92,7 @@ export async function restoreReview(i: Input, s: ReviewStore) {
   if (!isDate(i.from)) throw wrong("Invalid from");
   const row = await s.get(i.from), was = i.was;
   if (was !== null && (typeof was !== "object" || Array.isArray(was))) throw wrong("Invalid was");
-  if (i.expected === undefined ? row !== null : !row || !isStill(i.expected, only(row, Object.keys(i.expected as object)))) throw wrong("That review was changed again since, so it was left as it is.", "conflict");
+  if (i.expected === undefined ? row !== null : !row || !isStill(i.expected, only(row, Object.keys(i.expected ?? {})))) throw wrong("That review was changed again since, so it was left as it is.", "conflict");
   if (was === null) { await s.drop(i.from); return { restored: true }; }
   const values = Object.fromEntries(Object.entries(was as Input).filter(([k, v]) => (FIELDS as readonly string[]).includes(k) && v !== null));
   const gone = Object.keys(was as Input).filter(k => (was as Input)[k] === null), at = s.stamp(row?.updatedAt);
