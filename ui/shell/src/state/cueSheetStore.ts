@@ -28,7 +28,7 @@ import { CORE, columnSlots, dockOf, type ViewItem } from "./layout";
 import { pageTitle } from "./pages";
 import { currentRoom } from "./roomsStore";
 import { bundleLayout, bundleEnv, captureLayout, type SavedLayout } from "./savedLayouts";
-import { activeWorkspaceId, appById, itemTitle, layout, maxPanes, openView, replaceLayout, toast } from "./store";
+import { activeWorkspaceId, appById, itemTitle, layout, layoutHistory, maxPanes, openView, replaceLayout, toast, undoLayout } from "./store";
 
 export const AGENT_APP = "dev.mini.agent";
 export const AGENT_ASK = "agent.ask.v1";
@@ -173,7 +173,7 @@ export function setCueDesk(id: string): boolean {
   const c = cueSheet.peek()?.cues.find((x) => x.id === id);
   if (!c) return false;
   const desk = deskNow(c.title);
-  if (!hasViews(desk)) { toast("There is nothing on the desk to keep for this cue.", { icon: "info" }); return false; }
+  if (!hasViews(desk)) { toast("There is nothing on the desk to keep for this step.", { icon: "info" }); return false; }
   const seen = objectsOnDesk(layout.peek().items, viewLabel);
   const objects = [...c.objects, ...seen.filter((o) => !c.objects.some((x) => x.kind === o.kind && x.ref === o.ref))];
   change((s, now) => editCue(s, id, { desk, objects }, now));
@@ -232,14 +232,22 @@ export function goToCue(i: number): boolean {
   const skipped = arrange(c.desk);
   if (skipped === null) { toast(`Nothing on the desk for ${c.title} can open here.`, { icon: "warn" }); return false; }
   showObjects(c.objects);
+  const arranged = layoutHistory.peek();
+  let after: Sheet | null = null;
   batch(() => {
-    change((x, now) => reachCue(x, i, now, before && hasViews(before) ? before : undefined));
+    after = change((x, now) => reachCue(x, i, now, before && hasViews(before) ? before : undefined));
     cueScrub.value = null;
     cueAhead.value = null;
     cueSelected.value = c.id;
   });
   const left = skipped ? ` ${skipped === 1 ? "One app is" : `${skipped} apps are`} not installed and left out.` : "";
-  toast(`Step ${i + 1}: ${c.title}.${left}`, { icon: skipped ? "warn" : "check" });
+  // Undo puts the panes and the plan back as they were, for as long as neither was moved again.
+  const back = () => {
+    if (layoutHistory.peek() !== arranged || cueBook.peek()[room.id] !== after) return;
+    if (undoLayout()) commit(room.id, s);
+  };
+  const plain = `Step ${i + 1}`, said = c.title === plain ? plain : `${plain}: ${c.title}`;
+  toast(`${said}${/[.?!]$/.test(said) ? "" : "."}${left}`, { icon: skipped ? "warn" : "check", action: "Undo", onAction: back });
   announce(`Step ${i + 1} of ${s.cues.length}: ${c.title}. The desk is arranged for it.${c.brief ? " Its brief for the Agent is in the meeting plan." : ""}`);
   return true;
 }

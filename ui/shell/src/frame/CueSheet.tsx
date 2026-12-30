@@ -92,7 +92,8 @@ function anchorStyle(): Record<string, string> {
   if (!chip || chip.width <= 0) return { left: "12px", bottom: "12px" };
   const left = Math.min(chip.right + 8, window.innerWidth - 420);
   const bottom = Math.max(8, window.innerHeight - chip.bottom);
-  return { left: `${Math.max(8, left)}px`, bottom: `${bottom}px` };
+  // It grows up from the chip, so it may be as tall as the room above the chip's foot: taller, its name and Close went off the window.
+  return { left: `${Math.max(8, left)}px`, bottom: `${bottom}px`, "--cs-max": `calc(var(--vvh) - ${bottom + 8}px)` };
 }
 
 /** The sheet, beside the group, while it is open. */
@@ -164,8 +165,9 @@ function CueSheetPanel() {
             <>
               <CueList s={s} replayCue={replay?.stop.cue ?? null} />
               <Controls s={s} replaying={!!replay} />
-              <Scrub s={s} />
-              <LookAhead s={s} />
+              {/* Each needs something to move to: a second step reached, and a second step to look at. */}
+              {(s.stops.length > 1 || scrub !== null) && <Scrub s={s} />}
+              {(s.cues.length > 1 || ahead !== null) && <LookAhead s={s} />}
               {replay && scrub !== null ? <Replay s={s} k={scrub} /> : ahead !== null ? <Ahead s={s} i={ahead} /> : shown && <CueDetail s={s} c={shown} />}
             </>
           )}
@@ -223,11 +225,11 @@ function Scrub({ s }: { s: Sheet }) {
   const scrub = cueScrub.value;
   const value = scrub ?? Math.max(0, n - 1);
   const stop = s.stops[value];
-  const words = n < 2 ? "Nothing to go back to yet: only one step has been reached." : scrub === null ? `Live${s.live !== null ? ` on step ${s.live + 1}` : ""}.` : `Showing step “${stop?.title}” as it was at ${clock(stop?.at ?? 0)}. Your desk did not move.`;
+  const words = scrub === null ? `Live${s.live !== null ? ` on step ${s.live + 1}` : ""}.` : `Showing step “${stop?.title}” as it was at ${clock(stop?.at ?? 0)}. Your desk did not move.`;
   return (
     <div class="cs-scrub">
       <label for="cs-scrub">Go back through the steps reached</label>
-      <input id="cs-scrub" type="range" min={0} max={Math.max(0, n - 1)} step={1} value={value} disabled={n < 2} aria-valuetext={stop ? `${stop.title}, ${clock(stop.at)}` : "Nothing reached yet"} aria-describedby="cs-scrub-v"
+      <input id="cs-scrub" type="range" min={0} max={Math.max(0, n - 1)} step={1} value={value} aria-valuetext={stop ? `${stop.title}, ${clock(stop.at)}` : "Nothing reached yet"} aria-describedby="cs-scrub-v"
         onInput={(e) => { scrubTo(Number((e.currentTarget as HTMLInputElement).value)); }} />
       <div class="cs-row">
         <span class="cs-note" id="cs-scrub-v" aria-live="polite">{words}</span>
@@ -251,7 +253,7 @@ function LookAhead({ s }: { s: Sheet }) {
   return (
     <div class="cs-scrub cs-ahead">
       <label for="cs-ahead">Look ahead at the steps</label>
-      <input id="cs-ahead" type="range" min={0} max={Math.max(0, n - 1)} step={1} value={value} disabled={n < 1} aria-valuetext={c ? `Step ${value + 1}: ${c.title}` : "No steps"} aria-describedby="cs-ahead-v"
+      <input id="cs-ahead" type="range" min={0} max={Math.max(0, n - 1)} step={1} value={value} aria-valuetext={c ? `Step ${value + 1}: ${c.title}` : "No steps"} aria-describedby="cs-ahead-v"
         onInput={(e) => { lookAhead(Number((e.currentTarget as HTMLInputElement).value)); }} />
       <div class="cs-row">
         <span class="cs-note" id="cs-ahead-v" aria-live="polite">{words}</span>

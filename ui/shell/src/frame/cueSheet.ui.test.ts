@@ -201,6 +201,33 @@ describe("with the lab on", () => {
     expect(putDeskBack()).toBe(false);
   });
 
+  it("the notice of a step has an Undo that puts the panes and the plan back, until either moved again", () => {
+    makeTwoCues();
+    const plan = cueSheet.value;
+    nextCue();
+    const first = must(toasts.value.at(-1));
+    expect(first.text).toBe("Step 1: Round: where is everyone?");
+    expect(first.action).toBe("Undo");
+    act(() => { first.onAction?.(); });
+    expect(apps3(layout.value)).toEqual([BROWSER]);
+    expect(cueSheet.value).toEqual(plan);
+    nextCue();
+    const old = must(toasts.value.at(-1));
+    now = 2_000;
+    nextCue();
+    act(() => { old.onAction?.(); });
+    expect(apps3(layout.value)).toEqual([CANVAS_APP, TEAMBOARD_APP]);
+    expect(cueSheet.value?.live).toBe(1);
+  });
+
+  it("says a step without a name of its own once", () => {
+    layout.value = round;
+    addCueFromDesk();
+    layout.value = before;
+    goToCue(0);
+    expect(must(toasts.value.at(-1)).text).toBe("Step 1.");
+  });
+
   it("hands a step's card to the board on the desk when the board does not show it yet", () => {
     makeTwoCues();
     const s = must(cueSheet.value);
@@ -361,7 +388,9 @@ describe("with the lab on", () => {
     goToCue(0);
     cueOpen.value = true;
     act(() => render(h(CueSheetMount, {}), root));
-    expect(document.querySelector(".cs-scrub")?.textContent).not.toContain("undefined");
+    // One step: nothing to go back through, and nothing further on to look at.
+    expect(document.querySelector(".cs-scrub")).toBeNull();
+    expect(document.querySelector(".cs-sheet, [role=dialog], section")?.textContent).not.toContain("undefined");
     expect(document.querySelector("[data-replay]")).toBeNull();
   });
 
