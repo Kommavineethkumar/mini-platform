@@ -44,6 +44,14 @@ export function needOf(v: unknown, steps: ReadonlySet<number>): number | undefin
   return undefined;
 }
 
+/** The first of `steps` (1-based) whose result is all that a field of a step's input holds, or undefined. */
+export function onlyFrom(v: unknown, steps: ReadonlySet<number>): number | undefined {
+  if (!steps.size) return undefined;
+  if (typeof v === "string") { const n = stepOfPath(wholePath(v.trim()) ?? ""); return n !== undefined && steps.has(n) ? n + 1 : undefined; }
+  for (const x of Array.isArray(v) ? v : isRecord(v) ? Object.values(v) : []) { const n = onlyFrom(x, steps); if (n !== undefined) return n; }
+  return undefined;
+}
+
 // ---------------------------------------------------------------- checking what was saved
 
 const LIST_PATH = /^steps\.\d{1,2}\.output(?:\.[a-zA-Z0-9_]+)*$/;

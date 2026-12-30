@@ -163,6 +163,20 @@ describe("for each", () => {
   });
 });
 
+describe("a step filled in from one that did not run", () => {
+  it("does not run with nothing where that result belongs, and says which step it needs", async () => {
+    const add = { action: "notes.create.v1", label: "Add to it", input: { notebookId: "{{steps.0.output.id}}", text: "More" } };
+    const { out, invoked } = await run(recipe([{ ...LIST, ask: true }, add, { action: "notes.create.v1", label: "Then this", input: { text: "{{steps.1.output.id}}" } }]), backup(1));
+    expect(invoked).toEqual([]);
+    expect(out.steps.slice(1)).toMatchObject([{ status: "skipped", error: "it needs what step 1 gives, and that step did not run" }, { status: "skipped", error: "it needs what step 2 gives, and that step did not run" }]);
+    expect(out.status).not.toBe("ok");
+  });
+  it("still runs where it only stands among other words", async () => {
+    const { invoked } = await run(recipe([{ ...LIST, ask: true }, { action: "notes.create.v1", input: { text: "Found: {{steps.0.output.files}}" } }]), backup(1));
+    expect(invoked).toMatchObject([{ input: { text: "Found: " } }]);
+  });
+});
+
 describe("only if there is something to do", () => {
   const MAKE = { action: "notes.create.v1", label: "Write it", input: { text: "x" }, when: { value: "{{steps.0.output.files}}", is: "some" } };
   it("leaves the step out quietly: the run is ok and says there was nothing to do", async () => {

@@ -1,7 +1,7 @@
 // Has a step anything to do (stepEach.ts)? The one answer a run (worker.ts) and a practice (practice.ts) both go by, from what the
 // steps before it gave. Pure.
 import { type RecipeInput, type RecipeStep, lookup, render, takesGaps } from "./core";
-import { notNeeded, needOf, whenFits, whenFound, wholePath } from "./stepEach";
+import { notNeeded, needOf, onlyFrom, whenFits, whenFound, wholePath } from "./stepEach";
 
 export interface StepsSoFar {
   /** Left out because there was nothing to do. */
@@ -19,7 +19,7 @@ export type Gate =
   | { does: "run"; list?: unknown; found?: string; waits?: number }
   /** Nothing to do. `empty`: it had a list to go through, with nothing in it. `after`: a step (1-based) it needs had nothing to do either. */
   | { does: "nothing"; why: string; empty: boolean; after?: number }
-  /** What it goes through or looks at comes from this step (1-based), which was skipped. */
+  /** What it goes through, looks at or is filled in with comes from this step (1-based), which was skipped. */
   | { does: "skip"; needs: number };
 
 /** What a step's `each` or `when` names: the value itself when it is one template, else the text. */
@@ -33,9 +33,10 @@ export function gateStep(step: Pick<RecipeStep, "action" | "each" | "when" | "in
   const looks = [each, when?.value];
   const gone = needOf([...looks, takesGaps(step.action) ? undefined : step.input], s.quiet);
   if (gone !== undefined) return { does: "nothing", why: notNeeded(gone), empty: false, after: gone };
-  if (!each && !when) return { does: "run" };
-  const unrun = needOf(looks, s.unrun);
+  // So does a field that is only that result: it would run with nothing there (add to the note ""). Among other words it is left empty.
+  const unrun = needOf(looks, s.unrun) ?? (takesGaps(step.action) ? undefined : onlyFrom(step.input, s.unrun));
   if (unrun !== undefined) return { does: "skip", needs: unrun };
+  if (!each && !when) return { does: "run" };
   if (needOf(looks, s.passed) !== undefined) return { does: "run" };
   const unknown = s.unknown ?? new Set<number>();
   let found: string | undefined;
