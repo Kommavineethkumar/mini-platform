@@ -1151,7 +1151,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     // It is put as the person left it before it takes the place of the old one, so nothing jumps; and what was typed while it was read counts too.
     await this.place(fresh, this.recentOf(f));
     if (!this.files.includes(f)) return;
-    if (f === this.front) this.finish?.();
+    // Also what the person began to type while the file was read: a moment later the same place is another row.
+    if (f === this.front) { this.leaving?.(); this.finish?.(); }
     const d = this.draftOf(f);
     clearTimeout(this.waits.get(`draft:${f.id}`)); this.waits.delete(`draft:${f.id}`);
     this.files = this.files.map((x) => (x === f ? fresh : x));

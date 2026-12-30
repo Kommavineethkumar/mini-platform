@@ -323,6 +323,20 @@ describe("looking", () => {
     expect([await desk.undo(), desk.front?.sheet]).toEqual([{ sheet: 0, row: 0, col: 0 }, 0]);
   });
 
+  it("sets aside what is still being typed when the file is read anew, and never puts it into another row", async () => {
+    await desk.open("a.csv");
+    host.put("a.csv", "Item,Cost\nnew,1\npear,10\nfig,9\napple,100\n");
+    // A cell that is typed in while the new file is read: the table asks for it when it leaves the front.
+    let typing = false, reads = 0;
+    desk.leaving = () => { if (typing) { typing = false; desk.type(0, 1, "11"); } };
+    host.after = (op) => { if (op === "read" && ++reads === 2) typing = true; };
+    await desk.look();
+    host.after = undefined;
+    desk.leaving?.();
+    expect([[0, 1, 2, 3].map((r) => cell(r, 0)), cell(0, 1), cell(1, 1), desk.front?.notice]).toEqual([["new", "pear", "fig", "apple"], "1", "10", { kind: "aside", cells: 1 }]);
+    desk.leaving = undefined;
+  });
+
   it("shows what another app saved, and only asks when there are changes here", async () => {
     await desk.open("a.csv");
     desk.setSort({ column: 0, down: true });
