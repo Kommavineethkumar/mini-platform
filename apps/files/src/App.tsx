@@ -56,6 +56,7 @@ import { asPick, type ChangedRow } from "./changed/model";
 import { useChanged } from "./changed/useChanged";
 import { GIT_KEY, useFilesGit } from "./changed/useFilesGit";
 import { jsonNode } from "./previews/jsonTree";
+import { kindOf } from "./kinds/kind";
 import { itemCount, kindWord } from "./previewWords";
 import { useAsk } from "./askfolder/useAsk";
 import { useFinder } from "./finder/useFinder";
@@ -547,7 +548,14 @@ export function App() {
       const cursorScope = quiet && prior && prior.workspace === workspace && prior.folder === result.path
         ? prior.cursorScope : Symbol();
       settledListing.current = { entries: result.entries, workspace, folder: result.path, cursorScope };
-      setPath(result.path); setEntries(result.entries); return result.entries;
+      setPath(result.path); setEntries(result.entries);
+      const open = selectionRef.current, seen = (rows?: readonly FileEntry[]) => rows?.find((row) => row.path === open);
+      if (open && prior && prior.workspace === workspace && prior.folder === result.path) {
+        const was = seen(prior.entries), now = seen(result.entries);
+        // After whoever asked for this listing: a file they open next is read instead of this one.
+        if (was && now && (was.mtime !== now.mtime || was.size !== now.size)) setTimeout(() => void readOpenAgain.current(open));
+      }
+      return result.entries;
     } catch (e) {
       if (!current()) return [];
       const reason = noFolderReason(e);
@@ -555,6 +563,8 @@ export function App() {
       return [];
     } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard, setFolderFailure]);
+  /** The open file changed on disk (an agent, another app): show what it says now. */
+  const readOpenAgain = useRef<(file: string) => Promise<void>>(async () => {});
   /** Go into a folder with no file chosen. Callers have settled unsaved edits first (`guard`). */
   const enterFolder = (folder: string) => {
     previewRequest.current++;
@@ -648,6 +658,22 @@ export function App() {
       else setPreviewError({ file, workspace, request, message: explain(e) });
     }
   }, [guard, closeDiskReview, setEdit, showFilePreview]);
+  /** Whether the file on screen may be replaced by a newer reading of it: nothing is being written, read or compared here. */
+  const settledFile = useRef<() => boolean>(() => false);
+  settledFile.current = () => mounted.current && !!preview && !edit && !dirtyRef.current && !fileTextComposing() && !editOpening.current && !unconfirmedPreview.current &&
+    !writingFile.current && !renamingFile.current && !itemFlight.current && !checkpointOpen && openedWorkspace.current === mini.context?.workspace;
+  readOpenAgain.current = async (file) => {
+    // A sound or a film that grows while it plays goes on playing.
+    if (file !== selectionRef.current || !settledFile.current() || kindOf(file)?.types) return;
+    const request = previewRequest.current, workspace = mini.context?.workspace, revision = openedRevision;
+    const value = await quietly(() => api.read(file, { trackRecent: false }));
+    if (!value?.preview || (value.path !== undefined && value.path !== file) || !settledFile.current() ||
+        request !== previewRequest.current || workspace !== mini.context?.workspace || file !== selectionRef.current) return;
+    if (value.revision !== undefined && value.revision === revision) return;
+    // Text changes in place, so it stays where it was scrolled to. A picture or a document is read anew by its viewer.
+    if (value.revision === undefined || rawText(value.preview) === undefined) previewRequest.current++;
+    setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
+  };
   /** After the workspace root loads: preview its first file, unless the pane is narrow. */
   const startNow = useRef<{ open: boolean; wanted: boolean; leave: () => boolean }>({ open: false, wanted: false, leave: () => false }); // The start page (Labs: start/)
   const leaveTwo = useRef(() => {}); // Two folders side by side (twofolders/) make way for a file or folder that was asked for

@@ -219,3 +219,36 @@ it("refreshes a changed folder once the draft is clean, without needing another 
     root.remove();
   }
 });
+
+it("shows what the open file says now once something else changed it, and never touches an edit", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const listed = (mtime: number) => ({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 1, mtime }] });
+  const change = async (mtime: number) => {
+    const before = api.list.mock.calls.length;
+    api.list.mockResolvedValueOnce(listed(mtime));
+    await act(() => { fs.cb?.([{ name: "a.txt", kind: "modified" }]); });
+    await vi.waitFor(() => expect(api.list.mock.calls.length).toBe(before + 1), { timeout: 2000 });
+    await act(async () => { await api.list.mock.results.at(-1)?.value; });
+  };
+  try {
+    api.list.mockResolvedValueOnce(listed(1));
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(root.querySelector(".text-preview")?.textContent).toContain("a"));
+    // Something else in the folder changed: the open file is left alone.
+    const reads = api.read.mock.calls.length;
+    await change(1);
+    expect(api.read.mock.calls.length).toBe(reads);
+    api.read.mockResolvedValueOnce({ preview: { kind: "text", content: "written by the agent" }, revision: "r2" });
+    await change(2);
+    await vi.waitFor(() => expect(root.querySelector(".text-preview")?.textContent).toContain("written by the agent"));
+    await act(() => button("Edit")?.click());
+    expect(root.querySelector("textarea")?.value).toBe("written by the agent");
+    const now = api.read.mock.calls.length;
+    await change(3);
+    expect(api.read.mock.calls.length).toBe(now);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
