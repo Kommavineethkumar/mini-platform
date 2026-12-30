@@ -7,6 +7,7 @@ import { makeReady } from "../src/core/ready";
 import { composePage } from "../src/core/ready/made";
 import clientwork from "../src/core/ready/pages/clientwork";
 import garage from "../src/core/ready/pages/garage";
+import launch from "../src/core/ready/pages/launch";
 import legal from "../src/core/ready/pages/legal";
 import matches from "../src/core/ready/pages/matches";
 import roadmap from "../src/core/ready/pages/roadmap";
@@ -293,5 +294,22 @@ describe("what somebody said before", { timeout: 60_000 }, () => {
       expect(by.text("main")).toContain("Spent$60");
       expect(by.text("main .chart")).toContain("Old car");
     } finally { await close(); }
+  });
+});
+
+describe("Launch check", () => {
+  it("a Go says when an area is not ready any more, and what was missing comes back after a wrong press", async () => {
+    await use(launch, async (by) => {
+      const shop = table(by, "launches").add({ name: "New shop", day: day(3), decision: "Go", decidedBy: "Ana Costa", decidedOn: day(-1) });
+      const price = table(by, "areas").add({ launch: shop.id, name: "Price and terms", who: "Tom Reed", state: "Ready" });
+      await drawn();
+      expect(by.text("#why")).toMatch(/^Decided by Ana Costa/);
+      await by.press("Not ready: Price and terms");
+      await by.fill({ "say-text": "The new terms are with the lawyer" });
+      expect(by.text("#why")).toMatch(/^1 not ready · Decided by Ana Costa/);
+      await by.press("Ready: Price and terms");
+      await by.press("Undo");
+      expect(table(by, "areas").get(price.id)).toMatchObject({ state: "Not ready", missing: "The new terms are with the lawyer" });
+    });
   });
 });

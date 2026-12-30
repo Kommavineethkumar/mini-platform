@@ -111,7 +111,7 @@ const inState = (areas, state) => areas.filter((a) => a.state === state).length;
 /** The answer in words: what was decided, or how far the areas are. */
 function verdictOf(l) {
   const areas = areasOf(l), ready = inState(areas, "Ready"), no = inState(areas, "Not ready"), left = inState(areas, "Not checked");
-  if (l.decision !== "Open") return { words: l.decision === "Go" ? "Go" : "No go", tone: l.decision === "Go" ? "good" : "bad", why: line(`Decided${l.decidedBy ? ` by ${l.decidedBy}` : ""}${l.decidedOn ? ` on ${dateWords(l.decidedOn)}` : ""}`, l.reason) };
+  if (l.decision !== "Open") return { words: l.decision === "Go" ? "Go" : "No go", tone: l.decision === "Go" ? "good" : "bad", why: line(no && `${no} not ready`, `Decided${l.decidedBy ? ` by ${l.decidedBy}` : ""}${l.decidedOn ? ` on ${dateWords(l.decidedOn)}` : ""}`, l.reason) };
   if (!areas.length) return { words: "No areas yet", tone: "", why: "Add what has to be ready before this goes out." };
   if (ready === areas.length) return { words: "Everything is ready", tone: "good", why: "Every area said yes. The decision is yours." };
   return { words: `${ready} of ${areas.length} ready`, tone: "", why: line(no && `${no} not ready`, left && `${left} still to say`) };
@@ -122,7 +122,7 @@ function dayWords(l) {
 }
 
 function say(area, state) {
-  TABLES.areas.update(area.id, state === "Ready" ? { state, missing: "", due: null, saidBy: me() || area.who, saidOn: today() } : { state, missing: "", due: null, saidBy: "", saidOn: "" });
+  changeAll("areas", [[area.id, state === "Ready" ? { state, missing: "", due: null, saidBy: me() || area.who, saidOn: today() } : { state, missing: "", due: null, saidBy: "", saidOn: "" }]], state === "Ready" ? `Ready: ${short(area.name)}` : `Taken back: ${short(area.name)}`);
 }
 function areaCard(a) {
   const press = (state, tone) => {
