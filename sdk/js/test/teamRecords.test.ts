@@ -1517,6 +1517,18 @@ describe("turning it off", () => {
     expect(samP.mine.rows("deals")).toMatchObject([{ id: "m", value: { name: "The team's" } }, { id: "a", value: { name: "Acme" } }]);
   });
 
+  it("two records that the team made one stay one, in the copy and when they are shared again", async () => {
+    const o = office(), samP = o.person("sam", "member", { mine: { deals: [{ id: "a", value: { name: "Acme" } }, { id: "b", value: { name: "ACME" } }] } }), sam = await samP.open();
+    await sam.share({ copy: true });
+    await sam.many("deals", [{ id: "a", value: { name: "Acme", "~:joined": ["b"] }, base: { name: "Acme" } }, { id: "b", value: null, base: { name: "ACME" } }], () => {});
+    // On this device they are still two: what was there before is only touched with a copy.
+    await sam.stop({});
+    await sam.share({ copy: true });
+    expect((await rowsOf(sam)).map((r) => r.id)).toEqual(["a"]);
+    await sam.stop({ keepCopy: true });
+    expect(samP.mine.rows("deals")).toMatchObject([{ id: "a", value: { name: "Acme", "~:joined": ["b"] } }]);
+  });
+
   it("sharing stays on when the copy could not be saved", async () => {
     const { o, sam, samP } = await started();
     samP.mine.broken = true;

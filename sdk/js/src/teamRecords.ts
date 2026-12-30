@@ -1326,10 +1326,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
   async function copyIn(s: CollabScope) {
     if (known.copying === undefined || known.copying !== known.sharing?.at || !rooms) return;
     try {
+      const home = joinedHomes(rooms);
       for (const t of tables) {
         const room = rooms.get(t), rows = (await mine(t).load()).filter((r) => {
           // Shared before, and changed here since: the newer of the two goes, as it stays when a copy is kept.
           const there = room?.get(r.id);
+          // The team made it one with another since: that one has it, and it would be there twice again.
+          if (!there && home(t, r.id)) return false;
           // Somebody who joins brings what is not there yet, and never writes over what the team made of a record.
           return !there || (known.sharing?.by.id === team?.self?.id && (r.at ?? 0) > there.at);
         });
@@ -1697,6 +1700,9 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
           const now = new Map((await mine(t).load()).map((r) => [r.id, r.value]));
           // A private record's number is read as the one it asks the team for.
           if (wantedRows.some((e) => { const kept = askNumber(now.get(e.id) ?? {}), value = askNumber(e.value); return !now.has(e.id) || Object.keys(value).some((k) => !sameData(kept[k], value[k])); })) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
+          // The team made these one with others, which are in the copy now.
+          const joined = new Set(wantedRows.flatMap((e) => joinedFrom(e.value)));
+          await Promise.all([...joined].filter((id) => have.has(id) && !open.get(t)?.get(id)).map((id) => mine(t).remove(id)));
         }
       }
       const sharing = known.sharing;
