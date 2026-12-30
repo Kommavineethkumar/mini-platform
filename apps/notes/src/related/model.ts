@@ -35,7 +35,7 @@ week weekend weekly weeks well went were what whatever when where whether which 
 writing written wrote year years yesterday yours yourself your
 monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december
 action actions agenda attendees check checklist decision decisions draft follow-up journal meeting meetings minutes owner summary task tasks text todo to-do topic status
-https http html`.split(/\s+/));
+https http html source sources passage passages`.split(/\s+/));
 
 const WORD = /\p{L}[\p{L}\p{M}\p{N}]*(?:[-'’]\p{L}[\p{L}\p{M}\p{N}]*)*/gu;
 
@@ -50,7 +50,9 @@ export function rootOf(word: string): string {
 const plain = (text: string): string => text.slice(0, READ)
   .replace(/^\s*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\s*\1[^\n]*$|(?![\s\S]))/gm, "\n")
   .replace(/`[^`\n]*`/g, " ")
-  .replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, "$1")
+  // Of the line that says where a passage is from, what it is called: not its folder, its file or the app it came through.
+  .replace(/^(?:>\s*)?— Source: ([^\n]*)$/gm, (_, said: string) => said.split(" · ").filter((part, i) => i === 0 && !/\.\w{2,5}(?:, |$)/.test(part)).join(""))
+  .replace(/!?\[([^\]\n]*)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, "$1")
   .replace(/\[\[[^\]\n]*\]\]/g, " . ")
   .replace(/\b(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+/gi, " ")
   .replace(/(^|\s)#\p{L}[\p{L}\p{M}\p{N}_/-]*/gu, "$1 ");

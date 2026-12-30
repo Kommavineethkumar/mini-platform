@@ -50,6 +50,10 @@ describe("what belongs together", () => {
     expect([...d.words.keys()].sort()).toEqual(["hazel", "oven", "supplier"]);
     expect(d.words.get("supplier")).toEqual({ shown: "suppliers", strong: true, about: true });
   });
+  it("reads what a kept passage says and what its source is called, not where the file is", () => {
+    const d = know("x", "# Lease\n\n> The deposit is due.\n>\n> — Source: Tenancy rules · scans/Old rules.pdf, page 3 · via Reader\n\n| Source | Rent |\n| --- | --- |\n| [Flat](<scans/Old flat.pdf>) | 700 |\n").digest;
+    expect([...d.words.keys()].sort()).toEqual(["deposit", "flat", "lease", "rent", "rule", "tenancy"]);
+  });
   it("shows no more than three, and is quick in a large library", () => {
     const many = [...LIBRARY, ...Array.from({ length: 6 }, (_, i) => know(`t${i}`, `# Lisbon tile ${i}\n\nThe supplier in Lisbon, once more.`, i))];
     expect(near("tiles", [...many, ...Array.from({ length: 40 }, (_, i) => know(`f${i}`, `# Plain ${i}\n\nSoup.`))]).length).toBe(3);
