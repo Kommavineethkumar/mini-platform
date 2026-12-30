@@ -12,7 +12,7 @@
 import { COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, type CollabEntry, type CollabRole, type CollabScope, type MiniEvent } from "@mini/types";
 import { NO_LINKS, RECORD, linkEntryOf, linksOf, linksRoom, recordKeyOf, type RecordApproval, type RecordLinks } from "@mini/types/recordLinks";
 import { timesHere } from "@mini/types/recordTimes";
-import { createCollabRoom, type CollabHost, type CollabRoom } from "./collab";
+import { createCollabRoom, type CollabHost, type CollabRoom, type CollabRefusedWrite } from "./collab";
 import { readKvPrefix } from "./collabOutbox";
 import { talkOf } from "./commentTalk";
 import { CollabConflictError, CollabError, MiniApiError } from "./errors";
@@ -705,9 +705,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       // The change on this device was not kept: what it said is not what the record was.
       room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); if (!backing.has(k) && !alike(e.mine, (e.theirs ?? there)?.value) && !settled(k, there, e.mine)) notice = wasFirst(there); call(stateSubs); });
       // Changed with no connection, and not taken now: `set` settled long ago, so nobody else has the words any more.
-      room.subscribe("refused", (e) => {
+      const refused = (e: { writes: CollabRefusedWrite[] }) => {
         for (const w of e.writes) {
-          held.refused(t, w.id);
           if (w.code === "conflict" && w.op === "set" && alike(w.value, room.get(w.id)?.value)) continue;
           if (w.code === "conflict" && w.op === "set" && !w.base && isNext(w.id) && room.get(w.id)) { if (notice?.endsWith(FIRST)) notice = undefined; continue; }
           if (w.code === "conflict" && w.op !== "arr" && !w.base && settled(`${t}/${w.id}`, room.get(w.id), w.op === "set" ? w.value : undefined)) continue;
@@ -718,6 +717,13 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
         }
         tellLost();
         call(stateSubs);
+      };
+      room.subscribe("refused", (e) => {
+        for (const w of e.writes) held.refused(t, w.id);
+        // Refused as somebody else's to change, though as far as is known here this person changes everything: that was changed meanwhile.
+        // The Portal is asked first, or they would be told something that is not so.
+        if (atLeast(level(), "edit") && e.writes.some((w) => w.code === "not_yours")) void check().finally(() => { if (!closed) refused(e); });
+        else refused(e);
       });
       room.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
       room.subscribe("status", (e) => {

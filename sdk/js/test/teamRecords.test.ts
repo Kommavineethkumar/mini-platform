@@ -1713,16 +1713,22 @@ describe("who can do what", () => {
     expect((await rowsOf(b)).map((r) => r.id)).toEqual(["a1", "b1"]);
   });
 
-  it("a change made offline that is not theirs any more is told, with the words", async () => {
+  it.each([["add", OWN], ["view", "You can look at these records but not change them."]] as const)("a change made offline that is not theirs any more is told, with the words and how far they go now: %s", async (can, says) => {
     const { o, ben, a, b } = await shop();
     const lost: unknown[] = [];
     b.onLost((_t, id, value, why) => lost.push([id, value.name, why]));
     o.state.up = false;
     await b.store("deals").set("a1", { name: "Ben was here", addedById: "ana" });
     o.state.up = true;
-    await a.setRole({ can: "add" });
+    // The Portal refuses it before this device has heard how far Ben goes by now.
+    let say = () => {};
+    o.state.slowly = { who: "ben", until: new Promise((r) => { say = r; }) };
+    await a.setRole({ can });
     ben.host.hostEmit("portal.resync", { orgId: "org_1" });
-    await vi.waitFor(() => expect(lost).toEqual([["a1", "Ben was here", `${OWN} What you changed while offline was not saved.`]]), { timeout: 5000 });
+    await vi.waitFor(() => expect(ben.sent("t-deals")).toBeGreaterThan(0), { timeout: 5000 });
+    await settle();
+    o.state.slowly = null; say();
+    await vi.waitFor(() => expect(lost).toEqual([["a1", "Ben was here", `${says} What you changed while offline was not saved.`]]), { timeout: 5000 });
   });
 
   it.each(["before", "after"])("a change that waits when the records are taken from somebody is told with its words, and goes out when they are back: sent %s this device knows", async (order) => {
