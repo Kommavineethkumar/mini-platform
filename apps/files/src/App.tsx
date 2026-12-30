@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Fragment, type ComponentChildren } from "preact";
 import { accessHeard, accessSays } from "@mini/sdk/access";
 import { mini } from "@mini/sdk";
-import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, keptOrder, orderWords, previewOf, readOrder, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortListing, unifiedDiff, type Checkpoint, type FileEntry, type Order, type Preview, type RestoreReview, type SortBy } from "./core";
@@ -13,6 +13,7 @@ import { useFindInFile } from "./find/useFindInFile";
 import { KeysDialog, FolderPicker, TrashSheet, PageView } from "./later";
 import { useToName } from "./toName";
 import { useKeepPlace } from "./keepPlace";
+import { keepLineEnds, sameText } from "./lineEnds";
 import { useKinds } from "./kinds/useKinds";
 import { useAddFiles } from "./add/useAddFiles";
 import { useDragMove } from "./drag/useDragMove";
@@ -477,8 +478,8 @@ export function App() {
 
   const draftIsDirty = (text: string) => {
     const pending = writingFile.current;
-    return text !== (rawText(preview) ?? "") ||
-      (!!pending && pending.preview === previewRequest.current && pending.workspace === openedWorkspace.current && text !== pending.text);
+    return !sameText(text, rawText(preview) ?? "") ||
+      (!!pending && pending.preview === previewRequest.current && pending.workspace === openedWorkspace.current && !sameText(text, pending.text));
   };
   const dirty = edit && !!preview && draftIsDirty(draft);
   dirtyRef.current = dirty;
@@ -572,7 +573,7 @@ export function App() {
     const kept = await drafts.find(file);
     if (!kept || !current() || editOpening.current || typed !== draftRevision.current) return;
     drafts.hold(kept);
-    if (kept.text === disk) { drafts.settle(); return; }
+    if (sameText(kept.text, disk)) { drafts.settle(); return; }
     setAutoFile(null);
     if (kept.revision !== value.revision) {
       // The file changed meanwhile: the edit goes on from the text it began with, so Save and Compare still see the change.
@@ -1722,7 +1723,7 @@ export function App() {
           } catch { if (current()) setNameError(unknown); }
           return;
         }
-        const text = currentDraft.current;
+        const typed = currentDraft.current, text = keepLineEnds(typed, rawText(preview) ?? "");
         const bytes = new TextEncoder().encode(text).byteLength;
         const unconfirmed = () => {
           if (current()) {
@@ -1743,7 +1744,7 @@ export function App() {
         if (!mounted.current || workspace !== mini.context?.workspace) return;
         mini.ui.toast(`Saved a copy as ${name}`);
         // With the file itself gone the edits live in the copy now, so the copy opens in its place. Newer typing stays where it is.
-        if (editsLeft && originalView === previewRequest.current && editOpening.current === opening && currentDraft.current === text) { void loadFolder(folder, true); void openFile(destination, true); return; }
+        if (editsLeft && originalView === previewRequest.current && editOpening.current === opening && currentDraft.current === typed) { void loadFolder(folder, true); void openFile(destination, true); return; }
         if (path === folder && originalView === previewRequest.current) void loadFolder(folder, true);
       } else {
         const workspace = nameDialog.workspace;
@@ -1845,8 +1846,7 @@ export function App() {
       return false;
     }
     const revision = draftRevision.current, submittedOpening = editOpening.current;
-    // A text box holds plain line feeds only: on Windows a file with CRLF line endings gets them back, so one edit changes one line.
-    const text = keepLineEndings(currentDraft.current, rawText(preview) ?? "", platformKind());
+    const text = keepLineEnds(currentDraft.current, rawText(preview) ?? "");
     const view = previewRequest.current;
     // Finish an unchanged edit locally only when the displayed text is the verified base.
     if (mounted.current && submittedOpening && renderedPreview === view && selectionRef.current === selection &&
@@ -1975,7 +1975,7 @@ export function App() {
         : disk === opened ? "The current file matches the text you opened."
         : unifiedDiff(opened, disk, 500).replace(/^--- checkpoint\n\+\+\+ current/, "--- Opened version\n+++ Disk version");
       const draftMatched = !!draftAtRequest && editOpening.current === opening &&
-        draftRevision.current === draftAtRequest.revision && !fileTextComposing() && disk === draftAtRequest.text;
+        draftRevision.current === draftAtRequest.revision && !fileTextComposing() && disk !== undefined && sameText(disk, draftAtRequest.text);
       setDiskReview({ text, draftMatched });
     } catch (e) {
       if (currentView()) {

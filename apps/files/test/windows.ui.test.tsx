@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Files on Windows: an edit keeps the file's CRLF line endings, and a name Windows refuses is answered in words before the
+// An edit keeps the file's CRLF line endings, on any computer. On Windows a name it refuses is answered in words before the
 // disk is asked. The real App against a mocked api, as premended.save.ui.test.tsx.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
@@ -48,10 +48,30 @@ beforeEach(async () => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); on(""); });
 
-it.each([["Win32", "ONE\r\ntwo\r\n"], ["MacIntel", "ONE\ntwo\n"]])("saves an edited CRLF file on %s", async (platform, written) => {
+it.each(["Win32", "MacIntel", "Linux x86_64"])("saves an edited CRLF file on %s with only the edited line changed", async (platform) => {
   on(platform);
   await editAndSave("ONE\ntwo\n");
-  expect(apiMocks.write).toHaveBeenCalledWith("README.md", written, contentHash(CRLF));
+  expect(apiMocks.write).toHaveBeenCalledWith("README.md", "ONE\r\ntwo\r\n", contentHash(CRLF));
+});
+
+it("asks nothing when what was typed in a CRLF file is taken back again, and saves a copy with the same ends", async () => {
+  on("MacIntel");
+  await press("Edit");
+  const area = root.querySelector<HTMLTextAreaElement>("textarea")!;
+  const type = (text: string) => act(async () => { area.value = text; area.dispatchEvent(new Event("input", { bubbles: true })); });
+  await type("ONE\ntwo\n");
+  apiMocks.write.mockRejectedValue(Object.assign(new Error("file: permission denied by the operating system"), { code: "forbidden" }));
+  await press("Save file");
+  await press("Save a copy");
+  const input = root.ownerDocument.querySelector<HTMLInputElement>(".name-input")!;
+  await act(async () => { input.value = "Copy.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => /^(Create|Save)/.test(b.textContent ?? ""))!.click(); });
+  expect(apiMocks.create).toHaveBeenCalledWith("Copy.md", "ONE\r\ntwo\r\n");
+  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Cancel")?.click(); });
+  await type("one\ntwo\n");
+  await press("Cancel");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(root.querySelector("textarea")).toBeNull();
 });
 
 it("answers a name Windows refuses in words, without asking the disk", async () => {
