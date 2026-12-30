@@ -443,6 +443,16 @@ export function occurrenceNamed(s: Stored, day: string): Occurrence | undefined 
   return at === null ? undefined : expandEvents([s], { start: addDays(at, -1), end: addDays(at, 2) }).find((o) => o.day === day);
 }
 
+/**
+ * The time of a series somebody else means by a day: the one with that name. Another app may only know the day it starts on for the
+ * person who reads it, so a day the series has no time on is read as that one. A named time that was deleted stays gone.
+ */
+export function occurrenceMeant(s: Stored, day: string): Occurrence | undefined {
+  const at = dayFromKey(day), named = occurrenceNamed(s, day);
+  if (named || at === null || clockZone(s.value) === null || indexOfDay(s.value, at) !== null) return named;
+  return expandEvents([s], { start: at, end: addDays(at, 1) }).find((o) => o.value.start >= at);
+}
+
 /** The start of the time an event happens on a day (`YYYY-MM-DD`, as an occurrence names it), or null when it does not happen then. A single event has only its own. */
 export function startOnDay(e: ScheduleEvent, day: string): number | null {
   if ((e.repeat ?? "none") === "none") return e.start;

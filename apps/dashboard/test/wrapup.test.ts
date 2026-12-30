@@ -86,6 +86,12 @@ describe("what is open, and tomorrow", () => {
     expect(lines([due("b")], ferry)).toEqual(["Task a", "1 task due tomorrow"]);
   });
 
+  it("opens the first event of tomorrow by the day Schedule names it by, which can be another one where its clock is kept", () => {
+    const first = (day?: string) => buildWrap(input({ schedule: { installed: true, out: { events: [{ id: "e1", title: "Standup", start: "2026-01-15T21:00", end: "2026-01-15T21:30", ...(day ? { day } : {}) }] } } }), NOW).tomorrow?.lines[0]?.open;
+    expect(first("2026-01-16")).toMatchObject({ params: { eventId: "e1", day: "2026-01-16" } });
+    expect(first()).toMatchObject({ params: { eventId: "e1", day: "2026-01-15" } });
+  });
+
   it("names the to-dos in Notes that were for today in one line, and none that are for later or may not be shown", () => {
     const notes = { installed: true, out: { todos: [], more: false } };
     const todo = (text: string, due: string, noteId = "n1") => ({ noteId, note: "Errands", text, due, open: `3:${text}` });

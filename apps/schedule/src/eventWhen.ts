@@ -3,7 +3,7 @@
 // what else is on the schedule. Pure.
 //
 // An Only me event answers with its times and no words, as in schedule.events.list.v1: the app keeps the title it was sent.
-import { dayFromKey, occurrenceNamed, type Stored } from "./model";
+import { dayFromKey, occurrenceMeant, type Stored } from "./model";
 import { eventOf, nextOrLast } from "./projectEvents";
 
 export interface EventWhen {
@@ -30,7 +30,7 @@ export function eventWhen(events: Stored[], input: unknown, now: number, o: { in
   const repeats = (e.value.repeat ?? "none") !== "none";
   let at: { start: number; end: number } = e.value;
   if (repeats) {
-    const asked = day === null ? undefined : occurrenceNamed(e, i.day as string)?.value;
+    const asked = day === null ? undefined : occurrenceMeant(e, i.day as string)?.value;
     const near = nextOrLast(e, now)?.value;
     // A day that is over stands until there is a next one: the last time is only for who named no day.
     const only = asked && (asked.end > now || !near || near.end <= now) ? asked : near && (near.end > now || day === null) ? near : undefined;

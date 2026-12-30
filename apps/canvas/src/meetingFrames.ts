@@ -294,8 +294,8 @@ const stamp = (v: unknown): number | null => {
   return Number.isFinite(ts) ? ts : null;
 };
 
-/** What opens the event in Schedule (its `openAt.ts`): the stored event, and the day it is on for the person who presses. */
-export const eventParams = (m: Pick<Meeting, "key" | "series" | "start">): { eventId: string; day: string } => ({ eventId: (m.series ?? m.key).replace(/^me:/, ""), day: dayOf(m.start) });
+/** What opens the event in Schedule (its `openAt.ts`): the stored event, and its day as Schedule names it (`opens`), else the day it is on for the person who presses. */
+export const eventParams = (m: Pick<Meeting, "key" | "series" | "start"> & { opens?: string }): { eventId: string; day: string } => ({ eventId: (m.series ?? m.key).replace(/^me:/, ""), day: m.opens ?? dayOf(m.start) });
 
 /** The most days Schedule answers for at once. */
 const SPAN = 31;
@@ -308,11 +308,12 @@ export function spanFor(meetings: readonly Pick<Meeting, "start">[], now: number
   return { from: dayOf(from), to: dayOf(plus(from, SPAN - 1)) };
 }
 
-/** `was`: the start the board knew when it asked. Once the board is told another, this answer is an old one. */
-export interface FreshTime { start: number; end: number; was: number }
+/** `was`: the start the board knew when it asked. Once the board is told another, this answer is an old one. `opens`: the day Schedule names this time of a series by, when that is not the day it starts on here. */
+export interface FreshTime { start: number; end: number; was: number; opens?: string }
 /**
  * The time each meeting has in Schedule now, by its key. Only a shared event that the answer names by its id counts, and for one
- * time of a series only the same day, read by someone whose day it is too: anything less could be another meeting's time.
+ * time of a series only the same day, read by someone whose day it is too: anything less could be another meeting's time. A series that
+ * keeps the clock of one place has the same days for everyone, and Schedule then names a day that can be another one than here.
  */
 export function freshTimes(answer: unknown, meetings: readonly Meeting[]): Map<string, FreshTime> {
   const out = new Map<string, FreshTime>(), list = rec(answer)?.events;
@@ -320,10 +321,10 @@ export function freshTimes(answer: unknown, meetings: readonly Meeting[]): Map<s
   for (const x of list) {
     const e = rec(x), start = stamp(e?.start), end = stamp(e?.end);
     if (!e || typeof e.id !== "string" || e.busy === true || e.private === true || start === null || end === null || end < start) continue;
-    const repeats = e.repeats !== undefined;
+    const repeats = e.repeats !== undefined, elsewhere = typeof e.day === "string" && e.day !== dayOf(start);
     for (const m of meetings) {
-      const same = m.series ? repeats && m.series === e.id && m.key === `${e.id}@${String(e.day)}` && dayOf(m.start) === e.day : !repeats && m.key === e.id;
-      if (same) out.set(m.key, { start, end, was: m.start });
+      const same = m.series ? repeats && m.series === e.id && m.key === `${e.id}@${String(e.day)}` && (elsewhere || dayOf(m.start) === e.day) : !repeats && m.key === e.id;
+      if (same) out.set(m.key, { start, end, was: m.start, ...(m.series && elsewhere ? { opens: String(e.day) } : {}) });
     }
   }
   return out;

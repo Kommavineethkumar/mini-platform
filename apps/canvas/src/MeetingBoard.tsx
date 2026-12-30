@@ -207,13 +207,13 @@ export function useMeetingBoard(host: MeetingBoardHost): MeetingBoard {
   const scope = canvas?.scope, place = useMemo(() => taskPlace(scope), [scope?.key, scope?.account]);
   const schedule = useSchedule(on && frames.length > 0);
   const times = useFreshTimes(schedule ? place : undefined, frames);
-  const meetings = useMemo(() => frames.map((m) => { const t = times.get(m.key); return t && t.was === m.start ? { ...m, start: t.start, end: t.end } : m; }), [frames, times]);
-  const open = (m: MeetingFrame) => {
+  const meetings = useMemo(() => frames.map((m) => { const t = times.get(m.key); return t && t.was === m.start ? { ...m, start: t.start, end: t.end, ...(t.opens ? { opens: t.opens } : {}) } : m; }), [frames, times]);
+  const open = (m: MeetingFrame & { opens?: string }) => {
     try { mini.ui.openView({ app: SCHEDULE_APP, view: "main", params: { ...eventParams(m) }, ...(!place || samePlace(place, contextNow()) ? {} : { context: { ...place } }) }); }
     catch { h.current.say("Schedule could not be opened. Try again in a moment.", false); }
   };
   // The meeting in hand: its frame is selected, or something in it is.
-  const inHand = (id: ShapeId | undefined): MeetingFrame | undefined => {
+  const inHand = (id: ShapeId | undefined): (MeetingFrame & { opens?: string }) | undefined => {
     for (let at: string | undefined = id, n = 0; at && at !== "root" && n < 50; at = doc.get(at as ShapeId)?.parent.id, n++) { const m = meetings.find((x) => x.frame === at); if (m) return m; }
     return undefined;
   };

@@ -44,6 +44,12 @@ describe("what falls to whoever covers", () => {
     expect([...new Set(rooms.asked.map((r) => r.split(" ")[1]))].sort()).toEqual([DUTIES, SCHEDULE]);
   });
 
+  it("opens a repeating meeting by the day it has where it keeps its clock", async () => {
+    rooms.all[`ws ${SCHEDULE}`] = [event("e1", "Stand-up", on(12, 20), { repeat: "weekly", zone: "Pacific/Kiritimati" })];
+    const days = (await readExtra(scope, "u_asha", BACK, now)).map((t) => [t.day, t.kind === "meeting" && t.opens]);
+    expect(days).toEqual([["2027-01-12", "2027-01-13"]]);
+  });
+
   it("has the days they are on duty that nobody has yet", async () => {
     const duty = { title: "Support", people: [asha, ben], every: "week", start: "2027-01-11", zone, name: "Ben" };
     rooms.all[`ws ${DUTIES}`] = [entry("duty.a", duty), entry("days.a", { days: { "2027-01-12": { to: ben, for: asha.id } } }), entry("duty.b", { title: 7 }), entry("duty.c", { ...duty, title: "Bins", people: [ben, asha] })];

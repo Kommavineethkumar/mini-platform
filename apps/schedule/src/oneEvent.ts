@@ -5,7 +5,7 @@
 // when the setting for it lets them (Chat, or recipes and routines). Otherwise the answer is the same as for an event that is not there.
 import { localStamp, UNTRUSTED_NOTICE } from "./agentEvents";
 import { dayWords } from "./eventsText";
-import { DAY_MINUTES, LIMITS, MINUTE, addDays, expandEvents, isJoinLink, occurrenceNamed, startOfDay, type Occurrence, type Stored } from "./model";
+import { DAY_MINUTES, LIMITS, MINUTE, addDays, expandEvents, isJoinLink, occurrenceMeant, startOfDay, type Occurrence, type Stored } from "./model";
 import { clean } from "./reminders";
 import { splitWhere } from "./where";
 
@@ -27,7 +27,7 @@ const ID = /^(me:)?([^@\s]{1,120})(?:@(\d{4}-\d{2}-\d{2}))?$/;
 /** The time of the event that is meant: the day named, or the one that is on or comes next, or else the last one. */
 export function occurrenceOf(s: Stored, day: string | undefined, now: number): Occurrence | undefined {
   if ((s.value.repeat ?? "none") === "none") return expandEvents([s], { start: s.value.start, end: s.value.end })[0];
-  if (day) return occurrenceNamed(s, day);
+  if (day) return occurrenceMeant(s, day);
   const today = startOfDay(now);
   return expandEvents([s], { start: today, end: addDays(today, LOOK) }).find((o) => o.value.end > now) ?? expandEvents([s], { start: addDays(today, -LOOK), end: now }).at(-1);
 }

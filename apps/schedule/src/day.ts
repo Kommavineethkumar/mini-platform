@@ -32,7 +32,7 @@ export interface DayEntry {
   /** Local wall time, `YYYY-MM-DDTHH:mm`. */
   start: string;
   end: string;
-  /** The local day it starts on. */
+  /** The day it starts on, as Schedule names it: the local one, or that of the clock a repeating event keeps (model.ts `zone`). With the id it opens this very time. */
   day: string;
   kind?: string;
   /** Whether the person hosts it or was asked to it. Left out when Schedule has not been told who the person is here. */

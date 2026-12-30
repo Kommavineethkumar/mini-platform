@@ -21,7 +21,7 @@ const MEETS_MAX = 40;
 export type Thing =
   | { kind: "task"; key: string; day: string; title: string; task: DueTask }
   /** `more`: how many more times it happens while they are away. `project`: whose schedule it is in; none for the workspace's. */
-  | { kind: "meeting"; key: string; day: string; title: string; event: string; start: number; more: number; project?: { id: string; name: string } }
+  | { kind: "meeting"; key: string; day: string; title: string; event: string; /** The day Schedule opens it by (its occurrence's name), when that is not `day`. */ opens?: string; start: number; more: number; project?: { id: string; name: string } }
   /** `to`: the last of these days. `days`: how many of them, which is fewer when somebody else has some already. */
   | { kind: "duty"; key: string; day: string; title: string; to: string; days: number };
 /** Everything but the tasks, which are read more often. */
@@ -51,7 +51,7 @@ async function meetingsOf(entries: readonly CoreEntry[], who: string, now: numbe
   for (const o of expandEvents(events, { start: now, end: back }).filter((x) => x.value.end - x.value.start < DAY).sort((a, b) => a.value.start - b.value.start)) {
     const had = by.get(o.eventId);
     if (had) had.more++;
-    else by.set(o.eventId, { kind: "meeting", key: `meeting ${o.eventId}`, day: dayOf(o.value.start), title: oneLine(o.value.title, 160) || "Untitled event", event: o.eventId, start: o.value.start, more: 0, ...(project ? { project } : {}) });
+    else by.set(o.eventId, { kind: "meeting", key: `meeting ${o.eventId}`, day: dayOf(o.value.start), title: oneLine(o.value.title, 160) || "Untitled event", event: o.eventId, ...(o.day === dayOf(o.value.start) ? {} : { opens: o.day }), start: o.value.start, more: 0, ...(project ? { project } : {}) });
   }
   return [...by.values()];
 }
@@ -100,5 +100,5 @@ export function openExtra(t: Extra): boolean {
   if (!at) return false;
   if (t.kind === "duty") return openView({ appId: dashboard, viewId: "main" }) !== null;
   const context: Context = { ...(at.account ? { account: at.account } : {}), ...(at.org ? { org: at.org } : {}), workspace: at.workspace, ...(t.project ? { project: t.project.id } : {}) };
-  return openView({ appId: STARTER_APPS.event.id, viewId: "main", params: { eventId: t.event, day: t.day }, context }) !== null;
+  return openView({ appId: STARTER_APPS.event.id, viewId: "main", params: { eventId: t.event, day: t.opens ?? t.day }, context }) !== null;
 }

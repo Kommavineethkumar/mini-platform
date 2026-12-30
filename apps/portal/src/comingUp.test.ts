@@ -32,6 +32,11 @@ describe("the events of the team", () => {
     )?.map((e) => [e.title, e.day])).toEqual([["Standup", "2026-12-25"], ["On", "2026-12-24"]]);
   });
 
+  it("opens a repeating event by the day Schedule names it by, which can be another one where its clock is kept", () => {
+    const row = events(event("Standup", "2026-12-25T21:30", "2026-12-25T22:00", { day: "2026-12-26" }))?.[0];
+    expect([row?.day, row?.opens]).toEqual(["2026-12-25", { to: "event", id: "Standup", day: "2026-12-26" }]);
+  });
+
   it("tells a whole day from one with a time", () => {
     expect(events(event("Fair", "2026-12-28T00:00", "2026-12-30T00:00"), event("Night", "2026-12-28T00:00", "2026-12-28T06:00"))?.map((e) => e.timed)).toEqual([false, true]);
   });

@@ -55,7 +55,7 @@ export interface AgentEvent {
   /** Local wall time, `YYYY-MM-DDTHH:mm`. */
   start: string;
   end: string;
-  /** The local day it starts on. */
+  /** The day it starts on, as Schedule names it: the local one, or that of the clock a repeating event keeps (model.ts `zone`). With the id it opens this very time. */
   day: string;
   kind?: string;
   repeats?: string;

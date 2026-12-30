@@ -8,6 +8,9 @@ import { liveParams } from "../src/live";
 import { oneOf } from "../src/oneDate";
 import { nearestTime } from "../src/elsewhere";
 import { dayFromKey, dayKey, dayKeyOn, eventProblem, expandEvents, occurrenceNamed, shiftSeries, skipDay, startOnDay, type Occurrence, type Repeat, type ScheduleEvent, type Span } from "../src/model";
+import { eventWhen } from "../src/eventWhen";
+import { findEvent } from "../src/oneEvent";
+import { occurrenceAt } from "../src/openAt";
 import { lookOf } from "../src/quickLookWords";
 import { dayOfReply } from "../src/replies";
 
@@ -219,5 +222,30 @@ it("is found again at its next time from today on, not at one of yesterday eveni
   inZone("America/New_York", () => {
     const o = nearestTime({ id: "e", value: e, private: false, readOnly: false }, new Date("2026-12-22T06:15").getTime());
     expect(o && dayKey(o.value.start)).toBe("2026-12-22");
+  });
+});
+
+describe("a time of a series that another app names", () => {
+  // Every Wednesday at 9:00 in Sydney, which is Tuesday afternoon in New York.
+  const weekly = made("Australia/Sydney", "2027-03-03T09:00", "2027-03-03T10:00", { repeat: "weekly", skipped: ["2027-03-17"] }), stored = [{ id: "e", value: weekly, private: false, readOnly: false }];
+  const time = iso(expandEvents(stored, { start: Date.UTC(2027, 2, 9), end: Date.UTC(2027, 2, 11) })[0]!.value.start);
+  it("is found by the day it has on its own clock, and by the day it is on for the reader", () => {
+    inZone("America/New_York", () => {
+      const now = Date.UTC(2027, 2, 8), may = { includePrivate: true, me: [], onlyMe: new Set<never>() };
+      for (const day of ["2027-03-10", "2027-03-09"]) {
+        const at = occurrenceAt(stored, { eventId: "e", day });
+        expect([at?.occurrence?.day, iso(at?.occurrence?.value.start ?? 0), dayKey(at?.dayStart ?? 0)], day).toEqual(["2027-03-10", time, "2027-03-09"]);
+        expect(findEvent(stored, `e@${day}`, now, may).key, day).toBe("e@2027-03-10");
+        expect(iso(eventWhen(stored, { id: "e", day }, now, { includePrivate: true }).start ?? 0), day).toBe(time);
+      }
+    });
+  });
+  it("is not another one when that time was deleted, or none is near", () => {
+    inZone("America/New_York", () => {
+      for (const day of ["2027-03-17", "2027-03-16", "2027-03-12"]) expect(occurrenceAt(stored, { eventId: "e", day })?.occurrence, day).toBeUndefined();
+      const daily = [{ ...stored[0]!, value: { ...weekly, repeat: "daily" as const } }];
+      expect(occurrenceAt(daily, { eventId: "e", day: "2027-03-17" })?.occurrence).toBeUndefined();
+      expect(occurrenceAt(daily, { eventId: "e", day: "2027-03-16" })?.occurrence?.day).toBe("2027-03-16");
+    });
   });
 });

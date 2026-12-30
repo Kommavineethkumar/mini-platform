@@ -40,7 +40,7 @@ export interface Coming {
 }
 export type DatedProject = Pick<ProjectRow, "projectId" | "name" | "status" | "targetDate">;
 
-const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/, STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const startOf = (day: string): number => new Date(`${day}T00:00:00`).getTime();
 
@@ -73,9 +73,10 @@ export function eventsIn(answer: unknown, today: string, now: number): Coming[] 
     if (start === null || end === null || end <= Math.max(start, now)) continue;
     const day = isoDay(new Date(start)), was = next.get(e.id);
     if (day > last || (was && was.at <= start)) continue;
-    // From midnight to midnight is Schedule's whole day.
+    // From midnight to midnight is Schedule's whole day. It is opened by the day Schedule names it by, which for an event that keeps
+    // the clock of another place can be the one before or after.
     const timed = start !== startOf(day) || end !== startOf(isoDay(new Date(end)));
-    next.set(e.id, { key: `event/${e.id}`, title: plain(e.title, TITLE_MAX) || "An event", line: "Schedule", day, at: start, timed, opens: { to: "event", id: e.id, day } });
+    next.set(e.id, { key: `event/${e.id}`, title: plain(e.title, TITLE_MAX) || "An event", line: "Schedule", day, at: start, timed, opens: { to: "event", id: e.id, day: typeof e.day === "string" && DAY.test(e.day) ? e.day : day } });
   }
   return [...next.values()];
 }

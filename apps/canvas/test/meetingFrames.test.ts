@@ -212,6 +212,14 @@ describe("its time in Schedule", () => {
     const abroad = { ...weekly, key: "s@2027-01-15" };
     expect(freshTimes({ events: [event({ id: "s", repeats: "daily" })] }, [abroad]).size).toBe(0);
   });
+  it("follows a repeating meeting that keeps the clock of another place, whose day is another one here", () => {
+    // Early on the 15th where it is held is the evening of the 14th here, and it was moved to an hour later since.
+    const theirs: Meeting = { key: "s@2027-01-15", series: "s", title: "S", start: at(14, 18), end: at(14, 19) };
+    const answer = { events: [event({ id: "s", repeats: "daily", start: stamp(14, 19), end: stamp(14, 20), day: "2027-01-15" })] };
+    const now = freshTimes(answer, [theirs]).get(theirs.key);
+    expect(now).toEqual({ start: at(14, 19), end: at(14, 20), was: at(14, 18), opens: "2027-01-15" });
+    expect(eventParams({ ...theirs, start: at(14, 19), opens: "2027-01-15" })).toEqual({ eventId: "s", day: "2027-01-15" });
+  });
   it("is asked for the days ahead, at most 31, and not for meetings that are over", () => {
     expect(spanFor([one], NOW)).toEqual({ from: "2027-01-10", to: "2027-02-09" });
     expect(spanFor([{ start: new Date(2027, 5, 1, 9).getTime() }], NOW)).toMatchObject({ from: "2027-06-01", to: "2027-07-01" });
