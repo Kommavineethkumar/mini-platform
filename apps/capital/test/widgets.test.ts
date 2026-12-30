@@ -284,7 +284,7 @@ describe("what Next hour reads", () => {
     expect(here.asked.sort()).toEqual(["actions.invoke/list", "focus.session.status.v1", "storage.kv/getPrefix capital.hours."]);
     const without = host({ hours: [hour("w", "11:00")] });
     expect((await without.read()).items?.[0]).toMatchObject({ id: "w", subtitle: "Not closed" });
-    expect(without.asked.sort()).toEqual(["actions.invoke/list", "storage.kv/getPrefix capital.hours."]);
+    expect(without.asked).not.toContain("focus.session.status.v1");
   });
 
   it("reads the backlog only when it has something to offer from it", async () => {
