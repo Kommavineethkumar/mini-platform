@@ -400,7 +400,7 @@ fn link_snapshots(tx: &mut Tx<'_>, s: &Scope) -> MiniResult<Vec<Value>> {
     let count = tx
         .snapshots_for_org(s.org_id())?
         .into_iter()
-        .filter(|x| x.project_id.as_deref() == Some(s.project.id.as_str()) && x.visibility == "link" && super::snapshots::live(x, now))
+        .filter(|(x, _)| x.project_id.as_deref() == Some(s.project.id.as_str()) && x.visibility == "link" && super::snapshots::live(x, now))
         .count();
     Ok(if count == 0 {
         Vec::new()

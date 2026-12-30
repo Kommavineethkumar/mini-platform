@@ -376,7 +376,7 @@ fn collect(
     let mut artifacts = Vec::new();
     let mut carried_rows = Vec::new();
     let (mut transcripts, mut stale, mut not_selected) = (0, 0, 0);
-    for s in tx.snapshots_for_org(&project.org_id)? {
+    for (s, _) in tx.snapshots_for_org(&project.org_id)? {
         if s.project_id.as_deref() != Some(project.id.as_str()) {
             continue;
         }
@@ -399,7 +399,8 @@ fn collect(
         }
         artifacts.push(json!({"id": s.id, "title": s.title, "kind": s.kind, "eligible": reason.is_none(), "selected": chosen, "reason": reason}));
         if chosen {
-            carried_rows.push(s);
+            // the list leaves out what is in them
+            carried_rows.extend(tx.snapshot_by_id(&s.id)?);
         }
     }
     for id in &selected {

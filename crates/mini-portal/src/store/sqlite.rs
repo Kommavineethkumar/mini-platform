@@ -6781,8 +6781,17 @@ impl SqliteTx<'_> {
             snap_row,
         )
     }
-    pub fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>> {
-        self.many(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE org_id = ?1 ORDER BY created_at DESC, id DESC"), [org_id], snap_row)
+    /// What an org shared, newest first, each without its content (`content` is empty) and with how many bytes that has: a list
+    /// says how large they are and never what is in them, and one alone can be half a megabyte.
+    pub fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<(SnapshotRow, usize)>> {
+        self.many(
+            &format!(
+                "SELECT {}, octet_length(content) FROM snapshots WHERE org_id = ?1 ORDER BY created_at DESC, id DESC",
+                SNAP_COLS.replace("content", "'' AS content")
+            ),
+            [org_id],
+            |r| Ok((snap_row(r)?, r.get::<_, i64>(19)? as usize)),
+        )
     }
     pub fn task_edit_proposals(&mut self, org: &str, project: &str, task: &str, base: &str, now: i64) -> MiniResult<Vec<SnapshotRow>> {
         self.many(

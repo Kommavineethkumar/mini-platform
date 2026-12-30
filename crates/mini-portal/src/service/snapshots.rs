@@ -13,6 +13,7 @@ use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 pub const MAX_CONTENT_BYTES: usize = 512 * 1024;
 pub const DEFAULT_TTL_SEC: i64 = 30 * 24 * 3600;
@@ -53,18 +54,26 @@ pub struct SnapshotIn {
 }
 
 pub(crate) fn meta(tx: &mut Tx<'_>, s: &SnapshotRow) -> MiniResult<Value> {
-    let by = match tx.user_by_id(&s.created_by)? {
+    let by = sharer(tx, &s.created_by)?;
+    Ok(meta_by(s, by, s.content.len()))
+}
+
+fn sharer(tx: &mut Tx<'_>, id: &str) -> MiniResult<Value> {
+    Ok(match tx.user_by_id(id)? {
         Some(u) => json!({"id": u.id, "name": u.name}),
-        None => json!({"id": s.created_by, "name": "Unknown"}),
-    };
-    Ok(json!({
+        None => json!({"id": id, "name": "Unknown"}),
+    })
+}
+
+fn meta_by(s: &SnapshotRow, by: Value, bytes: usize) -> Value {
+    json!({
         "id": s.id, "orgId": s.org_id, "title": s.title, "kind": s.kind, "visibility": s.visibility,
         "workspaceId": s.workspace_id, "projectId": s.project_id, "createdBy": by,
-        "createdAt": s.created_at, "expiresAt": s.expires_at, "revokedAt": s.revoked_at, "bytes": s.content.len(),
+        "createdAt": s.created_at, "expiresAt": s.expires_at, "revokedAt": s.revoked_at, "bytes": bytes,
         // Always present (null when not pinned), so a client can tell this portal knows about pins from one that predates them.
         "pinnedAt": s.pinned_at, "pinnedBy": s.pinned_by,
         "revision": s.revision, "updatedAt": s.updated_at, "updatedBy": s.updated_by,
-    }))
+    })
 }
 
 pub(crate) fn live(s: &SnapshotRow, now: i64) -> bool {
@@ -527,15 +536,34 @@ pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: &ListQuery) -> MiniR
     let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let now = now_ms();
     let mut out = Vec::new();
-    for s in tx.snapshots_for_org(&org.id)? {
+    let (mut places, mut people) = (HashMap::new(), HashMap::new());
+    let mut last = 0;
+    for (s, bytes) in tx.snapshots_for_org(&org.id)? {
+        // The next page starts before the last one's time, so a page never ends among several of one moment (a project import
+        // shares all its files at once): the rest of them would be on no page.
+        if s.created_at != last && q.limit.is_some_and(|n| out.len() >= n.clamp(1, 100)) {
+            break;
+        }
         if !live(&s, now) || !q.takes(&s, user) {
             continue;
         }
-        if s.created_by == user.id || admin || scope_visible(tx, user, &s) {
-            out.push(meta(tx, &s)?);
-            if q.limit.is_some_and(|n| out.len() >= n.clamp(1, 100)) {
-                break;
+        let seen = s.created_by == user.id || admin || {
+            let place = (s.workspace_id.clone(), s.project_id.clone());
+            match places.get(&place) {
+                Some(can) => *can,
+                None => {
+                    let can = scope_visible(tx, user, &s);
+                    places.insert(place, can);
+                    can
+                }
             }
+        };
+        if seen {
+            if !people.contains_key(&s.created_by) {
+                people.insert(s.created_by.clone(), sharer(tx, &s.created_by)?);
+            }
+            last = s.created_at;
+            out.push(meta_by(&s, people[&s.created_by].clone(), bytes));
         }
     }
     Ok(json!({"snapshots": out}))
@@ -634,7 +662,7 @@ pub fn pin(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: PinIn) 
         let pinned = tx
             .snapshots_for_org(&org.id)?
             .iter()
-            .filter(|o| o.project_id.as_deref() == Some(project_id.as_str()) && o.pinned_at.is_some() && live(o, now))
+            .filter(|(o, _)| o.project_id.as_deref() == Some(project_id.as_str()) && o.pinned_at.is_some() && live(o, now))
             .count();
         if pinned >= MAX_PINS_PER_PROJECT {
             return Err(MiniError::new(

@@ -515,7 +515,31 @@ fn a_link_ends_with_the_project_or_workspace_it_was_shared_from() {
     let state = p.portal.as_ref().unwrap().state().clone();
     let id = org.clone();
     let rows = p.rt.block_on(state.store.read(move |tx| tx.snapshots_for_org(&id))).unwrap();
-    let mut ended: Vec<&str> = rows.iter().filter(|s| s.revoked_at.is_some()).map(|s| s.title.as_str()).collect();
+    let mut ended: Vec<&str> = rows.iter().filter(|(s, _)| s.revoked_at.is_some()).map(|(s, _)| s.title.as_str()).collect();
     ended.sort();
     assert_eq!(ended, ["One", "Three", "Two"]);
+}
+
+/// A project import shares all its files at one moment. Reading the list a page at a time still comes past every one of them.
+#[test]
+fn pages_of_the_list_leave_out_nothing_shared_at_the_same_moment() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    for i in 0..7 {
+        p.ok(p.post(&snaps(org), &c.rahul, json!({"title": format!("File {i}"), "kind": "note", "content": "é".repeat(i + 1)})));
+    }
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute("UPDATE snapshots SET created_at = 1000 WHERE title IN ('File 1', 'File 2', 'File 3', 'File 4')", []).unwrap();
+    let mut read = Vec::new();
+    let mut before = String::new();
+    loop {
+        let page = p.ok(p.get(&format!("{}?limit=2{before}", snaps(org)), &c.priya))["snapshots"].as_array().unwrap().clone();
+        let Some(last) = page.last() else { break };
+        before = format!("&before={}", last["createdAt"]);
+        read.extend(page.iter().map(|s| (s["title"].as_str().unwrap().to_string(), s["bytes"].as_u64().unwrap())));
+    }
+    read.sort();
+    assert_eq!(read, (0..7).map(|i| (format!("File {i}"), 2 * (i + 1))).collect::<Vec<_>>());
 }
