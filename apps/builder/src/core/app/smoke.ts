@@ -17,13 +17,14 @@ import { actionWords, saidThere } from "./words";
 import { byWeight, EASE_LIMITS, EASE_PASS, type EaseFinding, type EaseMode, type EaseReport, easeLine, easeProblems, easeScript, readEase } from "./ease";
 import { AS_IT_OPENS, CLEAR_LIMITS, CLEAR_PASS, clearLine, type ClearMode, type ClearPart, clearParts, clearScript } from "./clear";
 import { screenTabs } from "../screens";
-import { EVERYDAY_ERROR, EVERYDAY_PASS, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
+import { EVERYDAY_ERROR, EVERYDAY_PASS, OWN_ERROR, type EverydayMode, type EverydayReport, everydayLine, everydayProblems, everydayScript, readEveryday, withKept } from "./flows";
 import { jobScript } from "./jobFrame";
 import { type JobMode, runJobs } from "./jobRun";
 import { type JobResult, type JobTest, testProblems } from "./jobTests";
-import { RECORD_PREFIX, SEEDED_KEY } from "./records";
+import { RECORD_PREFIX, SEEDED_KEY, tablesOf } from "./records";
 import { MAX_SEEN_BOXES, MAX_SEEN_TEXTS, readSeen, type Seen, type SeenScreens } from "./seen";
-import { armedTries } from "./tries";
+import { ownKv } from "../testData";
+import { armedEarlier, armedTries } from "./tries";
 import { isPreviewNote, UNCAUGHT_MESSAGE } from "./uses";
 import { MAX_TRY_STEPS, type TryStep } from "./planread";
 
@@ -264,6 +265,9 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   using?.catch(() => undefined);
   const easing = options.ease ? timed((seed, passSignal) => runPass(seed, passSignal, { kind: "ease" }), {}, signal, deadlineMs) : undefined;
   easing?.catch(() => undefined);
+  const own = options.everyday && options.clear !== undefined ? ownRecords(options.clear) : null;
+  const owning = own ? timed(runPass, own.kv, signal, deadlineMs) : undefined;
+  owning?.catch(() => undefined);
   const parts = options.clear === undefined ? [] : clearParts(options.clear);
   const clearing = lookClear(parts, (seed, mode) => timed((s, passSignal) => runPass(s, passSignal, mode), seed, signal, deadlineMs));
   clearing.catch(() => undefined);
@@ -310,6 +314,14 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
     const known = new Set(problems.map((p) => p.message));
     for (const e of used.errors) if (!known.has(e.message)) problems.push({ ...e, code: EVERYDAY_ERROR, severity: "warn" });
     problems.push(...everydayProblems(used.report));
+  }
+
+  const owned = empty !== "timeout" && !empty.syntax ? await owning : undefined;
+  if (own && owned && owned !== "timeout" && !owned.syntax) {
+    // Only what the app does not do without them: the rest is told already.
+    const known = new Set(problems.map((p) => p.message)), found = owned.errors.map(errorProblem).filter((p) => !known.has(p.message));
+    steps.push({ action: OWN_PASS, ok: found.length === 0, ...(found[0] ? { error: found[0].message } : { output: "It works with what somebody put in, also where they left a field empty." }) });
+    if (found[0]) problems.push({ ...found[0], code: OWN_ERROR, severity: "warn", message: `With records of the person's own in it, ${own.missing}: ${found[0].message}` });
   }
 
   const eased = empty !== "timeout" && !empty.syntax ? await easing : undefined;
@@ -407,6 +419,15 @@ function readTried(t: Record<string, unknown>): TryReport {
     ...(t.failed.own === true ? { own: true as const } : {}),
   } : undefined;
   return { done: Math.min(count0(t.done, MAX_TRY_STEPS), total), total, ...(failed ? { failed } : {}) };
+}
+
+const OWN_PASS = "With records of one's own";
+/** Records as people have them, which the examples do not show: with only what must be given and, after a change, with nothing in a field that came with it. */
+function ownRecords(html: string): { kv: Record<string, string>; missing: string } | null {
+  const now = tablesOf(html), was = armedEarlier(html), kv = ownKv(was ?? now);
+  if (!kv) return null;
+  const fresh = was ? now.flatMap((t) => { const old = was.find((o) => o.name === t.name); return old ? t.fields.filter((f) => !f.works && !f.moved && !old.fields.some((o) => o.name === f.name)).map((f) => `${t.name}.${f.name}`) : []; }) : [];
+  return { kv, missing: `one of them with only the fields that must be given${fresh.length ? `, and all saved before this change, so with nothing in ${fresh.slice(0, 6).join(", ")}` : ""} (an empty one is "", null or [])` };
 }
 
 /** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix) and of each table. */

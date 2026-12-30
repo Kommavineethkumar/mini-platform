@@ -36,6 +36,7 @@ const KINDS: readonly Kind[] = [
   [["everyday.edit"], /^Changing an item does not work/, "A change to something you added is not kept"],
   [["everyday.search"], /^The search box does not work/, "Searching does not find what it should"],
   [["everyday.remove"], /^Removing an item does not work/, "Removing something does not work"],
+  [["everyday.own"], /^With records of the person's own/, "The app has trouble with something you left empty"],
   [["everyday.undo"], /^Removing can't be taken back/, "Something removed can't be brought back"],
   [["app.uses"], /"uses"|does not declare/, "What the app asks to use does not match what it does"],
 ];

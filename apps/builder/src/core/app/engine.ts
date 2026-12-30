@@ -44,7 +44,7 @@ import { BARE_QUESTIONS, howMuchItSays, type PlanQuestion } from "./questions";
 import { hasStyle, lookOf, planFocus, rulesOf, styleOf, type TryStep, tryLines, withoutNext, withoutSaid } from "./planread";
 import { carryMoved } from "./moved";
 import { LOOKS_SAID, onlyLooks, SAY_MAX_TOKENS, saidAfter, saidByCode, saidIn, sayMessages } from "./sayFirst";
-import { armTries } from "./tries";
+import { armEarlier, armTries } from "./tries";
 import type { EaseFinding, EaseReport } from "./ease";
 import { isClear } from "./clear";
 import { asksColour, EASE_MAX_TOKENS, EASE_MIN_SCORE, easeByCode, easeMessages, easeScore, newFindings } from "./easeFix";
@@ -1496,7 +1496,8 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
   check(request.signal);
   // With the fields of the website data it reads, so the run has rows to show.
   const page = callsInto(webInto(candidate.html, webOf(request)), callsOf(request));
-  const disarm = armTries(page, triesOf.get(request) ?? []);
+  const steps = armTries(page, triesOf.get(request) ?? []), was = armEarlier(page, request.draft.app ? tablesOf(request.draft.app.html) : []);
+  const disarm = () => { steps(); was(); };
   let ran: Awaited<ReturnType<NonNullable<TurnRequest["smoke"]>>>;
   try {
     ran = await request.smoke(page, request.signal);

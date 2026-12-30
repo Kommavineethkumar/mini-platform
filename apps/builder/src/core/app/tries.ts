@@ -4,6 +4,7 @@
 // them up for the first-launch run. Keyed by the whole source: steps never reach a different candidate.
 // Pure: no DOM.
 import type { TryStep } from "./planread";
+import type { TableSpec } from "./records";
 
 const armed = new Map<string, readonly TryStep[]>();
 
@@ -20,3 +21,14 @@ export function armTries(html: string, steps: readonly TryStep[]): () => void {
 export function armedTries(html: string): readonly TryStep[] {
   return armed.get(html) ?? [];
 }
+
+const earlier = new Map<string, readonly TableSpec[]>();
+/** The tables the app had before the change that made `html`: what people have in it was saved with those. In force until the returned function is called. */
+export function armEarlier(html: string, tables: readonly TableSpec[]): () => void {
+  if (tables.length === 0) return () => undefined;
+  earlier.set(html, tables);
+  return () => {
+    if (earlier.get(html) === tables) earlier.delete(html);
+  };
+}
+export const armedEarlier = (html: string): readonly TableSpec[] | undefined => earlier.get(html);

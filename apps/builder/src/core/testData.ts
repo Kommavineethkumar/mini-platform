@@ -10,7 +10,7 @@ export const FILLS: readonly { id: FillId; label: string }[] = [
   { id: "asis", label: "As it is" }, { id: "none", label: "Nothing yet" }, { id: "lot", label: "A lot" }, { id: "awkward", label: "Awkward" },
 ];
 
-const LOT = 300, AWKWARD = 16, DAY = 86_400_000;
+const LOT = 300, AWKWARD = 16, OWN = 3, DAY = 86_400_000;
 const tools = recordTools(RECORD_LIMITS);
 type Kv = Record<string, unknown>;
 
@@ -97,21 +97,21 @@ function inOrder(tables: readonly TableSpec[]): TableSpec[] {
   return out;
 }
 
-/** Records for every table of the app. A record the app's rules would refuse is left out. */
-export function madeRecords(tables: readonly TableSpec[], how: MadeFill, now = Date.now()): Map<string, AppRecord[]> {
+/** Records for every table of the app. A record the app's rules would refuse is left out. "own": three as somebody types them in, the last with only what must be given. */
+export function madeRecords(tables: readonly TableSpec[], how: MadeFill | "own", now = Date.now()): Map<string, AppRecord[]> {
   const specs = [...tables], rows = new Map<string, Map<string, AppRecord>>(specs.map((t) => [t.name, new Map()]));
   const rowsOf = (name: string) => tools.over(rows.get(name) ?? new Map());
   for (const t of inOrder(specs)) {
     const mine = rows.get(t.name) ?? new Map<string, AppRecord>();
     const held = tools.holder(t, () => mine);
     const links = new Map(t.fields.filter((f) => f.type === "link").map((f) => [f.name, [...(rows.get(f.table ?? "") ?? new Map()).keys()] as string[]]));
-    const n = how === "lot" ? LOT : Math.max(AWKWARD, ...t.fields.map((f) => f.options?.length ?? 0));
+    const n = how === "lot" ? LOT : how === "own" ? OWN : Math.max(AWKWARD, ...t.fields.map((f) => f.options?.length ?? 0));
     for (let i = 0; i < n; i++) {
       const given: Record<string, unknown> = {};
       for (const f of t.fields) {
-        if (f.works) continue;
+        if (f.works || (how === "own" && i === OWN - 1 && !f.required)) continue;
         const ids = links.get(f.name) ?? [];
-        const v = how === "lot" ? usual(f, t, i, now, ids) : hard(f, i, now, ids);
+        const v = how !== "awkward" ? usual(f, t, i, now, ids) : hard(f, i, now, ids);
         if (v !== undefined) given[f.name] = v;
       }
       try {
@@ -144,4 +144,10 @@ export function fillKv(html: string, how: MadeFill, base: Kv = {}): Kv | null {
   }
   if (!Object.keys(made).length) return null;
   return { ...Object.fromEntries(Object.entries(base).filter(([k]) => !k.startsWith(RECORD_PREFIX))), ...made, [SEEDED_KEY]: "1" };
+}
+
+/** What a smoke run starts with to see an app with records of the person's own in it: nothing they left empty is filled in. Null: no table. */
+export function ownKv(tables: readonly TableSpec[]): Record<string, string> | null {
+  const out = Object.fromEntries([...madeRecords(tables, "own")].flatMap(([table, rows]) => rows.map((r) => [`${RECORD_PREFIX}${table}:${r.id}`, JSON.stringify(r)] as const)));
+  return Object.keys(out).length ? { ...out, [SEEDED_KEY]: "1" } : null;
 }

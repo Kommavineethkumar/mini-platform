@@ -82,7 +82,9 @@ const FAULTS: Readonly<Record<EverydayStep, string>> = {
 export const everydayCode = (step: EverydayStep): `everyday.${EverydayStep}` => `everyday.${step}`;
 /** An error the app hit while it was being used, which its first runs did not show. */
 export const EVERYDAY_ERROR = "everyday.error";
-export const EVERYDAY_CODES: ReadonlySet<string> = new Set([...EVERYDAY_STEPS.map(everydayCode), EVERYDAY_ERROR]);
+/** An error the app hits with records of the person's own in it: what its examples have filled in may be empty there. */
+export const OWN_ERROR = "everyday.own";
+export const EVERYDAY_CODES: ReadonlySet<string> = new Set([...EVERYDAY_STEPS.map(everydayCode), EVERYDAY_ERROR, OWN_ERROR]);
 
 /** The faults as problems for the engine. Warnings: the app runs, so what it does right stays usable while these are fixed. */
 export function everydayProblems(report: EverydayReport): SmokeProblem[] {
