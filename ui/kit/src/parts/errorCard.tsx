@@ -40,7 +40,7 @@ export interface ErrorCardProps {
   tone?: ErrorCardTone;
   /** Make the title a heading at this level, so the card can be reached by heading. Defaults to 2. */
   level?: 1 | 2 | 3 | 4 | 5 | 6;
-  /** Move focus to the action when the card appears (use after a failure the person triggered). */
+  /** Move focus to the action when the card appears (use after a failure the person triggered), unless they are typing. */
   focusAction?: boolean;
   labels?: Partial<FailureLabels>;
   class?: string;

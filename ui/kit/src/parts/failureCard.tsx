@@ -129,6 +129,10 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
 
   useEffect(() => {
     if (!focusAction) return;
+    // Someone who went on typing while the save was failing keeps the keyboard: their next words would be lost, and a space or
+    // Enter would press the button. The card is an alert, so it is said to them all the same.
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at.matches('textarea, input, [contenteditable]:not([contenteditable="false"])')) return;
     const el = box.current;
     (el?.querySelector<HTMLButtonElement>(".mini-fail-acts .primary:not(:disabled)") ?? el?.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus();
   }, [focusAction]);

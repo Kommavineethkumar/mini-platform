@@ -361,6 +361,18 @@ describe("FailureCard aria and keyboard", () => {
     expect(document.activeElement).not.toBe(byText("Retry"));
   });
 
+  it("focusAction leaves the keyboard with someone who is typing", () => {
+    for (const html of ["<textarea></textarea>", "<input>", '<div contenteditable="true" tabindex="0"></div>']) {
+      const holder = document.createElement("div"); holder.innerHTML = html; document.body.append(holder);
+      const field = holder.firstElementChild as HTMLElement;
+      field.focus();
+      mount(<FailureCard {...base} action={{ label: "Try again", onClick: () => {} }} focusAction />);
+      expect(document.activeElement, html).toBe(field);
+      act(() => { render(null, root); });
+      holder.remove();
+    }
+  });
+
   it("every action is a native button in Tab order, in the order primary, Undo, Details", () => {
     mount(<FailureCard {...base} action={{ label: "Retry", onClick: () => {} }} undo={{ label: "Undo", onClick: () => {} }} details="x" />);
     const acts = [...root.querySelectorAll<HTMLButtonElement>(".mini-fail-acts button")];
