@@ -20,7 +20,7 @@ import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from
 import { restingForPlayer } from "./playerGate";
 import { cardInSight } from "./cardInSight";
 import { DEFAULT_MAX_LIVE_TABS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, createTabManager, effectiveMaxLiveTabs, pressureLevelOf, resourceSignalsOf, type LifeView } from "./tabManager";
-import { markUnseen, unseen } from "./unseen";
+import { markUnseen, quiet, unseen } from "./unseen";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
@@ -2240,7 +2240,7 @@ export function startPageEffects() {
         lastOpen = open; lastMax = max;
       });
     }),
-    effect(() => { const p = pages.value, t = tabs.value.tabs; void unseen.value; untracked(() => syncPageAudio(p, t)); }),
+    effect(() => { const p = pages.value, t = tabs.value.tabs; void unseen.value; void quiet.value; untracked(() => syncPageAudio(p, t)); }),
     // The page's text selection is read on a timer only while it can matter (see lasso.ts); this starts and stops it.
     effect(() => { void lassoState(); untracked(() => lasso.sync()); }),
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.

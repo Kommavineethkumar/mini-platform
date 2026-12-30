@@ -15,3 +15,15 @@ export function markSeen(id: string): boolean {
   unseen.value = next;
   return true;
 }
+
+/**
+ * Tabs whose page Mini opened out of sight for a moment, or ahead of its time (loadAhead.ts, cardRefresh.ts, comparePages.ts): silent
+ * while they are in here. In memory only, so that a refresh that is cut short never leaves a tab muted.
+ */
+export const quiet = signal<ReadonlySet<string>>(new Set());
+export function setQuiet(id: string, on: boolean): void {
+  if (quiet.peek().has(id) === on) return;
+  const next = new Set(quiet.peek());
+  if (on) next.add(id); else next.delete(id);
+  quiet.value = next;
+}

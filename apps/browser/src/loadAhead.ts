@@ -11,44 +11,46 @@ import { beingReadied } from "./core/pageSets";
 import { ownerOf } from "./core/ownership";
 import type { Tab } from "./core/types";
 import { viewInstance } from "./mini";
-import { mutePage } from "./pageAudio";
-import { ensurePage, owners, pages, setTabMuted, waitLoaded } from "./pages";
+import { ensurePage, owners, pages, waitLoaded } from "./pages";
 import { tabs } from "./state";
+import { setQuiet } from "./unseen";
 
 const find = (id: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === id);
 /** Loaded ahead, silent, and not looked at yet. */
 const unseen = new Set<string>();
+const note = (id: string): void => { unseen.add(id); setQuiet(id, true); };
+const forget = (id: string): void => { if (unseen.delete(id)) setQuiet(id, false); };
 const queue: string[] = [];
-let running = false;
+/** The page that is being loaded now. */
+let running: string | null = null;
 
 /** Load these pages out of sight, as far as there is room. Tabs still away are let load; the caller brings them back in time. */
 export function loadAhead(list: readonly Tab[]): void {
-  for (const id of unseen) if (!find(id) || !pages.peek()[id]?.wvId) unseen.delete(id);
+  for (const id of unseen) if (!find(id) || (id !== running && !pages.peek()[id]?.wvId)) forget(id);
   const me = viewInstance(), now = Date.now();
   const fresh = list.filter((t) => t.id !== tabs.peek().activeId && !pages.peek()[t.id]?.wvId && !unseen.has(t.id) && !queue.includes(t.id) && [undefined, null, me].includes(ownerOf(owners.peek(), t.id, now)));
   queue.push(...pickAhead(fresh, unseen.size + queue.length));
-  if (!running) void run();
+  if (running === null) void run();
 }
 
 async function run(): Promise<void> {
-  running = true;
   try {
     for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      running = id;
       const tab = find(id);
       if (!tab) continue;
       if (tab.snoozedUntil) aheadTabs.value = new Set([...aheadTabs.peek(), id]);
-      unseen.add(id);
+      // Before the page is made, so that it starts without sound (pageAudio.ts).
+      if (tabs.peek().activeId !== id) note(id);
       try {
         await inTurn(async () => {
           await ensurePage(tab);
-          const page = pages.peek()[id]?.wvId;
-          if (!page) { unseen.delete(id); return; }
-          if (!tab.muted && tabs.peek().activeId !== id) await mutePage(page, true, id).catch(() => {});
+          if (!pages.peek()[id]?.wvId) { forget(id); return; }
           await waitLoaded(id, BACKGROUND_LIMITS.loadMs);
         });
-      } catch { unseen.delete(id); /* it loads when it is opened, like any other */ }
+      } catch { forget(id); /* it loads when it is opened, like any other */ }
     }
-  } finally { running = false; }
+  } finally { running = null; }
 }
 
 /** The snoozed tabs that are due within a minute. Those of a set of pages load earlier, by its own rules (pageSets.ts). */
@@ -63,7 +65,7 @@ export function startLoadAhead(): () => void {
     effect(() => {
       const { tabs: list, activeId } = tabs.value, now = Date.now();
       // Looked at: its sound is the person's again.
-      if (activeId && unseen.delete(activeId)) void setTabMuted(activeId, find(activeId)?.muted ?? false);
+      if (activeId) forget(activeId);
       const back = list.filter((t) => t.snoozeBack && !t.snoozedUntil && now - t.snoozeBack.at < RECENT_MS && !seenBack.has(`${t.id} ${t.snoozeBack.at}`));
       for (const t of back) seenBack.add(`${t.id} ${t.snoozeBack?.at}`);
       if (back.length) loadAhead(back);
@@ -75,4 +77,4 @@ export function startLoadAhead(): () => void {
   return () => { for (const stop of stops) stop(); };
 }
 /** For tests: as after a start. */
-export function resetLoadAhead(): void { unseen.clear(); queue.length = 0; running = false; resetTurn(); aheadTabs.value = new Set(); }
+export function resetLoadAhead(): void { for (const id of unseen) forget(id); queue.length = 0; running = null; resetTurn(); aheadTabs.value = new Set(); }
