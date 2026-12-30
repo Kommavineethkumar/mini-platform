@@ -654,9 +654,8 @@ describe("Canvas in a team workspace", () => {
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 3 shapes, 1 selected");
   });
 
-  it.each(["same board", "reopened offline"] as const)("sends an offline rectangle once across two reconnects (%s)", async mode => {
-    const asha = await teammate();
-    await asha.arrange({ coords: { relativeAfter: 0 } });
+  /** This board on the SDK's own team driver and its offline queue, with a connection that can be taken away. */
+  function away() {
     const scope = teamScope("member");
     const portal = net.driver({ room: "canvas", scope, session: "board", workspace: "ws_1" });
     opened.push(portal);
@@ -699,7 +698,15 @@ describe("Canvas in a team workspace", () => {
       await waitFor(() => expect(board.status).toBe(up ? "live" : "offline"));
       await waitFor(() => expect(host.querySelector(".bar")?.textContent?.includes("Offline")).toBe(!up));
     };
+    return { writes, screen, connection, resync, board: () => board };
+  }
+
+  it.each(["same board", "reopened offline"] as const)("sends an offline rectangle once across two reconnects (%s)", async mode => {
+    const asha = await teammate();
+    await asha.arrange({ coords: { relativeAfter: 0 } });
+    const { writes, screen, connection, resync, board: now } = away();
     await screen();
+    let board = now();
     await connection(false);
     expect(host.querySelector(".board-offline")?.textContent).toContain("Changes are kept on this device");
     await click(tab("Rectangle"));
@@ -713,6 +720,7 @@ describe("Canvas in a team workspace", () => {
       expect(resync.size).toBe(0);
       drawn.length = 0;
       await screen();
+      board = now();
     }
     await waitFor(() => expect(rectsDrawn()).toContainEqual([10, 20, 120, 80]));
     expect(board.status).toBe("offline");
@@ -733,6 +741,30 @@ describe("Canvas in a team workspace", () => {
     expect(writes).toMatchObject([{ op: "set", id, value, ifSeq: 0 }]);
     expect(asha.entries()).toMatchObject([{ id, value }]);
     expect(board.entries()).toMatchObject([{ id, value }]);
+  });
+
+  it("words written without a connection are kept without a warning, and handed back when a teammate wrote there first", async () => {
+    const asha = await teammate(), id = "asha1:1";
+    await asha.batch([{ op: "arr", key: "coords", value: { relativeAfter: 0 } }, { op: "set", id, value: rect({ kind: "sticky", text: "Venue" }), ifSeq: 0 }]);
+    const { screen, connection, board } = away();
+    await screen();
+    await waitFor(() => expect(canvas().getAttribute("aria-label")).toBe("Canvas with 1 shape"));
+    await connection(false);
+    await act(() => { canvas().dispatchEvent(new MouseEvent("dblclick", { clientX: 50, clientY: 50, bubbles: true })); });
+    const field = must(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"));
+    await act(() => { field.value = "Venue: the old mill"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await waitFor(() => expect(board().get(id)?.value).toMatchObject({ text: "Venue: the old mill" }));
+    await tick(30);
+    const kept = () => [...host.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label="Your unsaved shape text"]')].map((x) => x.value);
+    expect(kept()).toEqual([]);
+
+    await asha.update(id, rect({ kind: "sticky", text: "The harbour" }), { ifSeq: must(asha.get(id)).seq });
+    await connection(true);
+    await waitFor(() => expect(kept()).toEqual(["Venue: the old mill"]));
+    expect(host.textContent).toContain("You wrote this without a connection, and it could not be added to the board.");
+    expect(asha.get(id)?.value).toMatchObject({ text: "The harbour" });
+    await waitFor(() => expect(board().get(id)?.value).toMatchObject({ text: "The harbour" }));
   });
 
   it("a drag travels live on presence and lands as one durable write on release", async () => {

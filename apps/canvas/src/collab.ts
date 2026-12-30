@@ -143,6 +143,12 @@ export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: 
   return ops;
 }
 
+/** The words in changes that the portal refused after they had waited for the connection: only what this person wrote, and the board does not say. */
+export function refusedTexts(writes: readonly { id: string; value?: unknown; base?: unknown }[], doc: Doc): string[] {
+  const said = (v: unknown): string => { const t = (v as { text?: unknown } | null | undefined)?.text; return typeof t === "string" ? t : ""; };
+  return writes.flatMap((w) => { const text = said(w.value); return text.trim() && text !== said(w.base) && text !== said(doc.get(w.id as ShapeId)) ? [text] : []; });
+}
+
 export type LiveDrag = { ids: ShapeId[]; dx: number; dy: number };
 
 /** A peer's in-flight drag, when its presence carries a well-formed one. */

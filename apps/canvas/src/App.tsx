@@ -29,7 +29,7 @@ import { askShell } from "./askShell";
 import { useFilm } from "./useFilm";
 import { useRun } from "./useRun";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, type CanvasRoom, type Coords } from "./collab";
+import { CANVAS_ROOM, capacity, coordsOf, fullMessage, heard, isAbsolute, readRoom, refusedTexts, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, MAX_TEXT, center, descendants, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, toLocal,
   textOf, topLevel, validShape, type BoxShape, type Rect, type Shape, type ShapeId, type ParentId,
@@ -321,7 +321,7 @@ export function App() {
   /** The session board card whose fields are open (CardEditor.tsx). */
   const [cardEdit, setCardEdit] = useState<{ id: ShapeId; card: CardFace; room: CanvasRoom } | null>(null);
   const [draft, setDraft] = useState("");
-  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" }[]>([]);
+  const [conflictingTexts, setConflictingTexts] = useState<{ room: CanvasRoom; epoch: number; id: number; text: string; reason: "changed" | "removed" | "unconfirmed" | "offline" }[]>([]);
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -1592,7 +1592,7 @@ export function App() {
     say: (text, ok) => sayDone(text, ok),
   });
 
-  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "unconfirmed") => {
+  const rememberLabel = (original: CanvasRoom, epoch: number, text: string, reason: "changed" | "removed" | "unconfirmed" | "offline") => {
     const id = ++conflictId.current;
     setConflictingTexts(current => [...current.filter(copy => copy.room === original && copy.epoch === epoch),
       { room: original, epoch, id, text, reason }]);
@@ -1606,10 +1606,12 @@ export function App() {
         rememberLabel(original, epoch, text, "unconfirmed");
       }
     };
+    // Without a connection they are on this device, and are handed back only if the portal refuses them later (`refused`).
+    const waits = () => (original.waiting?.() ?? []).some((w) => ops.some((op) => op.id === w.id));
     const attempt = { room: original, epoch };
     setInlineTextWrites(writes => [...writes, attempt]);
     void edit.commitConfirmed(ops, extend)
-      .then(result => { if (result !== "confirmed") keep(); }, keep)
+      .then(result => { if (result !== "confirmed" && !waits()) keep(); }, keep)
       .finally(() => setInlineTextWrites(writes => writes.filter(write => write !== attempt)));
   };
   const { dispatch, finishText, rename, keepRemovedText, sendInk, laserHold, local, under, sendCursor, present, say: sayAtPointer, shareView, spotlight: sendSpot, cheer: sendCheer, timer: sendTimer, vote: sendVote, ballot: sendBallot, cell: sendCell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick } = usePointerInput({
@@ -2097,6 +2099,12 @@ export function App() {
         if (converting.current.has(e.id)) return;
         const who = room.presence().find((p) => p.id === e.theirs.by)?.name;
         setToast(`${who ?? "Someone"} changed this shape at the same time. Their change was kept.`);
+      }),
+      // What was done without a connection and can no longer be added: why, and the words a person wrote in it, which are nowhere else.
+      room.subscribe("refused", ({ writes, message }) => {
+        const texts = refusedTexts(writes, store.current.doc);
+        for (const text of texts) rememberLabel(room, boardEpoch.current, text, "offline");
+        setToast(texts.length === writes.length && writes.every((w) => w.code === "conflict") ? null : message);
       }),
       room.subscribe("access", (e) => {
         if (e.readOnly) { setTool("select"); say("Your access changed to view only."); }

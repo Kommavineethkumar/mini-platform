@@ -392,7 +392,7 @@ export interface BoardViewProps {
   tagBots: BoardBotsView;
   team: boolean;
   tidy: (a: TidyAction) => void;
-  textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "unconfirmed"; dismiss(): void }[];
+  textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "unconfirmed" | "offline"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
   /** The name of a board (BoardName.tsx); absent on the first shared board. */
@@ -868,6 +868,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       aria-label={textConflicts.length > 1 ? `Unsaved shape edit ${i + 1}` : "Unsaved shape edit"}>
       <p role="alert">{copy.reason === "removed"
         ? "Someone removed this shape while you were editing. Your text was not added to the board."
+        : copy.reason === "offline" ? "You wrote this without a connection, and it could not be added to the board. Your copy is kept here."
         : copy.reason === "unconfirmed" ? "Mini could not confirm that this text was added to the board. Your copy is kept here."
           : "Someone changed this shape’s text while you were editing. Your text was not added to the board."}</p>
       <textarea class="inp" aria-label="Your unsaved shape text" rows={2} value={copy.text} readOnly />
