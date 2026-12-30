@@ -41,9 +41,11 @@ let tick = 0;
 /** Writes a file, a little later each time, as a person would. */
 const put = (p: string, text: string) => { mkdirSync(dirname(at(join(dir, p))), { recursive: true }); writeFileSync(join(dir, p), text); const t = new Date(Date.now() - 60_000 + ++tick * 50); utimesSync(join(dir, p), t, t); };
 const kindOf = (e: { isDirectory(): boolean; isFile(): boolean }) => (e.isDirectory() ? "dir" : e.isFile() ? "file" : "symlink");
+/** Whole milliseconds, cut as the host and git cut them. `mtimeMs` is a float, and can round up to the next one. */
+const msOf = (path: string) => Number(statSync(path, { bigint: true }).mtimeNs / 1_000_000n);
 const io: TreeIo = {
-  list: async (p) => { calls.push(`list ${p}`); return readdirSync(at(p), { withFileTypes: true }).map((e) => { const s = statSync(join(at(p), e.name)); return { name: e.name, kind: kindOf(e), size: s.size, mtime: Math.floor(s.mtimeMs) }; }); },
-  stat: async (p) => { const f = at(p); if (f !== dir && !f.startsWith(`${dir}/`)) throw new Error("outside"); try { const s = statSync(f); return { exists: true, kind: s.isDirectory() ? "dir" : "file", name: f.split("/").at(-1), size: s.size, mtime: Math.floor(s.mtimeMs) }; } catch { return { exists: false }; } },
+  list: async (p) => { calls.push(`list ${p}`); return readdirSync(at(p), { withFileTypes: true }).map((e) => { const s = statSync(join(at(p), e.name)); return { name: e.name, kind: kindOf(e), size: s.size, mtime: msOf(join(at(p), e.name)) }; }); },
+  stat: async (p) => { const f = at(p); if (f !== dir && !f.startsWith(`${dir}/`)) throw new Error("outside"); try { const s = statSync(f); return { exists: true, kind: s.isDirectory() ? "dir" : "file", name: f.split("/").at(-1), size: s.size, mtime: msOf(f) }; } catch { return { exists: false }; } },
   read: async (p) => { calls.push(`read ${p}`); return new TextDecoder("utf8", { fatal: true }).decode(readFileSync(at(p))); },
   bytes: async (p) => { calls.push(`bytes ${p}`); return new Uint8Array(readFileSync(at(p))); },
 };

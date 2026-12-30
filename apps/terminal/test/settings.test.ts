@@ -7,6 +7,7 @@ describe("platform defaults", () => {
     expect(osOf("MacIntel", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("mac");
     expect(osOf("Win32", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("win");
     expect(osOf("Linux x86_64", "Mozilla/5.0 (X11; Linux x86_64)")).toBe("linux");
+    expect(osOf("", "Mozilla/5.0 (darwin) AppleWebKit/537.36 (KHTML, like Gecko) jsdom/26.1.0")).not.toBe("win");
     expect(osOf("", "")).toBe("linux");
   });
   it("macOS prefers SF Mono then Menlo, Windows Cascadia then Consolas, Linux DejaVu then Ubuntu Mono", () => {

@@ -139,7 +139,8 @@ export const DEFAULTS: TermSettings = {
 export function osOf(platform = "", userAgent = ""): OsKind {
   const s = `${platform} ${userAgent}`.toLowerCase();
   if (/mac|iphone|ipad/.test(s)) return "mac";
-  if (/win/.test(s)) return "win";
+  // The start of a word: "darwin" is not Windows.
+  if (/\bwin/.test(s)) return "win";
   return "linux";
 }
 
