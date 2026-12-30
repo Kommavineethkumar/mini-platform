@@ -141,22 +141,39 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   if (labels.current.scope !== scope) labels.current = makeLabels();
   const [updatedLabels, setUpdatedLabels] = useState(0);
 
-  const reloadOrg = useCallback(async () => { if (org) setOrgInfo(await api.org(bare(org.id)).catch(() => undefined)); }, [org?.id]);
+  // What is known stays while it cannot be read, and an answer about the organisation that was left meanwhile is not shown.
+  const openOrg = useRef(org?.id);
+  openOrg.current = org?.id;
+  const orgSeq = useRef(0);
+  const reloadOrg = useCallback(async () => {
+    if (!org) return;
+    const mine = ++orgSeq.current;
+    const info = await api.org(bare(org.id)).catch(() => undefined);
+    if (info && mine === orgSeq.current && openOrg.current === org.id) setOrgInfo(info);
+  }, [org?.id]);
   const reloadPeople = useCallback(async () => {
     if (!org || !ROSTER_SECTIONS.has(navRef.current.section) || !canOpenSection(navRef.current.section, role, !!me?.user.isOperator)) return;
     const mine = ++rosterSeq.current;
-    const rows = await api.members(bare(org.id)).catch(() => []);
-    if (rosterScope.current === scope && mine === rosterSeq.current) setRoster({ scope, rows });
+    const rows = await api.members(bare(org.id)).catch(() => undefined);
+    // Names on show stay while they cannot be read again.
+    if (rows && rosterScope.current === scope && mine === rosterSeq.current) setRoster({ scope, rows });
   }, [scope, org?.id]);
   /** A background call found the sign-in gone while the app is open: stop showing stale data and say so. */
   const endedCheck = useCallback((e: unknown) => { if (isSessionEnded(e)) { void forgetAccount(account); setBoot(bootErrorFor(e)); } }, [account]);
-  const reloadMe = useCallback(async () => { try { const m = await api.me(); setMe(m); keepMe(account, m); } catch (e) { endedCheck(e); throw e; } }, [endedCheck, account]);
+  const meSeq = useRef(0);
+  const reloadMe = useCallback(async () => {
+    const mine = ++meSeq.current;
+    try { const m = await api.me(); if (mine === meSeq.current) { setMe(m); keepMe(account, m); } } catch (e) { endedCheck(e); throw e; }
+  }, [endedCheck, account]);
 
+  const badgeSeq = useRef(0);
   const refreshBadges = useCallback(async () => {
+    const mine = ++badgeSeq.current;
     if (!org || !seesAdminGroup(role)) { setBadges({ approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }); return; }
     const id = bare(org.id);
     // Approvals holds every kind; Devices and Catalog say their own part of it beside their pages.
     const [w, ov] = await Promise.all([readWaiting(id, account, role), isAdminRole(role) ? api.overview(id).catch((e) => { endedCheck(e); return null; }) : Promise.resolve(null)]);
+    if (mine !== badgeSeq.current) return;
     setBadges({ approvals: waitingTotal(w), catalog: w.listings.length, devices: w.devices.length, members: ov?.members ?? 0, invited: ov?.invited ?? 0 });
     // Island: pending approvals for admins.
     try { const n = waitingTotal(w); if (n > 0) mini.ui.island("admin", approvalsText(n)); else mini.ui.island("idle", ""); } catch { /* not ready */ }
@@ -171,11 +188,13 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     if (!org) return;
     const orgKey = bare(org.id);
     let lastRefresh = 0;
+    // The timer and coming back ask the portal itself: the answers still held are the ones already on show.
+    const recount = () => api.withFreshPortalReads(refreshBadges);
     const triggerRefreshBadges = () => {
       const now = Date.now();
       if (now - lastRefresh < FOCUS_COOLDOWN_MS) return;
       lastRefresh = now;
-      void refreshBadges();
+      void recount();
     };
     const co = createCoalescer((scopes) => {
       // First of all: what was read before the change must not answer the reads below, or the badges stay one change behind.
@@ -199,7 +218,7 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     triggerRefreshBadges();
     // The poll runs only while the shell shows this frame and the document is visible (agent requests are not in the feed);
     // only admins have badges to poll. Becoming active again reads once at once and holds the live events until then.
-    const stopPoll = seesAdminGroup(role) ? mini.activeInterval(() => void refreshBadges(), BADGE_POLL_MS, { resume: "never" }) : () => {};
+    const stopPoll = seesAdminGroup(role) ? mini.activeInterval(() => void recount(), BADGE_POLL_MS, { resume: "never" }) : () => {};
     const offActive = mini.onActive((active) => { co.setVisible(active); if (active) triggerRefreshBadges(); });
     const onFocus = () => { if (mini.visible) triggerRefreshBadges(); };
     window.addEventListener("focus", onFocus);
@@ -209,6 +228,8 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     for (const t of ["portal.invalidate", "portal.resync"]) {
       try { offs.push(mini.on(t, (e) => onEvent({ ...(e as object), type: t }))); live = true; } catch { /* no host event stream: the timer still runs */ }
     }
+    // This computer slept, or Mini itself was started again: what changed meanwhile was never told.
+    try { offs.push(mini.onResync?.(() => co.add(LIVE_SCOPES)) ?? (() => {})); } catch { /* as above */ }
     setLiveOn(live);
     return () => { stopPoll(); offActive(); co.dispose(); window.removeEventListener("focus", onFocus); offs.forEach((f) => f()); };
   }, [org?.id, role, account]);
@@ -222,6 +243,8 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
       void reloadOrg();
       void refreshBadges();
       publishLive(new Set(LIVE_SCOPES));
+      // What a page reads for itself was held or failed meanwhile, and the feed says nothing when nothing changed.
+      if (org) window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { account, orgId: bare(org.id), scopes: [...LIVE_SCOPES] } }));
     }
     wasOffline.current = offline;
   }, [offline]);

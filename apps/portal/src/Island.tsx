@@ -24,15 +24,19 @@ export function IslandView() {
     let live = true;
     api.setAccount(ctx.account);
     let orgKey = bare(ctx.org);
+    let turn = 0;
     const load = async () => {
+      const mine = ++turn;
+      // Every reading is made to hear what is new: an answer still held from the one before would say the same again.
+      api.clearPortalGetCache(ctx.account);
       try {
         const me = await api.me();
         const org = me.orgs.find((o) => bare(o.id) === bare(ctx.org)) ?? me.orgs[0];
-        if (!org || !live) return;
+        if (!org || !live || mine !== turn) return;
         orgKey = bare(org.id);
         if (!seesAdminGroup(String(org.role))) { setText(org.name); setN(0); return; }
         const total = waitingTotal(await readWaiting(bare(org.id), ctx.account ?? "", String(org.role)));
-        if (!live) return;
+        if (!live || mine !== turn) return;
         setN(total);
         setText(total > 0 ? approvalsText(total) : `${org.name} portal`);
         if (total > 0) mini.ui.island("admin", approvalsText(total)); else mini.ui.island("idle", "");
@@ -53,6 +57,7 @@ export function IslandView() {
     for (const type of ["portal.invalidate", "portal.resync"]) {
       try { offs.push(mini.on(type, (e) => onEvent({ ...(e as object), type }))); } catch { /* no host event stream: the timer covers it */ }
     }
+    try { offs.push(mini.onResync?.(() => co.add(["members"])) ?? (() => {})); } catch { /* as above */ }
     return () => { live = false; stopPoll(); offActive(); co.dispose(); window.removeEventListener("focus", onFocus); offs.forEach((f) => f()); };
   }, [ctx.account, ctx.org]);
   return (
