@@ -37,6 +37,12 @@ describe("an app with records of the person's own in it", () => {
     expect(await smoke(app('"due":"date"', 'r.company + ", " + (r.due || "no date")'))).toEqual([]);
   });
 
+  it("hears of words like null that a person would read", async () => {
+    const [p] = await smoke(app('"goal":"number"', 'r.company + ", goal " + r.goal + " a week"'));
+    expect(p?.message).toMatch(/The page shows "[^"]+, goal null a week"/);
+    expect(await smoke(app('"goal":"number"', 'r.company + (r.goal === null ? "" : ", goal " + r.goal)'))).toEqual([]);
+  });
+
   it("hears of an error over a field that came with the change, though each new record must have it", async () => {
     const now = app('"due":"date!"', 'r.company + ", " + r.due.split("-")[1]'), was = app('"note":"text"', "r.company");
     expect(await smoke(now)).toEqual([]);

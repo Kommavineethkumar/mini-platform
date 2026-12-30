@@ -141,6 +141,8 @@ export interface SmokePass {
   errors: SmokeError[];
   /** The app's script could not be read at all. */
   syntax?: { message: string; line: number | null };
+  /** Words on the page that no person should meet, with those around them: "due null". */
+  odd?: string[];
   warnings: Array<{ code: LayoutCode; label: string; narrow?: true; larger?: true }>;
   pressed: string[];
   skipped: string[];
@@ -319,7 +321,9 @@ export async function runSmoke(runPass: SmokePassRunner, options: { signal: Abor
   const owned = empty !== "timeout" && !empty.syntax ? await owning : undefined;
   if (own && owned && owned !== "timeout" && !owned.syntax) {
     // Only what the app does not do without them: the rest is told already.
-    const known = new Set(problems.map((p) => p.message)), found = owned.errors.map(errorProblem).filter((p) => !known.has(p.message));
+    const known = new Set(problems.map((p) => p.message)), found: Omit<SmokeProblem, "code">[] = owned.errors.map(errorProblem).filter((p) => !known.has(p.message));
+    const odd = (owned.odd ?? []).filter((t) => !(empty as SmokePass).odd?.includes(t) && !(own.shaped && t.includes("Invalid Date")));
+    if (odd.length > 0) found.push({ message: `The page shows ${odd.slice(0, 3).map((t) => `"${t}"`).join(" and ")}, where it should say in everyday words that there is nothing, or leave it out.` });
     steps.push({ action: OWN_PASS, ok: found.length === 0, ...(found[0] ? { error: found[0].message } : { output: "It works with what somebody put in, also where they left a field empty." }) });
     if (found[0]) problems.push({ ...found[0], code: OWN_ERROR, severity: "warn", message: `With records of the person's own in it, ${own.missing}: ${found[0].message}` });
   }
@@ -401,6 +405,7 @@ export function readSmokePass(data: unknown): SmokePass | null {
     skipped: list(data.skipped, 100).map((v) => text(v, 60)),
     filled: typeof data.filled === "number" && Number.isFinite(data.filled) ? Math.max(0, Math.floor(data.filled)) : 0,
     saved,
+    ...(Array.isArray(data.odd) ? { odd: data.odd.filter((t): t is string => typeof t === "string").slice(0, 5).map((t) => t.slice(0, 80)) } : {}),
     ...(isRecord(data.tried) ? { tried: readTried(data.tried) } : {}),
     ...(isRecord(data.launch) ? { launch: { reminders: count0(data.launch.reminders), widget: data.launch.widget === true } } : {}),
     ...(isRecord(data.seen) ? { seen: readSeen(data.seen) } : {}),
@@ -423,11 +428,11 @@ function readTried(t: Record<string, unknown>): TryReport {
 
 const OWN_PASS = "With records of one's own";
 /** Records as people have them, which the examples do not show: with only what must be given and, after a change, with nothing in a field that came with it. */
-function ownRecords(html: string): { kv: Record<string, string>; missing: string } | null {
+function ownRecords(html: string): { kv: Record<string, string>; missing: string; /** A text that must be given may be a week or a month the app itself writes. */ shaped: boolean } | null {
   const now = tablesOf(html), was = armedEarlier(html), kv = ownKv(was ?? now);
   if (!kv) return null;
   const fresh = was ? now.flatMap((t) => { const old = was.find((o) => o.name === t.name); return old ? t.fields.filter((f) => !f.works && !f.moved && !old.fields.some((o) => o.name === f.name)).map((f) => `${t.name}.${f.name}`) : []; }) : [];
-  return { kv, missing: `one of them with only the fields that must be given${fresh.length ? `, and all saved before this change, so with nothing in ${fresh.slice(0, 6).join(", ")}` : ""} (an empty one is "", null or [])` };
+  return { kv, shaped: now.some((t) => t.fields.some((f) => f.type === "text" && f.required && f.name !== t.title)), missing: `one of them with only the fields that must be given${fresh.length ? `, and all saved before this change, so with nothing in ${fresh.slice(0, 6).join(", ")}` : ""} (an empty one is "", null or [])` };
 }
 
 /** The "With sample data" seed: up to 3 records of each `app:` key (every key, if the app used no `app:` prefix) and of each table. */
@@ -1018,7 +1023,7 @@ function smokeInFrame(
       const value = typeof v === "string" ? v : JSON.stringify(v);
       if (typeof value === "string" && value.length <= cfg.maxValue) saved[k] = value;
     }
-    const report = { type: "smoke-report", errors: mb.errors.filter((e) => e !== syntaxEntry), syntax, warnings, pressed, skipped, filled, saved, tried, launch, seen };
+    const report = { type: "smoke-report", errors: mb.errors.filter((e) => e !== syntaxEntry), syntax, warnings, pressed, skipped, filled, saved, tried, launch, seen, odd };
     try {
       win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: JSON.stringify(report) }, "*");
     } catch {
@@ -1141,9 +1146,21 @@ function smokeInFrame(
     tried = { done, total };
   };
 
+  /** What JavaScript writes for nothing at all, where it stands on the page now. */
+  const odd: string[] = [];
+  const noteOdd = () => {
+    const ODD = /(?:^|[^\w-])(?:null|undefined|NaN|Invalid Date)(?![\w-])/;
+    if (odd.length >= 5 || !ODD.test(doc.body?.textContent ?? "")) return;
+    for (const el of Array.from(doc.querySelectorAll("body *"))) {
+      if (odd.length >= 5 || el.closest("script, style, template, [data-mini-jobs]") || Array.from(el.children).some((c) => ODD.test(c.textContent ?? "")) || !ODD.test(el.textContent ?? "") || !shown(el)) continue;
+      const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (!odd.includes(text)) odd.push(text);
+    }
+  };
   const run = async () => {
     await loaded;
     await wait(cfg.settleMs);
+    noteOdd();
     warnings = lint().concat(look());
     if (cfg.narrow) {
       // The same screen once more with the largest text. The kit follows it by itself; what the app sizes its own way may not.
@@ -1181,6 +1198,7 @@ function smokeInFrame(
       pressed.push(label(next));
       (next as HTMLElement).click();
       await wait(cfg.stepMs);
+      noteOdd();
       await observe();
     }
     await wait(cfg.stepMs);

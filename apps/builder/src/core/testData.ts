@@ -109,7 +109,8 @@ export function madeRecords(tables: readonly TableSpec[], how: MadeFill | "own",
     for (let i = 0; i < n; i++) {
       const given: Record<string, unknown> = {};
       for (const f of t.fields) {
-        if (f.works || (how === "own" && i === OWN - 1 && !f.required)) continue;
+        // Text the app writes itself has a shape of its own (a time, a week): made-up words there would be its fault for nothing.
+        if (f.works || (how === "own" && !f.required && f.name !== t.title && (i === OWN - 1 || f.type === "text"))) continue;
         const ids = links.get(f.name) ?? [];
         const v = how !== "awkward" ? usual(f, t, i, now, ids) : hard(f, i, now, ids);
         if (v !== undefined) given[f.name] = v;
