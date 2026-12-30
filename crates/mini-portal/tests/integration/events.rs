@@ -1337,3 +1337,19 @@ fn what_you_gave_long_ago_is_still_listed() {
     let full = given();
     assert_eq!((full["tasks"].as_array().unwrap().len(), full["more"].as_bool()), (100, Some(true)));
 }
+
+/// A reader that was given `?since=` at first connects again to the same address with the last id it handled: that one counts, or
+/// everything since the first time would come once more.
+#[test]
+fn a_reconnect_goes_on_after_the_last_event_handled_not_from_where_the_address_began() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let b = head(&p, org, &c.rahul);
+    for name in ["one", "two", "three"] {
+        marker(&p, &c, name);
+    }
+    let s = p.sse(&format!("{}?since={b}", events_path(org)), &c.rahul, Some(&(b + 2).to_string()));
+    let got = s.collect_until("skill.published", WAIT).expect("what was missed arrives");
+    assert_eq!(got.last().unwrap().json()["seq"], b + 3);
+}

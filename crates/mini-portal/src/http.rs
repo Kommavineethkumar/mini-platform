@@ -3043,7 +3043,7 @@ async fn org_events(
             c.user,
             org_id,
             token,
-            q.since.or(last_event_id),
+            last_event_id.or(q.since),
         )
         .await;
         return Ok(Response::builder()
