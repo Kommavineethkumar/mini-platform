@@ -55,6 +55,13 @@ export const canStart = (room: WorkshopRoom | null) => !!room && room.capabiliti
 /** Only the person who started this workshop runs it. Others are offered nothing, and their writes would not count. */
 export const canFacilitate = (room: WorkshopRoom | null, session: Session | null, me: Person) =>
   canStart(room) && !!session && session.facilitator.id === me.id;
+/**
+ * Whoever started a workshop may end it before anything is decided, and so may whoever runs this place, for one whose facilitator has
+ * left: until it is over nobody can start another. The portal keeps the same rule for the entry, and takes none out once it closed the vote.
+ */
+export const canEnd = (room: WorkshopRoom | null, session: Session | null, me: Person) =>
+  canStart(room) && !!session && session.stage !== "published" && !session.publication && session.voteCloseSeal === undefined &&
+  (session.facilitator.id === me.id || ["owner", "admin", "manager"].includes(room?.scope.role ?? ""));
 
 type DecisionFields = { idea: string; title: string; rationale: string; review: string; rows: FollowUpRow[] };
 type DecisionCloseDraft = { room: WorkshopRoom; session: string; fields: DecisionFields };
@@ -310,6 +317,7 @@ function WorkshopPane(p: WorkshopProps) {
             <>
               <h2 class="wk-title" tabIndex={-1}>{session.title}</h2>
               <p class="chat-note wk-by">Facilitated by {session.facilitator.id === me.id ? "you" : session.facilitator.name}</p>
+              {canEnd(room, session, me) && <EndWorkshop key={session.id} room={room} session={session} mine={session.facilitator.id === me.id} busy={busy} isOpen={isOpen} onProblem={setProblem} />}
               <Steps stage={waitingForPublication ? "decide" : session.stage} />
               {readOnly && session.stage !== "published" && (
                 <p class="chat-note" role="note">You can follow this workshop but your role here is view-only, so you cannot add ideas or vote. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
@@ -386,6 +394,31 @@ function Steps({ stage }: { stage: Session["stage"] }) {
     <ol class="wk-steps" aria-label="Workshop stages">
       {STAGES.map((s, i) => <li key={s} aria-current={i === at ? "step" : undefined} data-done={i < at ? "" : undefined}>{STAGE_NAME[s]}</li>)}
     </ol>
+  );
+}
+
+/** Ends a workshop that comes to no decision: its entry goes, and the board is ready for the next one, also for an older Canvas. */
+function EndWorkshop({ room, session, mine, busy, isOpen, onProblem }: { room: WorkshopRoom; session: Session; mine: boolean; busy: boolean; isOpen(): boolean; onProblem(message: string | null): void }) {
+  const [asking, setAsking] = useState(false), [ending, setEnding] = useState(false);
+  const end = async () => {
+    const id = sessionId(session.facilitator.id), row = room.get(id), now = row && ownSession(row);
+    setAsking(false);
+    if (!isOpen() || ending) return;
+    if (!row || row.pending || now?.id !== session.id || now.stage !== session.stage) { onProblem("This workshop changed. Review its current stage before ending it."); return; }
+    setEnding(true); onProblem(null);
+    try { await room.remove(id, { ifSeq: row.seq }); }
+    catch (e) { onProblem(`Could not end the workshop: ${explain(e)}`); setEnding(false); }
+  };
+  return (
+    <>
+      <p class="chat-note"><LinkButton disabled={busy || ending || room.status !== "live"} onClick={() => setAsking(true)}>End this workshop…</LinkButton></p>
+      {asking && <Dialog title="End this workshop?" onClose={() => setAsking(false)} footer={<>
+        <Button onClick={() => setAsking(false)}>Cancel</Button>
+        <Button kind="danger" onClick={() => void end()}>End workshop</Button>
+      </>}>
+        <p>“{session.title}” ends for everyone without a decision, and its shared ideas and votes are no longer shown. This cannot be undone.{mine ? "" : ` ${session.facilitator.name} started it.`}</p>
+      </Dialog>}
+    </>
   );
 }
 

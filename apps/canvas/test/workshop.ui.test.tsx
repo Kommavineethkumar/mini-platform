@@ -13,7 +13,7 @@ import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, type CollabDocArrangement, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 import { MiniApiError, createCollabRoom, isCollabPermissionError, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
-import { WorkshopPanel, type WorkshopRoom } from "../src/WorkshopPanel";
+import { WorkshopPanel, canEnd, type WorkshopRoom } from "../src/WorkshopPanel";
 import { besideBoard } from "../src/teamBoards";
 import { WORKSHOP_ROOM, ballotId, readSession, sessionId, validEntry, type Person, type Session, type WorkshopEntry } from "../src/workshop";
 import { draftKey, type PortalRequest } from "../src/workshopIo";
@@ -1325,6 +1325,36 @@ describe("a facilitated workshop", () => {
     await a.click("Close voting");
     await vi.waitFor(() => expect(readSession(room.entries())?.stage).toBe("decide"));
     expect(asked).toEqual([`GET ${name}`]);
+  });
+
+  it("the facilitator ends a workshop that comes to nothing, and a teammate can start the next one", async () => {
+    const net = relay(), { a, b } = await startWorkshop(net);
+    expect(b.button("End this workshop…")).toBeNull();
+    await a.click("End this workshop…");
+    const dialog = must(document.querySelector<HTMLElement>('[role="dialog"]'), "the question");
+    expect(dialog.textContent).toContain("ends for everyone without a decision");
+    await act(async () => { must([...dialog.querySelectorAll("button")].find((x) => x.textContent === "End workshop"), "the button").click(); });
+    await vi.waitFor(() => expect(sessionIn(net)).toBeNull());
+    await vi.waitFor(() => expect(b.host.querySelector(".wk-form input")).not.toBeNull());
+    await b.type(".wk-form input", "Another question");
+    await b.click("Start workshop");
+    await vi.waitFor(() => expect(sessionIn(net)?.facilitator.id).toBe(ben.id));
+  });
+
+  it("whoever runs the place ends one whose facilitator has left; a member and a viewer cannot, and nobody once the vote was sealed", async () => {
+    const net = relay(), b = await join(net, "member", ben);
+    await b.type(".wk-form input", "Where do we meet?");
+    await b.click("Start workshop");
+    const a = await join(net, "admin", asha), c = await join(net, "member", carl), v = await join(net, "viewer", vera);
+    expect(c.button("End this workshop…")).toBeNull();
+    expect(v.button("End this workshop…")).toBeNull();
+    const running = must(sessionIn(net), "Ben's workshop");
+    expect(canEnd(a.room, { ...running, stage: "decide", voteCloseSeal: `voteclose_${"a".repeat(32)}` }, asha)).toBe(false);
+    await a.click("End this workshop…");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Ben started it.");
+    await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((x) => x.textContent === "End workshop"), "the button").click(); });
+    await vi.waitFor(() => expect(sessionIn(net)).toBeNull());
+    await vi.waitFor(() => expect(c.host.querySelector(".wk-form input")).not.toBeNull());
   });
 
   it("a second teammate on the same device cannot see or share the first teammate's unfinished ideas", async () => {
