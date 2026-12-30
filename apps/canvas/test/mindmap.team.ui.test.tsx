@@ -505,8 +505,10 @@ describe("two people editing one mind map at the same moment", () => {
       async () => { await mine.pick("B1"); await mine.key("Tab"); await mine.type("M", "Enter"); },
       async () => { await asha.pick("B"); await asha.key("Delete"); },
     );
-    expect(after).toEqual([]);
+    // Only the line to the branch that is gone goes, once, from whoever deleted the branch (strays.ts).
+    expect(after.map((w) => [w.op, w.by])).toEqual([["del", "usr_asha"]]);
     const doc = agreed();
+    expect(lines(doc)).toBe(1);
     // mindTree.ts: a node whose parent is gone is the root of a map of its own, so what was typed is still on the board.
     expect(labels(doc)).toEqual(["A", "M", "Plan"]);
     expect(maps(doc)).toEqual(["M", "Plan(A)"]);
