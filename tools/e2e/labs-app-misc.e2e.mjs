@@ -36,9 +36,9 @@ const seen = async (locator) => ((await locator.textContent()) ?? "").replace(/\
 
 /** The registry as the shell declares it: read from the source so a lab added later is checked without editing this file. */
 const TOLD = readFileSync(join(root, "ui/shell/src/state/labsTold.ts"), "utf8");
-const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").split(/\n {2}\{\n(?= {4}id: ")/).slice(1).map((entry) => {
+const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").split(/\n {2}\{\n(?=(?: {4}\/\/[^\n]*\n)* {4}id: ")/).slice(1).map((entry) => {
   // What it does and where to look are in the lab's own entry, or by its id in labsTold.ts.
-  const id = /^ {4}id: "([^"]+)"/.exec(entry)?.[1], row = entry + (new RegExp(`\\n {2}"?${id}"?: \\{(\\n[^]*?)\\n {2}\\},`).exec(TOLD)?.[1] ?? "");
+  const id = /^ {4}id: "([^"]+)"/m.exec(entry)?.[1], row = entry + (new RegExp(`\\n {2}"?${id}"?: \\{(\\n[^]*?)\\n {2}\\},`).exec(TOLD)?.[1] ?? "");
   // A line that names keys is a getter (`get where() { return `Command bar (${formatShortcut("Mod+K")})`; }`): said here as the
   // kit says it off a Mac, where this check runs.
   const said = (field) => {
