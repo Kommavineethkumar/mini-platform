@@ -139,7 +139,7 @@ import { botAddress, botPictureSrc, type Address, type BotAddress } from "@mini/
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
-import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
+import { BOT_CLOCKS_KEY, botClocksOf, botScheduleId, syncBotSchedules, type ScheduleCap, zoneOffsetMinutes, zonesOf } from "./core/bot-schedules";
 import { desiredWakeSchedules, isWakeTriggerId, markWakeFired, readAllWakes, readBotWakes, removeBotWake, wakeWindowFits, withWakeTrigger, type BotWake } from "./core/bot-wakes";
 import { STREAM_SWEEP_EVENT, STREAM_TOPIC, readPayload } from "./core/stream/companions";
 import { entriesFrom, NOTES_LIST_LIMIT } from "./core/stream/entries";
@@ -1655,6 +1655,7 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
   }
   const p = createWorkerPlatform(ctx);
   const store = new AgentStore(p.store);
+  await followClocks(ctx, store).catch((e) => ctx.log("bot schedules not moved with the clocks", errMessage(e)));
   const out = await backfillStamps(store, p.store, { batch: THRESHOLDS.sweepBatch, failed: stampFailed });
   await boundedLook(ctx, THRESHOLDS.alertSweepBudgetMs, async () => {
     const looked: Observed[] = (await store.listConversations()).filter((s) => s.bot).map((s) => ({ bot: { id: s.id, title: s.title, ...(s.botHealth ? { botHealth: s.botHealth } : {}) } }));
@@ -1738,7 +1739,8 @@ async function allBots(store: AgentStore, unread?: Set<string>): Promise<Convers
  */
 async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?: number): Promise<Record<string, unknown>> {
   const kv = store.kv;
-  if (typeof tzOffsetMinutes === "number" && Number.isInteger(tzOffsetMinutes) && Math.abs(tzOffsetMinutes) <= 840) await kv.set(DEVICE_TZ_KEY, tzOffsetMinutes);
+  const said = typeof tzOffsetMinutes === "number" && Number.isInteger(tzOffsetMinutes) && Math.abs(tzOffsetMinutes) <= 840 ? tzOffsetMinutes : undefined;
+  if (said !== undefined) await kv.set(DEVICE_TZ_KEY, said);
   const stored = await kv.get<number>(DEVICE_TZ_KEY);
   const offset = typeof stored === "number" ? stored : -new Date().getTimezoneOffset();
   const cap: ScheduleCap = (op, args) => ctx.cap("schedule", op, args);
@@ -1752,6 +1754,12 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
     // and the looks of the bots their person started (core/bot-looks.ts)
     extra: async (list) => [...desiredLookSchedules(list, offset), ...(wakes ? desiredWakeSchedules(list, await readAllWakes(kv, list), offset) : [])],
   });
+  // what the times above went by, for the sweep that follows a change of the clocks (`followClocks`)
+  if (!unread.size) {
+    const was = await kv.get<unknown>(BOT_CLOCKS_KEY);
+    const next = { here: said === undefined ? botClocksOf(was)?.here ?? stored === undefined : said === -new Date().getTimezoneOffset(), zones: zonesOf(bots) };
+    if (JSON.stringify(was) !== JSON.stringify(next)) await kv.set(BOT_CLOCKS_KEY, next);
+  }
   // Stream's sweep: one entry of the Agent's own, while the lab is on and a companion is awake (core/stream/wake.ts)
   const streams = streamOn(ctx.settings as Record<string, unknown> | undefined), sweep = sweepWanted(streams, bots);
   // a bot that could not be read may be a companion: its sweep is left as it is
@@ -1772,6 +1780,18 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */
 async function syncSchedulesAfter(ctx: WorkerCtx, store: AgentStore): Promise<void> {
   await syncSchedules(ctx, store).catch((e) => ctx.log("bot schedules not registered with the host", errMessage(e)));
+}
+
+/**
+ * The host keeps a schedule at a fixed distance from UTC, so summer time (or a computer that moved) puts it an hour off until it is
+ * registered again. A view does that when it opens; with none open the sweep does, once for each change.
+ */
+async function followClocks(ctx: WorkerCtx, store: AgentStore): Promise<void> {
+  const clocks = botClocksOf(await store.kv.get<unknown>(BOT_CLOCKS_KEY));
+  if (!clocks) return;
+  const now = Date.now(), here = -new Date(now).getTimezoneOffset();
+  const moved = clocks.here && (await store.kv.get<number>(DEVICE_TZ_KEY)) !== here;
+  if (moved || Object.entries(clocks.zones).some(([zone, was]) => zoneOffsetMinutes(zone, now, was) !== was)) await syncSchedules(ctx, store, moved ? here : undefined);
 }
 
 /** Labs (Wake me later): a run's wake tools, and the host sync after one of them changed a bot's wake-ups. */

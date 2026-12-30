@@ -891,6 +891,60 @@ describe("Bot · schedules", () => {
       expect(fine).not.toBe(broken);
     });
 
+    describe("when the clocks change with no window open", () => {
+      afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+      const sweep = (f: ReturnType<typeof fakeCtx>) => worker["agent.bot.trigger.v1"]({ event: "health.sweep" } as never, { ...f.ctx, actor: AGENT } as never);
+      const offsets = (f: ReturnType<typeof fakeCtx>) => [...f.host.values()].filter((e) => e.id.startsWith("bt.")).map((e) => e.tzOffsetMinutes);
+      const at = (day: string) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(Date.parse(day)); };
+      let device = -300;
+      const deviceSays = () => vi.spyOn(Date.prototype, "getTimezoneOffset").mockImplementation(() => -device);
+
+      it("moves a schedule kept in its own zone, once", async () => {
+        at("2026-03-07T12:00:00Z");
+        device = 330;
+        deviceSays();
+        const f = fakeCtx();
+        await makeBot(f.ctx, { triggers: [sched("t", "Every day at 08:00", { timeZone: "America/New_York" })] });
+        await work(f.ctx, { op: "schedules", tzOffsetMinutes: 330 });
+        expect(offsets(f)).toEqual([-300]);
+        await sweep(f);
+        expect(offsets(f)).toEqual([-300]);
+        at("2026-03-08T08:00:00Z"); // New York went ahead an hour at 07:00 UTC
+        await sweep(f);
+        expect(offsets(f)).toEqual([-240]);
+        const writes = f.writes().filter((c) => c.args.id?.startsWith("bt.")).length;
+        await sweep(f);
+        expect(f.writes().filter((c) => c.args.id?.startsWith("bt."))).toHaveLength(writes);
+      });
+
+      it("moves the ones kept in this computer's own time, and the day the limits go by with them", async () => {
+        at("2026-03-07T12:00:00Z");
+        device = -300;
+        deviceSays();
+        const f = fakeCtx();
+        await makeBot(f.ctx, { triggers: [sched("t", "Every day at 08:00")] });
+        await work(f.ctx, { op: "schedules", tzOffsetMinutes: -300 });
+        device = -240;
+        at("2026-03-08T08:00:00Z");
+        await sweep(f);
+        expect(offsets(f)).toEqual([-240]);
+        expect(f.kv.get("device-tz")).toBe(-240);
+      });
+
+      it("leaves the time of a person who is elsewhere as their view said it", async () => {
+        at("2026-03-07T12:00:00Z");
+        device = -300;
+        deviceSays();
+        const f = fakeCtx();
+        await makeBot(f.ctx, { triggers: [sched("t", "Every day at 08:00")] });
+        await work(f.ctx, { op: "schedules", tzOffsetMinutes: 330 });
+        device = -240;
+        await sweep(f);
+        expect(offsets(f)).toEqual([330]);
+        expect(f.kv.get("device-tz")).toBe(330);
+      });
+    });
+
     it("keeps an unchanged entry, and sets a changed one again", () => {
       const bot = { id: "b", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [], botTriggers: [sched("t", "every 90 minutes") as never] } as Conversation;
       const [want] = desiredSchedules([bot], 0);

@@ -45,6 +45,23 @@ export function zoneOffsetMinutes(timeZone: string, at = Date.now(), fallback = 
 }
 
 /**
+ * What the last registration went by, so a change of the clocks is seen with no window open: whether the device's offset is this
+ * computer's own (else the person's view is somewhere else, and only a view can say), and the offset each named zone had.
+ */
+export const BOT_CLOCKS_KEY = "bot-clocks";
+export interface BotClocks { here: boolean; zones: Record<string, number> }
+
+export function botClocksOf(raw: unknown): BotClocks | undefined {
+  const c = raw as Partial<BotClocks> | null | undefined;
+  return c && typeof c === "object" && typeof c.here === "boolean" && c.zones && typeof c.zones === "object" ? { here: c.here, zones: c.zones } : undefined;
+}
+
+export function zonesOf(bots: readonly Conversation[], now = Date.now()): Record<string, number> {
+  const zones = bots.flatMap((b) => (b.botTriggers ?? []).flatMap((t) => (t.kind === "schedule" && t.timeZone ? [t.timeZone] : [])));
+  return Object.fromEntries([...new Set(zones)].sort().map((z) => [z, zoneOffsetMinutes(z, now)]));
+}
+
+/**
  * A `/schedule` typed in a bot's chat (`every 30m`, `every 2h`, `every 1d`, or five cron fields) as one of the bot's schedule
  * triggers, under the same id, so the host fires it like any other (an interval as minutes, which the host keeps exactly).
  */
