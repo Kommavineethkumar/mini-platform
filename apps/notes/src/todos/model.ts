@@ -1,6 +1,6 @@
 // To-dos in one place (labs): every open checkbox of the notes shown, grouped by when. Pure logic, no imports but the note
 // rules in core.ts: what a line says about a date, which group it falls in, and where a line is in a note that changed since.
-import { TASK_LINE, extractActionItemLines, scanLines, titleOf, toggleTaskLine, withoutPictures, type Note } from "../core";
+import { TASK_LINE, agentsOnlyRead, extractActionItemLines, scanLines, titleOf, toggleTaskLine, withoutPictures, type Note } from "../core";
 
 export interface Todo {
   /** Stable while the note's lines stay where they are: note, line and words. */
@@ -133,6 +133,8 @@ export interface DatedTodo {
   due: string;
   /** What opens its note at its line, as the view param `todo`. */
   open: string;
+  /** Its note may only be read by agents and other apps (agentAccess), so a tick from outside Notes is refused: none is offered there. */
+  locked?: true;
 }
 
 /** A date as a to-do names it (`datesIn`), and what can stand right before it: "by", "due on", "Thu". */
@@ -157,9 +159,11 @@ export function withoutDate(shown: string, due: string, today: string): string {
 }
 
 /** The open to-dos of `notes` that name a date from `from` to `to`, both included. */
-export const datedTodos = (notes: readonly Pick<Note, "id" | "text">[], today: string, from: string, to: string): DatedTodo[] =>
-  todosIn(notes, today).flatMap((t) => (t.due !== null && t.due >= from && t.due <= to
-    ? [{ id: `${t.noteId}:${t.line}`, noteId: t.noteId, note: t.note, text: withoutDate(t.shown, t.due, today).slice(0, 200), due: t.due, open: openParam(t) }] : []));
+export const datedTodos = (notes: readonly Pick<Note, "id" | "text" | "agentAccess">[], today: string, from: string, to: string): DatedTodo[] => {
+  const locked = new Set(notes.filter(agentsOnlyRead).map((n) => n.id));
+  return todosIn(notes, today).flatMap((t) => (t.due !== null && t.due >= from && t.due <= to
+    ? [{ id: `${t.noteId}:${t.line}`, noteId: t.noteId, note: t.note, text: withoutDate(t.shown, t.due, today).slice(0, 200), due: t.due, open: openParam(t), ...(locked.has(t.noteId) ? { locked: true as const } : {}) }] : []));
+};
 
 /** A to-do as the view param `todo` ("<line>:<words>"), and back. */
 export const openParam = (t: Pick<Todo, "line" | "text">): string => `${t.line}:${t.text}`;

@@ -227,10 +227,10 @@ describe("after a planned block", () => {
 
 describe("after a block for to-dos in Notes", () => {
   const DATED = "notes.todos.dated.v1", SET = "notes.todo.set.v1";
-  type Line = { noteId: string; line: number; text: string; done?: boolean };
+  type Line = { noteId: string; line: number; text: string; done?: boolean; locked?: true };
   let lines: Line[];
   const notes = () => {
-    host.state.actions.set(DATED, () => ({ todos: lines.filter((l) => !l.done).map((l) => ({ noteId: l.noteId, text: l.text, due: DAY, open: `${l.line}:${l.text} 3 Jun` })), more: false }));
+    host.state.actions.set(DATED, () => ({ todos: lines.filter((l) => !l.done).map((l) => ({ noteId: l.noteId, text: l.text, due: DAY, open: `${l.line}:${l.text} 3 Jun`, ...(l.locked ? { locked: true } : {}) })), more: false }));
     host.state.actions.set(SET, (i) => {
       const l = lines.find((x) => x.noteId === i.id && `${x.text} 3 Jun` === i.text && !!x.done !== i.done);
       if (!l) throw new Error("That to-do changed in its note since.");
@@ -299,6 +299,23 @@ describe("after a block for to-dos in Notes", () => {
     await press("Start another"); await press("Finish early");
     expect(saidAfter()).toBeNull();
     expect(host.store().get("focus.noteTodos")).toBeUndefined();
+  });
+
+  it("offers no tick for a to-do of a locked note, and its note says where to tick it", async () => {
+    const LOCKED = "This note is locked for other apps. Tick it in Notes.", note = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Open note");
+    if (lines[0]) lines[0].locked = true;
+    await mount(); await press("Start 35 min"); await press("Finish early");
+    expect(button("Tick it off")).toBeUndefined();
+    expect(note()?.title).toBe(LOCKED);
+    await press("Open note");
+    expect(host.state.opened.at(-1)).toEqual({ app: "dev.mini.notes", view: "main", params: { noteId: "n1", todo: "3:Call the florist 3 Jun" } });
+  });
+
+  it("nor in the list of several", async () => {
+    if (lines[0]) lines[0].locked = true;
+    blocks = [todosBlock("2 quick things", ["Call the florist", "Pay the deposit"])];
+    await mount(); await press("Start 35 min");
+    expect([...root.querySelectorAll<HTMLElement>(".block-todos li")].map((l) => l.textContent)).toEqual(["Call the floristOpen note", "Pay the depositTick it offOpen note"]);
   });
 
   it("with the switch off, or without Notes, offers nothing it cannot do", async () => {

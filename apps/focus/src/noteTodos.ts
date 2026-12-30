@@ -16,6 +16,9 @@ export interface BlockTodo extends TodoRef { ticked?: NoteLine }
 export interface BlockTodos { startedAt: string; todos: BlockTodo[] }
 /** A line of a note, as Notes takes it. */
 export interface NoteLine { line: number; text: string }
+/** One that is open there now. `locked`: only the person changes its note, in Notes, so a tick from here would be refused. */
+export interface OpenLine extends NoteLine { locked?: true }
+export const LOCKED = "This note is locked for other apps. Tick it in Notes.";
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 /** Words as Schedule keeps them: one line, no control characters, cut to a title's length, never on half of a character. */
@@ -53,7 +56,7 @@ export function datedAsk(now: number): { today: string; from: string; to: string
 }
 
 /** Where each of them stands open in its note now, by its place in `todos`; null for one that is not open there any more. Null when Notes gave no answer. */
-export function linesOf(answer: unknown, todos: readonly TodoRef[]): (NoteLine | null)[] | null {
+export function linesOf(answer: unknown, todos: readonly TodoRef[]): (OpenLine | null)[] | null {
   const list = rec(answer)?.todos;
   if (!Array.isArray(list)) return null;
   return todos.map((t) => {
@@ -61,7 +64,7 @@ export function linesOf(answer: unknown, todos: readonly TodoRef[]): (NoteLine |
       const o = rec(x);
       if (!o || o.noteId !== t.noteId || wordsOf(o.text) !== t.text) continue;
       const m = typeof o.open === "string" ? /^(\d{1,6}):([\s\S]+)$/.exec(o.open) : null;
-      if (m?.[2]) return { line: Number(m[1]), text: m[2] };
+      if (m?.[2]) return { line: Number(m[1]), text: m[2], ...(o.locked === true ? { locked: true as const } : {}) };
     }
     return null;
   });
@@ -75,6 +78,8 @@ export function tickRefused(e: unknown, back: boolean): string {
   if (o.code === "denied_by_rule") return `${not}. A rule in Mini does not let Focus change your notes.`;
   if (o.code === "capability_not_granted" || o.code === "capability_not_declared") return `${not}. Focus is not allowed to use other apps. You can change that in Settings.`;
   if (["timeout", "upstream_error", "network_error"].includes(String(o.code))) return `${not}. Notes did not answer. Look in the note before you try again.`;
+  // A Notes that does not say `locked` yet refuses in words written for an agent.
+  if (/agents can only read/i.test(String(o.message))) return `${not}. ${LOCKED}`;
   const said = wordsOf(o.message);
   return said ? `${not}. ${said}` : `${not}. Notes did not say why.`;
 }

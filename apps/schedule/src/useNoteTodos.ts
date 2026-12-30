@@ -32,9 +32,12 @@ export const lineOf = (at: string | undefined): { line: number; text: string } |
   return m?.[2] ? { line: Number(m[1]), text: m[2] } : null;
 };
 
+export const LOCKED = "This note is locked for other apps. Tick it in Notes.";
 /** What a press that came to nothing says. Notes' own words when it has some: that the line changed, or that the note is in Trash. */
 function tickRefused(e: unknown, done: boolean): string {
   const not = done ? "It was not ticked." : "It was not opened again.", code = e instanceof MiniApiError ? e.code : "";
+  // A Notes that does not say `locked` yet refuses in words written for an agent.
+  if (e instanceof Error && /agents can only read/i.test(e.message)) return `${not} ${LOCKED}`;
   if (refused(e) || code === "request_denied") return `${not} Schedule was not allowed to change the note.`;
   if (code === "request_expired") return `${not} The request was not answered in time.`;
   const said = e instanceof Error && !/^(?:timeout|upstream_error|network_error)$/.test(code) ? e.message.trim() : "";

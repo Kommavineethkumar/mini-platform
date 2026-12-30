@@ -16,7 +16,7 @@ import { PATIENCE_MS } from "../src/useNoteTodos";
 const on = (d: number, h: number, m = 0) => new Date(2024, 1, d, h, m).getTime();
 const TASKS = "teamboard.tasks.list.v1", FOCUS = "focus.session.start.v1", DATED = "notes.todos.dated.v1", TICKED = "notes.todos.ticked.v1", SET = "notes.todo.set.v1";
 const NOTES = "dev.mini.notes";
-interface Line { noteId: string; line: number; text: string; due: string; done?: boolean }
+interface Line { noteId: string; line: number; text: string; due: string; done?: boolean; locked?: true; refused?: string }
 /** The notes as they are now, by line. */
 let lines: Line[] = [], tasks: { id: string; title: string; due?: string; columnId: string }[] = [], more = false;
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -55,7 +55,7 @@ beforeEach(() => {
     { noteId: "n2", line: 2, text: "Renew the passport", due: "2024-01-10" },
     { noteId: "n2", line: 5, text: "Book the summer house", due: "2024-02-20" },
   ];
-  const answer = (l: Line) => ({ id: `${l.noteId}:${l.line}`, noteId: l.noteId, note: l.noteId === "n1" ? "Wedding" : "Errands", text: l.text, due: l.due, open: `${l.line}:${l.text} by ${l.due}` });
+  const answer = (l: Line) => ({ id: `${l.noteId}:${l.line}`, noteId: l.noteId, note: l.noteId === "n1" ? "Wedding" : "Errands", text: l.text, due: l.due, open: `${l.line}:${l.text} by ${l.due}`, ...(l.locked ? { locked: true } : {}) });
   lab.call.mockImplementation(async (action, input) => {
     if (action === TASKS) return { board: { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] }, tasks };
     if (action === DATED) return { todos: lines.filter((l) => !l.done).map(answer).sort((a, b) => a.due.localeCompare(b.due)), more };
@@ -64,6 +64,7 @@ beforeEach(() => {
       const i = input as { id: string; text: string; done: boolean };
       const l = lines.find((x) => x.noteId === i.id && `${x.text} by ${x.due}` === i.text && !!x.done !== i.done);
       if (!l) throw new Error("That to-do changed in its note since, so the note was left as it is. Open the note to tick it there.");
+      if (l.refused) throw new Error(l.refused);
       l.done = i.done;
       return { note: {} };
     }
@@ -235,6 +236,20 @@ it("says what Notes said when a to-do cannot be ticked, and claims nothing of on
   expect(dialog().querySelector("[role=alert]")?.textContent).toBe("It was not ticked. That to-do changed in its note since, so the note was left as it is. Open the note to tick it there.");
   await press("Open the note of Something reworded since");
   expect(lab.openView).toHaveBeenLastCalledWith({ app: NOTES, view: "main", params: { noteId: "n1" } });
+});
+
+it("offers no tick for a to-do of a locked note; a Notes that does not say so yet is not quoted in its words for agents", async () => {
+  const LOCKED = "This note is locked for other apps. Tick it in Notes.";
+  lab.mine.rows = [block("b1", ["Call the florist", "Pay the deposit"], on(8, 9))];
+  need(lines[0], "the florist").locked = true;
+  await start(); await openBlock("b1");
+  expect([...dialog().querySelectorAll(".todo-row")].map((r) => r.querySelector(":scope > button")?.textContent)).toEqual([undefined, "Tick it off"]);
+  expect(buttons(dialog()).find((b) => b.getAttribute("aria-label") === "Open the note of Call the florist")?.title).toBe(LOCKED);
+  await press("Open the note of Call the florist");
+  expect(lab.openView).toHaveBeenLastCalledWith({ app: NOTES, view: "main", params: { noteId: "n1", todo: "3:Call the florist by 2024-02-08" } });
+  need(lines[1], "the deposit").refused = "The person marked this note so that agents can only read it. Leave it as it is; to write something down, make a new note.";
+  await press("Tick off Pay the deposit"); await settle();
+  expect(dialog().querySelector("[role=alert]")?.textContent).toBe(`It was not ticked. ${LOCKED}`);
 });
 
 it("a block that passed is moved on with only what is still to do, and an undo leaves alone what changed since", async () => {

@@ -10,7 +10,7 @@ import type { ScheduleEvent } from "./model";
 import { StartFocus } from "./StartFocus";
 import { dueSaid } from "./taskBlocks";
 import type { Fit } from "./useFitTasks";
-import { lineOf } from "./useNoteTodos";
+import { LOCKED, lineOf } from "./useNoteTodos";
 
 export const todosSaid = (n: number): string => (n === 1 ? "For a to-do in Notes:" : `For ${n} to-dos in Notes:`);
 
@@ -39,14 +39,14 @@ export function NoteTodos({ value, of, fit, now }: { value: ScheduleEvent; of: T
     <div class="todo-block">
       <ul>
         {of.map((t) => {
-          const k = known.get(t.key), done = k?.done === true;
+          const k = known.get(t.key), done = k?.done === true, locked = !done && k?.note?.locked === true;
           return (
             <li key={t.key} class={done ? "todo-row done" : "todo-row"}>
               <span class="todo-text">
                 <span class="todo-title" title={t.title}>{t.title}</span>
-                <span class="todo-sub">{k && <span role="status">{done ? <><Icon name="check" size={12} />Done</> : dueSaid(k, now)}</span>}{!gone && <LinkButton size="inline" label={`Open the note of ${t.title}`} onClick={() => open(t)}>Open note</LinkButton>}</span>
+                <span class="todo-sub">{k && <span role="status">{done ? <><Icon name="check" size={12} />Done</> : dueSaid(k, now)}</span>}{!gone && <LinkButton size="inline" label={`Open the note of ${t.title}`} title={locked ? LOCKED : undefined} onClick={() => open(t)}>Open note</LinkButton>}</span>
               </span>
-              {k && tickOff && lineOf(k.note?.at) && <Button size="sm" type="button" kind={done ? "ghost" : undefined} busy={busy === t.key} disabled={busy !== null && busy !== t.key}
+              {k && tickOff && !locked && lineOf(k.note?.at) && <Button size="sm" type="button" kind={done ? "ghost" : undefined} busy={busy === t.key} disabled={busy !== null && busy !== t.key}
                 label={done ? `Undo: open ${t.title} again` : `Tick off ${t.title}`} title={done ? undefined : "Ticks it in its note now"} onClick={() => void press(t.key, !done)}>{done ? "Undo" : "Tick it off"}</Button>}
             </li>
           );

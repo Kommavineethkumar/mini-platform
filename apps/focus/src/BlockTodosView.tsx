@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { Icon, LinkButton } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { actionIds } from "./focusTasks";
-import { DATED_ACTION, NOTES_APP, TICK_ACTION, TODOS_KEY, datedAsk, linesOf, parseTodos, tickRefused, withTick, type BlockTodo, type BlockTodos, type NoteLine, type TodoRef } from "./noteTodos";
+import { DATED_ACTION, LOCKED, NOTES_APP, TICK_ACTION, TODOS_KEY, datedAsk, linesOf, parseTodos, tickRefused, withTick, type BlockTodo, type BlockTodos, type NoteLine, type OpenLine, type TodoRef } from "./noteTodos";
 import { useKept, type KeptKey } from "./useKept";
 
 const KEPT: KeptKey<BlockTodos | null> = { key: TODOS_KEY, parse: parseTodos, pack: (v) => v ?? undefined };
@@ -32,7 +32,7 @@ export function useBlockTodos(on: boolean, workspace: string | undefined, block:
 /** Keyed by its block, so another block's to-dos start fresh. */
 export function BlockTodosView({ todos, workspace, disabled, onTicked }: { todos: BlockTodo[]; workspace: string; disabled: boolean; onTicked: (todo: TodoRef, at: NoteLine | null) => void }) {
   /** Where each is open in its note. */
-  const [lines, setLines] = useState<(NoteLine | null)[]>([]);
+  const [lines, setLines] = useState<(OpenLine | null)[]>([]);
   /** Notes is not installed or is turned off, so there is no note to open: a press would only be refused. */
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState<number>();
@@ -88,15 +88,15 @@ export function BlockTodosView({ todos, workspace, disabled, onTicked }: { todos
     {todos.length === 1 && one ? <>
       {one.ticked && !problem && <p><span role="status">Ticked in its note.</span> <LinkButton size="inline" disabled={off} label={`Undo, and open ${one.text} again`} onClick={() => void press(0)}>Undo</LinkButton></p>}
       <div class="actions">
-        {!one.ticked && lines[0] && <button type="button" class="sec-btn" disabled={off} title={`Tick ${one.text} in its note`} onClick={() => void press(0)}><Icon name="check" size={14} />Tick it off</button>}
-        {!gone && <button type="button" class="sec-btn quiet" title="Open this to-do in Notes" onClick={() => openNote(0)}><Icon name="note" size={14} />Open note</button>}
+        {!one.ticked && lines[0] && !lines[0].locked && <button type="button" class="sec-btn" disabled={off} title={`Tick ${one.text} in its note`} onClick={() => void press(0)}><Icon name="check" size={14} />Tick it off</button>}
+        {!gone && <button type="button" class="sec-btn quiet" title={!one.ticked && lines[0]?.locked ? LOCKED : "Open this to-do in Notes"} onClick={() => openNote(0)}><Icon name="note" size={14} />Open note</button>}
       </div>
     </> : <ul class="planned-list block-todos" aria-label="What this block is for">
       {todos.map((t, i) => <li key={`${t.noteId} ${t.text}`} class={t.ticked ? "planned-row ticked" : "planned-row"}>
         <span class="planned-b"><span class="planned-t" title={t.text}>{t.text}</span>{t.ticked && <span class="planned-m" role="status">Ticked in its note</span>}</span>
         <span class="block-todo-acts">
-          {(t.ticked || lines[i]) && <LinkButton disabled={off} label={t.ticked ? `Undo, and open ${t.text} again` : `Tick off ${t.text}`} onClick={() => void press(i)}>{t.ticked ? "Undo" : "Tick it off"}</LinkButton>}
-          {!gone && <LinkButton tone="muted" label={`Open the note of ${t.text}`} onClick={() => openNote(i)}>Open note</LinkButton>}
+          {(t.ticked || (lines[i] && !lines[i]?.locked)) && <LinkButton disabled={off} label={t.ticked ? `Undo, and open ${t.text} again` : `Tick off ${t.text}`} onClick={() => void press(i)}>{t.ticked ? "Undo" : "Tick it off"}</LinkButton>}
+          {!gone && <LinkButton tone="muted" label={`Open the note of ${t.text}`} title={!t.ticked && lines[i]?.locked ? LOCKED : undefined} onClick={() => openNote(i)}>Open note</LinkButton>}
         </span>
       </li>)}
     </ul>}

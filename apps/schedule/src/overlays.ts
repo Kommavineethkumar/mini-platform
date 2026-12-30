@@ -28,6 +28,8 @@ export interface OverlayItem {
   day: string;
   /** The last day, included, of one that has no time and runs over several. */
   until?: string;
+  /** A to-do whose note only the person changes, in Notes: it is not ticked from here. */
+  locked?: true;
   /** Both set when the item has a time; neither for one that has only a date. */
   start?: number;
   end?: number;
@@ -201,7 +203,7 @@ export function notesOverlays(out: unknown): OwnItem[] | null {
     const id = t && str(t.id), noteId = t && str(t.noteId), title = t && oneLine(str(t.text)), day = str(t?.due);
     if (!t || !id || !noteId || !title || !/^\d{4}-\d{2}-\d{2}$/.test(day) || dayFromKey(day) === null) return [];
     const at = str(t.open);
-    return [{ id: `notes:${id}`, source: "notes", title, day, detail: oneLine(str(t.note)) || undefined, open: { ...TARGET.notes, params: { noteId, ...(at ? { todo: at } : {}) } } }];
+    return [{ id: `notes:${id}`, source: "notes", title, day, detail: oneLine(str(t.note)) || undefined, ...(t.locked === true ? { locked: true as const } : {}), open: { ...TARGET.notes, params: { noteId, ...(at ? { todo: at } : {}) } } }];
   });
 }
 /** How far around today the to-dos of Notes are read, in days: a year back and a year on. */

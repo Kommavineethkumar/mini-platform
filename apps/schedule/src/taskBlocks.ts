@@ -19,7 +19,7 @@ export interface PlanTask extends Omit<BoardRow, "assignee" | "column"> {
   /** The note a to-do is in; a task without one is the Board's. */
   note?: NoteLine;
 }
-export interface NoteLine { id: string; title: string; /** Where in the note, as Notes' own view param `todo` ("line:words"); left out for one that is ticked. */ at?: string }
+export interface NoteLine { id: string; title: string; /** Where in the note, as Notes' own view param `todo` ("line:words"); left out for one that is ticked. */ at?: string; /** Only the person changes the note, in Notes. */ locked?: true }
 /** A task of the Board. */
 export type BoardTask = PlanTask & Pick<BoardRow, "column"> & { /** In a team, who else has it, as a person says it; left out for the person's own and one nobody has. */ with?: string };
 
@@ -58,7 +58,7 @@ export function itemTasks(items: readonly OverlayItem[]): PlanTask[] {
     const id = noteId ? todoKey(noteId, title) : "";
     if (!noteId || seen.has(id) || !isAbout({ app: NOTES_APP, task: noteId, title })) return [];
     seen.add(id);
-    return [{ id, title, done: false, mine: true, due: i.day, note: { id: noteId, title: i.detail ?? "", ...(todo ? { at: todo } : {}) } }];
+    return [{ id, title, done: false, mine: true, due: i.day, note: { id: noteId, title: i.detail ?? "", ...(todo ? { at: todo } : {}), ...(i.locked ? { locked: true as const } : {}) } }];
   }).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
 }
 

@@ -39,6 +39,7 @@ describe("the to-dos of a block", () => {
     expect(tickRefused({ code: "request_denied" }, false)).toBe("It was not ticked. You did not allow it.");
     expect(tickRefused({ code: "timeout" }, true)).toContain("It was not opened again. Notes did not answer.");
     expect(tickRefused({ code: "worker_error", message: "That note is in Trash." }, false)).toBe("It was not ticked. That note is in Trash.");
+    expect(tickRefused({ code: "forbidden", message: "The person marked this note so that agents can only read it. Leave it as it is; to write something down, make a new note." }, false)).toBe("It was not ticked. This note is locked for other apps. Tick it in Notes.");
     expect(tickRefused(undefined, false)).toBe("It was not ticked. Notes did not say why.");
   });
 });

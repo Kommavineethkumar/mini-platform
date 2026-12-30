@@ -39,6 +39,14 @@ describe("a note agents can only read", () => {
     }
   });
 
+  it("its dated to-dos say that it is locked, so that no other app offers to tick them", async () => {
+    const t = setup(), id = await t.marked(), dated = { from: "2026-12-01", to: "2026-12-31", today: "2026-12-24" };
+    await t.as(PERSON, "notes.update.v1", { id, text: "# Rules\n- [ ] Pay the rent 2026-12-30" });
+    const { id: open } = await t.as(PERSON, "notes.create.v1", { text: "Home\n- [ ] Call the bank 2026-12-31" });
+    const { todos } = await t.as(OTHER_APP, "notes.todos.dated.v1", dated);
+    expect(todos.map((x) => [x.noteId, x.locked])).toEqual([[id, true], [open, undefined]]);
+  });
+
   it("refuses every change by an agent or another app, and leaves the note exactly as it was", async () => {
     const t = setup();
     const id = await t.marked();
