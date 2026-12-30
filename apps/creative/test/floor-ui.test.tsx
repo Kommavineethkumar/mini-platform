@@ -165,6 +165,17 @@ describe("give the floor", () => {
     expect(room.update).toHaveBeenCalledWith(FLOOR_ID, expect.objectContaining({ who: null }));
   });
 
+  it("puts your raised hand down when the floor comes to you, and leaves it up while it goes to someone else", async () => {
+    const up = () => ({ ...hostedByHana(), me: { id: "me", name: "Rico", hand: true, host: false } });
+    const list: Row[] = [floorRow(giving(ben, true, hana, T0))];
+    const room = await open({ labsGiveFloor: true }, list, up());
+    expect(fx.live.raiseHand).not.toHaveBeenCalled();
+    await roomIs(room, list, giving(person, true, hana, T0 + 1000));
+    expect(bar()?.textContent).toContain("You have the floor");
+    expect(fx.live.raiseHand).toHaveBeenCalledTimes(1);
+    expect(fx.live.raiseHand).toHaveBeenCalledWith(false);
+  });
+
   it("saves the room's reactions while it is quiet, and lets them go together for the speaker", async () => {
     const list: Row[] = [floorRow(giving(ben, true, hana, T0))];
     const room = await open({ labsGiveFloor: true }, list, hostedByHana());

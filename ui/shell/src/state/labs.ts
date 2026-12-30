@@ -1718,7 +1718,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "givefloor",
     name: "Give the floor",
-    sentence: "Whoever runs a live Creative session can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. With the room quiet, floating reactions rest while they speak and rise together for them when they pass the floor back.",
+    sentence: "Whoever runs a live Creative session can hand the floor to one person, raised hands first, and that hand goes down by itself. Everyone sees a banner in that person's colour with how long they have had it. With the room quiet, floating reactions rest while they speak and rise together for them when they pass the floor back.",
     where: "Creative, under the live bar of a running session",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsGiveFloor" },
   },

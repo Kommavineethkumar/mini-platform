@@ -92,6 +92,8 @@ export function FloorControls({ live, floor, me, write }: FloorControlsProps): J
     const before = lastHolder.current;
     lastHolder.current = holder;
     if (before === undefined || before?.id === holder?.id) return;
+    // A hand that was up has been answered, so it goes down by itself.
+    if (mine && snap?.me?.hand) live?.raiseHand(false);
     setSaid("");
     const text = floorSaid(holder, mine, before ?? null);
     const t = setTimeout(() => setSaid(text), 0);
