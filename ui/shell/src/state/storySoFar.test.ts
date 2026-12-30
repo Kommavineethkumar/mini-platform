@@ -118,6 +118,12 @@ describe("the story so far", () => {
     expect(storyOf(s, NOW).weeks.map((w) => w.moments.map((m) => m.key))).toEqual([["session:ev_1", `event:e2@${weekOf(NOW)}`]]);
   });
 
+  it("has the whole days of a teammate far away on their dates", () => {
+    // The 18th in Kiritimati, 14 hours ahead of UTC: its midnight is on the 17th nearly everywhere else.
+    const start = Date.UTC(2026, 11, 18) - 14 * 36e5, s = src({ events: [entry("e", event(start, { title: "Offsite", end: start + DAY, zone: "Pacific/Kiritimati" }))] });
+    expect(storyOf(s, NOW).next).toMatchObject([{ title: "Offsite", day: key(2), sub: "All day, Asha and Ben" }]);
+  });
+
   it("knows the session of a repeating event whose day is another one here", () => {
     // It keeps the clock of a place far ahead: each time is there on the next day, and the session's id has that day.
     const start = at(-8, 20), zone = "Pacific/Kiritimati", there = (d: number) => entry(`e.${new Date(at(d, 20) + 14 * 36e5).toISOString().slice(0, 10).replace(/-/g, "")}`, planned(at(d, 20), { title: "Standup" }));

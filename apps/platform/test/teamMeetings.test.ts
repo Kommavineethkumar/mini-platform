@@ -40,6 +40,12 @@ describe("platform.team.meetings", () => {
     expect(p.sent).toEqual([]);
   });
 
+  it("has the whole days of a teammate far away on their dates", async () => {
+    // The 9th in Kiritimati, 14 hours ahead of UTC.
+    const start = Date.UTC(2027, 0, 9) - 14 * 3_600_000, p = withOne({ start, end: start + 86_400_000, zone: "Pacific/Kiritimati" });
+    expect((await meetings(p)).meetings[0]).toMatchObject({ start: "2027-01-09T00:00", end: "2027-01-10T00:00" });
+  });
+
   it("asks again when the time changed, and claims nothing when the answers cannot be read", async () => {
     const p = withOne({ start: at(8, 15), end: at(8, 16) });
     said(p, ASHA, "yes");

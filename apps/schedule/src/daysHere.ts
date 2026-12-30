@@ -3,7 +3,7 @@
 // same dates for everyone. Read here, such an event has the midnights of this device and names no zone, so everything that looks at
 // it takes it for the whole days it is; written, it has those of the zone it was in. An older Mini reads and writes it as before.
 import type { CollabEntry, CollabRoom } from "@mini/sdk";
-import { atClock, clockZone, dayOn, type ScheduleEvent, type Span } from "./model";
+import { atClock, clockZone, dayOn, eventProblem, type ScheduleEvent, type Span, type Stored } from "./model";
 import { isWholeDays } from "./wholeDays";
 import { zoneHere } from "./zoneTime";
 
@@ -21,6 +21,10 @@ export function daysHere(e: ScheduleEvent): ScheduleEvent {
   const { zone: _zone, ...rest } = e;
   return { ...rest, ...dates };
 }
+
+/** The events among what a shared schedule's room holds, as they are here, for whoever reads that room without this app's page. */
+export const eventsHere = (entries: Iterable<{ id: string; value: unknown }>): Stored[] =>
+  [...entries].flatMap(({ id, value }) => (eventProblem(value) === null ? [{ id, value: daysHere(value as ScheduleEvent), private: false, readOnly: true }] : []));
 
 /** What is stored for it: its dates in the zone it was in, `before`, else in the one here. */
 export function daysKept(e: ScheduleEvent, before?: ScheduleEvent): ScheduleEvent {

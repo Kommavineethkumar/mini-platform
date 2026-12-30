@@ -2,7 +2,9 @@
 // Board, the Portal, Notes, Schedule, Creative and the team shelf keep, to weeks with what happened in them and what is next. Pure. Every value
 // was written by a teammate, so what does not read right is left out and titles are drawn as text. storySoFarStore.ts does the reading.
 import { titleOf } from "../../../../apps/notes/src/core";
-import { eventProblem, expandEvents, type Occurrence, type ScheduleEvent } from "../../../../apps/schedule/src/model";
+import { eventsHere } from "../../../../apps/schedule/src/daysHere";
+import { expandEvents, type Occurrence, type ScheduleEvent } from "../../../../apps/schedule/src/model";
+import { isWholeDays } from "../../../../apps/schedule/src/wholeDays";
 import { CREATIVE_APP, sessionId } from "../../../../apps/schedule/src/sessionId";
 import { begun, parseBoard } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
@@ -169,7 +171,7 @@ export function storyOf(s: Sources, now: number): Story {
     add({ key: `session:${x.id}`, kind: "session", at: x.at, title: sessionTitle(x), sub: ["Session", lower(day(x.at)), ...(onShelf.has(ref) ? ["on the team shelf"] : [])].join(", "), goes: { app: CREATIVE_APP, key: x.id } });
   }
 
-  const events = s.events.flatMap((e) => (eventProblem(e.value) === null ? [{ id: e.id, value: e.value as ScheduleEvent, private: false, readOnly: true }] : []));
+  const events = eventsHere(s.events);
   const with_ = (e: ScheduleEvent) => names([...new Set([e.host, ...e.attendees].map((p) => oneLine(p.name, 60)).filter(Boolean))]);
   const past = new Map<string, { id: string; value: ScheduleEvent; at: number; times: number }>();
   const times = expandEvents(events, { start: weekOf(now) - (BACK_WEEKS - 1) * 7 * DAY, end: now }), held = sessionsOfEvents(times, sessions);
@@ -185,7 +187,7 @@ export function storyOf(s: Sources, now: number): Story {
   for (const o of expandEvents(events, { start: now, end: now + AHEAD_MS }).sort((a, b) => a.value.start - b.value.start)) {
     if (coming.has(o.eventId)) continue;
     coming.add(o.eventId);
-    next.push({ key: `event:${o.eventId}`, kind: "meeting", day: dayKey(o.value.start), title: oneLine(o.value.title, TITLE) || "Untitled event", sub: [o.value.start <= now ? "On now" : clock(o.value.start), with_(o.value)].filter(Boolean).join(", "), late: false, goes: { app: STARTER_APPS.event.id, key: o.eventId } });
+    next.push({ key: `event:${o.eventId}`, kind: "meeting", day: dayKey(o.value.start), title: oneLine(o.value.title, TITLE) || "Untitled event", sub: [o.value.start <= now ? "On now" : isWholeDays(o.value) ? "All day" : clock(o.value.start), with_(o.value)].filter(Boolean).join(", "), late: false, goes: { app: STARTER_APPS.event.id, key: o.eventId } });
   }
 
   for (const k of s.shelf) {

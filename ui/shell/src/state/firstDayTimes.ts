@@ -5,7 +5,8 @@ import { AHEAD_DAYS, busyProblem, readBusy, type BusyEntry } from "../../../../a
 import { allHours } from "../../../../apps/schedule/src/crewTimes";
 import { goesBy, slotLabel, timesThatSuit, unknownHere } from "../../../../apps/schedule/src/findTime";
 import type { WorkHours } from "../../../../apps/schedule/src/workHours";
-import { MINUTE, addDays, eventProblem, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "../../../../apps/schedule/src/model";
+import { eventsHere } from "../../../../apps/schedule/src/daysHere";
+import { MINUTE, addDays, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span } from "../../../../apps/schedule/src/model";
 import { awayTimes, offsetIn, type Hours } from "@mini/types/aboutPeople";
 import { clockOf } from "./aboutPeople";
 
@@ -20,7 +21,7 @@ const weekdays = (from: number, to: number): WorkHours => ({ days: [0, 1, 2, 3, 
 
 /** The next times when neither is busy, in the usual hours of both where they wrote them, and otherwise in ordinary working hours. */
 export function helloTimes(o: { events: readonly { id: string; value: unknown }[]; busy: readonly BusyEntry[]; /** The busy times could not be read: it says so. */ missing?: boolean; me: Meets; them: Meets; now: number; minutes?: number }): Times {
-  const stored: Stored[] = o.events.flatMap(({ id, value: v }) => (eventProblem(v) === null ? [{ id, value: v as ScheduleEvent, private: false, readOnly: true }] : []));
+  const stored = eventsHere(o.events);
   const from = startOfDay(o.now), until = addDays(from, AHEAD_DAYS), me: Person = { id: o.me.id, name: o.me.name }, them: Person = { id: o.them.id, name: o.them.name }, people = [me, them];
   const shared = readBusy(o.busy.filter((b) => busyProblem(b.value) === null), { own: null, me, names: new Map(people.map((p) => [p.id, p.name])), now: o.now });
   const occurrences = expandEvents(stored, { start: from, end: until }), away = (h?: Hours) => (h ? awayTimes(h, from, until) : []);

@@ -10,6 +10,12 @@ const reply = (id: string, day: string, answer: string, start: number, by = ME.i
 const ids = (events: CoreEntry[], replies: CoreEntry[] = []): string[] => invitesIn(events, replies, ME, NOW).map((i) => i.eventId);
 
 describe("the events that wait for an answer", () => {
+  it("asks about the whole days of a teammate far away on their dates", () => {
+    // The 8th in Kiritimati, 14 hours ahead of UTC.
+    const start = Date.UTC(2027, 0, 8) - 14 * H, [i] = invitesIn([event("e", start, { end: start + 24 * H, zone: "Pacific/Kiritimati" })], [], ME, NOW);
+    expect([i?.day, i?.start, i?.end]).toEqual(["2027-01-08", at(8, 0), at(9, 0)]);
+  });
+
   it("asks who was put on one and has not answered, the soonest first", () => {
     expect(ids([event("b", at(9)), event("a", at(7), { where: "The hall" })])).toEqual(["a", "b"]);
     expect(invitesIn([event("a", at(5), { where: "The hall" })], [], ME, NOW)[0]).toMatchObject({ day: "2027-01-05", host: ASHA, where: "The hall", repeats: null, changed: false, when: expect.stringMatching(/^Tomorrow, /) });

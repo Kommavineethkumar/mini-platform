@@ -5,7 +5,8 @@
 import { awayTimes, type Hours } from "@mini/types/aboutPeople";
 import { AHEAD_DAYS, busyProblem, readBusy, type BusyEntry, type SharedBusy } from "./busy";
 import { clashesAt, clashSaid, goesBy, timesThatSuit, unknownHere } from "./findTime";
-import { MINUTE, addDays, eventProblem, expandEvents, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import { eventsHere } from "./daysHere";
+import { MINUTE, addDays, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import type { WorkHours } from "./workHours";
 
 export type Goer = Person & { /** What they wrote as their usual hours. */ hours?: Hours };
@@ -19,7 +20,7 @@ export const allHours: WorkHours = { days: [null, day, day, day, day, day, null]
 
 /** What a place's Schedule holds of these people from a day on: its events, and the busy times they share there. */
 function held(o: Asked): { stored: Stored[]; occurrences: Occurrence[]; shared: readonly SharedBusy[]; all: Goer[]; people: Person[]; from: number; until: number } {
-  const stored: Stored[] = o.events.flatMap(({ id, value: v }) => (eventProblem(v) === null ? [{ id, value: v as ScheduleEvent, private: false, readOnly: true }] : []));
+  const stored = eventsHere(o.events);
   const from = startOfDay(Math.max(o.from ?? o.now, o.now)), until = addDays(from, AHEAD_DAYS), all = [o.me, ...o.them], people = all.map(({ id, name }) => ({ id, name }));
   const shared = readBusy(o.busy.filter((b) => busyProblem(b.value) === null), { own: null, me: people[0], names: new Map(people.map((p) => [p.id, p.name])), now: o.now });
   return { stored, occurrences: expandEvents(stored, { start: from, end: until }), shared, all, people, from, until };

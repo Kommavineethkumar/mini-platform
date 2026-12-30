@@ -7,6 +7,7 @@ import { offsetIn, type Hours } from "@mini/types/aboutPeople";
 import { parseCoreDoc, type CoreEntry } from "@mini/types/coreRoom";
 import type { Actor } from "@mini/types/discussionIndex";
 import { crewClashes, crewTimes, type Goer } from "../../schedule/src/crewTimes";
+import { eventsHere } from "../../schedule/src/daysHere";
 import { LIMITS, MINUTE, addDays, dayFromKey, dayKey, eventProblem, type ScheduleEvent, type Span, type Stored } from "../../schedule/src/model";
 import { coded } from "./core";
 import { hoursBy } from "./teamAbout";
@@ -25,7 +26,7 @@ const enc = encodeURIComponent, pad = (n: number): string => String(n).padStart(
 export const scheduleRoom = (at: Place, room: string): string => orgPath(at, `collab/${at.kind}/${enc(at.id)}/${SCHEDULE}/${room}`);
 export const readSchedule = async (ctx: WorkerCtx, at: Place, room: string): Promise<CoreEntry[]> => parseCoreDoc(await portal(ctx, "GET", scheduleRoom(at, room))).entries;
 /** What of a room is an event; the rest is somebody's mistake and left out, as Schedule does. */
-export const eventsIn = (list: readonly CoreEntry[]): Stored[] => list.flatMap(({ id, value }) => (eventProblem(value) === null ? [{ id, value: value as ScheduleEvent, private: false, readOnly: true }] : []));
+export const eventsIn = (list: readonly CoreEntry[]): Stored[] => eventsHere(list);
 /** "2026-12-28T14:00" on the person's own clock, as Schedule's actions write a time. */
 export const stamp = (ts: number): string => { const d = new Date(ts); return `${dayKey(ts)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 

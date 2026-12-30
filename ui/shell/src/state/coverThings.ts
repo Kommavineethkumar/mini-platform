@@ -45,8 +45,8 @@ const quiet = (e: unknown): CoreEntry[] => { if (roomClosed(e)) return []; throw
 async function meetingsOf(entries: readonly CoreEntry[], who: string, now: number, back: number, project?: { id: string; name: string }): Promise<Extra[]> {
   const theirs = entries.filter((e) => (e.value as { host?: { id?: unknown } } | null)?.host?.id === who);
   if (!theirs.length) return [];
-  const { eventProblem, expandEvents } = await import("../../../../apps/schedule/src/model");
-  const events = theirs.flatMap((e) => (eventProblem(e.value) === null ? [{ id: e.id, value: e.value as Parameters<typeof expandEvents>[0][number]["value"], private: false, readOnly: true }] : []));
+  const [{ expandEvents }, { eventsHere }] = await Promise.all([import("../../../../apps/schedule/src/model"), import("../../../../apps/schedule/src/daysHere")]);
+  const events = eventsHere(theirs);
   const by = new Map<string, Extra & { kind: "meeting" }>();
   for (const o of expandEvents(events, { start: now, end: back }).filter((x) => x.value.end - x.value.start < DAY).sort((a, b) => a.value.start - b.value.start)) {
     const had = by.get(o.eventId);

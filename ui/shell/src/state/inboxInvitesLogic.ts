@@ -2,7 +2,8 @@
 // (inboxInvites.ts). It goes by Schedule's own rules for what an event is, who is asked and what an answer writes. Pure, and read only once a place has a Schedule to look at.
 import type { CoreEntry, CoreOp } from "@mini/types/coreRoom";
 import { slotLabel } from "../../../../apps/schedule/src/findTime";
-import { addDays, eventProblem, expandEvents, repeatSaid, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Stored } from "../../../../apps/schedule/src/model";
+import { eventsHere } from "../../../../apps/schedule/src/daysHere";
+import { addDays, expandEvents, repeatSaid, startOfDay, type Occurrence, type Person } from "../../../../apps/schedule/src/model";
 import { dayOfReply, readReplies, replyId, turnoutOf, type Answer, type Reply, type Said } from "../../../../apps/schedule/src/replies";
 import { answersId, answersProblem, carried, openQuestions, readAnswers, tallyOf, type Suit, type TimeAnswers } from "../../../../apps/schedule/src/whichTime";
 import { hour12 } from "./firstDayTimes";
@@ -30,7 +31,6 @@ export interface Invite {
 type Me = { id: string; name: string };
 type Entries = Iterable<CoreEntry>;
 
-const storedOf = (entries: Entries): Stored[] => [...entries].flatMap((e) => (eventProblem(e.value) === null ? [{ id: e.id, value: e.value as ScheduleEvent, private: false, readOnly: true }] : []));
 const saidIn = (replies: Entries): Map<string, Said[]> => readReplies([...replies].map((e) => ({ id: e.id, value: e.value, by: e.by, seq: e.seq })));
 
 const whichOf = (which: Entries) => [...which].map((e) => ({ id: e.id, value: e.value, by: e.by, seq: e.seq }));
@@ -38,7 +38,7 @@ const whichOf = (which: Entries) => [...which].map((e) => ({ id: e.id, value: e.
 /** The next times that wait, the soonest first. Of a series only the next one is asked about, and none once the person answered any of its times.
  *  An event that came of a question about its time has the answers people gave there. */
 export function invitesIn(events: Entries, replies: Entries, me: Me, now: number, which: Entries = []): Invite[] {
-  const said = saidIn(replies), stored = new Map(storedOf(events).map((s) => [s.id, s])), next = new Map<string, Occurrence>();
+  const said = saidIn(replies), stored = new Map(eventsHere(events).map((s) => [s.id, s])), next = new Map<string, Occurrence>();
   const before = carried(readAnswers(whichOf(which)), (id) => stored.get(id)?.value);
   // An event that has begun is not asked about any more: whoever is late to it is in the room, or not coming.
   for (const o of expandEvents([...stored.values()], { start: now, end: addDays(startOfDay(now), DAYS_AHEAD) })) {
@@ -61,7 +61,7 @@ export function invitesIn(events: Entries, replies: Entries, me: Me, now: number
 
 /** What answering writes: the person's own entry, in place of what they said before about the same time. Null when the event has gone or moved meanwhile. */
 export function answerOps(events: Entries, replies: Entries, i: Invite, answer: Answer, me: Me): { ops: CoreOp[]; back: CoreOp[] } | null {
-  const event = storedOf(events).find((s) => s.id === i.eventId)?.value;
+  const event = eventsHere(events).find((s) => s.id === i.eventId)?.value;
   if (!event || event.start !== i.of) return null;
   const id = replyId(i.eventId, i.day, me.id), all = [...replies], value: Reply = { answer, start: i.start, of: event.start, name: me.name.replace(/\s+/g, " ").trim().slice(0, 80) };
   const own = (saidIn(all).get(i.eventId) ?? []).filter((s) => s.by === me.id && (s.id === id || dayOfReply(event, s) === i.day)), was = (at: string) => all.find((e) => e.id === at);

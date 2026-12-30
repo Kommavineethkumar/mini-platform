@@ -85,6 +85,12 @@ describe("a time for it", () => {
   const me = { id: "asha", name: "Asha" }, them = { id: "ben", name: "Ben" };
   const at = (h: number) => new Date(2027, 0, 5, h).getTime();
   const event = (start: number, end: number, who = them) => ({ title: "Busy", kind: "meeting", start, end, host: who, attendees: [] });
+  it("keeps off the date of a teammate's day off, wherever they wrote it", () => {
+    const start = Date.UTC(2027, 0, 6) - 14 * HOUR, off = { id: "off", value: { title: "Off", kind: "meeting", start, end: start + 24 * HOUR, zone: "Pacific/Kiritimati", host: { id: "ben", name: "Ben" }, attendees: [] } };
+    const { slots } = helloTimes({ events: [off], busy: [], me: { id: "asha", name: "Asha" }, them: { id: "ben", name: "Ben" }, now: NOW });
+    expect([...new Set(slots.map((s) => new Date(s.start).getDate()))].slice(0, 2)).toEqual([5, 7]);
+  });
+
   it("is one when neither is busy, and it says what it goes by", () => {
     const free = helloTimes({ events: [], busy: [], me, them, now: NOW });
     expect(free.slots.length).toBeGreaterThan(2);
