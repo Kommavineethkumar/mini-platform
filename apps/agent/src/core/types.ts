@@ -104,6 +104,8 @@ export type ModelChunk =
   | { type: "agent_tool"; id: string; title?: string; kind?: string; status?: string; text?: string }
   /** A local agent's plan for the turn. Each one replaces the one before it. */
   | { type: "agent_plan"; entries: { text: string; status: string }[] }
+  /** The agent asked before one of its own steps, and the host put the question to the person. It is silent until they answer. */
+  | { type: "agent_asks" }
   | { type: string; [k: string]: unknown };
 
 export interface ModelInfo {

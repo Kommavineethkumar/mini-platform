@@ -118,7 +118,7 @@ import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
-import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
+import { ASKED_SILENCE_MS, PROJECT_SILENCE_MS, projectFor } from "./project-folder";
 import { limitsNote } from "./apps-used";
 import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, letGoOfTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
@@ -5776,6 +5776,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         let workStarted = false;
         let firstChunk = true;
         let agentWorking = false;
+        /** The agent's last word was a question the host put to the person. */
+        let agentAsks = false;
         let chunks: AsyncIterator<unknown> | undefined;
         let drained = false;
         let stalled = false;
@@ -5789,7 +5791,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
             // A provider that goes quiet would otherwise hold the run in "working" until the person presses Stop.
             // An agent that has reported work may stay silent for minutes while it runs a build or tests, so it gets the long limit.
             // In a project folder the host keeps the time, so a long build or an unanswered question does not end the run here.
-            const waitMs = project ? opts.modelFirstChunkMs ?? PROJECT_SILENCE_MS : firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
+            const waitMs = project ? opts.modelFirstChunkMs ?? PROJECT_SILENCE_MS : agentAsks ? ASKED_SILENCE_MS : firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
             const next = await reader.next(chunks, waitMs);
             if (next === "aborted") break;
             if (next === "stalled") {
@@ -5812,9 +5814,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
               workedMidLine = false;
               midLine = !said.endsWith("\n");
             }
+            // It asks before it acts, and may act without a word once it is answered: from here on it is an agent at work.
+            agentAsks = type === "agent_asks";
+            if (agentAsks) externalAgent = true;
             if (type === "agent_tool" || type === "agent_plan") externalAgent = true;
             // An agent that has reported work is under way: trying the reply again would make it do that work twice.
-            if (noteAgentReport(chunk)) {
+            if (agentAsks || noteAgentReport(chunk)) {
               workStarted = true;
               agentWorking = true;
               if (run.resume?.providerAttempt) run.resume.providerAttempt.state = "reported";

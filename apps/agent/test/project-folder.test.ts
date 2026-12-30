@@ -33,4 +33,18 @@ describe("a run in a chat with a project folder", () => {
     expect((await quiet("stock")).status).toBe("done");
     expect((await quiet(undefined)).status).toBe("error");
   });
+
+  it("does not give up on an agent that waits for the person's answer, in any chat", async () => {
+    const p = answers();
+    p.complete = async function* (): AsyncIterable<ModelChunk> {
+      yield text("I need to run the tests.");
+      yield { type: "agent_asks" }; // the host put the agent's question on a card
+      await new Promise((r) => setTimeout(r, 200)); // the person was away from the desk
+      yield text(" They pass.");
+      yield done();
+    };
+    const { run } = await runTurn(p, { text: "Build", options: agent({ projectFolder: undefined, modelIdleMs: 20, modelFirstChunkMs: 40 }) });
+    expect(run.error).toBeUndefined();
+    expect(run.status).toBe("done");
+  });
 });

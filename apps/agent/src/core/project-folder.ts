@@ -22,6 +22,12 @@ export function projectFoldersFrom(listed: unknown): string[] {
 export const PROJECT_SILENCE_MS = 45 * 60_000;
 
 /**
+ * How long a coding agent may be silent after it asked the person (`agent_asks`), in any chat: its card waits 10 minutes, and
+ * the host gives the turn 3 of its own. Giving up sooner would take the card away while the person reads it.
+ */
+export const ASKED_SILENCE_MS = 15 * 60_000;
+
+/**
  * What the model call says about the folder, or nothing. A chat that only looks, plans or reviews gives the folder without
  * leave to change files in it, so the agent asks before each change.
  */
