@@ -193,6 +193,10 @@ describe("compare", () => {
     }
     expect(side("", "new", "removed")).toBe("new");
   });
+  it("keeps an emoji or a flag whole, also when only a part of it changed", () => {
+    for (const [a, b] of [["👩\u200d💻", "👩\u200d🔬"], ["🇫🇷", "🇫🇮"], ["👍🏽", "👍🏿"], ["1️⃣", "2️⃣"]] as const) expect(compare(`so ${a} !`, `so ${b} !`).parts.map((p) => p.text), a).toEqual(["so ", a, b, " !"]);
+    expect(comparedLine(compare("ok 👍🏽", "ok 👍🏿"))).toBe("Only spaces or marks differ");
+  });
   it("says when nothing or only a mark differs", () => {
     expect(comparedLine(compare("same", "same"))).toBe("The two texts are the same");
     expect(comparedLine(compare("same.", "same!"))).toBe("Only spaces or marks differ");

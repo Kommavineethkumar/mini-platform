@@ -7,10 +7,12 @@ export interface Compared { parts: Part[]; added: number; removed: number; /** T
 
 /** The most differences followed one by one: more would hold up the screen. */
 const STEPS = 1500;
+/** An emoji with all that belongs to it, a flag or a number in a box: a half of one is a broken picture. */
+const WHOLE = "\\p{RI}\\p{RI}|\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}]*(?:\\u200D\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]*)*|[\\d#*]\\uFE0F?\\u20E3";
 /** Words, marks and spaces, each on its own. Chinese and Japanese letters count one by one. */
-const TOKEN = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|\n|[^\S\n]+|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{M}\p{N}'’\p{Join_Control}])+|[^\s\p{L}\p{M}\p{N}]/gu;
+const TOKEN = new RegExp(`${WHOLE}|${/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|\n|[^\S\n]+|(?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{M}\p{N}'’\p{Join_Control}])+|[^\s\p{L}\p{M}\p{N}]/u.source}`, "gu");
 export const tokens = (t: string): string[] => t.replace(/\r\n?/g, "\n").match(TOKEN) ?? [];
-const isWord = (t: string): boolean => /[\p{L}\p{N}]/u.test(t);
+const isWord = (t: string): boolean => /[\p{L}\p{N}]/u.test(t) && !t.endsWith("\u20E3");
 
 /** Myers' shortest way from a to b, or null when it takes more than STEPS. */
 function way(a: readonly string[], b: readonly string[]): Part[] | null {
