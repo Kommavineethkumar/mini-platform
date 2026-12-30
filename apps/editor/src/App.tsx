@@ -324,7 +324,7 @@ const BRING_BACK = "Bring back";
 const UNDO_RENAME = "Undo";
 /** The same, on the line that says the edits not saved were taken out. */
 /** Files with unsaved edits brought back at the start beside the remembered tabs. */
-const MOST_LEFT = 20;
+const MOST_LEFT = 20, LEFT_MS = 30 * 86_400_000;
 const EDITS_BACK = "Bring edits back";
 /** How many recent files the welcome screen lists. */
 const WELCOME_RECENT = 5;
@@ -884,7 +884,7 @@ export function App() {
       const t = await loadTabRecord(path, seq, true).catch(() => null);
       if (!live(seq)) return;
       if (!t || tabsRef.current.some((x) => x.path === path)) continue;
-      if (!t.dirty) { states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path); continue; } // it read as the file does
+      if (!t.dirty || Date.now() - (t.restored ?? 0) > LEFT_MS) { states.current.delete(path); saved.current.delete(path); changes.end(path); indents.now()?.end(path); continue; } // it reads as the file does, or is from long ago: that one shows when its file is opened
       tabsRef.current = [...tabsRef.current, t]; setTabs(tabsRef.current);
       if (activeRef.current === null) activate(path, undefined, true);
     }
