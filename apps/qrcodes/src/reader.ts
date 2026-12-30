@@ -1,8 +1,9 @@
 // Finds the codes in a picture. The picture never leaves the window: it is drawn on a canvas here, and what is found is only text.
 import type { QRCode } from "jsqr";
 
-/** The sides a picture is tried at: a photo of a code is often too large or too noisy as it is, a small one needs its own size. */
-const SIDES = [1000, 1700, 560];
+/** The sides a picture is tried at: a photo of a code is often too large or too noisy as it is, a small one needs its own size.
+ *  A code made of dots is found where the dots run into each other, which is when it is drawn small: the last five together read every one this app makes. */
+export const SIDES = [1000, 1700, 560, 280, 200, 300, 140, 100];
 const MOST = 12, EDGE = 0.06, FULL = 0.3;
 type Find = (data: Uint8ClampedArray, w: number, h: number) => QRCode | null;
 
@@ -56,6 +57,7 @@ export async function readPicture(image: HTMLImageElement): Promise<string[]> {
     canvas.width = w + 2 * edge; canvas.height = h + 2 * edge;
     if (!pen) throw new Error("This window could not open the picture.");
     // White around it: a code that was cut out to its very edge has none of the quiet margin that it is found by.
+    pen.imageSmoothingQuality = "high";
     pen.fillStyle = "white"; pen.fillRect(0, 0, canvas.width, canvas.height); pen.drawImage(image, edge, edge, w, h);
     const { data } = pen.getImageData(0, 0, canvas.width, canvas.height), found = await codesIn(data, canvas.width, canvas.height, (d, x, y) => find(d, x, y));
     if (found.length > best.length) best = found;

@@ -3,7 +3,8 @@ import jsQR from "jsqr";
 import { describe, expect, it } from "vitest";
 import { contentOf, type Fields, fieldsFor, type Kind } from "../src/core";
 import { meaningOf } from "../src/meaning";
-import { codesIn, wordsIn } from "../src/reader";
+import { designOf, MARGIN, styledQr } from "../src/design";
+import { codesIn, SIDES, wordsIn } from "../src/reader";
 
 const shown = (text: string) => { const m = meaningOf(text); return { title: m.title, facts: Object.fromEntries(m.facts.map((f) => [f.label, f.value])), warnings: m.warnings.join(" ") }; };
 
@@ -67,5 +68,20 @@ describe("finding codes in a picture", () => {
     expect(await codesIn(two, 620, 560, find)).toEqual(["left", "right", "low"]);
     expect(await codesIn(picture(200, 200), 200, 200, find)).toEqual([]);
   });
+  it("reads the codes of dots that this app makes, at one of the sizes it tries", () => {
+    // The picture as a window draws it at that size: how much of each pixel a dot covers.
+    const dotted = (text: string, side: number) => {
+      const { qr } = styledQr(text, designOf({ shape: "dots" })), dim = qr.size + 2 * MARGIN, px = new Uint8ClampedArray(side * side * 4).fill(255), fine = Math.max(2, Math.ceil((dim * 6) / side));
+      const corner = (x: number, y: number) => (x < 7 && (y < 7 || y >= qr.size - 7)) || (x >= qr.size - 7 && y < 7);
+      const ink = (u: number, v: number) => { const x = Math.floor(u) - MARGIN, y = Math.floor(v) - MARGIN; return qr.modules[y]?.[x] === true && (corner(x, y) || Math.hypot((u % 1) - 0.5, (v % 1) - 0.5) < 0.45); };
+      for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        let n = 0;
+        for (let i = 0; i < fine * fine; i++) if (ink(((x + ((i % fine) + 0.5) / fine) * dim) / side, ((y + (Math.floor(i / fine) + 0.5) / fine) * dim) / side)) n++;
+        px.fill(255 * (1 - n / (fine * fine)), 4 * (y * side + x), 4 * (y * side + x) + 3);
+      }
+      return px;
+    };
+    for (const text of ["https://example.com", "WIFI:T:WPA;S:Home;P:correct horse battery;;", "Grüße, नमस्ते 😀", "y".repeat(110)]) expect(SIDES.some((side) => find(dotted(text, side), side, side)?.data === text), text).toBe(true);
+  }, 60_000);
   it("reads the letters of an old maker", () => { expect(wordsIn({ data: "", binaryData: [0x43, 0x61, 0x66, 0xe9] })).toBe("Café"); });
 });
