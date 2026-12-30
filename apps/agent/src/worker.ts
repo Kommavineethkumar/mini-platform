@@ -1192,6 +1192,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     }
     throw notFound("That bot does not exist.", { conversation: conversationId });
   }
+  // put away by its person: the host may still hold an entry that was on (its schedules are registered again when it is back)
+  if (hostFire && conv.archived) return withAliases({ fired: false, conversationId, triggerId: input.triggerId, reason: "disabled" });
   // Labs (Wake me later): one of the wake-ups the bot set itself (core/bot-wakes.ts). It fires as one of the bot's own
   // schedules, through the same gate; the host fires it once, in its own window, and its entry goes when it fires.
   let wake: BotWake | undefined;
@@ -1707,6 +1709,7 @@ async function botLook(input: BotTriggerInput, ctx: WorkerCtx): ReturnType<typeo
     if (byHost) await ctx.cap("schedule", "remove", { id: botScheduleId(conversationId, LOOK_TRIGGER_ID) }).catch(() => undefined);
     return { ...base, fired: false, reason: bot?.bot ? "disabled" : "not_found" };
   }
+  if (byHost && bot.archived) return { ...base, fired: false, reason: "disabled" };
   // the owner's rules hold here too: a bot told never to take work by itself does not look by itself
   if (byHost && workGate({ kind: "trigger" }, `bot:me/${conversationId}` as BotAddress, resolveRules(bot)).start === "never") return { ...base, fired: false, reason: "not_accepted" };
   const cfg = readSettings(ctx.settings);

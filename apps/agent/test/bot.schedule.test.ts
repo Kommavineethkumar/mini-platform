@@ -1028,6 +1028,22 @@ describe("Bot · schedules", () => {
       expect(await fire(f.ctx, "bot_gone", { triggerId: "t", scheduledFor: 1000 })).toMatchObject({ fired: false, reason: "not_found" });
       expect(f.host.size).toBe(0);
     });
+
+    it("an archived bot is not run by the host, though its entry was still on; it still runs when its person or an event asks, and by itself once it is back", async () => {
+      const f = fakeCtx();
+      const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour"), { id: "hook", kind: "webhook", label: "PR", enabled: true }] });
+      const archive = async (on: boolean) => { await new AgentStore(f.store).updateConversation(id, { archived: on }); };
+      await archive(true);
+      expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: hoursAgo(1) })).toMatchObject({ fired: false, reason: "disabled" });
+      expect(f.models()).toHaveLength(0);
+      expect(await fire(f.ctx, id, { triggerId: "hook" }, { kind: "user" })).toMatchObject({ fired: true });
+      expect(await work(f.ctx, { op: "schedules" })).toMatchObject({ set: 1 });
+      expect(f.host.get(botScheduleId(id, "t"))?.enabled).toBe(false);
+      await archive(false);
+      await work(f.ctx, { op: "schedules" });
+      expect(f.host.get(botScheduleId(id, "t"))?.enabled).toBe(true);
+      expect(await fire(f.ctx, id, { triggerId: "t", scheduledFor: hoursAgo(0) })).toMatchObject({ fired: true });
+    });
   });
 
   describe("one gate for every fire", () => {

@@ -3870,8 +3870,13 @@ export class Controller {
     return this.patchConv(id, { pinned: on });
   }
 
-  archive(id: string, on: boolean) {
-    return this.patchConv(id, { archived: on, ...(on ? { pinned: false } : {}) });
+  async archive(id: string, on: boolean) {
+    await this.patchConv(id, { archived: on, ...(on ? { pinned: false } : {}) });
+    const bot = await this.store.getConversation(id).catch(() => undefined);
+    if (!bot?.bot) return;
+    // Mini's host fires a bot's schedules: they stop with it, and go on when it is back.
+    const r = await registerBotSchedules(this.mini);
+    if (!on && !r.ok && r.error && bot.botTriggers?.some((t) => t.kind === "schedule" && t.enabled)) this.set({ error: `“${bot.title}” is back, but Mini's host did not take its schedules: ${r.error}` });
   }
 
   /** Rename a chat. An empty name goes back to the automatic title. */
