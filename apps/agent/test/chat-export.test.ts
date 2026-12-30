@@ -73,6 +73,12 @@ describe("Export a chat as Markdown", () => {
     expect(chatMarkdown(undefined, {})).toBe("");
     expect(exportFileName("Trip plan: Lisbon & Porto")).toBe("trip-plan-lisbon-porto.md");
     expect(exportFileName("///")).toBe("chat.md");
+    // A title in another script names its file too: each of these was "chat.md", or only its digits.
+    expect(exportFileName("東京旅行の計画 2026")).toBe("東京旅行の計画-2026.md");
+    expect(exportFileName("План поездки")).toBe("план-поездки.md");
+    expect(exportFileName("यात्रा की योजना")).toBe("यात्रा-की-योजना.md");
+    expect(exportFileName("서울 여행")).toBe("서울-여행.md");
+    expect(exportFileName("Café Zoë")).toBe("cafe-zoe.md");
   });
 });
 

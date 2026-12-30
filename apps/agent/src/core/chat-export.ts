@@ -149,8 +149,9 @@ export function chatMarkdown(a: Conversation | { conv?: Conversation; runs: RunM
   return parts.join("\n\n") + "\n";
 }
 
-/** A file name made from a title: "Tidy my notes" becomes "tidy-my-notes.md". */
+/** A file name made from a title, in the title's own script: "Tidy my notes" becomes "tidy-my-notes.md". Latin letters lose their accents. */
 export function exportFileName(title: string | undefined, fallback = "chat"): string {
-  const base = (title ?? "").normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").toLowerCase().slice(0, 60).replace(/^-+|-+$/g, "");
+  const words = (title ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").toLowerCase();
+  const base = Array.from(words).slice(0, 60).join("").replace(/^-+|-+$/g, "");
   return `${base || fallback}.md`;
 }
