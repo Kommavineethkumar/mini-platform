@@ -384,6 +384,8 @@ export interface TabManager {
   pageOpened(): void;
   /** Run one decision now. Resolves to the tabs that were discarded. */
   run(reason: DiscardReason): Promise<string[]>;
+  /** The engine has no place for one more page: put the least recently used one of `among` to sleep. False when none may go. */
+  makeRoom(among: (id: string) => boolean): Promise<boolean>;
   stop(): void;
 }
 
@@ -447,28 +449,39 @@ export function createTabManager(d: TabManagerDeps): TabManager {
     // A tab switch invalidates the budget pass's recency order.
     const needed = (v: LifeView) => !stopped && (reason !== "budget" || (v.tabs.activeId === active && aboveLimit(v)));
     for (const id of pick(reason, max, recent)) {
-      const view = d.view();
-      if (!needed(view)) break;
-      const before = findTab(view.tabs.tabs, id);
-      if (!before || !discardable(before, view, reason, recent)) continue;
-      const hostVisit = view.hostVisit?.(id);
-      if (await keepForForm(id)) continue;
-      const stillAllowed = () => {
-        const v = d.view(), t = findTab(v.tabs.tabs, id);
-        if (!t) return false;
-        // An explicit idle-sleep preference change applies even while the form or scroll answer is pending.
-        if (reason === "idle") {
-          const minutes = d.settings().sleepAfterMinutes;
-          if (!(minutes > 0 && idleSince(t.lastActive) >= minutes * 60_000)) return false;
-        }
-        return needed(v) && t.url === before.url && t.lastActive === before.lastActive &&
-          v.hostVisit?.(id) === hostVisit && discardable(t, v, reason, recent);
-      };
-      if (!stillAllowed()) continue;
-      try { await d.discard(id, stillAllowed); } catch { continue; }
-      if (!d.view().hasPage(id)) done.push(id);
+      if (!needed(d.view())) break;
+      if (await letGo(id, reason, recent, needed)) done.push(id);
     }
     return done;
+  };
+
+  /** Put one tab to sleep, if everything still allows it once its page has said that nothing is typed in it. */
+  const letGo = async (id: string, reason: DiscardReason, recent: number, needed: (v: LifeView) => boolean): Promise<boolean> => {
+    const view = d.view();
+    const before = findTab(view.tabs.tabs, id);
+    if (!before || !discardable(before, view, reason, recent)) return false;
+    const hostVisit = view.hostVisit?.(id);
+    if (await keepForForm(id)) return false;
+    const stillAllowed = () => {
+      const v = d.view(), t = findTab(v.tabs.tabs, id);
+      if (!t) return false;
+      // An explicit idle-sleep preference change applies even while the form or scroll answer is pending.
+      if (reason === "idle") {
+        const minutes = d.settings().sleepAfterMinutes;
+        if (!(minutes > 0 && idleSince(t.lastActive) >= minutes * 60_000)) return false;
+      }
+      return needed(v) && t.url === before.url && t.lastActive === before.lastActive &&
+        v.hostVisit?.(id) === hostVisit && discardable(t, v, reason, recent);
+    };
+    if (!stillAllowed()) return false;
+    try { await d.discard(id, stillAllowed); } catch { return false; }
+    return !d.view().hasPage(id);
+  };
+
+  const makeRoom = async (among: (id: string) => boolean): Promise<boolean> => {
+    if (d.refreshAudio) await d.refreshAudio().catch(() => {});
+    for (const t of candidates(d.view(), "budget")) if (!stopped && among(t.id) && await letGo(t.id, "budget", 0, () => !stopped)) return true;
+    return false;
   };
 
   const run = (reason: DiscardReason): Promise<string[]> => {
@@ -490,6 +503,11 @@ export function createTabManager(d: TabManagerDeps): TabManager {
       budgetTimer = setTimeout(() => { budgetTimer = undefined; void run("budget"); }, BUDGET_SETTLE_MS);
     },
     run,
+    makeRoom(among) {
+      const p = chain.then(() => makeRoom(among));
+      chain = p.catch(() => {});
+      return p;
+    },
     stop() {
       stopped = true;
       clearInterval(interval);

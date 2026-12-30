@@ -1340,6 +1340,9 @@ export function ensurePage(tab: Tab): Promise<void> {
 
 const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Library › Installed › Browser and allow “Show web pages”.";
 
+/** Puts one of this view's pages to sleep for another (tabManager.ts), while the page effects run. */
+let makeRoom: ((among: (id: string) => boolean) => Promise<boolean>) | undefined;
+
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
   const off = target.kind === "offscreen";
@@ -1356,7 +1359,14 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab), ...holdStart(tab) });
+    const create = () => wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab), ...holdStart(tab) });
+    // An engine keeps only so many pages open. When it is full, the page used longest ago makes room, as with fewer tabs kept in memory.
+    const made = await create().catch(async (e) => {
+      for (let full: unknown = e; ;) {
+        if ((full as MiniApiError)?.code !== "conflict" || !(await makeRoom?.((id) => isOff(pages.value[id]) === off))) throw full;
+        try { return await create(); } catch (again) { full = again; }
+      }
+    });
     const { id } = made;
     if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !putAway(t))) {
       await wv.close(id).catch(() => {}); return "failed";
@@ -2117,6 +2127,7 @@ export function startPageEffects() {
       } catch { return () => {}; }
     },
   });
+  makeRoom = lifecycle.makeRoom;
   setLocalOcclusion(occludeOwnPage);
   setPageInFront(nativePageInFront);
   uiTimers.push(whileShown(() => {
@@ -2149,6 +2160,7 @@ export function startPageEffects() {
   const timersStop = () => {
     lasso.stop(); unCaptureArea?.(); setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined; offOwnersChanged();
     clearInterval(ownershipTimer); for (const stop of uiTimers) stop();
+    makeRoom = undefined;
     stopPromptTimer(); if (loadTimer !== undefined) clearTimeout(loadTimer); loadTimer = undefined; lifecycle.stop();
     if (typeof window !== "undefined") { window.removeEventListener("pagehide", onHide); window.removeEventListener("pageshow", onPageShow); }
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onDocVisible);

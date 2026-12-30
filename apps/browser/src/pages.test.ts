@@ -1585,6 +1585,45 @@ describe("authoritative navigation", () => {
   });
 });
 
+describe("more tabs than the engine keeps pages for", () => {
+  const full = () => new MiniApiError("conflict", "This app already has 3 pages open. Close some and try again.");
+  const settings = S.settings.value;
+  const typedIn = new Set<string>();
+  beforeEach(async () => {
+    typedIn.clear();
+    S.settings.value = { ...settings, maxLiveTabs: 0 };
+    const live = new Set<string>();
+    wv.create.mockImplementation(async () => { if (live.size >= 3) throw full(); const id = `wv${++n}`; live.add(id); return { id }; });
+    wv.close.mockImplementation(async (...a: unknown[]) => { live.delete(String(a[0])); return {}; });
+    wv.eval.mockImplementation(async (id) => typedIn.has(id));
+    for (const id of ["a", "b", "c"]) {
+      await open(id, `https://${id}.example/`, { now: 1 });
+      await vi.waitFor(() => expect(P.pages.value[id]?.wvId).toBeTruthy());
+      emit({ type: "webview.event", id: P.pages.value[id]?.wvId, event: "loaded" });
+      await S.dispatch({ type: "activate", id, now: { a: 10, b: 20, c: 30 }[id] ?? 0 });
+    }
+  });
+  afterEach(() => { S.settings.value = settings; wv.close.mockImplementation(async () => ({})); wv.eval.mockImplementation(async () => ({})); });
+  const opened = async () => { await open("d", "https://d.example/"); await vi.waitFor(() => expect(P.pages.value.d?.wvId || P.pages.value.d?.failed).toBeTruthy()); };
+  const asleep = () => S.tabs.value.tabs.filter((t) => t.sleeping).map((t) => t.id);
+
+  it("puts the page used longest ago to sleep and opens the new one, though no limit is set", async () => {
+    await opened();
+    expect(P.pages.value.d).toMatchObject({ failed: undefined, wvId: "wv4" });
+    expect(asleep()).toEqual(["a"]);
+  });
+
+  it("leaves a page with something typed in it, and says so when none may go", async () => {
+    typedIn.add("wv1");
+    await opened();
+    expect(asleep()).toEqual(["b"]);
+    for (const id of ["wv3", "wv4"]) typedIn.add(id);
+    await open("e", "https://e.example/");
+    await vi.waitFor(() => expect(P.pages.value.e?.failed).toMatch(/pages open/));
+    expect(asleep()).toEqual(["b"]);
+  });
+});
+
 describe("a tab used while its page is still being made", () => {
   /** Opens `a` at a.example and holds the engine's answer; the returned call lets it answer. */
   const making = async (event?: Record<string, unknown>) => {
