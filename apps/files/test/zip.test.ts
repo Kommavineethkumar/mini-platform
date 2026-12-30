@@ -308,6 +308,19 @@ describe("making a zip", () => {
     expect(made).toMatchObject({ files: 1, failed: [{ path: "a/1.txt", why: "It is locked." }] });
     expect(madeWords(need(made)).missed).toBe("1 file could not be read and is not in the zip");
   });
+  it("takes a file as it is now, whole, when it was saved again while the zip was made", async () => {
+    const on = disk({ "a/0.txt": "first", "a/plan.docx": "old and short", "a/run.log": "x".repeat(100) });
+    const steps = { ...on.steps, read: async (path: string, at: number, n: number) => {
+      // Saved again, longer and shorter, after the folder was listed.
+      if (path === "a/0.txt") { on.all.set("a/plan.docx", enc("new and quite a bit longer")); on.all.set("a/run.log", enc("begun anew")); }
+      return on.steps.read(path, at, n);
+    } };
+    const made = await pack([{ path: "a", kind: "dir" }], "", "a.zip", steps, go);
+    expect(made).toMatchObject({ files: 3, failed: [] });
+    const src = sourceOf(need(on.all.get("a.zip"))), back = disk(), zip = await readZip(src), layout = layOut(zip.entries, "linux");
+    await unpack(src, zip, layout, layout.items, { kind: "folder", beside: "", name: "Out" }, true, back.steps, { go: () => true, progress: () => {} });
+    expect(back.paths().map((path) => text(need(back.all.get(path))))).toEqual(["first", "new and quite a bit longer", "begun anew"]);
+  });
   it("refuses too much before it starts, and a folder where all stays out", async () => {
     const list = async () => [{ name: "movie.mov", kind: "file", size: MAKE_LIMITS.bytes + 1 }];
     await expect(planPack([{ path: "movie.mov", kind: "file" }], { list }, () => true)).rejects.toThrow("500 MB");

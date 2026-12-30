@@ -97,7 +97,18 @@ export async function pack(items: readonly PackItem[], folder: string, name: str
   const writer = fileWriter(folder, steps), heads: Head[] = [], failed: Failed[] = [];
   let read = 0, count = 0, before = 0;
   const said = (extra = 0) => watch.progress(count, plan.bytes ? Math.min(1, (read + extra) / plan.bytes) : count / plan.entries.length, plan.files);
-  const pieces = async function* (path: string, size: number) {
+  /** All of a file as it is now, up to `most`: it may have been saved again since it was listed, and half of a document is no document. */
+  const pieces = async function* (path: string, listed: number, most = listed <= HOLD ? HOLD : listed + HOLD) {
+    for (let at = 0; ;) {
+      const piece = await steps.read(path, at, READ);
+      at += piece.length;
+      if (at > most || (!at && listed)) throw new Error(CHANGED);
+      if (piece.length) yield piece;
+      if (piece.length < READ) return;
+    }
+  };
+  /** The first `size` bytes, as they were read before: a log may have grown meanwhile. */
+  const again = async function* (path: string, size: number) {
     for (let at = 0; at < size;) {
       const piece = await steps.read(path, at, Math.min(READ, size - at));
       if (!piece.length) throw new Error(CHANGED);
@@ -139,7 +150,7 @@ export async function pack(items: readonly PackItem[], folder: string, name: str
       else {
         // Too long to hold: read once more, and it must be what was read before.
         let crc = 0;
-        for await (const piece of pieces(entry.path, entry.size)) {
+        for await (const piece of again(entry.path, head.size)) {
           if (!watch.go()) { await writer.drop(); return undefined; }
           crc = crc32(piece, crc);
           await writer.write(piece);
@@ -147,7 +158,7 @@ export async function pack(items: readonly PackItem[], folder: string, name: str
         if (crc !== head.crc) throw new Error(`${entry.name} changed while it was being read. Nothing was made. Try again.`);
       }
       heads.push(head);
-      read += entry.size; count++; before += entry.size;
+      read += entry.size; count++; before += head.size;
     }
     if (!heads.some((head) => !head.folder) && plan.files) throw new Error(`None of the files could be read. ${failed[0]?.why ?? ""}`.trim());
     const listAt = writer.size;
