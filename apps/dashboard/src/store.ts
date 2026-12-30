@@ -777,7 +777,9 @@ export class Store {
     const before = this.doc.value;
     if (this.fixed.value) return;
     if (before) this.keep(before, { said: "Back to your old layout." });
-    this.fromTeam = false; this.doc.value = { ...next, inboxSeen: before?.inboxSeen, edited: true }; this.sync(); this.saveSoon();
+    // A tile from a file of another dashboard here is one of its own: what goes by a tile's id must not mean both.
+    const taken = this.pages.elsewhere(), items = next.items.map((i) => (taken && !taken.has(i.id) ? i : { ...i, id: uid() }));
+    this.fromTeam = false; this.doc.value = { ...next, items, inboxSeen: before?.inboxSeen, edited: true }; this.sync(); this.saveSoon();
   }
   /** Switch the whole dashboard to a layout preset. A dashboard the organization fixed never changes. */
   applyPreset(id: PresetId): void {

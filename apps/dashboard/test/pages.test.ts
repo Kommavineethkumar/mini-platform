@@ -6,11 +6,11 @@ import { checkLauncherScreen, launcherActionAllowed, launcherProblem } from "@mi
 import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import type { HostApi } from "../src/client";
-import { DOC_KEY } from "../src/core/doc";
+import { DOC_KEY, exportDoc, parseImport } from "../src/core/doc";
 import { INBOX_PREFIX } from "../src/core/inbox";
 import { FRONT_KEY, MAIN, MAX_PAGES, PAGES_KEY, type Page, cleanName, freeName, movedTo, pageDigit, pageKey, pageNamed, pagesFile, readPages, splitTabs } from "../src/core/pages";
 import { STARTERS, leftOut, startersFor } from "../src/core/starters";
-import type { Instance, WidgetDecl } from "../src/core/types";
+import type { Doc, Instance, WidgetDecl } from "../src/core/types";
 import { change } from "../src/pagesState";
 import { type Kv, Store } from "../src/store";
 import { widgetsForAgent } from "../src/widgetsForAgent";
@@ -258,6 +258,20 @@ describe("a widget goes to another dashboard", () => {
     expect([ids(kv, DOC_KEY), ids(kv, pageKey("home"))]).toEqual([["t1", "t2"], ["h1"]]);
     s.redo(); await s.flush(); await settle();
     expect([ids(kv, DOC_KEY), ids(kv, pageKey("home"))]).toEqual([["t2"], ["h1", "t1"]]);
+    s.dispose();
+  });
+  it("that came from a file of that dashboard is a widget of its own: moved there and taken back, the one it was made from stays", async () => {
+    const kv = storage(TWO), s = await open(kv);
+    const file = parseImport(exportDoc(s.doc.value as Doc));
+    if (!file.ok) throw new Error(file.error);
+    await s.pages.go("home"); s.replaceDoc(file.doc); await s.flush();
+    const mine = s.doc.value?.items[0]?.id ?? "";
+    expect(ids(kv, pageKey("home"))).toHaveLength(2);
+    expect(await s.send(mine, MAIN)).toBe(true); await settle();
+    expect(ids(kv, DOC_KEY)).toHaveLength(3);
+    s.undo(); await settle();
+    expect(ids(kv, DOC_KEY)).toEqual(["t1", "t2"]);
+    expect(s.doc.value?.items.map((i) => i.id)).toContain(mine);
     s.dispose();
   });
   it("is not lost when another window, on that dashboard, was just about to save a change of its own", async () => {
