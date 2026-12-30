@@ -124,6 +124,11 @@ fn ruleset(program: &Path, c: &Confine) -> MiniResult<OwnedFd> {
     for p in ETC {
         allow_path(&set, &Path::new("/etc").join(p), READ, false)?;
     }
+    // Debian and Ubuntu keep a file that every Python reads as it starts in `/etc/python3.12`. Without it Python prints an error
+    // each time, which the person then reads first when the app's server fails.
+    for p in std::fs::read_dir("/etc").into_iter().flatten().flatten().filter(|e| e.file_name().as_bytes().starts_with(b"python3.")) {
+        allow_path(&set, &p.path(), READ, false)?;
+    }
     for p in DEVICES {
         allow_path(&set, Path::new(p), READ_FILE | WRITE_FILE, false)?;
     }

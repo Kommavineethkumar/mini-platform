@@ -287,7 +287,7 @@ mod tests {
             std::fs::write(other.join("secret.txt"), "secret").unwrap();
             let c = Confine { write: vec![mine.clone()], ..Confine::default() };
             let (ok, out) = python(&format!("import sqlite3;c=sqlite3.connect({:?});c.execute('create table t(a)');c.commit();print('saved')", mine.join("a.db")), &c).await;
-            assert!(ok && out.contains("saved"), "{out}");
+            assert!(ok && out.trim() == "saved", "it starts with nothing to complain about: {out}");
             for code in [
                 format!("open({:?}).read()", other.join("secret.txt")),
                 format!("open({:?},'w')", other.join("new.txt")),
