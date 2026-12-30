@@ -411,6 +411,31 @@ describe("reactive bridge", () => {
     await vi.advanceTimersByTimeAsync(250);
     expect(transport.req).toHaveBeenCalledTimes(3);
   });
+  it("says nothing more over a view-only connection, which may not send its state, and starts again with another one", async () => {
+    const closes: (() => void)[] = [];
+    vi.stubGlobal("addEventListener", (type: string, run: () => void) => { if (type === "pagehide") closes.push(run); });
+    transport.req.mockRejectedValue(new transport.HostError(403));
+    const { store } = await setup(), relay = store.relaySessionId as unknown as { value: string | null };
+    relay.value = "view-only";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req).toHaveBeenCalledTimes(1);
+    // Neither again by itself, nor with the next change, nor with the idle re-send, nor when the page closes.
+    store.titles.value = { editor: { title: "Newer" } };
+    await vi.advanceTimersByTimeAsync(65_000);
+    for (const close of closes) close();
+    expect(closes).toHaveLength(1);
+    expect(transport.req).toHaveBeenCalledTimes(1);
+    transport.req.mockResolvedValue({});
+    relay.value = "may-change";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req).toHaveBeenCalledTimes(2);
+  });
+  it("tries again after a refusal on the computer itself", async () => {
+    transport.req.mockRejectedValueOnce(new transport.HostError(403));
+    await setup();
+    await vi.advanceTimersByTimeAsync(60 + 250);
+    expect(transport.req).toHaveBeenCalledTimes(2);
+  });
   it.each([404, 405])("does not retry an older host that answers %i", async (status) => {
     transport.req.mockRejectedValueOnce(new transport.HostError(status));
     await setup();

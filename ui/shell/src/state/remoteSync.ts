@@ -67,24 +67,30 @@ export function wireRemoteSync(): void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pushing = false;
   let retryMs = RETRY_FIRST_MS;
+  /** The connection over which this page may only look: the host refuses its state there, now and later. */
+  let viewOnly: string | null = null;
+  const mayNotSay = (): boolean => viewOnly !== null && viewOnly === relaySessionId.peek();
 
   // Serialize writes so a slow older PUT cannot overwrite a newer snapshot. A heartbeat push skips the
   // unchanged-signature check so the host's copy stays fresh while this shell is open but idle.
   async function push(heartbeat = false) {
     timer = undefined;
+    if (mayNotSay()) pending = undefined;
     if (pushing || !pending) return;
     const payload = pending;
     pending = undefined;
     const signature = remoteStateSignature(payload);
     if (!heartbeat && signature === lastPushed) return;
     pushing = true;
+    const over = relaySessionId.peek();
     try {
       await req("PUT", "/api/v1/remote/shell-state", { ...payload, updatedAt: Date.now() });
       lastPushed = signature;
       retryMs = RETRY_FIRST_MS;
     } catch (e) {
+      if (e instanceof HostError && e.status === 403 && over !== null) { viewOnly = over; pending = undefined; }
       // Older hosts have no such route and never will; anything else (busy host, 429, 5xx, a token swap) is worth another try.
-      if (!(e instanceof HostError && (e.status === 404 || e.status === 405))) {
+      else if (!(e instanceof HostError && (e.status === 404 || e.status === 405))) {
         pending ??= payload;
         // A failed heartbeat carries an unchanged signature, so its retry must skip the unchanged check too.
         if (timer === undefined) timer = setTimeout(() => { void push(heartbeat); }, retryMs);
@@ -106,6 +112,7 @@ export function wireRemoteSync(): void {
   // A closing shell withdraws its copy so the phone stops listing views that are gone.
   // keepalive lets the request outlive the page.
   globalThis.addEventListener?.("pagehide", () => {
+    if (mayNotSay()) return;
     void req("DELETE", "/api/v1/remote/shell-state", undefined, { keepalive: true }).catch(() => {});
   });
 
