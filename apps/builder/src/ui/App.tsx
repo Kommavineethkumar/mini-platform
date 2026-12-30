@@ -124,7 +124,7 @@ import { listSavedThemes } from "../core/themeStore";
 import { makerStartParam, setupStartParam, type MakerStart } from "../core/handoff";
 import { askedArrival } from "../core/draftCreate";
 import type { TaskLink } from "@mini/sdk/taskLink";
-import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
+import { askTitle, givenBefore, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import { cutWords, type KeptWork, type Unfinished } from "../core/app/unfinished";
 import { useUnfinished } from "./useUnfinished";
@@ -1264,6 +1264,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         model: model.complete,
         // Plan first: a new app is written from a full brief the model works out from the person's sentence.
         plan: true,
+        // A name the person gave it before it was made is on its page too.
+        named: !base.app && base.name.trim() !== "",
         // Mini draws the app's icon and pictures itself, and looks at them, while the app is written.
         draw: true,
         drawIcon: true,
@@ -1462,10 +1464,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       const base = currentDraft.current ?? draft;
       cancelPendingSave();
       if (stored.current !== base) await keepNow(base);
+      const given = into ? await host.store.project(into).then(givenBefore, () => ({})) : {};
       const empty = await host.store.create("", undefined, into);
       // The words stay with an agent's draft until it is built, so a build that came to nothing can be started again from Start.
       // A person's own words stay too, so a row with no app says what it was for (core/neverMade.ts).
-      const fresh = { ...empty, style: styles.next(ask).id, wanted: ask, ...(into ? { asked: ask } : {}) };
+      const fresh = { ...empty, ...given, style: styles.next(ask).id, wanted: ask, ...(into ? { asked: ask } : {}) };
       await host.store.save(fresh);
       // Said as soon as the app is kept, not when it is built: by then the person may be in another project.
       if (madeFor && fresh.projectId) {

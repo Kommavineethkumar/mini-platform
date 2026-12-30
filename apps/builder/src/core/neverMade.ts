@@ -3,6 +3,7 @@
 import { draftOf } from "./blueprints";
 import { MAX_SENTENCE } from "./draftCreate";
 import type { ProjectInfo } from "./persist";
+import { planFromPrompt } from "./scaffold";
 import type { Draft } from "./types";
 
 const MAX_TITLE = 48;
@@ -38,4 +39,11 @@ export function neverBuilt(d: Draft): boolean {
 export function wantedArrival(d: Draft): { id: string; from: "agent"; title: string; prefill: string; project: string; quiet: true } | null {
   if (!d.projectId || !d.wanted || d.app || d.visual) return null;
   return { id: `wanted-${d.projectId}`, from: "agent", title: askTitle(d.wanted), prefill: d.wanted.slice(0, MAX_SENTENCE), project: d.projectId, quiet: true };
+}
+
+/** What a draft with no app was given already, for the app that is made in its place: the icon drawn or chosen for it, the notes, and
+ *  its name, unless Builder made that up from the words (core/draftCreate.ts). */
+export function givenBefore(d: Draft): Partial<Pick<Draft, "name" | "icon" | "drawn" | "notes">> {
+  const made = d.asked ? planFromPrompt(d.asked.replace(/\s+/g, " ").trim()).name : "", name = d.name.trim();
+  return { ...(name && name !== made ? { name } : {}), ...(d.icon ? { icon: d.icon } : {}), ...(d.drawn ? { drawn: d.drawn } : {}), ...(d.notes?.length ? { notes: d.notes } : {}) };
 }

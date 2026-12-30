@@ -7,7 +7,10 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commit, withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
-import { askTitle, neverBuilt, neverMade, wantedArrival } from "../src/core/neverMade";
+import { readIcon } from "@mini/draw";
+import { briefSystemPrompt } from "../src/core/app/prompt";
+import { draftFromRequest } from "../src/core/draftCreate";
+import { givenBefore, askTitle, neverBuilt, neverMade, wantedArrival } from "../src/core/neverMade";
 import { Store } from "../src/core/persist";
 import { buildingIn, rowChanges, rowOf } from "../src/core/sideRows";
 import { draftsWidget, projectRows } from "../src/widgets";
@@ -76,6 +79,12 @@ describe("what was asked, as a title", () => {
     expect((await store.projects()).some(neverMade)).toBe(false);
   });
 
+  it("a name that was given stays, and one Builder made up from the words does not", () => {
+    expect(givenBefore(draftFromRequest({ sentence: "A chore list for the house" }, "p").draft)).toEqual({});
+    expect(givenBefore(draftFromRequest({ sentence: "A chore list for the house", name: "Rota" }, "p").draft)).toEqual({ name: "Rota" });
+    expect(givenBefore({ ...draftOf("focus"), name: "", wanted: "Chores" })).toEqual({});
+    expect(givenBefore({ ...draftOf("focus"), name: "Rota", wanted: "Chores", icon: { glyph: "box" } })).toEqual({ name: "Rota", icon: { glyph: "box" } });
+  });
   it("counts only a draft with nothing in it as never built", () => {
     const bare = { ...draftOf("focus"), projectId: "p", id: "com.acme.p", name: "" };
     expect(neverBuilt(bare)).toBe(true);
@@ -112,6 +121,28 @@ describe("on Start", () => {
     await act(async () => { [...root.querySelectorAll<HTMLElement>(".bd-app-open")].find((b) => b.textContent?.includes("Chore list"))?.click(); });
     await settle();
     expect(root.querySelector("textarea")?.value).toBe("A chore list");
+  });
+
+  it("the name and the icon it was given before it was made are on the app that is made", async () => {
+    const store = new Store(null), art = { hue: 200, layers: [{ role: "back", shapes: '<rect x="6" y="16" width="38" height="42" rx="12" fill="deep"/>' }, { role: "body", shapes: '<rect x="16" y="6" width="42" height="42" rx="12" fill="lit"/>' }] };
+    const read = readIcon(art);
+    if (!read.ok) throw new Error(read.problems.join());
+    const { draft } = draftFromRequest({ sentence: "A chore list for the house", name: "Rota", icon: art }, "p1");
+    await store.save(draft);
+    const page = "<!doctype html><html><head><title>Chores</title></head><body><h1>Chores</h1><button>Add</button></body></html>";
+    const host = hostWith(store, { smoke: async () => ({ run: { fixture: "", passed: true, steps: [] }, problems: [], sample: {} }) });
+    host.model = { ...host.model as NonNullable<Host["model"]>, complete: async function* (m: { content: string }[]): AsyncIterable<ModelChunk> {
+      if (m[0]?.content !== briefSystemPrompt()) yield { type: "text", text: `@@SAY Made it.\n@@APP\n${JSON.stringify({ name: "Chores", description: "Chores.", icon: "check", permissions: [] })}\n@@END\n${page}` };
+      yield { type: "done" };
+    } };
+    await act(async () => { render(h(App, { initial: await store.project("p1"), host }), root); });
+    await settle();
+    await press("Make it");
+    await vi.waitFor(async () => { await settle(); expect((await store.project("p1")).app).toBeTruthy(); }, { timeout: 8000 });
+    const made = await store.project("p1");
+    expect(made).toMatchObject({ name: "Rota", app: { header: { name: "Rota" } } });
+    expect(made.app?.html).toContain("<h1>Rota</h1>");
+    expect(made.app?.header.drawn).toEqual(read.art);
   });
 
   it("clears them at once, keeps the apps and what another view is building, and Undo brings them back", async () => {

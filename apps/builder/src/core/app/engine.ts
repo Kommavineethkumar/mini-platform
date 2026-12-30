@@ -153,6 +153,8 @@ export interface TurnRequest {
    * and never for a small-memory model. A plan that fails or says nothing is skipped; the build goes on without it.
    */
   plan?: boolean;
+  /** A new app that has its name already, in `draft`: its page and its header go by that one, whatever the model called it. */
+  named?: boolean;
   /**
    * With `plan`: a new app's request that says too little may be answered with one or two questions in place of a plan.
    * Nothing is written then; the result carries `questions` and hands the ask back. Never for a request that says enough
@@ -733,13 +735,15 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     let next: AppDraft;
     // A new name or icon: the page's own title and heading follow the name, and the step carries both, so Undo takes them back.
     const naming = app && newNaming(draft, app.header, candidate.header, candidate.symbol);
-    const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name) : candidate.html;
+    const given = !app && request.named ? draft.name.trim() : "";
+    const page = app && naming && naming.to.name !== naming.from.name ? renameInPage(candidate.html, [app.header.name, draft.app?.header.name ?? ""], naming.to.name)
+      : given ? renameInPage(candidate.html, [candidate.header.name], given) : candidate.html;
     const tested = withTests(page, settledTests);
     try {
       next = await commit(app, {
         // What the person changed by hand stays, also when the model wrote the page again without it (core/hand.ts).
         html: callsInto(await withRecipes(request, app ? carryHand(app.html, tested) : tested), callsOf(request)),
-        header: withUses({ ...candidate.header, permissions: caps.caps }, declared),
+        header: withUses({ ...candidate.header, ...(given ? { name: given } : {}), permissions: caps.caps }, declared),
         ask,
         ...(candidate.say ? { say: candidate.say } : {}),
         status,
