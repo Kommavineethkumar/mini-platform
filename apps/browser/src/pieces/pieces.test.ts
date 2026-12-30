@@ -185,7 +185,7 @@ describe("running a piece", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { running?.close(); running = null; vi.useRealTimers(); });
   const S = (o: object = {}) => ({ state: "shown", w: 584, h: 52, go: null, touched: -1, still: 0, near: false, busy: false, ...o });
-  function world(piece: Piece = BAR, most = 240, more: { project?: string; store?: string } = {}) {
+  function world(piece: Piece = BAR, most = 240, { noPicture, ...more }: { project?: string; store?: string; noPicture?: boolean } = {}) {
     const calls: { op: string; id: string; a?: unknown }[] = [], hear: ((e: WebviewEvent) => void)[] = [], answers: Record<string, unknown> = {}, told: PieceNow[] = [], opened: string[] = [], refused: string[] = [];
     let n = 0;
     const log = (op: string) => async (id: string, a?: unknown) => { calls.push({ op, id, a }); };
@@ -193,7 +193,7 @@ describe("running a piece", () => {
       create: async (a) => { const id = `piece-${++n}`; calls.push({ op: "create", id, a }); answers[id] ??= null; return { id }; },
       eval: async (id, s) => { if (s === PIECE_STATE) return answers[id] ?? null; calls.push({ op: s.includes("s.cap(") ? "cap" : "script", id }); return true; },
       navigate: log("navigate"), setBounds: log("setBounds"), show: log("show"), hide: log("hide"), zoom: log("zoom"), close: log("close"),
-      capture: async (id) => { calls.push({ op: "capture", id }); return { data: "AAAA", mime: "image/jpeg" }; },
+      capture: async (id) => { calls.push({ op: "capture", id }); if (noPicture) throw new Error("no picture in this engine"); return { data: "AAAA", mime: "image/jpeg" }; },
       syncCookies: async (from, to, store) => { calls.push({ op: "cookies", id: "", a: [from, to, store] }); },
       answerPermission: async (id, _r, a) => { calls.push({ op: "permission", id, a }); }, answerAuth: log("auth"), answerDialog: async (id, _r, a) => { calls.push({ op: "dialog", id, a }); },
       answerFileChooser: log("file"), answerDownload: async (id, _d, a) => { calls.push({ op: "download", id, a }); },
@@ -278,6 +278,19 @@ describe("running a piece", () => {
     expect(w.of("close")).toHaveLength(1);
     w.r.wake(); await wait();
     expect(w.of("create")).toHaveLength(2);
+  });
+  it("goes on answering presses when no picture of it could be taken to sleep behind", async () => {
+    const w = world(BAR, 240, { noPicture: true }); w.answers["piece-1"] = S({ still: SLEEP_AFTER_MS + 1 }); await wait();
+    expect(w.of("capture")).toHaveLength(1);
+    // Somebody comes back and presses a result in it.
+    w.answers["piece-1"] = S({ go: "https://search.example/search?q=a", touched: 5, near: true }); await wait(500); w.answers["piece-1"] = S(); await wait();
+    expect(w.opened).toEqual(["https://search.example/search?q=a"]);
+    // Unused, it is asked for a picture again now and then, not at every look.
+    w.answers["piece-1"] = S({ still: SLEEP_AFTER_MS + 1 }); await wait(5000);
+    expect(w.of("capture")).toHaveLength(1);
+    await wait(SLEEP_AFTER_MS);
+    expect(w.of("capture").length).toBeGreaterThan(1);
+    expect(w.of("close")).toEqual([]);
   });
   it("stays awake with unsent words or a page that keeps changing", async () => {
     const w = world(); w.answers["piece-1"] = S({ still: SLEEP_AFTER_MS + 1, busy: true }); await wait(2000);

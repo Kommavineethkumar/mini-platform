@@ -65,6 +65,8 @@ export interface RunningPiece {
 export function runPiece(ops: PageOps, o: PieceRun): RunningPiece {
   let id = "", over = false, seen = true, shown = false, now: PieceNow = { is: "opening" }, drawn = "", rest = o.piece.size.h, want = rest, zoom = 1, width = 0, capped = false, last = Number.POSITIVE_INFINITY, was = "";
   let timer: ReturnType<typeof setTimeout> | undefined, making = 0;
+  /** No picture could be taken of it: it stays awake at least until then. */
+  let awake = 0;
   const quiet = (p: Promise<unknown>) => void p.catch(() => {});
   const tell = (next: PieceNow) => { const k = JSON.stringify(next); if (k !== was) { was = k; now = next; o.tell(next); } };
   const later = (ms: number) => { clearTimeout(timer); if (!over) timer = setTimeout(() => void look(), ms); };
@@ -131,7 +133,7 @@ export function runPiece(ops: PageOps, o: PieceRun): RunningPiece {
       now = { is: "shown", height: want, rest };
       draw();
       if (!shown && seen) { shown = true; quiet(ops.show(asked, { front: true })); }
-      if (Math.min(s.touched, s.still) > SLEEP_AFTER_MS && !s.busy && !s.near) { await sleep(); return; }
+      if (Math.min(s.touched, s.still) > SLEEP_AFTER_MS && !s.busy && !s.near && Date.now() >= awake) { await sleep(); return; }
     }
     later(!seen ? HIDDEN_MS : s.near || s.state === "waiting" ? NEAR_MS : AWAY_MS);
   }
@@ -141,8 +143,8 @@ export function runPiece(ops: PageOps, o: PieceRun): RunningPiece {
     const c = await ops.capture(gone, { format: "jpeg", quality: 80 }).catch(() => null);
     if (over || gone !== id) return;
     const picture = c?.dataUrl ?? (c?.data ? `data:${c.mime ?? "image/jpeg"};base64,${c.data}` : c?.png ? `data:image/png;base64,${c.png}` : "");
-    // With nothing to show in its place it stays open.
-    if (!/^data:image\/(png|jpeg|webp);base64,/.test(picture)) { later(SLEEP_AFTER_MS); return; }
+    // With nothing to show in its place it stays open, and is looked at as before: only a look hears of a press in it.
+    if (!/^data:image\/(png|jpeg|webp);base64,/.test(picture)) { awake = Date.now() + SLEEP_AFTER_MS; later(AWAY_MS); return; }
     id = ""; shown = false; drawn = "";
     tell({ is: "asleep", picture, rest: Math.min(rest, o.place()?.most ?? rest) });
     quiet(ops.close(gone));
