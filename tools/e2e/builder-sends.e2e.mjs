@@ -167,7 +167,7 @@ await run(async () => {
 
   await check("About this app says it too", async () => {
     await lee.view.getByRole("button", { name: "Builder", exact: true }).first().click();
-    const b = lee.frame(BUILDER);
+    const b = await until("Builder", () => lee.frame(BUILDER));
     // Mini was opened again since, and Builder opens on the list of apps.
     await b.getByText(NAME, { exact: true }).first().click();
     await b.getByRole("button", { name: "More", exact: true }).first().click();
