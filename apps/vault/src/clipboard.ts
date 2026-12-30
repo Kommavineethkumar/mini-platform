@@ -51,7 +51,8 @@ function retry(on: boolean): void {
 /** Empty the clipboard, unless it is known to hold something copied since. */
 async function clearNow(print: string): Promise<void> {
   if (mayRead) {
-    const now = await navigator.clipboard.readText().catch(() => undefined);
+    let now: string | undefined;
+    try { now = await navigator.clipboard.readText(); } catch { /* not every window can read it: then it is emptied unread */ }
     if (copied !== print || clearTimer) return;
     if (now !== undefined && printOf(now) !== print) { retry(false); return; }
   }

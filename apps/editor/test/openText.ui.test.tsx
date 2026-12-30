@@ -228,7 +228,7 @@ it("goes along when Files renames a file that is open, edits and all", async () 
   expect(host.disk).toEqual({ "plan.txt": "one\nmine", "other.txt": "two\n" });
 });
 
-it.each([" notes.txt", "notes.txt ", ".notes", "a#b%20c?.txt", "cafe\u0301 \u{1F600}.md", "a'b\"c.txt"])("opens and saves %j as that file and no other", async (odd) => {
+it.each([" notes.txt", "notes.txt ", ".notes", "a#b%20c?.txt", "cafe\u0301 \u{1F600}.md", "a'b;c.txt"])("opens and saves %j as that file and no other", async (odd) => {
   host.disk = { "notes.txt": "another\n", [odd]: "one\n" };
   await act(async () => { root.querySelector<HTMLElement>('[aria-label="Refresh files"], [aria-label="Refresh"]')?.click(); }); await flush();
   const row = [...root.querySelectorAll<HTMLElement>(".trow[data-path]")].find((r) => r.dataset.path === odd);

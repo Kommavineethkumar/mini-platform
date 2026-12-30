@@ -138,3 +138,12 @@ it("leaves no copy of the secret on the page when the old way throws", async () 
   expect(await copyText("123456")).toBe(false);
   expect(document.querySelector("textarea")).toBeNull();
 });
+
+it("clears in a window that may read the clipboard but has no way to", async () => {
+  vi.useFakeTimers();
+  const { writeText, holds } = clip("granted");
+  vi.stubGlobal("navigator", { clipboard: { writeText }, permissions: { query: async () => ({ state: "granted" }) } });
+  await copyText("123456");
+  await vi.advanceTimersByTimeAsync(CLIPBOARD_CLEAR_MS);
+  expect(holds.text).toBe("");
+});
