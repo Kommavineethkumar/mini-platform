@@ -40,6 +40,13 @@ describe("answerOf: what an action answered, in words", () => {
     expect(answerOf({ token: "abc123", user: "vinny" })?.text).toBe("user: vinny");
     expect(answerOf({ token: "abc123" })).toBeNull();
   });
+
+  it("an id is not an answer: it is left out, and an answer of ids alone is not kept", () => {
+    expect(answerOf({ id: "n_myafl3dm8eq8" })).toBeNull();
+    expect(answerOf({ noteId: "n_1", folder_id: "f_2" })).toBeNull();
+    expect(answerOf({ id: "n_1", paid: true, grid: "3 by 3" })?.text).toBe("paid: true, grid: 3 by 3");
+    expect(keepAnswer([], create, { text: "hi" }, { id: "n_1" }, ctx(1))).toEqual([]);
+  });
 });
 
 describe("againInput: asking the same question again", () => {

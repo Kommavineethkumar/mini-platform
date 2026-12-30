@@ -100,7 +100,8 @@ export function answerOf(output: unknown): { text: string; lines: string[] } | n
     const head = labels.slice(0, 3).join(", ");
     return { text: oneLine(head ? `${count}: ${head}${labels.length > 3 ? ", …" : ""}` : count, ANSWER_MAX), lines: labels.slice(0, ANSWER_LINES) };
   }
-  const plain = Object.entries(shown).filter(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean")
+  // An id is for programs: "id: n_myafl3dm8eq8" tells a person nothing, so an answer made only of ids has nothing to say.
+  const plain = Object.entries(shown).filter(([k]) => !/(^id|[a-z]Ids?|_ids?)$/.test(k)).filter(([, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean")
     .filter(([, v]) => String(v).trim()) as [string, string | number | boolean][];
   if (!plain.length || lists.length) return null;
   const parts = plain.slice(0, ANSWER_LINES).map(([k, v]) => `${k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}: ${oneLine(String(v), 60)}`);
