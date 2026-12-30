@@ -77,7 +77,7 @@ const live: RegionDeps = {
   bounds: () => { const r = pageContainerRect(); return r && r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; },
   capture: (tabId, rect) => capturePageRect(tabId, rect),
   crop: cropPng,
-  ask: (data) => mini.intents.send({ intent: "ask.agent", data }),
+  ask: (data) => mini.intents.send({ intent: "ask.agent", data, beside: true }),
   copyImage: copyPng,
   readText: (tabId, share) => evalIn(tabId, regionTextScript(share)),
   saveToNotes: (params) => { mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params }); },

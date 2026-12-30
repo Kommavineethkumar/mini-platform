@@ -146,7 +146,7 @@ function Editor({ draft }: { draft: CardDraft }) {
   const ask = async () => {
     if (busy || !want.trim()) return;
     setBusy(true); setError("");
-    const sent = await mini.intents.send({ intent: "ask.agent", data: { prompt: describeAsk(draft, want) } }).then(() => true, () => false);
+    const sent = await mini.intents.send({ intent: "ask.agent", data: { prompt: describeAsk(draft, want) }, beside: true }).then(() => true, () => false);
     setBusy(false);
     if (!sent) { setError("The Agent couldn't be opened. Try again."); return; }
     closeCardDraft();

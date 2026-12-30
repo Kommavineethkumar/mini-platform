@@ -54,7 +54,7 @@ const live: PageImageDeps = {
   capture: (tabId, rect, maxSide) => capturePageRect(tabId, rect, maxSide),
   copy: copyPng,
   save: (name, bytes, mime) => saveBlob(name, bytes, mime),
-  ask: (data) => mini.intents.send({ intent: "ask.agent", data }),
+  ask: (data) => mini.intents.send({ intent: "ask.agent", data, beside: true }),
   send: async (picture, about) => {
     const copy = await smallPicture(new Blob([base64Bytes(picture.data)], { type: picture.mediaType }), PICTURE_SENT);
     const req = copy && pictureRequest(copy, { ...about, back: { view: "main", params: { url: sourceUrl(about.url) ?? about.url } } });

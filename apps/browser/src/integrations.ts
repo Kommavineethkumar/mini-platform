@@ -110,7 +110,8 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture, ...(kinFrom ? { kinFrom } : {}), ...(kinPage ? { kinPage } : {}) } });
       return;
     }
-    const result = await mini.intents.send({ intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } });
+    // Beside the page: the question is about what is on it.
+    const result = await mini.intents.send({ beside: true, intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } });
     if (!result.ok) {
       if (result.status === "none") quietToast("No Agent app is available for this action.");
       else if (result.status === "denied") quietToast(result.error?.message ?? "Browser wasn’t allowed to hand this to Agent.");

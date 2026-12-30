@@ -179,7 +179,7 @@ const defaults: DesignDeps = {
   containerRect: pageContainerRect,
   visible: () => visible.value,
   newId: () => uid("part"),
-  send: (data) => mini.intents.send({ intent: "ask.agent", data }),
+  send: (data) => mini.intents.send({ intent: "ask.agent", data, beside: true }),
   toast: (text) => { quietToast(text); },
 };
 

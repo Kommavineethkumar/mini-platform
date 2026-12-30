@@ -21,13 +21,13 @@ beforeEach(() => {
 
 it("attaches page context when asking the Agent", async () => {
   await sharePageAction("a", "askPage");
-  expect(send).toHaveBeenCalledWith({ intent: "ask.agent", data: { prompt: "Help me understand Source", attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Page text" }] } });
+  expect(send).toHaveBeenCalledWith({ beside: true, intent: "ask.agent", data: { prompt: "Help me understand Source", attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Page text" }] } });
   expect(evalIn).toHaveBeenCalledTimes(1);
 });
 it("keeps the supported link-only draft for an empty string returned by a successful page read", async () => {
   evalIn.mockResolvedValueOnce("");
   await sharePageAction("a", "askPage");
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Help me understand Source",
+  expect(send).toHaveBeenCalledExactlyOnceWith({ beside: true, intent: "ask.agent", data: { prompt: "Help me understand Source",
     attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "" }] } });
   expect(quietToast).not.toHaveBeenCalled();
 });
@@ -273,7 +273,7 @@ it("can hand off a fresh selection after a same-address reload", async () => {
   pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
   evalIn.mockResolvedValue("Exact words from the second visit");
   await sharePageAction("a", "askSelection");
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from Source",
+  expect(send).toHaveBeenCalledExactlyOnceWith({ beside: true, intent: "ask.agent", data: { prompt: "Explain this selection from Source",
     attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Exact words from the second visit" }] } });
 });
 

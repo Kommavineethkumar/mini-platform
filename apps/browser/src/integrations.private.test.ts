@@ -46,7 +46,7 @@ describe("a public tab's hand-off", () => {
     await sharePageAction("pub", "askPage");
     expect(send).toHaveBeenCalledTimes(1);
     const sent = send.mock.calls[0][0];
-    expect(sent).toEqual({ intent: "ask.agent", data: { prompt: "Help me understand Public post", attachments: [{ kind: "page", title: "Public post", url: "https://public.example/post", text: PRIVATE_TEXT }] } });
+    expect(sent).toEqual({ beside: true, intent: "ask.agent", data: { prompt: "Help me understand Public post", attachments: [{ kind: "page", title: "Public post", url: "https://public.example/post", text: PRIVATE_TEXT }] } });
     expect(Object.keys(sent.data).sort()).toEqual(["attachments", "prompt"]);
     expect(Object.keys(sent.data.attachments[0]).sort()).toEqual(["kind", "text", "title", "url"]);
     for (const marker of Object.values(OWN)) expect(everythingSent()).not.toContain(String(marker));

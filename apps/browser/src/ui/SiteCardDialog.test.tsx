@@ -80,7 +80,7 @@ it("hands the person's words to the agent as a draft there, and closes", async (
   if (!field) throw new Error("no field");
   await act(async () => { field.value = "price and stock"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await press("Ask the agent");
-  expect(send).toHaveBeenCalledWith({ intent: "ask.agent", data: { prompt: expect.stringContaining("I want it to show: price and stock") } });
+  expect(send).toHaveBeenCalledWith({ beside: true, intent: "ask.agent", data: { prompt: expect.stringContaining("I want it to show: price and stock") } });
   expect(cardDraft.value).toBeNull();
 });
 it("says when the agent suggested the card, and waits while another tab is in front", async () => {

@@ -130,7 +130,7 @@ const live: MarkupDeps = {
   },
   picture: (shot, doc, area, part, scale, most) => { const c = inks(); return fitted((shrink) => flatten(shot.img, shot.area, area, part, doc, scale * shrink, c), most); },
   png: (shot, doc, area, scale) => pngOf(flatten(shot.img, shot.area, area, area, doc, scale, inks())),
-  ask: (data) => mini.intents.send({ intent: "ask.agent", data }),
+  ask: (data) => mini.intents.send({ intent: "ask.agent", data, beside: true }),
   task: (data) => mini.intents.send({ intent: "create.task", data }),
   keep: keepInFiles,
   notes: (params) => { mini.ui.openView({ app: "dev.mini.notes", view: "capture", slot: "pane", params }); },

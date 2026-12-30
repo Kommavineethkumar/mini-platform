@@ -76,7 +76,7 @@ it.each([
   await act(async () => { ask.click(); ask.click(); });
   expect(close).toHaveBeenCalledOnce();
   const text = label.endsWith("selection") ? "An exact synthetic selection." : "A synthetic page.";
-  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ intent: "ask.agent", data: expect.objectContaining({
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ beside: true, intent: "ask.agent", data: expect.objectContaining({
     attachments: [{ kind: "page", title: "Harbour", url: "https://harbourline.example/news", text }],
   }) }));
   await act(async () => { finish(); });
@@ -99,7 +99,7 @@ it.each(["read rejected", "malformed reply"] as const)("does not stage an unread
   await act(async () => { item("Ask the agent about this page").click(); });
   expect(closeRetry).toHaveBeenCalledOnce();
   expect(evalIn).toHaveBeenCalledTimes(2);
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+  expect(send).toHaveBeenCalledExactlyOnceWith({ beside: true, intent: "ask.agent", data: {
     prompt: "Help me understand Harbour",
     attachments: [{ kind: "page", title: "Harbour", url: "https://harbourline.example/news", text: "Reviewed synthetic page text." }],
   } });

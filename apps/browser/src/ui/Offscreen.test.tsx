@@ -143,7 +143,7 @@ it.each(["same-address reload", "workspace change", "current visit"])("keeps an 
   await act(async () => { ask.click(); });
   expect(close).toHaveBeenCalledOnce();
   if (change === "current visit") {
-    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from A",
+    expect(send).toHaveBeenCalledExactlyOnceWith({ beside: true, intent: "ask.agent", data: { prompt: "Explain this selection from A",
       attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Deliberately selected text" }] } });
   } else {
     expect(send).not.toHaveBeenCalled();
@@ -215,7 +215,7 @@ it("accepts one toolbar page action before closing, and one after an explicit re
     item("Save selection to Notes").click();
   });
   expect(close).toHaveBeenCalledOnce();
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+  expect(send).toHaveBeenCalledExactlyOnceWith({ beside: true, intent: "ask.agent", data: {
     prompt: "Explain this selection from A",
     attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Reviewed selection" }],
   } });
