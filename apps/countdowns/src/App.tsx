@@ -128,7 +128,9 @@ export function App() {
   }
   const addAll = (all: readonly Fields[]) => each(all, (f) => counts.call("countdowns.add.v1", f), (n) => (n < all.length ? `Added ${n} of ${all.length} countdowns` : `Added ${plural(n, "countdown")}`));
   async function save(f: Fields, row?: Row) {
-    const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
+    // Only what was changed in the form: the rest may have been changed somewhere else while it was open.
+    const had = row && allFields({ ...row, v: 1 });
+    const r = row && had ? await counts.call("countdowns.update.v1", { id: row.id, ...Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== had[k as keyof Fields])) }) : await counts.call("countdowns.add.v1", f);
     // Looked for before it was here: the whole list again, with it in there.
     if (!row) setQuery("");
     await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.version);

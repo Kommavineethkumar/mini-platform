@@ -96,6 +96,11 @@ it("keeps every step that is ticked quickly, one after another", async () => {
   await act(async () => { boxes()[0]?.click(); }); await act(async () => { boxes()[1]?.click(); }); await act(async () => { boxes()[2]?.click(); }); await act(async () => { boxes()[2]?.click(); }); await settle(5); await settle();
   expect((await all())[0]?.steps?.map((s) => [s.text, !!s.done])).toEqual([["Hall", true], ["Food", true], ["Music", false]]); expect(text()).toContain("2 of 3 done"); expect(boxes().map((b) => b.checked)).toEqual([true, true, false]);
 });
+it("keeps what was changed elsewhere while its form was open", async () => {
+  const { countdown: { id } } = await add("Exam 14 March"); await mount(); await press("Exam"); await press("Edit"); await type("Name", "Maths exam");
+  await host.run(worker, "countdowns.update.v1", { id, note: "Room 4", date: "2027-03-15" }); await primary();
+  expect((await all())[0]).toMatchObject({ name: "Maths exam", note: "Room 4", date: "2027-03-15" });
+});
 it("shows in the list how far along one is and its next step", async () => {
   await add("Wedding 6 June 2027", { start: "2026-12-01", steps: [{ text: "Send the invitations", date: "2027-04-01" }] }); await mount();
   expect(nameOf(button("Wedding"))).toContain("Next: Send the invitations, Thursday 1 April 2027"); expect(root.querySelector(".cd-thin")).not.toBeNull();
