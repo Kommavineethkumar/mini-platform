@@ -29,6 +29,26 @@ describe("parseInput", () => {
     expect(url("myapp.local")).toBe("http://myapp.local/");
   });
 
+  it("opens names written in other scripts, typed or pasted, also as the xn-- text a page shows", () => {
+    expect(url("bücher.de")).toBe("https://xn--bcher-kva.de/");
+    expect(url("例え.jp/道")).toBe("https://xn--r8jz45g.jp/%E9%81%93");
+    expect(url("пример.рф")).toBe("https://xn--e1afmkfd.xn--p1ai/");
+    expect(url("https://пример.рф/новости")).toMatch(/^https:\/\/xn--e1afmkfd\.xn--p1ai\//);
+    expect(url("https://xn--e1afmkfd.xn--p1ai/")).toBe("https://xn--e1afmkfd.xn--p1ai/");
+    expect(url("例え.中国")).toBe("https://xn--r8jz45g.xn--fiqs8s/");
+    expect(normalizeWebUrl("https://пример.рф/")).toBe("https://xn--e1afmkfd.xn--p1ai/");
+  });
+
+  it("still searches for words of other scripts that only have the shape of a name", () => {
+    for (const s of ["т.е", "см.рис", "привет", "привет.", "“example.com", "hello…world.com", "再见。你好"]) expect(parseInput(s).kind, s).toBe("search");
+  });
+
+  it("opens what is written after https:// as an address: a name on your own network, or one with an underscore", () => {
+    expect(url("http://intranet/")).toBe("http://intranet/");
+    expect(url("https://my_files.example.com/a")).toBe("https://my_files.example.com/a");
+    for (const s of ["intranet", "my_file.txt", "https://", "http://123/", "https://?q", "https://a..b/", "https://-/"]) expect(parseInput(s).kind, s).toBe("search");
+  });
+
   it("searches for words, sentences and unknown single labels", () => {
     expect(parseInput("tauri webview memory").kind).toBe("search");
     expect(parseInput("hello").kind).toBe("search");

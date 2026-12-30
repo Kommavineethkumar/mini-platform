@@ -186,7 +186,11 @@ const OTHER_SCHEMES = new Set(["mailto", "tel", "sms", "ftp", "ws", "wss", "magn
 const SCHEME_RE = /^([a-z][a-z0-9+.-]*):/i;
 const HOST_PORT_RE = /^[^\s/?#:]+:\d{1,5}(?:[/?#]|$)/;
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
+const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})$/i;
+/** Endings in other scripts that make a name typed without https:// an address. "т.е" and "см.рис" have the shape of one and are words. */
+const OTHER_ENDINGS = new Set(("рф рус дети москва онлайн сайт орг ком укр бел мкд срб қаз мон бг ею ελ ευ გე հայ ישראל "
+  + "中国 中國 香港 台湾 台灣 新加坡 公司 网络 網絡 网址 在线 中文网 政务 公益 한국 닷컴 닷넷 みんな コム ไทย भारत বাংলা ভারত இந்தியா இலங்கை ලංකා "
+  + "السعودية امارات مصر الاردن عمان قطر تونس المغرب الجزائر فلسطين سورية العراق البحرين موقع شبكة ایران پاکستان بھارت").split(" "));
 const LOCAL_SUFFIX_RE = /\.(?:local|localhost|test|internal|lan|home)$/i;
 
 export function searchUrl(query: string, engine: SearchChoice = "duckduckgo"): string {
@@ -241,7 +245,22 @@ export function isLocalHost(host: string): boolean {
   return h === "localhost" || h === "[::1]" || IPV4_RE.test(h) || LOCAL_SUFFIX_RE.test(h) || !h.includes(".");
 }
 
-function looksLikeHost(authority: string): boolean {
+/**
+ * A name with letters of other scripts ("bücher.de", "пример.рф"). After https:// (`said`) also one that only an address is written as:
+ * a single name on the person's own network ("intranet"), or one with an underscore in it.
+ */
+function looksLikeOtherHost(host: string, said: boolean): boolean {
+  const labels = host.toLowerCase().split(".");
+  const top = labels[labels.length - 1] ?? "";
+  const plain = said ? /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/ : /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+  const other = (l: string) => { try { return /[^\x00-\x7f]/.test(l) && !/^-|-$/.test(l) && idnTable().plain.test(l); } catch { return false; } };
+  if (!labels.every((l) => plain.test(l) || other(l))) return false;
+  if (labels.length === 1) return said && !/^\d+$/.test(top);
+  return /^(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})$/.test(top) || (other(top) && (said || OTHER_ENDINGS.has(top)));
+}
+
+/** `said`: the person wrote http:// or https:// before it. */
+function looksLikeHost(authority: string, said = false): boolean {
   const h = bareHost(authority);
   if (!h) return false;
   // "devbox:8080": a single label is a host only when the person gave a port
@@ -249,7 +268,7 @@ function looksLikeHost(authority: string): boolean {
   if (h.toLowerCase() === "localhost" || LOCAL_SUFFIX_RE.test(h)) return true;
   if (h.startsWith("[") && h.endsWith("]")) return /^\[[0-9a-f:.]+\]$/i.test(h);
   if (IPV4_RE.test(h)) return h.split(".").every((n) => Number(n) <= 255);
-  return DOMAIN_RE.test(h);
+  return DOMAIN_RE.test(h) || looksLikeOtherHost(h, said);
 }
 
 export function internalPage(url: string): InternalPage | null {
@@ -290,7 +309,7 @@ export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Pa
     if (s === "http" || s === "https") {
       const rest = text.slice(scheme[0].length).replace(/^\/\//, "");
       const authority = rest.replace(/[/?#].*$/, "");
-      if (!looksLikeHost(authority)) return search();
+      if (!looksLikeHost(authority, true)) return search();
       const u = parseUrl(text);
       return u ? { kind: "url", url: u.href } : search();
     }

@@ -15,11 +15,12 @@ describe("the search address", () => {
     ["http://help.internal/find/%s", "http://help.internal/find/%s"],
     ["HTTPS://Shop.Example/s?q=%s", "https://shop.example/s?q=%s"],
     ["http://127.0.0.1:8080/?s=%s", "http://127.0.0.1:8080/?s=%s"],
+    ["https://wiki/?q=%s", "https://wiki/?q=%s"],
   ])("keeps %s", (given, kept) => { expect(siteTemplate(given)).toBe(kept); });
 
   it.each([
     "https://shop.example/search?q=", "https://shop.example/%s?q=%s", "https://%s.example/", "https://a%s@shop.example/", "https://me:pw@shop.example/?q=%s",
-    "javascript:alert(%s)", "data:text/html,%s", "ftp://shop.example/%s", "file:///%s", "https://shop.example/#q=%s", "https://shop.example/a b?q=%s", "https://nohost/?q=%s",
+    "javascript:alert(%s)", "data:text/html,%s", "ftp://shop.example/%s", "file:///%s", "https://shop.example/#q=%s", "https://shop.example/a b?q=%s", "https://no..host/?q=%s",
     "%s", "", null, 7, `https://shop.example/${"a".repeat(600)}?q=%s`,
   ])("refuses %s", (given) => { expect(siteTemplate(given)).toBeNull(); });
 
