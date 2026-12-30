@@ -1,3 +1,5 @@
+// Capital's main path against the built package: plan and close an hour, the week's figures, the backlog and its filters, a backup
+// in and out, and an hour handed over by Focus. Run: node tools/e2e/capital.e2e.mjs [--binary target/release/mini]
 import assert from "node:assert/strict";
 import { check, done, setup } from "./lib.mjs";
 
@@ -14,7 +16,7 @@ try {
     await frame.getByRole("button", {name:"Close out Write a plan"}).click();
     await frame.getByLabel("What happened").fill("Wrote a plan");
     await frame.getByRole("button", {name:"Save close-out"}).click();
-    await frame.getByText("completed", {exact:false}).first().waitFor();
+    await frame.locator("article", {hasText:"Write a plan"}).getByText(/^Closed · /).waitFor();
   });
   await check("renders weekly patterns", async () => {
     await frame.getByRole("button", {name:"7-day patterns"}).click();
@@ -24,23 +26,38 @@ try {
   });
   await check("filters backlog", async () => {
     await frame.getByRole("button", {name:"Backlog", exact:true}).click();
-    await frame.getByLabel("Title", {exact:true}).fill("Small task");
-    await frame.getByLabel("Minutes").fill("15");
-    await frame.getByRole("button", {name:"Add opportunity"}).click();
-    await frame.getByText("Small task", {exact:true}).waitFor();
-    await frame.getByLabel("Duration filter").selectOption("15");
+    // The filters come with the second item, and Energy with the second kind of it.
+    for (const [title, minutes, energy] of [["Small task", "15", "Medium"], ["Quick call", "10", "Low"], ["Long task", "90", "High"]]) {
+      await frame.getByLabel("Title", {exact:true}).fill(title);
+      await frame.getByLabel("Minutes", {exact:true}).fill(minutes);
+      if (!await frame.getByRole("combobox", {name:"Energy", exact:true}).isVisible()) await frame.getByText("More options", {exact:true}).click();
+      await frame.getByRole("combobox", {name:"Energy", exact:true}).selectOption(energy);
+      await frame.getByRole("button", {name:"Add to backlog"}).click();
+      await frame.getByText(title, {exact:true}).waitFor();
+    }
+    await frame.getByRole("combobox", {name:"Length", exact:true}).selectOption("15");
+    await frame.getByText("Long task", {exact:true}).waitFor({state:"detached"});
     assert.equal(await frame.getByText("Small task", {exact:true}).count(), 1);
     // Energy is a row of chips, and only the ones with something in them show.
-    assert.deepEqual(await frame.getByRole("group", {name:"Energy filter"}).getByRole("button").allTextContents(), ["Medium1"]);
+    const energy = frame.getByRole("group", {name:"Energy filter"}).getByRole("button");
+    assert.deepEqual(await energy.allTextContents(), ["Low1", "Medium1"]);
+    await energy.filter({hasText:"Medium"}).click();
+    await frame.getByText("Quick call", {exact:true}).waitFor({state:"detached"});
+    assert.equal(await frame.getByText("Small task", {exact:true}).count(), 1);
     await frame.getByRole("searchbox", {name:"Search backlog"}).fill("nothing like it");
     await frame.getByText("Small task", {exact:true}).waitFor({state:"detached"});
   });
   await check("imports and exports v1 backup", async () => {
     await frame.getByRole("button", {name:"History & backup"}).click();
-    await frame.locator("input[type=file]").setInputFiles({name:"backup.json", mimeType:"application/json", buffer:Buffer.from(JSON.stringify({version:1, exportedAt:new Date().toISOString(), hours:[{id:"imported", date:"2026-01-01", intention:"Imported hour"}], backlog:[], tasks:[]}))});
-    await frame.getByText("Imported hour", {exact:false}).waitFor();
+    await frame.getByRole("button", {name:"Import backup"}).click();
+    await frame.getByRole("dialog", {name:"Import a backup"}).locator("input[type=file]").setInputFiles({name:"backup.json", mimeType:"application/json", buffer:Buffer.from(JSON.stringify({version:1, exportedAt:new Date().toISOString(), hours:[{id:"imported", date:"2026-01-01", intention:"Imported hour"}], backlog:[], tasks:[]}))});
+    // What it would add is shown first, and is there only after the press.
+    await frame.getByRole("dialog").getByRole("listitem").filter({hasText:"Imported hour"}).waitFor();
+    await frame.getByRole("button", {name:"Add 1 record"}).click();
+    await frame.getByRole("dialog").waitFor({state:"detached"});
+    await frame.getByRole("region", {name:/Jan 1\b/}).getByText("Imported hour", {exact:false}).waitFor();
     const downloadPromise = page.waitForEvent("download");
-    await frame.getByRole("button", {name:"Export JSON"}).click();
+    await frame.getByRole("button", {name:"Save a backup"}).click();
     const download = await downloadPromise;
     const data = JSON.parse(await (await import("node:fs/promises")).readFile(await download.path(), "utf8"));
     assert.equal(data.version, 1);
@@ -58,11 +75,13 @@ try {
     await target.frame.getByLabel("What happened").waitFor({state:"hidden"});
     const downloadPromise=target.page.waitForEvent("download");
     await target.frame.getByRole("button",{name:"History & backup"}).click();
-    await target.frame.getByRole("button",{name:"Export JSON"}).click();
+    await target.frame.getByRole("button",{name:"Save a backup"}).click();
     const download=await downloadPromise;
     const data=JSON.parse(await (await import("node:fs/promises")).readFile(await download.path(),"utf8"));
     assert.ok(data.hours.some(h=>h.id === "imported" && h.actualActivity === "Closed from Focus"));
     await target.page.close();
   });
 } finally { await t.close(); }
-done(t.errors);
+// The dev host has no `actions.invoke`, so asking it which apps are there is a 404. On the real host every problem counts.
+// The handed-off hour's form takes the keyboard as its page opens; here nobody has pressed anything in that page yet, and Chrome may say so.
+done(t.errors.filter((e) => !/focus-without-user-activation/.test(e) && (t.host.install || !/status of 404/.test(e))));
