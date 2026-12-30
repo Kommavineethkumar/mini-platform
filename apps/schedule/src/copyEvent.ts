@@ -1,6 +1,6 @@
 // An event as the start of a new one: the Duplicate button of the event form.
 import { dateInput, type Draft, type Visibility } from "./form";
-import { addDays, indexOfDay, startOfDay, type Person, type ScheduleEvent } from "./model";
+import { addDays, atMinute, dayOn, indexOfDay, minuteOfDay, startOfDay, type Person, type ScheduleEvent } from "./model";
 
 /** Which day a copy starts on: the same weekday of the next week still to come, or for a series the next day it is not on itself. */
 function copyDay(series: ScheduleEvent | null, opened: number, today: number): number {
@@ -8,7 +8,7 @@ function copyDay(series: ScheduleEvent | null, opened: number, today: number): n
   let day = addDays(opened, step);
   while (day < today) day = addDays(day, step);
   if (!series) return day;
-  for (let i = 0; i < 14; i++) if (indexOfDay(series, addDays(day, i)) === null) return addDays(day, i);
+  for (let i = 0; i < 14; i++) if (indexOfDay(series, dayOn(series, atMinute(addDays(day, i), minuteOfDay(series.start)))) === null) return addDays(day, i);
   return day;
 }
 

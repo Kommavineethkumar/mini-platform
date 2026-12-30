@@ -2,7 +2,7 @@
 // can be put back. What somebody else deleted is not theirs to list. Pure; useDeleted.ts keeps them and DeletedDialog.tsx draws them.
 import { fromDate } from "./laterDates";
 import { oneOf } from "./oneDate";
-import { MINUTE, addDays, dayFromKey, daysBetween, eventProblem, expandEvents, indexOfDay, type ScheduleEvent } from "./model";
+import { MINUTE, addDays, dayFromKey, dayOn, daysBetween, eventProblem, expandEvents, indexOfDay, type ScheduleEvent } from "./model";
 
 export const DELETED_DAYS = 30;
 /** Past this many the ones deleted longest ago go. */
@@ -42,8 +42,8 @@ export function whatGoes(rows: readonly Row[], what: Deleted["what"], day: strin
   const at = dayFromKey(day);
   if (at === null) return null;
   const left = rows.flatMap(({ id, value }): Row[] => {
-    const range = { start: at, end: what === "day" ? addDays(at, 1) : addDays(at, 366 * 5) };
-    const first = expandEvents([{ id, value, private: false, readOnly: false }], range).filter((x) => x.value.start >= at).sort((a, b) => a.value.start - b.value.start)[0];
+    const range = { start: addDays(at, -1), end: what === "day" ? addDays(at, 2) : addDays(at, 366 * 5) };
+    const first = expandEvents([{ id, value, private: false, readOnly: false }], range).filter((x) => (what === "day" ? x.day === day : x.day >= day)).sort((a, b) => a.value.start - b.value.start)[0];
     if (!first) return [];
     return [{ id, value: what === "day" ? oneOf(value, first.value) : fromDate(value, first.value) ?? oneOf(value, first.value) }];
   });
@@ -56,7 +56,7 @@ export function isBack(d: Deleted, get: (id: string) => ScheduleEvent | undefine
     const now = get(id);
     if (!now) return false;
     if (d.what === "event") return true;
-    return indexOfDay(now, value.start) !== null && !(now.skipped ?? []).includes(d.day ?? "") && expandEvents([{ id, value: now, private: false, readOnly: false }], { start: value.start, end: value.start + MINUTE }).length > 0;
+    return indexOfDay(now, dayOn(now, value.start)) !== null && !(now.skipped ?? []).includes(d.day ?? "") && expandEvents([{ id, value: now, private: false, readOnly: false }], { start: value.start, end: value.start + MINUTE }).length > 0;
   });
 }
 

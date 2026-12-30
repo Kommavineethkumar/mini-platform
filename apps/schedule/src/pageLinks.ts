@@ -5,7 +5,7 @@
 // me events first, unless the person lets other readers have them.
 import { pageLinksCollector, pagesIn, type PageLinks } from "@mini/sdk/page-links";
 import { dayWords } from "./eventsText";
-import { LIMITS, addDays, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
+import { LIMITS, addDays, dayKey, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 import { clean } from "./reminders";
 
 /** How long an event that is over still counts, in days. */
@@ -42,7 +42,7 @@ export function eventPageLinks(events: Stored[], now: number, incomplete = false
     // Two rooms (a team's and its old personal copy) can hold the same id, and it opens one event.
     if (seen.has(at.eventId)) continue;
     seen.add(at.eventId);
-    found.add({ id: at.eventId, title: clean(at.value.title, LIMITS.title) || "An event", kind: "Event", sub: dayWords(at.day), open: { view: "main", params: { eventId: at.eventId, day: at.day } } }, pages);
+    found.add({ id: at.eventId, title: clean(at.value.title, LIMITS.title) || "An event", kind: "Event", sub: dayWords(dayKey(at.value.start)), open: { view: "main", params: { eventId: at.eventId, day: at.day } } }, pages);
   }
   return { ...found.answer(), ...(incomplete ? { more: true } : {}) };
 }

@@ -1,6 +1,6 @@
 // An event on its way to another app: "Send to…" (the intent `share.text`). Pure. Who is on the event is left out: the person
 // chose to send what it is about, not the list of people.
-import { addDays, dayFromKey, dayKey, expandEvents, isJoinLink, rangeLabel, repeatSaid, type ScheduleEvent, type Span } from "./model";
+import { dayKey, isJoinLink, occurrenceNamed, rangeLabel, repeatSaid, type ScheduleEvent, type Span } from "./model";
 import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Back } from "./origin";
 import { everySaid } from "./onDays";
@@ -31,7 +31,5 @@ export function eventText(v: ScheduleEvent, hour12: boolean, on = ""): string {
 
 /** A series as it is on one day it happens; anything else as it is. */
 export function onDay(value: ScheduleEvent, day: string): ScheduleEvent {
-  const at = (value.repeat ?? "none") === "none" ? null : dayFromKey(day);
-  if (at === null) return value;
-  return expandEvents([{ id: "e", value, private: false, readOnly: false }], { start: at, end: addDays(at, 1) }).find((o) => o.day === day)?.value ?? value;
+  return (value.repeat ?? "none") === "none" ? value : occurrenceNamed({ id: "e", value, private: false, readOnly: false }, day)?.value ?? value;
 }

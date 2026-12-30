@@ -228,7 +228,7 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
     title: d.title.trim(), kind: d.kind, start, end, host,
     attendees: attendees.filter((p) => p.id !== host.id),
     ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}),
-    ...(repeating ? { repeat: d.repeat } : {}), ...(every !== undefined ? { every } : {}), ...(until ? { until } : {}), ...(count !== undefined ? { count } : {}), ...(skipped ? { skipped } : {}),
+    ...(repeating ? { repeat: d.repeat } : {}), ...(every !== undefined ? { every } : {}), ...(until ? { until } : {}), ...(count !== undefined ? { count } : {}), ...(skipped ? { skipped } : {}), ...(repeating && base?.zone ? { zone: base.zone } : {}),
     ...(d.live && d.visibility !== "me" ? { live: true } : {}), ...(base?.about ? { about: base.about } : {}), ...(base?.plan !== undefined ? { plan: base.plan } : {}),
     ...(d.from ? { from: d.from } : {}),
   };

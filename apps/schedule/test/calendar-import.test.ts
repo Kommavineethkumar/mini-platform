@@ -5,7 +5,7 @@ import { isCalendarCsv, minutesOf, parseCalendarCsv, type CalendarCsv } from "..
 import { readCalendars, withDayFirst } from "../src/calendarFiles";
 import { ROOM_MAX, addEvents, chosenEvents, isPast, readLastImport, takeBackEvents, takenBackWords, type Calendar, type ImportRoom } from "../src/calendarPlan";
 import { parseIcs, planImport, toIcs, type IcsEvent, type IcsRead } from "../src/ics";
-import { expandEvents, startOfDay, type Person, type ScheduleEvent } from "../src/model";
+import { dayKey, expandEvents, startOfDay, type Person, type ScheduleEvent } from "../src/model";
 
 const me: Person = { id: "me", name: "Me" };
 const on = (y: number, m: number, d: number, h = 0, min = 0): number => new Date(y, m - 1, d, h, min).getTime();
@@ -263,7 +263,7 @@ describe("out and in again", () => {
 describe("the last time of a series from a file", () => {
   const days = (...lines: string[]) => read(calendar(...vevent("UID:x", ...lines, "SUMMARY:x"))).events
     .flatMap((e) => expandEvents([{ id: e.id, value: e.value, private: true, readOnly: false }], { start: new Date(2024, 1, 1).getTime(), end: new Date(2024, 2, 1).getTime() }))
-    .map((o) => o.day).sort();
+    .map((o) => dayKey(o.value.start)).sort();
   const daily = ["DTSTART;TZID=America/New_York:20240205T090000", "DTEND;TZID=America/New_York:20240205T093000"];
 
   it("leaves out a time that starts after UNTIL on its last day", () => {

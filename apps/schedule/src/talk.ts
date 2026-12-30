@@ -19,7 +19,7 @@
 //
 // A point keeps when its time started and when the event did, as an answer does (replies.ts), so it follows an event that moves.
 import { dayOfReply } from "./replies";
-import { MINUTE, addDays, dayKey, expandEvents, firstIndexFrom, lastDay, nthDay, startOfDay, startOnDay, type Person, type ScheduleEvent, type Stored } from "./model";
+import { MINUTE, addDays, dayKey, dayOn, expandEvents, firstIndexFrom, lastDay, nthDay, startOnDay, type Person, type ScheduleEvent, type Stored } from "./model";
 
 export const TALK_ROOM = "schedule-talk";
 export const POINT_MAX = 200;
@@ -264,7 +264,7 @@ export const removeOps = (point: string, has: (id: string) => boolean): TalkOp[]
 function nextAfter(e: ScheduleEvent, day: number): number | null {
   if ((e.repeat ?? "none") === "none") return null;
   const last = lastDay(e) ?? Infinity, skipped = new Set(e.skipped);
-  for (let k = firstIndexFrom(e, addDays(startOfDay(day), 1)), i = 0; i <= skipped.size; i++, k++) {
+  for (let k = firstIndexFrom(e, addDays(dayOn(e, day), 1)), i = 0; i <= skipped.size; i++, k++) {
     const d = nthDay(e, k);
     if (d > last) return null;
     if (!skipped.has(dayKey(d))) return d;

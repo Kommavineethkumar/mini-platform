@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { actionsHere } from "@mini/kit";
 import { CollabConflictError, isCollabPermissionError, mini } from "@mini/sdk";
 import { samePerson } from "./freeTime";
-import { dayKey, type Person, type ScheduleEvent } from "./model";
+import { dayKeyOn, type Person, type ScheduleEvent } from "./model";
 import type { TalkRoomView } from "./TalkView";
 import { NAME_MAX, cut, linkId, type Link, type TalkEntry } from "./talk";
 import { countedOn, heldId, nameOf, readTurns, swapId, turnsId, withOrder, type Offer, type Series, type Swap, type Taker, type Turn, type TurnDate, type Turns, type TurnsKept, type TurnsOp } from "./turns";
@@ -193,7 +193,7 @@ export function useTurns({ talk, now, pending }: { talk: TalkRoomView; now: numb
     follow: async (from, to) => {
       if (talk.state !== "ready" || talk.readOnly || !turns.series(from.event)?.kept) return false;
       const at = here(), start = from.at, link: Link = { event: from.event, start, of: from.series.start, ...(to.later ? { onwards: true as const } : {}) };
-      const goesOn = to.later && (to.value.repeat ?? "none") !== "none" ? countedOn(at.turns, { event: from.event, series: from.series, day: dayKey(start) }, to.value.start, crypto.randomUUID()) : null;
+      const goesOn = to.later && (to.value.repeat ?? "none") !== "none" ? countedOn(at.turns, { event: from.event, series: from.series, day: dayKeyOn(from.series, start) }, to.value.start, crypto.randomUUID()) : null;
       await write(at.mine, [{ op: "set", id: linkId(to.id), value: link }, ...(goesOn ? [{ op: "set" as const, id: turnsId(to.id), value: goesOn, ifSeq: 0 }] : [])]);
       return true;
     },

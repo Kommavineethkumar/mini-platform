@@ -1,7 +1,7 @@
 // "Take notes" on an event: what Schedule asks Notes for (its `notes.meeting.find.v1` and `notes.meeting.start.v1`), what it
 // sends, and the words around it. Pure apart from the functions that are given a client. Every answer is checked: it is
 // another app's word. The note is the person's own, on this device, also for a team's event.
-import { DAY_MINUTES, MINUTE, addDays, dayFromKey, dayKey, expandEvents, rangeLabel, startOfDay, type Person, type ScheduleEvent } from "./model";
+import { DAY_MINUTES, MINUTE, addDays, dayFromKey, dayKey, occurrenceNamed, rangeLabel, startOfDay, type Person, type ScheduleEvent } from "./model";
 
 export const NOTES_APP = "dev.mini.notes";
 export const FIND_NOTES = "notes.meeting.find.v1";
@@ -22,9 +22,7 @@ export interface NotesFound {
 /** The event's times on the day that was opened; null when a repeating event does not happen that day any more. */
 export function occurrenceOn(e: ScheduleEvent, day: string): { start: number; end: number } | null {
   if ((e.repeat ?? "none") === "none") return { start: e.start, end: e.end };
-  const from = dayFromKey(day);
-  if (from === null) return null;
-  const at = expandEvents([{ id: "e", value: e, private: false, readOnly: true }], { start: from, end: addDays(from, 1) }).find((o) => o.day === day);
+  const at = occurrenceNamed({ id: "e", value: e, private: false, readOnly: true }, day);
   return at ? { start: at.value.start, end: at.value.end } : null;
 }
 

@@ -60,13 +60,14 @@ describe("whole days with an end or an exception written as a time", () => {
 });
 
 describe("a monthly series that starts on another day here", () => {
-  it("is not kept when its days would not be the days of the file", () => inZone("Asia/Kolkata", () => {
-    // 28 February in New York is 1 March here, and the next one, 28 March, is 29 March here.
+  it("is on the days of the file", () => inZone("Asia/Kolkata", () => {
+    const starts = (events: IcsEvent[]) => expandEvents(events.map((e) => ({ ...e, private: false, readOnly: false })), { start: on(2026, 1, 1), end: on(2026, 5, 1) }).map((o) => new Date(o.value.start).toISOString().slice(0, 16));
+    // 28 February in New York is 1 March here, and the next one, 28 March, is 29 March here, an hour earlier.
     const end = read(event("DTSTART;TZID=America/New_York:20260228T200000", "DTEND;TZID=America/New_York:20260228T210000", "RRULE:FREQ=MONTHLY"));
-    expect(end.events).toEqual([]);
-    expect(end.skipped).toEqual([{ title: "Call", reason: "It repeats in a way Schedule cannot show." }]);
+    expect(end.skipped).toEqual([]);
+    expect(starts(end.events)).toEqual(["2026-03-01T01:00", "2026-03-29T00:00", "2026-04-29T00:00"]);
     const middle = read(event("DTSTART;TZID=America/New_York:20260214T200000", "DTEND;TZID=America/New_York:20260214T210000", "RRULE:FREQ=MONTHLY;COUNT=3"));
-    expect(days(middle.events, on(2026, 1, 1), on(2027, 1, 1))).toEqual(["2026-02-15", "2026-03-15", "2026-04-15"]);
+    expect(starts(middle.events)).toEqual(["2026-02-15T01:00", "2026-03-15T00:00", "2026-04-15T00:00"]);
   }));
 });
 

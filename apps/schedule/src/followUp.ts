@@ -7,7 +7,7 @@
 import { isEmpty, stepDone, stepSaid, type Left } from "./cameOfIt";
 import { copyDraft } from "./copyEvent";
 import { dateInput, draftOf, type Draft, type Visibility } from "./form";
-import { LIMITS, addDays, indexOfDay, isWeekend, startOfDay, type Person, type ScheduleEvent } from "./model";
+import { LIMITS, addDays, atMinute, dayOn, indexOfDay, isWeekend, minuteOfDay, startOfDay, type Person, type ScheduleEvent } from "./model";
 import type { TalkPoint } from "./talk";
 import { cut } from "./talk";
 
@@ -36,7 +36,7 @@ export function followNotes(o: LeftOver & { when: string; visibility: Visibility
 /** A series is there again by itself, so its follow-up goes on the next day it is not on: a workday, unless it is a weekend thing. */
 function besideSeries(e: ScheduleEvent, day: number, now: number): number | null {
   const from = Math.max(startOfDay(day), startOfDay(now));
-  for (let i = 1; i <= 14; i++) { const at = addDays(from, i); if (indexOfDay(e, at) === null && (isWeekend(day) || !isWeekend(at))) return at; }
+  for (let i = 1; i <= 14; i++) { const at = addDays(from, i); if (indexOfDay(e, dayOn(e, atMinute(at, minuteOfDay(e.start)))) === null && (isWeekend(day) || !isWeekend(at))) return at; }
   return null;
 }
 
@@ -45,7 +45,7 @@ export const followNotesFor = (o: LeftOver & { when: string }): Record<Visibilit
 
 /** The New event form for a follow-up: the same weekday of the next week still to come (a series: besideSeries), the same times and people. It never repeats. */
 export function followDraft(o: LeftOver & { event: ScheduleEvent; day: number; when: string; now: number; me: Person; visibility: Visibility }): Draft {
-  const { repeat: _repeat, every: _every, until: _until, count: _count, skipped: _skipped, from: _from, about: _about, ...once } = o.event;
+  const { repeat: _repeat, every: _every, until: _until, count: _count, skipped: _skipped, zone: _zone, from: _from, about: _about, ...once } = o.event;
   const { from: _made, ...draft } = copyDraft(draftOf(once, o.visibility), { from: once, day: o.day, now: o.now, me: o.me, visibility: o.visibility });
   const beside = (o.event.repeat ?? "none") === "none" ? null : besideSeries(o.event, o.day, o.now);
   return { ...draft, ...(beside === null ? {} : { date: dateInput(beside) }), title: followTitle(o.event.title), notes: followNotes(o) };

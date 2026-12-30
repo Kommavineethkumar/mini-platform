@@ -11,6 +11,7 @@ import { DATES_LIMITS } from "@mini/sdk/dates";
 import { addToProject, askTheAgent, Banner, Button, Kbd, CollabStatusPill, Dialog, EmptyPanel, Field, Icon, IconButton, MenuGroup, MenuItem, MenuSep, Pill, Popover, PresenceStack, SETTLE_SM, Segmented, openLinksLab, useCanAddToProject, useCollabRoom, useListMotion, useMenuGroups, useSettle, actionsHere, oneRead } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY } from "@mini/kit/src/rowStops";
+import { zoneHere } from "./zoneTime";
 import { EventDialog, LabelsDialog, WorkHoursDialog, River, KeptDialog, DayTogether, ShareFreeDialog, RepeatWeekDialog, WeekTextDialog, WeekWentDialog, NextStepsDialog, MeetingStepsDialog, CatchUpDialog, UsualDialog, PickDialog, PrintDialog, MonthGrid, YearView, WhoIsComing, AskTimesDialog, WhichTimeDialog, TemplatesDialog, DeletedDialog, TalkAbout, TurnsAbout, ReadyForDialog, SeveralEvents, AppDatesDialog, MoveDateDialog } from "./later";
 import type { Doing, EventDialogProps, QueuedEditCheck, SavedTiming } from "./EventDialog";
 import { openLinksAsGroup } from "./openLinks";
@@ -167,8 +168,8 @@ import { pageDraft, pageNotes, pageRows, readFromPage, sentFromPage, withTicks, 
 import { DONE_KEY, handoffKey, readDone, readSent, sentDraft, withDone, type Sent } from "./sentIn";
 import { liveDraft, readLivePlan, type LivePlan } from "./planLive";
 import {
-  KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
-  monthWeeks, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, startOfWeek, statusOf, upNext, validEvent, weekDays, withoutAbout,
+  KIND_LABEL, MINUTE, PRIVATE_ROOM, SCHEDULE_ROOM, addDays, addMonths, clock, dayFromKey, dayKey, dayKeyOn, daysBetween, eventProblem, expandEvents, ignoresDayChange, rangeLabel,
+  monthWeeks, occurrenceNamed, repeatSaid, shiftSeries, skipDay, startOfDay, startOnDay, startOfMonth, startOfWeek, statusOf, upNext, validEvent, weekDays, withoutAbout,
   type EventAbout, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored,
 } from "./model";
 import {
@@ -235,7 +236,8 @@ type Open = NewEvent | { mode: "many"; key: string; sent: Sent; many: Many; /** 
 type OnlyThis = { room: Room; private: boolean; id: string; value: ScheduleEvent; before: number; seq: number; from: number; to: ScheduleEvent; undo?: Undoable<Room>; /** It is one weekday of an event on several, and only that one was moved. */ oneDay?: true };
 
 const eventFingerprint = (event: ScheduleEvent): string =>
-  JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+  // Whose clock a series keeps is nobody's to choose: it is no change by itself.
+  JSON.stringify(event, (key, value) => key === "zone" ? undefined : value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 
 const VIEWS: { value: View; label: string; key?: string }[] = [{ value: "week", label: "Week", key: "W" }, { value: "day", label: "Day", key: "D" }, { value: "month", label: "Month", key: "M" }, { value: "year", label: "Year", key: "Y" }, { value: "agenda", label: "Agenda", key: "A" }];
@@ -277,11 +279,19 @@ const openMeetingLinks: NonNullable<EventDialogProps["openLinks"]> = (urls, name
 
 /** A line at the foot of the screen, where a dialog does not cover it. */
 const toast = (text: string, failed = false): void => { try { if (failed) mini.ui.toastError(text); else mini.ui.toast(text); } catch { /* not hosted */ } };
+/**
+ * A series everyone sees keeps the clock of its host, so that it is at the same instant for all of them. One from before this gets it when
+ * its host saves it: saved by somebody else it would go by their clock, and move for the host.
+ */
+const withZone = (value: ScheduleEvent, me: string | undefined): ScheduleEvent => {
+  const zone = (value.repeat ?? "none") !== "none" && value.zone === undefined && value.host.id === me ? zoneHere() : undefined;
+  return zone ? { ...value, zone } : value;
+};
 /** What a room may hold of an event: a shared schedule never holds what the person set the time aside for, nor where they made it from,
  *  unless that is a shape on this place's own board, which everyone there can open. */
 const keptIn = (target: Room, value: ScheduleEvent): ScheduleEvent => {
   if (target.scope.kind === "personal") return value;
-  return keptShared(withoutAbout(value), { workspace: target.scope.workspaceId, project: target.scope.projectId });
+  return keptShared(withZone(withoutAbout(value), target.scope.self?.id), { workspace: target.scope.workspaceId, project: target.scope.projectId });
 };
 
 /** Whether what is written there now is only sent later. Then each part of a change is taken or refused by itself, by what others did meanwhile. */
@@ -1602,8 +1612,8 @@ export function App() {
   const clearSearch = () => { setQuery(""); searchRegion.current?.querySelector("input")?.focus(); };
   /** The event of something written down in a meeting, on the day it was. */
   const openMeeting = (s: { event: string; day: string }) => {
-    const from = dayFromKey(s.day), event = stored.find((e) => !e.private && e.id === s.event);
-    const at = event && from !== null ? expandEvents([event], { start: from, end: addDays(from, 1) }).find((o) => o.day === s.day) : undefined;
+    const event = stored.find((e) => !e.private && e.id === s.event);
+    const at = event && occurrenceNamed(event, s.day);
     if (at) openOccurrence(at); else setNotice("That meeting is no longer on the schedule.");
   };
   const goToFound = (o: Occurrence) => {
@@ -1623,7 +1633,7 @@ export function App() {
   const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
     ? { ...open.reviewed, readOnly: (open.reviewed.private ? ps : rs).readOnly }
     : undefined;
-  const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.day) : "";
+  const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(dayKey(open.at.start)) : "";
   const timingScope = () => {
     const active = collabApi()?.scope?.();
     const identity = projectTimingScope(room.scope);
@@ -1808,7 +1818,7 @@ export function App() {
   /** "Send to…": the event as the form shows it, on the day that was opened. */
   const sendEvent = async (s: Stored, value: ScheduleEvent, day: string, on: string) => {
     // Of an event on several weekdays, the one that has this day.
-    const v = perWeekday(value, on, weekStart).map((e) => onDay(e, day)).find((e) => dayKey(e.start) === day) ?? onDay(value, day);
+    const v = perWeekday(value, on, weekStart).map((e) => onDay(e, day)).find((e) => dayKeyOn(e, e.start) === day) ?? onDay(value, day);
     try {
       await mini.intents.send({ intent: "share.text", choose: true, data: { title: v.title, text: eventText(v, hour12, on), back: eventBack(s.id, day) } });
     } catch (e) { toast(`Could not send the event: ${explain(e)}`, true); }
@@ -2030,15 +2040,15 @@ export function App() {
   const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent; from?: Origin | undefined; /** The way to it that the form says, when that is another one now. */ way?: Way | null; /** Set when every later date goes along: the series without them. */ rest?: ScheduleEvent }) => {
     wantsOnline(o.room, o.rest ? "You can change this and later dates" : "You can change one date");
     const newId = crypto.randomUUID();
-    const there = { event: o.id, day: dayKey(o.at) };
+    const there = { event: o.id, day: dayKeyOn(o.series, o.at) };
     // What is to be talked about that day and what came of it, and with every later date on those too.
     const points = !o.private && (o.rest ? talk.from(o.id, there.day) : talk.points(there).length > 0 || !isEmpty(talk.left(there)));
     // Whose turn that date is goes along too, and before the change: a date that is only gone gives its turn to the next one.
     const turned = !o.private && !!turns.series(o.id)?.kept;
     const kept = turned && await turns.follow({ event: o.id, series: o.series, at: o.at }, { id: newId, value: o.value, later: !!o.rest }).catch(() => false);
-    const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: dayKey(o.at), value: keptIn(o.room, o.value), newId, ...(o.rest ? { rest: o.rest } : {}) });
+    const done = await splitDate(o.room, { id: o.id, seq: o.seq, series: o.series, day: there.day, value: keptIn(o.room, o.value), newId, ...(o.rest ? { rest: o.rest } : {}) });
     if (done.queued) throw new Error("The change is queued for syncing and has not been confirmed. Closing the editor does not cancel it.");
-    await keepWay([newId], o.way ?? wayFor(travel.ways, { eventId: o.id, day: dayKey(o.at), value: o.value }));
+    await keepWay([newId], o.way ?? wayFor(travel.ways, { eventId: o.id, day: there.day, value: o.value }));
     if (o.room.scope.kind !== "personal") keepOrigin(newId, o.from);
     void labels.follow([[o.id, newId]]);
     keepMind([newId], { id: o.id, ...(o.rest ? {} : { day: there.day }) });
@@ -2064,14 +2074,14 @@ export function App() {
   const saveOne = async (s: Stored, seq: number, at: Span, value: ScheduleEvent) => {
     const source = reviewedRoom(s, seq);
     // Nothing was changed: the date stays part of the series. Its own travel time does not take it out of there.
-    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(oneOf(s.value, at))) { const date = [dateKey(s.id, dayKey(at.start))]; await keepWay(date); keepMind(date); return; }
+    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(oneOf(s.value, at))) { const date = [dateKey(s.id, dayKeyOn(s.value, at.start))]; await keepWay(date); keepMind(date); return; }
     await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from, way: askedWay.current });
   };
   /** Save in the form with "This and later" chosen: the series ends before this date, and another goes on from it. */
   const saveLater = async (s: Stored, seq: number, at: Span, value: ScheduleEvent, on = "", days: DayKept[] | undefined = undefined) => {
     const source = reviewedRoom(s, seq);
     if (days || on.length > 1) { await saveLaterDays(s, source, days ?? [{ id: s.id, seq, value: s.value }], at, value, on); return; }
-    const [rest, from] = [endBefore(s.value, dayKey(at.start)), fromDate(s.value, at)];
+    const [rest, from] = [endBefore(s.value, dayKeyOn(s.value, at.start)), fromDate(s.value, at)];
     if (!rest || !from) throw new Error("This date cannot be changed together with the later ones. Change every time instead.");
     // With nothing else changed the event stays one, and its travel time is that of every date.
     if (eventFingerprint(keptIn(source, value)) === eventFingerprint(from)) { await keepWayOf([s.id]); keepMind([s.id]); return; }
@@ -2334,7 +2344,7 @@ export function App() {
   /** Save in the form with "This and later" chosen: every one of its days ends before this date, and it goes on from there as another event. */
   const saveLaterDays = async (s: Stored, source: Room, days: DayKept[], at: Span, edited: ScheduleEvent, on: string) => {
     reviewedDays(s, days);
-    const value = keptIn(source, edited), before = laterAsOne(days, s.value, at), day = dayKey(at.start);
+    const value = keptIn(source, edited), before = laterAsOne(days, s.value, at), day = dayKeyOn(s.value, at.start);
     if (before && on === onOfDays(days) && eventFingerprint(value) === eventFingerprint(before)) { await keepWayOf(days.map((d) => d.id)); keepMind(days.map((d) => d.id)); return; }
     wantsOnline(source, "You can change this and later dates");
     const newId = crypto.randomUUID(), { changes, moved } = changeLater(days, day, value, on, weekStart, newId);
@@ -2354,7 +2364,7 @@ export function App() {
     const said = laterChangedSaid(at.start, Date.now());
     offerDays(source, s.private, written, said, `${said}.`);
     for (const m of moved) {
-      const from = dayKey(m.at);
+      const from = dayKeyOn(m.from.value, m.at);
       if (!s.private && !turns.series(m.from.id)?.kept && talk.from(m.from.id, from)) await talk.follow({ event: m.from.id, start: m.at, of: m.from.value.start, onwards: true }, m.to).catch(() => { behind = true; });
       await bring.follow(bringTo(m.from.id, s.private, false, "").event, bringTo(m.to, s.private, false, "").event, { day: from, onwards: true }).catch(() => { /* it is still with the old one */ });
     }
@@ -2380,7 +2390,7 @@ export function App() {
   const removeEvent = async (s: Stored, seq: number, which: "one" | "later" | "all", day: string, days: DayKept[] | undefined) => {
     const source = reviewedRoom(s, seq);
     if (days && which !== "one") {
-      const shared = !s.private && scope.kind !== "personal", later = which === "later" && hasBefore(days, day), at = dayFromKey(day) ?? s.value.start;
+      const shared = !s.private && scope.kind !== "personal", later = which === "later" && hasBefore(days, day), at = startOnDay(s.value, day) ?? dayFromKey(day) ?? s.value.start;
       reviewedDays(s, days);
       const written = await writeDays(source, s.private, later ? deleteLater(days, day) : deleteAll(days));
       offerDays(source, s.private, written, deletedSaid({ series: true, shared, ...(later ? { day: at, later } : {}) }, Date.now()), later ? "Event deleted from this date on." : "Event deleted.");
@@ -2388,7 +2398,7 @@ export function App() {
       return;
     }
     const series = !oneOff(s.value), shared = !s.private && scope.kind !== "personal";
-    const was = { room: source, private: s.private, id: s.id, value: s.value, before: seq, day: dayFromKey(day) ?? s.value.start };
+    const was = { room: source, private: s.private, id: s.id, value: s.value, before: seq, day: startOnDay(s.value, day) ?? dayFromKey(day) ?? s.value.start };
     // A date that has begun had its leader: without a word about it, everyone after it would move up.
     if (shared && which === (series ? "one" : "all") && turns.series(s.id)?.kept) await turns.held(s.id, day).catch(() => { setInfo("The turn of that date could not be kept, so whoever leads after it may have moved up by one."); });
     if (which === "one" && series) {
@@ -2633,7 +2643,7 @@ export function App() {
       : awayDraft(it, stored.filter((s) => !s.private && samePerson(s.value.host, me)).map((s) => s.value), now);
     return draft ? () => { setAnchor(dayFromKey(draft.date) ?? todayStart); openNew(draft, true); } : undefined;
   };
-  const openDuring = (o: Occurrence) => { setAnchor(dayFromKey(o.day) ?? startOfDay(o.value.start)); openOccurrence(o); };
+  const openDuring = (o: Occurrence) => { setAnchor(startOfDay(o.value.start)); openOccurrence(o); };
   const moved = labs.dateTime && blocksRead ? movedDates(dateWhose, appDates.items, now)[0] : undefined;
   const movedClash = moved?.to ? expandEvents(stored.filter((s) => s !== moved.event), moved.to).find((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)) : undefined;
   const settleMoved = async (m: MovedDate, to: Span | null) => {

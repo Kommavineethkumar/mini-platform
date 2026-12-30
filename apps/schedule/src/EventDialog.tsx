@@ -30,8 +30,9 @@ import { mapLink, type Used } from "./where";
 import { PlacesBefore, TravelFields, WhereLine, WhereLink } from "./WhereView";
 import { PeopleHere } from "./teammates";
 import { escapeIsDialogs } from "./TalkView";
+import { clockThere } from "./seriesClock";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
-import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, startOfDay, type Person, type ScheduleEvent, type Span, type WeekStart } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clockZone, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, eventProblem, isJoinLink, minuteOfDay, timeOn, type Person, type ScheduleEvent, type Span, type WeekStart } from "./model";
 
 export type SavedTiming = { before: Span; after: Span } | "unavailable";
 /** Which dates of a series a change or a delete is about. */
@@ -240,7 +241,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const canOnly = series && !readOnly && !!onSaveOne && !!occurrenceAt && !!whole;
   const oneDate = canOnly && which === "one";
   // Offered only where it differs from every time: there are dates before this one.
-  const openedDay = occurrenceAt ? dayKey(occurrenceAt.start) : null;
+  const openedDay = occurrenceAt ? dayKeyOn(whole ?? {}, occurrenceAt.start) : null;
   const hasEarlier = series && !!whole && !!openedDay && (weekdays?.earlier ?? endBefore(whole, openedDay) !== null);
   const onwards = canOnly && hasEarlier && onSaveLater && whole && occurrenceAt ? fromDate(whole, occurrenceAt) : null;
   const later = !!onwards && which === "later";
@@ -248,7 +249,9 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const base = oneDate && whole && occurrenceAt ? oneOf(whole, occurrenceAt) : later ? onwards : weekdays?.first ?? whole;
   /** How many times are left from this date on, as the form says it. */
   const countOf = (w: Which) => (w === "later" && onwards?.count !== undefined ? String(weekdays?.left ?? onwards.count) : stored.count);
-  const initial: Draft = oneDate ? { ...stored, ...onDate(stored, occurrenceDate), repeat: "none" } : later ? { ...stored, ...onDate(stored, occurrenceDate), count: countOf("later") } : stored;
+  /** The clock of the opened date: for a series that keeps the clock of another zone it is not always that of its first date. */
+  const clockOf = (w: Which): Pick<Draft, "start" | "end"> => (w === "all" || !whole || !occurrenceAt || clockZone(whole) === null || stored.lastDay !== undefined ? { start: stored.start, end: stored.end } : { start: timeInput(occurrenceAt.start), end: timeInput(occurrenceAt.end) });
+  const initial: Draft = oneDate ? { ...stored, ...onDate(stored, occurrenceDate), ...clockOf("one"), repeat: "none" } : later ? { ...stored, ...onDate(stored, occurrenceDate), ...clockOf("later"), count: countOf("later") } : stored;
   /** What the form means: with only one date chosen, how the series repeats is not the form's to change, and who sees it is so for all or none. */
   const meant = (d: Draft): Draft => (oneDate ? { ...d, repeat: "none", visibility: stored.visibility } : later ? { ...d, visibility: stored.visibility } : d);
   const [typed, setDraft] = useState(stored);
@@ -338,8 +341,9 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const choose = (next: Which) => {
     if (next === which || writing.current || composing.current || currentDiscard.current) return;
     const dateOf = (w: Which) => (w === "all" ? stored.date : occurrenceDate);
-    const along = (d: Draft): Pick<Draft, "date" | "count"> => ({
-      date: shiftDate(d.date, dateOf(which), dateOf(next)), count: d.count === countOf(which) ? countOf(next) : d.count,
+    const was = clockOf(which), to = clockOf(next);
+    const along = (d: Draft): Pick<Draft, "date" | "count" | "start" | "end"> => ({
+      start: d.start === was.start ? to.start : d.start, end: d.end === was.end ? to.end : d.end, date: shiftDate(d.date, dateOf(which), dateOf(next)), count: d.count === countOf(which) ? countOf(next) : d.count,
     });
     openingDraft.current = { ...openingDraft.current, ...along(openingDraft.current) };
     setWhich(next);
@@ -634,8 +638,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const stillSaid = said && draft.date === initial.date && draft.start === initial.start && draft.end === initial.end && draft.lastDay === initial.lastDay ? said : undefined;
   // A whole series is looked at on the date that was opened, at the time the form gives it.
   const seenAt = (v: ScheduleEvent): Span => {
-    const away = series && !oneDate && !later && whole && occurrenceAt ? daysBetween(whole.start, occurrenceAt.start) : 0;
-    const start = away ? atMinute(addDays(startOfDay(v.start), away), minuteOfDay(v.start)) : v.start;
+    const away = series && !oneDate && !later && whole && occurrenceAt ? daysBetween(dayOn(whole, whole.start), dayOn(whole, occurrenceAt.start)) : 0;
+    const start = away ? timeOn(v, addDays(dayOn(v, v.start), away)).start : v.start;
     return { start, end: start + (v.end - v.start) };
   };
 
@@ -651,7 +655,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   const endHint = value && (keepsTimes(draft) || keepsClockDates(draft)) && dayKey(value.end) !== dayKey(value.start)
     ? `Ends on ${new Date(value.end).toLocaleDateString(undefined, DAY_WORDS)}`
     : endsNextDay(draft) ? "The next day" : undefined;
-  const repeats = draft.repeat !== "none";
+  const repeats = draft.repeat !== "none", there = series && value ? clockThere(value, hour12) : null;
   // What a press shows or takes away comes in where it stands, and the fields under it slide (motion.md).
   const repeatRoom = useRef<HTMLDivElement>(null);
   useParts(form, {
@@ -820,6 +824,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
               </div>
             )}
             </div>
+            {there && <p class="when-said">It is always at {there}, so your time for it can change when clocks do.</p>}
             {series && !canOnly && <p class="when-said">{readOnly && selectedOccurrence ? "The fields above describe the start of the whole series." :
               "This repeats, so a change here applies to the whole series. The date is its first day."}</p>}
             {leavesSkippedDates && <p class="when-said" role="status" aria-label="Weekly cancellations">

@@ -4,7 +4,7 @@
 // Another app opens one with the intent `show.event { id }` (CONTRACT § 3.8): the event's id, and for a repeating one the day
 // after an @ ("e12@2026-12-28").
 import { SHOW_EVENT, shownId } from "@mini/sdk/showItem";
-import { addDays, dayFromKey, dayKey, expandEvents, startOfDay, type Occurrence, type Stored } from "./model";
+import { addDays, dayFromKey, dayKey, expandEvents, occurrenceNamed, startOfDay, type Occurrence, type Stored } from "./model";
 import { POINT_MAX, cut } from "./talk";
 
 export interface EventAt {
@@ -42,7 +42,7 @@ export function occurrenceAt(stored: readonly Stored[], at: EventAt): { dayStart
   const dayStart = dayFromKey(at.day);
   if (dayStart === null) return null;
   const found = stored.filter((s) => s.id === at.eventId);
-  const occurrence = expandEvents(found, { start: dayStart, end: addDays(dayStart, 1) }).find((o) => o.day === at.day)
+  const occurrence = found.flatMap((s) => occurrenceNamed(s, at.day) ?? [])[0]
     ?? (at.next ? expandEvents(found, { start: dayStart, end: addDays(dayStart, 366) }).sort((a, b) => a.value.start - b.value.start)[0] : undefined)
     ?? found.flatMap((s) => ((s.value.repeat ?? "none") === "none" ? expandEvents([s], s.value) : []))[0];
   return { dayStart: occurrence ? startOfDay(occurrence.value.start) : dayStart, occurrence };

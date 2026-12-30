@@ -708,7 +708,7 @@
                 "title": {"type": "string"},
                 "start": {"type": "number", "description": "ms time"},
                 "end": {"type": "number", "description": "ms time"},
-                "day": {"type": "string", "description": "YYYY-MM-DD, the local day it starts on"},
+                "day": {"type": "string", "description": "YYYY-MM-DD, the day it starts on, on the clock it keeps"},
                 "taskId": {"type": "string", "description": "the Board task it was made for; left out for held focus time and for to-dos in Notes"},
                 "todos": {
                   "type": "array",

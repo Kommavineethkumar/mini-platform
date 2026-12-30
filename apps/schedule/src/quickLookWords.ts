@@ -2,6 +2,7 @@
 import { kindSaid } from "./about";
 import { samePerson } from "./freeTime";
 import { shortLength, startsIn, timeLeft } from "./lengths";
+import { clockThere } from "./seriesClock";
 import { dayKey, rangeLabel, repeatSaid, startOfDay, type Occurrence, type Person } from "./model";
 import { hasOthers, type Turnout } from "./replies";
 import { waySaid, type Way } from "./travel";
@@ -66,7 +67,7 @@ export function lookOf(o: Occurrence, x: { now: number; hour12: boolean; who?: T
   let site: string | null = null;
   try { site = v.link ? new URL(v.link).hostname.replace(/^www\./, "") : null; } catch { /* a link nobody can open is not shown */ }
   return {
-    title: v.title, kind: kindSaid(v), stands, when: whenSaid(v, x.now, x.hour12), repeat: repeatSaid(v),
+    title: v.title, kind: kindSaid(v), stands, when: whenSaid(v, x.now, x.hour12), repeat: [repeatSaid(v), clockThere(v, x.hour12)].filter(Boolean).join(", at ") || null,
     people: people.length > 1 ? people : [], who: people.length > 1 ? whoSaid(people, x.me) : "",
     coming: x.who && x.who.coming !== null && hasOthers(x.who) ? `${x.who.coming} coming` : null,
     where: at.where, way: v.start > x.now ? waySaid(v, x.way ?? null, x.hour12) : "",

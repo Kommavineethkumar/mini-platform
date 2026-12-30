@@ -6,6 +6,7 @@
 // fields (never by adding 24 hours), so a daylight-saving day still starts and ends at midnight.
 
 import type { Origin } from "./origin";
+import { instantOf, knowsZone, wallIn } from "./zoneTime";
 
 export const SCHEDULE_ROOM = "schedule";
 /** "Only me" events: a second room opened with personal scope, so what is in it never leaves this device. A person can let others see when they are busy: the times alone, in a room of their own (busy.ts). */
@@ -47,13 +48,19 @@ export interface ScheduleEvent {
    * same way, so 29 February becomes 28 February in other years.
    */
   repeat?: Repeat;
+  /**
+   * The time zone (an IANA name) whose clock a series keeps: 10:00 in Kolkata stays 10:00 there, and is the same instant for
+   * everyone, whoever's clocks change. `until` and `skipped` are days of that zone too. Absent, as in a series from before this and in
+   * one for this person alone: the clock of whoever reads it. Read with `clockZone`, so a zone nobody here knows is as good as none.
+   */
+  zone?: string;
   /** Every how many days, weeks, months or years; absent means 1 (how series were stored before this existed). */
   every?: number;
   /** How many times the series happens, counted from the first and including days deleted one at a time. */
   count?: number;
   /**
-   * The last day a series may occur on, as `YYYY-MM-DD`. Days are kept as local calendar days, not instants, so
-   * "until the 12th" means the 12th for whoever reads it.
+   * The last day a series may occur on, as `YYYY-MM-DD`. Days are kept as calendar days, not instants: those of `zone`,
+   * and without one "until the 12th" means the 12th for whoever reads it.
    */
   until?: string;
   /** Days (`YYYY-MM-DD`) of a series that were deleted one at a time. */
@@ -126,7 +133,7 @@ export function withoutAbout(e: ScheduleEvent): ScheduleEvent {
 /** Why a value cannot be stored as an event, in words for the person; null when it can. */
 export function eventProblem(value: unknown): string | null {
   if (!isRecord(value)) return "An event must be an object.";
-  const { title, kind, start, end, host, attendees, notes, link, where, repeat, every, count, until, skipped, live, about } = value;
+  const { title, kind, start, end, host, attendees, notes, link, where, repeat, every, count, until, skipped, live, about, zone } = value;
   if (typeof title !== "string" || !title.trim()) return "Give the event a title.";
   if (title.length > LIMITS.title) return `Keep the title under ${LIMITS.title} characters.`;
   if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) return "Choose what kind of event this is.";
@@ -150,10 +157,12 @@ export function eventProblem(value: unknown): string | null {
   if (repeat !== undefined && repeat !== "none") {
     // Occurrences of one series must not overlap each other, and "weekdays" has no meaning for a Saturday.
     // "A day" is to the same clock time on the next calendar day: 25 hours when clocks go back, 23 when they go forward.
-    if (end > sameClockNextDay(start)) return "A repeating event has to be shorter than a day.";
-    if (repeat === "weekdays" && isWeekend(start)) return "A weekday event has to start on a weekday.";
+    // All of it on the clock the series keeps: Monday morning in Sydney is still Sunday in New York, and is a weekday there too.
+    const zoned = { start, end, zone } as Pick<ScheduleEvent, "start" | "end" | "zone">, first = dayOn(zoned, start);
+    if (end > atClock(zoned, addDays(first, 1), minuteOn(zoned, start)) + (start % MINUTE)) return "A repeating event has to be shorter than a day.";
+    if (repeat === "weekdays" && isWeekend(first)) return "A weekday event has to start on a weekday.";
     if (repeat === "weekdays" && every !== undefined && every !== 1) return "A weekday event repeats every week. Choose Every week to skip weeks.";
-    if (typeof until === "string" && dayFromKey(until)! < startOfDay(start)) return "The repeat ends before the event starts.";
+    if (typeof until === "string" && dayFromKey(until)! < first) return "The repeat ends before the event starts.";
   }
   return null;
 }
@@ -169,12 +178,6 @@ export type WeekStart = 0 | 1;
 export function startOfDay(ts: number): number {
   const d = new Date(ts);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-
-/** The same wall-clock time on the next calendar day: where the next daily occurrence of a series would start. */
-function sameClockNextDay(ts: number): number {
-  const d = new Date(ts);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds()).getTime();
 }
 
 export function addDays(dayStart: number, n: number): number {
@@ -262,6 +265,45 @@ export function isWeekend(ts: number): boolean {
   return dow === 0 || dow === 6;
 }
 
+// ------------------------------------------------------------------ the clock of a series
+//
+// A calendar day is written as the start of that day here, also when it is a day of another zone: "the 5th in Kolkata" is midnight of
+// the 5th on this device. So days can be counted and named the same way for every series; `atClock` makes the instant of one.
+
+/** The zone whose clock a series keeps, or null for the clock of this device. */
+export const clockZone = (e: Pick<ScheduleEvent, "zone">): string | null => (e.zone !== undefined && knowsZone(e.zone) ? e.zone : null);
+
+/** The calendar day an instant is on where the series keeps its clock. */
+export function dayOn(e: Pick<ScheduleEvent, "zone">, ts: number): number {
+  const zone = clockZone(e);
+  if (zone === null) return startOfDay(ts);
+  const d = new Date(wallIn(zone, ts));
+  return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime();
+}
+
+/** That day as `YYYY-MM-DD`: the name of one time of a series, the same for everyone. */
+export const dayKeyOn = (e: Pick<ScheduleEvent, "zone">, ts: number): string => dayKey(dayOn(e, ts));
+
+/** The minute of the day an instant is at on the clock of the series. */
+export function minuteOn(e: Pick<ScheduleEvent, "zone">, ts: number): number {
+  const zone = clockZone(e);
+  if (zone === null) return minuteOfDay(ts);
+  const d = new Date(wallIn(zone, ts));
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+/** The instant the clock of the series reads `minute` minutes into a calendar day. */
+export function atClock(e: Pick<ScheduleEvent, "zone">, day: number, minute: number): number {
+  const zone = clockZone(e);
+  if (zone === null) return atMinute(day, minute);
+  const d = new Date(day);
+  return instantOf(zone, Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 0, minute));
+}
+
+/** The start and the end of the time of a series that falls on a calendar day of its own. */
+export const timeOn = (e: ScheduleEvent, day: number): Span =>
+  ({ start: atClock(e, day, minuteOn(e, e.start)), end: atClock(e, addDays(day, daysBetween(dayOn(e, e.start), dayOn(e, e.end))), minuteOn(e, e.end)) });
+
 // ------------------------------------------------------------------ series
 
 /** A stored event with what the app knows about where it lives. */
@@ -271,7 +313,7 @@ export interface Stored { id: string; value: ScheduleEvent; /** Kept in the pers
 export interface Occurrence extends Entry<ScheduleEvent> {
   /** The stored event it belongs to. `id` is unique per occurrence (and per room); this is the id in the room. */
   eventId: string;
-  /** The local day it starts on, `YYYY-MM-DD`. */
+  /** The day it starts on, `YYYY-MM-DD`: here, or where its series keeps its clock (`zone`). It names this time of the series. */
   day: string;
   repeating: boolean;
   private: boolean;
@@ -285,7 +327,7 @@ const everyOf = (e: ScheduleEvent): number => e.every ?? 1;
 
 /** Start of the day of the `k`th time (from 0) a series happens, before `until`, `count` and deleted days are applied. */
 export function nthDay(e: ScheduleEvent, k: number): number {
-  const first = startOfDay(e.start);
+  const first = dayOn(e, e.start);
   const n = everyOf(e);
   const f = new Date(first);
   switch (e.repeat) {
@@ -307,7 +349,7 @@ export function nthDay(e: ScheduleEvent, k: number): number {
 
 /** Which time (from 0) of a series falls on the day starting at `day`, or null when none does. The reverse of `nthDay`. */
 export function indexOfDay(e: ScheduleEvent, day: number): number | null {
-  const first = startOfDay(e.start);
+  const first = dayOn(e, e.start);
   const diff = daysBetween(first, day);
   if (diff < 0) return null;
   const n = everyOf(e);
@@ -345,9 +387,9 @@ export function lastDay(e: ScheduleEvent): number | null {
 /** No series gives more occurrences than this to one range: a guard against a range that was never meant to be expanded. */
 const MAX_OCCURRENCES = 800;
 
-/** The first time (from 0) of a series that falls on or after `day`. `nthDay` only grows, by at least a day each time. */
+/** The first time (from 0) of a series that falls on or after `day`, a day of its own calendar (`dayOn`). `nthDay` only grows, by at least a day each time. */
 export function firstIndexFrom(e: ScheduleEvent, day: number): number {
-  let [lo, hi] = [0, Math.max(0, daysBetween(e.start, day))];
+  let [lo, hi] = [0, Math.max(0, daysBetween(dayOn(e, e.start), day))];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (nthDay(e, mid) < day) lo = mid + 1; else hi = mid;
@@ -358,7 +400,7 @@ export function firstIndexFrom(e: ScheduleEvent, day: number): number {
 /**
  * The occurrences of `events` that overlap `range` (`end` exclusive), in no particular order. Each carries the event with
  * `start` and `end` of that occurrence. A series is expanded by calendar fields, never by adding 24 hours, so it
- * stays at the same wall-clock time across a daylight-saving change; skipped days and days after its last (`lastDay`) are left out.
+ * stays at the same time of its own clock across a daylight-saving change; skipped days and days after its last (`lastDay`) are left out.
  */
 export function expandEvents(events: Stored[], range: Span): Occurrence[] {
   const out: Occurrence[] = [];
@@ -371,20 +413,20 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
       if (e.end > range.start && e.start < range.end) out.push({ ...base, id: `${room}${s.id}`, value: e, day: dayKey(e.start), repeating: false });
       continue;
     }
-    const [startMinute, endMinute] = [minuteOfDay(e.start), minuteOfDay(e.end)];
-    const spill = daysBetween(e.start, e.end);
+    const [startMinute, endMinute] = [minuteOn(e, e.start), minuteOn(e, e.end)];
+    const spill = daysBetween(dayOn(e, e.start), dayOn(e, e.end));
     const skipped = new Set(e.skipped);
     const last = lastDay(e);
     // An occurrence that starts `spill` days before the range can still reach into it.
-    const stop = Math.min(startOfDay(range.end), last ?? Infinity);
-    let k = firstIndexFrom(e, addDays(startOfDay(range.start), -spill));
+    const stop = Math.min(dayOn(e, range.end), last ?? Infinity);
+    let k = firstIndexFrom(e, addDays(dayOn(e, range.start), -spill));
     for (let i = 0; i < MAX_OCCURRENCES; i++, k++) {
       const d = nthDay(e, k);
       if (d > stop) break;
       const key = dayKey(d);
       if (skipped.has(key)) continue;
-      const start = atMinute(d, startMinute);
-      const end = atMinute(addDays(d, spill), endMinute);
+      const start = atClock(e, d, startMinute);
+      const end = atClock(e, addDays(d, spill), endMinute);
       if (end <= range.start || start >= range.end || end <= start) continue;
       out.push({ ...base, id: `${room}${s.id}@${key}`, value: { ...e, start, end }, day: key, repeating: true });
     }
@@ -392,19 +434,26 @@ export function expandEvents(events: Stored[], range: Span): Occurrence[] {
   return out;
 }
 
-/** The start of the time an event happens on a local day (`YYYY-MM-DD`), or null when it does not happen then. A single event has only its own. */
+/** The time of an event that a day names (`Occurrence.day`), or undefined when it does not happen then. */
+export function occurrenceNamed(s: Stored, day: string): Occurrence | undefined {
+  const at = dayFromKey(day);
+  // That day can be the one before or after it here, for a series that keeps the clock of another zone.
+  return at === null ? undefined : expandEvents([s], { start: addDays(at, -1), end: addDays(at, 2) }).find((o) => o.day === day);
+}
+
+/** The start of the time an event happens on a day (`YYYY-MM-DD`, as an occurrence names it), or null when it does not happen then. A single event has only its own. */
 export function startOnDay(e: ScheduleEvent, day: string): number | null {
   if ((e.repeat ?? "none") === "none") return e.start;
   const at = dayFromKey(day);
   if (at === null || e.skipped?.includes(day) || at > (lastDay(e) ?? Infinity) || indexOfDay(e, at) === null) return null;
-  return atMinute(at, minuteOfDay(e.start));
+  return timeOn(e, at).start;
 }
 
-/** The local day of the time this event happens nearest to an instant, when that is at most `within` milliseconds away; null when none is, or it was deleted. */
+/** The day of the time this event happens nearest to an instant, when that is at most `within` milliseconds away; null when none is, or it was deleted. */
 export function dayNear(e: ScheduleEvent, at: number, within: number): string | null {
   if ((e.repeat ?? "none") === "none") return Math.abs(e.start - at) <= within ? dayKey(e.start) : null;
-  const k = firstIndexFrom(e, startOfDay(at));
-  const off = (day: number) => Math.abs(atMinute(day, minuteOfDay(e.start)) - at);
+  const k = firstIndexFrom(e, dayOn(e, at));
+  const off = (day: number) => Math.abs(timeOn(e, day).start - at);
   const near = [k - 1, k, k + 1].filter((i) => i >= 0).map((i) => nthDay(e, i)).sort((a, b) => off(a) - off(b))[0];
   if (near === undefined || off(near) > within) return null;
   const day = dayKey(near);
@@ -413,27 +462,28 @@ export function dayNear(e: ScheduleEvent, at: number, within: number): string | 
 
 /**
  * The series after one of its occurrences was moved or resized from `from` to `to`: the whole series shifts by the same
- * amount of clock time. A series that skips days (weekly, monthly, yearly, every few days) also takes the change of day. One
+ * amount of time on its own clock. A series that skips days (weekly, monthly, yearly, every few days) also takes the change of day. One
  * on every day or every weekday occurs on the new day anyway, so a change of day means nothing to it and only the times change
  * (the caller says so). A single event is simply `to`.
  */
 export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): ScheduleEvent {
   if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
-  const dayShift = ignoresDayChange(series) ? 0 : daysBetween(from.start, to.start);
-  let day = addDays(startOfDay(series.start), dayShift);
+  const on = (ts: number) => dayOn(series, ts), first = on(series.start);
+  const dayShift = ignoresDayChange(series) ? 0 : daysBetween(on(from.start), on(to.start));
+  let day = addDays(first, dayShift);
   // Months differ in length, so the same number of days on from the first time can miss the day this one went to: moved from the
   // 29th, where a series on the 31st stands in a short month, to the 28th, it is on the 28th.
   if (series.repeat === "monthly" || series.repeat === "yearly") {
-    const k = indexOfDay(series, startOfDay(from.start)), went = new Date(startOfDay(to.start)), was = new Date(from.start), first = new Date(series.start);
-    if (k !== null && nthDay({ ...series, start: day }, k) !== went.getTime()) {
+    const k = indexOfDay(series, on(from.start)), went = new Date(on(to.start)), was = new Date(on(from.start)), began = new Date(first);
+    if (k !== null && nthDay({ ...series, start: atClock(series, day, minuteOn(series, series.start)) }, k) !== went.getTime()) {
       const months = (went.getFullYear() - was.getFullYear()) * 12 + went.getMonth() - was.getMonth();
-      const there = new Date(first.getFullYear(), first.getMonth() + months, went.getDate());
+      const there = new Date(began.getFullYear(), began.getMonth() + months, went.getDate());
       if (there.getDate() === went.getDate()) day = there.getTime();
     }
   }
-  const start = atMinute(day, minuteOfDay(series.start) + minuteOfDay(to.start) - minuteOfDay(from.start));
-  const end = atMinute(addDays(day, daysBetween(to.start, to.end)), minuteOfDay(to.end));
-  const shifted = (key: string) => dayKey(addDays(dayFromKey(key) ?? startOfDay(series.start), dayShift));
+  const start = atClock(series, day, minuteOn(series, series.start) + minuteOn(series, to.start) - minuteOn(series, from.start));
+  const end = atClock(series, addDays(day, daysBetween(on(to.start), on(to.end))), minuteOn(series, to.end));
+  const shifted = (key: string) => dayKey(addDays(dayFromKey(key) ?? first, dayShift));
   const next = { ...series, start, end };
   // A deleted day stays the same time of the series (the third, say): in a monthly series that is not always the same number of days on.
   const sameTime = (key: string) => {

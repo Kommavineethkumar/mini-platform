@@ -7,7 +7,7 @@
 // an older copy, is an event of its own from then on, and no change of the others writes over it.
 import type { Change } from "./fitWrites";
 import { endBefore, fromDate } from "./laterDates";
-import { addDays, atMinute, dayFromKey, dayKey, daysBetween, firstIndexFrom, lastDay, minuteOfDay, nthDay, startOfDay, type ScheduleEvent, type Span, type WeekStart } from "./model";
+import { addDays, dayFromKey, dayKey, dayKeyOn, dayOn, daysBetween, firstIndexFrom, lastDay, minuteOn, nthDay, timeOn, type ScheduleEvent, type Span, type WeekStart } from "./model";
 import { daysIn, onOf, weekdayOf } from "./onDays";
 
 const CODES = ["su", "mo", "tu", "we", "th", "fr", "sa"];
@@ -18,10 +18,7 @@ const WORKDAYS = "12345";
 const sharedId = (id: string): string => OF.exec(id)?.[1] ?? id;
 
 /** The event `days` days on, at the same clock times. */
-const daysOn = (e: ScheduleEvent, days: number): Pick<ScheduleEvent, "start" | "end"> => {
-  const day = addDays(startOfDay(e.start), days);
-  return { start: atMinute(day, minuteOfDay(e.start)), end: atMinute(addDays(day, daysBetween(e.start, e.end)), minuteOfDay(e.end)) };
-};
+const daysOn = (e: ScheduleEvent, days: number): Pick<ScheduleEvent, "start" | "end"> => timeOn(e, addDays(dayOn(e, e.start), days));
 
 /**
  * The weekly events that together are `value` on each weekday of `on`, the first date first. `value` starts on its own first date,
@@ -39,7 +36,7 @@ export function perWeekday(value: ScheduleEvent, on: string, weekStart: WeekStar
   return shifts.flatMap((shift, i) => {
     const count = value.count === undefined ? undefined : Math.floor(value.count / shifts.length) + (i < value.count % shifts.length ? 1 : 0);
     const e = { ...value, ...daysOn(value, shift), ...(count === undefined ? {} : { count }) };
-    return count === 0 || (shift > 0 && value.until && dayKey(e.start) > value.until) ? [] : [e];
+    return count === 0 || (shift > 0 && value.until && dayKeyOn(e, e.start) > value.until) ? [] : [e];
   });
 }
 
@@ -62,7 +59,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(stable(a)) === 
 /** What the days of one event have in common: everything but their dates, how many times each has and the dates taken out of each. */
 const shape = (e: ScheduleEvent): string => {
   const { start, end, count, skipped: _skipped, ...rest } = e;
-  return JSON.stringify(stable({ ...rest, every: e.every ?? 1, from: minuteOfDay(start), to: minuteOfDay(end), nights: daysBetween(start, end), counted: count !== undefined }));
+  return JSON.stringify(stable({ ...rest, every: e.every ?? 1, from: minuteOn(e, start), to: minuteOn(e, end), nights: daysBetween(dayOn(e, start), dayOn(e, end)), counted: count !== undefined }));
 };
 
 /** The weekly events that are one with `of`, itself among them, the earliest first. Only `of` when it is on one weekday. */
@@ -112,7 +109,7 @@ export function changeDays(days: readonly DayKept[], edited: ScheduleEvent, on: 
     const count = every && edited.count === was.count ? day.value.count : value.count;
     const after = withTimes(withSkipped({ ...value, ...at }, out ?? (of ? of.value.skipped : undefined)), count);
     // Its first date comes after the new last one, so nothing of it is left.
-    if (after.until && dayKey(after.start) > after.until) { left.push(day); continue; }
+    if (after.until && dayKeyOn(after, after.start) > after.until) { left.push(day); continue; }
     if (!same(after, day.value)) changes.push({ id: day.id, before: day.value, after, ifSeq: day.seq });
   }
   const ids = idsFor(first.id, [first.value, ...isNew], taken).slice(1);
@@ -152,7 +149,7 @@ export const deleteAll = (days: readonly DayKept[]): Change[] => days.map((d) =>
 /** The event from the opened date on as its form shows it before anything is changed: null when it cannot start there. */
 export function laterAsOne(days: readonly DayKept[], opened: ScheduleEvent, at: Span): ScheduleEvent | null {
   const from = fromDate(opened, at);
-  return from && withTimes(from, timesLeft(days, dayKey(at.start)));
+  return from && withTimes(from, timesLeft(days, dayKeyOn(opened, at.start)));
 }
 
 /**
@@ -169,6 +166,6 @@ export function changeLater(days: readonly DayKept[], from: string, edited: Sche
   });
   return {
     changes: [...cuts.map(endDay), ...added],
-    moved: cuts.map((c) => { const i = values.findIndex((v) => ofDay(v) === c); return { from: c.day, at: atMinute(c.next, minuteOfDay(c.day.value.start)), to: ids[Math.max(0, i)] ?? id }; }),
+    moved: cuts.map((c) => { const i = values.findIndex((v) => ofDay(v) === c); return { from: c.day, at: timeOn(c.day.value, c.next).start, to: ids[Math.max(0, i)] ?? id }; }),
   };
 }

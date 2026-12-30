@@ -20,7 +20,9 @@ export function withText(list: EventList): EventList & { count: number; text: st
   const days: string[] = [];
   let day = "";
   for (const e of list.events) {
-    if (e.day !== day) { days.push(dayWords(e.day)); day = e.day; }
+    // The day it is on here: `day` names a time of a series, which can be made in another zone.
+    const on = e.start.slice(0, 10);
+    if (on !== day) { days.push(dayWords(on)); day = on; }
     days[days.length - 1] += `\n${line(e)}`;
   }
   const { from, to } = list;

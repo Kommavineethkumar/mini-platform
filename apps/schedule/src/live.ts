@@ -1,6 +1,6 @@
 // "Join in Mini": a live event is held as a session in the Creative app. This is the one place that opens it.
 import { mini } from "@mini/sdk";
-import type { ScheduleEvent } from "./model";
+import { dayOn, type ScheduleEvent } from "./model";
 import { CREATIVE_APP, sessionId } from "./sessionId";
 
 export { CREATIVE_APP, sessionId };
@@ -18,7 +18,7 @@ export interface LiveParams {
 export function liveParams(eventId: string, repeating: boolean, value: ScheduleEvent): LiveParams {
   const person = (p: { id: string; name: string }) => ({ id: p.id, name: p.name });
   return {
-    session: sessionId(eventId, repeating, value.start), title: value.title, kind: value.kind, starts: value.start, ends: value.end,
+    session: sessionId(eventId, repeating, repeating ? dayOn(value, value.start) : value.start), title: value.title, kind: value.kind, starts: value.start, ends: value.end,
     host: person(value.host), invited: value.attendees.filter((p) => p.id !== value.host.id).map(person),
   };
 }

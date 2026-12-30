@@ -1,18 +1,17 @@
 // A search looks at the days on screen. This finds the events that match it at other times, each with the time a person most
 // likely means: the next one from today, else the last one that was.
-import { addDays, expandEvents, firstIndexFrom, lastDay, nthDay, startOfDay, type Occurrence, type ScheduleEvent, type Stored } from "./model";
+import { dayKey, dayOn, firstIndexFrom, lastDay, nthDay, occurrenceNamed, startOfDay, type Occurrence, type ScheduleEvent, type Stored } from "./model";
 
 /** A series is looked through this many times of its own at most, past dates deleted one at a time. */
 const LOOK = 420;
 
-const on = (s: Stored, day: number): Occurrence | undefined =>
-  expandEvents([s], { start: day, end: addDays(day, 1) }).find((o) => startOfDay(o.value.start) === day);
+const on = (s: Stored, day: number): Occurrence | undefined => occurrenceNamed(s, dayKey(day));
 
 /** The next time an event starts from the day of `now`, else the last time it did. Null for a series with no date left. */
 export function nearestTime(s: Stored, now: number): Occurrence | null {
-  const e = s.value, today = startOfDay(now);
+  const e = s.value;
   if ((e.repeat ?? "none") === "none") return on(s, startOfDay(e.start)) ?? null;
-  const first = firstIndexFrom(e, today), last = lastDay(e);
+  const first = firstIndexFrom(e, dayOn(e, startOfDay(now))), last = lastDay(e);
   for (let k = first; k < first + LOOK; k++) {
     const day = nthDay(e, k);
     if (last !== null && day > last) break;

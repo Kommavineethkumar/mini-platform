@@ -11,7 +11,7 @@ export interface OneDateRoom {
 
 /** The series' event at `at`, by itself: nothing about repeating stays on it. */
 export function oneOf(series: ScheduleEvent, at: Span): ScheduleEvent {
-  const { repeat: _repeat, every: _every, count: _count, until: _until, skipped: _skipped, ...event } = series;
+  const { repeat: _repeat, every: _every, count: _count, until: _until, skipped: _skipped, zone: _zone, ...event } = series;
   return { ...event, start: at.start, end: at.end };
 }
 

@@ -6,16 +6,16 @@
 //  - a single event is one instant, so it is written in UTC;
 //  - an event from midnight to midnight is an all-day event, written as dates;
 //  - a series keeps its clock time across a daylight-saving change, so it is written in this device's time zone by
-//    name (`TZID`). No VTIMEZONE block is written: the name is an IANA one, which the calendars people use know.
+//    name (`TZID`), or in the zone whose clock it keeps. No VTIMEZONE block is written: the name is an IANA one, which the calendars people use know.
 import {
-  DAY_MINUTES, KINDS, LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
+  DAY_MINUTES, KINDS, LIMITS, MINUTE, addDays, atClock, clockZone, dayFromKey, dayKey, dayOn, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, startOfDay, timeOn,
   type EventKind, type Person, type ScheduleEvent,
 } from "./model";
 import { cleanWhere, splitWhere } from "./where";
 import { cleanTimes, ownFor, type Own } from "./ownRemind";
 import { isWholeDays } from "./wholeDays";
 import { ianaZone } from "./zoneNames";
-import { zonedInstant } from "./zoneTime";
+import { knowsZone, wallIn, zonedInstant } from "./zoneTime";
 
 export interface IcsEvent { id: string; value: ScheduleEvent; /** When to be reminded (VALARM). For the person whose calendar it is alone, so it is not on the event. */ remind?: Own }
 export interface IcsSkipped { title: string; reason: string }
@@ -48,7 +48,7 @@ function localZone(): string | undefined {
 }
 
 /** The zone a file is being read in. Asked once as a file starts: asking for every time of a long calendar takes seconds. */
-let zoneHere: string | undefined;
+let fileZone: string | undefined;
 
 // ------------------------------------------------------------------ writing
 
@@ -72,7 +72,8 @@ export function foldLine(line: string): string {
 }
 
 const dateOf = (ts: number): string => { const d = new Date(ts); return `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`; };
-const localOf = (ts: number): string => { const d = new Date(ts); return `${dateOf(ts)}T${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`; };
+/** The clock of a zone at an instant. */
+const wallOf = (zone: string, ts: number): string => utcOf(wallIn(zone, ts)).slice(0, -1);
 const utcOf = (ts: number): string => {
   const d = new Date(ts);
   return `${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}T${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}Z`;
@@ -81,7 +82,7 @@ const isMidnight = (ts: number): boolean => startOfDay(ts) === ts;
 
 /** The RRULE of a series, in words another calendar expands to the same days. */
 function ruleOf(e: ScheduleEvent, allDay: boolean): string {
-  const first = new Date(e.start);
+  const first = new Date(dayOn(e, e.start));
   const dom = first.getDate();
   const parts: string[] = [];
   switch (e.repeat) {
@@ -99,7 +100,7 @@ function ruleOf(e: ScheduleEvent, allDay: boolean): string {
   if (e.repeat === "yearly" && first.getMonth() === 1 && dom === 29) parts.push("BYMONTH=2", "BYMONTHDAY=28,29", "BYSETPOS=-1");
   const last = lastDay(e);
   if (e.count !== undefined && e.until === undefined) parts.push(`COUNT=${e.count}`);
-  else if (last !== null) parts.push(`UNTIL=${allDay ? dateOf(last) : utcOf(atMinute(last, 1439) + 59_000)}`);
+  else if (last !== null) parts.push(`UNTIL=${allDay ? dateOf(last) : utcOf(atClock(e, last, 1439) + 59_000)}`);
   return parts.join(";");
 }
 
@@ -141,19 +142,20 @@ function remindFrom(alarms: readonly Line[][], e: ScheduleEvent): Own | undefine
 
 /** The events as one calendar file. `now` stamps each event (DTSTAMP). */
 export function toIcs(events: IcsEvent[], o: { now: number }): string {
-  const zone = localZone();
+  const here = localZone();
   const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mini//Schedule//EN", "CALSCALE:GREGORIAN"];
   for (const { id, value: e, remind } of events) {
     const series = (e.repeat ?? "none") !== "none";
-    const allDay = isMidnight(e.start) && isMidnight(e.end);
+    const zone = (series && clockZone(e)) || here, dayOf = (ts: number) => dateOf(series ? dayOn(e, ts) : ts);
+    const allDay = series ? [e.start, e.end].every((ts) => atClock(e, dayOn(e, ts), 0) === ts) : isMidnight(e.start) && isMidnight(e.end);
     const zoned = series && !allDay && zone !== undefined;
-    const stamp = (name: string, ts: number) => allDay ? `${name};VALUE=DATE:${dateOf(ts)}` : zoned ? `${name};TZID=${zone}:${localOf(ts)}` : `${name}:${utcOf(ts)}`;
+    const stamp = (name: string, ts: number) => allDay ? `${name};VALUE=DATE:${dayOf(ts)}` : zoned ? `${name};TZID=${zone}:${wallOf(zone, ts)}` : `${name}:${utcOf(ts)}`;
     lines.push("BEGIN:VEVENT", `UID:${escapeText(id)}${UID_HOST}`, `DTSTAMP:${utcOf(o.now)}`, stamp("DTSTART", e.start), stamp("DTEND", e.end));
     if (series) {
       lines.push(`RRULE:${ruleOf(e, allDay)}`);
-      const skipped = (e.skipped ?? []).map(dayFromKey).filter((d): d is number => d !== null).map((d) => atMinute(d, minuteOfDay(e.start)));
+      const skipped = (e.skipped ?? []).map(dayFromKey).filter((d): d is number => d !== null).map((d) => timeOn(e, d).start);
       if (skipped.length) {
-        const values = skipped.map((ts) => (allDay ? dateOf(ts) : zoned ? localOf(ts) : utcOf(ts))).join(",");
+        const values = skipped.map((ts) => (allDay ? dayOf(ts) : zoned ? wallOf(zone, ts) : utcOf(ts))).join(",");
         lines.push(allDay ? `EXDATE;VALUE=DATE:${values}` : zoned ? `EXDATE;TZID=${zone}:${values}` : `EXDATE:${values}`);
       }
     }
@@ -239,7 +241,7 @@ function momentOf(value: string, params: Record<string, string>): Moment | null 
   if (m[7]) return { ts: Date.UTC(y, mo - 1, d, h, mi, s), date: false };
   const zone = params.TZID && ianaZone(params.TZID);
   // No zone is a "floating" time: that clock time wherever it is read. This device's own zone is read the same way.
-  if (!zone || zone === zoneHere) return { ts: new Date(y, mo - 1, d, h, mi, s).getTime(), date: false };
+  if (!zone || zone === fileZone) return { ts: new Date(y, mo - 1, d, h, mi, s).getTime(), date: false };
   try { return { ts: zonedInstant(y, mo, d, h, mi, s, zone), date: false }; }
   catch { throw new UnknownZone(zone.slice(0, 60)); }
 }
@@ -274,7 +276,7 @@ function ruleFrom(value: string, start: number, written: Line): Rule | null {
   const whole = (x: string | undefined): number | null | undefined => (x === undefined ? undefined : /^\d+$/.test(x) && Number(x) >= 1 ? Number(x) : null);
   const [every, count] = [whole(r.INTERVAL), whole(r.COUNT)];
   if (every === null || count === null) return null;
-  const first = new Date(start);
+  const clock = clockIn(written), first = new Date(dayOn(clock, start));
   const [dom, month] = [first.getDate(), first.getMonth() + 1];
   const days = r.BYDAY?.split(",").sort().join(",");
   const monthDays = r.BYMONTHDAY?.split(",").map(Number).sort((a, b) => a - b).join(",");
@@ -284,7 +286,7 @@ function ruleFrom(value: string, start: number, written: Line): Rule | null {
     if (r.BYMONTHDAY !== undefined || r.BYMONTH !== undefined || r.BYSETPOS !== undefined) return null;
     if (days === WORKDAYS && (every ?? 1) === 1) {
       // Monday to Friday there is not Monday to Friday here when the start falls on another day here.
-      if (weekday !== weekdayHere(start)) return null;
+      if (weekday !== weekdayHere(dayOn(clock, start))) return null;
       repeat = "weekdays";
     }
     else if (days === undefined) repeat = r.FREQ === "DAILY" ? "daily" : "weekly";
@@ -340,10 +342,16 @@ const wholeDay = (value: string, at: Moment): string => {
   return dayKey((day ?? at).ts);
 };
 
-/** How many days on from the day a DTSTART names the event starts here: 0, or one more or less for a time from another zone. */
+/** The clock a series keeps: that of the zone its DTSTART is written in, when it is another one than here. */
+function clockIn(written: Line): { zone?: string } {
+  if (!/^\d{8}T/.test(written.value.trim())) return {};
+  const zone = /Z$/i.test(written.value.trim()) ? undefined : written.params.TZID && ianaZone(written.params.TZID);
+  return zone && zone !== fileZone && knowsZone(zone) ? { zone } : {};
+}
+/** How many days on from the day a DTSTART names the event starts, on the clock it keeps: 0, or one more or less for one in UTC. */
 const awayOf = (start: number, written: Line): number => {
   const first = momentOf(written.value.trim().slice(0, 8), {});
-  return first ? daysBetween(first.ts, start) : 0;
+  return first ? daysBetween(first.ts, dayOn(clockIn(written), start)) : 0;
 };
 
 /**
@@ -356,7 +364,7 @@ function dayOfTime(value: string, params: Record<string, string>, start: number,
   if (!time) return wholeDay(value, at);
   const away = awayOf(start, written);
   if (at.date) return dayKey(addDays(at.ts, away));
-  const guess = addDays(startOfDay(at.ts), -away);
+  const guess = addDays(dayOn(clockIn(written), at.ts), -away);
   const off = (day: number) => Math.abs((momentOf(`${dateOf(day)}${time}`, written.params)?.ts ?? Infinity) - at.ts);
   const day = [guess, addDays(guess, 1), addDays(guess, -1)].find((d) => off(d) <= 43_200_000) ?? guess;
   return dayKey(addDays(day, away));
@@ -376,9 +384,9 @@ function untilDay(value: string, start: number, written: Line): string | null {
   // The date there is at most two away from the one here.
   let day = addDays(startOfDay(end.ts), 2);
   for (let i = 0; i < 5 && (momentOf(`${dateOf(day)}${time}`, written.params)?.ts ?? 0) > end.ts; i++) day = addDays(day, -1);
-  const last = addDays(day, away), here = startOfDay(start);
+  const last = addDays(day, away), clock = clockIn(written), here = dayOn(clock, start);
   // The first time always counts, also when the UNTIL is earlier on that day.
-  return dayKey(last < here && startOfDay(end.ts) >= here ? here : last);
+  return dayKey(last < here && dayOn(clock, end.ts) >= here ? here : last);
 }
 
 const weekdayHere = (ts: number): string => WEEKDAY_CODES[new Date(ts).getDay()] ?? "";
@@ -406,7 +414,7 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
     let at: Moment | null = null;
     try { at = momentOf(start.value, start.params); } catch { /* a zone nobody here knows: the event itself says so */ }
     // Monday to Friday is one repeat here too, unless those are other days here.
-    if (!at || weekdayHere(at.ts) === weekdayOf(start.value)) return null;
+    if (!at || weekdayHere(dayOn(clockIn(start), at.ts)) === weekdayOf(start.value)) return null;
   }
   const every = Number(part("INTERVAL") ?? 1), from = Math.max(0, WEEKDAY_CODES.indexOf(part("WKST") ?? "MO"));
   const place = (code: string) => (WEEKDAY_CODES.indexOf(code) - from + 7) % 7;
@@ -419,12 +427,6 @@ function perWeekday(lines: Line[]): { lines: Line[]; code: string; shift: number
     lines: lines.map((l) => (l === rule ? { ...l, value: plain } : l)),
   }));
 }
-
-/** The same clock time `days` calendar days later. */
-const daysLater = (ts: number, days: number): number => {
-  const d = new Date(ts);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, d.getHours(), d.getMinutes(), d.getSeconds()).getTime();
-};
 
 /** One VEVENT's lines as an event, or why it cannot be kept. */
 function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEvent; shortened: boolean } | { reason: string } {
@@ -455,7 +457,8 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     if (lines.some((l) => l.name === "RDATE") || lines.filter((l) => l.name === "RRULE").length > 1) rule = null;
     else if (ruleLine) rule = ruleFrom(ruleLine.value, start.ts, startLine);
     if (rule === null) return { reason: "It repeats in a way Schedule cannot show." };
-    if (rule.repeat === "weekdays" && isWeekend(start.ts)) return { reason: "It repeats in a way Schedule cannot show." };
+    const clock = rule.repeat ? clockIn(startLine) : {};
+    if (rule.repeat === "weekdays" && isWeekend(dayOn(clock, start.ts))) return { reason: "It repeats in a way Schedule cannot show." };
     const skipped = new Set<string>();
     if (rule.repeat) for (const ex of lines.filter((l) => l.name === "EXDATE")) for (const v of ex.value.split(",")) {
       const day = dayOfTime(v, ex.params, start.ts, startLine);
@@ -484,7 +487,7 @@ function eventFrom(lines: Line[], host: Person): { id: string; value: ScheduleEv
     const kind = one("X-MINI-KIND")?.value.trim().toLowerCase();
     const value: ScheduleEvent = {
       title, kind: (KINDS as readonly string[]).includes(kind ?? "") ? kind as EventKind : "meeting", start: start.ts, end, host: eventHost, attendees: [...attendees.values()],
-      ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}), ...rule, ...(skipped.size ? { skipped: [...skipped].sort() } : {}),
+      ...(notes ? { notes } : {}), ...(link ? { link } : {}), ...(where ? { where } : {}), ...rule, ...clock, ...(skipped.size ? { skipped: [...skipped].sort() } : {}),
     };
     const problem = eventProblem(value);
     if (problem) return { reason: problem };
@@ -506,7 +509,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
   const raw = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n").filter((l) => l.trim() !== "");
   if (raw.length === 0) return { problem: "This file is empty." };
   if (raw[0]?.trim().toUpperCase() !== "BEGIN:VCALENDAR") return { problem: "This is not a calendar file. Choose a file that ends in .ics." };
-  zoneHere = localZone();
+  fileZone = localZone();
   const out: IcsRead = { events: [], skipped: [], shortened: 0 };
   const seen = new Set<string>();
   /** The series each UID became, and the VEVENTs that change one of its dates, which may come before it. */
@@ -552,7 +555,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
         if (one.read.shortened) out.shortened++;
         for (const { d, read } of made) {
           if ("reason" in read) continue;
-          const value = { ...read.value, start: daysLater(read.value.start, d.shift), end: daysLater(read.value.end, d.shift) };
+          const value = { ...read.value, ...timeOn(read.value, addDays(dayOn(read.value, read.value.start), d.shift)) };
           // A day that would first come round after the last one never happens.
           if (eventProblem(value)) continue;
           out.events.push({ id: `${read.id}-${d.code.toLowerCase()}`, value, ...reminds(value) });
@@ -607,8 +610,8 @@ export function skippedSaid(skipped: IcsSkipped[], most = 3): string {
 const sameEvent = (a: ScheduleEvent, b: ScheduleEvent): boolean => {
   const sorted = (v: unknown): unknown => Array.isArray(v) ? v.map(sorted)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v;
-  // A live session, what an event is for and where it came from are not in a calendar file, so they are not a difference.
-  const plain = ({ live: _live, about: _about, from: _from, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
+  // A live session, what an event is for and where it came from are not in a calendar file, and whose clock a series keeps is not always, so they are not a difference.
+  const plain = ({ live: _live, about: _about, from: _from, zone: _zone, ...rest }: ScheduleEvent) => JSON.stringify(sorted(rest));
   return plain(a) === plain(b);
 };
 

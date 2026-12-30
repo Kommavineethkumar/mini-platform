@@ -4,7 +4,7 @@
 // what they wrote to talk about, are other people's words and are not looked at. Pure: the button is useMakeAppThis.ts.
 import type { AppSeedInput, SeedItem } from "@mini/sdk";
 import { othersOn, occurrenceOn } from "./meetingNotes";
-import { DAY_MINUTES, MINUTE, addDays, clock, dayFromKey, dayKey, rangeLabel, repeatSaid, startOfDay, type Person, type ScheduleEvent } from "./model";
+import { DAY_MINUTES, MINUTE, addDays, clock, dayFromKey, dayKeyOn, rangeLabel, repeatSaid, startOfDay, type Person, type ScheduleEvent } from "./model";
 
 // ------------------------------------------------------------------ when
 
@@ -113,6 +113,6 @@ export function eventSeed(id: string, e: ScheduleEvent, day: string, me: Person,
   const facts = [whenSaid(at.start, at.end, hour12), repeats(e), invited ? `${invited} ${invited === 1 ? "person" : "people"} invited` : null].filter(Boolean).join("\n");
   return {
     kind: "event", title: closed(withoutAddresses(e.title)).trim(), text: notes ? `${facts}\n\n${notes}` : facts, ...(list ? { list } : {}),
-    back: { view: "main", params: { eventId: id, day: dayKey(at.start) } },
+    back: { view: "main", params: { eventId: id, day: dayKeyOn(e, at.start) } },
   };
 }

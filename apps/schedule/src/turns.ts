@@ -16,7 +16,7 @@
 //     still leads the turn they give, so of two that cross only the first does; and never beyond the order it was made in
 import { dayOfReply } from "./replies";
 import { dayLabel, samePerson } from "./freeTime";
-import { addDays, dayFromKey, dayKey, firstIndexFrom, indexOfDay, lastDay, nthDay, startOfDay, startOnDay, type Person, type ScheduleEvent } from "./model";
+import { addDays, dayFromKey, dayKey, dayOn, firstIndexFrom, indexOfDay, lastDay, nthDay, startOfDay, startOnDay, type Person, type ScheduleEvent } from "./model";
 import { BATCH_MAX, DAY, KEEP_DAYS, KEEP_LEFT_DAYS, NAME_MAX, cut, homesOf, isPlace, isRecord, oneLine, type Link, type Place, type TalkEntry } from "./talk";
 
 export const TAKERS_MAX = 30;
@@ -110,7 +110,7 @@ const isOn = (e: ScheduleEvent, p: Person): boolean => people(e).some((q) => sam
 function indexNear(e: ScheduleEvent, place: Pick<Place, "start" | "of">): number {
   const day = dayFromKey(dayOfReply(e, place) ?? ""), k = day === null ? null : indexOfDay(e, day);
   // The length of a month can put a moved date a day or three from where its first one went.
-  return k ?? firstIndexFrom(e, addDays(startOfDay(place.start + (e.start - place.of)), e.repeat === "monthly" || e.repeat === "yearly" ? -3 : 0));
+  return k ?? firstIndexFrom(e, addDays(dayOn(e, place.start + (e.start - place.of)), e.repeat === "monthly" || e.repeat === "yearly" ? -3 : 0));
 }
 
 /** `left`: people who are no longer in the workspace, when that is known. `now` decides which dates have begun. */
@@ -172,7 +172,7 @@ export function readTurns(entries: readonly TalkEntry[], events: ReadonlyMap<str
     const out = [...new Set(event.skipped)].filter((d) => !takes?.has(d)).map(indexOf).filter((k): k is number => k !== null).sort((x, y) => x - y);
     const r: Read = { id, event, whole, kept: entry && value ? { value, seq: entry.seq, pending: !!entry.pending } : null, orders: [], out, alone: singles, next: null, gone: [], last };
     // The next date nobody has led yet, nor any after it: one changed alone can have been held before its turn came.
-    let k = Math.max(0, firstIndexFrom(event, startOfDay(now)));
+    let k = Math.max(0, firstIndexFrom(event, dayOn(event, now)));
     const begun = (i: number) => { const d = dateAt(r, i); return !!d && d.start <= now; };
     if (begun(k)) k++;
     for (const day of singles.keys()) { const i = indexOf(day); if (i !== null && i >= k && begun(i)) k = i + 1; }
