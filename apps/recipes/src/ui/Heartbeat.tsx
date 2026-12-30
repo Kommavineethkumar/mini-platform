@@ -18,7 +18,10 @@ import { ScheduleFields, ScheduleMoreControls, useActiveSheet, useScheduleFields
  * so a bot that asks before acting keeps doing so. A heartbeat never runs in Full: it is clamped to Ask.
  */
 export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved, onHeld }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: (made?: string) => void; onHeld?: (held: boolean) => void }) {
-  const sug: ScheduleForm = routine?.schedule ?? parseSchedulePreset(initialSchedule) ?? { kind: "weekdays", at: "09:00" };
+  const [read] = useState(() => parseSchedulePreset(initialSchedule)); // once: where the weeks start does not move while this is open
+  const sug: ScheduleForm = routine?.schedule ?? read ?? { kind: "weekdays", at: "09:00" };
+  /** A time in words that cannot be set from here by itself: said above the choice, which would else pass for what was suggested. */
+  const unread = !routine && !read && typeof initialSchedule === "string" ? initialSchedule.replace(/\s+/g, " ").trim().slice(0, 120) : "";
   const [label, setLabel] = useState(routine?.label ?? initialLabel ?? "");
   const [chat, paintChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
   const currentChat = useRef(chat);
@@ -167,7 +170,10 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       {unavailable && <div><LinkButton tone="accent" size="sm" expanded={advanced} onClick={() => setAdvanced(!advanced)}>Advanced: enter chat ID</LinkButton>{advanced && <Field label="Chat ID" value={chat} onInput={setChat} mono placeholder="conv_…" />}</div>}
       <TextArea label="Message to send" value={prompt} onInput={setPrompt} rows={4} placeholder="Check what changed since yesterday and tell me." />
       <WhenSwitch value={when} onChange={pickWhen} />
-      {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} perDay={perDay} /></div> : <ScheduleFields s={sched} />}
+      {onEvent ? <div class="rc-ev-in"><EventTrigger main value={trigger} onChange={pickEvent} /><BurstLine event={trigger} cooldown={cooldown} perDay={perDay} /></div> : <>
+        {unread && <div class="rc-sub" role="note">Suggested: “{unread}”. Mini can’t set that by itself, so choose when it runs.</div>}
+        <ScheduleFields s={sched} />
+      </>}
       <PausedNote />
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>More options</summary>

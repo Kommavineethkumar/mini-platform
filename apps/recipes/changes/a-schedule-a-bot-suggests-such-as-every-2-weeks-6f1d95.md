@@ -1,0 +1,1 @@
+patch: A schedule a bot suggests, such as every 2 weeks on Monday, the first Monday of the month or quarterly, is filled in as said. One that can't be read is shown above the choice in place of a guess.

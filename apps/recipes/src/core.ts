@@ -39,7 +39,7 @@ import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./q
 import type { RunAnswerInput } from "./waitingRuns";
 import type { Retry, RunRetryInput } from "./retryRun";
 import type { RunHistoryInput, RunHistoryOutput } from "./runHistory";
-import { MONTH_STEPS, calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readDay, readMonthOn, writeMonthOn } from "./calendar";
+import { MONTH_STEPS, calendarProblem, calendarWords, daysBack, daysFrom, hintDays, isCalendarKind, readDay, readMonthOn, writeMonthOn } from "./calendar";
 
 /**
  * `note` holds a note's id, `folder` a folder's path inside the workspace ("." is the workspace itself), `task` a Board task's id and
@@ -980,25 +980,26 @@ function clockOf(raw: string, bareHour: boolean): string | undefined {
 /**
  * A schedule in words, as Bot Studio, the Portal and bots suggest it, to the form the sheets start from: "Every hour",
  * "Hourly", "Every 30m", "Every 2 hours", "Every 15 minutes", "Every 1d", "Daily at 18:00", "Every weekday at 9:00",
- * "Weekdays 8:30am", "Weekends 10:00", "Mon, Wed at 9am", "8:30am". Undefined for anything else. The Agent reads the
- * same words for its one-click schedule (`scheduleArgsFromHint`, apps/agent/src/ui/bot.ts): keep the two in step.
+ * "Weekdays 8:30am", "Weekends 10:00", "Mon, Wed at 9am", "8:30am", and what comes round less often (calendar.ts `hintDays`):
+ * "Every 2 weeks on Monday", "First Monday of the month at 9:00", "Quarterly"; 09:00 when those say no time, as a bot takes it.
+ * Undefined for anything else. `now`: where the weeks start. The Agent reads the same words for its one-click schedule (`scheduleArgsFromHint`, apps/agent/src/ui/bot.ts): keep the two in step.
  */
-export function parseSchedulePreset(hint?: string): ScheduleForm | undefined {
+export function parseSchedulePreset(hint?: string, now = Date.now()): ScheduleForm | undefined {
   if (typeof hint !== "string") return undefined;
   const s = hint.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.;]$/, "");
   if (!s || s.length > 80) return undefined;
   const ok = (f: ScheduleForm) => (validateSchedule(f) ? undefined : f);
   if (/^(hourly|every hour)$/.test(s)) return { kind: "hours", every: 1 };
   if (s === "every minute") return { kind: "minutes", every: 1 };
+  // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
+  const m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s), at = m ? clockOf(m[3], !!m[2]) : undefined;
+  const p = localParts(now, deviceTzOffset(now)), rare = (!m || at) && hintDays((m ? m[1] ?? "" : s).replace(/,$/, ""), p, (w) => DAY_NAMES.find(([re]) => re.test(w))?.[1]);
+  if (rare) return ok({ ...rare, at: at ?? "09:00" });
   const interval = /^every (\d.*)$/.exec(s);
   if (interval) {
     try { return ok(everyForm(interval[1])); } catch { return undefined; }
   }
-  // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
-  const m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
-  if (!m) return undefined;
-  const at = clockOf(m[3], !!m[2]);
-  if (!at) return undefined;
+  if (!m || !at) return undefined;
   const head = (m[1] ?? "").trim();
   if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return ok({ kind: "daily", at });
   if (/^(weekdays|every weekday|each weekday|mon(day)?\s?-\s?fri(day)?)$/.test(head)) return ok({ kind: "weekdays", at });

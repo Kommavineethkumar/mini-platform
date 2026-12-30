@@ -216,6 +216,42 @@ export function calendarNote(f: ScheduleForm): string | null {
   return f.kind === "weeks" && day ? `On ${dayName(weekdayOf(day))}s, counted from this day.` : null;
 }
 
+// ---------------------------------------------------------------- a bot's words
+
+const COUNTS: ReadonlyMap<string, number> = new Map([["other", 2], ["second", 2], ["two", 2], ["three", 3], ["four", 4], ["five", 5], ["six", 6]]);
+const countOf = (w: string | undefined): number => (w === undefined ? 1 : (COUNTS.get(w) ?? Number(w)));
+const NTH_SAID: ReadonlyMap<string, string> = new Map([["1st", "first"], ["2nd", "second"], ["3rd", "third"], ["4th", "fourth"]]);
+
+/**
+ * What a bot's schedule says of weeks and months, without its time: "every 2 weeks on Monday", "biweekly", "first Monday of the
+ * month", "monthly on the 15th", "quarterly". `weekday`: a day's name, however short, as its number. A bot with such a schedule
+ * counts its weeks from one fixed Monday and its months from January (apps/agent/src/core/bot-engine.ts `parseScheduleHint`), so
+ * this does too, and the routine runs on the days its bot would. Undefined for what a routine cannot keep in the same way: two days
+ * in one, every 4 months, or the 31st, on which a bot leaves out the shorter months. `today`: only for the day the weeks start on.
+ */
+export function hintDays(words: string, today: Day, weekday: (w: string) => number | undefined): Pick<ScheduleForm, "kind" | "days" | "on" | "every" | "date"> | undefined {
+  const other = /^(?:every|each) (?:other|second) ([a-z]+)$/.exec(words), named = other ? weekday(other[1] ?? "") : undefined;
+  const week = /^(?:(weekly)|(bi-?weekly|fortnightly)|(?:every|each) (?:(other|second|two|three|four|five|six|\d{1,2}) )?weeks?)(?:(?: on)? ([a-z]+))?$/.exec(words);
+  if (week || named !== undefined) {
+    const wd = named ?? (week?.[4] ? weekday(week[4]) : 1), n = named !== undefined || week?.[2] ? 2 : countOf(week?.[3]);
+    if (wd === undefined || n < 1 || n > MAX_WEEKS) return undefined;
+    if (n === 1) return { kind: "days", days: [wd] };
+    // Day 4 of 1970 was a Monday, and the weeks from there are numbered.
+    const from = num(today), week0 = Math.ceil(Math.floor((from - 4) / 7) / n) * n, day = (k: number) => 4 + k * 7 + ((wd + 6) % 7);
+    const c = dayOf(day(week0) < from ? day(week0 + n) : day(week0));
+    return { kind: "weeks", every: n, date: dayText(c) };
+  }
+  const every = /^(?:(monthly)|(quarterly|(?:every|each) quarter)|(?:every|each) (?:(other|second|two|three|four|five|six|\d{1,2}) )?months?)(?: on)?(?: the)?(?: (.+))?$/.exec(words);
+  const of = every ? null : /^(?:on )?(?:the |every |each )?(.+?) (?:of )?(?:the|each|every) (month|quarter)$/.exec(words);
+  if (!every && !of) return undefined;
+  const step = every?.[2] || of?.[2] === "quarter" ? 3 : countOf(every?.[3]), said = (every ? every[4] : of?.[1]) ?? "1st";
+  const [nth = "", what = "", ...more] = said.split(" "), wd = more.length ? undefined : weekday(what);
+  const on = readMonthOn(wd === undefined ? said : `${NTH_SAID.get(nth) ?? nth} ${dayName(wd)}`);
+  if (!on || !MONTH_STEPS.includes(step) || on.by === "workday" || /^\d+$/.test(said) || (on.by === "date" && on.day > 28) || (on.by === "last" && (step > 1 || said !== "last day"))) return undefined;
+  return { kind: "monthly", on: writeMonthOn(on), ...(step > 1 ? { every: step, date: `${today.y}-01-01` } : {}) };
+}
+const dayText = (c: Day): string => `${c.y}-${String(c.m).padStart(2, "0")}-${String(c.d).padStart(2, "0")}`;
+
 // ---------------------------------------------------------------- once
 
 /** Shown on a one-time routine whose time went by without a run. */

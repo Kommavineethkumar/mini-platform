@@ -36,6 +36,33 @@ describe("bot schedule presets", () => {
     for (const [hint, form] of cases) expect([hint, parseSchedulePreset(hint)]).toEqual([hint, form]);
     for (const bad of ["Mon 9", "9", "Daily", "Daily 25:00", "Every 0 minutes", "When the build breaks", "Funday at 9", "", undefined]) expect(parseSchedulePreset(bad)).toBeUndefined();
   });
+  it("reads what comes round less often, on the days a bot counts for itself", () => {
+    const now = new Date(2026, 11, 30, 12).getTime(); // a Wednesday
+    const month = (on: string, o = {}) => ({ kind: "monthly", on, at: "09:00", ...o }), quarter = { every: 3, date: "2026-01-01" };
+    const cases: [string, unknown][] = [
+      ["First Monday of the month at 9:00", month("first monday")],
+      ["the 1st Monday of every month", month("first monday")],
+      ["Monthly on the 15th", month("15")],
+      ["On the 1st of every month at 6pm", month("1", { at: "18:00" })],
+      ["monthly on the last Friday at 4:30pm", month("last friday", { at: "16:30" })],
+      ["Last day of the month at 18:00", month("last day", { at: "18:00" })],
+      ["Monthly", month("1")],
+      ["Quarterly", month("1", quarter)],
+      ["First Monday of the quarter at 9:00", month("first monday", quarter)],
+      ["Every other month on the 5th at 18:00", month("5", { every: 2, date: "2026-01-01", at: "18:00" })],
+      ["every 6 months", month("1", { every: 6, date: "2026-01-01" })],
+      ["Every 2 weeks on Monday", { kind: "weeks", every: 2, date: "2027-01-04", at: "09:00" }],
+      ["Biweekly on Friday at 10:00", { kind: "weeks", every: 2, date: "2027-01-08", at: "10:00" }],
+      ["every other Wed at 8am", { kind: "weeks", every: 2, date: "2027-01-06", at: "08:00" }],
+      ["Every 3 weeks", { kind: "weeks", every: 3, date: "2027-01-18", at: "09:00" }],
+      ["Weekly on Friday at 16:00", { kind: "days", days: [5], at: "16:00" }],
+      ["Weekly", { kind: "days", days: [1], at: "09:00" }],
+    ];
+    for (const [hint, form] of cases) expect([hint, parseSchedulePreset(hint, now)]).toEqual([hint, form]);
+    expect(parseSchedulePreset("First Monday of the quarter at 9", now)).toMatchObject({ on: "first monday", at: "09:00" });
+    // Two days in one, months that do not come round each year, and a date a bot leaves out where Recipes does not.
+    for (const bad of ["the 1st and 15th of each month", "every 2 weeks on Monday and Thursday", "every 4 months", "every 0 weeks", "every 60 weeks", "monthly on the 31st", "monthly on Friday", "monthly on 15", "last day of the quarter", "every full moon", "Every year at 09:00"]) expect(parseSchedulePreset(bad, now), bad).toBeUndefined();
+  });
   it("defaults catch-up according to the interval", () => {
     expect(defaultCatchUp({ kind: "minutes", every: 59 })).toBe(false);
     expect(defaultCatchUp({ kind: "minutes", every: 60 })).toBe(true);

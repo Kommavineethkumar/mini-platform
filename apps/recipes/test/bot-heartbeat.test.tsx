@@ -198,3 +198,18 @@ it("saves the newly selected heartbeat chat even when Save is clicked before rep
     }));
   } finally { await act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); }
 });
+
+it("shows a suggested time it cannot read above the choice, and starts from one it can", async () => {
+  const sheet = async (schedule: string) => {
+    vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
+    const root = document.createElement("div"); document.body.append(root);
+    await act(() => render(<HeartbeatSheet bot presetChat="scout" initialSchedule={schedule} onClose={() => {}} onSaved={() => {}} />, root));
+    const out = { note: root.querySelector('[role="note"]')?.textContent, chosen: root.querySelector('[aria-label="More choices"] [aria-selected="true"]')?.textContent, next: root.querySelector(".rc-next")?.textContent ?? "" };
+    await act(() => render(null, root)); root.remove(); vi.restoreAllMocks();
+    return out;
+  };
+  expect(await sheet("Every  full moon")).toEqual({ note: "Suggested: “Every full moon”. Mini can’t set that by itself, so choose when it runs.", chosen: undefined, next: "" });
+  const quarterly = await sheet("First Monday of the quarter at 09:00");
+  expect(quarterly).toMatchObject({ note: undefined, chosen: "Monthly or yearly" });
+  expect(quarterly.next).toMatch(/Monday .*Monday .*Monday /);
+});
