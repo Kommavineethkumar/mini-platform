@@ -1992,7 +1992,7 @@
     {
       "id": "recipes.routine.update.v1",
       "title": "Change a routine",
-      "description": "Changes a routine's time, name, notices or what it is given, in place: it keeps its id and history, and what you leave out stays. Use this when the person wants a routine at another time or under another name, in place of making a new one. inputs and prompt of a routine you did not make are refused, because it runs with what the person allowed. A paused one stays paused (recipes.routine.resume.v1); to leave out only the next run use recipes.routine.skip.v1.",
+      "description": "Changes a routine's time, name, notices, whether it waits for Focus to end or what it is given, in place: it keeps its id and history, and what you leave out stays. Use this when the person wants a routine at another time or under another name, in place of making a new one. inputs and prompt of a routine you did not make are refused, because it runs with what the person allowed. A paused one stays paused (recipes.routine.resume.v1); to leave out only the next run use recipes.routine.skip.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2072,6 +2072,10 @@
           "catchUp": {
             "type": "boolean",
             "description": "Run once after waking if a scheduled run was missed."
+          },
+          "respectFocus": {
+            "type": "boolean",
+            "description": "Hold its scheduled runs while a Focus session is on and try again after it ends. Run now always runs."
           },
           "notify": {
             "type": "string",

@@ -5,7 +5,7 @@
 // `mode`, the bot it triggers, and who made it (`createdBy`), by which a run counts as the person's own. Someone who could change what
 // such a routine works on would have it do their errand with the person's yes. So:
 //
-//   anyone  who may use the action changes when it runs, its name, and what it tells the person. None of that changes what it does.
+//   anyone  who may use the action changes when it runs (and whether it waits for Focus to end), its name, and what it tells the person. None of that changes what it does.
 //   inputs, prompt   only the person, or the agent or app that made the routine, as with resuming one. When its maker changes them, a
 //           chat's mode goes back to Ask at most, which is where their own new routine would start: a looser one was the person's yes to
 //           the words that were there. `allow` stays, because it only narrows a recipe's list (empty: all of it), so clearing it widens.
@@ -28,14 +28,14 @@ import { overProblem } from "./once";
 import { type ExpectedRoutine, KEPT_DAYS, type RecipesUndo, keptExpired, routineName, standsAt } from "./undo";
 
 export type RoutineUpdateInput = Pick<RoutineCreateInput,
-  "label" | "inputs" | "prompt" | "every" | "daily" | "days" | "weekdays" | "monthly" | "months" | "weeks" | "from" | "once" | "at" | "cron" | "timeZone" | "tzOffsetMinutes" | "catchUp" | "notify" | "cooldownSec">
+  "label" | "inputs" | "prompt" | "every" | "daily" | "days" | "weekdays" | "monthly" | "months" | "weeks" | "from" | "once" | "at" | "cron" | "timeZone" | "tzOffsetMinutes" | "catchUp" | "respectFocus" | "notify" | "cooldownSec">
   & { id: string; expectedRoutine?: ExpectedRoutine };
 
 const fail = (code: string, message: string, id?: string) => Object.assign(new Error(message), { code, ...(id ? { detail: { routine: id } } : {}) });
 const bad = (message: string) => fail("invalid_input", message);
 
 const TIMES = ["every", "daily", "days", "weekdays", "monthly", "months", "weeks", "from", "once", "at", "cron"] as const;
-export const FIELDS: ReadonlySet<string> = new Set([...TIMES, "id", "expectedRoutine", "label", "inputs", "prompt", "timeZone", "tzOffsetMinutes", "catchUp", "notify", "cooldownSec"]);
+export const FIELDS: ReadonlySet<string> = new Set([...TIMES, "id", "expectedRoutine", "label", "inputs", "prompt", "timeZone", "tzOffsetMinutes", "catchUp", "respectFocus", "notify", "cooldownSec"]);
 const NOTIFY: ReadonlySet<unknown> = new Set(["toast", "island", "when-needed", "none"]);
 const PROMPT_MAX = 8000;
 const FROM = "from goes with weeks, or with months above 1.", MONTHS = "months goes with monthly, on a routine that runs on a day of the month.";
@@ -153,6 +153,11 @@ export function updated(r: Routine, input: RoutineUpdateInput, o: { who: Creator
     if (r.schedule.kind === "event") throw bad("This routine has no times it could miss, so there is nothing to catch up on.");
     next.catchUp = a.catchUp;
   }
+  if (a.respectFocus !== undefined) {
+    if (typeof a.respectFocus !== "boolean") throw bad("respectFocus is true or false.");
+    if (r.schedule.kind === "event") throw bad("This routine runs when something happens, not at a time, so it has no run to hold until Focus ends.");
+    if (a.respectFocus) next.respectFocus = true; else delete next.respectFocus; // off is kept as it always was: not there
+  }
   if (a.cooldownSec !== undefined) {
     if (typeof a.cooldownSec !== "number" || !Number.isFinite(a.cooldownSec) || a.cooldownSec < 0) throw bad("cooldownSec is a number of seconds, 0 or more.");
     if (!r.triggerOnEvent) throw bad("Only a routine that an app’s event starts has a pause between two runs.");
@@ -185,7 +190,7 @@ export function updated(r: Routine, input: RoutineUpdateInput, o: { who: Creator
 }
 
 /** Everything a change may touch, and so all that its way back puts back. */
-const TOUCHED = ["label", "notify", "schedule", "tzOffsetMinutes", "skipUntil", "catchUp", "cooldownSec", "heartbeat", "mode", "inputs"] as const satisfies readonly (keyof Routine)[];
+const TOUCHED = ["label", "notify", "schedule", "tzOffsetMinutes", "skipUntil", "catchUp", "respectFocus", "cooldownSec", "heartbeat", "mode", "inputs"] as const satisfies readonly (keyof Routine)[];
 type Touched = Pick<Routine, "label" | "notify" | "schedule" | "tzOffsetMinutes" | "inputs"> & Partial<Pick<Routine, (typeof TOUCHED)[number]>>;
 
 /** Whether the change changed anything. */
@@ -201,14 +206,16 @@ export const keptEditKey = (id: string, keptAt: number) => `${KEPT_EDIT}${id}:${
 export const KEPT_EDITS = 5;
 
 export function editKept(r: Routine, keptAt: number, by: Creator): KeptEdit {
-  return { id: r.id, was: Object.fromEntries(TOUCHED.flatMap((k) => (r[k] === undefined ? [] : [[k, r[k]]]))) as unknown as Touched, keptAt, by };
+  return { id: r.id, was: Object.fromEntries(TOUCHED.flatMap((k): [string, unknown][] => (k === "respectFocus" ? [[k, r[k] === true]] : r[k] === undefined ? [] : [[k, r[k]]]))) as unknown as Touched, keptAt, by };
 }
 
 /** The routine with what a change touched as it was; whether it is on, and what its runs left on it, stay as they are now. */
 export function editUndone(r: Routine, k: KeptEdit): Routine {
   const next = { ...r } as Record<string, unknown>;
+  // One kept before a change could touch "Wait for Focus to end" says nothing of it: then it stays as it is.
+  const { respectFocus = r.respectFocus === true, ...was } = k.was;
   for (const key of TOUCHED) delete next[key];
-  return { ...next, ...k.was } as Routine;
+  return { ...next, ...was, ...(respectFocus ? { respectFocus } : {}) } as Routine;
 }
 
 /** A routine just changed: put it back as it was before, only while it is as the change left it. */

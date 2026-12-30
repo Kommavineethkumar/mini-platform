@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
 import { type Recipe, type Routine, validateRecipe } from "../src/core";
-import { FIELDS, KEPT_EDITS, editorOf, newTimes } from "../src/routineUpdate";
+import { FIELDS, KEPT_EDITS, editUndone, editorOf, newTimes } from "../src/routineUpdate";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -102,6 +102,35 @@ describe("what is given changes and the rest stays", () => {
     expect(t.now()).toMatchObject({ label: "Morning tidy", notify: "none", inputs: { folder: "inbox", how: "by month" }, schedule: { kind: "weekdays", at: "08:30" } });
   });
 
+  it("waiting for Focus to end is turned on and off, and taken back, without telling the host anything", async () => {
+    const t = await made(), sets = () => t.caps.filter((c) => c.capability === "schedule" && c.op === "set").length, before = sets();
+    const on = await t.change({ respectFocus: true }, AGENT);
+    expect(on.routine.respectFocus).toBe(true);
+    expect(sets()).toBe(before);
+    const undo = must(on.undo);
+    await worker["recipes.routine.restore.v1"](undo.input as never, t.ctx);
+    expect(t.now()).not.toHaveProperty("respectFocus");
+    await t.change({ respectFocus: true });
+    const off = await t.change({ respectFocus: false });
+    expect(off.routine).not.toHaveProperty("respectFocus");
+    await worker["recipes.routine.restore.v1"](must(off.undo).input as never, t.ctx);
+    expect(t.now().respectFocus).toBe(true);
+    expect((await made().then((n) => n.change({ respectFocus: false }))).note).toContain("Nothing was changed");
+  });
+
+  it("a change kept before it could touch Focus leaves that as it is when it is taken back", () => {
+    const r = { id: "rt_1", label: "New", respectFocus: true, schedule: { kind: "daily", at: "09:00" } } as unknown as Routine;
+    const kept = (was: object) => editUndone(r, { id: "rt_1", keptAt: 1, by: "you", was: { label: "Old", schedule: r.schedule, ...was } as never });
+    expect(kept({})).toMatchObject({ label: "Old", respectFocus: true });
+    expect(kept({ respectFocus: false })).not.toHaveProperty("respectFocus");
+  });
+
+  it("one that runs only when something happens has nothing to hold until Focus ends", async () => {
+    const t = await made(PERSON, { daily: undefined, weekdays: undefined, timeZone: undefined, triggerOnEvent: "browser.bookmarked" });
+    expect(t.now().schedule).toEqual({ kind: "event" });
+    await expect(t.change({ respectFocus: true })).rejects.toThrow("no run to hold");
+  });
+
   it("a paused one stays paused, and says so", async () => {
     const t = await made();
     await worker["recipes.routine.pause.v1"]({ id: t.routine.id }, t.ctx);
@@ -161,6 +190,7 @@ describe("wrong input is refused in words, and nothing is written", () => {
     [{ label: "  " }, "invalid_input", "name"],
     [{ notify: "loud" }, "invalid_input", "notify"],
     [{ catchUp: "yes" }, "invalid_input", "catchUp"],
+    [{ respectFocus: "yes" }, "invalid_input", "respectFocus"],
     [{ cooldownSec: 5 }, "invalid_input", "event"],
     [{ inputs: { foldr: "x" } }, "invalid_input", "folder, how"],
     [{ inputs: { how: "by colour" } }, "invalid_input", "one of"],
