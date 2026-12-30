@@ -47,10 +47,11 @@ export const label = (s: Status): string => (s === "agreed" ? "Booked" : "Not ye
 put("src/theme.css", ".card { padding: 8px; }\n@media (max-width: 400px) {\n  .card { padding: 4px; }\n}\n");
 put("package.json", '{\n  "name": "fair",\n  "scripts": { "build": "vite build" },\n  "dependencies": {}\n}\n');
 
-const panel = (f) => f.locator(".qo.parts");
-const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [aria-selected="true"][title="${name}"]`).waitFor(); };
+const panel = (f) => f.locator(".qo.parts:not([data-exit])"); // not the picture of one that fades away
+const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [data-on="true"][title="${name}"]`).waitFor(); };
 const names = (f) => panel(f).locator(".res .n").allTextContents();
-const inSight = (f, text) => f.locator(".cm-line", { hasText: text }).first().evaluate((el) => {
+// A line far from what shows is not in the page at all.
+const inSight = async (f, text) => await f.locator(".cm-line", { hasText: text }).count() > 0 && f.locator(".cm-line", { hasText: text }).first().evaluate((el) => {
   const l = el.getBoundingClientRect(), p = document.querySelector(".qo.parts")?.getBoundingClientRect(), s = document.querySelector(".cm-scroller").getBoundingClientRect();
   return l.top >= s.top && l.bottom <= s.bottom && !(p && l.bottom > p.top && l.top < p.bottom && l.left + 60 > p.left);
 });
@@ -135,7 +136,7 @@ await page.close();
 
 await check("dark, wide", async () => {
   const d = await t.open("dev.mini.editor", { settings: { labsParts: true }, theme: "dark", w: 1100, h: 620, params: { path: "src/bookings.ts", line: 14 } });
-  await d.frame.locator(".cm-content").waitFor();
+  await d.frame.locator('.tabs [data-on="true"][title="src/bookings.ts"]').waitFor();
   await d.page.waitForTimeout(400);
   await d.page.keyboard.press("ControlOrMeta+Shift+o");
   await panel(d.frame).waitFor();
@@ -145,7 +146,7 @@ await check("dark, wide", async () => {
 });
 for (const theme of ["light", "dark"]) await check(`narrow, ${theme}: the place stays in sight above the list, at the end of the file too`, async () => {
   const d = await t.open("dev.mini.editor", { settings: { labsParts: true }, theme, w: 420, h: 620, params: { path: "handbook.md", line: 1 } });
-  await d.frame.locator(".cm-content").waitFor();
+  await d.frame.locator('.tabs [data-on="true"][title="handbook.md"]').waitFor();
   await d.page.waitForTimeout(400);
   await d.page.keyboard.press("ControlOrMeta+Shift+o");
   await panel(d.frame).waitFor();

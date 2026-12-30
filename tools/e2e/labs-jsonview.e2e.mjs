@@ -48,6 +48,7 @@ const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).
 const asOutline = (f) => f.getByRole("tab", { name: "Outline" }).click();
 const view = async (name, opts = {}) => {
   const v = await t.open(EDITOR, { settings: ON, w: 1100, h: 640, params: { path: name }, ...opts });
+  await v.frame.locator(`.tabs [data-tab="${name}"][data-on="true"]`).waitFor(); // not the file that was in front the last time
   await asOutline(v.frame);
   return v;
 };

@@ -74,7 +74,11 @@ const caretIn = async (page, f, lineText, word, nth = 0) => {
   return { x: outer.x + box.x, y: outer.y + box.y, click: () => page.mouse.click(outer.x + box.x, outer.y + box.y) };
 };
 const ON = { labsNames: true };
-const open = (path, more = {}) => t.open("dev.mini.editor", { settings: ON, w: 1100, h: 620, params: { path, line: 1 }, ...more });
+const open = async (path, more = {}) => {
+  const v = await t.open("dev.mini.editor", { settings: ON, w: 1100, h: 620, params: { path, line: 1 }, ...more });
+  await v.frame.locator(`.tabs [data-on="true"][title="${path}"]`).waitFor(); // not the file that was in front the last time
+  return v;
+};
 const ready = async (f) => { await f.locator(".cm-host .cm-content").waitFor(); await f.waitForTimeout(500); };
 const panel = (f) => f.locator(".qo.names"), card = (f) => f.locator(".ed-name-card");
 
@@ -190,12 +194,12 @@ await check("@ in Quick open finds a name of the folder; without it, files again
   await page.keyboard.press("Enter");
   await at(frame, "packages/rooms/src/book.ts", "export function bookRoom");
   await page.keyboard.press("ControlOrMeta+t");
-  await frame.locator(".name-find input").waitFor();
+  await frame.locator(".name-find:not([data-exit]) input").waitFor();
   await page.keyboard.press("Backspace");
   await frame.locator('[aria-label="Go to file"]').waitFor();
   await frame.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Go to file");
   await page.keyboard.press("Escape");
-  await frame.locator(".qo").waitFor({ state: "detached" });
+  await frame.waitForFunction(() => !document.querySelector(".qo:not([data-exit])"));
 });
 await check("F2 changes a name everywhere it means the same in the file, as one Undo step", async () => {
   await (await caretIn(page, frame, "if (!fits", "fits")).click();

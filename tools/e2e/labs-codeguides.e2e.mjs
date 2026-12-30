@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup();
-const ws = t.host.workspace, APP = "dev.mini.editor", on = { labsGuides: true };
+const ws = t.host.workspace, APP = "dev.mini.editor", on = { labsGuides: true, stickyLines: false }; // the names on top stand where the lines themselves are not kept there ("Keep what you are inside of at the top")
 mkdirSync(join(ws, "src"));
 const method = (n) => `
     def visit_${n}(self, shift, limit=${n}):
@@ -73,6 +73,7 @@ writeFileSync(join(ws, "src/long.py"), long);
 
 const open = async (path, o) => {
   const { page, frame } = await t.open(APP, { w: 1100, h: 700, params: { path }, ...o });
+  await frame.waitForSelector(`.tab[data-on="true"][title="${path}"]`); // not the file that was in front the last time
   await frame.waitForSelector(".cm-line span[class]");
   return { page, frame };
 };
@@ -145,6 +146,15 @@ try {
     assert.ok(caret >= bar - 1, `caret line at ${caret}, names end at ${bar}`);
   });
 
+  await check("as people have it, the lines themselves stay on top and the names are not said twice", async () => {
+    const { page, frame } = await open("src/rota.py", { settings: { labsGuides: true }, fresh: true });
+    await scrollTo(page, frame, 520);
+    await frame.locator(".cm-kept-line", { hasText: "class Rota" }).waitFor();
+    assert.equal(await frame.locator(".cm-around:visible").count(), 0);
+    assert.ok(await guided(frame) > 0);
+    await page.close();
+  });
+
   await check("arguments over several lines, a wrapped file and the find panel", async () => {
     await frame.click('.trow[data-path="src"]').catch(() => {});
     if (!await frame.locator('.trow[data-path="src/Basket.tsx"]').count()) await frame.click('.trow[data-path="src"]');
@@ -204,4 +214,5 @@ try {
     assert.ok(best(withIt, "key") < best(off, "key") * 1.3 + 2, "typing");
   });
 } finally { await t.close(); }
-done(t.errors);
+// CodeMirror's own word when a jump lands among wrapped lines whose height it had only guessed: it measures again in the next frame.
+done(t.errors.filter((e) => !/Measure loop restarted/.test(e)));

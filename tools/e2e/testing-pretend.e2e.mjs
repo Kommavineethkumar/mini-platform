@@ -39,7 +39,7 @@ const ask = (url, path, o = {}) => new Promise((ok) => {
 const refused = (port) => new Promise((ok) => { const s = connect(port, "127.0.0.1"); s.once("connect", () => { s.destroy(); ok(false); }); s.once("error", () => ok(true)); });
 
 // The view's token names its view, as Mini's own shell asks for it: the host lets nothing else open a port.
-const asView = (page) => page.route(`**/api/v1/apps/${APP}/token`, (route) => route.continue({ postData: JSON.stringify({ instance: "i1" }), headers: { ...route.request().headers(), "content-type": "application/json" } }));
+const asView = (page) => page.route(`**/api/v1/apps/${APP}/token`, async (route) => route.continue({ postData: JSON.stringify({ instance: await page.evaluate(() => sessionStorage.getItem("instance")) }), headers: { ...route.request().headers(), "content-type": "application/json" } }));
 const open = (o = {}) => t.open(APP, { slot: "full-page", w: 1280, h: 860, settings: LABS, onPage: (p) => void asView(p), ...o });
 const button = (f, name, exact = true) => f.getByRole("button", { name, exact });
 const toView = async (f, name = "Payments") => { await button(f, `More for ${name}`).click(); await f.getByRole("menuitem", { name: "Runs and ways to run" }).click(); await button(f, "Pretend to be this server", false).click(); };

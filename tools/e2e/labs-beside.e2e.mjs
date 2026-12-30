@@ -67,9 +67,9 @@ const middles = (frame) => frame.evaluate(() => [".cm-scroller .cm-line", ".besi
 }));
 
 try {
-  await check("switch off: Edit, Preview and Diff as before", async () => {
+  await check("switch off: Edit, Preview and Changes as before", async () => {
     const { page, frame } = await openPlan({ fresh: true });
-    assert.deepEqual(await frame.locator('[aria-label="View"] [role="tab"]').allTextContents(), ["Edit", "Preview", "Diff"]);
+    assert.deepEqual(await frame.locator('[aria-label="View"] [role="tab"]').allTextContents(), ["Edit", "Preview", "Changes"]);
     assert.equal(await frame.locator(".beside-page, .beside-bar").count(), 0);
     await page.close();
   });
@@ -173,7 +173,7 @@ try {
     await d.frame.waitForSelector(".beside-page h1");
     await d.frame.click('.cm-line:has-text("Print the stall signs")');
     await snap(d.page, "beside-dark-wide");
-    await d.frame.dblclick('.cm-line:has-text("Print the stall signs")');
+    await d.frame.dblclick('.cm-line:has-text("Print the stall signs")', { position: { x: 60, y: 10 } }); // a word, not a space between two
     await d.frame.waitForSelector(".sel-actions");
     await snap(d.page, "beside-dark-selection");
     await d.page.close();
@@ -181,7 +181,7 @@ try {
   await check("narrow: back to Edit", async () => {
     const n = await openPlan({ settings: on, w: 420 });
     await n.frame.waitForTimeout(300);
-    assert.deepEqual(await n.frame.locator('[aria-label="View"] [role="tab"]').allTextContents(), ["Edit", "Preview", "Diff"]);
+    assert.deepEqual(await n.frame.locator('[aria-label="View"] [role="tab"]').allTextContents(), ["Edit", "Preview", "Changes"]);
     assert.equal(await n.frame.locator(".beside-page").count(), 0);
     await snap(n.page, "beside-narrow");
   });

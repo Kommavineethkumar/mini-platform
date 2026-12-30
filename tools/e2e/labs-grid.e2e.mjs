@@ -35,7 +35,7 @@ put("todo.md", "# To do\n\n- Send the programme to print\n");
 
 const grid = (f) => f.locator('[role="grid"]');
 const at = (f) => f.locator(".g-cell.on");
-const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [aria-selected="true"][title="${name}"]`).waitFor(); };
+const openFile = async (f, name) => { await f.locator(`.trow[title="${name}"]`).click(); await f.locator(`.tabs [data-on="true"][title="${name}"]`).waitFor(); };
 
 await check("switch off: a .csv is text, and nothing new shows", async () => {
   const { page, frame } = await t.open("dev.mini.editor", { params: { path: "plan.csv" } });
@@ -134,10 +134,10 @@ await check("resize a column by dragging, and fit it with a double click", async
   await grip.dblclick();
   assert.ok(Math.abs((await head.boundingBox()).width - w) < 3);
 });
-await check("Diff and Edit are one press away; Edit is at the same cell", async () => {
+await check("Changes and Edit are one press away; Edit is at the same cell", async () => {
   await frame.locator('[data-v="4"] [data-c="1"]').click();
   await page.keyboard.type("Noor"); await page.keyboard.press("Enter");
-  await frame.getByRole("tab", { name: "Diff" }).click();
+  await frame.getByRole("tab", { name: "Changes" }).click();
   await frame.locator(".diff .add", { hasText: "Noor" }).waitFor();
   await frame.getByRole("tab", { name: "Edit" }).click();
   await frame.locator(".cm-activeLine", { hasText: "Sound and lights" }).waitFor();
