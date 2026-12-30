@@ -421,3 +421,69 @@ it.each([false, true])("keeps the first confirmed check-in when cleanup fails, i
   expect(root.querySelectorAll("article")).toHaveLength(1);
   expect(writes()).toHaveLength(count);
 });
+
+const SECRET = { code: "invalid_input", message: "This update contains what looks like a secret. Remove it before posting.", detail: { portalStatus: 400, code: "secret_detected" } };
+/** A Portal that turns down whatever holds the word, before it writes anything. */
+function refusing(word: string) {
+  const original = must(state.request.getMockImplementation(), "receipt transport");
+  state.request.mockImplementation((...args) => args[1] === "POST" && args[2].includes("/check-in-operations/") && args[3].body.includes(word) ? Promise.reject(SECRET) : original(...args));
+}
+
+it("lets a check-in the Portal turned down be put right and posted again", async () => {
+  transport({ committed: true });
+  refusing("sk_live");
+  await mount();
+  await draft("Rotated the key sk_live_1");
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Remove it and try again"));
+  expect(field().value).toBe("Rotated the key sk_live_1");
+  expect(root.textContent).not.toContain("waiting to be verified");
+  expect(button("Post check-in")?.disabled).toBe(false);
+  await draft("Rotated the key");
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check-in posted."));
+  expect(writes()).toHaveLength(2);
+  expect(state.store.size).toBe(0);
+});
+
+it("lets go of a check-in that was never recorded and can never be, and keeps what was written since", async () => {
+  // As an earlier Check-ins left it: held although the Portal had said no.
+  transport({ dropped: true });
+  await mount();
+  await draft("Rotated the key sk_live_1");
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Reply was lost"));
+  await draft("Rotated the key");
+  transport({ committed: true });
+  refusing("sk_live");
+  await click("Check saved check-in");
+  await vi.waitFor(() => expect(button("Discard it")).toBeDefined());
+  await click("Retry reviewed check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Remove it and try again"));
+  // Its words are nowhere else, so they stay in sight until the person lets them go.
+  expect(root.textContent).toContain("Rotated the key sk_live_1");
+  await click("Discard it");
+  await vi.waitFor(() => expect(root.textContent).toContain("The saved check-in was discarded. It was not posted."));
+  expect(field().value).toBe("Rotated the key");
+  expect(button("Post check-in")?.disabled).toBe(false);
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check-in posted."));
+  expect(writes()).toHaveLength(3);
+});
+
+it("does not let go of a saved check-in that arrived after all", async () => {
+  transport({ dropped: true });
+  await mount();
+  await draft("Late but there");
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Reply was lost"));
+  await click("Check saved check-in");
+  await vi.waitFor(() => expect(button("Discard it")).toBeDefined());
+  const [, , path, body] = must(writes()[0], "first write");
+  state.receipts.set(path, { orgId: "org1", workspaceId: "workspace1", projectId: "project1", operationId: path.split("/").at(-1), state: "recorded",
+    update: { id: "late", projectId: "project1", ...body, createdAt: 100, author: { id: "author1", name: "First Author" } } });
+  await click("Discard it");
+  await vi.waitFor(() => expect(root.textContent).toContain("Your original check-in was recorded"));
+  expect(root.querySelector("article")?.textContent).toContain("Late but there");
+  expect(writes()).toHaveLength(1);
+});

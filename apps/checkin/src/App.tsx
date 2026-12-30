@@ -96,7 +96,7 @@ import { canShareSignoffs, useSignoffs } from "./useSignoffs";
 import { followAppNames } from "@mini/sdk/appNamesNow";
 import { notShared } from "./signoffs";
 import { useOwnChoice } from "./ownChoice";
-import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
+import { checkReceipt, postReceipt, probeReceipt, receiptScope, wasRefused, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { addLocalMilestone, board, gather, guardedInvoke, isUnlistedAction, noBoardHere, key, makeDraft, type Gathered, milestones, post, readSigns, snapshot, updates, type Client, FEED_FIRST, FEED_MOST, signedIn } from "./service";
 
@@ -458,10 +458,11 @@ export function App() {
     return () => { live = false; };
   }, [getScope, mode, sharedProject]);
 
-  const checkSavedCheckin = (retry = false) => {
-    const pending = heldCheckin, revision = contextRevision.current;
-    if (!pending || posting.current || (retry && !pending.canRetry)) return;
-    if (retry) setHeldCheckin({ ...pending, canRetry: false });
+  /** What to do with a check-in whose post was never confirmed: only look, send the same one again, or let it go. The last two once it is known that it was not recorded. */
+  const checkSavedCheckin = (go: "check" | "retry" | "discard" = "check") => {
+    const pending = heldCheckin, revision = contextRevision.current, retry = go === "retry";
+    if (!pending || posting.current || (go !== "check" && !pending.canRetry)) return;
+    if (go !== "check") setHeldCheckin({ ...pending, canRetry: false });
     posting.current = true;
     void run(async () => {
       try {
@@ -483,16 +484,31 @@ export function App() {
         let sent = false;
         if (receipt.state === "not_recorded") {
           if (pending.confirmed) throw new Error("Could not check the posted check-in again. Nothing was sent.");
-          if (!retry) {
+          if (go === "check") {
             setHeldCheckin({ scope, entry, canRetry: true });
             setNotice("This check-in was not recorded. Nothing new was posted.");
+            return;
+          }
+          if (go === "discard") {
+            if (!await journal.clear(entry)) throw new Error("The saved check-in changed. Check it again.");
+            if (revision !== contextRevision.current) return;
+            setHeldCheckin(null);
+            setNotice("The saved check-in was discarded. It was not posted.");
             return;
           }
           if (entry.payload.body !== pending.entry.payload.body || entry.payload.health !== pending.entry.payload.health) {
             setHeldCheckin({ scope, entry });
             throw new Error("The saved check-in changed. Check it again before retrying.");
           }
-          receipt = await postReceipt(client, scope, entry.operation, entry.payload);
+          try { receipt = await postReceipt(client, scope, entry.operation, entry.payload); }
+          catch (e) {
+            // Turned down again: with the same words in the form there is nothing left to keep. Else they stay in sight here.
+            if (wasRefused(e) && revision === contextRevision.current) {
+              const inForm = markdown(written(currentForm.current)) === entry.payload.body, cleared = inForm && await journal.clear(entry).catch(() => false);
+              if (revision === contextRevision.current) setHeldCheckin(cleared ? null : { scope, entry, canRetry: true });
+            }
+            throw e;
+          }
           sent = true;
         }
         if (revision !== contextRevision.current || receipt.state === "not_recorded") return;
@@ -1089,7 +1105,8 @@ export function App() {
         {heldCheckin.canRetry && <>
           <p class="muted">Review the saved text before trying this same check-in again. Your new draft won't be used.</p>
           <p class="body">{heldCheckin.entry.payload.body}</p>
-          <Button disabled={busy} onClick={() => checkSavedCheckin(true)}>Retry reviewed check-in</Button>
+          <div class="actions"><Button disabled={busy} onClick={() => checkSavedCheckin("retry")}>Retry reviewed check-in</Button>
+            <Button kind="ghost" disabled={busy} onClick={() => checkSavedCheckin("discard")}>Discard it</Button></div>
         </>}
       </div>}
       {firstCheckin && personal(ctx) && <p class="muted kept-draft">{ONLY_YOU}</p>}
@@ -1141,7 +1158,11 @@ export function App() {
                 setHeldCheckin({ scope: identity, entry: saved });
                 const activeIdentity = await getScope();
                 if (!isCurrent() || activeIdentity?.author !== identity.author) return;
-                const savedReceipt = await postReceipt(client, identity, operation, payload);
+                const savedReceipt = await postReceipt(client, identity, operation, payload).catch(async e => {
+                  // Turned down for certain: its words are still in the form, to put right and post again.
+                  if (wasRefused(e) && await journal.clear(saved).catch(() => false) && isCurrent()) setHeldCheckin(null);
+                  throw e;
+                });
                 if (savedReceipt.state !== "recorded") throw new Error("The reviewed check-in was not confirmed.");
                 u = savedReceipt.update;
                 if (!isCurrent()) return;

@@ -58,3 +58,13 @@ export async function postReceipt(client: Transport, scope: ReceiptScope, operat
   }
   return r;
 }
+
+const REFUSALS = new Set(["invalid_input", "forbidden", "not_found", "conflict", "unauthenticated", "rate_limited", "capability_not_granted", "capability_not_declared", "denied_by_rule", "request_denied", "secret_detected"]);
+/**
+ * Whether a post was turned down, so that it is certain that nothing was written: the Portal read it and said no (what looks like a
+ * secret, no access any more), or this Mini did not send it. A lost or late answer, or a Portal that broke, leaves that open.
+ */
+export function wasRefused(e: unknown): boolean {
+  const x = record(e), said = record(x?.detail)?.portalStatus ?? x?.status;
+  return typeof said === "number" ? said >= 400 && said < 500 && said !== 408 : typeof x?.code === "string" && REFUSALS.has(x.code);
+}

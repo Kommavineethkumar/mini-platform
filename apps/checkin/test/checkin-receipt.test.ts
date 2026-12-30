@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkReceipt, postReceipt, probeReceipt, receiptScope, type CheckinPayload } from "../src/checkinReceipt";
+import { checkReceipt, postReceipt, probeReceipt, receiptScope, wasRefused, type CheckinPayload } from "../src/checkinReceipt";
 import type { Client } from "../src/service";
 
 const operation = "fixture-operation-0001";
@@ -62,5 +62,12 @@ describe("exact project check-in receipts", () => {
   it("does not accept a response that confirms different text", async () => {
     const { client } = fixture({ ...ref, state: "recorded", update: { ...update, body: "Other text" } });
     await expect(postReceipt(client, scope, operation, payload)).rejects.toThrow("did not confirm");
+  });
+});
+
+describe("whether a post was turned down for certain", () => {
+  it("says so when the Portal or this Mini refused it, and never after a lost or broken answer", () => {
+    for (const e of [{ code: "invalid_input", detail: { portalStatus: 400 } }, { code: "forbidden", status: 403 }, { code: "upstream_error", detail: { portalStatus: 413 } }, { code: "rate_limited" }]) expect(wasRefused(e)).toBe(true);
+    for (const e of [new Error("Reply was lost"), { code: "network_error" }, { code: "timeout", status: 504 }, { code: "upstream_error", detail: { portalStatus: 502 } }, { code: "timeout", detail: { portalStatus: 408 } }, null]) expect(wasRefused(e)).toBe(false);
   });
 });
