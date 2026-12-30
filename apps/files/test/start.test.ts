@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { tellOwn } from "../src/newhere/own";
 import { Count, holdsFor, OLD_MS, FRESH_MS, type CountIo } from "../src/start/count";
-import { byDay, countedOf, findFolders, firstCells, firstLines, headline, joinPins, moveTo, NO_TRAIL, readCounted, readPins, readPrefs, stopName, sumKinds, togglePart, topOf, totalWords, visit, widths, without, type Fact, type Stop } from "../src/start/model";
+import { byDay, countedOf, findFolders, firstCells, firstLines, headline, joinPins, moveTo, NO_TRAIL, readCounted, readPins, readPrefs, stopName, sumKinds, togglePart, topOf, totalWords, visit, widths, withTop, without, type Fact, type Stop } from "../src/start/model";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -58,6 +58,12 @@ describe("go to folder", () => {
   it("shows what was visited lately before anything is typed, and says where the letters stand", () => {
     expect(names("", ["Home/Contacts"])).toEqual(["Home/Contacts"]);
     expect(findFolders(folders, "stu con")[0]?.marks).toEqual([[0, 3], [7, 10]]);
+  });
+  it("leads to the top of the workspace: under what was visited, and by its name", () => {
+    const paths = (typed: string) => withTop(findFolders(folders, typed, ["Studio"]), typed).map((f) => f.path);
+    expect(paths("")).toEqual(["Studio", ""]);
+    expect(paths("Work")).toEqual([""]);
+    expect(paths("stu con")).not.toContain("");
   });
 });
 

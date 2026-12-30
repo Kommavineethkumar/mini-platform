@@ -205,6 +205,12 @@ export function findFolders(folders: Iterable<string>, typed: string, lately: re
   return hits.sort((a, b) => a.score - b.score || byName.compare(a.path, b.path)).slice(0, most).map(({ path, marks }) => ({ path, marks }));
 }
 
+/** The top of the workspace is a place to go to as well: last under what was visited, and when its name is typed. */
+export function withTop(found: Found[], typed: string): Found[] {
+  const word = fold(typed.trim());
+  return !word || "workspace".startsWith(word) ? [...found, { path: "", marks: [] }] : found;
+}
+
 // ---------------------------------------------------------------- small previews
 
 /** The beginning of a text as it stands on a small page: headings, a few lines, no marks of the notation. */
