@@ -8,12 +8,15 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ link: undefined as unknown }));
+const mocks = vi.hoisted(() => ({ link: undefined as unknown, note: undefined as unknown, told: [] as ((e: unknown) => void)[] }));
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
-  return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link : Reflect.get(t, k)) }) };
+  return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "link" ? mocks.link
+    : k === "on" ? (_: string, cb: (e: unknown) => void) => { mocks.told.push(cb); return () => { mocks.told = mocks.told.filter((x) => x !== cb); }; }
+    : k === "kv" ? { get: async () => mocks.note } : Reflect.get(t, k)) }) };
 });
 import { createCollabRoom, parseGlanceState, parseWorkGlance, WORK_GLANCE_WATCH_MS, type CollabHost, type CollabRoomOptions, type MiniCollab, type MiniLink, type ProvideOptions } from "@mini/sdk";
+import { BOX_KEY } from "../src/box";
 import { cardIdOf } from "../src/cardsLink";
 import { GlanceServer, liveWindowLab, sessionGlance, useServeSessionGlance } from "../src/glanceLink";
 import { roomOf, validItem, type Item, type SessionInfo } from "../src/model";
@@ -148,6 +151,19 @@ describe("GlanceServer", () => {
     expect(f.closed.length).toBe(opened + 1);
     expect(server.glances()).toEqual([]);
     server.close();
+  });
+
+  it("a card that the Agent or the widget adds lands in the window, though no screen here has the session", async () => {
+    const f = await seeded(), l = fakeLink();
+    const server = new GlanceServer(() => ({ collab: f.collab, listed: (s) => LISTED[s] }), l.link);
+    const last = () => parseGlanceState(l.served.get("work.glance.creative")?.published.at(-1))?.[0]?.cards;
+    await l.call("watch", { sessions: ["s1"] });
+    await vi.waitFor(() => expect(last()).toBe(3));
+    mocks.note = { at: Date.now(), writes: [{ room: roomOf("s1"), id: "w1", value: card("A green door", 60) }] };
+    for (const cb of mocks.told) cb({ key: BOX_KEY });
+    await vi.waitFor(() => expect(last()).toBe(4));
+    server.close();
+    expect(mocks.told).toEqual([]);
   });
 
   it("a session open on a screen here is read from that room, with who is there", async () => {

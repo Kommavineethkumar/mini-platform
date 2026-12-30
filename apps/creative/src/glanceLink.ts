@@ -13,6 +13,7 @@
 // draft, a stack, or a card an app wrote. Only a session listed in this workspace.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fitWorkGlance, glanceState, mini, serveWorkGlance, workHereOf, WORK_GLANCE_LIMITS, WORK_GLANCE_WATCH_MS, type CollabRoom, type LinkProvider, type MiniCollab, type MiniLink, type WorkGlance } from "@mini/sdk";
+import { followBox } from "./boxHere";
 import { cardIdOf } from "./cardsLink";
 import { boardOf, roomOf, validItem, type Entry, type Item, type SessionInfo } from "./model";
 import { openRoomEntries, openRoomOf, roomSettled } from "./trail";
@@ -141,7 +142,9 @@ export class GlanceServer {
       entry.room = room;
       const offChange = room.subscribe("change", () => this.soon());
       const offStatus = room.subscribe("status", () => this.soon());
-      entry.off = () => { offChange(); offStatus(); };
+      // What the Agent or the widget writes goes straight to the store: this room is told of it as one on screen is.
+      const offBox = followBox(roomOf(session), () => (entry.room === room ? room : null));
+      entry.off = () => { offChange(); offStatus(); offBox(); };
     } catch {
       /* unreadable: the window keeps what it had */
     } finally {
