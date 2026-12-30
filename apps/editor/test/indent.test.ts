@@ -1,6 +1,6 @@
 // How a file is indented, read from real-looking files; what `.editorconfig` says; and turning one kind into another.
 import { expect, it } from "vitest";
-import { endingsForSave } from "../src/grid/eol";
+import { endingsForSave, keepLineEndings } from "../src/grid/eol";
 import { convertIndent, type LineChange } from "../src/indent/convert";
 import { defaultIndent, detectIndent, type Indent, indentLabel } from "../src/indent/detect";
 import { globToRegExp, indentByRules, parseEditorConfig, rulesFor, tidyForSave } from "../src/indent/editorconfig";
@@ -179,4 +179,16 @@ it("a long file is read in an instant", () => {
   const long = `class A:\n${"    def f(self):\n        return 1\n\n".repeat(20_000)}`, t = worked();
   expect(detectIndent(long, "python")).toEqual(four);
   expect(worked() - t).toBeLessThan(60);
+});
+
+it("never joins a lone carriage return with the line break after it, so an empty line stays", () => {
+  expect(endingsForSave("10%\r20%\ndone\n", "10%\n\n20%\ndone\n")).toBe("10%\r\r\n20%\ndone\n");
+  const plain = (s: string) => s.replace(/\r\n?/g, "\n"), L = ["", "a", '"', 'x"y"', ","], E = ["\n", "\r\n", "\r"];
+  let seed = 3;
+  const pick = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 7) % n; };
+  const some = (ends: string[]) => Array.from({ length: pick(7) }, () => `${L[pick(L.length)]}${ends[pick(ends.length)]}`).join("") + L[pick(L.length)];
+  for (let i = 0; i < 5000; i++) {
+    const disk = some(E), next = some(["\n"]);
+    for (const out of [endingsForSave(disk, next), keepLineEndings(disk, next)]) expect(plain(out), JSON.stringify([disk, next])).toBe(next);
+  }
 });

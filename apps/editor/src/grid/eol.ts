@@ -39,7 +39,9 @@ export function keepLineEndings(disk: string, next: string, table = true): strin
     if (i === b - 1) break;
     // The change can start or end in the middle of a line, so the line at each edge keeps its own ending too.
     const own = i <= head && i < a - 1 ? was.end[i] : b - 1 - i <= tail && a - 1 - (b - 1 - i) >= 0 ? was.end[a - 1 - (b - 1 - i)] : undefined;
-    out += own || (now.inside[i] ? inner : row);
+    const end = own || (now.inside[i] ? inner : row);
+    // An empty line after a lone "\r": its "\n" would join that one, and the line would be gone.
+    out += end === "\n" && out.endsWith("\r") ? "\r\n" : end;
   }
   return out;
 }
