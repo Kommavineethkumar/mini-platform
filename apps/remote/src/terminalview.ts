@@ -116,7 +116,8 @@ export type ViewState =
   | { phase: "asking" }
   /** Asked; the computer has not answered yet. */
   | { phase: "waiting"; attachId: string }
-  | { phase: "live"; attachId: string; write: boolean; maxSeconds: number }
+  /** `missed`: the last keys did not get through. */
+  | { phase: "live"; attachId: string; write: boolean; maxSeconds: number; missed?: true }
   | { phase: "denied" | "expired" | "unpaired" | "error"; message: string }
   /** The view ended: the shell exited, the time ran out, the connection dropped or the person closed it. Ask again to see it again. */
   | { phase: "ended"; reason: string; code?: number | null };
@@ -130,7 +131,7 @@ export interface ViewHandlers {
 export interface TerminalView {
   /** Ask for the terminal and follow the answer. Resolves when the view is over. */
   run(terminalId: string, write: boolean): Promise<void>;
-  /** Type into the view; false when it is view-only or not live. */
+  /** Type into the view, after what was typed before. False when it is view-only or not live, or did not get through. */
   send(data: string): Promise<boolean>;
   resize(cols: number, rows: number): Promise<void>;
   close(): void;
@@ -143,6 +144,20 @@ const sleepFor = (ms: number, signal: AbortSignal) => new Promise<void>((resolve
   signal.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true });
 });
 
+/** The most the computer takes at once, in bytes (`INPUT_MAX` in crates/mini-host/src/remote/pty.rs). */
+export const INPUT_MAX = 4096;
+/** As much of the front of `text` as the computer takes at once, never part of a character. */
+function firstPart(text: string): string {
+  let bytes = 0, end = 0;
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (bytes > INPUT_MAX) break;
+    end += ch.length;
+  }
+  return text.slice(0, end);
+}
+
 /** The ask-and-wait flow, the stream reader and the send path, as one small state machine. */
 export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: ViewOptions = {}): TerminalView {
   const pollMs = opts.pollMs ?? 1500;
@@ -150,7 +165,25 @@ export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: Vi
   const waitMs = opts.waitMs ?? 5 * 60_000;
   const sleep = opts.sleep ?? sleepFor;
   let ctl: AbortController | null = null;
-  let live: { attachId: string; write: boolean } | null = null;
+  let live: Extract<ViewState, { phase: "live" }> | null = null;
+  // Keys go one request after another, with what is typed meanwhile in the next: sent side by side they could overtake each other.
+  let typed = "", typing: Promise<boolean> | null = null;
+  const type = async (to: NonNullable<typeof live>): Promise<boolean> => {
+    try {
+      while (typed) {
+        const part = firstPart(typed);
+        typed = typed.slice(part.length);
+        await link.input(to.attachId, part);
+        if (live?.attachId === to.attachId && live.missed) { const { missed: _m, ...ok } = live; live = ok; h.state(live); }
+      }
+      return true;
+    } catch {
+      // What was typed behind it would mean something else without it.
+      typed = "";
+      if (live?.attachId === to.attachId) { live = { ...live, missed: true }; h.state(live); }
+      return false;
+    } finally { typing = null; }
+  };
 
   const fail = (e: unknown): void => {
     if (e instanceof TerminalError) {
@@ -196,7 +229,9 @@ export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: Vi
     },
     async send(data) {
       if (!live?.write || !data) return false;
-      try { await link.input(live.attachId, data); return true; } catch { return false; }
+      typed += data;
+      typing ??= type(live);
+      return typing;
     },
     async resize(cols, rows) {
       if (!live?.write) return;
@@ -223,8 +258,8 @@ export function createTerminalView(link: TerminalLink, h: ViewHandlers, opts: Vi
           let data: unknown = null;
           if (f.event !== "out") { try { data = JSON.parse(f.data); } catch { data = null; } }
           if (f.event === "hello" && isObj(data)) {
-            live = { attachId, write: data.write === true };
-            h.state({ phase: "live", attachId, write: data.write === true, maxSeconds: typeof data.maxSeconds === "number" ? data.maxSeconds : 0 });
+            live = { phase: "live", attachId, write: data.write === true, maxSeconds: typeof data.maxSeconds === "number" ? data.maxSeconds : 0 };
+            h.state(live);
           } else if (f.event === "out") {
             try { h.output(decodeBase64(f.data), false); } catch { /* a damaged frame is skipped */ }
           } else if (f.event === "reset") h.output(new Uint8Array(0), true);
@@ -247,6 +282,7 @@ export function viewMessage(s: ViewState): string {
     case "expired": return "Your computer did not answer in time. Ask again.";
     case "unpaired": return "This phone is no longer connected.";
     case "error": return s.message;
+    case "live": return s.missed ? "What you typed did not reach your computer. Look at the screen, then type it again." : "";
     case "ended":
       return s.reason === "exited" ? (s.code === 0 || s.code == null ? "The shell ended." : `The shell ended (exit ${s.code}).`)
         : s.reason === "limit" ? "The view reached its time limit. Ask again to keep watching."
