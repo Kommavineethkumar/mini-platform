@@ -49,6 +49,19 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
+describe("two windows at once", () => {
+  it("a sign-in here stays when another window writes the list in the same moment", async () => {
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b), read = kv.get;
+    kv.compareExchange = async (k, was, next) => { if (!same(kv.m.get(k), was)) return false; await kv.set(k, next); return true; };
+    let once = true;
+    // The other window notes a sign-in of its own right after this one read the list.
+    kv.get = async <T,>(k: string) => { const v = await read<T>(k); if (k === SIGNED_IN_KV_KEY && once) { once = false; await kv.set(k, { v: 1, sites: [{ host: "club.example", at: Date.now() }] }); } return v; };
+    expect(await L.noteSignedIn("t1", "news.example")).toBe("news.example");
+    expect(stored()?.sort()).toEqual(["club.example", "news.example"]);
+    expect(L.neverHosts.value).toEqual(expect.arrayContaining(["club.example", "news.example"]));
+  });
+});
+
 describe("signing in through Mini", () => {
   it("puts the site on the list, forgets what was kept of it with its chip, and keeps nothing more of it", async () => {
     await L.snapshots().record({ url: "https://live.news.example/a", text: "kept before" });

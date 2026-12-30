@@ -6,7 +6,7 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import { MIN_WORDS, NEVER_KV_KEY, normalisePageUrl, siteOf, wordCount } from "./core/lookAgain";
 import { LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
 import { HISTORY_CLEARED_COMMAND, clearedVerdict, readHistoryCleared, tieVerdict, visitBook, visitFor, type HistoryCleared, type VisitBook } from "./core/lookAgainHistoryTie";
-import { readSignedInList, signedInEntryFor, signedInSiteOf, touchSignedIn, withSignedIn, withoutSignedIn, type SignedInSite } from "./core/lookAgainSignedIn";
+import { changeSignedIn, signedInEntryFor, signedInSiteOf, touchSignedIn, withSignedIn, withoutSignedIn, type SignedInSite } from "./core/lookAgainSignedIn";
 import { pagesHolding, passageFor, readQuery, type Listed, type Passage } from "./core/pageWords";
 import { PAGE_SIGNS_SCRIPT, addressLeftOut, readSigns, responseLeftOut, signsLeftOut, type LeftOut } from "./core/pageWordsKeep";
 import { WORDS_PREFIX, createPageWordsStore, type KeptPageText, type KeptRow, type PageWordsStore, type WordsKv } from "./core/pageWordsStore";
@@ -49,12 +49,10 @@ const tabOf = (id: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id
 
 const mine = signal<SignedInSite[]>([]);
 let saving: Promise<void> = Promise.resolve();
-/** Read the list, and write what `fn` makes of it. One at a time. */
+/** Read the list, and write what `fn` makes of it, over what another window may have written. One at a time. */
 function saveSignedIn(fn: (list: SignedInSite[], now: number) => SignedInSite[] | null): Promise<void> {
   const run = saving.then(async () => {
-    const now = Date.now(), list = readSignedInList(await mini.kv.get<unknown>(SIGNED_IN_KEY), now), next = fn(list, now);
-    if (next && pageWordsOn.peek()) await mini.kv.set(SIGNED_IN_KEY, { v: 1, sites: next });
-    mine.value = next ?? list;
+    mine.value = await changeSignedIn(mini.kv, SIGNED_IN_KEY, () => pageWordsOn.peek(), fn);
   });
   saving = run.catch(() => {});
   return run;

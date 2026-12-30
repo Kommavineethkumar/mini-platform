@@ -93,3 +93,22 @@ export function touchSignedIn(list: readonly SignedInSite[], host: string, now: 
   if (!e || now - e.at < SIGNED_IN_TOUCH_MS) return null;
   return withSignedIn(list, e.host, now, e.by);
 }
+
+/** Where a list is kept: `compareExchange` answers undefined in a host that does not know it. */
+export interface SignedInKv { get<T = unknown>(key: string): Promise<T | undefined>; set(key: string, value: unknown): Promise<void>; compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean | undefined> }
+/**
+ * Change the list stored at `key` over what another window may have stored since. `fn` answers null to change nothing, and nothing is
+ * written once `may` says no. Answers the list as it is from now on.
+ */
+export async function changeSignedIn(kv: SignedInKv, key: string, may: () => boolean, fn: (sites: SignedInSite[], now: number) => SignedInSite[] | null): Promise<SignedInSite[]> {
+  for (let attempt = 0; ; attempt++) {
+    const now = Date.now(), raw = await kv.get<unknown>(key), stored = readSignedInList(raw, now), next = fn(stored, now);
+    if (!next) return stored;
+    if (!may()) return next;
+    const value: SignedInList = { v: 1, sites: next }, swapped = await kv.compareExchange?.(key, raw, value);
+    // The list keeps pages out, so after a few tries this sign-in is written whatever else changed.
+    if (swapped === false && attempt < 3) continue;
+    if (!swapped) await kv.set(key, value);
+    return next;
+  }
+}

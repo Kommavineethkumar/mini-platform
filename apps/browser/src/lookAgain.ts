@@ -39,8 +39,8 @@ import { rewritePairs } from "./core/lookAgainBefore";
 import { gapStops, type GapStop } from "./core/lookAgainGaps";
 import { extractFromHtml } from "./core/reader";
 import {
-  SIGNED_IN_KV_KEY, readSignedInList, signedInEntryFor, signedInSiteOf, touchSignedIn, withSignedIn, withoutSignedIn,
-  type SignedInList, type SignedInSite,
+  SIGNED_IN_KV_KEY, changeSignedIn, readSignedInList, signedInEntryFor, signedInSiteOf, touchSignedIn, withSignedIn, withoutSignedIn,
+  type SignedInSite,
 } from "./core/lookAgainSignedIn";
 import type { ReturnState } from "./core/lookAgainPlace";
 import { KV, type Tab } from "./core/types";
@@ -126,18 +126,12 @@ function saveNeverList(fn: (hosts: string[]) => string[]): Promise<string[]> {
   return work;
 }
 
-/** One change to the signed-in list at a time from this view; each reads the list as stored, so other views' changes count. */
+/** One change to the signed-in list at a time from this view, each over the list as stored, so other views' changes count. */
 let signedSerial: Promise<unknown> = Promise.resolve();
 function saveSignedIn(fn: (sites: SignedInSite[], now: number) => SignedInSite[] | null): Promise<SignedInSite[]> {
   const run = signedSerial.then(async () => {
-    const now = Date.now();
-    const stored = readSignedInList(await kvNow().get<unknown>(SIGNED_IN_KV_KEY), now);
-    const next = fn(stored, now);
-    if (next && lookAgainOn.peek()) {
-      const value: SignedInList = { v: 1, sites: next };
-      await kvNow().set(SIGNED_IN_KV_KEY, value);
-    }
-    signedInSites.value = lookAgainOn.peek() ? next ?? stored : [];
+    const list = await changeSignedIn(kvNow(), SIGNED_IN_KV_KEY, () => lookAgainOn.peek(), fn);
+    signedInSites.value = lookAgainOn.peek() ? list : [];
     publishNever();
     return signedInSites.peek();
   });

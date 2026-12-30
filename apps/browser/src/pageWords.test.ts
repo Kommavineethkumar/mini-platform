@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tab } from "./core/types";
 
 const store = new Map<string, unknown>();
+/** What another window does right after something was read here. */
+let afterRead: ((key: string) => void) | null = null;
 const heard = new Map<string, (x: unknown) => void>();
 const copy = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T);
 vi.mock("./mini", async (real) => {
@@ -13,9 +15,9 @@ vi.mock("./mini", async (real) => {
   const mine: Record<string, unknown> = {
     context: { workspace: "w" }, on: (e: string, fn: (x: unknown) => void) => { heard.set(e, fn); return () => heard.delete(e); },
     kv: {
-      get: async (k: string) => copy(store.get(k)), set: async (k: string, v: unknown) => { store.set(k, copy(v)); }, delete: async (k: string) => { store.delete(k); },
+      get: async (k: string) => { const v = copy(store.get(k)); afterRead?.(k); return v; }, set: async (k: string, v: unknown) => { store.set(k, copy(v)); }, delete: async (k: string) => { store.delete(k); },
       deleteMany: async (ks: string[]) => { for (const k of ks) store.delete(k); }, list: async (p: string) => [...store.keys()].filter((k) => k.startsWith(p)),
-      compareExchange: async (k: string, _a: unknown, b: unknown) => { store.set(k, copy(b)); return true; },
+      compareExchange: async (k: string, a: unknown, b: unknown) => { if (JSON.stringify(store.get(k)) !== JSON.stringify(a)) return false; store.set(k, copy(b)); return true; },
     },
     cap: async (_c: string, op: string, a: { prefix: string }) => op === "getPrefix" ? { entries: [...store].filter(([k]) => k.startsWith(a.prefix)).map(([key, value]) => ({ key, value: copy(value) })) } : {},
   };
@@ -151,6 +153,12 @@ describe("what the person says goes", () => {
     during = () => { store.set("browser.lookAgainNever", { v: 1, hosts: ["news.example"] }); };
     await go(10_500);
     expect(rows("p")).toBe(0);
+  });
+  it("a sign-in here is kept beside one that another window notes in the same moment", async () => {
+    const KEY = "browser.pageWordsSignedIn", there = { v: 1, sites: [{ host: "club.example", at: Date.now() }] };
+    afterRead = (k) => { if (k === KEY) { afterRead = null; store.set(KEY, there); } };
+    signedInThrough("t1", "news.example"); await go(10);
+    expect((store.get(KEY) as typeof there).sites.map((x) => x.host).sort()).toEqual(["club.example", "news.example"]);
   });
   it.each([["through Mini", signedInThrough], ["on the page's own form", signedInOnPage]])("a site signed in to %s is let go and kept out; a private tab's sign-in says nothing", async (_n, signIn) => {
     await go(10_500);
