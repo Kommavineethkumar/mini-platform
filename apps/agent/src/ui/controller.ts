@@ -10418,6 +10418,8 @@ export class Controller {
       await this.fillFromKept(op, id);
       return;
     }
+    if (await this.moveFailedSend(id, q)) return;
+    // Storage could not take the copy apart safely: it goes into the composer and stays saved where it is.
     // A large message was saved without its images (see `send`): those have to be attached again.
     const kept = (q.attachments ?? []).filter((a) => a.kind !== "image" || !!a.data);
     const lost = (q.attachments?.length ?? 0) - kept.length;
@@ -10427,6 +10429,37 @@ export class Controller {
       prefill: { text: q.text, n: (this.state.prefill?.n ?? 0) + 1 },
       ...(lost ? { info: `${lost === 1 ? "An image was" : `${lost} images were`} too large to keep with the saved copy. Attach ${lost === 1 ? "it" : "them"} again before sending.` } : {}),
     });
+  }
+
+  /**
+   * Put chat `id`'s message that did not go through, `q`, back in its composer. Its copy is saved under Unsent messages
+   * first, then taken from where it was, then put in the composer from there: saved at every moment, and never in the way of
+   * the next message once it is in the box. False, with nothing changed, when storage could not take the first copy.
+   */
+  private async moveFailedSend(id: string, q: Queued): Promise<boolean> {
+    const sess = this.session, shown = () => this.state.conv?.id === id && this.session === sess;
+    const rec = this.newKeptId(), kv = this.platform.store;
+    const undo = () => this.unsent.discard(rec).catch(() => undefined);
+    if (!(await this.unsent.keep(rec, { kind: "failed", text: q.text, attachments: q.attachments ?? [], fromConv: id, reviewedModelRoute: q.reviewedModelRoute }))) {
+      await undo();
+      return false;
+    }
+    let taken = false;
+    try {
+      const saved = await kv.get<Queued>(K.failedSend(id));
+      taken = saved?.id === q.id && saved.text === q.text && !!(await kv.compareExchange?.(K.failedSend(id), saved, undefined));
+    } catch (e) {
+      await undo();
+      if (shown()) this.set({ error: `Could not put that message back: ${errMessage(e)}` });
+      return true;
+    }
+    this.chatCache.delete(id);
+    if (!taken) await undo();
+    else sess.clearFailure();
+    if (!shown()) return true;
+    this.set({ failedSend: undefined, ...(taken ? {} : { error: "That message was already put back or deleted in another window." }), ...(taken && q.interactionMode ? { interactionMode: q.interactionMode } : {}) });
+    if (taken) await this.fillFromKept(rec, id);
+    return true;
   }
 
   /**
@@ -10588,6 +10621,7 @@ export class Controller {
         if (changed) this.set({ error: "That message changed in the meantime (a run may have taken it), so it was not cleared. Check it again." });
       } else {
         await this.platform.store.delete?.(K.failedSend(id));
+        this.chatCache.delete(id);
         sess.clearFailure();
         if (shown()) this.set({ failedSend: undefined });
       }

@@ -117,3 +117,52 @@ it("words this window set aside and put back again can be sent", async () => {
   await c.session.idle();
   expect(requests).toHaveLength(1);
 });
+
+/** A chat whose message `text` was refused, because another window's run had just started in it. */
+async function refused(text: string) {
+  const v = await chat();
+  const conv = v.kv.get(`conv:${v.id}`) as object;
+  v.kv.set(`conv:${v.id}`, { ...conv, lastStatus: "running", lastRunId: "run_other", executionOwner: { runId: "run_other", ownerId: "other", generation: 1 } });
+  await v.c.send(text, { fromDraft: true });
+  await v.c.session.idle();
+  v.kv.set(`conv:${v.id}`, conv);
+  expect(v.c.state.failedSend?.text).toBe(text);
+  return v;
+}
+
+it("a message that did not go through can be put back and sent, once", async () => {
+  const { c, kv, requests, id } = await refused("Book a table");
+  await c.restoreFailedSend("");
+  expect(c.state.prefill?.text).toBe("Book a table");
+  // The words are saved as the chat's own unsent ones, and the copy that stood in the way is gone.
+  expect(c.state.failedSend).toBeUndefined();
+  expect(kv.get(`failed-send:${id}`)).toBeUndefined();
+  await c.flushDrafts();
+  expect(kv.get(`draft:${id}`)).toBe("Book a table");
+  expect({ sent: await c.send("Book a table", { fromDraft: true }), error: c.state.error }).toEqual({ sent: true, error: undefined });
+  await c.session.idle();
+  await wait();
+  expect(requests).toHaveLength(2);
+  await c.flushDrafts();
+  expect(kept(kv)).toEqual([]);
+});
+
+it("two windows that put the same message back get it once", async () => {
+  const a = await refused("Book a table");
+  const b = await view(a.kv);
+  await b.c.open(a.id);
+  expect(b.c.state.failedSend?.text).toBe("Book a table");
+  await Promise.all([a.c.restoreFailedSend(""), b.c.restoreFailedSend("")]);
+  expect([a.c, b.c].filter((c) => c.state.prefill?.text === "Book a table")).toHaveLength(1);
+  expect([a.c, b.c].filter((c) => c.state.failedSend)).toHaveLength(0);
+});
+
+it("a deleted copy of a message that did not go through stays deleted when the chat is opened again", async () => {
+  const { kv, id } = await refused("Book a table");
+  const { c } = await view(kv);
+  await c.open(id);
+  await c.discardFailedSend();
+  c.newChat();
+  await c.open(id);
+  expect(c.state.failedSend).toBeUndefined();
+});
