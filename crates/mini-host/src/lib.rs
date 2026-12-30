@@ -424,7 +424,7 @@ impl HostBuilder {
             model_discovery_targets: self.model_discovery_targets,
             detect_agents: self.detect_agents,
             port: AtomicU16::new(0),
-            app_file_grants: Default::default(),
+            app_file_grants: Mutex::new(crate::grants::Grants::for_windows()),
             dev: self.dev,
             role: self.role.clone(),
             desktop_capabilities: Default::default(),
@@ -513,6 +513,12 @@ impl HostBuilder {
         let recovered = apps::migrate::recover(&state);
         if !recovered.is_empty() {
             tracing::warn!(apps = ?recovered, "put back the data of updates that were moving it when Mini stopped");
+        }
+        apps::sweep_half_unpacked(&state.packages_dir());
+        match state.store.apps_unreadable() {
+            Ok(ids) if ids.is_empty() => {}
+            Ok(ids) => tracing::error!(apps = ?ids, "the records of these apps cannot be read, so Mini runs without them; their data is kept"),
+            Err(e) => tracing::error!(error = %e.message, "could not check the records of the apps"),
         }
         let refreshed = apps::refresh_bundled_installs(&state);
         if !refreshed.is_empty() {
@@ -1131,7 +1137,7 @@ pub fn inspect_offline_profile(profile: &std::path::Path) -> (bool, serde_json::
     if !db.is_file() {
         return (false, Value::Null, Value::Null, Value::Null);
     }
-    let Ok(store) = mini_store::Store::open_protected(&db) else {
+    let Ok(store) = mini_store::Store::look(&db) else {
         return (true, Value::Null, Value::Null, Value::Null);
     };
     let apps = store.app_list().ok().and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null);

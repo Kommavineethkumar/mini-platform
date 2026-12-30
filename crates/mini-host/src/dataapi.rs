@@ -61,7 +61,13 @@ fn passphrase_of(b: &Value) -> Result<String, ApiError> {
 }
 
 /// After a key becomes available: sealing of legacy data, the daily sweep.
-fn after_unlock(s: &S) {
+async fn after_unlock(s: &S) {
+    // An update that was moving an app's data when Mini stopped is undone before anything is told that the data can be read.
+    let st = s.clone();
+    let recovered = tokio::task::spawn_blocking(move || crate::apps::migrate::recover_after_unlock(&st)).await.unwrap_or_default();
+    if !recovered.is_empty() {
+        tracing::warn!(apps = ?recovered, "put back the data of updates that were moving it when Mini stopped");
+    }
     s.emit(Event::new("dataProtection.changed", json!({ "state": "ready" })));
     // The vault follows the keyring: looking at it now migrates a version 1 vault and leaves no old key behind.
     if let Some(v) = &s.vault {
@@ -79,7 +85,7 @@ async fn setup(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult
     let pass = passphrase_of(&b)?;
     let st = s.clone();
     dp_blocking(move || st.protection.setup(&st.store, &pass)).await?;
-    after_unlock(&s);
+    after_unlock(&s).await;
     Ok(Json(s.protection.status(&s.store)))
 }
 
@@ -122,7 +128,7 @@ async fn unlock(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
         let pass = passphrase_of(&b)?;
         dp_blocking(move || st.protection.unlock_passphrase(&st.store, &pass).map(|_| json!({}))).await?
     };
-    after_unlock(&s);
+    after_unlock(&s).await;
     let mut st = s.protection.status(&s.store);
     st["result"] = out;
     Ok(Json(st))
@@ -481,58 +487,64 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
 
 async fn history_delete(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
     history_caller(&c)?;
-    // One workspace's visits, from `since` on when it is given. An older Mini has no such delete and refuses it, so the Browser can
-    // never delete more than it said.
-    if let Some(ws) = q.get("workspace") {
-        if !sees_history_workspace(&c) {
-            return Err(forbidden("Only the shell and the Browser can delete a workspace's history."));
+    crate::api::off_worker(move || {
+        // One workspace's visits, from `since` on when it is given. An older Mini has no such delete and refuses it, so the Browser can
+        // never delete more than it said.
+        if let Some(ws) = q.get("workspace") {
+            if !sees_history_workspace(&c) {
+                return Err(forbidden("Only the shell and the Browser can delete a workspace's history."));
+            }
+            let ws = history_workspace(Some(&json!(ws)))?.ok_or_else(|| err(ErrorCode::InvalidInput, "workspace must be a workspace id."))?;
+            let since = q.get("since").map(|v| v.parse::<i64>()).transpose().map_err(|_| err(ErrorCode::InvalidInput, "since must be a time in milliseconds."))?;
+            return Ok(Json(retention::clear_history_workspace(&s, &ws, since)?));
         }
-        let ws = history_workspace(Some(&json!(ws)))?.ok_or_else(|| err(ErrorCode::InvalidInput, "workspace must be a workspace id."))?;
-        let since = q.get("since").map(|v| v.parse::<i64>()).transpose().map_err(|_| err(ErrorCode::InvalidInput, "since must be a time in milliseconds."))?;
-        return Ok(Json(retention::clear_history_workspace(&s, &ws, since)?));
-    }
-    let n = if let Some(id) = q.get("id") {
-        retention::delete_history_visit(&s, id)?
-    } else if let Some(p) = q.get("profile") {
-        // Clearing one project profile's history (the personal one goes with Delete Browsing Data).
-        let p = history_profile(Some(&json!(p)))?.ok_or_else(|| err(ErrorCode::InvalidInput, "profile must be a project profile."))?;
-        retention::delete_history_profile(&s, &p)?
-    } else if let Some(run) = q.get("run") {
-        return Ok(Json(retention::clear_history(&s, None, false, Some(run))?));
-    } else if q.get("actor").map(String::as_str) == Some("agent") {
-        return Ok(Json(retention::clear_history(&s, None, true, None)?));
-    } else {
-        return Err(err(ErrorCode::InvalidInput, "Say what to delete: id, run, profile, workspace or actor=agent. To clear everything use Delete Browsing Data."));
-    };
-    Ok(Json(json!({ "cleared": n })))
+        let n = if let Some(id) = q.get("id") {
+            retention::delete_history_visit(&s, id)?
+        } else if let Some(p) = q.get("profile") {
+            // Clearing one project profile's history (the personal one goes with Delete Browsing Data).
+            let p = history_profile(Some(&json!(p)))?.ok_or_else(|| err(ErrorCode::InvalidInput, "profile must be a project profile."))?;
+            retention::delete_history_profile(&s, &p)?
+        } else if let Some(run) = q.get("run") {
+            return Ok(Json(retention::clear_history(&s, None, false, Some(run))?));
+        } else if q.get("actor").map(String::as_str) == Some("agent") {
+            return Ok(Json(retention::clear_history(&s, None, true, None)?));
+        } else {
+            return Err(err(ErrorCode::InvalidInput, "Say what to delete: id, run, profile, workspace or actor=agent. To clear everything use Delete Browsing Data."));
+        };
+        Ok(Json(json!({ "cleared": n })))
+    })
+    .await
 }
 
 async fn clear_browsing(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<Json<Value>> {
     if !(c.is_shell() || c.app_id.as_deref() == Some(BROWSER_APP)) {
         return Err(forbidden("Only the shell and the Browser can delete browsing data."));
     }
-    let since = b["since"].as_i64();
-    let agent_only = b["agentOnly"].as_bool().unwrap_or(false);
-    let run = b["run"].as_str();
-    // Agent storage (what agents saved for web sites) is not browsing history, so it goes only when asked for by name, and
-    // only with a clear of everything: a range, the agent's visits or one run would otherwise leave an answer that is half true.
-    let agent_storage = b["agentStorage"].as_bool().unwrap_or(false);
-    if agent_storage && (since.is_some() || agent_only || run.is_some()) {
-        return Err(err(ErrorCode::InvalidInput, "agentStorage can only be deleted together with all browsing data, not with since, agentOnly or run."));
-    }
-    // A Browser that is updating answers first, before anything is deleted, so the person can simply try again.
-    if agent_storage {
-        retention::ensure_browser_data_writable(&s)?;
-    }
-    // History goes first: if it fails nothing else has been deleted. Agent storage goes second and, because of the check above,
-    // can only fail if the Browser began updating in the few moments between the two; the error then says so.
-    let mut r = retention::clear_history(&s, since, agent_only, run)?;
-    if agent_storage {
-        let sites = retention::clear_agent_storage(&s)
-            .map_err(|e| MiniError { message: format!("Your history was deleted, but agent storage was not: {}", e.message), ..e })?;
-        r["agentStorage"] = json!(sites);
-    }
-    Ok(Json(r))
+    crate::api::off_worker(move || {
+        let since = b["since"].as_i64();
+        let agent_only = b["agentOnly"].as_bool().unwrap_or(false);
+        let run = b["run"].as_str();
+        // Agent storage (what agents saved for web sites) is not browsing history, so it goes only when asked for by name, and
+        // only with a clear of everything: a range, the agent's visits or one run would otherwise leave an answer that is half true.
+        let agent_storage = b["agentStorage"].as_bool().unwrap_or(false);
+        if agent_storage && (since.is_some() || agent_only || run.is_some()) {
+            return Err(err(ErrorCode::InvalidInput, "agentStorage can only be deleted together with all browsing data, not with since, agentOnly or run."));
+        }
+        // A Browser that is updating answers first, before anything is deleted, so the person can simply try again.
+        if agent_storage {
+            retention::ensure_browser_data_writable(&s)?;
+        }
+        // History goes first: if it fails nothing else has been deleted. Agent storage goes second and, because of the check above,
+        // can only fail if the Browser began updating in the few moments between the two; the error then says so.
+        let mut r = retention::clear_history(&s, since, agent_only, run)?;
+        if agent_storage {
+            let sites = retention::clear_agent_storage(&s)
+                .map_err(|e| MiniError { message: format!("Your history was deleted, but agent storage was not: {}", e.message), ..e })?;
+            r["agentStorage"] = json!(sites);
+        }
+        Ok(Json(r))
+    })
+    .await
 }
 
 // ---------------------------------------------------------------- export
@@ -611,7 +623,13 @@ async fn export(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResul
 }
 
 pub(crate) fn build_export(s: &S, places: bool) -> Result<Value, MiniError> {
-    let kv: Vec<Value> = s.store.kv_dump()?.into_iter().filter(|(ns, ..)| ns != mini_store::UNDO_NS && ns != crate::autobackup::NS).map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+    let mut kv: Vec<Value> = Vec::new();
+    let unreadable = s.store.kv_dump_each(|ns, k, v, at| {
+        if ns != mini_store::UNDO_NS && ns != crate::autobackup::NS {
+            kv.push(json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at }));
+        }
+        Ok(())
+    })?;
     let activity = s.store.activity_query(&mini_store::ActivityQuery { limit: 1000, ..Default::default() })?;
     let requests = s.store.request_list(None, 1000)?;
     let mut history = s.store.history_query(&HistoryQuery { limit: 1000, ..Default::default() })?;
@@ -622,6 +640,6 @@ pub(crate) fn build_export(s: &S, places: bool) -> Result<Value, MiniError> {
         "format": "mini-export.v1",
         "exportedAt": now_ms(),
         "note": "Decrypted by Mini on request. Keep this file as private as the data in it.",
-        "kv": kv, "activity": activity, "requests": requests, "history": history,
+        "kv": kv, "unreadable": unreadable, "activity": activity, "requests": requests, "history": history,
     }))
 }

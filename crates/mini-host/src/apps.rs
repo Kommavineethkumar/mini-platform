@@ -210,8 +210,8 @@ fn unpack_into(base: &Path, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     let dest = base.join(&pkg.sha256);
     let marker = dest.join(".sha256");
     let matches = || std::fs::read_to_string(&marker).is_ok_and(|s| s.trim() == pkg.sha256);
-    if dest.exists() {
-        return if matches() { Ok(dest) } else { Err(MiniError::internal("The installed package generation is damaged.")) };
+    if matches() {
+        return Ok(dest);
     }
     let io = |e: std::io::Error| MiniError::internal(format!("Could not unpack the package: {e}"));
     std::fs::create_dir_all(base).map_err(io)?;
@@ -258,13 +258,27 @@ fn unpack_into(base: &Path, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
-    if let Err(err) = std::fs::rename(&tmp, &dest) {
+    // Files without their mark are what a power cut or an uninstall that was cut off left there. They make room for good ones.
+    let damaged = base.join(format!(".tmp-{}", new_id("old")));
+    if dest.exists() && std::fs::rename(&dest, &damaged).is_ok() {
+        tracing::warn!(dir = %dest.display(), "an app's damaged files were replaced");
+    }
+    let placed = std::fs::rename(&tmp, &dest);
+    let _ = std::fs::remove_dir_all(&damaged);
+    if let Err(err) = placed {
         let _ = std::fs::remove_dir_all(&tmp);
         if !matches() {
             return Err(io(err));
         }
     }
     Ok(dest)
+}
+
+/// Unpacking that a power cut stopped leaves its half behind, up to 200 MB of it. Only at start: nothing unpacks then.
+pub(crate) fn sweep_half_unpacked(packages: &Path) -> usize {
+    let dirs = |at: &Path| std::fs::read_dir(at).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect::<Vec<_>>();
+    let half = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(".tmp-"));
+    dirs(packages).iter().flat_map(|app| dirs(app)).filter(half).filter(|p| std::fs::remove_dir_all(p).is_ok()).count()
 }
 
 /// Legacy installs used the version as the directory name and could share different bytes.
@@ -1770,7 +1784,9 @@ fn finish_authorized_install(
     if previous.is_none() && state.store.apps_by_id(&pkg.manifest.id)?.is_empty() {
         crate::shareddata::provider_gone(state, &pkg.manifest.id)?;
     }
-    let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
+    let id = pkg.manifest.id.clone();
+    let grants_now = || -> MiniResult<Vec<Grant>> { Ok(state.store.grant_list(Some(&id))?.into_iter().filter(|g| g.scope == scope).collect()) };
+    let mut old_grants = grants_now()?;
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
         version: pkg.manifest.version.clone(),
@@ -1784,56 +1800,60 @@ fn finish_authorized_install(
         dir,
     };
     // This install's grant decisions, made in memory; they are written with the record in one transaction below.
-    let mut candidate_grants = Vec::new();
-    for c in &app.manifest.capabilities {
-        if AUTO_GRANTED.contains(&c.id.as_str()) {
-            continue;
+    let decide = |old_grants: &[Grant]| -> Vec<Grant> {
+        let mut candidate_grants = Vec::new();
+        for c in &app.manifest.capabilities {
+            if AUTO_GRANTED.contains(&c.id.as_str()) {
+                continue;
+            }
+            let (decision, granted_by, expires_at) = match &accepted {
+                Accepted::Ids(ids) => (if ids.iter().any(|a| a == &c.id) { RuleDecision::Allow } else { RuleDecision::Deny }, "user".to_string(), None),
+                #[cfg(all(test, feature = "first-party-release-review"))]
+                Accepted::KeepAndAllowReviewed(ids) if ids.contains(&c.id) => (RuleDecision::Allow, "user".to_string(), None),
+                #[cfg(all(test, feature = "first-party-release-review"))]
+                Accepted::KeepAndAllowReviewed(_) => match old_grants.iter().find(|g| g.capability == c.id) {
+                    Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
+                    None => (RuleDecision::Deny, "user".to_string(), None),
+                },
+                // An "always allow" to one kind of vault use is not the install's answer: it is kept beside it, below. An app that has nothing
+                // else (an update before this kept only one of the two) may still ask.
+                Accepted::Keep if c.id == "vault" => match old_grants.iter().find(|g| g.capability == c.id && g.granted_by != crate::dispatch::GRANTED_BY_REQUEST) {
+                    Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
+                    None if old_grants.iter().any(|g| g.capability == c.id && g.decision == RuleDecision::Allow) => (RuleDecision::Allow, "user".to_string(), None),
+                    None => (RuleDecision::Deny, "user".to_string(), None),
+                },
+                Accepted::Keep => match old_grants.iter().find(|g| g.capability == c.id) {
+                    Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
+                    None => (RuleDecision::Deny, "user".to_string(), None),
+                },
+            };
+            candidate_grants.push(decision_grant(&app, &c.id, Value::Object(c.constraints.clone()), decision, granted_by, expires_at));
         }
-        let (decision, granted_by, expires_at) = match &accepted {
-            Accepted::Ids(ids) => (if ids.iter().any(|a| a == &c.id) { RuleDecision::Allow } else { RuleDecision::Deny }, "user".to_string(), None),
-            #[cfg(all(test, feature = "first-party-release-review"))]
-            Accepted::KeepAndAllowReviewed(ids) if ids.contains(&c.id) => (RuleDecision::Allow, "user".to_string(), None),
-            #[cfg(all(test, feature = "first-party-release-review"))]
-            Accepted::KeepAndAllowReviewed(_) => match old_grants.iter().find(|g| g.capability == c.id) {
-                Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
-                None => (RuleDecision::Deny, "user".to_string(), None),
-            },
-            // An "always allow" to one kind of vault use is not the install's answer: it is kept beside it, below. An app that has nothing
-            // else (an update before this kept only one of the two) may still ask.
-            Accepted::Keep if c.id == "vault" => match old_grants.iter().find(|g| g.capability == c.id && g.granted_by != crate::dispatch::GRANTED_BY_REQUEST) {
-                Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
-                None if old_grants.iter().any(|g| g.capability == c.id && g.decision == RuleDecision::Allow) => (RuleDecision::Allow, "user".to_string(), None),
-                None => (RuleDecision::Deny, "user".to_string(), None),
-            },
-            Accepted::Keep => match old_grants.iter().find(|g| g.capability == c.id) {
-                Some(g) => (g.decision, g.granted_by.clone(), g.expires_at),
-                None => (RuleDecision::Deny, "user".to_string(), None),
-            },
-        };
-        candidate_grants.push(decision_grant(&app, &c.id, Value::Object(c.constraints.clone()), decision, granted_by, expires_at));
-    }
-    // Own-network addresses and saved keys the person said always to: an update of the same app from the same place keeps them.
-    if previous.as_ref().is_some_and(|p| p.source == app.source) {
-        let vault = candidate_grants.iter().any(|g| g.capability == "vault" && g.decision == RuleDecision::Allow);
-        for g in old_grants.iter().filter(|g| crate::net_ask::kept_by_update(g, &app.manifest) && (g.capability != "vault" || vault)) {
-            // The new id no longer leads to the card, so what it was a yes to is written down.
-            let constraints = if g.capability == "vault" { json!({ "op": crate::caps::vault_yes_op(state, g) }) } else { g.constraints.clone() };
-            candidate_grants.push(Grant { id: new_id("gr"), constraints, ..g.clone() });
+        // Own-network addresses and saved keys the person said always to: an update of the same app from the same place keeps them.
+        if previous.as_ref().is_some_and(|p| p.source == app.source) {
+            let vault = candidate_grants.iter().any(|g| g.capability == "vault" && g.decision == RuleDecision::Allow);
+            for g in old_grants.iter().filter(|g| crate::net_ask::kept_by_update(g, &app.manifest) && (g.capability != "vault" || vault)) {
+                // The new id no longer leads to the card, so what it was a yes to is written down.
+                let constraints = if g.capability == "vault" { json!({ "op": crate::caps::vault_yes_op(state, g) }) } else { g.constraints.clone() };
+                candidate_grants.push(Grant { id: new_id("gr"), constraints, ..g.clone() });
+            }
         }
-    }
-    // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
-    if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {
-        let id = mini_contract::topbar_activities::CONSENT_ID;
-        let decision = match &accepted {
-            Accepted::Ids(ids) => Some(if ids.iter().any(|a| a == id) { RuleDecision::Allow } else { RuleDecision::Deny }),
-            Accepted::Keep => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
-            #[cfg(all(test, feature = "first-party-release-review"))]
-            Accepted::KeepAndAllowReviewed(_) => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
-        };
-        if let Some(decision) = decision {
-            candidate_grants.push(decision_grant(&app, id, json!({}), decision, "user".into(), None));
+        // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
+        if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party(&app) {
+            let id = mini_contract::topbar_activities::CONSENT_ID;
+            let decision = match &accepted {
+                Accepted::Ids(ids) => Some(if ids.iter().any(|a| a == id) { RuleDecision::Allow } else { RuleDecision::Deny }),
+                Accepted::Keep => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
+                #[cfg(all(test, feature = "first-party-release-review"))]
+                Accepted::KeepAndAllowReviewed(_) => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
+            };
+            if let Some(decision) = decision {
+                candidate_grants.push(decision_grant(&app, id, json!({}), decision, "user".into(), None));
+            }
         }
-    }
+        candidate_grants
+    };
+    let mut candidate_grants = decide(&old_grants);
     // On a refusal below, drop the unpacked files of the new version (unless the installed copy uses the same folder).
     let drop_files = |prev: Option<&InstalledApp>| {
         if prev.is_none_or(|p| p.dir != app.dir) {
@@ -1910,6 +1930,20 @@ fn finish_authorized_install(
             }
         }
     };
+    // Stopping servers, copying and moving data can take a minute. A permission the person took back meanwhile does not come back with
+    // the new version, nor with the earlier one when it is rolled back to.
+    match grants_now() {
+        Ok(now) if now.iter().map(|g| &g.id).eq(old_grants.iter().map(|g| &g.id)) => {}
+        Ok(now) => {
+            candidate_grants = decide(&now);
+            old_grants = now;
+        }
+        Err(e) => {
+            put_data_back(&migration);
+            drop_files(previous.as_ref());
+            return Err(e);
+        }
+    }
     // Ruling 28: the migration ran before, and under none of, the new version's grants. Only now are this scope's grants replaced
     // by this install's decisions, in the same transaction as the new record (an update also writes its probation record there);
     // until it commits, the old copy's work has been stopped and every write to the app's data is still refused by the hold. If it
@@ -1968,6 +2002,8 @@ pub(crate) fn remove_unused_dir(state: &HostState, dir: &Path) {
 fn remove_dir_if_unused(state: &HostState, dir: &Path) {
     let in_use = state.store.app_dir_referenced(dir, crate::updates::PROBATION_NS).unwrap_or(true);
     if !in_use && !crate::updates::retains_dir(state, dir) && dir.starts_with(state.packages_dir()) {
+        // The mark goes first: files that are left when this is cut off are then never taken for a whole package.
+        let _ = std::fs::remove_file(dir.join(".sha256"));
         let _ = std::fs::remove_dir_all(dir);
         if let Some(parent) = dir.parent() {
             let _ = std::fs::remove_dir(parent); // only if empty
@@ -2072,6 +2108,11 @@ fn uninstall_inner(state: &HostState, id: &str, scope: &Scope, purge: bool, revi
         crate::stain_origins::settings_changed(state, id);
         crate::sidebar::purge_app(state, id)?;
         crate::schedule::forget_app(state, id)?;
+        if last_install {
+            // While no server of it can start, and under the app's lock, so that a new install never loses what it just wrote.
+            let _no_servers = state.services.hold(id);
+            state.services.delete_data(id);
+        }
     }
     if app.source != "dev" {
         remove_dir_if_unused(state, &app.dir);
@@ -2948,6 +2989,30 @@ mod express_install_tests {
         assert_eq!(after.installed_at, app.installed_at);
         assert_eq!(std::fs::read_to_string(after.dir.join("icon.svg")).unwrap(), real_icon);
         assert!(refresh_bundled_installs(state).is_empty());
+    }
+
+    #[test]
+    fn a_package_that_a_power_cut_damaged_is_unpacked_again_and_its_leftovers_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let install = || match begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope.clone(), "local", false, true).unwrap() {
+            InstallOutcome::Installed(app) => app,
+            _ => panic!("install"),
+        };
+        let app = install();
+        let icon = std::fs::read(app.dir.join("icon.svg")).unwrap();
+        // As a power cut leaves it: the names are there, and what was in them is not.
+        for name in [".sha256", "icon.svg"] {
+            std::fs::write(app.dir.join(name), "").unwrap();
+        }
+        assert_eq!(std::fs::read(install().dir.join("icon.svg")).unwrap(), icon);
+
+        let half = app.dir.with_file_name(".tmp-u_1");
+        std::fs::create_dir_all(half.join("ui")).unwrap();
+        assert_eq!(sweep_half_unpacked(&state.packages_dir()), 1);
+        assert!(!half.exists() && app.dir.exists());
     }
 
     /// A refresh never runs a data migration (Task 13): a same-version copy that reads another data version is left alone.

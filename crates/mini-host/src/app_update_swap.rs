@@ -329,7 +329,8 @@ fn copy_limited(from: &mut dyn Read, to: &Path, budget: &mut u64) -> Result<(), 
         return Err(NOT_MINI.into());
     }
     *budget -= wrote;
-    Ok(())
+    // On the disk before it takes the installed program's place: after a power cut there must never be a half program there.
+    out.sync_all().map_err(|_| NO_ROOM.to_string())
 }
 
 /// Unpack the app bundle from a release zip (`ditto -c -k --keepParent`) to `dest`, which must not exist. The archive
@@ -655,7 +656,10 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.part");
-    std::fs::write(&tmp, serde_json::to_vec(value).map_err(std::io::Error::other)?)?;
+    let mut file = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut file, &serde_json::to_vec(value).map_err(std::io::Error::other)?)?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&tmp, path)
 }
 

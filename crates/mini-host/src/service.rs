@@ -358,6 +358,17 @@ impl Services {
         Held { of: self.clone(), app_id: app_id.to_string() }
     }
 
+    /// Delete what an app's servers saved, and its copies: the app is removed with its data. The caller keeps them from running ([`Self::hold`]).
+    pub fn delete_data(&self, app_id: &str) {
+        crate::service_data::forget(&self.profile, app_id);
+        let dir = self.data_dir(app_id);
+        if dir.starts_with(self.profile.join("services")) && dir.exists() {
+            if let Err(e) = std::fs::remove_dir_all(&dir) {
+                tracing::warn!(app = app_id, error = %e, "could not delete service data");
+            }
+        }
+    }
+
     /// `<profile>/services/<appId>`.
     pub fn data_dir(&self, app_id: &str) -> PathBuf {
         self.profile.join("services").join(app_id)
@@ -442,7 +453,7 @@ impl Services {
             loop {
                 tokio::select! {
                     ev = rx.recv() => match ev {
-                        Ok(ev) => me.on_event(&state, &ev).await,
+                        Ok(ev) => me.on_event(&ev).await,
                         // Dropped events may have held a disable, uninstall or revoke: check what is left instead.
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => me.reconcile(&state).await,
                         Err(_) => break,
@@ -487,7 +498,7 @@ impl Services {
         }
     }
 
-    async fn on_event(self: &Arc<Self>, state: &S, ev: &Event) {
+    async fn on_event(self: &Arc<Self>, ev: &Event) {
         match ev.kind.as_str() {
             "apps.changed" => {
                 let change = ev.payload.get("change").and_then(Value::as_str).unwrap_or_default();
@@ -504,11 +515,9 @@ impl Services {
                     });
                 }
             }
-            // Uninstall with purge (and no install left in any scope): delete the app's service data.
             "activity.appended" => {
                 let a = ev.payload.get("activity");
                 let kind = a.and_then(|a| a.get("kind")).and_then(Value::as_str);
-                let purge = a.and_then(|a| a.get("detail")).and_then(|d| d.get("purge")).and_then(Value::as_bool);
                 let app = a.and_then(|a| a.get("appId")).and_then(Value::as_str);
                 // The person revoked `host.service`: the helpers it allowed must not keep running (PL-28, CR EN4).
                 let revoked = a.and_then(|a| a.get("detail")).and_then(|d| d.get("capability")).and_then(Value::as_str);
@@ -521,22 +530,6 @@ impl Services {
                             tracing::info!(app, n, "stopped app services after the grant was revoked");
                         }
                     });
-                }
-                if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
-                    if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
-                        self.stop_app(app).await;
-                        crate::service_data::forget(&self.profile, app);
-                        let dir = self.data_dir(app);
-                        if dir.starts_with(self.profile.join("services")) && dir.exists() {
-                            // Thousands of files, perhaps: delete them off the async workers.
-                            let removed =
-                                tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir))
-                                    .await;
-                            if let Err(e) = removed.map_err(std::io::Error::other).and_then(|r| r) {
-                                tracing::warn!(app, error = %e, "could not delete service data");
-                            }
-                        }
-                    }
                 }
             }
             _ => {}
@@ -1185,8 +1178,10 @@ async fn start(
     }
     #[cfg(target_os = "linux")]
     unsafe {
-        // If the host dies without cleaning up, the kernel kills the helper. (The spawning thread is a
-        // tokio worker, which lives as long as the runtime.)
+        // If the host dies without cleaning up, the kernel kills the helper. The kernel means the thread that started it: a tokio
+        // worker, which lives as long as the runtime unless `block_in_place` runs on it. That turns the worker into a spare
+        // thread that ends after ten idle seconds, and takes every helper, MCP server and browser it started with it. So nothing
+        // in the host uses it (the test below); blocking work goes to `spawn_blocking`.
         cmd.pre_exec(|| {
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
@@ -1421,20 +1416,28 @@ async fn bridge_stdio(sock: WebSocket, mut session: StdioSession) {
             m = rx.next() => match m {
                 Some(Ok(m @ (M::Text(_) | M::Binary(_)))) => {
                     *writing = true;
-                    if write_frame(&mut pipes.stdin, &m.into_data()).await.is_err() { break; }
+                    // The helper may be writing more than its pipe holds before it reads: its output is taken meanwhile, or both would
+                    // wait for each other for good.
+                    let data = m.into_data();
+                    let mut write = std::pin::pin!(write_frame(&mut pipes.stdin, &data));
+                    let written = loop {
+                        tokio::select! {
+                            r = &mut write => break r.is_ok(),
+                            body = pipes.out.recv() => match body {
+                                Some(body) => if tx.send(frame_message(body)).await.is_err() { break false },
+                                None => break false,
+                            },
+                            _ = done.changed() => break false,
+                        }
+                    };
+                    if !written { break; }
                     *writing = false;
                 }
                 Some(Ok(M::Ping(_) | M::Pong(_))) => {}
                 _ => break,
             },
             body = pipes.out.recv() => match body {
-                Some(body) => {
-                    let msg = match String::from_utf8(body) {
-                        Ok(s) => M::Text(s.into()),
-                        Err(e) => M::Binary(e.into_bytes().into()),
-                    };
-                    if tx.send(msg).await.is_err() { break; }
-                }
+                Some(body) => if tx.send(frame_message(body)).await.is_err() { break; },
                 None => break,
             },
             _ = done.changed() => break,
@@ -1443,6 +1446,13 @@ async fn bridge_stdio(sock: WebSocket, mut session: StdioSession) {
     // The pipes go back before the app hears that the socket closed, so its reconnect finds them.
     drop(session);
     let _ = tx.send(M::Close(None)).await;
+}
+
+fn frame_message(body: Vec<u8>) -> AxMsg {
+    match String::from_utf8(body) {
+        Ok(s) => AxMsg::Text(s.into()),
+        Err(e) => AxMsg::Binary(e.into_bytes().into()),
+    }
 }
 
 async fn write_frame(w: &mut tokio::process::ChildStdin, body: &[u8]) -> std::io::Result<()> {
@@ -1803,7 +1813,8 @@ fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
         if size == 0 {
             return Some(out);
         }
-        if b.len() < size + 2 {
+        // The size is what the app's server wrote: it can be any number.
+        if size.checked_add(2).is_none_or(|whole| b.len() < whole) {
             return None;
         }
         out.extend_from_slice(&b[..size]);
@@ -2090,10 +2101,34 @@ mod tests {
         assert_eq!(strip_token(Some("a=1&b=2")), "?a=1&b=2");
     }
 
+    /// See `PR_SET_PDEATHSIG` above: a worker thread that ends kills what it started.
+    #[test]
+    fn no_worker_thread_is_given_away() {
+        fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    sources(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut files = Vec::new();
+        for krate in ["mini-host", "mini-caps", "mini-runtime", "mini-desktop", "mini"] {
+            sources(&crates.join(krate).join("src"), &mut files);
+        }
+        let call = concat!("block_in_", "place(");
+        let users: Vec<_> = files.into_iter().filter(|f| std::fs::read_to_string(f).unwrap().contains(call)).collect();
+        assert!(users.is_empty(), "{users:?}");
+    }
+
     #[test]
     fn dechunks() {
         assert_eq!(dechunk(b"3\r\nabc\r\n2;x=y\r\nde\r\n0\r\n\r\n").unwrap(), b"abcde");
         assert!(dechunk(b"5\r\nab").is_none());
+        assert!(dechunk(b"ffffffffffffffff\r\nabc").is_none());
     }
 
     #[test]

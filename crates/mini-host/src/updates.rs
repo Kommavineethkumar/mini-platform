@@ -828,9 +828,6 @@ async fn recover_rollout_version(state: &S, account: &str, current: &InstalledAp
         return Err(MiniError::new(ErrorCode::Conflict, "The app changed while retrieving its rollback."));
     }
     let dest = state.packages_dir().join(&current.id).join(&pkg.sha256);
-    if dest.exists() && !std::fs::read_to_string(dest.join(".sha256")).map(|marker| marker.trim().eq_ignore_ascii_case(&pkg.sha256)).unwrap_or(false) {
-        return Err(MiniError::new(ErrorCode::Conflict, "The rollback version's existing files do not match the Portal package."));
-    }
     let fresh = !dest.exists();
     let dir = apps::unpack(state, &pkg)?;
     let mut previous = installed.clone();

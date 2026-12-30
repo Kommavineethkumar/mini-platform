@@ -11,6 +11,9 @@ use std::collections::HashMap;
 
 /// How long a grant keeps working after its last use. Each use renews it.
 pub(crate) const GRANT_IDLE_MS: i64 = 8 * 60 * 60 * 1000;
+/// The same for the windows of this computer. An app stays open there for days, and still has parts to load when they are first
+/// used: with its grant gone those fail until the app is opened anew. The table's size is what bounds it.
+pub(crate) const WINDOW_GRANT_IDLE_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// Where the local host serves an app's files under a grant: `/_grant/{grant}/apps/{id}/{version}/{file}`.
 /// The Relay gateway has its own, `/_relay/assets/{grant}/...`.
 pub(crate) const GRANT_PREFIX: &str = "/_grant/";
@@ -118,24 +121,31 @@ struct Entry<O> {
 /// session on the gateway; nothing elsewhere).
 pub(crate) struct Grants<O> {
     entries: HashMap<String, Entry<O>>,
+    idle_ms: i64,
 }
 
 impl<O> Default for Grants<O> {
     fn default() -> Self {
-        Grants { entries: HashMap::new() }
+        Grants { entries: HashMap::new(), idle_ms: GRANT_IDLE_MS }
     }
 }
 
-fn expired(used: i64, now: i64) -> bool {
-    now.saturating_sub(used) >= GRANT_IDLE_MS
+fn expired(used: i64, now: i64, idle_ms: i64) -> bool {
+    now.saturating_sub(used) >= idle_ms
 }
 
 impl<O> Grants<O> {
+    /// A table for the windows of this computer ([`WINDOW_GRANT_IDLE_MS`]).
+    pub(crate) fn for_windows() -> Self {
+        Grants { idle_ms: WINDOW_GRANT_IDLE_MS, ..Default::default() }
+    }
+
     /// A fresh grant for `package`, owned by `owner`. Every navigation gets its own; a full table
     /// first drops every expired grant, then the least recently used one.
     pub(crate) fn mint(&mut self, owner: O, package: Package, now: i64) -> String {
+        let idle_ms = self.idle_ms;
         if self.entries.len() >= MAX_GRANTS {
-            self.entries.retain(|_, entry| !expired(entry.used, now));
+            self.entries.retain(|_, entry| !expired(entry.used, now, idle_ms));
         }
         if self.entries.len() >= MAX_GRANTS {
             let oldest = self.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(grant, _)| grant.clone());
@@ -156,12 +166,13 @@ impl<O> Grants<O> {
     where
         O: PartialEq,
     {
+        let idle_ms = self.idle_ms;
         let held = |entries: &HashMap<String, Entry<O>>| entries.values().filter(|entry| entry.owner == owner).count();
         let crowded = |entries: &HashMap<String, Entry<O>>| {
             held(entries) >= MAX_GRANTS_PER_OWNER || entries.len() >= MAX_GRANTS
         };
         if crowded(&self.entries) {
-            self.entries.retain(|_, entry| entry.owner != owner || !expired(entry.used, now));
+            self.entries.retain(|_, entry| entry.owner != owner || !expired(entry.used, now, idle_ms));
         }
         if crowded(&self.entries) {
             let oldest = self
@@ -185,8 +196,9 @@ impl<O> Grants<O> {
     where
         O: PartialEq,
     {
+        let idle_ms = self.idle_ms;
         for (grant, entry) in self.entries.iter_mut() {
-            if entry.owner == owner && entry.package == package && !expired(entry.used, now) {
+            if entry.owner == owner && entry.package == package && !expired(entry.used, now, idle_ms) {
                 entry.used = entry.used.max(now);
                 return grant.clone();
             }
@@ -197,7 +209,7 @@ impl<O> Grants<O> {
     /// The owner of `grant` when it is live and covers `path`; opening it renews it. An expired
     /// grant is removed, so it stays gone however the clock moves afterwards.
     pub(crate) fn open(&mut self, grant: &str, path: &str, now: i64) -> Option<&O> {
-        if expired(self.entries.get(grant)?.used, now) {
+        if expired(self.entries.get(grant)?.used, now, self.idle_ms) {
             self.entries.remove(grant);
             return None;
         }
@@ -266,6 +278,13 @@ mod tests {
         // An expired grant is gone: it does not come back however the clock moves.
         assert!(grants.open(&grant, "/apps/notes/1.0.0/main.js", idle_from).is_none());
         assert_eq!(grants.len(), 0);
+    }
+
+    #[test]
+    fn an_app_left_open_over_a_holiday_still_loads_its_parts() {
+        let mut grants = Grants::for_windows();
+        let grant = mint(&mut grants, notes(), START);
+        assert!(grants.open(&grant, "/apps/notes/1.0.0/main.js", START + 21 * 24 * HOUR).is_some());
     }
 
     #[test]

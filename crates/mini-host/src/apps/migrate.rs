@@ -392,41 +392,66 @@ pub fn restore(state: &HostState, app_id: &str, before: &[KvRow], from: u32) -> 
 /// At start, before anything opens: a change to an app's data that was under way when Mini stopped. If the copy the change was
 /// for was already recorded, only the data version is recorded and the journal goes; otherwise the data is put back and the copy
 /// that was installed stays, and the update history says so.
+///
+/// The journal is sealed, so a start that waits for a passphrase cannot read it: [`recover_after_unlock`] does it then.
 pub fn recover(state: &HostState) -> Vec<String> {
     let Ok(ids) = state.store.kv_list(JOURNAL_NS, "") else { return Vec::new() };
-    let mut restored = Vec::new();
-    for id in ids {
-        let Ok(Some(entry)) = state.store.kv_get(JOURNAL_NS, &id) else { continue };
-        let scope: Option<Scope> = serde_json::from_value(entry["scope"].clone()).ok();
-        let num = |k: &str| entry[k].as_u64().unwrap_or(0) as u32;
-        let (from, to) = (num("from"), num("to"));
-        let version = entry["version"].as_str().unwrap_or_default();
-        let installed = scope.and_then(|s| state.store.app_get(&id, &s).ok().flatten());
-        if installed.is_some_and(|a| a.version == version) {
-            finish(state, &id, to);
-            continue;
-        }
-        let Ok(before) = serde_json::from_value::<Vec<KvRow>>(entry["before"].clone()) else {
-            tracing::warn!(app = %id, "the data migration journal could not be read; it is kept");
-            continue;
-        };
-        let kept = entry["kept"].as_str().map(str::to_string);
-        match restore(state, &id, &before, from) {
-            Ok(()) => {
-                let msg = match (entry["kind"].as_str(), &kept) {
-                    (Some("rollback"), Some(kept)) => format!(
-                        "Mini stopped while {kept} was going back to {version}; the data of {kept} was kept and {kept} stays. You can ask for the rollback again."
-                    ),
-                    (_, Some(kept)) => format!("Mini stopped while {version} was moving its data; the data from before it was put back and {kept} stays."),
-                    (_, None) => format!("Mini stopped while {version} was moving its data; the data from before it was put back and {version} was not installed."),
-                };
-                crate::updates::record_failure(state, &id, version, &msg, kept.as_deref().unwrap_or_default());
-                restored.push(id);
+    ids.into_iter().filter(|id| recover_one(state, id)).collect()
+}
+
+/// The part of the start that needs the keys, for a start that did not have them. An app whose update is running now is left to it.
+/// Blocks: call it off the async runtime, and before anything is told that the data can be read.
+pub fn recover_after_unlock(state: &HostState) -> Vec<String> {
+    backfill(state);
+    let Ok(ids) = state.store.kv_list(JOURNAL_NS, "") else { return Vec::new() };
+    ids.into_iter()
+        .filter(|id| {
+            if state.moving.is_held(id) {
+                return false;
             }
-            Err(why) => tracing::warn!(app = %id, error = %why, "an interrupted data migration could not be undone"),
+            let lock = super::app_lock(id);
+            let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+            recover_one(state, id)
+        })
+        .collect()
+}
+
+/// One row of the journal. True when the data was put back.
+fn recover_one(state: &HostState, id: &str) -> bool {
+    let Ok(Some(entry)) = state.store.kv_get(JOURNAL_NS, id) else { return false };
+    let scope: Option<Scope> = serde_json::from_value(entry["scope"].clone()).ok();
+    let num = |k: &str| entry[k].as_u64().unwrap_or(0) as u32;
+    let (from, to) = (num("from"), num("to"));
+    let version = entry["version"].as_str().unwrap_or_default();
+    let installed = scope.and_then(|s| state.store.app_get(id, &s).ok().flatten());
+    // A rebuilt package can raise the data version under the same version number, so for an update both must match.
+    let recorded = |a: InstalledApp| a.version == version && (entry["kind"] != "update" || a.manifest.data_version == to);
+    if installed.is_some_and(recorded) {
+        finish(state, id, to);
+        return false;
+    }
+    let Ok(before) = serde_json::from_value::<Vec<KvRow>>(entry["before"].clone()) else {
+        tracing::warn!(app = %id, "the data migration journal could not be read; it is kept");
+        return false;
+    };
+    let kept = entry["kept"].as_str().map(str::to_string);
+    match restore(state, id, &before, from) {
+        Ok(()) => {
+            let msg = match (entry["kind"].as_str(), &kept) {
+                (Some("rollback"), Some(kept)) => format!(
+                    "Mini stopped while {kept} was going back to {version}; the data of {kept} was kept and {kept} stays. You can ask for the rollback again."
+                ),
+                (_, Some(kept)) => format!("Mini stopped while {version} was moving its data; the data from before it was put back and {kept} stays."),
+                (_, None) => format!("Mini stopped while {version} was moving its data; the data from before it was put back and {version} was not installed."),
+            };
+            crate::updates::record_failure(state, id, version, &msg, kept.as_deref().unwrap_or_default());
+            true
+        }
+        Err(why) => {
+            tracing::warn!(app = %id, error = %why, "an interrupted data migration could not be undone");
+            false
         }
     }
-    restored
 }
 
 // ---------------------------------------------------------------- running the migration
@@ -435,6 +460,14 @@ pub fn recover(state: &HostState) -> Vec<String> {
 /// any (it stays if the migration fails). `Ok(None)` when `next` does not raise the data version. `Err(why)` when the migration
 /// failed: the data is then back as it was, or `why` says it could not be put back (the journal then stays for the next start).
 pub fn run(state: &HostState, hold: &Hold<'_>, prev: Option<&InstalledApp>, next: &InstalledApp) -> Result<Option<Migration>, String> {
+    // An earlier move that is still in the journal could not be undone yet. Its copy is the only good one, so it is never written over.
+    let journal = |what: &str| state.store.kv_get(JOURNAL_NS, &next.id).map_err(|e| format!("{what}: {}", e.message));
+    if journal("its data could not be checked")?.is_some() {
+        recover_one(state, &next.id);
+        if journal("its data could not be checked")?.is_some() {
+            return Err("the data from before an earlier update could not be put back yet; start Mini again and try once more".into());
+        }
+    }
     let from = recorded(state, &next.id).map_err(|e| format!("its data version could not be read: {}", e.message))?;
     let to = next.manifest.data_version;
     if to <= from {
@@ -672,6 +705,67 @@ mod tests {
         assert_eq!(history[0]["result"], "failed", "{history:?}");
         assert!(history[0]["error"].as_str().unwrap().contains("Mini stopped while 9.0.0 was moving its data"), "{history:?}");
         assert!(recover(state).is_empty(), "a second start changes nothing");
+    }
+
+    /// A rebuilt package with the same version number and a new shape of data: the version alone does not say the change was complete.
+    #[test]
+    fn a_stop_mid_migration_under_the_same_version_puts_the_data_back() {
+        let (_dir, host, app) = host_with_notes();
+        let state = &host.state;
+        let ns = format!("{}ws_a", prefix(&app.id));
+        state.store.kv_set(&ns, "note:1", &json!("milk")).unwrap();
+        let before = state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap();
+        let mut next = app.clone();
+        Arc::make_mut(&mut next.manifest).data_version = app.manifest.data_version + 1;
+        journal_update(state, &app, &next, &before);
+        state.store.kv_set(&ns, "note:1", &json!({ "v2": "half" })).unwrap();
+        assert_eq!(recover(state), vec![app.id.clone()]);
+        assert_eq!(state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap(), before);
+    }
+
+    /// The journal is sealed: a start that waits for a passphrase puts the data back once it is unlocked.
+    #[test]
+    fn an_interrupted_migration_is_undone_when_a_locked_start_is_unlocked() {
+        let (dir, host, app) = host_with_notes();
+        let state = &host.state;
+        let keys = mini_seal::Keyring::create(&dir.path().join("test-keys"), &mini_seal::CreateOptions::new(&mini_store::protect::STORES), &mini_seal::osstore::MemoryKeyStore::new()).unwrap().unlocked;
+        state.store.protection().install(&keys).unwrap();
+        let ns = format!("{}ws_a", prefix(&app.id));
+        state.store.kv_set(&ns, "note:1", &json!("milk")).unwrap();
+        let before = state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap();
+        let mut next = app.clone();
+        next.version = "9.0.0".into();
+        Arc::make_mut(&mut next.manifest).data_version = app.manifest.data_version + 1;
+        journal_update(state, &app, &next, &before);
+        state.store.kv_set(&ns, "note:1", &json!({ "v2": "half" })).unwrap();
+        state.store.protection().set_locked("os_store");
+        assert!(recover(state).is_empty(), "it cannot be read yet");
+        state.store.protection().install(&keys).unwrap();
+        {
+            let _updating = Hold::new(state, &app.id);
+            assert!(recover_after_unlock(state).is_empty(), "an update that is running now is left alone");
+        }
+        assert_eq!(recover_after_unlock(state), vec![app.id.clone()]);
+        assert_eq!(state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap(), before);
+    }
+
+    /// Trying the update again must not take the half-moved data for the copy from before.
+    #[test]
+    fn a_new_move_first_undoes_the_one_that_was_cut_off() {
+        let (_dir, host, app) = host_with_notes();
+        let state = &host.state;
+        let ns = format!("{}ws_a", prefix(&app.id));
+        state.store.kv_set(&ns, "note:1", &json!("milk")).unwrap();
+        let before = state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap();
+        let mut next = app.clone();
+        next.version = "9.0.0".into();
+        Arc::make_mut(&mut next.manifest).data_version = app.manifest.data_version + 1;
+        journal_update(state, &app, &next, &before);
+        state.store.kv_set(&ns, "note:1", &json!({ "v2": "half" })).unwrap();
+        let hold = Hold::new(state, &app.id);
+        // Notes has no `migrateData`, so the move itself fails; what counts is what the data is then.
+        assert!(run(state, &hold, Some(&app), &next).is_err());
+        assert_eq!(state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap(), before, "the data from before both tries");
     }
 
     #[test]

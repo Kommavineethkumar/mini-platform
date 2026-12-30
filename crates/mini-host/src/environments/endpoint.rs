@@ -167,7 +167,7 @@ impl Endpoint {
             budget: Reassembly::default(),
             stop: stopping.clone(),
             open_wait,
-            grants: Mutex::default(),
+            grants: Mutex::new(crate::grants::Grants::for_windows()),
         });
         let app = Router::new().fallback(handle).with_state(inner.clone());
         // Graceful shutdown drops the listener as soon as `stop` fires, then waits for the
