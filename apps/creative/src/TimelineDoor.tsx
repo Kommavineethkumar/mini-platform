@@ -17,8 +17,9 @@ if (import.meta.env.MODE === "test") await partsReady(Timeline);
 
 const typingIn = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 
-/** Whether the timeline is open in place of the lanes, for which card, and what the cards need to know of it. */
-export function useTimelineOpen(session: string, here: TimelineHere, can: boolean) {
+/** Whether the timeline is open in place of the lanes, for which card, and what the cards need to know of it. `pointing`: P points at a
+ *  card here (Everyone's pointers, Labs), so it opens nothing; over an open timeline there is no card to point at, and P goes back. */
+export function useTimelineOpen(session: string, here: TimelineHere, can: boolean, pointing = false) {
   const [at, setAt] = useState<{ session: string; card?: string } | null>(null);
   const open = can && at?.session === session;
   const show = useCallback((card?: string) => setAt({ session, ...(card ? { card } : {}) }), [session]);
@@ -27,13 +28,14 @@ export function useTimelineOpen(session: string, here: TimelineHere, can: boolea
     if (!can) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== KEYS.timeline || e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingIn(e.target)) return;
+      if (pointing && !open) return;
       if (document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"]')) return;
       e.preventDefault();
       if (open) hide(); else show((e.target as Element | null)?.closest?.<HTMLElement>("li.card[data-card]")?.dataset.card);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [can, open, show, hide]);
+  }, [can, open, show, hide, pointing]);
   const { rows, readonly, add } = here;
   const byCard = useMemo(() => new Map(rows.map((r) => [r.card, r] as const)), [rows]);
   const value = useMemo(() => ({ row: (card: string): Row | undefined => byCard.get(card), readonly, show, add: (card: string) => add([card]) }), [byCard, readonly, show, add]);

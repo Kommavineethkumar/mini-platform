@@ -91,3 +91,17 @@ it("is one press away in What next, and offers a start", async () => {
   expect(root.querySelector(".tl-none")).toBeTruthy();
   expect(button("Choose cards")).toBeTruthy();
 });
+
+it("leaves P to pointing at a card while Everyone's pointers (Labs) is on, stays in More, and P still goes back from it", async () => {
+  fx.settings = { labsPointers: true };
+  await open([card("c1", "Print the signs"), when("c1", "2027-01-08")]);
+  await p(root.querySelector("li.card") as Element);
+  expect(root.querySelector(".tl-view")).toBeNull();
+  await press(button("More"));
+  const row = button("Timeline");
+  expect(row?.textContent).toBe("Timeline");
+  await press(row);
+  expect(root.querySelector(".tl-view")).toBeTruthy();
+  await p();
+  expect(root.querySelector(".tl-view")).toBeNull();
+});

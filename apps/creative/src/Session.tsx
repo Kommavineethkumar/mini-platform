@@ -20,7 +20,7 @@ import {
 } from "./model";
 import { LateIn, Lobby, type LobbyRoom } from "./WaitingRoom";
 import { lobbyLab } from "./lobby";
-import { COMMAND_SHORTCUTS, COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, PICK_ALL_KEYS, SESSION_SHORTCUTS } from "./shortcuts";
+import { COPY_KEYS, DELETE_KEYS, keyLabel, KEYS, laneOfKey, PICK_ALL_KEYS, sessionShortcuts } from "./shortcuts";
 import { CardMedia } from "./CardMedia";
 import { mediaLab, type CardMedia as CardMediaValue } from "./media";
 import { useMediaDrop } from "./mediaDrop";
@@ -51,7 +51,7 @@ import { SessionSound } from "./useSound";
 import { PeopleHere } from "./PeopleHere";
 import { useAwayBeacon } from "./away";
 import { type FaceInfo, facesLab, writerHue } from "./faces";
-import { PointerLayer } from "./PointerLayer";
+import { PointerLayer, usePointersLab } from "./PointerLayer";
 import { canPointHere, pointHere } from "./PointMarks";
 import { Reconnecting } from "./Reconnecting";
 import { Steady, useSteadyLab } from "./SteadyLayer";
@@ -5347,7 +5347,9 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     room, entries: rs.entries, board, me, here: herePeople, hues, readonly: !writable, namesOff, tasks: cardTasks.value,
     track, failed, offerUndo, dropUndo, said: setSaid, tell: (text) => setNotice({ tone: "ok", text }),
   });
-  const timelineView = useTimelineOpen(opening.session, timeline, room !== null && !loading && !rewinding);
+  // With Everyone's pointers on (Labs), P points at a card; the timeline is then opened from More.
+  const pointersOn = usePointersLab(), pointing = pointersOn && live !== null;
+  const timelineView = useTimelineOpen(opening.session, timeline, room !== null && !loading && !rewinding, pointing);
   timelineNow.current = worthTelling(timeline.rows);
   timelineHide.current = timelineView.hide;
   timelineOpen.current = () => timelineView.show();
@@ -5811,10 +5813,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       !!live && huddleOn && !inHuddle(live) && { key: "huddle", rank: 2, row: <MenuItem icon="mic" onClick={menuDo(() => { if (live) joinHuddle(live); })}>Join the huddle</MenuItem> },
       !!live && (playOn || soundsOn) && { key: "sounds", rank: 3, row: <MenuItem icon="speaker" check={soundsOn} onClick={menuDo(() => { setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); })}>Play sounds</MenuItem> },
       // The cards as they are shown.
-      (board.cards > 0 || timeline.rows.length > 0) && !rewinding && { key: "timeline", rank: timelineNow.current.length > 0 ? 1 : 2, row: <MenuItem icon="cal" shortcut={KEYS.timeline.toUpperCase()} check={timelineView.open} onClick={menuDo(() => { if (timelineView.open) closeMap(null); else timelineView.show(); })}>{TIMELINE}</MenuItem> },
-      linksOn && board.cards > 1 && { key: "map", rank: 2, row: <MenuItem icon="map" check={mapOpen} onClick={menuDo(() => setMapOpen(!mapOpen))}>{SHOW_MAP}</MenuItem> },
-      sortOn && board.cards > 1 && { key: "find-groups", rank: 2, row: <MenuItem icon="layers" check={findingGroups} onClick={menuDo(() => setFindingGroups(!findingGroups))}>Find groups</MenuItem> },
-      sortOn && !!stacks && stacks.piles.size > 1 && { key: "stacks", rank: 3, row: allStacksOpen
+      (board.cards > 0 || timeline.rows.length > 0) && !rewinding && { key: "timeline", group: "board", rank: timelineNow.current.length > 0 ? 1 : 2, row: <MenuItem icon="cal" shortcut={pointing && !timelineView.open ? undefined : KEYS.timeline.toUpperCase()} check={timelineView.open} onClick={menuDo(() => { if (timelineView.open) closeMap(null); else timelineView.show(); })}>{TIMELINE}</MenuItem> },
+      linksOn && board.cards > 1 && { key: "map", group: "board", rank: 2, row: <MenuItem icon="map" check={mapOpen} onClick={menuDo(() => setMapOpen(!mapOpen))}>{SHOW_MAP}</MenuItem> },
+      sortOn && board.cards > 1 && { key: "find-groups", group: "board", rank: 2, row: <MenuItem icon="layers" check={findingGroups} onClick={menuDo(() => setFindingGroups(!findingGroups))}>Find groups</MenuItem> },
+      sortOn && !!stacks && stacks.piles.size > 1 && { key: "stacks", group: "board", rank: 3, row: allStacksOpen
         ? <MenuItem icon="up" onClick={menuDo(() => { setOpenStacks(NONE); setSaid(foldedText(stacks.piles.size)); })}>Close all stacks</MenuItem>
         : <MenuItem icon="down" onClick={menuDo(() => { setOpenStacks(new Set(stacks.piles.keys())); setSaid(unfoldedText(stacks.piles.size)); })}>Open all stacks</MenuItem> },
       stickerOn && !rs.readOnly && { key: "stickers", rank: 3, row: <MenuItem icon="star" check={sheetOpen} onClick={menuDo(() => setSheetOpen(!sheetOpen))}>Sticker sheet</MenuItem> },
@@ -5947,7 +5949,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <LookPicker current={lookWant} kind={kind} onClose={() => setLookOpen(false)}
           onPick={(look, from) => { setLookOpen(false); if (look === lookWant) return; lookFrom.current = from; setLook(look); }} />
       )}
-      {keysOpen && <KeyboardSheet groups={commandsOn ? [...SESSION_SHORTCUTS, ...COMMAND_SHORTCUTS] : SESSION_SHORTCUTS} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
+      {keysOpen && <KeyboardSheet groups={sessionShortcuts({ commands: commandsOn, pointers: pointing })} readonly={rs.readOnly} onClose={() => setKeysOpen(false)} />}
       {commandsOn && room && !loading && <SessionCommands build={buildCommands} cardText={focusLabel} keys={commandKeys} asked={commandsAsked} />}
       {launchOn && launchOpen && (() => {
         const ran = live?.snapshot().state;

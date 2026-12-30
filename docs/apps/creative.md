@@ -982,7 +982,7 @@ In `Decisions and actions`, `/` goes to its search, Up and Down go from row to r
 | Enter | `Find a card` | Go to the first card found |
 | Escape | `Find a card` | Clear the words, then the filter |
 | B | Anywhere outside a field | Bring in tasks, notes and pages from your other apps (also in `More`) |
-| P | Anywhere outside a field, in a session | Show the cards on a timeline, or go back to the lanes (also in `More`); on a card, at that card |
+| P | Anywhere outside a field, in a session | Show the cards on a timeline, or go back to the lanes (also in `More`); on a card, at that card. With Everyone's pointers on (Labs) P points at a card instead, and the timeline opens from `More`; over the timeline P still goes back |
 | ← →, Page Up, Page Down | On a bar of the timeline | Move it a day, or a week; with Shift its end, with Alt its start |
 | ↑ ↓ | On a bar of the timeline | The card before or after it |
 | Delete | On a bar of the timeline | Take the card off the timeline |

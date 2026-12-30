@@ -143,6 +143,23 @@ export const COMMAND_SHORTCUTS: readonly ShortcutGroup[] = [
   },
 ];
 
+/** Everyone's pointers (Labs): P points at a card, so it is not the timeline's key while the lab is on. */
+export const POINTER_SHORTCUTS: readonly ShortcutGroup[] = [
+  {
+    title: "Labs: Everyone's pointers",
+    rows: [
+      { keys: ["P"], what: "Point at a card for everyone: the one under your pointer, or the one with the keyboard" },
+      { keys: ["Shift+P"], what: "Follow the next person's view, and after the last one stop" },
+    ],
+  },
+];
+
+/** The rows of a session's sheet, with the keys that the Labs in use add or take. */
+export function sessionShortcuts({ commands = false, pointers = false }: { commands?: boolean; pointers?: boolean } = {}): readonly ShortcutGroup[] {
+  const own = pointers ? SESSION_SHORTCUTS.map((g) => ({ ...g, rows: g.rows.filter((r) => !r.keys.includes(shown(KEYS.timeline))) })) : SESSION_SHORTCUTS;
+  return [...own, ...(pointers ? POINTER_SHORTCUTS : []), ...(commands ? COMMAND_SHORTCUTS : [])];
+}
+
 /** The shortcuts of the list of sessions. */
 export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
   {
