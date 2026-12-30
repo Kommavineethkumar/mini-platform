@@ -14,6 +14,7 @@ import * as client from "../api/client";
 import { layout, winW } from "../state/store";
 import { backdropHeld, installOcclusion, liftable, liftRefused, occluded, receiveOcclusion, shieldRefused, unliftableHeld } from "../state/occlusion";
 import { keepClearBoxes } from "../state/keepClear";
+import { tabDrag } from "../state/tabDrag";
 import { must } from "../testSupport";
 
 const A = "dev.mini.browser", B = "dev.mini.notes";
@@ -94,6 +95,27 @@ it("follows the app's boxes while it holds, and a clear takes the page back to p
   report(iframe, rects());
   expect(state()).toEqual([true, false, false, true]);
   frame.handler({ type: "occlude", on: false });
+});
+
+it("a tab carried out of the Browser's row lets the pages go when its document is reloaded, or ends after it was hidden", async () => {
+  const tab = { appId: A, tabId: "t1", url: "https://trains.example/", title: "Trains", sourceInstance: "a1" };
+  const { frame } = await mount(rootA, itemA);
+  await act(async () => { frame.handler({ type: "hello", doc: "one" }); });
+  frame.handler({ type: "ui/tabDrag", active: true, tab });
+  expect(state()).toEqual([true, false, false, true]);
+  // The document that would have told of the end is gone.
+  await act(async () => { frame.handler({ type: "hello", doc: "two" }); });
+  expect(tabDrag.value).toBeNull();
+  expect(occluded.value).toBe(false);
+
+  frame.handler({ type: "ui/tabDrag", active: true, tab });
+  await mount(rootA, itemA, true); // something else came to the front in its pane meanwhile
+  frame.handler({ type: "ui/tabDrag", active: false, end: { x: -40, y: 10, unhandled: true } });
+  expect(tabDrag.value).toBeNull();
+  expect(occluded.value).toBe(false);
+  // A hidden view starts none.
+  frame.handler({ type: "ui/tabDrag", active: true, tab });
+  expect(tabDrag.value).toBeNull();
 });
 
 it("ignores a malformed report and keeps the last good one", async () => {

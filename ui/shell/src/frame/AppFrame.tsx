@@ -655,11 +655,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "ui/tabDrag":
-          if (a.id !== "dev.mini.browser" || hid) break;
-          if (msg.active && msg.tab) setTabDrag({ ...msg.tab, appId: a.id, sourceInstance: it.id });
+          if (a.id !== "dev.mini.browser") break;
+          if (msg.active && msg.tab) { if (!hid) setTabDrag({ ...msg.tab, appId: a.id, sourceInstance: it.id }); }
           else if (tabDrag.value?.sourceInstance === it.id) {
             const bounds = ref.current?.getBoundingClientRect();
-            finishTabDrag(msg.end && bounds ? { ...msg.end, x: bounds.left + msg.end.x, y: bounds.top + msg.end.y } : undefined);
+            finishTabDrag(msg.end && bounds && !hid ? { ...msg.end, x: bounds.left + msg.end.x, y: bounds.top + msg.end.y } : undefined);
           }
           break;
         case "hello": {
@@ -672,6 +672,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           phonePadForgot(item.id); // ...and its pad on the phone
           wantsWords.value = false; wordsSent = "[]"; // ...and the words it marked
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
+          if (tabDrag.peek()?.sourceInstance === item.id) setTabDrag(null); // ...and the tab dragged out of it, which holds them too
           setKeepClear(item.id, null); // ...and its message box
           clearLassoSelection(a.id); // ...and so did its selection
 
