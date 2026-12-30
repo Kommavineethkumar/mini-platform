@@ -1190,16 +1190,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const guard = parent ? parent.guard.fork(readOnly ? "read" : undefined) : new RunGuard(readOnly ? "read" : opts.mode, input.resume?.firstSite ?? opts.firstSite);
   for (const site of input.resume?.sites ?? []) guard.approve(site);
   /** Where a call of this run lands, for who would see what it writes. Another workspace than the one in front may be a team's. */
-  const placeNow = (): Place => {
+  const placeNow = (input?: unknown): Place => {
     const at = chatScope(conv, opts)?.workspace, here = !at || at === opts.context?.workspace;
     const name = conv!.projectId ? conv!.project : here ? opts.context?.projectName ?? opts.context?.workspaceName : undefined;
-    return { team: here ? !!opts.context?.org : true, ...(name ? { name: name.slice(0, 60) } : {}), ...(guard.current ? { site: guard.current } : {}) };
+    return { team: here ? !!opts.context?.org : true, ...(name ? { name: name.slice(0, 60) } : {}), ...(guard.siteOf(input) ?? guard.current ? { site: guard.siteOf(input) ?? guard.current } : {}) };
   };
   if (input.resume?.resume?.guardState) {
     const saved = input.resume.resume.guardState;
     guard.current = saved.current;
     guard.tabId = saved.tabId;
     for (const [id, ref] of saved.refs) guard.refs.set(id, ref);
+    guard.restoreTabs(saved.tabs ?? []);
     for (const [id, prompt] of saved.prompts) guard.prompts.set(id, prompt);
   }
   if (input.resume?.guard?.flagged) guard.flag(input.resume.guard.source ?? "", input.resume.guard.reasons);
@@ -3823,7 +3824,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
    */
   const askQuietly = async (action: ActionInfo, input: Record<string, unknown>): Promise<Answer> => {
     try {
-      const gated = await prepareToolCall({ action: action.id, info: action, schema: action.input, input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
+      const gated = await prepareToolCall({ action: action.id, info: action, schema: action.input, input, mode: guard.mode, rules: permissionRules, host: guard.siteOf(input) ?? guard.current, hooks: opts.hooks, run, signal });
       if (gated.kind === "denied" || gated.call.requiresApproval || action.sideEffect !== "none" || action.asks) return { is: "closed" };
       if (filesHere && await searchCallStopped(p.store, action, gated.call.input, filesHere)) return { is: "closed" };
       let scoped = guard.scope(action, gated.call.input, runId, run.title, chatKinOfRun(run));
@@ -3943,7 +3944,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           return { loaded: name };
         },
         rules: async (info, input) => {
-          const r = await prepareToolCall({ action: info.id, info, input, mode: guard.mode, rules: permissionRules, host: guard.current, run, signal });
+          const r = await prepareToolCall({ action: info.id, info, input, mode: guard.mode, rules: permissionRules, host: guard.siteOf(input) ?? guard.current, run, signal });
           return { mode: r.call.mode, ...(r.kind === "denied" ? { denied: r.reason } : {}) };
         },
         scoped: callInput,
@@ -4027,7 +4028,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       return { type: "tool_result", toolUseId: tu.id, content: `Unknown tool "${tu.name}".${meant} ${hint}`, isError: true };
     }
     const cause = toolCause(conv!);
-    const gated = await prepareToolCall({ action: virtual ? virtualActionId(tu.name) : action?.id ?? virtualActionId(tu.name), info: action, schema: virtualSpec?.inputSchema ?? action?.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.current, hooks: opts.hooks, run, signal });
+    const gated = await prepareToolCall({ action: virtual ? virtualActionId(tu.name) : action?.id ?? virtualActionId(tu.name), info: action, schema: virtualSpec?.inputSchema ?? action?.input, input: tu.input, mode: guard.mode, rules: permissionRules, host: guard.siteOf(tu.input) ?? guard.current, hooks: opts.hooks, run, signal });
     const { input, risk, mode: callMode } = gated.call;
     const stepCause = gated.call.cause ?? cause;
     const schema = virtualSpec?.inputSchema ?? action?.input;
@@ -4305,7 +4306,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     // Orders were found in what this chat read: a permission given for good was not given for somebody else's words.
     const mustAsk = gated.call.mustAsk ?? (guard.wary && action.sideEffect !== "none" ? true : undefined);
     // Something private the task read, on its way to where others see it: the host asks, whatever was allowed before, and its card says what.
-    const told = simulated || reattach ? undefined : guard.facts.check(action, input, risk, placeNow());
+    const told = simulated || reattach ? undefined : guard.facts.check(action, input, risk, placeNow(input));
     if (told?.refused) return { type: "tool_result", toolUseId: tu.id, content: `Not run: the person already said no. ${privateWords(told)} Do it without that, or tell the person what you could not do.`, isError: true };
     const extraWith = (key: string | undefined) => hostStain || key || mustAsk || told || attended || table ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}), ...(mustAsk ? { mustAsk } : {}), ...(told ? { private: told } : {}), ...(attended ? { attended: true } : {}), ...(table ? { askedByPerson: true as const } : {}) } : undefined;
     let invokeExtra = extraWith(idempotencyKey);
@@ -4575,7 +4576,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         step.sources = src;
         addSources(run.sources, src);
       }
-      guard.observe(action.id, res.output);
+      guard.observe(action.id, res.output, scoped);
       if (guard.tabId && run.tabId !== guard.tabId) run.tabId = guard.tabId;
       if (!simulated) {
         const made = fileRecord(action, input, res.output, actions, now(), existedBefore);

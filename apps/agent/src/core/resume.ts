@@ -84,7 +84,7 @@ export class ExecutionCheckpoint {
   constructor(private readonly run: Run, private readonly conv: Conversation, private readonly guard: RunGuard, private readonly store: AgentStore, private readonly save: () => Promise<void>) {}
 
   private guardState(): NonNullable<ResumePoint["guardState"]> {
-    return { current: this.guard.current, tabId: this.guard.tabId, refs: [...this.guard.refs], prompts: [...this.guard.prompts] };
+    return { current: this.guard.current, tabId: this.guard.tabId, refs: [...this.guard.refs], prompts: [...this.guard.prompts], tabs: this.guard.savedTabs() };
   }
 
   async assertOwned(): Promise<void> {

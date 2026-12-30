@@ -296,20 +296,24 @@ export function sensitiveCall(actionId: string, input: unknown, refs: ReadonlyMa
   if (/^vault\./.test(actionId) || /\b(login|signin|sign_in|credentials?)\b/.test(actionId)) return { what: "use a saved login" };
   if (!/^browser\./.test(actionId)) return undefined;
   const node = typeof i.ref === "string" ? refs.get(i.ref) : undefined;
-  const label = `${node?.name ?? ""} ${str(i.text)}`.trim();
-  if (/^browser\.click\./.test(actionId)) {
-    if (node?.role === "button" || node?.role === "link" || node?.role === "menuitem" || !node) {
-      const sel = str(i.selector);
-      if (SENSITIVE_LABEL.test(label) || /type\s*=\s*["']?submit/i.test(sel)) return { what: `click “${(node?.name || str(i.text) || "a submit button").slice(0, 40)}”` };
-    }
-    return undefined;
-  }
+  // An element is named by its ref, or by its own name as the snapshot gives it (`label`).
+  const name = node?.name || str(i.label);
+  const click = (typed: string): Sensitive | undefined => {
+    if (node && node.role !== "button" && node.role !== "link" && node.role !== "menuitem") return undefined;
+    if (!SENSITIVE_LABEL.test(`${name} ${typed}`) && !/type\s*=\s*["']?submit/i.test(str(i.selector))) return undefined;
+    return { what: `click “${(name || typed || "a submit button").slice(0, 40)}”` };
+  };
+  if (/^browser\.click\./.test(actionId)) return click(str(i.text));
   if (/^browser\.(fill|type)\./.test(actionId)) {
-    if (CREDENTIAL_LABEL.test(`${node?.name ?? ""} ${str(i.selector)}`) || node?.role === "password") return { what: "type into a password or payment field" };
+    if (CREDENTIAL_LABEL.test(`${name} ${str(i.selector)}`) || node?.role === "password") return { what: "type into a password or payment field" };
     if (i.submit === true) return { what: "fill in and submit a form" };
     return undefined;
   }
-  if (/^browser\.press\./.test(actionId) && /^(enter|return)$/i.test(str(i.key))) return { what: "press Enter, which may submit a form" };
+  if (/^browser\.press\./.test(actionId)) {
+    // A chord counts too: Control+Enter sends in many a mail and chat page. Space on a button is a click on it.
+    if (/(?:^|\+)\s*(?:numpad)?(?:enter|return)$/i.test(str(i.key).trim())) return { what: "press Enter, which may submit a form" };
+    if (/^(?: |space|spacebar)$/i.test(str(i.key)) && node) return click("");
+  }
   return undefined;
 }
 
@@ -347,6 +351,13 @@ interface Shared {
   parent?: RunGuard;
 }
 
+/** What the guard knows of one browser tab: the site it shows, and the names its latest snapshot gave. */
+interface TabSeen { site?: string; refs: Map<string, RefInfo> }
+/** How many tabs a run remembers; the ones seen longest ago go first. */
+const MAX_TABS = 40;
+/** A tab as it is saved with a run that may be cut off: its site, and the names a step there would have to ask about. */
+export type SavedTab = [id: string, site: string | undefined, refs: [string, RefInfo][]];
+
 /**
  * Everything the guard knows about one task: the mode it is really in, whether a page tried to instruct it, the site it
  * began on and the sites the person allowed (shared with the sub-agents it starts, see `fork`), plus this run's own browser
@@ -359,6 +370,8 @@ export class RunGuard {
   /** The site this run's tab shows now. */
   current?: string;
   readonly refs = new Map<string, RefInfo>();
+  /** Every tab this run saw, by id: a step may name any of them, not only the one looked at last. */
+  private readonly tabs = new Map<string, TabSeen>();
   /** The prompts the Browser last listed, by id: what a page is asking, as the Browser reported it (never the model's words). */
   readonly prompts = new Map<string, { tabId: string; kind: string; message: string }>();
 
@@ -478,9 +491,38 @@ export class RunGuard {
     return this.flagged || !!this.s.held || !!this.s.parent?.wary;
   }
 
-  /** Remember where this run's tab is and what its latest snapshot showed. */
-  observe(actionId: string, output: unknown): void {
+  private tabSeen(id: string): TabSeen {
+    const seen = this.tabs.get(id) ?? { refs: new Map<string, RefInfo>() };
+    this.tabs.delete(id);
+    this.tabs.set(id, seen);
+    for (const old of this.tabs.keys()) { if (this.tabs.size <= MAX_TABS) break; this.tabs.delete(old); }
+    return seen;
+  }
+  /** The tab a step acts on: the one it names, else this run's own (`scope` fills that in). */
+  private tabOf(input: unknown): string | undefined {
+    return isRecord(input) && typeof input.tabId === "string" && input.tabId ? input.tabId : this.tabId;
+  }
+  /** The site a step acts on: that of its tab, which need not be the page the run looked at last. Undefined: a tab nothing is known of. */
+  siteOf(input: unknown): string | undefined {
+    const id = this.tabOf(input), seen = id === undefined ? undefined : this.tabs.get(id)?.site;
+    return seen ?? (id === this.tabId ? this.current : undefined);
+  }
+  /** The tabs as they are kept with a run that may be cut off, and read again when it goes on. */
+  savedTabs(): SavedTab[] {
+    const matters = ({ role, name }: RefInfo) => role === "password" || SENSITIVE_LABEL.test(name) || CREDENTIAL_LABEL.test(name);
+    return [...this.tabs].map(([id, t]) => [id, t.site, [...t.refs].filter(([, r]) => matters(r)).slice(0, 60)]);
+  }
+  restoreTabs(saved: readonly SavedTab[]): void {
+    for (const [id, site, refs] of saved) this.tabs.set(id, { ...(site ? { site } : {}), refs: new Map(refs) });
+  }
+
+  /** Remember where this run's tab is and what its latest snapshot showed. `input`: the call as it was sent, which may name the tab. */
+  observe(actionId: string, output: unknown, input?: unknown): void {
     if (!/^browser\./.test(actionId) || !isRecord(output)) return;
+    if (actionId === "browser.tabs.list.v1" && Array.isArray(output.tabs)) {
+      for (const t of output.tabs.slice(-MAX_TABS)) if (isRecord(t) && typeof t.id === "string" && t.id) this.tabSeen(t.id).site = hostOf(str(t.url)) || undefined;
+      return;
+    }
     if (Array.isArray(output.prompts) && typeof output.tabId === "string") {
       for (const [id, p] of this.prompts) if (p.tabId === output.tabId) this.prompts.delete(id);
       for (const v of output.prompts) {
@@ -494,9 +536,18 @@ export class RunGuard {
       this.s.sites.firstSite ??= h;
     }
     if (typeof output.tabId === "string" && output.tabId && (this.tabId === undefined || actionId === "browser.navigate.v1")) this.tabId = output.tabId;
+    const id = typeof output.tabId === "string" && output.tabId ? output.tabId : this.tabOf(input), tab = id === undefined ? undefined : this.tabSeen(id);
+    // A page just opened says its address only in the call.
+    const site = h || (actionId === "browser.open.v1" && isRecord(input) ? hostOf(str(input.url)) : "");
+    if (tab && site) tab.site = site;
     if (typeof output.outline === "string") {
-      this.refs.clear();
-      for (const [k, v] of parseOutline(output.outline)) this.refs.set(k, v);
+      const seen = parseOutline(output.outline);
+      // A snapshot of one frame adds to the page's names; it does not take their place.
+      const frame = isRecord(input) && typeof input.frameId === "string" && !!input.frameId;
+      for (const refs of tab ? [this.refs, tab.refs] : [this.refs]) {
+        if (!frame) refs.clear();
+        for (const [k, v] of seen) refs.set(k, v);
+      }
     }
   }
 
@@ -535,7 +586,7 @@ export class RunGuard {
    * Always undefined with the switch off.
    */
   stainFor(actionId: string, input: unknown, risk: RiskClass | undefined): StainFlag | undefined {
-    return this.s.stains ? stainFlag(this.s.stains, actionId, input, risk, this.current) : undefined;
+    return this.s.stains ? stainFlag(this.s.stains, actionId, input, risk, this.siteOf(input) ?? this.current) : undefined;
   }
 
   /** A navigate to `url` is about to happen: before the page loads it defines the site when the task has none yet. */
@@ -581,9 +632,11 @@ export class RunGuard {
 
   /** The site that must be approved before this call, or undefined. */
   needsSiteApproval(actionId: string, input: unknown): { host: string; what: string } | undefined {
-    const sens = sensitiveCall(actionId, input, this.refs);
+    const tab = this.tabOf(input), known = tab === undefined ? undefined : this.tabs.get(tab);
+    const sens = sensitiveCall(actionId, input, known?.refs ?? this.refs);
     if (!sens) return undefined;
-    const host = this.current;
+    // A tab the run never looked at may show any site: it is asked about by itself.
+    const host = this.siteOf(input) ?? (tab === undefined || !/^browser\./.test(actionId) ? this.current : `another tab (${tab.slice(0, 40)})`);
     const { firstSite, approved } = this.s.sites;
     if (!host || !firstSite || host === firstSite || approved.has(host)) return undefined;
     return { host, what: sens.what };

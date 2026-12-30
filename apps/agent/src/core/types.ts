@@ -2201,7 +2201,7 @@ export interface ResumePoint {
   /** Present from before provider dispatch until the complete reply and its intents are checkpointed. */
   providerAttempt?: { id: string; state: "dispatched" | "reported"; dispatchedAt: number; provider?: string; model?: string };
   goalState?: { id: string; driven: boolean; previousFinal?: string; mutations: number };
-  guardState?: { current?: string; tabId?: string; refs: [string, { role: string; name: string }][]; prompts: [string, { tabId: string; kind: string; message: string }][] };
+  guardState?: { current?: string; tabId?: string; refs: [string, { role: string; name: string }][]; prompts: [string, { tabId: string; kind: string; message: string }][]; tabs?: import("./guard").SavedTab[] };
   pendingTool?: ResumeTool;
   /** Parallel model calls can have more than one outstanding tool. */
   pendingTools?: ResumeTool[];

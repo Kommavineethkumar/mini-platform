@@ -221,6 +221,113 @@ describe("first sensitive action per site (H6b)", () => {
   });
 });
 
+describe("the site of the tab a step names (H6b)", () => {
+  const cart = '- button "Place order" [ref=e7]\n- textbox "Card number" [ref=e9]';
+  /** The task began on a.example (tab t1), opened a shop in t2, and looked at t1 again last. */
+  const twoTabs = () => {
+    const g = new RunGuard("full");
+    g.observe("browser.navigate.v1", { tabId: "t1", url: "https://a.example/", outline: '- button "Menu" [ref=e7]' }, { url: "https://a.example/" });
+    g.observe("browser.navigate.v1", { tabId: "t2", url: "https://shop.example/cart" }, { url: "https://shop.example/cart", newTab: true });
+    g.observe("browser.snapshot.v1", { tabId: "t2", url: "https://shop.example/cart", outline: cart }, { tabId: "t2" });
+    g.observe("browser.snapshot.v1", { tabId: "t1", url: "https://a.example/", outline: '- button "Menu" [ref=e7]' }, { tabId: "t1" });
+    return g;
+  };
+
+  it("asks about the site of the tab the step names, not of the page looked at last", () => {
+    const g = twoTabs();
+    expect(g.current).toBe("a.example");
+    expect(g.needsSiteApproval("browser.click.v1", { ref: "e7", tabId: "t2" })).toEqual({ host: "shop.example", what: "click “Place order”" });
+    expect(g.needsSiteApproval("browser.click.v1", { text: "Place order", tabId: "t2" })?.host).toBe("shop.example");
+    expect(g.needsSiteApproval("browser.fill.v1", { ref: "e9", text: "4111", tabId: "t2" })?.host).toBe("shop.example");
+    expect(g.needsSiteApproval("browser.press.v1", { key: "Enter", tabId: "t2" })?.host).toBe("shop.example");
+    // The same ref on the first site is only its menu.
+    expect(g.needsSiteApproval("browser.click.v1", { ref: "e7", tabId: "t1" })).toBeUndefined();
+    expect(g.siteOf({ tabId: "t2" })).toBe("shop.example");
+    // With no tab named the step goes to the run's own, the one it opened last.
+    expect(g.needsSiteApproval("browser.click.v1", { text: "Place order" })?.host).toBe("shop.example");
+    expect(g.siteOf({})).toBe("shop.example");
+  });
+
+  it("still knows the tabs when a run that was cut off goes on", () => {
+    const g = new RunGuard("full", "a.example");
+    g.tabId = "t1";
+    g.restoreTabs(JSON.parse(JSON.stringify(twoTabs().savedTabs())));
+    expect(g.needsSiteApproval("browser.click.v1", { ref: "e7", tabId: "t2" })).toEqual({ host: "shop.example", what: "click “Place order”" });
+    expect(g.needsSiteApproval("browser.click.v1", { ref: "e7", tabId: "t1" })).toBeUndefined();
+  });
+
+  it("knows the site of a tab it only read, opened or saw in the list", () => {
+    const g = new RunGuard("full");
+    g.observe("browser.navigate.v1", { tabId: "t1", url: "https://a.example/" }, {});
+    g.observe("browser.read.v1", { url: "https://read.example/x", text: "" }, { tabId: "t2" });
+    g.observe("browser.open.v1", { opened: true, tabId: "t3" }, { url: "https://opened.example/" });
+    g.observe("browser.tabs.list.v1", { tabs: [{ id: "t4", url: "https://listed.example/" }] }, {});
+    g.observe("browser.snapshot.v1", { tabId: "t1", url: "https://a.example/" }, {});
+    for (const [tabId, host] of [["t2", "read.example"], ["t3", "opened.example"], ["t4", "listed.example"]]) {
+      expect(g.needsSiteApproval("browser.click.v1", { text: "Buy", tabId })?.host).toBe(host);
+    }
+  });
+
+  it("asks for a tab it knows nothing of, and a yes there is for that tab alone", () => {
+    const g = new RunGuard("full");
+    g.observe("browser.navigate.v1", { tabId: "t1", url: "https://a.example/" }, {});
+    const need = g.needsSiteApproval("browser.click.v1", { text: "Buy", tabId: "t9" });
+    expect(need?.host).toMatch(/tab/);
+    g.approve(need!.host);
+    expect(g.needsSiteApproval("browser.click.v1", { text: "Buy", tabId: "t9" })).toBeUndefined();
+    expect(g.needsSiteApproval("browser.click.v1", { text: "Buy", tabId: "t8" })).toBeDefined();
+  });
+
+  it("knows what a snapshot of a frame adds, and what a step names by its label or presses with a chord", () => {
+    const g = new RunGuard("full");
+    g.observe("browser.navigate.v1", { tabId: "t1", url: "https://a.example/" }, {});
+    g.observe("browser.navigate.v1", { tabId: "t1", url: "https://shop.example/", outline: cart }, {});
+    g.observe("browser.snapshot.v1", { tabId: "t1", url: "https://shop.example/", outline: '- link "Help" [ref=f1e1]' }, { frameId: "f1" });
+    expect(g.needsSiteApproval("browser.click.v1", { ref: "e7" })?.what).toBe("click “Place order”");
+    expect(g.needsSiteApproval("browser.click.v1", { label: "Place order", role: "button" })?.what).toBe("click “Place order”");
+    expect(g.needsSiteApproval("browser.fill.v1", { label: "Card number", text: "4111" })).toBeDefined();
+    for (const key of ["Control+Enter", "Meta+Return", "NumpadEnter", "Shift+Enter"]) expect(g.needsSiteApproval("browser.press.v1", { key }), key).toBeDefined();
+    expect(g.needsSiteApproval("browser.press.v1", { key: " ", ref: "e7" })?.what).toBe("click “Place order”");
+    expect(g.needsSiteApproval("browser.press.v1", { key: "Space", ref: "f1e1" })).toBeUndefined();
+    expect(g.needsSiteApproval("browser.press.v1", { key: "ArrowDown" })).toBeUndefined();
+  });
+
+  it("asks the person before a click in the other tab, and holds their rules to that tab's site", async () => {
+    const p = new FakePlatform({
+      actions: [browser("browser.navigate.v1"), browser("browser.snapshot.v1"), browser("browser.click.v1")],
+      script: [
+        [tool("t1", "browser__navigate__v1", { url: "https://a.example/" }), done("tool_use")],
+        [tool("t2", "browser__navigate__v1", { url: "https://shop.example/cart", newTab: true }), done("tool_use")],
+        [tool("t3", "browser__snapshot__v1", { tabId: "tab-a" }), done("tool_use")],
+        [tool("t4", "browser__click__v1", { text: "Place order", tabId: "tab-b" }), done("tool_use")],
+        [text("finished"), done()],
+      ],
+      invoke: (a, input: any) => a === "browser.click.v1" ? { status: "ok", output: { clicked: true } }
+        : { status: "ok", output: page((input.url ?? (input.tabId === "tab-a" ? "a.example" : "")).includes("a.example") ? { tabId: "tab-a", url: "https://a.example/" } : { tabId: "tab-b", url: "https://shop.example/cart" }) },
+    });
+    p.answerWith(() => ({ status: "answered", choiceId: "deny" }));
+    await runTurn(p, { text: "buy it", options: opts({ mode: "full" }) });
+    expect(p.asked.map((q) => q.q.prompt)).toEqual([expect.stringMatching(/shop\.example/)]);
+    expect(p.invocations.filter((i) => i.action === "browser.click.v1")).toHaveLength(0);
+  });
+
+  it("a rule against a site holds for a step in that site's tab", async () => {
+    const p = new FakePlatform({
+      actions: [browser("browser.navigate.v1"), browser("browser.snapshot.v1"), browser("browser.click.v1")],
+      script: [
+        [tool("t1", "browser__navigate__v1", { url: "https://bank.example/" }), done("tool_use")],
+        [tool("t2", "browser__navigate__v1", { url: "https://a.example/", newTab: true }), done("tool_use")],
+        [tool("t3", "browser__click__v1", { text: "Menu", tabId: "tab-bank" }), done("tool_use")],
+        [text("finished"), done()],
+      ],
+      invoke: (a, input: any) => a === "browser.click.v1" ? { status: "ok", output: { clicked: true } }
+        : { status: "ok", output: page(/bank/.test(input.url ?? "") ? { tabId: "tab-bank", url: "https://bank.example/" } : { tabId: "tab-a", url: "https://a.example/" }) },
+    });
+    await runTurn(p, { text: "look", options: opts({ mode: "full", permissionRules: [{ id: "r1", actionPattern: "browser.click.v1", host: "bank.example", decision: "deny", scope: "chat", createdAt: 1 }] }) });
+    expect(p.invocations.filter((i) => i.action === "browser.click.v1")).toHaveLength(0);
+  });
+});
+
 describe("parallel runs keep their own browser tab (H3)", () => {
   it("opens a new tab for the first page, then keeps using it, and passes the run id", async () => {
     const p = new FakePlatform({
