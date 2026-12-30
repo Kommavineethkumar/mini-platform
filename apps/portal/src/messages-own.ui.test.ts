@@ -111,6 +111,25 @@ it("takes any time a person picks, and says when it has passed", async () => {
   expect((world.calls[0]?.[2] as { sendAt: number } | undefined)?.sendAt).toBe(new Date(`${day}T07:30`).getTime());
 });
 
+it("keeps what is being written in a waiting message that goes out meanwhile, and says that it did", async () => {
+  world.later = [waits("l1"), waits("l2", { conversation: "c2", body: "See you there", sendAt: Date.now() + 40 * HOUR })];
+  await mount();
+  await press(button("See what waits to go out"));
+  await press(button("Edit", rows()[0]));
+  await type(rows()[0]!.querySelector("textarea"), "Good evening @Bea Lund, the door code is new");
+  // Another one is looked at beside it.
+  await press(button("Edit", rows()[1]));
+  world.later = [];
+  await news("message.later");
+  expect(rows()[0]!.querySelector("textarea")!.value).toBe("Good evening @Bea Lund, the door code is new");
+  expect(rows()[0]!.textContent).toContain("It went out before this was saved");
+  expect([button("Save", rows()[0]), !!button("Copy the text", rows()[0]), world.calls]).toEqual([undefined, true, []]);
+  await press(button("Close", rows()[0]));
+  expect(rows().length).toBe(1);
+  await press(button("Close", rows()[0]));
+  expect(document.body.textContent).toContain("Nothing waits to go out");
+});
+
 it("lists what waits in every conversation, changes its words, sends it now and cancels it with a way back", async () => {
   world.later = [waits("l1"), waits("l2", { conversation: "c2", body: "See you there", sendAt: Date.now() + 40 * HOUR })];
   await mount();

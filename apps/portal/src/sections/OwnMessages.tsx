@@ -8,7 +8,7 @@ import type { Address } from "@mini/types";
 import { quoteOf } from "../answering";
 import { bodyOf, wordsOf } from "../changing";
 import { toPortalError } from "../host";
-import { confirmDialog, toast } from "../kitx";
+import { CopyButton, confirmDialog, toast } from "../kitx";
 import { firstPick, inOrder, lineOf, remindText, timeOf, timesFrom, waitingLine, type Later, type Saved } from "../ownMessages";
 import { atText, fieldTime } from "../polls";
 import { notReached } from "../reach";
@@ -79,16 +79,19 @@ interface Shown {
 
 export function OwnDialog({ start, onClose, ...p }: Shown & { start: OwnTab; onClose: () => void }) {
   const [tab, setTab] = useState(start);
-  const { later = [], saved = [] } = p.own, one = tab === "saved" ? saved.length : later.length;
+  // One that is being written in stays when it goes out meanwhile, or is cancelled on another device: what was typed is nowhere else.
+  const [editing, setEditing] = useState<readonly Later[]>([]);
+  const { later: waiting = [], saved = [] } = p.own, gone = editing.filter((e) => !waiting.some((x) => x.id === e.id));
+  const later = [...waiting, ...gone], one = tab === "saved" ? saved.length : later.length;
   const open = (conversation: string, message?: string) => { onClose(); p.onOpen(conversation, message); };
   return <Dialog title="Saved and waiting" sub="Only you see what is here." width={560} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
     <div class="own">
-      <Segmented<OwnTab> kind="choice" label="Show" value={tab} onChange={setTab} items={[{ value: "saved", label: saved.length ? `Saved (${saved.length})` : "Saved" }, { value: "later", label: later.length ? `Going out later (${later.length})` : "Going out later" }]} />
+      <Segmented<OwnTab> kind="choice" label="Show" value={tab} onChange={setTab} items={[{ value: "saved", label: saved.length ? `Saved (${saved.length})` : "Saved" }, { value: "later", label: waiting.length ? `Going out later (${waiting.length})` : "Going out later" }]} />
       {!one && (tab === "saved"
         ? <Empty icon="bookmark" title="Nothing saved" sub="Press “Add to…” on a message and choose Saved to find it again here." />
         : <Empty icon="clock" title="Nothing waits to go out" sub="Write a message and press the clock beside Send to choose when it goes." />)}
       {one > 0 && <ul class="own-list" aria-label={tab === "saved" ? "Saved messages" : "Messages going out later"}>
-        {tab === "saved" ? saved.map((x) => <SavedRow key={x.id} x={x} {...p} onOpen={open} />) : inOrder(later).map((x) => <LaterRow key={x.id} x={x} {...p} onOpen={open} />)}
+        {tab === "saved" ? saved.map((x) => <SavedRow key={x.id} x={x} {...p} onOpen={open} />) : inOrder(later).map((x) => <LaterRow key={x.id} x={x} gone={gone.includes(x)} editing={editing.some((e) => e.id === x.id)} onEdit={(on) => setEditing((all) => [...all.filter((e) => e.id !== x.id), ...(on ? [x] : [])])} {...p} onOpen={open} />)}
       </ul>}
     </div>
   </Dialog>;
@@ -106,8 +109,8 @@ function useOne() {
   return { busy, run };
 }
 
-function LaterRow({ x, own, names, people, placeOf, onOpen }: Shown & { x: Later }) {
-  const { busy, run } = useOne(), [editing, setEditing] = useState(false), place = placeOf(x.conversation), now = Date.now();
+function LaterRow({ x, gone, editing, onEdit, own, names, people, placeOf, onOpen }: Shown & { x: Later; /** It does not wait any more. */ gone: boolean; editing: boolean; onEdit: (on: boolean) => void }) {
+  const { busy, run } = useOne(), place = placeOf(x.conversation), now = Date.now();
   const send = () => run(async () => { await own.sendNow(x.id); toast("Sent", "ok"); });
   const cancel = async () => {
     if (x.failed && !await confirmDialog({ title: "Remove this message?", confirmLabel: "Remove", body: "It was not sent, and its words go away for good." })) return;
@@ -122,16 +125,16 @@ function LaterRow({ x, own, names, people, placeOf, onOpen }: Shown & { x: Later
     <span class="own-row-mark" aria-hidden="true"><Icon name={x.failed ? "warn" : "clock"} size={14} /></span>
     <div class="own-row-main">
       <p class="own-row-head">
-        <b>{x.failed ? "Not sent" : `Goes out ${atText(x.sendAt, now)}`}</b>
+        <b>{gone ? "Not waiting any more" : x.failed ? "Not sent" : `Goes out ${atText(x.sendAt, now)}`}</b>
         {place && <>{" "}<button type="button" class="own-place ell" onClick={() => onOpen(x.conversation)}>{place}</button></>}
       </p>
-      {editing ? <EditLater x={x} names={names} people={people} own={own} onClose={() => setEditing(false)} />
+      {editing ? <EditLater x={x} names={names} people={people} own={own} gone={gone} onClose={() => onEdit(false)} />
         : <>
           {x.subject && <p class="own-words"><b>{x.subject}</b></p>}
           <p class="own-words">{lineOf(x.body, names, 400)}</p>
           {x.failed && <p class="own-why">{x.failed}</p>}
           <div class="own-acts">
-            <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>{x.failed ? "Edit or choose a time" : "Edit"}</Button>
+            <Button size="sm" disabled={busy} onClick={() => onEdit(true)}>{x.failed ? "Edit or choose a time" : "Edit"}</Button>
             <Button size="sm" disabled={busy} onClick={() => void send()}>{x.failed ? "Try now" : "Send now"}</Button>
             <Button size="sm" kind="ghost" disabled={busy} onClick={() => void cancel()}>{x.failed ? "Remove" : "Cancel message"}</Button>
           </div>
@@ -140,14 +143,14 @@ function LaterRow({ x, own, names, people, placeOf, onOpen }: Shown & { x: Later
   </li>;
 }
 
-function EditLater({ x, names, people, own, onClose }: { x: Later; names: Names; people: readonly Person[]; own: OwnMessages; onClose: () => void }) {
+function EditLater({ x, gone, names, people, own, onClose }: { x: Later; gone: boolean; names: Names; people: readonly Person[]; own: OwnMessages; onClose: () => void }) {
   const [was] = useState(() => wordsOf(x, names)), [draft, setDraft] = useState(was.draft);
   const [at, setAt] = useState(() => (x.failed || x.sendAt <= Date.now() ? firstPick(Date.now()) : fieldTime(x.sendAt))), [first] = useState(at);
   const [wrong, setWrong] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), running = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => { form.current?.querySelector("textarea")?.focus(); }, []);
   const save = async () => {
-    if (running.current || (!draft.trim() && !was.items.length)) return;
+    if (gone || running.current || (!draft.trim() && !was.items.length)) return;
     // The minute shown is not the exact time it had: an untouched field changes nothing.
     const t = at === first && !x.failed ? { at: x.sendAt } : timeOf(at, Date.now());
     if ("wrong" in t) { setWrong(t.wrong); return; }
@@ -161,9 +164,10 @@ function EditLater({ x, names, people, own, onClose }: { x: Later; names: Names;
   };
   return <form ref={form} class="own-edit" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
     <TextArea label="Message" rows={3} value={draft} disabled={busy} onInput={setDraft} />
-    <DateTimeField label="Goes out" value={at} min={fieldTime(Date.now())} disabled={busy} error={wrong} onInput={(v) => { setAt(v); setWrong(""); }} />
-    {error && <p class="own-why" role="alert">{error}</p>}
-    <div class="own-acts"><Button size="sm" type="submit" kind="primary" disabled={busy || (!draft.trim() && !was.items.length)}>{busy ? "Saving…" : "Save"}</Button><Button size="sm" disabled={busy} onClick={onClose}>Cancel</Button></div>
+    <DateTimeField label="Goes out" value={at} min={fieldTime(Date.now())} disabled={busy || gone} error={wrong} onInput={(v) => { setAt(v); setWrong(""); }} />
+    {gone ? <p class="own-why" role="alert">It went out before this was saved, or it was cancelled. What you typed is still here.</p> : error && <p class="own-why" role="alert">{error}</p>}
+    {gone ? <div class="own-acts"><CopyButton text={draft} label="Copy the text" /><Button size="sm" onClick={onClose}>Close</Button></div>
+      : <div class="own-acts"><Button size="sm" type="submit" kind="primary" disabled={busy || (!draft.trim() && !was.items.length)}>{busy ? "Saving…" : "Save"}</Button><Button size="sm" disabled={busy} onClick={onClose}>Cancel</Button></div>}
   </form>;
 }
 
