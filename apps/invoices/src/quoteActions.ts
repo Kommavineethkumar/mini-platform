@@ -7,7 +7,7 @@ import { type Around, dayFrom, needsBeforeSending, textOf, withContent } from ".
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
 import { type Client, type Invoice, type Link, matcher, type Party, type Row } from "./invoice";
 import { toDecimal } from "./money";
-import { freeFrom, inYear, numberKey } from "./numbers";
+import { numberKey, upcoming } from "./numbers";
 import { type Answer, asInvoice, byAnswer, expiringSoon, HOLD_DAYS, invoiceFrom, lateBy, type Quote, QUOTE_STATES, type QuoteContent, type QuoteRow, quoteRowOf, type QuoteState, quoteState, quotesWaiting, REASON_MAX, withQuote } from "./quote";
 import { type QuoteOut, quoteOut, type QuoteRowOut, quoteRowOut } from "./quoteAnswers";
 import { quote, Quotes, readQuotes } from "./quoteStore";
@@ -53,7 +53,7 @@ const gone = (): Error => refuse("That quote is not here any more.", "not_found"
 
 /** What a new quote starts with. A number with a year in it moves on with the year, as those of invoices do. */
 export const quoteSetup = ({ book, rows }: { book: Quotes["book"]; rows: readonly QuoteRow[] }, now: string): QuoteSetup =>
-  ({ count: rows.length, nextNumber: inYear(book.next, yearOf(now)), holdDays: book.days, terms: book.terms, showHowToPay: book.pay });
+  ({ count: rows.length, nextNumber: upcoming(book.next, yearOf(now), new Set([...rows.map((q) => numberKey(q.number)), ...book.gone])), holdDays: book.days, terms: book.terms, showHowToPay: book.pay });
 /** For the details, which are read before anything is shown: quotes that cannot be read are told about in their own place, and the invoices still open. */
 export const setupOfQuotes = async (ctx: WorkerCtx, now: string): Promise<QuoteSetup> =>
   readQuotes(ctx).then((q) => quoteSetup(q, now), () => ({ count: 0, nextNumber: "Q-0001", holdDays: HOLD_DAYS, terms: "", showHowToPay: false }));
@@ -83,7 +83,7 @@ export function quoteActions({ pick, newId, assists, undoing, keepClient, blank,
     });
   }
   const fresh = (d: Draft, all: Quotes, now: string): Quote => ({
-    v: 1, id: newId("q"), number: freeFrom(inYear(all.book.next, yearOf(now)), all.used()), client: { name: "", address: "", taxNumber: "" }, currency: d.book.currency, lines: [], taxes: d.book.taxes, inclusive: d.book.inclusive,
+    v: 1, id: newId("q"), number: all.upcoming(), client: { name: "", address: "", taxNumber: "" }, currency: d.book.currency, lines: [], taxes: d.book.taxes, inclusive: d.book.inclusive,
     date: now, until: now, opening: "", terms: all.book.terms, note: "", pay: all.book.pay, rev: 0,
   });
   const beside = (d: Draft, all: Quotes, id: string): { clients: readonly Client[]; dueDays: number; used: Set<string> } => ({ clients: d.clients, dueDays: all.book.days, used: all.used(id) });

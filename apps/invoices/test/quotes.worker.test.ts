@@ -90,6 +90,13 @@ describe("numbers of quotes", () => {
     await undo(r);
     expect((await run("invoices.setup.v1", {})).quotes.nextNumber).toBe("EST-09");
   });
+  it("say the number that really comes next, all through the new year", async () => {
+    await create("A", { number: "2026/01" });
+    on(2027, 1, 4);
+    const [one, two] = [await create("B"), await create("C")];
+    expect([one.number, two.number, (await run("invoices.setup.v1", {})).quotes.nextNumber]).toEqual(["2027/01", "2027/02", "2027/03"]);
+    expect((await run("invoices.quote.delete.v1", { id: two.id })).detail).toBe("The next quote gets 2027/02.");
+  });
   it("are given again for an untouched draft, and never for one that went out or was printed", async () => {
     expect((await run("invoices.quote.delete.v1", { id: (await create()).id })).detail).toBe("The next quote gets Q-0001.");
     const q = await create();

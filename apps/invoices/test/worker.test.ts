@@ -143,6 +143,29 @@ describe("numbers", () => {
     expect((await create()).number).toBe("2027-001");
     expect((await create()).number).toBe("2027-002");
   });
+  it("says the number that really comes next, all through the new year", async () => {
+    await create();
+    restore();
+    host.clock.set(new Date(2027, 0, 4, 9));
+    restore = host.clock.install();
+    const [first, second] = [await create(), await create()];
+    expect((await run("invoices.setup.v1", {})).nextNumber).toBe("2027-003");
+    expect((await run("invoices.delete.v1", { id: second.id })).detail).toBe("The next invoice gets 2027-002.");
+    await create();
+    expect((await run("invoices.delete.v1", { id: first.id })).detail).toBe("No invoice has 2027-001 now. You can type it on another one.");
+    expect((await create()).number).toBe("2027-003");
+    const out = await sent();
+    expect((await run("invoices.delete.v1", { id: out.id })).detail).toBe("Its number stays used. The next invoice is 2027-005.");
+  });
+  it("offers a new year's first number when nothing has it yet, and says that when one that went out is deleted", async () => {
+    const out = await sent();
+    restore();
+    host.clock.set(new Date(2027, 0, 4, 9));
+    restore = host.clock.install();
+    await create("Typed", { number: "2027-001" });
+    expect((await run("invoices.setup.v1", {})).nextNumber).toBe("2027-002");
+    expect((await run("invoices.delete.v1", { id: out.id })).detail).toBe("Its number stays used. The next invoice is 2027-002.");
+  });
   it("gives the number of an untouched draft again, and that of one that went out never", async () => {
     await create();
     const draft = await create();

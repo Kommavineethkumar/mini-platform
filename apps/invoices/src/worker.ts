@@ -12,7 +12,7 @@ import { dayOf, daysBetween, shortDay, yearOf } from "./days";
 import { findScreen, waitingWidget } from "./glances";
 import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Party, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
 import { plainMoney, toDecimal } from "./money";
-import { canCount, freeFrom, inYear, nextAfter, NUMBER_MAX, numberKey } from "./numbers";
+import { canCount, freeFrom, nextAfter, NUMBER_MAX, numberKey, upcoming } from "./numbers";
 import { type RepeatActions, repeatActions } from "./repeatActions";
 import { undoRepeats } from "./repeatStore";
 import { clashes, isQuoteId, type QuoteActions, quoteActions, quoteHanded, type QuoteSetup, setupOfQuotes } from "./quoteActions";
@@ -134,7 +134,7 @@ function count(d: Draft, inv: Invoice): void { d.book.next = nextAfter(inv.numbe
 function blank(d: Draft, now: string): Invoice {
   const { book } = d;
   return {
-    v: 1, id: newId("i"), number: freeFrom(inYear(book.next, yearOf(now)), d.used()), client: { name: "", address: "", taxNumber: "" }, currency: book.currency, lines: [], taxes: book.taxes, inclusive: book.inclusive,
+    v: 1, id: newId("i"), number: d.upcoming(), client: { name: "", address: "", taxNumber: "" }, currency: book.currency, lines: [], taxes: book.taxes, inclusive: book.inclusive,
     date: now, due: now, note: "", payments: [], rev: 0,
   };
 }
@@ -160,10 +160,10 @@ function replace(d: Draft, old: Invoice, by: Invoice, on: string): string {
 
 const clientOut = (c: Client): ClientOut => ({ id: c.id, name: c.name, address: c.address, taxNumber: c.taxNumber, currency: c.currency, taxes: ratesOut(c.taxes), pricesIncludeTax: c.inclusive, ...(c.before ? { before: c.before } : {}) });
 const ratesOut = (taxes: readonly Tax[]): { name: string; rate: number }[] => taxes.map((t) => ({ name: t.name, rate: t.rate / 1000 }));
-function setupOut(d: Pick<Draft, "book" | "clients">, invoices: number, quotes: QuoteSetup, now: string): SetupOut {
+function setupOut(d: Pick<Draft, "book" | "clients">, nextNumber: string, invoices: number, quotes: QuoteSetup): SetupOut {
   const { book } = d, { code, name, symbol, digits } = currencyOf(book.currency);
   return {
-    details: book.details, dueDays: book.dueDays, nextNumber: inYear(book.next, yearOf(now)), currency: { code, name, symbol, decimals: digits, decided: book.decided },
+    details: book.details, dueDays: book.dueDays, nextNumber, currency: { code, name, symbol, decimals: digits, decided: book.decided },
     taxes: ratesOut(book.taxes), pricesIncludeTax: book.inclusive, clients: d.clients.map(clientOut), invoices, quotes,
   };
 }
@@ -329,7 +329,7 @@ export default defineWorker<Actions>({
         const clash = inv ? null : clashes(was, all, d.rows());
         if (clash) throw refuse(clash, "conflict");
         d.book.gone = d.book.gone.filter((g) => g !== numberKey(was.number));
-        const number = d.used(id).has(numberKey(was.number)) ? freeFrom(d.book.next, d.used(id)) : was.number;
+        const number = d.used(id).has(numberKey(was.number)) ? freeFrom(d.upcoming(), d.used(id)) : was.number;
         if (number !== was.number) renumbered = `${was.number} is in use now, so it came back as ${number}.`;
         d.put({ ...was, number, ...(inv?.out || was.out ? { out: true } : {}) }, number === was.number ? was.rev : undefined);
       }
@@ -361,7 +361,7 @@ export default defineWorker<Actions>({
 
   async "invoices.setup.v1"(_input, ctx) {
     const now = today(), [{ book, rows }, list, quotes] = await Promise.all([read(ctx, now), clients(ctx), setupOfQuotes(ctx, now)]);
-    return setupOut({ book, clients: list }, rows.length, quotes, now);
+    return setupOut({ book, clients: list }, upcoming(book.next, yearOf(now), new Set([...rows.map((r) => numberKey(r.number)), ...book.gone])), rows.length, quotes);
   },
 
   async "invoices.setup.save.v1"(input, ctx) {
@@ -396,7 +396,7 @@ export default defineWorker<Actions>({
         all.write();
       }
       const token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}) });
-      return { setup: setupOut(d, d.rows().length, all ? { ...quotes, nextNumber: all.book.next } : quotes, now), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
+      return { setup: setupOut(d, d.upcoming(), d.rows().length, all ? { ...quotes, nextNumber: all.upcoming() } : quotes), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
     });
   },
 
@@ -443,14 +443,15 @@ export default defineWorker<Actions>({
 
 /** Takes an invoice away and says what becomes of its number: free again if nobody outside can know it, else never given again. */
 function remove(d: Draft, inv: Invoice): { detail: string } {
+  const before = d.upcoming();
   d.drop(inv);
   if (wentOut(inv)) {
     d.book.gone = [...d.book.gone, numberKey(inv.number)];
     d.settleNext();
-    return { detail: `Its number stays used. The next invoice is ${d.book.next}.` };
+    return { detail: `Its number stays used. The next invoice is ${d.upcoming()}.` };
   }
-  const last = nextAfter(inv.number, inv.number, false) === d.book.next;
-  if (last) d.book.next = inv.number;
+  const after = nextAfter(inv.number, inv.number, false), last = after === before;
+  if (after === d.book.next) d.book.next = inv.number;
   d.settleNext();
-  return { detail: last ? `The next invoice gets ${inv.number}.` : `No invoice has ${inv.number} now. You can type it on another one.` };
+  return { detail: last ? `The next invoice gets ${d.upcoming()}.` : `No invoice has ${inv.number} now. You can type it on another one.` };
 }

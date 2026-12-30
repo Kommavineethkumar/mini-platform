@@ -7,7 +7,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dayOf, yearOf } from "./days";
 import { type Client, type Details, DUE_DAYS_MAX, type Invoice, isObj, listOf, NO_DETAILS, readClients, readDetails, readInvoice, readRows, readTaxes, type Row, rowOf } from "./invoice";
-import { canCount, freeFrom, numberKey } from "./numbers";
+import { canCount, freeFrom, numberKey, upcoming } from "./numbers";
 import type { Tax } from "./sums";
 
 const BOOK = "book", CLIENTS = "clients", INVOICE = "inv:", YEAR = "year:", LOGO = "logo:", UNDO = "undo:";
@@ -121,7 +121,7 @@ export class Draft {
   /** What else is written in the same step: records with keys of their own, as quotes and repeating invoices have. */
   readonly beside: { entries: Record<string, unknown>; deleteKeys: string[] } = { entries: {}, deleteKeys: [] };
 
-  constructor(private readonly ctx: WorkerCtx, private readonly before: Record<string, unknown>, years: readonly Pair[], today: string) {
+  constructor(private readonly ctx: WorkerCtx, private readonly before: Record<string, unknown>, years: readonly Pair[], readonly today: string) {
     this.book = readBook(wholeBook(before[BOOK]), today);
     this.bookWas = JSON.parse(JSON.stringify(this.book)) as Book;
     this.rev = this.book.rev + 1;
@@ -176,6 +176,9 @@ export class Draft {
   note(inv: Invoice): void { this.now.set(inv.id, inv); }
 
   drop(inv: Invoice): void { this.unlist(inv.id); this.now.set(inv.id, null); }
+
+  /** What the next invoice gets today. */
+  upcoming(): string { return upcoming(this.book.next, yearOf(this.today), this.used()); }
 
   /** The next number is one that nothing has. */
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }

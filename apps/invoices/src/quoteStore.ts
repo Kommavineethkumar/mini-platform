@@ -5,7 +5,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { yearOf } from "./days";
 import { DUE_DAYS_MAX, isObj, listOf } from "./invoice";
-import { canCount, freeFrom, nextAfter, numberKey } from "./numbers";
+import { canCount, freeFrom, nextAfter, numberKey, upcoming } from "./numbers";
 import { HOLD_DAYS, type Quote, type QuoteRow, quoteRowOf, readQuote, readQuoteRows } from "./quote";
 import { type Draft, getMany, isWhole, oddIn, over, refuse, under, whole } from "./store";
 
@@ -111,17 +111,20 @@ export class Quotes {
 
   /** The number of a new one is in use: the next goes on from it. */
   count(q: Quote): void { this.book.next = nextAfter(q.number, this.book.next, this.rows().every((r) => r.id === q.id)); this.settleNext(); }
+  /** What the next quote gets today. */
+  upcoming(): string { return upcoming(this.book.next, yearOf(this.draft.today), this.used()); }
   settleNext(): void { this.book.next = freeFrom(this.book.next, this.used()); }
 
   /** Takes a quote away and says what becomes of its number, by the same rule as for an invoice. */
   remove(q: Quote): string {
+    const before = this.upcoming();
     this.unlist(q.id);
     this.now.set(q.id, null);
-    if (q.sent || q.out) { this.book.gone = [...this.book.gone, numberKey(q.number)]; this.settleNext(); return `Its number stays used. The next quote is ${this.book.next}.`; }
-    const last = nextAfter(q.number, q.number, false) === this.book.next;
-    if (last) this.book.next = q.number;
+    if (q.sent || q.out) { this.book.gone = [...this.book.gone, numberKey(q.number)]; this.settleNext(); return `Its number stays used. The next quote is ${this.upcoming()}.`; }
+    const after = nextAfter(q.number, q.number, false), last = after === before;
+    if (after === this.book.next) this.book.next = q.number;
     this.settleNext();
-    return last ? `The next quote gets ${q.number}.` : `No quote has ${q.number} now. You can type it on another one.`;
+    return last ? `The next quote gets ${this.upcoming()}.` : `No quote has ${q.number} now. You can type it on another one.`;
   }
 
   /** How to take this change back, for `Draft.remember`. */
@@ -136,7 +139,7 @@ export class Quotes {
       if ((q?.rev ?? null) !== rev) throw refuse(`${q?.number ?? was?.number ?? "The quote"} was changed since, so this can no longer be taken back.`, "conflict");
       if (!was) { if (q) this.remove(q); continue; }
       this.book.gone = this.book.gone.filter((g) => g !== numberKey(was.number));
-      const number = this.used(id).has(numberKey(was.number)) ? freeFrom(this.book.next, this.used(id)) : was.number;
+      const number = this.used(id).has(numberKey(was.number)) ? freeFrom(this.upcoming(), this.used(id)) : was.number;
       if (number !== was.number) renumbered = `${was.number} is in use now, so it came back as ${number}.`;
       this.put({ ...was, number, ...(q?.out || was.out ? { out: true as const } : {}) }, number === was.number ? was.rev : undefined);
     }
