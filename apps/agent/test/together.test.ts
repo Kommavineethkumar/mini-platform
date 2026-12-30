@@ -320,6 +320,7 @@ it("knows that one which still waited for a yes was not made, when Mini was clos
 });
 
 describe("the person's rules and a list", () => {
+  // biome-ignore lint/suspicious/noThenProperty: a rule's own field, never awaited
   const RULE = { id: "r_send", text: "Never send anything", on: true, at: 1, check: { kind: "send" as const, then: "stop" as const } };
   it("a rule that forbids one change is said before anybody is asked, and nothing is made", async () => {
     const { p, kept, lists } = setup([TRIP, MAIL]);
@@ -336,6 +337,7 @@ describe("the person's rules and a list", () => {
   it("a rule that wants a yes for one change asks for that one, besides the list", async () => {
     const { p, lists } = setup([TRIP, MAIL]);
     const personStore = new MemoryKv();
+    // biome-ignore lint/suspicious/noThenProperty: a rule's own field, never awaited
     await changeRules({ store: p.store, personStore }, () => [{ ...RULE, text: "Ask me before you send", check: { kind: "send", then: "ask" } } as never]);
     Object.assign(p, { personStore });
     p.answerWith(() => ({ status: "answered", choiceId: "allow" }));

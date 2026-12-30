@@ -222,6 +222,8 @@ describe("first sensitive action per site (H6b)", () => {
 });
 
 describe("the site of the tab a step names (H6b)", () => {
+  /** What a browser call goes by: its address, else its tab. */
+  const where = (input: unknown) => { const { url, tabId } = input as { url?: string; tabId?: string }; return url ?? tabId ?? ""; };
   const cart = '- button "Place order" [ref=e7]\n- textbox "Card number" [ref=e9]';
   /** The task began on a.example (tab t1), opened a shop in t2, and looked at t1 again last. */
   const twoTabs = () => {
@@ -273,7 +275,7 @@ describe("the site of the tab a step names (H6b)", () => {
     g.observe("browser.navigate.v1", { tabId: "t1", url: "https://a.example/" }, {});
     const need = g.needsSiteApproval("browser.click.v1", { text: "Buy", tabId: "t9" });
     expect(need?.host).toMatch(/tab/);
-    g.approve(need!.host);
+    g.approve(need?.host ?? "");
     expect(g.needsSiteApproval("browser.click.v1", { text: "Buy", tabId: "t9" })).toBeUndefined();
     expect(g.needsSiteApproval("browser.click.v1", { text: "Buy", tabId: "t8" })).toBeDefined();
   });
@@ -302,8 +304,8 @@ describe("the site of the tab a step names (H6b)", () => {
         [tool("t4", "browser__click__v1", { text: "Place order", tabId: "tab-b" }), done("tool_use")],
         [text("finished"), done()],
       ],
-      invoke: (a, input: any) => a === "browser.click.v1" ? { status: "ok", output: { clicked: true } }
-        : { status: "ok", output: page((input.url ?? (input.tabId === "tab-a" ? "a.example" : "")).includes("a.example") ? { tabId: "tab-a", url: "https://a.example/" } : { tabId: "tab-b", url: "https://shop.example/cart" }) },
+      invoke: (a, input) => a === "browser.click.v1" ? { status: "ok", output: { clicked: true } }
+        : { status: "ok", output: page(/a\.example|tab-a/.test(where(input)) ? { tabId: "tab-a", url: "https://a.example/" } : { tabId: "tab-b", url: "https://shop.example/cart" }) },
     });
     p.answerWith(() => ({ status: "answered", choiceId: "deny" }));
     await runTurn(p, { text: "buy it", options: opts({ mode: "full" }) });
@@ -320,8 +322,8 @@ describe("the site of the tab a step names (H6b)", () => {
         [tool("t3", "browser__click__v1", { text: "Menu", tabId: "tab-bank" }), done("tool_use")],
         [text("finished"), done()],
       ],
-      invoke: (a, input: any) => a === "browser.click.v1" ? { status: "ok", output: { clicked: true } }
-        : { status: "ok", output: page(/bank/.test(input.url ?? "") ? { tabId: "tab-bank", url: "https://bank.example/" } : { tabId: "tab-a", url: "https://a.example/" }) },
+      invoke: (a, input) => a === "browser.click.v1" ? { status: "ok", output: { clicked: true } }
+        : { status: "ok", output: page(/bank/.test(where(input)) ? { tabId: "tab-bank", url: "https://bank.example/" } : { tabId: "tab-a", url: "https://a.example/" }) },
     });
     await runTurn(p, { text: "look", options: opts({ mode: "full", permissionRules: [{ id: "r1", actionPattern: "browser.click.v1", host: "bank.example", decision: "deny", scope: "chat", createdAt: 1 }] }) });
     expect(p.invocations.filter((i) => i.action === "browser.click.v1")).toHaveLength(0);
