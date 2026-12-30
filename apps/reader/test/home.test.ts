@@ -47,6 +47,15 @@ describe("where a PDF came from", () => {
     expect(homeOf(h, "p0.pdf")).toBeUndefined();
     expect(homeOf(withWeb(h, "a.pdf", null, 1), "a.pdf")?.web).toBeUndefined();
   });
+  it("still knows a PDF after hundreds of others, and never grows past what storage holds", () => {
+    let h = withPrint(EMPTY_HOME, "marked.pdf", "mm.mm", 1);
+    for (let i = 0; i < 600; i++) h = withPrint(h, `p${i}.pdf`, `a.b${i}`, 10 + i);
+    expect(sameFile(h, "elsewhere/marked.pdf", "mm.mm").copies).toEqual(["marked.pdf"]);
+    for (let i = 0; i < 600; i++) { const at = `${"資料/".repeat(200)}${i}.pdf`; h = withPrint(h, at, `c.d${i}`, 1000 + i); h = relinked(h, at, `${at.slice(0, -4)}b.pdf`, 1000 + i); }
+    expect(new TextEncoder().encode(JSON.stringify({ v: 1, ...h })).length).toBeLessThan(1024 * 1024);
+    expect(homeOf(h, `${"資料/".repeat(200)}599b.pdf`)?.print).toBe("c.d599");
+    expect(readHome({ v: 1, ...h })).toEqual(h);
+  });
   it("reads what is stored entry by entry", () => {
     expect(readHome({ v: 2, pdfs: [] })).toBe(EMPTY_HOME);
     expect(readHome({ v: 1, pdfs: [null, { path: 3 }, { path: "a.pdf", print: "no spaces please", web: { url: "ftp://x" }, at: 4 }], moved: [{ from: "a" }, { from: "a", to: "b" }], apart: "x" }))

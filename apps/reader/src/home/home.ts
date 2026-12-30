@@ -4,7 +4,7 @@
 // the fingerprint finds the same file at its new path (useHome.ts carries the rest over, carry.ts), and the list of old paths
 // lets a quote in Notes or a map in Canvas that names the old one still open it.
 //
-// Kept in the Reader's own storage on this device, one key per workspace, at most MAX_PDFS files. One action reads it, for the
+// Kept in the Reader's own storage on this device, one key per workspace, at most MAX_PDFS files and MAX_WEIGHT in all. One action reads it, for the
 // Browser acting for the person: which PDFs came from which page (../pageLinks.ts). An address is read with `parseSource`, so it
 // holds no session, user name or password (docs/design/sources.md). Pure: no DOM, no host.
 import { parseSource } from "@mini/sdk";
@@ -14,7 +14,17 @@ import { mustRead } from "../stored";
 export const HOME_PREFIX = "mini.reader.home.v1:";
 export const homeKey = (workspace: string): string => `${HOME_PREFIX}${encodeURIComponent(workspace)}`;
 
-export const MAX_PDFS = 400, MAX_MOVED = 200;
+export const MAX_PDFS = 2000, MAX_MOVED = 1000;
+/** Storage holds 1 MB under one key, and long paths fill it sooner than the numbers above. */
+export const MAX_WEIGHT = 700_000, MAX_PAIRS_WEIGHT = 120_000;
+const weights = new WeakMap<object, number>();
+/** What an entry takes of it: any letter that is not a plain Latin one counts as three bytes. */
+function weigh(v: PdfHome | Moved): number {
+  let n = weights.get(v);
+  if (n === undefined) { n = JSON.stringify(v).replace(/[^\0-\x7f]/g, "...").length + 1; weights.set(v, n); }
+  return n;
+}
+const within = <T extends PdfHome | Moved>(all: readonly T[], most: number): T[] => { let left = most; return all.filter((x) => (left -= weigh(x)) >= 0); };
 const MAX_PATH = 900;
 
 /** The page of the web a PDF came from. */
@@ -67,11 +77,12 @@ export function readHome(raw: unknown): Home {
 
 export const homeOf = (h: Home, at: string): PdfHome | undefined => h.pdfs.find((p) => p.path === at);
 
-/** The PDF at `at` changed, first in the list. Past MAX_PDFS the one opened longest ago goes, one with a web address last. */
+/** The PDF at `at` changed, first in the list. When there is no room the one opened longest ago goes, one with a web address last. */
 function put(h: Home, next: PdfHome): Home {
-  let pdfs = [next, ...h.pdfs.filter((p) => p.path !== next.path)];
-  while (pdfs.length > MAX_PDFS) {
-    const old = pdfs.reduce((a, b) => (!a.web === !b.web ? (b.at < a.at ? b : a) : b.web ? a : b));
+  let pdfs = [next, ...h.pdfs.filter((p) => p.path !== next.path)], heavy = pdfs.reduce((n, p) => n + weigh(p), 0);
+  while (pdfs.length > MAX_PDFS || heavy > MAX_WEIGHT) {
+    const old = pdfs.slice(1).reduce((a, b) => (!a.web === !b.web ? (b.at < a.at ? b : a) : b.web ? a : b));
+    heavy -= weigh(old);
     pdfs = pdfs.filter((p) => p !== old);
   }
   return { ...h, pdfs };
@@ -98,7 +109,7 @@ export function relinked(h: Home, from: string, to: string, now: number): Home {
   const kept = put({ ...h, pdfs: h.pdfs.filter((p) => p.path !== from) }, { path: to, at: now, ...(print ? { print } : {}), ...(web ? { web } : {}) });
   // Older paths go straight to the new one; and the new one is a file, not a path something else had.
   const older = h.moved.filter((m) => m.from !== from && m.from !== to).map((m) => (m.to === from ? { from: m.from, to } : m));
-  return { ...kept, moved: [{ from, to }, ...older].slice(0, MAX_MOVED), apart: h.apart.filter((m) => !(m.from === from && m.to === to)) };
+  return { ...kept, moved: within([{ from, to }, ...older].slice(0, MAX_MOVED), MAX_PAIRS_WEIGHT), apart: h.apart.filter((m) => !(m.from === from && m.to === to)) };
 }
 
 /** Undo `relinked`: `before` is the list as it was, and the two are not put together again by themselves. */
@@ -110,7 +121,7 @@ export function unlinked(h: Home, before: Home, from: string, to: string): Home 
   return {
     pdfs: [...(back ? [back] : []), ...(old ? [old] : []), ...pdfs].slice(0, MAX_PDFS),
     moved: h.moved.filter((m) => m.from !== from).map((m) => (m.to === to && again.has(m.from) ? { from: m.from, to: from } : m)),
-    apart: [{ from, to }, ...h.apart.filter((m) => !(m.from === from && m.to === to))].slice(0, MAX_MOVED),
+    apart: within([{ from, to }, ...h.apart.filter((m) => !(m.from === from && m.to === to))].slice(0, MAX_MOVED), MAX_PAIRS_WEIGHT),
   };
 }
 
