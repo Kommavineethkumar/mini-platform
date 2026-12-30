@@ -788,6 +788,39 @@ Which slide a presenter is on travels with their presence on the board (the same
 - Apart from skipped frames, presenting writes nothing to the board. People who do not follow keep editing and you see their changes as they happen. If a teammate moves or resizes the frame you are on, the slide follows it.
 - While presenting or following you cannot draw, move or change anything; the board only responds to the keys and buttons above.
 
+## Prototypes: click through the board
+
+A board can be played as if its frames were the screens of an app: press a button on one and the next comes up. `More` > `Prototype` opens the panel beside the board, and while it is open the board shows every link as an arrow.
+
+### Linking
+
+Select a shape on a frame. A round handle stands at its right side: drag it to the frame it should lead to. Or choose the frame under `Goes to` in the panel, which also has `Back to the screen before` and `The start again`. A shape has one link. Each frame at the top of the board is a screen; a shape on a frame inside another counts for the outer one, and a whole frame can lead on too.
+
+- **When** says what sets it off: `It is pressed`, `The pointer is over it`, `Some time has passed` (0.1 to 60 seconds after the screen comes up) or `A key is pressed` (press the key in its box).
+- **Screen change** says how the next one comes in: `At once`, `Fade`, `Slide over`, `Push away` or `Zoom in`, from a side where that matters, `Fast`, `Normal` or `Slow`.
+
+Press an arrow to pick the shape it starts on. The prototype starts on the first frame, or on the one chosen under `Starts on`, which has a `Start` flag. Links, the start and each choice are steps of `Undo`, and everyone on the board has the same ones. A copied shape keeps its link; copied together with the frame it leads to, it leads to that copy.
+
+### To check
+
+Under the form the panel lists what does not add up: links that lead nowhere because their frame is gone, screens that cannot be reached from the start, links on shapes that stand on no frame, and screens nothing leads on from. Press one to go to it. A frame that slides pass over is a screen only once a link touches it.
+
+### Playing
+
+`Play` in the panel starts at the start, `Play from here` on the selected shape's screen, and `Play prototype` is in the command menu. It takes the whole of Canvas, and `Full screen` the whole display where that is allowed. A press beside a link shows for a moment where the links are; the eye, or `H`, keeps them shown.
+
+| Key | Does |
+|---|---|
+| `Tab`, then `Enter` | Goes from link to link, and follows one |
+| `Left` or `Backspace` | Back to the screen before |
+| `R` | Starts again |
+| `H` | Shows what can be pressed |
+| `Escape` | Leaves, at the frame you were on |
+
+A key that a link waits for comes before these. With reduced motion screens change at once. Playing changes nothing on the board, and what a teammate changes meanwhile shows at once. People who can only look can play it and see where a shape leads.
+
+A link is kept on its shape as `proto: {v: 1, to, on, how, from?, ms?, after?, key?}` and the start on its frame as `starts: true`. A Canvas that does not know them keeps them. A board saved to a file has both.
+
 ## Links to a board, frame or shapes
 
 A link is a line of text that opens the Canvas on a frame or on some shapes. A link looks like this:

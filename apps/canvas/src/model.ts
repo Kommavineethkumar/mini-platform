@@ -97,6 +97,10 @@ export interface BoxShape {
   part?: PartMark;
   /** Set on a shape inside a part, and on the part's own frame: which shape of the original it is, and, in a copy, how that one looked when the copy last followed it (parts.ts). Read strictly (`pieceOf`). */
   piece?: PieceMark;
+  /** Where this shape leads when the board is played as a prototype (prototype.ts). Read strictly (`linkOf`): a malformed one is read as none and the shape stands. A build that does not know it keeps it. */
+  proto?: ProtoLink;
+  /** Set on the one frame a prototype starts on. `false` and absent mean the same. A build that does not know it keeps it. */
+  starts?: boolean;
   /**
    * Set on a frame once its sketch was sent to Creative for review (Trail, Labs: "The review travels with the board",
    * sketchReview.ts): the sketch's opaque key alone (16 letters and digits, the `sketchKey` the review went with), so every device on
@@ -270,6 +274,11 @@ export const LINES: readonly Line[] = ["dashed", "thick"];
  * stored it. A 0.2.0 build refuses a connector that carries `line` (its `validConnector` allows no key it does not
  * know): it does not draw that connector and cannot select or change it, and it leaves the entry in the room untouched.
  */
+/** Where pressing a shape leads when the board is played as a prototype (prototype.ts). `to` is a frame, or one of two words. */
+export interface ProtoLink { v: 1; to: ShapeId | "back" | "start"; on: ProtoTrigger; /** With "after": how long, in ms. */ after?: number; /** With "key": which, as the browser names it. */ key?: string; how: ProtoChange; /** With a change that has one: which way the new screen comes in from. */ from?: "right" | "left" | "bottom" | "top"; ms?: number }
+export type ProtoTrigger = "press" | "hover" | "after" | "key";
+export type ProtoChange = "none" | "fade" | "slide" | "push" | "zoom";
+
 /** The mark of a part's frame (parts.ts): which part of the library, and whether this is a linked copy of it or the original. `name` is the part's name as the original last had it. */
 export interface PartMark { v: 1; key: string; copy?: boolean; name?: string }
 /** What a copy may have of its own, as the original had it when the copy last followed it; a field that is not there was not set. */
@@ -377,7 +386,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "stack", "part", "ink", "art"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "stack", "part", "ink", "art", "proto", "starts"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let

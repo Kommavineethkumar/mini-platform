@@ -404,7 +404,7 @@ export function resetOps(w: World, ids: readonly ShapeId[], d?: PartDrawing): Do
 
 // ------------------------------------------------------------------ what an edit may do to a copy
 
-const PIECE_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked"]), LINE_OWN: ReadonlySet<string> = new Set([...LINE_LOOKS, "locked"]), COPY_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "x", "y", "rot", "parent", "skip", "notes", "source"]);
+const PIECE_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "proto"]), LINE_OWN: ReadonlySet<string> = new Set([...LINE_LOOKS, "locked"]), COPY_OWN: ReadonlySet<string> = new Set([...LOOKS, "locked", "proto", "starts", "x", "y", "rot", "parent", "skip", "notes", "source"]);
 /** Edits that put shapes back exactly as they were (board history): a copy is as it was then, and follows its original from there. */
 const exact = new WeakSet<readonly DocOp[]>();
 export const exactly = <T extends readonly DocOp[]>(ops: T): T => { exact.add(ops); return ops; };

@@ -75,6 +75,7 @@ import { placeLayout } from "./teamLayouts";
 import { useTeamLayouts } from "./useTeamLayouts";
 import { COPY_HELD, exactly, guardCopies } from "./parts";
 import { useParts, type Parts } from "./useParts";
+import { usePrototype } from "./usePrototype";
 import { FRAME_LABEL, TEXT_SIZE, textPx } from "./textLayout";
 import { nameSpot, useTypeView } from "./typeView";
 import { stickyShape, textOfShape } from "./surface";
@@ -338,10 +339,12 @@ export function App() {
   const [boardArrival, setBoardArrival] = useState<BoardArrived | null>(null);
   const [said, say] = useState("");
   const [layersOpen, setLayersOpen] = useState(false);
-  // Layers and Parts stand in the same place beside the board: opening one puts the other away.
+  // Layers, Parts and Prototype stand in the same place beside the board: opening one puts the others away.
   const [partsOpen, setPartsOpen] = useState(false), partsRef = useRef<Parts | null>(null);
-  const openParts = (on: boolean) => { setPartsOpen(on); if (on) setLayersOpen(false); };
-  useEffect(() => { if (layersOpen) setPartsOpen(false); }, [layersOpen]);
+  const openParts = (on: boolean) => { setPartsOpen(on); if (on) { setLayersOpen(false); setProtoOpen(false); } };
+  const [protoOpen, setProtoOpen] = useState(false), protoPaint = useRef<() => void>(() => {});
+  const openProto = (on: boolean) => { setProtoOpen(on); if (on) { setLayersOpen(false); setPartsOpen(false); } };
+  useEffect(() => { if (layersOpen) { setPartsOpen(false); setProtoOpen(false); } }, [layersOpen]);
   const layersOpenRef = useRef(layersOpen);
   layersOpenRef.current = layersOpen;
   const [chatOpen, setChatOpenState] = useState(() => { try { return wantsChat(mini.view.params); } catch { return false; /* not hosted yet */ } });
@@ -828,7 +831,7 @@ export function App() {
   const { invalidate, arrive, leave, rejoin, sight, glide, grow, light, halo, moved, localRect, pinsRef, placePins } = useDrawLoop({
     roomRef, store, mode, vpRef, shownRef, selRef, snapper, canvasRef, stageRef, annotPinsRef, madePinsRef, studyPinsRef, taskPinsRef, planPinsRef, sourcePinsRef, copyPinsRef, meetingPinsRef, statePinsRef, markedRef, thingsRef: thingsNow, pagesRef: pagesNow, palette, canvasRect, frameReq, dirty,
     // Declared further down; only called from a paint, long after this render.
-    mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => { overview.paint(); pagesPainted.current(); }, plain: () => nav.presenting, deps: [pins, vp, rs.entries],
+    mindOver: (ids, at) => mind.over(ids, at), afterPaint: () => { overview.paint(); pagesPainted.current(); protoPaint.current(); }, plain: () => nav.presenting, deps: [pins, vp, rs.entries],
     inTable: () => tablesHere.current?.inside ?? null, flowRef, sayFlow: (text) => say(text), lanternRef, portsRef, loopsRef, talliesRef, sproutRef, sproutHot, turnRef, turnHot, borrowRef, borrowHot, measureRef, measureHot, stackTry, focusLook, votes: voteDrawn, findLook, inkLook: ink.look,
   });
   useEffect(() => mini.on("settings", (s) => { const on = flowLab(s); if (on !== flowRef.current) { flowRef.current = on; invalidate(); } }), []);
@@ -2297,6 +2300,7 @@ export function App() {
     panels: [
       { id: "layers", label: "Layers", available: true, open: layersOpen, show: () => setLayersOpen(true) },
       { id: "parts", label: "Parts", available: !!room, open: partsOpen, show: () => openParts(true) },
+      { id: "prototype", label: "Prototype", available: !!room, open: protoOpen, show: () => openProto(true) },
       { id: "comments", label: "Comments", available: !!room && hasComments, open: feedbackOpen, show: () => setFeedbackOpen(true) },
       { id: "inspect", label: "Inspect", available: reviewOn && !!room, open: reviewOpen, show: () => setReviewOpen(true) },
       { id: "workshop", label: "Workshop", available: team, open: workshopOpen, show: () => setWorkshopOpen(true) },
@@ -3638,8 +3642,15 @@ export function App() {
     nameOf: (id) => nameIn(id, store.current.doc), tell: setToast, done: tell, say: sayEdit, explain, focus: () => canvasRef.current?.focus({ preventScroll: true }),
   });
   partsRef.current = parts;
+  // The board as a prototype (usePrototype.tsx): its frames as screens, the links between them, and playing it.
+  const prototype = usePrototype({
+    ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && rs.status !== "closed" && rs.status !== "access-removed" && !past.open && !nav.presenting, readOnly, hidden: nav.presenting || past.open || !!editing, doc: store.current.doc, selection, layout: () => store.current, board: copyBoard,
+    open: protoOpen, setOpen: openProto, stage: stageRef, shown: () => shownRef.current, paint: protoPaint, idle: () => mode.current.kind === "idle",
+    palette: () => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null), things: () => thingsNow.current, commit: (ops) => commit(ops),
+    select: (ids) => { setTool("select"); setSelection(ids); }, show: (ids) => showAdded(ids), nameOf: (id) => (frameNo.has(id) ? frameTitle(store.current.doc.get(id), frameName(id)) : nameIn(id, store.current.doc)), tell: setToast, say: sayEdit, focus: () => canvasRef.current?.focus({ preventScroll: true }),
+  });
   return (<>
-    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} tables={tables} library={library} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
+    <BoardView parts={{ ...parts, open: partsOpen, setOpen: openParts }} prototype={{ ...prototype, open: protoOpen, setOpen: openProto }} tables={tables} library={library} pages={pages} layPages={layPages} boardFiles={boardFiles} showPin={(target, stage) => { const v = viewForFocus(target, stage, vpRef.current, () => placePins(moved())); if (v) easeTo(v); }} layouts={layoutParts} stands={stands} timelines={timelines} tasks={tasks} outcomes={outcomes} things={{ ...things, notice: things.notice && !(deleted && deleted.at > things.notice.at) ? things.notice : null }} thingsNow={thingsNow} copies={copies} layOut={layOut} saveFiles={saveFiles} plan={{ row: plan.row, panel: plan.panel, notice: plan.notice && !(deleted && deleted.at > plan.notice.at) ? plan.notice : null }} renameShape={rename} noteTab={noteTab} saySoftly={sayEdit} pastedLines={pastedLines} pasteOffer={pasted && pasteOffer(pasted.text)} takePasteOffer={splitPasted} dropPasteOffer={() => setPasted(null)} moveLayers={moveLayers} flagLayer={flagLayer} pointAt={pointAt} incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at, who, shift) => {
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });

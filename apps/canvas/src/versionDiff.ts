@@ -36,7 +36,7 @@ const listed = (words: readonly string[]): string => words.map((w, i) => (i && /
 /** What a field of a few kinds of item is to a person. */
 const ABOUT: Readonly<Record<string, string>> = { table: "Cells", art: "Picture", ink: "Its line", timeline: "Dates", stack: "Stack", mind: "Mind map", clip: "Clipping", skip: "Shown in slides", card: "Card", page: "Page", thing: "Card",
   curve: "Line style", fromMark: "Line style", toMark: "Line style", corners: "Corners", sheer: "See-through fill", shadow: "Shadow",
-  textMarks: "Text style", textAlign: "Text style", textPlace: "Text style", textFont: "Text style", part: "Part" };
+  textMarks: "Text style", textAlign: "Text style", textPlace: "Text style", textFont: "Text style", part: "Part", proto: "Where it leads", starts: "Prototype start" };
 
 /** The fields that only say where an item is: a change in nothing else is a move. */
 const PLACE = new Set(["x", "y"]);

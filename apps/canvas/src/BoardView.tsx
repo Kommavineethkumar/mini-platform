@@ -171,6 +171,7 @@ export interface BoardViewProps {
   /** Layouts kept here (KeptLayouts.tsx): the row that saves one, its dialog, and their list. */
   layouts?: import("./KeptLayouts").TeamLayouts;
   /** The library of parts, the bar by a selected one and the dialog that makes one (useParts.tsx). */
+  prototype?: import("./usePrototype").Prototype & { open: boolean; setOpen(open: boolean): void };
   parts?: import("./useParts").Parts & { open: boolean; setOpen(open: boolean): void };
   /** Peek (Labs): the whole board while Z is held, with where letting go lands. */
   peek?: import("preact").ComponentChild;
@@ -928,7 +929,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   else if (side && side !== sheets.current.side) sheets.current.front = "side";
   sheets.current.layers = layersOpen;
   sheets.current.side = side;
-  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && (layersOpen || p.parts?.open));
+  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || p.outcomes?.open || (narrow && (layersOpen || p.parts?.open || p.prototype?.open));
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
   const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since ?? (p.copies?.line ? { ...p.copies.line, cls: "toast-wrap" } : null) ?? offer, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 
@@ -960,6 +961,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (diagram.shown) moreDaily.push({ label: "Describe a diagram", icon: "wand", run: diagram.open });
   moreDaily.push({ label: "Layers", icon: "layers", check: layersOpen, run: () => setLayersOpen(!layersOpen) });
   if (p.parts && room) { const parts = p.parts; moreDaily.push({ label: "Parts", icon: "puzzle", check: parts.open, run: () => parts.setOpen(!parts.open) }); }
+  if (p.prototype && room) { const proto = p.prototype; moreDaily.push({ label: "Prototype", icon: "play", check: proto.open, run: () => proto.setOpen(!proto.open) }); }
   // Once More has closed, so that Export takes its place and the keyboard.
   if (tight && !unavailable) moreDaily.push({ label: "Export…", icon: "download", run: () => { const under = barRef.current?.querySelector<HTMLElement>(':scope > [aria-label="More"]'); if (under) void Promise.resolve().then(() => openExport.current?.(under)); } });
   // A narrow pane folds Comments and the zoom figure into More; wide, they are on the bar.
@@ -1355,6 +1357,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <StylePicker doc={store.current.doc} bounds={(id) => store.current.bounds(id)} selection={selection} vp={vp} stageRef={stageRef}
             off={readOnly || nav.presenting || past.open || !!editing} commit={(ops) => commit(ops)} say={p.saySoftly} />
           {!nav.presenting && !past.open && !unavailable && p.parts?.bar}
+          {!unavailable && p.prototype?.layer}
           {floating && !editing && selActions}
           {p.overview?.on && p.overview.needed && !nav.presenting && <BoardOverview ov={p.overview} />}
           <BoardLoading on={opening} />
@@ -1395,6 +1398,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           </div>
         )}
         {!unavailable && p.parts?.panel}
+        {!unavailable && p.prototype?.panel}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers} readingVisible={!nav.presenting && !past.open && shown}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           closeRequest={chatCloseRequest} opens={(id) => { const comment = p.asks?.opener(id); if (comment) return { label: "Open the comment", act: comment }; const frame = p.stands?.opener(id); return frame ? { label: "Show the frame", act: frame } : null; }} onClose={() => setChatOpen(false)} />}
@@ -1442,6 +1446,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.locked ? "Locked shape" : menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
         menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order: selectable(store.current), selection, readOnly, inList: menuUp.inList, task: p.tasks?.row, time: p.plan?.row, stand: p.stands?.row, dates: p.timelines?.rows, keep: p.layouts?.row, part: p.parts?.row, open: p.things?.row, card: p.things?.rows, loose: p.lineUp ? tidyScope(store.current, selection).ids.length : 0 }, menuActs) : (menuUp.locked ? lockedRows : boardRows)({ count, readOnly, apps: !!p.things?.add }, menuActs)} />}
       {nav.overlay}
+      {p.prototype?.player}
       {p.parts?.dialog}
       {p.tasks?.dialog}
       {p.copies?.dialog}
