@@ -69,6 +69,19 @@ it("shows the side panel's frame whole beside the stage, in the column on the ri
   expect([host?.style.width, host?.style.clipPath || "none"]).toEqual(["300px", "none"]);
 });
 
+it("shows the view docked under the top bar whole, above the stage", () => {
+  // The strip takes its height from the stage, which starts where the strip ends: cut to the stage, nothing of it would be left.
+  act(() => render(h("div", {}, h("main", { class: "main" }, h("section", { class: "band-dock" }, h("div", { class: "band-dock-body" }, h(FrameSlot, { item })))), h(FrameLayer, {})), root));
+  const slot = root.querySelector<HTMLElement>(".fl-slot"), main = root.querySelector<HTMLElement>(".main");
+  if (!slot || !main) throw new Error("Expected a frame slot in the stage");
+  vi.spyOn(main, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 300, 800, 300));
+  vi.spyOn(slot, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 40, 800, 260));
+  act(() => syncFrameLayerNow());
+  expect(visibleFrames.peek().has(item.id)).toBe(true);
+  const host = frame().closest<HTMLElement>(".fl-host");
+  expect([host?.style.height, host?.style.clipPath || "none"]).toEqual(["260px", "none"]);
+});
+
 it("places and focuses the selected embedding element synchronously during navigation", () => {
   const focus = vi.spyOn(frame(), "focus");
   open();
