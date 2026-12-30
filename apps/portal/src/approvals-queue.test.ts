@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   checkAgent: undefined as (() => Promise<object>) | undefined,
   readProject: undefined as (() => unknown) | undefined,
   projectReads: 0,
+  heard: new Map<string, (e: unknown) => void>(), island: vi.fn(),
 }));
 
 vi.mock("./host", async (orig) => {
@@ -29,11 +30,11 @@ vi.mock("./host", async (orig) => {
     ...real,
     hostStatus: async () => ({ portals: [] }),
     mini: {
-      on: () => () => {},
+      on: (type: string, f: (e: unknown) => void) => { state.heard.set(type, f); return () => state.heard.delete(type); },
       visible: true,
       onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
       activeInterval: () => () => {},
-      ui: { island: () => {} },
+      ui: { island: state.island },
       portal: {
         async request(_: string, method: string, path: string, body: unknown) {
           if (path === "/orgs/acme/members/other-reviewer") return { member: { userId: "other-reviewer", name: "Casey Reviewer" } };
@@ -140,6 +141,14 @@ describe("Approvals queue", () => {
     await findText("Focus timer 0.1.0");
     expect(root.textContent).toContain("Tomasz Wren · Platform");
     expect(root.textContent).toContain("api.example.com");
+  });
+
+  it("counts a request made while another page of Portal is open as soon as the organisation says so", async () => {
+    act(() => render(h(Harness, { active: false }), root));
+    await vi.waitFor(() => expect(state.island).toHaveBeenLastCalledWith("admin", "4 approvals"));
+    state.agent = [...state.agent, { ...(state.agent[0] as object), id: "ar2" }];
+    act(() => state.heard.get("portal.invalidate")?.({ account: "acct", orgId: "acme", scopes: ["members"] }));
+    await vi.waitFor(() => expect(state.island).toHaveBeenLastCalledWith("admin", "5 approvals"));
   });
 
   it("will not send a listing back without a reason, and sends the reason when given", async () => {

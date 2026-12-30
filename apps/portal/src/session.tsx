@@ -178,6 +178,8 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
       void refreshBadges();
     };
     const co = createCoalescer((scopes) => {
+      // First of all: what was read before the change must not answer the reads below, or the badges stay one change behind.
+      api.clearPortalGetCache(account);
       if (scopes.has("tree")) void reloadMe().catch(() => { /* the tree stays as it was */ });
       if (scopes.has("tree") || scopes.has("policy")) void reloadOrg();
       if (rosterScope.current === scope && (scopes.has("members") || scopes.has("tree"))) {
