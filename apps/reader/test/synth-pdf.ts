@@ -15,6 +15,10 @@ export interface SynthPage {
   /** The page's own /Rotate. */
   rotate?: 0 | 90 | 180 | 270;
   links?: SynthLink[];
+  /** The page's drawing in place of `lines`, with /F1 for Helvetica. */
+  draws?: string;
+  /** The part of the paper that shows. */
+  crop?: [number, number, number, number];
   /** A page pdf.js cannot open (`getPage` rejects), with a junk content stream; the other pages are unaffected. */
   broken?: true;
 }
@@ -44,7 +48,7 @@ export function synthPdf(pages: number | SynthPage[]): Uint8Array {
       objs[next] = `<< /Type /Annot /Subtype /Link /Rect [${l.rect.join(" ")}] /Border [0 0 0] ${action} >>`;
       return next++;
     });
-    objs[page] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}]${spec.rotate ? ` /Rotate ${spec.rotate}` : ""}`
+    objs[page] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}]${spec.crop ? ` /CropBox [${spec.crop.join(" ")}]` : ""}${spec.rotate ? ` /Rotate ${spec.rotate}` : ""}`
       + ` /Resources << /Font << /F1 3 0 R >> >> /Contents ${content} 0 R${annots.length ? ` /Annots [${annots.map((a) => `${a} 0 R`).join(" ")}]` : ""} >>`;
     if (spec.broken) {
       // pdf.js shrugs off a damaged content stream and draws a blank page, so the page that really fails to open is one
@@ -55,9 +59,9 @@ export function synthPdf(pages: number | SynthPage[]): Uint8Array {
       objs[content] = `<< /Length ${junk.length} /Filter /FlateDecode >>\nstream\n${junk}\nendstream`;
       return;
     }
-    const text = spec.lines
+    const text = spec.draws ?? (spec.lines
       ? `BT /F1 12 Tf 72 ${h - 92} Td ${spec.lines.map((l, j) => `${j ? "0 -24 Td " : ""}(${esc(l)}) Tj`).join(" ")} ET`
-      : `BT /F1 12 Tf 72 700 Td (Page ${i + 1} of ${count}) Tj 0 -24 Td (Synthetic body text for page ${i + 1}. It only exists to be read in slices.) Tj ET`;
+      : `BT /F1 12 Tf 72 700 Td (Page ${i + 1} of ${count}) Tj 0 -24 Td (Synthetic body text for page ${i + 1}. It only exists to be read in slices.) Tj ET`);
     objs[content] = `<< /Length ${text.length} >>\nstream\n${text}\nendstream`;
   });
   objs[2] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${count} >>`;

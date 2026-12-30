@@ -363,7 +363,8 @@ export function pageLines(page: PageInput, running: Set<string>): PageLines {
     }).filter((l) => {
       const inBand = l.y >= topBand || l.y <= botBand, inWide = l.y >= topWide || l.y <= botWide;
       if (inWide && running.has(normKey(l.text))) return false;
-      if (inBand && looksRunning(l.text)) return false;
+      // What is set another way than the page comes below its foot (upright.ts): of that, only a bare number is a page's.
+      if (inBand && (l.y >= 0 ? looksRunning(l.text) : /^\d{1,4}$/.test(l.text))) return false;
       return l.text.length > 0;
     });
   }

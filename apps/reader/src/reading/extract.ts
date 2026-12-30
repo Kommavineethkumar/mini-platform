@@ -3,6 +3,7 @@ import { pageOfDest } from "../dest";
 import { pageItemsOf, type PageItems, type PdfDocument, type PdfPage, type PdfTextContent } from "../pdf";
 import { buildModel, type ModelPage, type PageInput, type ReadingModel, type TextRun } from "./model";
 import type { PdfOutlineNode } from "./queries";
+import { upright } from "./upright";
 
 /** How long a page waits for fonts pdf.js has not handed over yet once its operator list is in. Fonts normally arrive
  *  within milliseconds (the main thread binds the font face after the worker sends it); this only caps a font that never
@@ -65,8 +66,8 @@ export async function extractPage(doc: PdfDocument, n: number, labels: string[] 
   return (await readPage(doc, n, labels)).input;
 }
 
-/** One page read once: what the reading model takes, and the same text content as find's items. */
-async function readPage(doc: PdfDocument, n: number, labels: string[] | null): Promise<{ input: PageInput; items: PageItems }> {
+/** One page read once: its runs where the file has them, the same as a person reads them (what the reading model takes), and as find's items. */
+async function readPage(doc: PdfDocument, n: number, labels: string[] | null): Promise<{ input: PageInput; items: PageItems; read: PageInput }> {
   const page = await doc.getPage(n);
   try {
     const tc = await page.getTextContent();
@@ -78,7 +79,8 @@ async function readPage(doc: PdfDocument, n: number, labels: string[] | null): P
       if (typeof it.str !== "string" || !it.transform) continue;
       items.push({ str: it.str, transform: it.transform, width: it.width ?? 0, ...(it.dir ? { dir: it.dir } : {}), ...(it.fontName ? { fontName: names.get(it.fontName) ?? it.fontName } : {}) });
     }
-    return { input: { pageNumber: n, label: labels?.[n - 1] || String(n), width: viewport.width, height: viewport.height, items }, items: pageItems };
+    const input: PageInput = { pageNumber: n, label: labels?.[n - 1] || String(n), width: viewport.width, height: viewport.height, items };
+    return { input, items: pageItems, read: upright(input, (rotation) => page.getViewport({ scale: 1, rotation })) };
   } finally { page.cleanup(); }
 }
 
@@ -123,7 +125,7 @@ export async function extractModel(doc: PdfDocument, opts: ExtractOptions = {}):
   for (let i = 0; i < order.length; i++) {
     if (opts.isCancelled?.()) return null;
     const read = await readPage(doc, order[i], labels);
-    have.set(order[i], read.input);
+    have.set(order[i], read.read);
     opts.onItems?.(order[i], read.items);
     opts.onProgress?.(i + 1, doc.numPages);
     if (preview && i + 1 === PREVIEW_PAGES) opts.onPreview!(previewModel(have, doc.numPages, labels));
