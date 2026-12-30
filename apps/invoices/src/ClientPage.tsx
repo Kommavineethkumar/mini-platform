@@ -98,13 +98,14 @@ function Part({ title, rows, onOpen }: { title: string; rows: { id: string; titl
   );
 }
 
-function ClientDialog({ c, taxLabel, desk, onClose }: { c: ClientPageOut; taxLabel: string; desk: Desk; onClose: () => void }) {
-  const [now, setNow] = useState({ name: c.name, address: c.address, taxNumber: c.taxNumber }), { busy, error, run, clear } = useWork();
+function ClientDialog({ c: given, taxLabel, desk, onClose }: { c: ClientPageOut; taxLabel: string; desk: Desk; onClose: () => void }) {
+  // As they were when the window opened: only what is changed here is saved.
+  const [c] = useState(given), [now, setNow] = useState({ name: c.name, address: c.address, taxNumber: c.taxNumber }), { busy, error, run, clear } = useWork();
   const put = (key: keyof typeof now) => (v: string): void => { clear(); setNow((n) => ({ ...n, [key]: v })); }, renames = !!now.name.trim() && nameKey(now.name) !== nameKey(c.name) && c.count > 0;
   const save = (): void => run(async () => {
     const changed = Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== c[k as keyof typeof now]));
     if (!Object.keys(changed).length && c.kept) { onClose(); return; }
-    const r = await api.call("invoices.client.save.v1", { client: c.name, address: now.address, ...changed });
+    const r = await api.call("invoices.client.save.v1", { client: c.name, ...(c.kept ? {} : { address: now.address }), ...changed });
     onClose();
     if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message);
     await desk.reload();

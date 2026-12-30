@@ -152,6 +152,14 @@ it("changes what follows and keeps an open form when it is opened from elsewhere
   expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ total: 1000, next: "2027-01-01", when: "Monthly on the 1st" }] });
 });
 
+it("keeps what was changed elsewhere while its form was open", async () => {
+  const { repeat } = await run<{ repeat: { id: string } }>("invoices.repeat.save.v1", RENT);
+  await open({ place: "repeating", repeat: repeat.id }); await press("Edit");
+  await run("invoices.repeat.save.v1", { id: repeat.id, dueDays: 30, every: 2, lines: [{ what: "Rent for {month} {year}", price: 950 }] });
+  await type(/^Note/, "Thank you"); await press("Save changes");
+  expect(await run("invoices.repeat.list.v1", {})).toMatchObject({ repeats: [{ note: "Thank you", total: 950, dueDays: 30, every: 2, next: "2027-01-01" }] });
+});
+
 it("says the note as it will stand on the next one, and promises no first draft on a day that went by", async () => {
   const { repeat } = await run<{ repeat: { id: string } }>("invoices.repeat.save.v1", { ...RENT, note: "Order for {month}" });
   await open({ place: "repeating", repeat: repeat.id });

@@ -61,8 +61,9 @@ export function SentDialog({ of, onCorrect, onAnyway, onClose }: { of: Pick<RowO
 
 export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.code, label: `${c.name.charAt(0).toUpperCase()}${c.name.slice(1)} (${c.symbol === c.code ? c.code : `${c.symbol}, ${c.code}`})` }));
 
-export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
-  const was = setup.details;
+export function DetailsDialog({ setup: given, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
+  // As they were when the window opened: only what is changed here is saved, so what changes elsewhere meanwhile stays.
+  const [setup] = useState(given), was = setup.details;
   const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber });
   const [days, setDays] = useState<number | null>(setup.dueDays), [logo, setLogo] = useState<string | null | undefined>(undefined), [kept, setKept] = useState<string | null>(null), [bad, setBad] = useState("");
   const { busy, error, run, clear } = useWork(), picture = logo === undefined ? kept : logo;

@@ -43,8 +43,9 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
   useKeepFocus(box);
   useKeepClear(mini.ui, () => bar.current);
   useListMotion(rows, lines.map((l) => String(l.key)));
-  const content = [client, address, taxNumber, note, lines.map(({ key: _key, ...l }) => l), code, rates, inclusive, off, discount], typed = JSON.stringify([content, t, period]);
-  const [opened] = useState({ typed, content: JSON.stringify(content) });
+  /** What each one says, in the parts that are kept together. */
+  const parts = { client, address, taxNumber, note, lines: lines.map(({ key: _key, ...l }) => l), code, rates, inclusive, discount: [off, discount] }, typed = JSON.stringify([parts, t, period]);
+  const [opened] = useState({ typed, parts, period });
   useUnsaved(typed !== opened.typed);
   useEffect(() => { form.current?.querySelector<HTMLElement>(of ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
 
@@ -126,10 +127,22 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
   }
   /** Of one that is changed only what was changed here: a new day would count its dates anew. */
   function dates(): RepeatInput {
-    const all = { every: t.every ?? 1, unit: t.unit, ...(t.lastDay ? { lastDay: true } : {}), dueDays: t.dueDays ?? 0, period };
-    if (!of) return { ...all, first: t.first, ...(t.ends === "never" ? {} : endsIn(t)) };
+    const often = { every: t.every ?? 1, unit: t.unit }, last = t.lastDay ? { lastDay: true } : {}, dueDays = t.dueDays ?? 0;
+    if (!of) return { ...often, ...last, dueDays, period, first: t.first, ...(t.ends === "never" ? {} : endsIn(t)) };
     const ends = t.ends !== startT.ends || (t.ends === "on" && t.endOn !== startT.endOn) || (t.ends === "after" && t.endAfter !== startT.endAfter);
-    return { ...all, ...(chosen ? { first: t.first } : {}), ...(ends ? endsIn(t) : {}) };
+    return {
+      ...(t.every === startT.every && t.unit === startT.unit ? {} : often), ...last, ...(t.dueDays === startT.dueDays ? {} : { dueDays }), ...(period === opened.period ? {} : { period }),
+      ...(chosen ? { first: t.first } : {}), ...(ends ? endsIn(t) : {}),
+    };
+  }
+  /** Of what it says, too, only what was changed here: what another window or the Agent changed meanwhile stays. Another currency goes with every amount it is for. */
+  function changes(c: Omit<Content, "date" | "due" | "number">): RepeatInput {
+    const same = (k: keyof typeof parts): boolean => JSON.stringify(parts[k]) === JSON.stringify(opened.parts[k]), money = !same("code"), who = !same("client");
+    const { client: name, clientAddress, clientTaxNumber, lines: its, discountPercent, discountAmount, taxes, pricesIncludeTax, note: said, currency } = c;
+    return {
+      ...(who ? { client: name } : {}), ...(who || !same("address") ? { clientAddress } : {}), ...(who || !same("taxNumber") ? { clientTaxNumber } : {}), ...(same("note") ? {} : { note: said }),
+      ...(money ? { currency } : {}), ...(money || !same("lines") ? { lines: its } : {}), ...(money || !same("discount") ? { discountPercent, discountAmount } : {}), ...(same("rates") ? {} : { taxes }), ...(same("inclusive") ? {} : { pricesIncludeTax }),
+    };
   }
   async function save(): Promise<void> {
     if (busy) return;
@@ -141,7 +154,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
       return;
     }
     setBusy(true); setError("");
-    try { onSaved(await api.call("invoices.repeat.save.v1", { ...(of ? { id: of.id } : {}), ...(of && JSON.stringify(content) === opened.content ? {} : checked), ...dates() })); }
+    try { onSaved(await api.call("invoices.repeat.save.v1", { ...(of ? { id: of.id, ...changes(checked) } : checked), ...dates() })); }
     catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   const leave = (): void => { if (typed === opened.typed) onClose(); else setLeaving(true); };

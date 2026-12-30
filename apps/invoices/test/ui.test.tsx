@@ -237,7 +237,32 @@ describe("the form", () => {
   });
 });
 
+const elsewhere = async (): Promise<void> => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.invoices", workspace: "local:dev" }); }); await settle(120); };
+
 describe("an invoice that is changed in two places", () => {
+  it("gets the next free number when another one was written meanwhile, and keeps one that was typed", async () => {
+    await run("invoices.create.v1", { client: "First" });
+    await open(); await press("New invoice");
+    expect(control("Number")).toHaveProperty("value", "2026-002");
+    await run("invoices.create.v1", { client: "Agent" });
+    await elsewhere();
+    expect(control("Number")).toHaveProperty("value", "2026-003");
+    await type("Client", "Tern"); await press("Save invoice");
+    expect(page()).toContain("2026-003 Tern");
+    await press("All invoices"); await press("New invoice");
+    await type("Number", "2026-009"); await run("invoices.create.v1", { client: "Agent" });
+    await elsewhere();
+    expect(control("Number")).toHaveProperty("value", "2026-009");
+  });
+  it("saves only the details that were typed, not those that changed elsewhere while the window was open", async () => {
+    await run("invoices.setup.save.v1", { name: "Rowan", howToPay: "Bank A" }); await run("invoices.create.v1", { client: "First" });
+    await open(); await press("More"); await press("Your details");
+    await run("invoices.setup.save.v1", { howToPay: "Bank B" }); await run("invoices.create.v1", { client: "Agent" });
+    await elsewhere();
+    await type("Address", "1 Quay"); await press("Save details");
+    expect(document.querySelector("[aria-modal=true]")).toBeNull();
+    expect(await run("invoices.setup.v1", {})).toMatchObject({ details: { name: "Rowan", address: "1 Quay", howToPay: "Bank B" }, nextNumber: "2026-003" });
+  });
   it("keeps what was changed elsewhere while its form was open", async () => {
     const { invoice } = await run("invoices.create.v1", { client: "Blue Door", date: "2026-12-20", lines: [{ what: "Work", price: 90 }] });
     await open({ invoice: invoice.id });

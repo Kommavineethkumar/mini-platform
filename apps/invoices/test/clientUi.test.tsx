@@ -112,6 +112,13 @@ describe("the page of a client", () => {
     await undo();
     expect(document.querySelector("h2")?.textContent).toBe("Tern");
   });
+  it("saves only what was typed, not what changed elsewhere while the window was open", async () => {
+    await sent("Tern", "2026-12-18", 50); await run("invoices.client.save.v1", { client: "Tern", address: "1 Quay" });
+    await open(); await press("More"); await press("Clients"); await press(/^Tern/); await press("Change details");
+    await run("invoices.client.save.v1", { client: "Tern", address: "9 New Street" });
+    await type("Tax number", "GB1"); await press("Save details");
+    expect(await run("invoices.client.get.v1", { client: "Tern" })).toMatchObject({ address: "9 New Street", taxNumber: "GB1" });
+  });
   it("fills in the new details when the earlier name is typed", async () => {
     await sent("Tern", "2026-12-18", 50); await run("invoices.client.save.v1", { client: "Tern", name: "Tern Films", address: "2 Quay" });
     await open(); await press("New invoice"); await type("Client", "tern");

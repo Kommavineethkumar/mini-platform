@@ -65,8 +65,10 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   const [code, setCode] = useState(startCode), [taxes, setTaxes] = useState<Taxes>(startTaxes.length > 1 ? "two" : startTaxes.length ? "one" : "none");
   const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? theirs?.pricesIncludeTax ?? setup.pricesIncludeTax);
   const [off, setOff] = useState<"percent" | "amount">(of?.discount && of.discountPercent === null ? "amount" : "percent"), [discount, setDiscount] = useState(!of?.discount ? "" : of.discountPercent === null ? inField(minorOf(of.discount, startCode), startCode) : String(of.discountPercent));
-  const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, usualDays)), [number, setNumber] = useState(of?.number ?? nextNumber), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
-  const me = setup.details, [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || (!other && !me.howToPay)));
+  const [date, setDate] = useState(of?.date ?? today), [due, setDue] = useState(of?.due ?? addDays(today, usualDays)), [given, setGiven] = useState(of?.number ?? null), [note, setNote] = useState(of?.note ?? ""), [extra, setExtra] = useState<Extra>(other?.extra ?? {});
+  /** One that was not typed is the next free one, also when another invoice is written meanwhile. */
+  const number = given ?? nextNumber;
+  const [me] = useState(setup.details), [mine, setMine] = useState<Mine>({ name: me.name, address: me.address, howToPay: me.howToPay }), [asks] = useState(() => !of?.sentOn && (!me.name || (!other && !me.howToPay)));
   const [wrong, setWrong] = useState<{ at: string; text: string } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [more, setMore] = useState(!!of?.discount);
   const form = useRef<HTMLFormElement>(null), box = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), rows = useRef<HTMLUListElement>(null), extras = useRef<HTMLDivElement>(null), hadTaxes = useRef(taxes);
   useKeepFocus(box);
@@ -80,7 +82,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
   /** What the invoice says, in the parts that are kept together: another currency or tax goes with every amount it is for. */
   const parts: Record<string, unknown> = { client, clientAddress: address, clientTaxNumber: taxNumber, lines: lines.filter((l) => !isEmpty(l)).map(({ key: _key, ...l }) => l), discount: discount.trim() && [off, discount], taxes: rates, inclusive, date, due, note, code };
   const [asOpened] = useState(parts);
-  const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, off, discount, date, due, number, note, mine, extra]);
+  const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, off, discount, date, due, given, note, mine, extra]);
   const [opened] = useState(typed);
   useUnsaved(typed !== opened);
   useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client || whom ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
@@ -317,7 +319,7 @@ export function Editor({ setup, of, sent = [], whom, other, onSaved, onClose, on
           <div class="three">
             <DateField label="Date" value={date} onInput={(v) => { put(setDate)(v); if (isDay(v) && isDay(date) && isDay(due)) setDue(addDays(v, Math.max(0, quick))); }} error={err("date")} />
             <DateField label={other?.until ?? "Due"} value={due} min={date} onInput={put(setDue)} error={err("due")} hint={isDay(date) && isDay(due) && quick >= 0 ? (other ? other.untilWords(quick) : quick === 0 ? "The same day" : `${quick} day${quick === 1 ? "" : "s"} later`) : undefined} />
-            <Field label="Number" value={number} onInput={put(setNumber)} error={err("number")} />
+            <Field label="Number" value={number} onInput={put(setGiven)} error={err("number")} />
           </div>
           {isDay(date) && <ChipGroup label={other ? "Days it holds" : "Days to pay in"}>{[...new Set([...(other?.offers ?? DAYS), usualDays])].sort((a, b) => a - b).map((n) => <Chip key={n} pressed={isDay(due) && quick === n} onClick={() => put(setDue)(addDays(date, n))}>{n ? `${n} day${n === 1 ? "" : "s"}` : "The same day"}</Chip>)}</ChipGroup>}
         </section>
