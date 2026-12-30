@@ -6,9 +6,9 @@
 .stands { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); }
 .stands > div { flex: 1 1 240px; min-width: 0; display: grid; gap: var(--sp-1); }
 .progress-page :is(dl, dd, figure) { margin: 0; }
-.facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-8); padding-block: var(--sp-1) var(--sp-2); }
-.facts dt { color: var(--muted); font-size: var(--fs-sm); }
-.facts dd { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.progress-page .facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-8); padding-block: var(--sp-1) var(--sp-2); }
+.progress-page .facts dt { color: var(--muted); font-size: var(--fs-sm); }
+.progress-page .facts dd { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .progress-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--sp-4); }
 .figure { text-wrap: pretty; }
 .figure strong { font-size: calc(var(--fs-head) * 1.3); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
@@ -93,7 +93,7 @@
   .progress-page > .top .inp { max-width: none; }
   .progress-card { padding: var(--sp-4); }
   .stands .btn { flex: 1 1 100%; }
-  .facts { justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+  .progress-page .facts { justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
   .stage-words { grid-template-columns: 1fr 1fr; }
   .heat :is(thead td, tbody th) { width: calc(26px * var(--text-scale)); }
   .often-head .btn { flex: 1 1 100%; }
