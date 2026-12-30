@@ -472,7 +472,7 @@ export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): Schedu
   if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
   const on = (ts: number) => dayOn(series, ts), first = on(series.start);
   const dayShift = ignoresDayChange(series) ? 0 : daysBetween(on(from.start), on(to.start));
-  let day = addDays(first, dayShift);
+  let day = addDays(first, dayShift), before = 0;
   // Months differ in length, so the same number of days on from the first time can miss the day this one went to: moved from the
   // 29th, where a series on the 31st stands in a short month, to the 28th, it is on the 28th.
   if (series.repeat === "monthly" || series.repeat === "yearly") {
@@ -481,6 +481,11 @@ export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): Schedu
       const months = (went.getFullYear() - was.getFullYear()) * 12 + went.getMonth() - was.getMonth();
       const there = new Date(began.getFullYear(), began.getMonth() + months, went.getDate());
       if (there.getDate() === went.getDate()) day = there.getTime();
+      // A series that began in September and goes to the 31st: it is given a start in a month that has one, and what that adds is taken out.
+      else if (series.repeat === "monthly") {
+        const back = (n: number) => new Date(began.getFullYear(), began.getMonth() + months - n * everyOf(series), went.getDate());
+        for (let n = 1; n <= 12 && !before; n++) if (back(n).getDate() === went.getDate()) { before = n; day = back(n).getTime(); }
+      }
     }
   }
   const start = atClock(series, day, minuteOn(series, series.start) + minuteOn(series, to.start) - minuteOn(series, from.start));
@@ -491,12 +496,13 @@ export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): Schedu
   const sameTime = (key: string) => {
     const at = dayFromKey(key);
     const k = at === null ? null : indexOfDay(series, at);
-    return k === null ? shifted(key) : dayKey(nthDay(next, k));
+    return k === null ? shifted(key) : dayKey(nthDay(next, k + before));
   };
   return {
     ...next,
     ...(series.until !== undefined ? { until: shifted(series.until) } : {}),
-    ...(series.skipped ? { skipped: series.skipped.map(sameTime) } : {}),
+    ...(before && series.count !== undefined ? { count: series.count + before } : {}),
+    ...(series.skipped || before ? { skipped: [...Array.from({ length: before }, (_, n) => dayKey(nthDay(next, n))), ...(series.skipped ?? []).map(sameTime)] } : {}),
   };
 }
 

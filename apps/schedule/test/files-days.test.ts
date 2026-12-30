@@ -111,3 +111,10 @@ describe("moving one time of a monthly or yearly series", () => {
     expect(move(series(2028, 1, 10, "monthly"), on(2028, 2, 10, 9), on(2028, 2, 14, 9))).toBe("Mon Feb 14 2028");
   });
 });
+
+it("a monthly event that began in a short month can go to the 31st", () => {
+  // It lands where it was let go, not on the 1st of the month after, and the months before it stay as they were in number.
+  const s: ScheduleEvent = { title: "Rent", kind: "meeting", start: on(2026, 9, 30, 9), end: on(2026, 9, 30, 10), host: me, attendees: [], repeat: "monthly", count: 8, skipped: ["2026-12-30"] };
+  const next = shiftSeries(s, { start: on(2027, 3, 30, 9), end: on(2027, 3, 30, 10) }, { start: on(2027, 3, 31, 9), end: on(2027, 3, 31, 10) });
+  expect(days([{ id: "x", value: next }], on(2026, 1, 1), on(2028, 1, 1))).toEqual(["2026-09-30", "2026-10-31", "2026-11-30", "2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
+});
