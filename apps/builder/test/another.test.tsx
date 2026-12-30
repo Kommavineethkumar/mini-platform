@@ -3,7 +3,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DIRECTIONS, anotherDraft, anotherName, anotherOn, branchApp, canBranch } from "../src/core/another";
+import { DIRECTIONS, anotherDraft, asOwn, anotherName, anotherOn, branchApp, canBranch } from "../src/core/another";
 import type { AppHeader } from "../src/core/app/format";
 import { commit, undo, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
@@ -11,6 +11,7 @@ import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { MAX_NAME } from "../src/core/draftCreate";
 import { type KvLike, Store } from "../src/core/persist";
+import { peopleUse } from "../src/core/published";
 import type { Draft } from "../src/core/types";
 import { App, type Host } from "../src/ui/App";
 
@@ -72,6 +73,20 @@ describe("the copy itself", () => {
     const long = anotherName("A very long app name that goes on and on and on");
     expect(long.length).toBeLessThanOrEqual(MAX_NAME);
     expect(long.endsWith("… (another way)")).toBe(true);
+  });
+
+  it("says nothing of it is published, and has records of its own", async () => {
+    const d = await appDraft(), sha = d.app?.turns[1]?.sha as string;
+    const from: Draft = { ...d, projectId: "old", id: "tally.app-aaaaaa", version: "1.0.3", teamKey: "theteamskey", sent: [{ version: "1.0.3", turn: d.app?.turns[1]?.id as string, sha, out: ["shared"] }], app: { ...d.app as NonNullable<Draft["app"]>, kept: [sha] } };
+    for (const copy of [anotherDraft(from, draftOf("focus")) as Draft, asOwn(from, draftOf("focus"))]) {
+      expect(copy.sent).toBeUndefined();
+      expect(peopleUse(copy)).toBe(false);
+      expect(copy.version).toBe(draftOf("focus").version);
+      expect(copy.teamKey).toMatch(/^[a-z0-9]{12}$/);
+      expect(copy.teamKey).not.toBe("theteamskey");
+      expect(copy.app).toMatchObject({ html: TWO, head: 1, turns: [{}, {}] });
+      expect(copy.app?.kept).toBeUndefined();
+    }
   });
 
   it("takes everything else from the app it copies, under the new project's ids", async () => {

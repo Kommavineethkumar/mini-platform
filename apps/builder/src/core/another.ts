@@ -2,6 +2,7 @@
 // try a different direction there. The app that was open stays exactly as it was, so a bold idea costs nothing to try. Lovable
 // calls this Remix; Builder offers it as a question ("try another way?") with a few directions to start from, so the copy opens
 // with something already happening instead of an identical twin. Pure: no I/O, no clock, no model.
+import { newTeamKey } from "./app/team";
 import type { AppDraft, Draft } from "./types";
 import { MAX_NAME } from "./draftCreate";
 
@@ -52,6 +53,19 @@ export function anotherName(name: string, direction?: Direction): string {
   return `${short}${tag}`;
 }
 
+const FIRST_VERSION = "0.1.0";
+/**
+ * `from` as an app of its own, under the ids of `fresh`, the empty project the store just made for it. What was published, and the
+ * records people share in it, belong to the app it was copied from: with the same `teamKey` the copy would open, and change, theirs.
+ */
+export function asOwn(from: Draft, fresh: Pick<Draft, "projectId" | "id">): Draft {
+  // Only the app itself is built together with others.
+  const { projectId: _p, build: _b, sent: _s, teamKey: _t, app, ...rest } = from;
+  if (!app) return { ...rest, ...(fresh.projectId ? { projectId: fresh.projectId } : {}), id: fresh.id, version: FIRST_VERSION };
+  const { kept: _k, ...page } = app;
+  return { ...rest, ...(fresh.projectId ? { projectId: fresh.projectId } : {}), id: fresh.id, version: FIRST_VERSION, app: page, teamKey: newTeamKey() };
+}
+
 /**
  * The copy itself: everything the open draft holds (its files, surfaces and look), under a new project and app id, with the app's
  * history cut at turn `at`. `fresh` is the empty project the store just made for it.
@@ -60,15 +74,10 @@ export function anotherDraft(from: Draft, fresh: Pick<Draft, "projectId" | "id">
   if (!from.app) return undefined;
   const app = branchApp(from.app, at);
   if (!app) return undefined;
-  // The copy is the person's own: only the app itself is built together with others.
-  const { build: _build, ...own } = from;
   return {
-    ...own,
-    ...(fresh.projectId ? { projectId: fresh.projectId } : {}),
+    ...asOwn({ ...from, app }, fresh),
     // Copies are made from the first app, so a copy of a copy is kept with the same family in Your apps.
     ...(from.copyOf ?? from.projectId ? { copyOf: from.copyOf ?? from.projectId } : {}),
-    id: fresh.id,
     name: anotherName(from.name, direction),
-    app,
   };
 }

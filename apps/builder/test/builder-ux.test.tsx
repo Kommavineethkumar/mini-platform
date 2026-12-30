@@ -357,4 +357,17 @@ describe("Duplicate in the App", () => {
     expect((await store.projects()).some((p) => p.name === "Tally copy")).toBe(true);
     expect((await store.project("p1")).name).toBe("Tally");
   });
+  it("keeps the records a team shares in the first one, and what was published of it, out of the copy", async () => {
+    const store = new Store(memoryKv());
+    await store.save({ ...draftOf("focus"), projectId: "p1", name: "Tally", version: "1.0.3", teamKey: "theteamskey", sent: [{ version: "1.0.3", turn: "t", out: ["shared"] }] });
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ store }) }), root); });
+    await until(() => root.querySelector('[aria-label="More for Tally"]') !== null, "Tally in the list");
+    await press("More for Tally");
+    await press("Duplicate");
+    await until(() => (document.body.textContent ?? "").includes("Made Tally copy"), "the toast");
+    const copy = await store.project((await store.projects()).find((p) => p.name === "Tally copy")?.id ?? "");
+    expect(copy.teamKey).not.toBe("theteamskey");
+    expect(copy.sent).toBeUndefined();
+    expect(await store.project("p1")).toMatchObject({ teamKey: "theteamskey", sent: [{ version: "1.0.3" }] });
+  });
 });
