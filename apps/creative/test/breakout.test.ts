@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { itemProblem, validEntry, type Entry, type Item } from "../src/model";
 import {
   addTime, backOrder, backText, BREAKOUT_ID, breakoutLab, breakoutOf, breakoutOn, bringBack, cardTables, deal, fillOf, fillText, joinId,
-  joinsOf, MAX_BREAKOUT_MS, namesText, newBreakout, peopleAt, seatsOf, seatText, startText, withNote, withoutOtherTables, withTopics,
+  joinsOf, MAX_BREAKOUT_MS, movesBefore, namesText, newBreakout, peopleAt, seatsOf, seatText, startText, wasId, withNote, withoutOtherTables, withTopics,
   type Breakout, type BreakoutJoin,
 } from "../src/breakout";
 
@@ -127,6 +127,23 @@ describe("breakout groups", () => {
     // Someone who came late and sat at no table yet wrote for everyone.
     expect([...tables].map(([id, g]) => `${id}:${g.id}`)).toEqual(["before:g0", "after:g1", "mine:g1"]);
     expect(withoutOtherTables(entries, tables, "g0").flatMap((e) => (e.value.t === "card" ? [e.id] : []))).toEqual(["before", "shared"]);
+  });
+
+  it("keeps each card at its table through several moves, the way one press after another writes them", () => {
+    let entries: Entry<Item>[] = [{ id: BREAKOUT_ID, value: b }, card("first", ben, 1500)];
+    const put = (id: string, value: Item) => { expect(validEntry(id, value)).toBeNull(); entries = [...entries.filter((e) => e.id !== id), { id, value }]; };
+    const move = (group: string, at: number) => { const was = movesBefore(b, joinsOf(entries).get("ben"), ben, at); if (was) put(wasId("ben"), was); put(joinId("ben"), join(ben, group, at)); };
+    // A move from an earlier breakout counts for nothing in this one.
+    move("g1", 500);
+    move("g1", 2000); entries.push(card("second", ben, 2500));
+    move("g0", 3000); entries.push(card("third", ben, 3500));
+    move("g1", 4000); entries.push(card("fourth", ben, 4500));
+    expect([...cardTables(entries, b, joinsOf(entries))].map(([id, g]) => `${id}:${g.id}`)).toEqual(["first:g0", "second:g1", "third:g0", "fourth:g1"]);
+    expect(joinsOf(entries).get("ben")?.before).toEqual([{ group: "g1", at: 2000 }, { group: "g0", at: 3000 }]);
+    // Only a person's own moves, under their own name.
+    const was = movesBefore(b, joinsOf(entries).get("ben"), ben, 5000) as Item;
+    expect(validEntry(wasId("asha"), was)).not.toBeNull();
+    expect(validEntry(wasId("ben"), { ...was, moves: [{ group: "x", at: 1 }] } as never)).not.toBeNull();
   });
 
   it("says where each person sits in plain words", () => {

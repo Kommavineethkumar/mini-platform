@@ -30,6 +30,12 @@ export const BREAKOUT_ID = "breakout";
 /** Where a person who moved themselves to a table says so: one entry per person, written by that person. */
 export const JOIN_PREFIX = "bj:";
 export const joinId = (person: string): string => `${JOIN_PREFIX}${person}`;
+/** Where the moves a person made before their last one are, so the cards they wrote in between stay at the tables in between. An
+ *  entry of its own: an older Mini passes over it, while it would refuse a move that held more than it knows. */
+export const WAS_PREFIX = "bw:";
+export const wasId = (person: string): string => `${WAS_PREFIX}${person}`;
+/** The most earlier moves kept: the last ones. */
+const MOVES_MAX = 30;
 
 /** How long the tables can run, in minutes. */
 export const BREAKOUT_MINUTES = [5, 10, 15] as const;
@@ -70,6 +76,11 @@ export interface Breakout {
 }
 /** A person who moved themselves to a table after the deal (someone who came late, or changed table). */
 export interface BreakoutJoin { t: "bjoin"; group: string; by: Person; at: number }
+interface Move { group: string; at: number }
+/** The moves a person made before that one, the first one first. */
+export interface BreakoutWas { t: "bwas"; moves: Move[]; by: Person; at: number }
+/** A person's last move, with those before it where they are known. */
+export type Joined = BreakoutJoin & { before?: readonly Move[] };
 
 // ---------------------------------------------------------------- reading
 
@@ -118,12 +129,19 @@ export function joinProblem(x: Record<string, unknown>): string | null {
   return typeof x.group === "string" && GROUP_ID.test(x.group) ? null : "Choose a table to move to.";
 }
 
+/** Why a value cannot be stored as the moves a person made before; null when it can. */
+export function wasProblem(x: Record<string, unknown>): string | null {
+  const isMove = (m: unknown): m is Move => isRecord(m) && onlyKeys(m, ["group", "at"]) && typeof m.group === "string" && GROUP_ID.test(m.group) && isTime(m.at);
+  return onlyKeys(x, ["t", "moves", "by", "at"]) && Array.isArray(x.moves) && x.moves.length <= MOVES_MAX && x.moves.every(isMove) ? null : "The moves between tables cannot be read.";
+}
+
 /** Whether `id` is the right place for `value`: the breakout under its own id, a move under its writer's. Null when it is. */
 export function breakoutPlaceProblem(id: string, value: { t?: unknown; by?: unknown }): string | null {
   if ((value.t === "breakout") !== (id === BREAKOUT_ID)) return id === BREAKOUT_ID ? "This place holds the breakout." : "The breakout has its own place in a session.";
   const join = value.t === "bjoin";
   if (join !== id.startsWith(JOIN_PREFIX)) return join ? "A move to a table has its own place in a session." : "This place holds a move to a table.";
   if (join && id !== joinId((value.by as Person).id)) return "A person can move only themselves to a table.";
+  if ((value.t === "bwas") !== id.startsWith(WAS_PREFIX) || (value.t === "bwas" && id !== wasId((value.by as Person).id))) return "The moves a person made have their own place in a session.";
   return null;
 }
 
@@ -134,10 +152,21 @@ export function breakoutOf(entries: Iterable<Entry<Item>>): Breakout | null {
 }
 
 /** The moves people made themselves, by person. */
-export function joinsOf(entries: Iterable<Entry<Item>>): Map<string, BreakoutJoin> {
-  const out = new Map<string, BreakoutJoin>();
-  for (const e of entries) if (e.value.t === "bjoin" && e.id === joinId(e.value.by.id)) out.set(e.value.by.id, e.value);
+export function joinsOf(entries: Iterable<Entry<Item>>): Map<string, Joined> {
+  const out = new Map<string, Joined>(), was = new Map<string, readonly Move[]>();
+  for (const e of entries) {
+    if (e.value.t === "bjoin" && e.id === joinId(e.value.by.id)) out.set(e.value.by.id, e.value);
+    else if (e.value.t === "bwas" && e.id === wasId(e.value.by.id)) was.set(e.value.by.id, e.value.moves);
+  }
+  for (const [person, before] of was) { const j = out.get(person); if (j) out.set(person, { ...j, before }); }
   return out;
+}
+
+/** What to keep of a person's moves in this breakout when they move once more; null when this is their first. */
+export function movesBefore(b: Breakout, last: Joined | undefined, by: Person, now: number): BreakoutWas | null {
+  if (!last || last.at < b.starts) return null;
+  const moves = [...(last.before ?? []).filter((m) => m.at >= b.starts && m.at < last.at), { group: last.group, at: last.at }].slice(-MOVES_MAX);
+  return { t: "bwas", moves, by: { id: by.id, name: by.name }, at: now };
 }
 
 /** Whether the tables are on at `now`: started and not yet back. */
@@ -231,16 +260,18 @@ export function peopleAt(b: Breakout, joins: ReadonlyMap<string, BreakoutJoin>):
 
 /** The table a card was written at: by someone sitting there, while the tables were on. Null for any other card. `dealt`: who sat
  *  where before anyone moved. A move to another table leaves the cards written before it at the table they were written at. */
-export function tableOfCard(card: Card, b: Breakout, seats: ReadonlyMap<string, Group>, dealt: ReadonlyMap<string, Group>, joins: ReadonlyMap<string, BreakoutJoin>, taken?: number): Group | null {
+export function tableOfCard(card: Card, b: Breakout, seats: ReadonlyMap<string, Group>, dealt: ReadonlyMap<string, Group>, joins: ReadonlyMap<string, Joined>, taken?: number): Group | null {
   const at = writtenAt(card.at, taken);
   if (card.by === undefined || at < b.starts || at >= b.ends) return null;
   const who = card.by.id, seat = seats.get(who) ?? null, move = joins.get(who);
   // A move that gave no seat (of another breakout, or to a table this one does not have) changed nothing. Both times are of one clock.
-  return move && seat?.id === move.group && move.at >= b.starts && card.at < move.at ? dealt.get(who) ?? null : seat;
+  if (!move || seat?.id !== move.group || move.at < b.starts || card.at >= move.at) return seat;
+  const last = move.before?.filter((m) => m.at >= b.starts && m.at <= card.at && b.groups.some((g) => g.id === m.group)).sort((x, y) => y.at - x.at)[0];
+  return (last ? b.groups.find((g) => g.id === last.group) : dealt.get(who)) ?? null;
 }
 
 /** Every card written at a table, by card id. */
-export function cardTables(entries: Iterable<Entry<Item>>, b: Breakout | null, joins: ReadonlyMap<string, BreakoutJoin>): Map<string, Group> {
+export function cardTables(entries: Iterable<Entry<Item>>, b: Breakout | null, joins: ReadonlyMap<string, Joined>): Map<string, Group> {
   const out = new Map<string, Group>();
   if (b === null) return out;
   const seats = seatsOf(b, joins), dealt = seatsOf(b, new Map());

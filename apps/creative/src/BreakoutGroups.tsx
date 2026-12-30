@@ -7,8 +7,8 @@ import { StripFold } from "./StripFold";
 import { mini } from "@mini/sdk";
 import {
   ADD_MINUTES, addTime, BREAKOUT_ID, BREAKOUT_MINUTES, backOrder, backText, breakoutLab, breakoutOf, breakoutOn, bringBack, cardTables, deal, fillOf, fillText,
-  joinId, joinsOf, LIMITS, minutesText, namesText, newBreakout, peopleAt, seatsOf, seatText, startText, TABLE_COUNTS, withNote, withTopics,
-  type Breakout, type BreakoutJoin, type Group, type TableFill, type TableView,
+  joinId, joinsOf, LIMITS, minutesText, movesBefore, namesText, newBreakout, peopleAt, seatsOf, seatText, startText, TABLE_COUNTS, wasId, withNote, withTopics,
+  type Breakout, type BreakoutJoin, type BreakoutWas, type Joined, type Group, type TableFill, type TableView,
 } from "./breakout";
 import { focusLost } from "./keepFocus";
 import type { Board, Entry, Item, Person } from "./model";
@@ -427,13 +427,13 @@ export function useTableMarks(lanes: RefObject<HTMLElement>, marks: ReadonlyMap<
 
 // ---------------------------------------------------------------- the session's breakouts
 
-const NO_JOINS: ReadonlyMap<string, BreakoutJoin> = new Map();
+const NO_JOINS: ReadonlyMap<string, Joined> = new Map();
 const NO_PEOPLE: ReadonlyMap<string, Person[]> = new Map();
 const NO_TABLES: ReadonlyMap<string, Group> = new Map();
 
 /** The breakouts as this person reads them, from the whole room: which table they sit at, and which one their board shows. */
 export interface BreakoutState {
-  lab: boolean; b: Breakout | null; live: boolean; joins: ReadonlyMap<string, BreakoutJoin>; seat: Group | null;
+  lab: boolean; b: Breakout | null; live: boolean; joins: ReadonlyMap<string, Joined>; seat: Group | null;
   people: ReadonlyMap<string, Person[]>; tables: ReadonlyMap<string, Group>; view: TableView; visit: (v: TableView) => void;
 }
 
@@ -463,7 +463,7 @@ const BACK_KEEP_MS = 2 * 60 * 60_000;
 const LIT_MS = 2400;
 
 /** One write to the room: the breakout itself, or a person's move to a table. */
-export type BreakoutWrite = (id: string, value: Breakout | BreakoutJoin, failure: string) => void;
+export type BreakoutWrite = (id: string, value: Breakout | BreakoutJoin | BreakoutWas, failure: string) => void;
 export const BREAKOUT_FAILED = "The breakout groups were not changed";
 const JOIN_FAILED = "You were not moved to that table";
 
@@ -525,7 +525,11 @@ export function BreakoutHere({ bo, entries, board, here, me, canRun, ready, lane
     write(BREAKOUT_ID, newBreakout(groups, minutes, me, roomNow(), question), BREAKOUT_FAILED);
   };
   const change = (next: (b: Breakout) => Breakout) => { if (b) write(BREAKOUT_ID, next(b), BREAKOUT_FAILED); };
-  const join = (group: string) => write(joinId(me.id), { t: "bjoin", group, by: { id: me.id, name: me.name }, at: roomNow() }, JOIN_FAILED);
+  const join = (group: string) => {
+    const at = roomNow(), was = b && movesBefore(b, bo.joins.get(me.id), me, at);
+    if (was) write(wasId(me.id), was, JOIN_FAILED);
+    write(joinId(me.id), { t: "bjoin", group, by: { id: me.id, name: me.name }, at }, JOIN_FAILED);
+  };
 
   return (
     <>
