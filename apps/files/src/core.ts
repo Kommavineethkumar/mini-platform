@@ -345,6 +345,8 @@ function dayWords(date: Date, withYear: boolean): string {
 /** "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago", then a short date. Empty when the time is unknown. */
 export function relativeTime(at: number | null | undefined, now = Date.now()): string {
   if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return "";
+  // From the future, by a camera or a computer whose clock is wrong: its date, not "just now" for years. Two clocks may be a little apart.
+  if (at > now + 300_000) return dayWords(new Date(at), true);
   const seconds = Math.max(0, Math.round((now - at) / 1000));
   const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
   if (seconds < 60) return "just now";

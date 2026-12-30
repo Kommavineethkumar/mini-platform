@@ -30,3 +30,11 @@ it("says yesterday only for the day before", () => {
   const at = (day: number, hour: number) => new Date(2026, 5, day, hour).getTime(), wednesday = at(10, 20);
   expect([at(9, 19), at(8, 23), at(8, 9), at(4, 23)].map((time) => relativeTime(time, wednesday))).toEqual(["yesterday", "2 days ago", "2 days ago", "6 days ago"]);
 });
+
+it("gives the date of a file from the future, as a camera with a wrong clock makes one, and never calls it new", () => {
+  expect(relativeTime(now + 3 * 86_400_000, now)).toMatch(/20/);
+  expect(relativeTime(Date.UTC(2037, 5, 15), now)).toMatch(/2037/);
+  expect(rowTime(Date.UTC(2037, 5, 15), now)).toMatch(/2037/);
+  // Two clocks a little apart.
+  expect(relativeTime(now + 60_000, now)).toBe("just now");
+});

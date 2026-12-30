@@ -49,6 +49,11 @@ describe("folder views", () => {
     expect(items.map((i) => groupOf(i, "date", clock).label)).toEqual(["Today", "Yesterday", "Last 7 days", "Last 30 days", "October", "2025", "No date"]);
     expect(arrange(items, { group: "date", by: "date", back: true }, new Set(), clock).groups.map((g) => g.label)).toEqual(["2025", "October", "Last 30 days", "Last 7 days", "Yesterday", "Today", "No date"]);
   });
+  it("puts what is dated after today, as by a camera with a wrong clock, in a group of its own and not under Today", () => {
+    const at = (name: string, mtime: number): Item => ({ path: name, kind: "file", size: 1, mtime }), rows = [at("new.txt", now), at("tonight.txt", now + 6 * 3_600_000), at("cam.jpg", new Date(2037, 0, 1).getTime())];
+    expect(arrange(rows, { group: "date" }, new Set(), clock).groups.map((g) => [g.label, g.count])).toEqual([["After today", 1], ["Today", 2]]);
+    expect(arrange(rows, { group: "date", by: "date", back: true }, new Set(), clock).groups.map((g) => g.label)).toEqual(["Today", "After today"]);
+  });
   it("groups by size, the largest first", () => {
     expect(arrange([file("e", 0), file("s", 2000), file("m", 20 * MB), dir("d"), file("h", 3000 * MB)], { group: "size" }, new Set(), clock).groups.map((g) => g.label)).toEqual(["Folders", "Over 1 GB", "10 to 100 MB", "Under 100 KB", "Empty"]);
   });

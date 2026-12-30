@@ -24,7 +24,9 @@ export function groupOf(item: Item, by: GroupBy, clock: Clock): { key: string; l
   if (by === "date") {
     const at = item.mtime ?? 0;
     if (!at) return { key: "none", label: "No date", rank: 1e9 };
-    if (at >= midnight(clock.now)) return { key: "today", label: "Today", rank: 0 };
+    // A camera or a computer whose clock is wrong.
+    if (at >= midnight(clock.now, 1)) return { key: "later", label: "After today", rank: 0 };
+    if (at >= midnight(clock.now)) return { key: "today", label: "Today", rank: 0.5 };
     if (at >= midnight(clock.now, -1)) return { key: "yesterday", label: "Yesterday", rank: 1 };
     if (at >= midnight(clock.now, -7)) return { key: "week", label: "Last 7 days", rank: 2 };
     if (at >= midnight(clock.now, -30)) return { key: "month", label: "Last 30 days", rank: 3 };
