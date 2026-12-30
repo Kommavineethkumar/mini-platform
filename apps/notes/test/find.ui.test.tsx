@@ -73,6 +73,10 @@ describe("find in a note", () => {
     expect(field().value).toBe("pot");
     expect(count()).toBe("1 of 1");
     expect([field().selectionStart, field().selectionEnd]).toEqual([3, 3]);
+    await flip(false); await flip(true);
+    await act(async () => { box().focus(); box().setSelectionRange(0, 0); key("f", ctrl); for (const k of ["t", "e", "a", "Enter", "Enter"]) key(k); });
+    await later();
+    expect(count()).toBe("3 of 4");
     // The note has the keys back as soon as the bar is there.
     expect(key("a")).toBe(false);
     expect(box().value).toBe(TEXT);

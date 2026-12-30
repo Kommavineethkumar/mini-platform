@@ -12,7 +12,9 @@ export const findKey = (e: KeyboardEvent, key: "f" | "g"): boolean =>
 /** What was looked for last, kept while the app is open. */
 export interface Asked { query: string; insert: string; matchCase: boolean; replacing: boolean;
   /** `query` was typed before the bar was there to take it: the caret goes after it, and the next letter goes on from it. */
-  early?: boolean }
+  early?: boolean;
+  /** Enter pressed that early: how many matches to go on, back for Shift+Enter. */
+  steps?: number }
 
 export interface Find {
   /** Counts up each time the bar is asked for; 0 while it is closed. */
@@ -40,13 +42,14 @@ export function useFind({ on, visit, taRef, previewRef }: {
   const arrived = () => { waits.current?.(); waits.current = null; };
   const hold = () => {
     if (waits.current || document.querySelector(".find-bar")) return;
-    last.early = false;
+    last.early = false; last.steps = 0;
     const take = (e: KeyboardEvent) => {
       if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key.length === 1) { last.query = (last.early ? last.query : "") + e.key; last.early = true; }
       else if (e.key === "Backspace" && last.early) last.query = last.query.slice(0, -1);
       else if (e.key === "Escape") { arrived(); setOpen((o) => ({ ...o, times: 0 })); }
-      else if (e.key !== "Enter") return;
+      else if (e.key === "Enter") last.steps = (last.steps ?? 0) + (e.shiftKey ? -1 : 1);
+      else return;
       e.preventDefault(); e.stopPropagation();
     };
     const timer = setTimeout(arrived, COMES_MS);

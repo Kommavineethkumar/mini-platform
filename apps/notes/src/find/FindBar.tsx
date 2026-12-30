@@ -93,13 +93,13 @@ export function FindBar({ find, taRef, previewRef, mode, draft, text, fixed, com
     if (here && bring.current) { on.show(here); bring.current = false; }
   }, [matches, index, page, inPage, draft]);
 
-  const go = (step: 1 | -1) => {
+  const go = (step: number) => {
     const ta = inPage ? null : taRef.current;
     const now = ta ? findAll(ta.value, query, matchCase) : matches;
     // From the caret when the person is writing, else from the match they are at.
     const writing = ta && document.activeElement === ta;
     const from = matchFrom(now, anchor);
-    const to = now[writing ? matchBeside(now, ta.selectionStart, step) : (from + step + now.length) % (now.length || 1)];
+    const to = now[writing ? matchBeside(now, ta.selectionStart, step < 0 ? -1 : 1) : (((from + step) % now.length) + now.length) % now.length];
     if (!to) return;
     bring.current = true;
     setSaid("");
@@ -140,6 +140,14 @@ export function FindBar({ find, taRef, previewRef, mode, draft, text, fixed, com
   };
 
   const keys = useRef({ go, close }); keys.current = { go, close };
+  // Enter pressed before the bar was there: on to the match it asked for, once the first one is found.
+  useEffect(() => {
+    const steps = last.steps ?? 0;
+    last.steps = 0;
+    if (!steps) return;
+    const t = setTimeout(() => keys.current.go(steps));
+    return () => clearTimeout(t);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
