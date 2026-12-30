@@ -152,6 +152,9 @@ export type Admit = () => Promise<boolean>;
 
 export type FollowUp = "queue" | "steer";
 
+/** A changed message sent again: one turn that never joins the queue (`startReviewedEdit`). */
+interface EditedTurn { message: Queued; edit: ReviewedEdit; options: RunOptions; finish: (saved: boolean) => void }
+
 /**
  * One conversation's driver. `send` starts a run, or, if one is running, queues the message (sent in order after the
  * current turn) or steers the run with it (the reply stops at once and the run goes on with the new message). `stop`
@@ -162,6 +165,10 @@ export class AgentSession {
   private ctl: Control | undefined;
   private state: SessionState;
   private drainP: Promise<void> | undefined;
+  /** The turns under `drainP` are done, though it has not settled yet: a message that comes now is one they will not see. */
+  private over = false;
+  /** Such a message came: the queue goes on as soon as `drainP` has settled. */
+  private again = false;
   private seq = 0;
   private halt = false;
   private failed = false;
@@ -325,7 +332,22 @@ export class AgentSession {
    *  is false (a stop came first: it waits for the next send or `resume`). */
   private enqueue(q: Queued, go = true) {
     this.set({ queue: [...this.state.queue, q], steered: this.steeredIds() });
-    if (go && !this.drainP && !this.failed) this.drainP = this.drain().finally(() => (this.drainP = undefined));
+    if (!go || this.failed) return;
+    if (!this.drainP) this.start();
+    else if (this.over) this.again = true;
+  }
+
+  /** Send what is queued, in order. One at a time: `drainP` is set while it goes. */
+  private start(first?: EditedTurn) {
+    this.over = false;
+    this.drainP = this.drain(first).finally(() => this.settled());
+  }
+
+  private settled() {
+    this.drainP = undefined;
+    const again = this.again;
+    this.again = false;
+    if (again && !this.failed && this.state.queue.length) this.start();
   }
 
   remove(id: string) {
@@ -387,6 +409,7 @@ export class AgentSession {
    */
   stop(opts: { returnQueued?: boolean } = {}): QueuedMessage[] {
     this.stops++;
+    this.again = false;
     const returned = opts.returnQueued ? this.queuedItems() : [];
     if (opts.returnQueued && this.state.queue.length) {
       for (const q of this.state.queue) this.admits.delete(q.id);
@@ -452,8 +475,10 @@ export class AgentSession {
       }
       if (!this.halt && this.state.queue.length) await this.drain();
       this.halt = false;
+      this.over = true;
     };
-    this.drainP = work().finally(() => { this.drainP = undefined; });
+    this.over = false;
+    this.drainP = work().finally(() => this.settled());
     return this.drainP;
   }
 
@@ -485,7 +510,9 @@ export class AgentSession {
   /** Send queued messages now (after a stop). */
   resume() {
     this.failed = false;
-    if (!this.drainP && this.state.queue.length) this.drainP = this.drain().finally(() => (this.drainP = undefined));
+    if (!this.state.queue.length) return;
+    if (!this.drainP) this.start();
+    else if (this.over) this.again = true;
   }
 
   /** Resolves when the current run and all queued messages are done. */
@@ -536,11 +563,11 @@ export class AgentSession {
     const message: Queued = { id: `edit_${globalThis.crypto.randomUUID()}`, text, attachments, interactionMode: options.interactionMode };
     this.failed = false;
     return new Promise(resolve => {
-      this.drainP = this.drain({ message, edit, options, finish: resolve }).finally(() => (this.drainP = undefined));
+      this.start({ message, edit, options, finish: resolve });
     });
   }
 
-  private async drain(first?: { message: Queued; edit: ReviewedEdit; options: RunOptions; finish: (saved: boolean) => void }) {
+  private async drain(first?: EditedTurn) {
     while (first || this.state.queue.length) {
       const editing = first;
       first = undefined;
@@ -657,6 +684,7 @@ export class AgentSession {
       this.controller = undefined;
       this.ctl = undefined;
       const uncertain = [...(partial ? [next.id] : []), ...(!saved ? taken : [])];
+      if (this.halt) this.over = true; // nothing after this turn: a message sent from here on starts the queue again
       this.set({
         running: false, pauseRequested: false, steered: this.steeredIds(),
         ...(late.length ? { queue: [...late, ...this.state.queue] } : {}),
@@ -667,5 +695,6 @@ export class AgentSession {
         break;
       }
     }
+    this.over = true;
   }
 }

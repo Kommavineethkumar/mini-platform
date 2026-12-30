@@ -41,6 +41,30 @@ describe("bot mentions", () => {
   });
 });
 
+describe("a message sent at the very moment a turn ends", () => {
+  it.each(["done", "stopped"] as const)("goes out, however close it comes (%s)", async (how) => {
+    const waiting: number[] = [];
+    for (let after = 0; after < 8; after++) {
+      const h = held(2);
+      let ended = false;
+      const s: AgentSession = new AgentSession(h.p, () => opts(), undefined, (st) => {
+        if (st.running || !st.runId || ended) return;
+        ended = true;
+        void (async () => { for (let i = 0; i < after; i++) await null; s.send("second"); })();
+      });
+      s.send("first");
+      for (let i = 0; i < 200 && !h.gates.length; i++) await tick(2);
+      if (how === "stopped") s.stop();
+      h.open(0);
+      for (let i = 0; i < 200 && h.gates.length < 2; i++) await tick(2);
+      if (h.gates.length < 2) waiting.push(after);
+      h.open(1);
+      await s.idle();
+    }
+    expect(waiting).toEqual([]);
+  });
+});
+
 describe("the setup a new chat was sent with", () => {
   it("stays with that message, whatever is picked in another new chat before it starts", async () => {
     const p = new FakePlatform({ script: [[text("one"), done()], [text("two"), done()]] });
