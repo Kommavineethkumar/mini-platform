@@ -48,3 +48,24 @@ it("draws a part of a folder of thousands, and the keyboard still reaches its la
   expect(document.activeElement).toBe(list);
   expect(named()?.dataset.flipKey).toBe(`f${COUNT - 1}.txt`);
 });
+
+it("does not sort a long folder again for each file the arrow keys open", async () => {
+  let read = 0;
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  api.list.mockImplementation(async (path: string) => ({ path, entries: Array.from({ length: COUNT }, (_, i) => {
+    const name = `f${(i * 1009) % COUNT}.txt`;
+    return { path: name, get name() { read++; return name; }, kind: "file", size: 1 };
+  }) }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".file-row")).not.toBeNull());
+  const press = (key: string) => act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  root.querySelector<HTMLElement>(".file-list")?.focus();
+  await press("End");
+  read = 0;
+  const opened = api.read.mock.calls.length;
+  for (let i = 0; i < 3; i++) await press("ArrowUp");
+  expect(api.read.mock.calls.length).toBe(opened + 3);
+  // Sorting reads each name some twenty times; drawing the list, a few times.
+  expect(read / COUNT / 3).toBeLessThan(8);
+});

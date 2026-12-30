@@ -1059,6 +1059,8 @@ export function App() {
   startNow.current = start;
   useEffect(() => { try { mini.ui?.setTitle?.(...(start.title ? [start.title, APP_NAME] : filesTitle(path, selection)) as [string, string]); } catch { /* not hosted */ } }, [path, selection, start.title]);
   const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all" && views.look === "list" && !views.grouped, selection, sort: (rows) => sortListing(rows, order.by, order.back), list: listRef });
+  // Opening a file adds it to Recent: only that filter's list is made again for it, or each arrow key sorted a long folder anew.
+  const recentShown = filter === "recent" ? recentSet : null;
   const listed = useMemo(() => {
     if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), order.by, order.back);
     const source = entries.filter((e) => !e.hidden || e.blocked);
@@ -1072,7 +1074,7 @@ export function App() {
       case "recent": return sorted(entries.filter((e) => recentSet.has(e.path)));
       default: return tree.on ? tree.rows(sorted(source)) : sorted(source);
     }
-  }, [entries, filter, recentSet, searching, result, order, tree.on, tree.state, git.rows]);
+  }, [entries, filter, recentShown, searching, result, order, tree.on, tree.state, git.rows]);
   const shown = useMemo(() => views.arrange(listed as FileEntry[]) as typeof listed, [listed, views.state]);
   // Recent and Blocked only show up when there is something to show (or when they are the filter in use).
   const recentCount = useMemo(() => entries.filter((e) => recentSet.has(e.path)).length, [entries, recentSet]);
