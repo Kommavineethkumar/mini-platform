@@ -305,7 +305,7 @@ function CursorPos({ tracker }: { tracker: CursorTracker }) {
   </>;
 }
 
-interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
+interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; /** Text, but not UTF-8 (oldText.ts): a copy of it can be opened. */ old?: boolean; external?: boolean; /** With `external`: the edits began from another text than the one last read from the disk, so that one being there still is no answer. */ apart?: boolean; /** Recovered without a readable disk version. */ unavailable?: boolean; /** Moved or deleted outside the Editor while its edits were not saved. */ missing?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string; /** A teammate's text this person joined (Labs, ./together): a draft that is never saved by itself. */ live?: boolean; /** The name to offer when a draft is saved. */ saveAs?: string }
 /** `top`: the first line on screen, for going back to how the file was left; without it the line lands in the middle. */
 type Pos = { line?: number; column?: number; top?: number; /** Back or forward (./trail): not a jump of its own. */ quiet?: boolean };
 type Mode = "edit" | "preview" | "diff";
@@ -982,7 +982,7 @@ export function App() {
       lang = langOf(name, draft.text);
       states.current.set(path, newState(core, draft.text, lang, path));
       saved.current.delete(path);
-      return { path, name, lang, dirty: true, mtime: draft.mtime, kind: "text", restored: draft.at, external: true, unavailable: true, ...(missing ? { missing } : {}) };
+      return { path, name, lang, dirty: true, mtime: draft.mtime, kind: "text", restored: draft.at, external: true, apart: true, unavailable: true, ...(missing ? { missing } : {}) };
     };
     let st: Awaited<ReturnType<typeof fsx.stat>>;
     try { st = await fsx.stat(path); } catch (e) { return unavailable(null, e); }
@@ -1028,7 +1028,7 @@ export function App() {
     const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
     const dirty = !s.doc.eq(disk);
     states.current.set(path, s); saved.current.set(path, disk); noteEnding(path, text); changes.begin(path, disk);
-    return { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at, external: !!changed } : {}) };
+    return { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at, external: !!changed, apart: !!changed } : {}) };
   }, [store]);
 
   const revealInTree = useCallback((path: string) => {
@@ -1307,9 +1307,11 @@ export function App() {
       const now = currentTab();
       if (now && undone(now)) { await reload(p, true); return !desks.tab(p)?.external; }
       if (now?.external && !missing) {
-        // Unless what the disk holds is what is here.
+        // Unless what the disk holds is what is here, or what these edits began from.
         const disk = await fsx.read(p).catch(() => undefined);
-        if (disk === undefined || seq !== contextSeq.current || !oursOn(p, disk)) return keepDraft();
+        if (disk === undefined || seq !== contextSeq.current) return keepDraft();
+        if (!now.apart && saved.current.get(p)?.toString() === disk.replace(/\r\n?/g, "\n")) patchTab(p, { external: false }); // that change was taken back
+        else if (!oursOn(p, disk)) return keepDraft();
       }
       let wrote = false, before: string | undefined;
       try {
@@ -1532,7 +1534,7 @@ export function App() {
       const ws = wsRef.current;
       saver.schedule(ws, path, () => draftSource(ws, path));
     }
-    patchTab(path, { dirty: true, ...(moved ? { external: true } : {}) });
+    patchTab(path, { dirty: true, ...(moved ? { external: true, apart: true } : {}) });
     mini.ui.toast(`Your edits to ${name} are back`);
   };
 
@@ -1581,7 +1583,7 @@ export function App() {
       changes.begin(path, tr.state.doc); // what came from the disk is the new starting point
       indents.now()?.again(path, tr.state.doc.toString(), desks.tab(path)?.lang ?? null);
       saver.discard(wsRef.current, path);
-      patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
+      patchTab(path, { dirty: false, mtime: st.mtime, external: false, apart: false, restored: undefined });
       if (given && isActive) { givenUp.current = { path, text: was }; mini.ui.toast(`${basename(path)} is as it is on the disk`, EDITS_BACK); }
       setRev((r) => r + 1);
       if (pinsRef.current.has(path)) void act.current.refreshPlaces();
@@ -1597,7 +1599,7 @@ export function App() {
     const ws = wsRef.current, clean = !!stateOf(path)?.doc.eq(doc);
     saved.current.set(path, doc); noteEnding(path, disk); unsure.current.delete(path);
     if (clean) saver.discard(ws, path); else saver.schedule(ws, path, () => draftSource(ws, path));
-    patchTab(path, { dirty: !clean, external: false, restored: undefined, ...(mtime === undefined ? {} : { mtime }) });
+    patchTab(path, { dirty: !clean, external: false, apart: false, restored: undefined, ...(mtime === undefined ? {} : { mtime }) });
     setRev((r) => r + 1);
   };
   /** What an open file reads on the disk now: the same text (written again, or by our own Save) is no change, a new one goes in unless there are edits here. */
@@ -1605,7 +1607,7 @@ export function App() {
     const now = desks.tab(path); // as it is after the wait: saved, edited or closed meanwhile
     if (seq !== contextSeq.current || !now) return;
     const what = afterComeBack(text, saved.current.get(path)?.toString(), now.dirty || isEdited(path));
-    if (what === "same") { if (mtime !== now.mtime || undone(now)) patchTab(path, { mtime, ...(undone(now) ? { external: false } : {}) }); }
+    if (what === "same") { const free = now.external && (!now.apart || undone(now)); if (mtime !== now.mtime || free) patchTab(path, { mtime, ...(free ? { external: false, apart: false } : {}) }); }
     else if (what === "changed") { const ours = saves.current.has(path) ? undefined : oursOn(path, text); if (ours) heldAs(path, ours, text, mtime);
       // Another pane that saved it had its own draft under this name until now: this one's is kept again.
       else { patchTab(path, { external: true, mtime }); const ws = wsRef.current; saver.schedule(ws, path, () => draftSource(ws, path)); } }

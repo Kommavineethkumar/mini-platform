@@ -343,3 +343,13 @@ it("a file that is back with the very text that is here is saved, as after a cop
   expect(root.textContent).not.toContain("moved or deleted"); expect(root.textContent).not.toContain("changed on disk");
   expect(root.querySelector(".sb.unsaved")).toBeNull();
 });
+
+it("has no conflict any more once the other change was taken back", async () => {
+  await open("notes.txt"); await type("mine");
+  outside("notes.txt", "theirs\n"); await back();
+  expect(root.textContent).toContain("changed on disk");
+  outside("notes.txt", "one\n"); await back();
+  expect(root.textContent).not.toContain("changed on disk");
+  await press("Save");
+  expect(host.disk["notes.txt"]).toBe("one\nmine");
+});
