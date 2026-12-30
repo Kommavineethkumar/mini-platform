@@ -163,3 +163,12 @@ describe("Save as a table", () => {
     expect(excerptsTable([{ title: "=HYPERLINK(1)", path: "a.pdf", chapters: [{ title: "", excerpts: [{ ...first, quote: "=1+1" }] }] }])).toContain("'=1+1,'=HYPERLINK(1)");
   });
 });
+
+it("a table of excerpts has the day of each where the person is, not the one in London", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "Asia/Kolkata";
+  try {
+    const late = addExcerpt(study(), { page: 1, quote: "Late reading", rects: [], rot: 0, chapter: "" }, "x0123456789", Date.parse("2026-12-30T20:30:00Z")); // 2 in the morning of the 31st
+    expect(excerptsTable([shareDoc({ title: "A", path: "a.pdf" }, late.excerpts)])).toContain("2026-12-31");
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+});
