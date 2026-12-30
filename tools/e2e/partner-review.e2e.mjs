@@ -143,7 +143,8 @@ async function openPortal(page, host, section) {
 }
 /** Click a nav entry until it says it is the current page (a click made while the pane settles can be lost). */
 async function go(f, section) {
-  const nav = f.getByRole("button", { name: section, exact: true }).first();
+  // What waits is counted beside the name ("Messages1").
+  const nav = f.getByRole("button", { name: new RegExp(`^${section}\\s*\\d*$`) }).first();
   for (let i = 0; (await nav.getAttribute("aria-current", { timeout: 30000 })) !== "page"; i++) {
     must(i < 5, `Portal's ${section} section did not open after 5 clicks`);
     if (i) await sleep(300 * i);
@@ -209,7 +210,9 @@ async function main() {
   if (!(await check("Alice previews the recipient and exactly what leaves, then shares read-only", async () => {
     await fa.getByRole("tab", { name: "Shared snapshots" }).click();
     await fa.getByRole("button", { name: new RegExp(`^${title}`) }).first().click({ timeout: 15000 });
-    await fa.getByRole("button", { name: "Share with a partner" }).click({ timeout: 15000 });
+    // Sending it to a teammate is the main button here, so a partner is under More.
+    await fa.getByRole("button", { name: `More for ${title}` }).click({ timeout: 15000 });
+    await fa.getByRole("menuitem", { name: "Share with a partner" }).click();
     const dlg = fa.getByRole("dialog", { name: "Share with a partner" });
     await dlg.getByRole("textbox", { name: "Partner" }).fill(bobAddress);
     await dlg.getByRole("textbox", { name: "Note" }).fill("Please check section 2");
@@ -227,6 +230,7 @@ async function main() {
     await fa.getByRole("button", { name: "Share read-only" }).click({ timeout: 10000 });
     share = await until("the share on the record", async () => (await pcall(A, "GET", `/orgs/${alice.org}/partner-shares`, alice.token)).json.shares.find((s) => s.snapshotId === snapshot), 10000);
     must(share.recipient === bobAddress && share.state === "live", "the record does not hold the live share to Bob", share);
+    await fa.getByRole("dialog", { name: title }).getByRole("button", { name: "Close", exact: true }).click(); // the snapshot's own sheet is still open
     return { share: share.id };
   }))) return { browser, shots };
 
