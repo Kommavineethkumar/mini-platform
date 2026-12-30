@@ -177,3 +177,17 @@ it("does not put the text a view was opened with over what was made of it, when 
     expect(root.querySelectorAll(".tabs li")).toHaveLength(0);
   } finally { (mini.view as { params: unknown }).params = {}; }
 });
+
+it("Mini is told while there is text that could not be kept, and no longer than that", async () => {
+  const said: unknown[] = [], post = vi.spyOn(window.parent, "postMessage").mockImplementation(((m: { type?: string; on?: boolean }) => { if (m?.type === "unsaved") said.push(m.on); }) as never);
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: window.parent.postMessage } });
+  const { mini } = await import("@mini/sdk"), swap = mini.kv.compareExchange;
+  try {
+    await open("notes.txt");
+    mini.kv.compareExchange = async () => { throw new Error("value is larger than 1 MB"); };
+    await type("mine"); await wait(700);
+    expect(said).toEqual([true]);
+    await press("Save");
+    expect(said).toEqual([true, false]);
+  } finally { mini.kv.compareExchange = swap; post.mockRestore(); delete (window as { parent?: unknown }).parent; }
+});

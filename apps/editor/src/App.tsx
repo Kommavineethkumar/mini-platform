@@ -5,7 +5,7 @@ import type { EditorView } from "@codemirror/view";
 import { accessHeard, accessSays } from "@mini/sdk/access";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useLeaving, useListMotion, useScrollEdges, Tile } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, useUnsaved, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useLeaving, useListMotion, useScrollEdges, Tile } from "@mini/kit";
 import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { fileRequest, fileToTask } from "./sendTo";
@@ -556,6 +556,8 @@ export function App() {
     });
   }, (cb) => mini.onResync?.(cb)), []);
   useEffect(() => () => store.stop(), [store]);
+  // Text that is nowhere but here: Mini asks before it quits, closes the window or drops this view.
+  useUnsaved(tabs.some((t) => t.dirty && draftProblems.has(t.path)));
   const saver = useMemo(() => new DraftSaver(store), [store]);
   const flights = useMemo(() => new Flights(), []);
   const openTabs = useMemo(() => new SessionStore(mini.kv, browserStorage()), []);
@@ -3329,7 +3331,7 @@ export function App() {
   </Fragment>);
   // The access banner already says what can't be kept, so the per-file recovery warnings stay out while it shows.
   if (!taken.length) for (const [path, problem] of draftProblems) notices.push(
-    <Banner key={`draft:${path}`} class="ed-ext" layout="bleed" role="alert" tone="warn">{basename(path)} · {problem}</Banner>,
+    <Banner key={`draft:${path}`} class="ed-ext" layout="bleed" role="alert" tone="warn">{tabs.find((t) => t.path === path)?.name ?? basename(path)} · {problem}</Banner>,
   );
   if (tab?.unavailable && !goneFile) notices.push(
     <Banner key="unavailable" class="ed-ext" layout="bleed" tone="warn" role="alert">
