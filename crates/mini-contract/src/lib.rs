@@ -334,7 +334,9 @@ impl ErrorCode {
             ErrorCode::NotFound => 404,
             ErrorCode::InvalidInput => 400,
             ErrorCode::Conflict => 409,
-            ErrorCode::RequestExpired | ErrorCode::Timeout => 408,
+            // Not 408: to a browser that means "this connection was idle too long, send it again", and Chrome does so by itself, up to
+            // three times and for a POST too. An action that took too long ran four times, and its app heard nothing meanwhile.
+            ErrorCode::RequestExpired | ErrorCode::Timeout => 504,
             ErrorCode::UnsupportedRole => 422,
             ErrorCode::RateLimited => 429,
             ErrorCode::UpstreamError => 502,
@@ -2438,7 +2440,7 @@ mod tests {
         // every other code keeps its status
         let all = [
             (ErrorCode::Unauthenticated, 401), (ErrorCode::Forbidden, 403), (ErrorCode::NotFound, 404), (ErrorCode::InvalidInput, 400),
-            (ErrorCode::Conflict, 409), (ErrorCode::Timeout, 408), (ErrorCode::UnsupportedRole, 422), (ErrorCode::UpstreamError, 502),
+            (ErrorCode::Conflict, 409), (ErrorCode::Timeout, 504), (ErrorCode::RequestExpired, 504), (ErrorCode::UnsupportedRole, 422), (ErrorCode::UpstreamError, 502),
             (ErrorCode::Internal, 500),
         ];
         for (c, st) in all {

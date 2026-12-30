@@ -83,7 +83,7 @@ fn error_from(status: u16, body: &Value) -> MiniError {
         403 => ErrorCode::Forbidden,
         404 => ErrorCode::NotFound,
         400 => ErrorCode::InvalidInput,
-        408 => ErrorCode::Timeout,
+        408 | 504 => ErrorCode::Timeout,
         409 => ErrorCode::Conflict,
         _ => ErrorCode::UpstreamError,
     };

@@ -1910,7 +1910,7 @@ impl CefRuntime {
     /// Sends one JSON command to the helper and waits for its reply: the `ack` for a plain op, or the `evalResult`
     /// for an op that answers later. Returns the whole reply event on success.
     ///
-    /// Every path ends in exactly one outcome: the reply; `Timeout` (408) when `timeout` passes first; `Conflict` with
+    /// Every path ends in exactly one outcome: the reply; `Timeout` when `timeout` passes first; `Conflict` with
     /// `detail.reason = "helper_gone"` when the helper is missing or disconnects; or the narrowest error for an `ack`
     /// with `ok: false` (see [`ack_error`]). The pending entry is removed on every exit, including when the caller
     /// drops the future, so a late reply is ignored.

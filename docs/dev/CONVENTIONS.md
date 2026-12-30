@@ -53,7 +53,7 @@ Every failure a client can see is a `MiniError` with a code from `docs/CONTRACT.
 | `request_denied` | 403 | A person denied a request |
 | `not_found` | 404 | The thing does not exist (or is not visible to this caller) |
 | `invalid_input` | 400 | The input is wrong; name the field |
-| `request_expired`, `timeout` | 408 | Nobody decided in time, or the work took too long |
+| `request_expired`, `timeout` | 504 | Nobody decided in time, or the work took too long. Not 408: Chrome sends such a request again by itself, a POST too |
 | `conflict` | 409 | The state forbids it (id taken, over a limit); put the reason in `detail.reason` |
 | `unsupported_role` | 422 | The host cannot do this in this role (headless without a window) |
 | `upstream_error` | 502 | A provider, the portal or a site failed |

@@ -280,7 +280,7 @@ async fn a_press_is_not_asked_about_for_longer_than_its_snapshot_lasts() {
     let life = asked["expiresAt"].as_i64().unwrap() - asked["createdAt"].as_i64().unwrap();
     assert!((1..=SHORT_MS).contains(&life), "{asked}");
     let (st, r) = call.await.unwrap();
-    assert_eq!((st, r["error"]["code"].as_str()), (408, Some("request_expired")), "{r}");
+    assert_eq!((st, r["error"]["code"].as_str()), (504, Some("request_expired")), "{r}");
     assert!(started.elapsed() < Duration::from_secs(60), "the caller was told when the snapshot ran out");
     // A yes now has nothing to act on: it is refused, and nothing is left behind for a later press to spend.
     let (st, r) = t.decide(&asked, "allow_once").await;
