@@ -1,6 +1,6 @@
 // Pick several notes (Labs): putting a #tag on a note and taking one off, by changing the note's own text, which is the only
 // place a tag lives (core.ts `extractTags`). Pure. Every other word, line ending and blank line stays as it was written.
-import { MAX_TEXT, TAG_BODY, codeReader, extractTags, titleSpan, uncovered } from "../core";
+import { MAX_TEXT, TAG_BODY, codeReader, extractTags, nameKey, titleSpan, uncovered } from "../core";
 
 export interface TagChange { add: readonly string[]; off: readonly string[] }
 /** The note's new text, or why it cannot be changed. */
@@ -10,7 +10,7 @@ const TOKEN = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
 /** What stands before the words of a line without being one: a list's marker, a to-do's box, a quote's or a heading's mark. */
 const MARKER = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s*)?|>\s?|#{1,6}\s+)*$/;
 const ONLY_TAGS = new RegExp(`^\\s*#${TAG_BODY}(?:\\s+#${TAG_BODY})*\\s*$`, "u");
-const named = (body: string) => body.replace(/[/-]+$/, "").toLowerCase();
+const named = (body: string) => nameKey(body.replace(/[/-]+$/, ""));
 
 /** What someone typed as a tag, as Notes reads one: no "#", spaces as "-", small letters. "" when it cannot be a tag. */
 export function cleanTag(typed: string): string {

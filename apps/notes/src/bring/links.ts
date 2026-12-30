@@ -64,7 +64,7 @@ export function mapLinks(text: string, from: readonly string[], find: Finder, se
         // A link inside its own note has nowhere to point here.
         if (!target) return words || heading;
         const name = nameOf(target).replace(NOTE_FILE, "");
-        return wiki(title ?? name, words || (heading && part?.startsWith("#") && !part.startsWith("#^") ? `${name}, ${heading}` : name));
+        return wiki(title && title.normalize("NFC") !== name.normalize("NFC") ? title : name, words || (heading && part?.startsWith("#") && !part.startsWith("#^") ? `${name}, ${heading}` : name));
       }
       const address = (angled ?? bare ?? "").trim(), words = label ?? "";
       if (bang && /^https?:/i.test(address)) seen.web = (seen.web ?? 0) + 1;
@@ -85,7 +85,7 @@ export function mapLinks(text: string, from: readonly string[], find: Finder, se
 /** Finds a note by the path a link names: from the note's own folder, from the top, or (as Obsidian does) by its name alone. */
 export function finder(notes: readonly { path: string; name: string; title: string }[]): Finder {
   const byPath = new Map<string, string>(), byName = new Map<string, string>();
-  const key = (path: string): string => path.toLowerCase().replace(NOTE_FILE, "");
+  const key = (path: string): string => path.normalize("NFC").toLowerCase().replace(NOTE_FILE, "");
   for (const n of notes) {
     if (!byPath.has(key(n.path))) byPath.set(key(n.path), n.title);
     if (!byName.has(key(n.name))) byName.set(key(n.name), n.title);

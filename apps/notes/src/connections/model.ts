@@ -1,7 +1,7 @@
 // "How your notes connect" (labs): what a set of notes links to, the sentence each link sits in, and what is worth tidying.
 // A link here is what Notes itself opens (core.ts `extractWikiLinks`, `findNoteByTitle`): a title, whatever its capitals,
 // outside code; of two notes with one title, the one edited last. Pure; no view.
-import { WIKI_LINK, extractTags, kindOf, plainLine, previewOf, scanLines, titleOf, type Note, type NoteKind } from "../core";
+import { WIKI_LINK, extractTags, kindOf, nameKey, plainLine, previewOf, scanLines, titleOf, type Note, type NoteKind } from "../core";
 
 /** One `[[Title]]` in a note. `before`, `words` and `after` are the sentence it sits in, as a person reads it. */
 export interface Link {
@@ -33,7 +33,7 @@ export interface Library {
   tagged: ReadonlyMap<string, number>;
 }
 
-export const keyOf = (title: string): string => title.trim().toLowerCase();
+export const keyOf = nameKey;
 /** The note a link to one of its headings names: "kitchen" for "kitchen#costs". Null for any other link; "c# tips" is a title. */
 const noteOfKey = (key: string): string | null => { const cut = key.search(/#(?=\S)/); return cut > 0 ? key.slice(0, cut).trim() : null; };
 const NONE = "untitled";

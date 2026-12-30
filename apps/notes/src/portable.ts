@@ -8,7 +8,7 @@ import { columnsHtml } from "./columns/html";
 import { columnLines } from "./columns/model";
 import { boxHtml, diagramHtml, formulaHtml, richCss, type Mail } from "./rich/html";
 import { boxAt, formulaAt, isMathCode, startsFormula } from "./rich/read";
-import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
+import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, nameKey, safeUrl, titleOf, type Note } from "./core";
 import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { LOOK_KEYS, hasLook, lookFromHeader, lookLines, lookOf, type NoteLook } from "./look/model";
 import { drawnWidth } from "./pictures/draw/png";
@@ -486,7 +486,7 @@ export function readMarkdownFile(file: unknown): ReadFile {
   }
   if (header?.tags.length) {
     const have = new Set(extractTags(body));
-    const missing = header.tags.filter((t) => !have.has(t.toLowerCase()));
+    const missing = header.tags.filter((t) => !have.has(nameKey(t)));
     if (missing.length) body = `${body}\n\n${missing.map((t) => `#${t}`).join(" ")}`;
   }
   if (body.length > MAX_TEXT) return skip("too_long");

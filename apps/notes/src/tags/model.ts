@@ -3,7 +3,7 @@
 //
 // A tag is what `extractTags` (core.ts) reads, with three kinds left out so that a rewrite never touches them: a "#" inside a link
 // or an address, one that belongs to a path or a host name, and one straight after a letter (`é#x`).
-import { TAG_BODY, WIKI_LINK, extractWikiLinks, scanLines, titleOf, type Note } from "../core";
+import { TAG_BODY, WIKI_LINK, extractWikiLinks, nameKey, scanLines, titleOf, type Note } from "../core";
 
 const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
 /** What the preview draws as code or as a link, in its own order (markdown.tsx `INLINE`): nothing in there is a tag. */
@@ -25,7 +25,7 @@ export function lineTags(line: string): Spot[] {
     const at = m.index + (m[1] ?? "").length, body = m[2] ?? "", spelled = body.replace(/[/-]+$/, "");
     const before = m[1] ?? "", tail = at + 1 + body.length;
     if (!spelled || WORDY.test(before) || WORDY.test(charAt(clean, tail)) || (before && !/\s/.test(before) && ADDRESS.test(clean.slice(0, at)))) continue;
-    out.push({ at, end: at + 1 + spelled.length, tail, spelled, tag: spelled.toLowerCase() });
+    out.push({ at, end: at + 1 + spelled.length, tail, spelled, tag: nameKey(spelled) });
   }
   return out;
 }
@@ -54,7 +54,7 @@ export type Library = ReadonlyMap<string, Entry>;
 
 export const entryOf = (n: Pick<Note, "id" | "text" | "updatedAt">): Entry => ({
   id: n.id, title: titleOf(n.text), updatedAt: n.updatedAt, tags: noteTags(n.text),
-  links: n.text.includes("[[") && n.text.includes("#") ? extractWikiLinks(n.text).map((l) => l.toLowerCase()).filter((l) => l.includes("#")) : [],
+  links: n.text.includes("[[") && n.text.includes("#") ? extractWikiLinks(n.text).map(nameKey).filter((l) => l.includes("#")) : [],
 });
 
 /** One tag of the library. `name` is the way it is written most often; `ways` holds every way, most used first. */
@@ -83,7 +83,7 @@ export const sortTags = (rows: readonly TagRow[], by: SortBy): TagRow[] =>
   [...rows].sort((a, b) => (by === "count" ? b.count - a.count : 0) || byName(a.tag, b.tag));
 /** The tags whose name holds what was typed ("#" or not), the ones that start with it first. */
 export function filterTags(rows: readonly TagRow[], query: string): TagRow[] {
-  const q = query.trim().replace(/^#+/, "").toLowerCase();
+  const q = nameKey(query.trim().replace(/^#+/, ""));
   if (!q) return [...rows];
   const hit = rows.filter((r) => r.tag.includes(q));
   return [...hit.filter((r) => r.tag.startsWith(q)), ...hit.filter((r) => !r.tag.startsWith(q))];
@@ -99,7 +99,7 @@ export const tagsUnder = (rows: readonly TagRow[], tag: string): TagRow[] => row
 export const NAME_MOST = 60;
 /** What was typed as a tag's name: the name it makes (spaces become hyphens), or why it makes none. */
 export function readName(typed: string): { name: string } | { error: string } {
-  const name = typed.trim().replace(/^#+\s*/, "").replace(/\s+/g, "-").replace(/[/-]+$/, "");
+  const name = typed.normalize("NFC").trim().replace(/^#+\s*/, "").replace(/\s+/g, "-").replace(/[/-]+$/, "");
   if (!name) return { error: "" };
   if (name.length > NAME_MOST) return { error: `A tag has at most ${NAME_MOST} characters.` };
   if (/[^\p{L}\p{M}\p{N}_/-]/u.test(name)) return { error: "A tag uses letters, numbers, hyphens, underscores and slashes." };
@@ -124,7 +124,7 @@ function becomes(spot: Spot, change: Change): string | null | undefined {
   if (!change.under || !spot.tag.startsWith(`${change.from}/`)) return undefined;
   // `#work` to `#work/old`: what already is under the new name stays there.
   if (to.startsWith(`${change.from}/`) && (spot.tag === to || spot.tag.startsWith(`${to}/`))) return undefined;
-  const next = change.to + spot.spelled.slice(change.from.length);
+  const next = change.to + spot.spelled.normalize("NFC").slice(change.from.length);
   return next === spot.spelled ? undefined : next;
 }
 
@@ -252,7 +252,7 @@ export function reviewOf(notes: readonly Pick<Note, "id" | "text" | "updatedAt">
 export function linksTo(library: Library): (title: string) => number {
   const count = new Map<string, number>();
   for (const e of library.values()) for (const l of new Set(e.links)) count.set(l, (count.get(l) ?? 0) + 1);
-  return (title) => count.get(title.trim().toLowerCase()) ?? 0;
+  return (title) => count.get(nameKey(title)) ?? 0;
 }
 
 /** A long line cut to what is around its marks, at `most` characters or so: the parts to draw, with the marked ones named. */

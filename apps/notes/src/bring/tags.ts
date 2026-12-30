@@ -1,6 +1,6 @@
 // Tags and folders of other tools as Notes keeps them: `#tags` in the text. Notes has no folders, so a folder can become a tag
 // with its parts between slashes (`#work/plans`). Pure.
-import { TAG_BODY, extractTags } from "../core";
+import { TAG_BODY, extractTags, nameKey } from "../core";
 
 const TAG = new RegExp(`^${TAG_BODY}$`, "u");
 
@@ -21,8 +21,8 @@ export function withTags(text: string, tags: readonly string[]): string {
   for (const raw of tags) {
     const tag = noteTag(raw);
     if (!tag) { const said = raw.replace(/\s+/g, " ").trim(); if (said && !words.includes(said)) words.push(said); continue; }
-    if (have.has(tag.toLowerCase())) continue;
-    have.add(tag.toLowerCase());
+    if (have.has(nameKey(tag))) continue;
+    have.add(nameKey(tag));
     add.push(`#${tag}`);
   }
   const lines = [...(words.length ? [`Tags: ${words.join(", ")}`] : []), ...(add.length ? [add.join(" ")] : [])];

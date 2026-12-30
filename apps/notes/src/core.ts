@@ -446,7 +446,7 @@ function picturesSay(text: string, max: number): string {
 export function tagsOf(text: string, max = 3): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,23})/gu)) {
-    const tag = m[1].toLowerCase();
+    const tag = nameKey(m[1]);
     if (!/^\p{N}+$/u.test(tag) && !out.includes(tag)) out.push(tag);
     if (out.length >= max) break;
   }
@@ -975,7 +975,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
     shownIds.add(n.id);
     const title = titleOf(n.text);
     titles[i] = title;
-    const key = title.trim().toLowerCase();
+    const key = nameKey(title);
     // `shown` is already ordered newest-first, so the first note with a given title has the highest updatedAt.
     if (key && !byTitle.has(key)) byTitle.set(key, n);
   }
@@ -995,7 +995,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
     if (from.length < MAX_CITES && n.text.indexOf("[[") >= 0) {
       const seenCite = new Set<string>();
       for (const t of extractWikiLinks(n.text)) {
-        const to = byTitle.get(t.trim().toLowerCase());
+        const to = byTitle.get(nameKey(t));
         if (to && to.id !== n.id && !seenCite.has(to.id)) {
           seenCite.add(to.id);
           from.push({ rel: "cites", id: to.id });
@@ -1198,6 +1198,8 @@ export function requireRevisionId(v: unknown): string {
 
 // ---------------------------------------------------------------- trash (soft delete)
 
+/** A title or a tag as two are compared: in small letters, and an accent that is stored as a character of its own (as a Mac names files in a ZIP) as the one letter it reads as. */
+export const nameKey = (s: string): string => s.trim().toLowerCase().normalize("NFC");
 export const isTrashed = (n: Pick<Note, "trashedAt">): boolean => typeof n.trashedAt === "number";
 /** The notes a person sees: everything not in Trash. Lists, search, widgets and the sidebar all start from this. */
 export const liveNotes = <T extends Note>(notes: T[]): T[] => notes.filter((n) => !isTrashed(n));
@@ -1298,7 +1300,7 @@ export function extractTags(markdown: string): string[] {
     const clean = uncovered(line);
     TAG.lastIndex = 0;
     for (let m = TAG.exec(clean); m; m = TAG.exec(clean)) {
-      const tag = m[2].replace(/[/-]+$/, "").toLowerCase();
+      const tag = nameKey(m[2].replace(/[/-]+$/, ""));
       if (tag) seen.add(tag);
     }
   }
@@ -1316,7 +1318,7 @@ export function tagCounts(notes: Pick<Note, "text">[]): { tag: string; count: nu
   return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
-export const hasTag = (n: Pick<Note, "text">, tag: string): boolean => extractTags(n.text).includes(tag.toLowerCase());
+export const hasTag = (n: Pick<Note, "text">, tag: string): boolean => extractTags(n.text).includes(nameKey(tag));
 
 /** `[[Note Title]]` or `[[Note Title|shown text]]`. */
 export const WIKI_LINK = "\\[\\[([^\\[\\]|\\n]+?)(?:\\|([^\\[\\]\\n]+?))?\\]\\]";
@@ -1345,7 +1347,7 @@ export function extractWikiLinks(markdown: string): string[] {
     for (let m = WIKI_LINK_RE.exec(clean); m; m = WIKI_LINK_RE.exec(clean)) {
       const t = m[1].trim();
       if (t) {
-        const key = t.toLowerCase();
+        const key = nameKey(t);
         if (!seen.has(key)) seen.set(key, t);
       }
     }
@@ -1362,7 +1364,7 @@ function titleIndexOf(notes: readonly Note[]): Map<string, Note> {
   for (let i = 0; i < notes.length; i++) {
     const n = notes[i];
     if (isTrashed(n)) continue;
-    const key = titleOf(n.text).trim().toLowerCase();
+    const key = nameKey(titleOf(n.text));
     if (!key) continue;
     const prev = byTitle.get(key);
     if (!prev || n.updatedAt > prev.updatedAt) byTitle.set(key, n);
@@ -1373,7 +1375,7 @@ function titleIndexOf(notes: readonly Note[]): Map<string, Note> {
 
 /** The note a `[[Title]]` points at: the one whose title matches (case-insensitively); the most recently edited when several do. */
 export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | undefined {
-  const needle = title.trim().toLowerCase();
+  const needle = nameKey(title);
   if (!needle) return undefined;
   return titleIndexOf(notes).get(needle) as T | undefined;
 }
@@ -1382,13 +1384,13 @@ export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | 
 export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, notes: T[]): T[] {
   const title = titleOf(note.text);
   if (title === "Untitled") return [];
-  const needle = title.trim().toLowerCase(), written = unaccent(needle);
+  const needle = nameKey(title), written = unaccent(needle);
   const out: T[] = [];
   for (let i = 0; i < notes.length; i++) {
     const n = notes[i]!;
     if (n.id === note.id || isTrashed(n) || n.text.indexOf("[[") < 0) continue;
     if (loweredNote(n).lower.indexOf(written) < 0) continue;
-    if (extractWikiLinks(n.text).some((l) => { const to = l.trim().toLowerCase(); return to === needle || (to.startsWith(`${needle}#`) && !/\s/.test(to[needle.length + 1] ?? " ")); })) out.push(n);
+    if (extractWikiLinks(n.text).some((l) => { const to = nameKey(l); return to === needle || (to.startsWith(`${needle}#`) && !/\s/.test(to[needle.length + 1] ?? " ")); })) out.push(n);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }

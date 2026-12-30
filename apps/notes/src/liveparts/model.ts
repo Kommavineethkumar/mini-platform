@@ -3,7 +3,7 @@
 // place that cannot follow (paper, a web page, a page of the organisation). The line is what Obsidian and others write too, so a
 // note read elsewhere still says what it shows. Pure; no view.
 import { targetOf } from "../connections/peek";
-import { scanLines, titleOf, titleSpan, type Note } from "../core";
+import { nameKey, scanLines, titleOf, titleSpan, type Note } from "../core";
 import { footnotesOf } from "../facts/footnotes";
 import { headingsOf } from "../outline/headings";
 
@@ -41,7 +41,7 @@ export function partOf<T extends Note>(notes: readonly T[], link: string): Part<
   const to = targetOf(notes, link);
   if (!to) return null;
   const { note } = to, lines = note.text.split(/\r?\n/), title = titleOf(note.text), cut = link.indexOf("#");
-  const whole = to.line === undefined && !(cut > 0 && titleOf(note.text).trim().toLowerCase() !== link.trim().toLowerCase());
+  const whole = to.line === undefined && !(cut > 0 && nameKey(titleOf(note.text)) !== nameKey(link));
   if (to.line === undefined && !whole) return { note, title, lost: link.slice(cut + 1).replace(/^#+/, "").trim(), text: "", from: 0, empty: true };
   if (to.line !== undefined) {
     const level = LEVEL.exec(lines[to.line] ?? "")?.[1]?.length ?? 1, code = scanLines(note.text);
@@ -164,9 +164,9 @@ function spaced(lines: string[], at: number): string {
 
 /** The headings a link can name, each once and in order: the first of two alike is the one a link leads to. `depth` from 0. */
 export function partsToPick(text: string): { heading: string; depth: number }[] {
-  const own = titleOf(text).trim().toLowerCase(), seen = new Set<string>(), all = headingsOf(text);
+  const own = nameKey(titleOf(text)), seen = new Set<string>(), all = headingsOf(text);
   const heads = all.flatMap((h, i) => {
-    const key = h.title.trim().toLowerCase();
+    const key = nameKey(h.title);
     if ((i === 0 && key === own) || !key || seen.has(key) || /[#[\]|]/.test(h.title)) return [];
     seen.add(key);
     return [{ heading: h.title.trim(), depth: h.depth }];
