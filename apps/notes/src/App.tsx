@@ -3,7 +3,7 @@ import { mineKey } from "@mini/sdk/linked";
 import { followMoved } from "./move/away";
 import { CollabConflictError, mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Banner, Button, inProjectFirst, inProjectLabel, mayShareHere, useCanMoveWork, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
+import { Banner, Button, inProjectFirst, inProjectLabel, mayShareHere, useCanMoveWork, useCollabRoom, useListMotion, useProjectHere, useUnsaved, inShell } from "@mini/kit";
 import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { askedToShow, type Shown } from "./show/model";
 import { api, explain } from "./api";
@@ -1515,6 +1515,12 @@ export function App() {
       : await openBoard(work, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) }, here);
     if (no && here()) mini.ui.toastError(no);
   };
+  // Words that could not be saved are in this page alone: Mini keeps it, and asks before it closes the window or quits. From the save
+  // that failed until one lands, also while the person goes on typing, or until the note is let go.
+  const unkept = useRef<string | null>(null), writing = sel.kind === "note" ? sel.id : sel.kind;
+  if (save === "error" || conflict) unkept.current = writing;
+  else if (save === "saved" || save === "stored" || unkept.current !== writing) unkept.current = null;
+  useUnsaved(unkept.current !== null);
   /** Pre-mended: the failed save's card while it still describes the save state shown. */
   const failCard = premended && save === "error" && saveFail && saveFail.err === saveErr ? saveFail.card : null;
 

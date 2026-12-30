@@ -49,6 +49,7 @@ export const api = {
 export function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
   const msg = (e as { message?: string })?.message ?? String(e);
+  if (/^"text" is too long/.test(msg)) return "This note is longer than the 200,000 characters Notes can keep. Make it shorter, or move part of it to another note.";
   switch (code) {
     case "not_in_mini": return msg;
     case "capability_not_granted":
