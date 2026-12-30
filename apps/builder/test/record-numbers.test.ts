@@ -132,6 +132,15 @@ describe("two people", () => {
     api(sam).add({ client: "New" });
     for (const p of [sam, kim]) await wait(() => expect(p.list()).toBe("INV-0007 a, INV-0009 New"));
   }, 20_000);
+  it("whoever stops sharing can keep a copy, with the numbers the team gave", async () => {
+    const { sam } = await both({}, [kept("a", 1, { "~:no": "INV-0007" }), kept("b", 2)]);
+    await wait(() => expect(sam.list()).toBe("INV-0007 a, INV-0008 b"));
+    sam.press("Manage"); await says(sam, "Stop sharing for everyone"); sam.press("Stop sharing for everyone");
+    await says(sam, "keep a copy"); sam.press("Stop and keep a copy for me");
+    await says(sam, "Only you");
+    await wait(() => expect(sam.list()).toBe("INV-0007 a, INV-0008 b"));
+    expect(api(sam).add({ client: "Next" }).number).toBe("INV-0009");
+  }, 20_000);
   it("somebody who may only add gets numbers for their own", async () => {
     const { o, sam, kim } = await both({ levels: true });
     o.say("Sam", "add", "Kim");

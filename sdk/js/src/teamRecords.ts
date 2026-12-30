@@ -20,7 +20,7 @@ import { CollabConflictError, CollabError, MiniApiError } from "./errors";
 import { ownWords } from "./ownWords";
 import { joinedFrom, joinedHomes } from "./joinedRecords";
 import { isRecord, sameData } from "./protocol";
-import { type NumberWords, onlyNumbered, teamNumbers } from "./teamNumbers";
+import { askNumber, type NumberWords, onlyNumbered, teamNumbers } from "./teamNumbers";
 import { teamKept, type TeamKept } from "./teamKept";
 import { MEET_LIMITS, teamMeets, type TeamMeets } from "./teamMeet";
 import { teamFiles, type TeamFiles, type TeamFilesOptions } from "./teamFiles";
@@ -1695,7 +1695,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
           try { await files?.keep(wantedRows.map((e) => ({ table: t, value: e.value }))); } catch { throw new Error("The files in these records could not be copied, so sharing is still on. Try again."); }
           await Promise.all(wantedRows.map((e) => mine(t).set(e.id, e.value)));
           const now = new Map((await mine(t).load()).map((r) => [r.id, r.value]));
-          if (wantedRows.some((e) => { const kept = now.get(e.id); return !kept || Object.keys(e.value).some((k) => !sameData(kept[k], e.value[k])); })) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
+          // A private record's number is read as the one it asks the team for.
+          if (wantedRows.some((e) => { const kept = askNumber(now.get(e.id) ?? {}), value = askNumber(e.value); return !now.has(e.id) || Object.keys(value).some((k) => !sameData(kept[k], value[k])); })) throw new Error("Your copy could not be saved, so sharing is still on. Try again.");
         }
       }
       const sharing = known.sharing;
