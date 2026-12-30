@@ -129,16 +129,16 @@ export function alongOf(entries: Iterable<Entry<Item>>): AlongRoom {
 
 // ---------------------------------------------------------------- writing
 
-/** Steps from what the host typed: one per line, blank lines left out; "Step — tip" keeps the tip. At most 12. */
+/** Steps from what the host typed: one per line, blank lines left out; "Step — tip" keeps the tip, with whichever dash the keyboard has. At most 12. */
 export function stepsFrom(text: string): AlongStep[] {
   const out: AlongStep[] = [];
   for (const raw of text.split(/\r?\n/)) {
     // A leading "1.", "-", "*" or "•" is how people write lists; it is not part of the step.
     const line = raw.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "").trim();
     if (line === "") continue;
-    const cut = line.search(/\s[—–]\s|\s--\s/);
+    const cut = line.search(/\s[—–-]\s|\s--\s/);
     const text = (cut > 0 ? line.slice(0, cut) : line).trim().slice(0, ALONG_LIMITS.step);
-    const tip = cut > 0 ? line.slice(cut).replace(/^\s*(?:[—–]|--)\s*/, "").trim().slice(0, ALONG_LIMITS.tip) : "";
+    const tip = cut > 0 ? line.slice(cut).replace(/^\s*(?:--|[—–-])\s*/, "").trim().slice(0, ALONG_LIMITS.tip) : "";
     if (text === "") continue;
     out.push(tip ? { text, tip } : { text });
     if (out.length === ALONG_LIMITS.steps) break;

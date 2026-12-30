@@ -27,6 +27,11 @@ describe("steps from what the host typed", () => {
       { text: "Sketch" }, { text: "Field", tip: "one only" }, { text: "Button", tip: "says Join" },
     ]);
   });
+  it("takes the dash a keyboard has, and leaves a word with a hyphen whole", () => {
+    expect(stepsFrom("Fold it - keep the crease sharp\nMake a sign-up field")).toEqual([
+      { text: "Fold it", tip: "keep the crease sharp" }, { text: "Make a sign-up field" },
+    ]);
+  });
   it("keeps at most 12 steps and writes them back the same way", () => {
     expect(stepsFrom(Array.from({ length: 20 }, (_, i) => `Step ${i}`).join("\n"))).toHaveLength(12);
     expect(stepsFrom(stepsText(steps))).toEqual(steps);
