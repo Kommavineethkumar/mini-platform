@@ -236,6 +236,9 @@
 @media (forced-colors: active) { .st-aw, .st-road { forced-color-adjust: none; } .st-shop[data-state="boarded"] .st-icon { filter: none; } .st-plaque { border-color: CanvasText; } }
 
 /* LIB-23 (labs.libblocked): the plain line in place of Install on a blocked or yanked card, and the same words in the detail sheet. */
+/* A blocked app's card has a pill and Update beside the name: they go under it before the name breaks inside a word. */
+.lib-grid:not(.is-list) .lib-card:has(.lib-block) .lib-top { flex-wrap: wrap; }
+.lib-grid:not(.is-list) .lib-card:has(.lib-block) .lib-name { flex-basis: 96px; } /* style-ok: room for a short name on one line */
 .lib-block { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); overflow-wrap: anywhere; }
 .lib-block b { font-weight: var(--fw-semibold); color: var(--ink); }
 .lib-block q { font-style: italic; }
@@ -474,6 +477,9 @@
 /* In a narrow window, who an app is installed for gives its room to Open: when every app has one copy it says the same on each row,
    and the app's settings say it too. */
 @media (max-width: 639px) { .lib-installed.is-plain .tbl :is(th, td):nth-child(2) { display: none; } }
+/* The same in a narrow pane of a wide window, where a note about an app would otherwise stand one word to a line. */
+.lib-installed { container: lib-installed / inline-size; }
+@container lib-installed (max-width: 599px) { .lib-installed.is-plain .tbl :is(th, td):nth-child(2) { display: none; } }
 /* In the narrowest windows the cells stand closer, so Open and ⋯ are in the window and not past its edge. */
 @media (max-width: 379px) { .lib-installed .tbl :is(th, td) { padding-inline: var(--sp-1); } .lib-installed .tbl :is(th, td):is(:nth-last-child(2), :last-child) { width: auto !important; } }
 
