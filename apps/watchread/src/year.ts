@@ -46,8 +46,9 @@ function factsOf(endings: readonly Ending[], months: readonly Month[], rows: rea
   if (place) facts.push({ label: "Most often on", value: place.name, note: times(place.rows.length, "title") });
   const books = once.filter((r) => r.kind === "book" && r.pages), pages = books.reduce((n, r) => n + (r.pages ?? 0), 0);
   if (pages) facts.push({ label: "Pages read", value: grouped(pages), note: `In ${times(books.length, "book")}` });
-  const again = once.filter((r) => r.before?.length), [first] = again;
-  if (first) facts.push(again.length === 1 ? { label: "Not for the first time", value: first.name, note: `Finished ${times(finishedOn(first).length, "time")}`, id: first.id } : { label: "Not for the first time", value: times(again.length, "title"), note: again.slice(0, 2).map((r) => r.name).join(", ") });
+  // How often it was finished by the end of this year: one that was new then is not told as seen before because of a later time.
+  const soFar = (r: Row): number => finishedOn(r).filter((d) => yearOf(d) <= year).length, again = once.filter((r) => soFar(r) > 1), [first] = again;
+  if (first) facts.push(again.length === 1 ? { label: "Not for the first time", value: first.name, note: `Finished ${times(soFar(first), "time")}`, id: first.id } : { label: "Not for the first time", value: times(again.length, "title"), note: again.slice(0, 2).map((r) => r.name).join(", ") });
   const stopped = rows.filter((r) => r.stopped && r.ended && yearOf(r.ended) === year).length;
   if (stopped) facts.push({ label: "Stopped halfway", value: times(stopped, "title") });
   return facts;

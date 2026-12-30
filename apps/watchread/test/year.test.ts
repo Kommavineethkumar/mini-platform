@@ -71,6 +71,9 @@ describe("a year", () => {
       ["Pages read", "1,012", "In 2 books"], ["Not for the first time", "Heat", "Finished 3 times"], ["Stopped halfway", "1 title", undefined],
     ]);
     expect(yearReview(rows, 2025, undefined, TODAY)).toMatchObject({ count: 1, facts: [], goals: [], beside: "As many as in 2024" });
+    // In 2024 it was the first time: what came after it is not of that year.
+    expect(yearReview(rows, 2024, undefined, TODAY)).toMatchObject({ count: 1, facts: [] });
+    expect(yearReview([done("Emma", "book", "2026-02-01", { before: ["2024-01-01", "2024-06-01"] })], 2024, undefined, TODAY).facts).toMatchObject([{ label: "Not for the first time", value: "Emma", note: "Finished 2 times" }]);
     expect(yearReview([], 2026, undefined, TODAY)).toMatchObject({ count: 0, text: "", facts: [], loved: [] });
   });
   it("goes back through the years there are, and is told without who told of a title", () => {
