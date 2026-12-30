@@ -12,6 +12,8 @@
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import { deepCopy } from "../copy";
 import type { KvStore } from "../types";
+import { stableStringify } from "../stall";
+import { swapOrSet, updateKv } from "../store";
 import { KEY } from "./keys";
 import { memoryEnabled } from "./switch";
 import { dayLabel, dropParts, rollDigests, shadowed } from "./digest";
@@ -25,6 +27,7 @@ import { foodNotes } from "./foods";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
 import { commitTree, diffHead, mergeLogs, isHistory, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
+import { mergeShard } from "./merge";
 import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
@@ -137,6 +140,10 @@ export class MemoryEngine {
   private chain: Promise<unknown> = Promise.resolve();
   /** The notes a shard held when it was read, so a write can tell that one has left it (see `scrub`). */
   private held = new WeakMap<Shard, ReadonlySet<string>>();
+  /** A shard as storage had it when it was read for a change (JSON; undefined for nothing): what a write expects to find there still. */
+  private read = new WeakMap<Shard, string | undefined>();
+  /** Changes under way or waiting in `serial`: only a read for one of them is kept in `read`. */
+  private changing = 0;
   /** Shards whose stored notes could not be read: shown as empty, never written over. */
   private unread = new WeakSet<Shard>();
   /** Notes of a shard that could not be read one by one: written back with it as they were. */
@@ -179,7 +186,8 @@ export class MemoryEngine {
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(fn, fn);
+    this.changing++;
+    const next = this.chain.then(fn, fn).finally(() => { this.changing--; });
     this.chain = next.catch(() => undefined);
     return next;
   }
@@ -203,7 +211,9 @@ export class MemoryEngine {
       this.unread.add(empty);
       return empty;
     }
+    const text = this.changing ? JSON.stringify(raw ?? undefined) : undefined;
     if (!raw || typeof raw !== "object") {
+      if (this.changing) this.read.set(empty, text);
       if (raw === undefined || raw === null) this.held.set(empty, new Set());
       else this.unread.add(empty);
       return empty;
@@ -217,6 +227,7 @@ export class MemoryEngine {
       ...(s.rolled && typeof s.rolled.day === "number" && typeof s.rolled.week === "number" ? { rolled: { day: s.rolled.day, week: s.rolled.week } } : {}),
       ...(s.page && typeof s.page === "object" && typeof s.page.text === "string" ? { page: s.page } : {}),
     };
+    if (this.changing) this.read.set(shard, text);
     this.held.set(shard, new Set(items.map((i) => i.id)));
     if ((s.items !== undefined && !Array.isArray(s.items)) || (typeof s.v === "number" && s.v > 2)) this.unread.add(shard);
     const odd = Array.isArray(s.items) ? (s.items as unknown[]).filter((i) => i && !items.includes(i as MemoryItem)) : [];
@@ -234,11 +245,53 @@ export class MemoryEngine {
     // A page goes with the first change to a note behind it, so storage never keeps a summary of something forgotten.
     if (shard.page && !pageValid(shard.page, shard.items)) delete shard.page;
     const odd = this.odd.get(shard), stored = odd ? { ...shard, items: [...shard.items, ...odd] } : shard;
-    const size = JSON.stringify(stored).length;
-    if (size > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
-    await store.set(locKey(l), stored, l.scope === "person" ? flags : undefined);
+    await this.write(l, store, shard, stored, l.scope === "person" ? flags : undefined);
     if (l.scope === "project" && l.id) await this.indexProject(l.id);
     await this.scrub(l, shard, flags, hist);
+  }
+
+  /**
+   * Write a shard over what it was read from, and over nothing else: notes another writer stored meanwhile (another window, a
+   * run, a bot) are merged in first (`mergeShard`), here and in `shard`. A store with no compare-and-swap (the person's own)
+   * is read right before the write and once after it, so that a writer who came in between is seen.
+   */
+  private async write(l: Loc, store: KvStore, shard: Shard, stored: object, flags?: { aboutMe?: boolean }): Promise<void> {
+    const key = locKey(l), known = this.read.has(shard);
+    let next = stored, was = this.read.get(shard), atomic = !!store.compareExchange;
+    for (let tries = 0; tries < 20; tries++) {
+      if (JSON.stringify(next).length > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
+      const now = atomic && tries === 0 ? was : JSON.stringify((await store.get(key)) ?? undefined);
+      if (known && now !== was) {
+        next = mergeShard(was === undefined ? undefined : JSON.parse(was), next, now === undefined ? undefined : JSON.parse(now));
+        was = now;
+        this.adopt(shard, next);
+      }
+      if (known && atomic) {
+        try {
+          if (!(await swapOrSet(store, key, was === undefined ? undefined : JSON.parse(was), next))) continue;
+        } catch (e) {
+          // A host that answers a swap without saying whether it was made: what is there is read, and written over as before.
+          if ((e as { code?: string })?.code !== "atomic_outcome_unknown") throw e;
+          atomic = false;
+          continue;
+        }
+      } else {
+        await store.set(key, next, flags);
+        if (known && tries < 3 && stableStringify(await store.get(key).catch(() => next)) !== stableStringify(JSON.parse(JSON.stringify(next)))) continue;
+      }
+      this.read.set(shard, JSON.stringify(next));
+      return;
+    }
+    throw new MemoryError("What Mini remembers here kept changing. Try again.", "unavailable");
+  }
+
+  /** `shard` becomes what a merge made of it, so the rest of the change works on the notes that are really there. */
+  private adopt(shard: Shard, merged: Partial<Shard>): void {
+    const odd = new Set((this.odd.get(shard) ?? []).map((i) => JSON.stringify(i)));
+    const { items = [], ...rest } = merged;
+    for (const k of ["log", "sweptAt", "declined", "forgotten", "dreamedAt", "page", "rolled"] as const) if (!(k in rest)) delete (shard as Partial<Shard>)[k];
+    Object.assign(shard, { log: [], ...rest, items: items.filter((i) => !odd.has(JSON.stringify(i))) });
+    if (shard.page && !pageValid(shard.page, shard.items)) delete shard.page;
   }
 
   /** A scope's commit history, or nothing when it has none or cannot be read, now or at all (it is then left as it is). */
@@ -294,9 +347,10 @@ export class MemoryEngine {
   }
 
   private async indexProject(id: string): Promise<void> {
-    const idx = (await this.kv.get<{ projects?: string[] }>(KEY.index)) ?? {};
-    const list = Array.isArray(idx.projects) ? idx.projects : [];
-    if (!list.includes(id)) await this.kv.set(KEY.index, { projects: [...list, id].slice(-100) });
+    await updateKv<{ projects?: string[] }>(this.kv, KEY.index, (idx) => {
+      const list = Array.isArray(idx?.projects) ? idx.projects : [];
+      return list.includes(id) ? undefined : { projects: [...list, id].slice(-100) };
+    });
   }
 
   private async projects(strict = false): Promise<string[]> {
