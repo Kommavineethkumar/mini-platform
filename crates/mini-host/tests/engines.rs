@@ -1369,6 +1369,39 @@ async fn a_slow_site_does_not_hold_up_its_page_and_its_late_failure_is_told() {
     t.host.shutdown.shutdown();
 }
 
+/// A download goes on after its tab is closed, and can still be cancelled then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_is_cancelled_after_its_tab_is_closed() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    if !have_chrome() { return; }
+    let t=start().await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.view_token(BROWSER,Some("pane-1")).await;
+    let mut events=t.events(&tok).await;
+    // A file that never ends.
+    let slow=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url=format!("http://127.0.0.1:{}/big.bin",slow.local_addr().unwrap().port());
+    tokio::spawn(async move { while let Ok((mut socket,_))=slow.accept().await { tokio::spawn(async move {
+        let _=socket.read(&mut [0u8;4096]).await;
+        let _=socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-disposition: attachment; filename=never-ends.bin\r\ncontent-length: 900000000\r\n\r\n").await;
+        while socket.write_all(&[7u8;8192]).await.is_ok() { tokio::time::sleep(Duration::from_millis(100)).await; }
+    }); } });
+    let made=t.wv(&tok,"create",json!({"engine":PACK_A,"url":t.page("/"),"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await;
+    let id=made.body["id"].as_str().unwrap().to_owned();
+    wait_arrived(&mut events,&id,&t.page("/")).await;
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":format!("setTimeout(()=>{{location.href='{url}'}},0);true")})).await.status,200);
+    let begun=wait_for(&mut events,"the download",10,|e|e["event"]=="download"&&e["state"]=="started").await;
+    let download=begun["downloadId"].as_str().unwrap().to_owned();
+    assert_eq!(t.wv(&tok,"close",json!({"id":id})).await.status,200);
+    assert_eq!(t.wv(&tok,"cancelDownload",json!({"id":id,"downloadId":"another"})).await.status,404);
+    let r=t.wv(&tok,"cancelDownload",json!({"id":id,"downloadId":download})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    wait_for(&mut events,"its end",10,|e|e["event"]=="download"&&e["downloadId"]==download.as_str()&&e["state"]!="started"&&e["state"]!="progress").await;
+    assert_eq!(t.wv(&tok,"cancelDownload",json!({"id":id,"downloadId":download})).await.status,404,"it is over");
+    t.host.shutdown.shutdown();
+}
+
 /// Nobody asks the host for the address of a link, a form, Back or Reload, so its failure is not the answer to anything.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_followed_link_that_does_not_open_is_told_and_a_page_that_opens_or_is_stopped_is_not() {

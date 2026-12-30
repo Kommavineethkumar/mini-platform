@@ -236,22 +236,20 @@ impl Chromium {
     }
 
     pub async fn cancel_download(self: &Arc<Self>, id: &str, app: &str, guid: &str) -> MiniResult<Value> {
-        let (t, b) = self.owned(id, app)?;
-        let (allowed, waiting) = self
-            .downloads
-            .lock()
-            .unwrap()
-            .get(guid)
-            .filter(|d| d.page == id && d.app == app && d.pack == t.pack && d.store == t.store)
-            .map_or((false, false), |d| (true, d.waiting));
-        if !allowed {
-            return Err(MiniError::not_found("This page has no such active download."));
-        }
+        // By the download's own record: it goes on after its tab is closed, and is cancelled then too.
+        let (key, waiting) = {
+            let downloads = self.downloads.lock().unwrap();
+            let Some(d) = downloads.get(guid).filter(|d| d.page == id && d.app == app) else {
+                return Err(MiniError::not_found("This page has no such active download."));
+            };
+            ((d.pack.clone(), d.store), d.waiting)
+        };
         // A download that waits for its answer may already be finished under its temporary name; a cancel is a denial.
         if waiting && self.deny_download(guid).await {
             return Ok(json!({"ok":true}));
         }
-        b.cdp.send("Browser.cancelDownload", json!({"guid":guid}), None).await?;
+        let browser = self.browsers.lock().unwrap().get(&key).cloned().ok_or_else(|| MiniError::not_found("This page has no such active download."))?;
+        browser.cdp.send("Browser.cancelDownload", json!({"guid":guid}), None).await?;
         Ok(json!({"ok":true}))
     }
 }
