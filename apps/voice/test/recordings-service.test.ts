@@ -117,3 +117,20 @@ it("at the next start closes one that was cut off, and takes the deleted and the
   expect([...t.store.keys()].filter((k) => !k.includes("cutoff1"))).toEqual([]);
   expect(readMine(undefined).gone).toBe(0);
 });
+
+it("keeps the sound of the parts after one that could not be kept under their own place in the list", async () => {
+  const t = await setup();
+  await t.s.call({ op: "start" });
+  t.say();
+  await t.settle();
+  let no!: (e: Error) => void;
+  t.kv.setMany.mockImplementationOnce(() => new Promise((_, reject) => { no = reject; }));
+  t.say(); t.say(3000); // the store takes its time over the first of these, and then refuses it
+  await t.settle();
+  no(new Error("The disk is busy"));
+  await t.settle();
+  const info = t.info(), id = info?.id ?? "";
+  expect(info?.parts.map((p) => [p.ms, p.text])).toEqual([[15_000, "done"], [3000, "done"]]);
+  expect(await t.kv.list(kindKey("sound", ""))).toEqual([keyOf("sound", "", id, 0), keyOf("sound", "", id, 1)]);
+  expect(t.s.state).toMatchObject({ phase: "paused", why: "store" });
+});

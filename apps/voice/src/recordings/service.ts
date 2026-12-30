@@ -178,10 +178,12 @@ export class RecordingService {
     const info = this.info, who = this.who, ws = this.workspace, size = Math.floor((p.audio.length * 3) / 4), levels = this.takeLevels(p.durationMs);
     // Nothing in it: a stop pressed right after a part went.
     if (!info || !p.audio || p.durationMs < 150) return;
-    const n = info.parts.length, part: Part = { ms: Math.round(p.durationMs), mime: p.mime, size, levels, text: "todo" };
+    const part: Part = { ms: Math.round(p.durationMs), mime: p.mime, size, levels, text: "todo" };
     info.parts = [...info.parts, part];
     // The sound and the list that names it are kept in one write, so neither is ever there without the other.
     void this.inTurn(async () => {
+      // Its number once those before it are settled: one that could not be kept has left the list.
+      const n = info.parts.findIndex((x) => x === part);
       try {
         await this.d.kv.setMany({ [keyOf("sound", who, info.id, n)]: { mime: p.mime, audio: p.audio }, [keyOf("info", who, info.id)]: { ...info, live: true } }, ws);
       } catch (e) {
