@@ -87,8 +87,10 @@ html, body, #app { height: 100%; margin: 0; }
 .rest .mini-disc-body { padding: var(--sp-1) 0 0; }
 
 /* ------------------------------------------------------------ one habit */
-.now { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); min-height: 40px; }
-.now > p { flex: 1; min-width: 0; }
+.now { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); min-height: 40px; }
+/* In a narrow pane the words keep a line of their own, instead of breaking inside one. */
+.now > p { flex: 1 1 14ch; min-width: 0; }
+.now > .tick-box { margin-inline-start: auto; }
 .detail { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-2) var(--sp-1) 0; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--sp-3); }
 .weeks { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
