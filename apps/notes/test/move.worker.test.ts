@@ -68,6 +68,18 @@ describe("a note goes to another workspace", () => {
     expect(b.store.has(`note:n_${TOKEN}`)).toBe(false); expect(b.store.has(`rev:n_${TOKEN}`)).toBe(false);
   });
 
+  it("a very long note with many links goes along with as many of its versions as storage takes there", async () => {
+    const a = personal(), b = personal("ws_2"), long = (v: number) => `Plan ${v}\n${"[[Kitchen]]\n".repeat(600)}${"word word\n".repeat(18_000)}`;
+    a.store.set("note:n_kitchen", note("n_kitchen", "Kitchen"));
+    a.store.set("note:n_plan", note("n_plan", "Plan\n[[Kitchen]]"));
+    a.store.set("rev:n_plan", [1, 2, 3, 4, 5].map((v) => ({ id: `r_${v}`, text: long(v), at: v, savedAt: v })));
+    const p = (await worker["notes.move.give.v1"]({ key: "mine:n_plan" }, a.ctx)) as MoveParcel;
+    await worker["notes.move.take.v1"]({ token: TOKEN, from: HOME, parcel: p, pictures: {} }, b.ctx);
+    const there = b.store.get(`rev:n_${TOKEN}`) as { id: string }[];
+    expect(there.at(-1)?.id).toBe("r_5");
+    expect(there.length).toBeGreaterThan(2);
+  });
+
   it("is never taken away, and never thrown away there, once it was changed", async () => {
     const a = personal(), b = personal("ws_2");
     a.store.set("note:n_plan", note("n_plan", "Plan"));

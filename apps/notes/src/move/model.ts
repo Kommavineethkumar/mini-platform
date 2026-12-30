@@ -9,7 +9,7 @@ import { itemLink, parseItemLink } from "@mini/types/itemLink";
 import type { MoveParcel } from "@mini/types/moveWork";
 import { NOTE_ENTRY_BYTES } from "../collab";
 import { linksIn } from "../connections/model";
-import { APP_ID, kindOf, MAX_TEXT, type Note, type Revision, scanLines, titleOf } from "../core";
+import { APP_ID, fitting, kindOf, MAX_TEXT, type Note, type Revision, scanLines, titleOf } from "../core";
 import { linkedFile } from "../files/model";
 import { isPictureCover, lookOf } from "../look/model";
 import { markOf } from "../mark";
@@ -133,7 +133,7 @@ export function noteThere(body: NoteBody, id: string, way: Way, team: boolean): 
     ...(n.kind ? { kind: n.kind } : {}), ...(n.agentAccess === "read" ? { agentAccess: "read" as const } : {}), ...(looks.icon || looks.cover ? { look: looks } : {}),
   };
 }
-export const revsThere = (body: NoteBody, way: Way): Revision[] => body.revs.map(({ id, text, at, savedAt }) => ({ id, text: textThere(text, way), at, savedAt }));
+export const revsThere = (body: NoteBody, way: Way): Revision[] => fitting(body.revs.map(({ id, text, at, savedAt }) => ({ id, text: textThere(text, way), at, savedAt })));
 
 const bytes = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v)).length;
 /** What the team's "Recently deleted" writes around a note it keeps. */

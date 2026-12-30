@@ -1123,7 +1123,7 @@ function storedBytes(text: string): number {
 }
 
 /** The newest versions that fit in storage together, `MAX_REVISIONS` at most. The newest one always stays. */
-function fitting(revs: Revision[]): Revision[] {
+export function fitting(revs: Revision[]): Revision[] {
   let from = revs.length, room = REVISION_BYTES;
   while (from > 0 && revs.length - from < MAX_REVISIONS) {
     // One that cannot be read here is measured whole: it stays among them (worker.ts `revs.get`).
