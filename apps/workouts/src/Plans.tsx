@@ -63,11 +63,11 @@ export function PlansTab({ desk, plans, onEdit }: { desk: Desk; plans: readonly 
 }
 
 /** The fields of a row as text, so that a half-typed time stays as it is. */
-interface Row { key: number; e: Exercise; sets: string; each: string; metres: boolean }
+interface Row { key: number; e: Exercise; sets: string; each: string; metres: boolean; /** What the plan held, and how that was written: 5 km shown in miles is still 5 km while nobody types over it. */ was?: { text: string; each: SetVals } }
 let keys = 0;
 
 export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: PlanDraft; onSaved: () => void; onBack: () => void }) {
-  const first = useMemo(() => ({ name: plan.name, rows: plan.exercises.map(({ sets, each, ...e }): Row => ({ key: ++keys, e, sets: sets ? String(sets) : "", each: written(e, each, desk), metres: metresFor(e.id, each ? [each] : []) })) }), []);
+  const first = useMemo(() => ({ name: plan.name, rows: plan.exercises.map(({ sets, each, ...e }): Row => { const text = written(e, each, desk); return { key: ++keys, e, sets: sets ? String(sets) : "", each: text, metres: metresFor(e.id, each ? [each] : []), ...(each ? { was: { text, each } } : {}) }; }) }), []);
   const [form, setForm] = useState(first), [picking, setPicking] = useState(false), [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [problem, setProblem] = useState<{ name?: string; row?: number; text?: string }>({});
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
@@ -159,6 +159,7 @@ function readRow(r: Row, desk: Desk): Target | string {
   const sets = r.sets.trim() ? readNumber(r.sets) : null, out: Target = {}, { kind } = r.e;
   if (r.sets.trim()) { if (!sets || !Number.isInteger(sets) || sets > SETS_MAX) return `Sets are a whole number up to ${SETS_MAX}.`; out.sets = sets; }
   if (!r.each.trim()) return out;
+  if (r.each === r.was?.text) return { ...out, each: r.was.each };
   if (kind === "time") { const seconds = readTime(r.each, bareTime(kind)); if (!seconds) return "Write the time like 45 or 1:30."; return { ...out, each: { seconds } }; }
   const n = readNumber(r.each), distanceUnit: AnyDistance = r.metres ? "m" : desk.units.distance;
   if (kind === "distance") return n ? { ...out, each: { distance: n, distanceUnit } } : "Write the distance as a number, like 5.";

@@ -518,6 +518,17 @@ describe("plans", () => {
     await type("Find or name an exercise", "run");
     expect(said()).toBe("Run");
   });
+  it("keeps a distance as it was planned, however often the plan is saved in the other unit", async () => {
+    await run("workouts.plan.save.v1", { name: "Long", exercises: [{ name: "Run", each: { distance: 5, distanceUnit: "km" } }] });
+    await run("workouts.setup.set.v1", { distanceUnit: "mi" });
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("Long: Run 3.11 mi. Edit");
+    expect(value("Distance (mi) of Run")).toBe("3.11");
+    await type("Name", "Long run");
+    await press("Save plan");
+    expect((await run("workouts.plan.list.v1", {})).plans[0]?.exercises[0]?.each).toEqual({ distance: 5, distanceUnit: "km" });
+  });
   it("puts back an exercise taken out of a plan, with its sets and where it stood", async () => {
     await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank", sets: 3 }, { name: "Run" }] });
     await open();
