@@ -35,7 +35,7 @@ import { stainLab, stainLine, stainsIn } from "./stainMarks";
 import { kindFilters, kindParam } from "./kinds";
 import { matchesQuick, quickCounts, quickParam, type QuickFilter } from "./quickFilters";
 import { premendedOn, usePremended } from "./premended";
-import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
+import { noteSaveFailureCard, wentMeanwhile, type NoteSaveFailureCard } from "./saveFailure";
 
 import { copyText } from "./duplicate";
 import { useDuplicate } from "./labs/useDuplicate";
@@ -627,6 +627,9 @@ export function App() {
         const answered = s.kind === "note" && !!roomRef.current && sync.failed(s.id, text);
         if (answered && e instanceof CollabConflictError && !conflictRef.current) return true;
         pending.current ??= text;
+        // Trying again can't help, and no other note opens while these words wait: the person says where they go.
+        const went = personalEdit ? wentMeanwhile(e) : null;
+        if (went && s.kind === "note") showConflict({ id: s.id, mine: pending.current, theirs: "", deleted: true, sentence: `This note was ${went === "trashed" ? "moved to Trash" : "deleted for good"} somewhere else while you had unsaved changes.` });
         const err = conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e);
         setSave("error"); setSaveErr(err);
         setUnreached(!conflictRef.current && store.current === api && reachedNothing(e, s0 === "new") ? err : null);
@@ -728,6 +731,8 @@ export function App() {
         selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setSave("idle"); setSaveErr(null); sync.forget();
         announce("The deletion was accepted.");
       }
+      // One of the person's own is not in the list any more, and may be in Trash.
+      if (store.current === api) { void load(); void loadTrash(); }
       return;
     }
     const r = resolve(choice, mine, c.theirs);

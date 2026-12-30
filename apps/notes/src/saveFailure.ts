@@ -66,6 +66,12 @@ export function noteSaveFailureKind(error: unknown): NoteSaveFailureKind {
   return "other";
 }
 
+/** The note went while it was open here: to Trash, or for good. By the codes the worker gives; null for any other failure. */
+export function wentMeanwhile(error: unknown): "trashed" | "gone" | null {
+  const e = error as { code?: unknown; detail?: { reason?: unknown } | null } | null;
+  return e?.code === "not_found" ? "gone" : e?.code === "conflict" && e.detail?.reason === "in_trash" ? "trashed" : null;
+}
+
 /** Whether the saved note is known to be as it was (and a new note known not to have been made). */
 export function savedNoteUntouched(kind: NoteSaveFailureKind): boolean {
   return kind !== "host" && kind !== "other";
