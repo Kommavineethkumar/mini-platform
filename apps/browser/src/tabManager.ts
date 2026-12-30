@@ -14,11 +14,13 @@
 //   budget      more open pages than `maxLiveTabs`: the least recently used eligible ones go until the count fits;
 //   pressure    the host's `memoryPressure` event: "warning" discards half the idle eligible pages (oldest first), "critical" all.
 //
-// Never discarded: the active tab, agent tabs (a running task may need the page at any moment; tabsToSleep already
-// skipped them), tabs playing sound, inspected tabs, internal pages, tabs whose page is mid hand-off or being created
+// Never discarded: the active tab, agent tabs (a running task may need the page at any moment), tabs playing sound, inspected
+// tabs, internal pages, tabs whose page is mid hand-off or being created
 // (`protect`), and tabs whose page has typed-in form input (checked once, only for a tab about to go, never polled).
 // The ten most recently used background pages are also kept for idle sleep, the budget (at most `maxLiveTabs - 1` of them)
 // and warning pressure; critical pressure overrides.
+// A private tab's cookies live only in its open page (each has a store of its own), so sleep would sign the person out and empty a
+// cart. Only critical memory pressure takes it.
 // Pinned tabs are not protected: pinning keeps the tab in the strip and makes it easy to reopen, not its page in memory.
 // Any reason (idle, budget, warning, critical) may discard a pinned tab; it keeps its pinned slot, title and favicon,
 // and activating it loads the address again like any other discarded tab.
@@ -163,9 +165,12 @@ export function lifeOf(t: Tab, v: LifeView): TabLife {
   return t.id === v.tabs.activeId ? "live" : "frozen";
 }
 
+/** Closing this page now would lose more than the page: the agent's work, or all a private tab holds. */
+const mustStay = (t: Tab, reason: DiscardReason): boolean => t.agent || (t.private && reason !== "critical");
+
 /** May this tab's page be closed for `reason`? The same rules hold for every reason; pinned tabs are not exempt. */
-export function discardable(t: Tab, v: LifeView, _reason: DiscardReason, recent = 0): boolean {
-  if (t.id === v.tabs.activeId || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(t.id)) return false;
+export function discardable(t: Tab, v: LifeView, reason: DiscardReason, recent = 0): boolean {
+  if (t.id === v.tabs.activeId || t.sleeping || t.snoozedUntil || mustStay(t, reason) || !v.hasPage(t.id)) return false;
   if (recent > 0 && recentPages(v, recent).has(t.id)) return false;
   return !v.audible.has(t.id) && !v.protect(t);
 }
@@ -209,7 +214,7 @@ export function recentPages(v: LifeView, n: number): ReadonlySet<string> {
 }
 
 /** Open pages, least recently used first, that may go for `reason`. O(live) when `v.openIds` is supplied. */
-function candidates(v: LifeView, _reason: DiscardReason, recent = 0): Tab[] {
+function candidates(v: LifeView, reason: DiscardReason, recent = 0): Tab[] {
   const kept = recentPages(v, recent);
   const src = v.tabs.tabs;
   const activeId = v.tabs.activeId;
@@ -218,13 +223,13 @@ function candidates(v: LifeView, _reason: DiscardReason, recent = 0): Tab[] {
     for (const id of v.openIds) {
       if (id === activeId) continue;
       const t = findTab(src, id);
-      if (!t || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(id) || kept.has(id)) continue;
+      if (!t || t.sleeping || t.snoozedUntil || mustStay(t, reason) || !v.hasPage(id) || kept.has(id)) continue;
       if (!v.audible.has(id) && !v.protect(t)) out.push(t);
     }
   } else {
     for (let i = 0; i < src.length; i++) {
       const t = src[i];
-      if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(t.id) || kept.has(t.id)) continue;
+      if (t.id === activeId || t.sleeping || t.snoozedUntil || mustStay(t, reason) || !v.hasPage(t.id) || kept.has(t.id)) continue;
       if (!v.audible.has(t.id) && !v.protect(t)) out.push(t);
     }
   }
@@ -264,7 +269,7 @@ export function overBudget(v: LifeView, max: number, alternates = false, recent 
       const t = findTab(src, id);
       if (!t || t.sleeping || !v.hasPage(id)) continue;
       open++;
-      if (id === activeId || t.snoozedUntil || t.agent || kept.has(id)) continue;
+      if (id === activeId || t.snoozedUntil || mustStay(t, "budget") || kept.has(id)) continue;
       if (!v.audible.has(id) && !v.protect(t)) list.push(t);
     }
   } else {
@@ -272,7 +277,7 @@ export function overBudget(v: LifeView, max: number, alternates = false, recent 
       const t = src[i];
       if (t.sleeping || !v.hasPage(t.id)) continue;
       open++;
-      if (t.id === activeId || t.snoozedUntil || t.agent || kept.has(t.id)) continue;
+      if (t.id === activeId || t.snoozedUntil || mustStay(t, "budget") || kept.has(t.id)) continue;
       if (!v.audible.has(t.id) && !v.protect(t)) list.push(t);
     }
   }
@@ -317,7 +322,7 @@ export function idleToDiscard(v: LifeView, now: number, minutes: number, visible
     for (const id of v.openIds) {
       if (id === activeId) continue;
       const t = findTab(src, id);
-      if (!t || t.sleeping || t.snoozedUntil || t.agent || kept.has(id)) continue;
+      if (!t || t.sleeping || t.snoozedUntil || mustStay(t, "idle") || kept.has(id)) continue;
       if (idleFor(t.lastActive) < limit || !v.hasPage(id)) continue;
       if (!v.audible.has(id) && !v.protect(t)) out.push(id);
     }
@@ -325,7 +330,7 @@ export function idleToDiscard(v: LifeView, now: number, minutes: number, visible
   }
   for (let i = 0; i < src.length; i++) {
     const t = src[i];
-    if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent || kept.has(t.id)) continue;
+    if (t.id === activeId || t.sleeping || t.snoozedUntil || mustStay(t, "idle") || kept.has(t.id)) continue;
     if (idleFor(t.lastActive) < limit || !v.hasPage(t.id)) continue;
     if (!v.audible.has(t.id) && !v.protect(t)) out.push(t.id);
   }

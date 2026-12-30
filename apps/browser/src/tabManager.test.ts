@@ -53,6 +53,24 @@ describe("discardable", () => {
   });
 });
 
+describe("a private tab in the background", () => {
+  // Its cookies are only in its open page: asleep, the person is signed out of the site they opened it for.
+  it("keeps its page through the budget, an idle hour and a memory warning, and gives it back when memory runs out", () => {
+    const list = [tab("secret", 0, { private: true }), tab("plain", 1), tab("other", 2), tab("front", 90 * MIN)];
+    for (const openIds of [undefined, new Set(list.map((t) => t.id))]) {
+      const { view } = makeView(list, "front");
+      const v = { ...view(), ...(openIds ? { openIds } : {}) };
+      expect(overBudget(v, 1)).toEqual(["plain", "other"]);
+      expect(overBudget(v, 3)).toEqual(["plain"]);
+      expect(idleToDiscard(v, 90 * MIN, 30)).toEqual(["plain", "other"]);
+      expect(forPressure(v, "warning", 90 * MIN)).toEqual(["plain"]);
+      expect(forPressure(v, "critical", 90 * MIN)).toEqual(["secret", "plain", "other"]);
+      for (const r of ["idle", "budget", "warning"] as const) expect(discardable(list[0] as Tab, v, r)).toBe(false);
+      expect(discardable(list[0] as Tab, v, "critical")).toBe(true);
+    }
+  });
+});
+
 describe("a discarded pinned tab", () => {
   it("keeps its pinned slot, title and address, and wakes on activation", () => {
     const list = [tab("p", 5, { pinned: true, title: "Mail" }), tab("a", 99), tab("b", 50)];
