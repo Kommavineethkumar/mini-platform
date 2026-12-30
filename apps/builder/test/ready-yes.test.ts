@@ -7,6 +7,9 @@ import { composePage } from "../src/core/ready/made";
 import clientwork from "../src/core/ready/pages/clientwork";
 import garage from "../src/core/ready/pages/garage";
 import legal from "../src/core/ready/pages/legal";
+import matches from "../src/core/ready/pages/matches";
+import roadmap from "../src/core/ready/pages/roadmap";
+import samples from "../src/core/ready/pages/samples";
 import signoffs from "../src/core/ready/pages/signoffs";
 import { openApp } from "./smokeRun";
 
@@ -217,6 +220,53 @@ describe("the next one of what comes back", { timeout: 60_000 }, () => {
       await by.press("Signed");
       await by.press("It went on");
       expect((by.win.document.querySelector('#editor [name="ends"]') as unknown as HTMLInputElement).value).toBe(`${leap}-12-31`);
+    });
+  });
+});
+
+describe("what somebody said before", { timeout: 60_000 }, () => {
+  it("matches: whoever drives after all needs no lift any more", async () => {
+    await use(matches, async (by) => {
+      const m = table(by, "matches").add({ title: "Harbour v Riverside", team: "First team", at: `${day(4)}T10:00`, place: "Away" });
+      await drawn();
+      await by.press("I need a lift");
+      expect(by.text("#one")).toContain("Without a lift (1)");
+      await by.press("I can drive"); await by.fill({ seats: "3" });
+      expect(by.text("#one")).not.toContain("Without a lift");
+      expect(by.text("#one")).toContain("3 seats free");
+      expect(table(by, "cars").all().filter((c) => c.match === m.id)).toHaveLength(1);
+    });
+  });
+  it("roadmap: a customer whose request goes with another idea hears of that one too", async () => {
+    await use(roadmap, async (by) => {
+      const items = table(by, "items"), asks = table(by, "asks"), idea = (title: string, stage: string) => items.add({ title, stage, reason: stage === "Not now" ? "Too much work" : "" });
+      const map = idea("A map", "Not now"), list = idea("A list of places", "Not now");
+      const a = asks.add({ what: "Where are you?", customer: "Kim Vale", item: map.id, told: "Not now", toldBy: "Tom Reed" });
+      await by.press("To tell");
+      expect(by.text("#tell-name")).toBe("Nobody to tell");
+      await by.press("Requests"); await by.press("Change Where are you?"); await by.fill({ item: list.id });
+      expect(asks.get(a.id)).toMatchObject({ item: list.id, told: "" });
+      await by.press("To tell");
+      expect(by.text("#tell-name")).toBe("1 customer to tell");
+      // Also when its idea was removed, and it is sorted again.
+      asks.update(a.id, { told: "Not now" });
+      (items as unknown as { remove(id: string): void }).remove(list.id);
+      await by.press("Requests");
+      const pick = by.win.document.querySelector(`[data-key="pick ${a.id}"]`) as unknown as HTMLSelectElement;
+      pick.value = map.id; pick.dispatchEvent(new by.win.Event("change") as unknown as Event); await drawn();
+      await by.press("To tell");
+      expect(by.text("#tell-name")).toBe("1 customer to tell");
+    });
+  });
+  it("lab samples: gives no number that an archived sample has", async () => {
+    await use(samples, async (by) => {
+      const all = table(by, "samples"), last = (all.add({ code: "S-0001", what: "Tap water", came: day(-9) }), all.add({ code: "S-0002", what: "Soil", came: day(-9) }));
+      all.archive(last.id);
+      await drawn();
+      await by.press("New sample");
+      expect((by.win.document.querySelector('#editor [name="code"]') as unknown as HTMLInputElement).value).toBe("S-0003");
+      await by.fill({ code: "S-0002", what: "Flour" });
+      expect(by.text("#editor .form-error")).toBe("There is a S-0002 already. The next free number is S-0003.");
     });
   });
 });

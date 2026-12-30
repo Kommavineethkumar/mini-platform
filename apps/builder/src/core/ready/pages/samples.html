@@ -103,14 +103,16 @@ const old = (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
 const sampleOf = (t) => get("samples", t?.sample);
 
 // ---- Numbers ----
+/** Every sample, also the archived ones: their numbers stand on a bottle too. */
+const everySample = () => once("every sample", () => [...rows("samples"), ...TABLES.samples.archived()]);
 /** The number after the highest that is like the last one: S-0042, 26/107. */
 function nextCode(like) {
-  const all = rows("samples").filter((s) => !s.demo).sort(old), [, head, tail] = /^(.*?)(\d+)\s*$/.exec(like || all.at(-1)?.code || "") || ["", "S-", "0000"];
+  const all = everySample().filter((s) => !s.demo).sort(old), [, head, tail] = /^(.*?)(\d+)\s*$/.exec(like || all.at(-1)?.code || "") || ["", "S-", "0000"];
   const top = Math.max(Number(tail), ...all.map((s) => (s.code.startsWith(head) && /^\d+\s*$/.test(s.code.slice(head.length)) ? Number(s.code.slice(head.length)) : 0)));
   return head + String(top + 1).padStart(tail.length, "0");
 }
 /** One that has the same number and had it first. Two people without a connection can give the same one. */
-const twice = (s) => rows("samples").find((x) => x.id !== s.id && !x.demo && !s.demo && same(x.code, s.code) && (!s.createdAt || old(x, s) < 0));
+const twice = (s) => everySample().find((x) => x.id !== s.id && !x.demo && !s.demo && same(x.code, s.code) && (!s.createdAt || old(x, s) < 0));
 
 // ---- Values ----
 const testsOf = (s) => partsOf("tests", "sample", s.id).sort(old);

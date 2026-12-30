@@ -102,7 +102,8 @@ const WHO = { items: ["who"], asks: ["by", "toldBy"], releases: ["outBy"] };
 const HOLDS = { items: "who" };
 // When something was said or went out is kept as text, so that Schedule shows only what is still to come.
 const QUIET = { items: ["stage", "done", "reason", "outOn", "from"], asks: ["by", "on", "told", "toldBy", "from"], releases: ["state", "outBy", "outOn"] };
-const CHECK = { asks: (v) => (v.times !== null && v.times !== undefined && v.times !== "" && !(v.times >= 1) ? "How many ask for it is at least 1." : "") };
+// What a customer was told is about one idea.
+const CHECK = { asks: (v) => { if (editing.opened && (v.item || "") !== (editing.opened.item || "")) v.told = v.toldBy = ""; return v.times !== null && v.times !== undefined && v.times !== "" && !(v.times >= 1) ? "How many ask for it is at least 1." : ""; } };
 const PLAN = ["Now", "Next", "Later"];
 const HINTS = { Now: "being worked on", Next: "when that is finished", Later: "good, but not soon" };
 
@@ -134,9 +135,9 @@ function likely(a) {
   }
   return best;
 }
-const goesWith = (a, i) => changeAll("asks", [[a.id, { item: i.id }]], `Goes with ${short(i.title)}`);
+const goesWith = (a, i) => changeAll("asks", [[a.id, { item: i.id, told: "", toldBy: "" }]], `Goes with ${short(i.title)}`);
 function newIdea(a) {
-  edit("items", { title: "New idea", given: { title: a.what }, why: `${a.customer} asked for it. Others who ask for the same can go with it.`, then: (i) => TABLES.asks.update(a.id, { item: i.id }) });
+  edit("items", { title: "New idea", given: { title: a.what }, why: `${a.customer} asked for it. Others who ask for the same can go with it.`, then: (i) => TABLES.asks.update(a.id, { item: i.id, told: "", toldBy: "" }) });
 }
 function askRow(a) {
   const i = itemOf(a), best = !i && likely(a), can = may("edit", "asks", a.id);
