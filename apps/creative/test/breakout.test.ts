@@ -118,6 +118,17 @@ describe("breakout groups", () => {
     expect(backText(b, new Map())).toBe("Everyone is back. No table wrote a card.");
   });
 
+  it("leaves the cards somebody wrote at the table they wrote them at when they move to another", () => {
+    const entries: Entry<Item>[] = [
+      card("before", ben, 2000), card("after", ben, 4000), card("shared", me, 2000), card("mine", me, 5000),
+      { id: joinId("ben"), value: join(ben, "g1", 3000) }, { id: joinId("me"), value: join(me, "g1", 3000) }, { id: BREAKOUT_ID, value: b },
+    ];
+    const tables = cardTables(entries, b, joinsOf(entries));
+    // Someone who came late and sat at no table yet wrote for everyone.
+    expect([...tables].map(([id, g]) => `${id}:${g.id}`)).toEqual(["before:g0", "after:g1", "mine:g1"]);
+    expect(withoutOtherTables(entries, tables, "g0").flatMap((e) => (e.value.t === "card" ? [e.id] : []))).toEqual(["before", "shared"]);
+  });
+
   it("says where each person sits in plain words", () => {
     expect(namesText(["Asha", "Ben", "Kai", "Lee"])).toBe("Asha, Ben and 2 others");
     expect(seatText(b.groups[0], [ben, asha], "ben")).toBe("You're at Ember with Asha.");

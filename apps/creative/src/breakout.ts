@@ -228,20 +228,23 @@ export function peopleAt(b: Breakout, joins: ReadonlyMap<string, BreakoutJoin>):
   return out;
 }
 
-/** The table a card was written at: by someone sitting there, while the tables were on. Null for any other card. */
-export function tableOfCard(card: Card, b: Breakout, seats: ReadonlyMap<string, Group>): Group | null {
+/** The table a card was written at: by someone sitting there, while the tables were on. Null for any other card. `dealt`: who sat
+ *  where before anyone moved. A move to another table leaves the cards written before it at the table they were written at. */
+export function tableOfCard(card: Card, b: Breakout, seats: ReadonlyMap<string, Group>, dealt: ReadonlyMap<string, Group>, joins: ReadonlyMap<string, BreakoutJoin>): Group | null {
   if (card.by === undefined || card.at < b.starts || card.at >= b.ends) return null;
-  return seats.get(card.by.id) ?? null;
+  const who = card.by.id, seat = seats.get(who) ?? null, move = joins.get(who);
+  // A move that gave no seat (of another breakout, or to a table this one does not have) changed nothing.
+  return move && seat?.id === move.group && move.at >= b.starts && card.at < move.at ? dealt.get(who) ?? null : seat;
 }
 
 /** Every card written at a table, by card id. */
 export function cardTables(entries: Iterable<Entry<Item>>, b: Breakout | null, joins: ReadonlyMap<string, BreakoutJoin>): Map<string, Group> {
   const out = new Map<string, Group>();
   if (b === null) return out;
-  const seats = seatsOf(b, joins);
+  const seats = seatsOf(b, joins), dealt = seatsOf(b, new Map());
   for (const e of entries) {
     if (e.value.t !== "card") continue;
-    const g = tableOfCard(e.value, b, seats);
+    const g = tableOfCard(e.value, b, seats, dealt, joins);
     if (g) out.set(e.id, g);
   }
   return out;
