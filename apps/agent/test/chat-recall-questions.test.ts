@@ -74,7 +74,8 @@ describe("looking back at earlier chats with a question", () => {
     const at = { createdAt: T, updatedAt: T + 1, items: [], history: [{ role: "user", content: "The boiler decision is SECRET" }] };
     const store = await world([{ id: "bot", title: "Boiler decided", bot: true, ...at }, { id: "mail", title: "Boiler decided", mailOf: "b", ...at }] as unknown as Conversation[]);
     const hits = await recallSearch(store, { query: "what did we decide about the new boiler and its fitter" });
-    expect(hits.map((h) => h.id)).toEqual(["boiler"]);
+    // The kitchen chat speaks of fitters too: it comes along, after the one that holds the whole question.
+    expect(hits.map((h) => h.id)).toEqual(["boiler", "kitchen"]);
     expect(hits[0].preview).toContain("fitter");
     expect(JSON.stringify(hits)).not.toContain("SECRET");
   });
@@ -86,7 +87,7 @@ describe("looking back at earlier chats with a question", () => {
     const find = (answer: (w: string) => string[] | undefined) => recallSearch(store, { query: "what did we decide about the boiler fitter?", candidateKeys: async (w) => { asked.push([...w]); return answer(w[0]); } });
     expect((await find((w) => (w === "boiler" ? ["conv:boiler"] : []))).map((h) => h.id)).toEqual(["boiler"]);
     expect(asked.slice(-2)).toEqual([["boiler"], ["fitter"]]);
-    expect((await find(() => undefined)).map((h) => h.id)).toEqual(["boiler"]);
+    expect((await find(() => undefined)).map((h) => h.id)).toEqual(["boiler", "kitchen"]);
   });
 
   it("knows what a question is about in other scripts too", () => {

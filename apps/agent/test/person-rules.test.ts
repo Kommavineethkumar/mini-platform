@@ -453,8 +453,9 @@ describe("what a second reading found", () => {
   it.each([[{ to: "Sam and Bob" }, "stop"], [{ to: "Sam <bob@evil.com>" }, "ask"], [{ to: "sam@x.com", cc: "U0ABCDE123" }, "ask"], [{ to: "Sam <sam@x.com>" }, undefined]])("only one person: %j", (input, then) => expect(hit("Only email Sam", "mail.send", input, { risk: "send_publish" })).toBe(then));
   it.each([["shop.create_payment", { amount: 90 }, "ask"], ["shop.send_money", { amount: 90 }, "ask"], ["shop.buy", { price: 20, quantity: 10 }, "ask"], ["shop.buy", { items: [{ price: 30 }, { price: 30 }] }, "ask"], ["shop.buy", { total: "1.200,00" }, "ask"], ["shop.buy", { amount: 40 }, "ask"], ["shop.buy", { amount: 40, currency: "CAD" }, undefined], ["shop.buy", { amount: 40, currency: "GBP" }, "ask"], ["shop.buy", { price: "€40" }, "ask"], ["shop.buy", { cost: { value: 90, currency: "usd" } }, "ask"], ["shop.buy", { currency: "USD", items: [{ price: 20 }, { price: 10 }], total: 30 }, undefined]])("%s %j", (action, input, then) => expect(hit("Ask me before spending over $50", action, input)).toBe(then));
   it("asks near the edge when summer time cannot be known, and not far from it", () => {
-    const tz = -new Date(NOW).getTimezoneOffset() + 60, at = (h: number) => new Date(NOW + 180 * 864e5).toISOString().slice(0, 11) + `${String(h).padStart(2, "0")}:30:00Z`;
-    const utc = (localHour: number) => at(localHour - tz / 60);
+    const tz = -new Date(NOW).getTimezoneOffset() + 60, day = new Date(NOW + 180 * 864e5).toISOString().slice(0, 10);
+    // Minutes and all: some zones are half an hour from the full one.
+    const utc = (localHour: number) => new Date(Date.parse(`${day}T00:30:00Z`) + (localHour * 60 - tz) * 60_000).toISOString();
     expect(hit("Never book before 10", "cal.event.create", { start: utc(10) }, { tzOffsetMinutes: tz })).toBe("ask");
     expect(hit("Never book before 10", "cal.event.create", { start: utc(14) }, { tzOffsetMinutes: tz })).toBeUndefined();
   });

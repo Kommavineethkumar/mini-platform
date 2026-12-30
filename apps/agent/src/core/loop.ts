@@ -171,6 +171,8 @@ import {
   unresolvedNotice,
   unresolvedSteps,
   withNotice,
+  WRITTEN_CALL_NOTE,
+  writtenCallAt,
   // sorted:end
 } from "./unresolved";
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
@@ -461,6 +463,8 @@ const MAX_MODEL_ATTEMPTS = 6;
 const MAX_KEPT_ATTEMPTS = 30;
 /** How often a reply that was cut off at its length limit is carried on in one run: each part may take the whole limit. */
 const MAX_CARRIED_ON = 3;
+/** How often a run is asked to make a tool call it only wrote out as text. */
+const MAX_WRITTEN_CALLS = 2;
 /** How often a run is reminded of open checklist items: the first time, and again only after it has finished some since. */
 const MAX_OPEN_REMINDERS = 5;
 /** How often the tool list is asked for again when it does not load, and the wait before each time. */
@@ -3760,6 +3764,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     !conv!.history.some((m) => m.role === "assistant" && typeof m.content !== "string" && m.content.some((b) => b.type === "tool_use" && resolveTool(allTools, b.name)?.sideEffect !== "none"));
   /** Replies carried on after they were cut off, and the text the next one goes on with. */
   let carriedOn = 0;
+  /** Tool calls the model wrote out as text and was asked to make. */
+  let writtenCalls = 0;
   let goesOn: { type: "text"; text: string } | undefined;
   /** Background commands the model has been told are still running. */
   const toldRunning = new Set<string>();
@@ -5980,7 +5986,24 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           else await saveRun();
           continue;
         }
-        // Commands of its own that are still running: one that has just ended is told of, the others are named once.
+        // A tool call written out as text did nothing, so the reply is no answer. Asked for properly, never run from the text.
+      const writtenAt = activeProvider?.startsWith("acp_") ? -1 : writtenCallAt(turn.text);
+      if (writtenAt >= 0) {
+        if (textSeg) textSeg.text = textSeg.text.slice(0, Math.max(0, textSeg.text.length - (turn.text.length - writtenAt))).trimEnd();
+        if (writtenCalls >= MAX_WRITTEN_CALLS) {
+          appendText("\n\nStopped: the model wrote out a tool call instead of making it, so the work is not finished. Ask me to continue.");
+          return await finish("stopped", "written_call");
+        }
+        writtenCalls++;
+        appendUser(conv.history, WRITTEN_CALL_NOTE);
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveConv();
+        if (execution) await execution.boundary();
+        else await saveRun();
+        continue;
+      }
+      // Commands of its own that are still running: one that has just ended is told of, the others are named once.
         if (run.bgTasks?.some((t) => t.state === "running") && (turn.stopReason ?? "end_turn") === "end_turn") {
           const ended = await pollBg(p, run).catch(() => []);
           const running = run.bgTasks.filter((t) => t.state === "running" && !toldRunning.has(t.taskId));

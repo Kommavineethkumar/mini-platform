@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Control } from "../src/core/control";
 import { runTurn } from "../src/core/loop";
 import type { AgentPlatform, CompleteRequest, TodoStatus } from "../src/core/types";
-import { OPEN_ITEMS, stepsLeftNote } from "../src/core/unresolved";
+import { OPEN_ITEMS, stepsLeftNote, WRITTEN_CALL_NOTE, writtenCallAt } from "../src/core/unresolved";
 import { FakePlatform, action, done, opts, text, tool, type Script } from "./fake";
 
 const platform = (script: Script[]) => new FakePlatform({ actions: [action("files.read.v1")], script });
@@ -36,6 +36,35 @@ describe("an answer cut off at its length limit", () => {
     const r = await runTurn(p, { text: "Go", options: opts({ provider: "acp_claude" }) });
     expect(r.run.reason).toBe("output_limit");
     expect(p.requests).toHaveLength(1);
+  });
+});
+
+describe("a tool call written out as text", () => {
+  const written = '<x:function_calls>\n<x:invoke name="files__read__v1">\n<x:parameter name="path">a.txt</x:parameter>\n</x:invoke>\n</x:function_calls>';
+  it("is not run and not taken for the answer: the model is asked to make it", async () => {
+    const p = platform([[text("Reading it. "), text(written), done()], read(1), [text("It says hello."), done()]]);
+    const r = await runTurn(p, { text: "What does a.txt say?", options: opts() });
+    expect(last(p.requests[1])).toContain(WRITTEN_CALL_NOTE);
+    expect(p.invocations.map((i) => i.input)).toEqual([{ path: "part-1" }]);
+    expect(r.run).toMatchObject({ status: "done", reason: "end_turn" });
+    expect(JSON.stringify(r.run.segments)).not.toContain("function_calls");
+    expect(r.run.segments[0]).toEqual({ type: "text", text: "Reading it." });
+  });
+  it("stops the run, and says so, when the model keeps doing it", async () => {
+    const p = platform([1, 2, 3].map((): Script => [text(written), done()]));
+    const r = await runTurn(p, { text: "Read a.txt", options: opts() });
+    expect(p.requests).toHaveLength(3);
+    expect(p.invocations).toHaveLength(0);
+    expect(r.run).toMatchObject({ status: "stopped", reason: "written_call" });
+    expect(JSON.stringify(r.run.segments)).toContain("the work is not finished");
+  });
+  it("is found only at the end of a reply and outside code blocks", () => {
+    expect(writtenCallAt(`Go. ${written}\n`)).toBe(4);
+    expect(writtenCallAt('<tool_call>{"name":"a"}</tool_call>')).toBe(0);
+    expect(writtenCallAt(`${written}\nThat is how Claude writes one.`)).toBe(-1);
+    expect(writtenCallAt("```xml\n" + written + "\n```")).toBe(-1);
+    expect(writtenCallAt("```xml\n" + written)).toBe(-1);
+    expect(writtenCallAt("Use the <b>invoke</b> button.")).toBe(-1);
   });
 });
 

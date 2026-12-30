@@ -2940,7 +2940,8 @@ export class AgentStore {
   /**
    * The chats that hold most of a question's words, best first, for a question no chat holds every word of ("what did we
    * decide about the boiler?"). A word that few chats hold counts for more, one in the title for more still; everyday words
-   * do not count, and a word's ending does not matter. A chat with less than half of what was asked is not an answer.
+   * do not count, and a word's ending does not matter. When no chat holds half of what was asked, there is no answer; when one
+   * does, others that hold a fair part of what it holds come too, as what a person asks about is often spread over chats.
    */
   async nearestTextSearch(query: string, o: { limit?: number; conversationIds: readonly string[]; candidateKeys?: CandidateKeys; since?: number; until?: number }): Promise<ConversationSearchHit[]> {
     const words = questionWords(query);
@@ -2956,16 +2957,16 @@ export class AgentStore {
         list = list.filter((s) => some.has(K.conv(s.id)) || words.some((w) => inTitle(s, w)));
       }
     }
-    const read: { s: ConversationSummary; texts: string[]; title: string[]; body: string[] }[] = [];
+    const read: { s: ConversationSummary; texts: string[]; title: string[]; body: string[]; times: Map<string, number>; size: number }[] = [];
     for (let at = 0; at < list.length; at += 8) {
       const batch = list.slice(at, at + 8);
       const records = (await this.readMany(batch.map((s) => K.conv(s.id)))).map((v) => bareRecord(v));
       for (const [i, s] of batch.entries()) {
         const texts = records[i] ? conversationTexts(records[i]) : [];
         const said = texts.join("\n").toLowerCase();
-        const title = words.filter((w) => inTitle(s, w)), body = words.filter((w) => !title.includes(w) && holdsWord(said, w));
+        const title = words.filter((w) => inTitle(s, w)), times = new Map(words.map((w) => [w, timesSaid(said, w, 50)])), body = words.filter((w) => !title.includes(w) && times.get(w));
         // Only what a hit is made of is kept: the chats may be many and long.
-        if (title.length || body.length) read.push({ s, texts: body.length ? [searchSnippet(texts, body)] : texts.slice(0, 1), title, body });
+        if (title.length || body.length) read.push({ s, texts: body.length ? [searchSnippet(texts, body)] : texts.slice(0, 1), title, body, times, size: said.length });
       }
     }
     // A word that no chat holds is often only said another way, so it counts against every chat by half.
@@ -2975,8 +2976,17 @@ export class AgentStore {
     }));
     const sum = (ws: readonly string[]) => ws.reduce((n, w) => n + worth.get(w)!, 0);
     const all = sum(words);
-    return read.filter((r) => sum(r.title) + sum(r.body) >= all / 2)
-      .map((r) => ({ r, score: 1.5 * sum(r.title) + sum(r.body) }))
+    const usual = read.reduce((n, r) => n + r.size, 0) / read.length || 1;
+    // Said again and again, a word is what the chat was about; said once in a very long chat, it was in passing (BM25).
+    const about = (r: (typeof read)[number]) => words.reduce((n, w) => {
+      const times = r.times.get(w) ?? 0;
+      return n + (worth.get(w)! * times * 2.2) / (times + 1.2 * (0.5 + (0.5 * r.size) / usual));
+    }, 0);
+    const held = (r: (typeof read)[number]) => sum(r.title) + sum(r.body);
+    const best = Math.max(0, ...read.map(held));
+    if (best < all / 2) return [];
+    return read.filter((r) => held(r) >= best * NEAR_BEST)
+      .map((r) => ({ r, score: 0.5 * sum(r.title) + about(r) }))
       .sort((a, b) => b.score - a.score || b.r.s.updatedAt - a.r.s.updatedAt)
       .slice(0, Math.max(1, Math.min(MAX_SEARCH_LIMIT, o.limit ?? DEFAULT_SEARCH_LIMIT)))
       .map(({ r }) => searchHit(r.s, r.texts, r.body));
@@ -3283,6 +3293,8 @@ export const SEARCH_INDEX_MIN_CANDIDATES = 32;
 const SEARCH_INDEX_RETRY_MS = 650;
 /** About how long a search preview is; it grows only when the words it must show are far apart. */
 export const SEARCH_PREVIEW_CHARS = 160;
+/** How much of what the best chat holds another must hold to come back beside it (scored in test/long-memory). */
+const NEAR_BEST = 0.4;
 /** Context kept around each further word a preview has to show, after its first window. */
 const EXTRA_FRAGMENT_CONTEXT = 30;
 
@@ -3305,13 +3317,17 @@ export function questionWords(query: unknown): string[] {
 const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{M}\p{N}])/u;
 
 /** Does a (lower-case) text hold this word, with any ending? */
-function holdsWord(text: string, word: string): boolean {
-  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if ((at === 0 || !/[\p{L}\p{M}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
+const holdsWord = (text: string, word: string): boolean => timesSaid(text, word, 1) > 0;
+
+/** How often a (lower-case) text says this word, with any ending, counted up to `most`. */
+function timesSaid(text: string, word: string, most: number): number {
+  let n = 0;
+  for (let at = text.indexOf(word); at >= 0 && n < most; at = text.indexOf(word, at + 1)) {
+    if ((at === 0 || !/[\p{L}\p{M}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) n++;
     // Languages written without spaces have no word starts to go by.
-    if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word)) return true;
+    else if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word)) n++;
   }
-  return false;
+  return n;
 }
 
 /** A chat's message text, whitespace collapsed: what the person typed and the text of the model's history (no tool traffic or reasoning). */

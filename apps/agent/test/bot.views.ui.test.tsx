@@ -1439,7 +1439,7 @@ describe("Bot · run-header", () => {
         status: "interrupted", startedAt: at, endedAt: end, steps: [readStep],
       }));
 
-      expect(receipt()["Last recorded"]).toBe(new Date(end).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
+      expect(receipt()["Last recorded"]).toBe(new Date(end).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
       expect(receipt().Started).not.toContain("finished");
       expect(traceHeader()).toContain("Duration unavailable");
       expect(receiptSummary()).toContain("1 action. Duration unavailable.");

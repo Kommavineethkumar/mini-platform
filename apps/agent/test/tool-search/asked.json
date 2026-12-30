@@ -1,0 +1,1400 @@
+[
+ {
+  "id": "moldable.page.read.v1",
+  "request": "Please read the page in my notebook from Tuesday about Maya's recipe and give it back as text I can paste.",
+  "queries": [],
+  "calls": [
+   "search_apps"
+  ]
+ },
+ {
+  "id": "sharedcosts.spending.state.v1",
+  "request": "Can you check if my share of the Lisbon trip with Maya from last weekend got added to my Spending app, and if not, why?",
+  "queries": [
+   "list trips Lisbon Maya",
+   "Spending app transactions list",
+   "shared costs trip split"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "teamboard.projects.list.v1",
+  "request": "Can you show me what projects we have so I can put Maya's follow-up from Tuesday in the right one?",
+  "queries": [
+   "list projects",
+   "search projects boards"
+  ],
+  "calls": [
+   "find_tools",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "files.bookmark.add.v1",
+  "request": "Please keep my 'Client Proposals' folder handy in Files for our meeting on Thursday.",
+  "queries": [
+   "find folder in Files",
+   "pin or favorite folder Files",
+   "list Files folders"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "spending.import.v1",
+  "request": "Can you bring in the Chase CSV I exported on March 3rd so those payments show up here?",
+  "queries": [
+   "find files by date",
+   "import CSV payments",
+   "list files"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.snapshot.v1",
+  "request": "Please check the page for Sarah's flight booking on March 12 and show me what options I can pick.",
+  "queries": [
+   "browser open page history",
+   "search flight booking Sarah",
+   "list trips flights"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "chores.entry.update.v1",
+  "request": "I actually cleaned the bathroom on Tuesday the 12th, not Wednesday, so can you fix that date and push the next one back a day?",
+  "queries": [
+   "list chores bathroom cleaning",
+   "update chore date",
+   "chore schedule recurring"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "sysmon.cache.open.v1",
+  "request": "Can you pull up the folder where Mini keeps its temporary files for me before my meeting at 3pm today?",
+  "queries": [
+   "list files in folder",
+   "temporary files folder location",
+   "open folder"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.copy.v1",
+  "request": "Can you make a copy of the Budget 2026 spreadsheet and put it in the Finance folder for me?",
+  "queries": [
+   "find spreadsheet by name",
+   "copy file to folder",
+   "list folders"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.items.linked.v1",
+  "request": "Can you show me what my electric bill from March 12 is connected to, like the note I wrote about it?",
+  "queries": [
+   "list bills electric",
+   "search notes",
+   "find bill connections"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.agent_storage.get.v1",
+  "request": "Can you pull up what you saved for the grocery site about Maya's birthday cake list from last Tuesday?",
+  "queries": [],
+  "calls": [
+   "agent__conversations__search__v1"
+  ]
+ },
+ {
+  "id": "schedule.reminder.sync.v1",
+  "request": "Please check my calendar every minute so I get a heads-up before Mom's appointment on Tuesday at 10am.",
+  "queries": [
+   "list calendar events",
+   "create reminder notification",
+   "schedule recurring check"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "belongings.returned.v1",
+  "request": "I got Maya's drill back today, so please note it's returned.",
+  "queries": [
+   "list belongings items",
+   "update belonging returned status",
+   "search belongings by name"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "invoices.handed.v1",
+  "request": "Can you make it remember when I printed Maya's invoice on Tuesday so it doesn't reuse that number next time?",
+  "queries": [
+   "list invoices Maya",
+   "remember something memory",
+   "search invoices by customer"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.hover.v1",
+  "request": "Can you hover over the Settings button on my dashboard so I can see the dropdown menu for Sarah's account?",
+  "queries": [
+   "dashboard Settings button hover",
+   "hover over element browser",
+   "dashboard"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "schedule.time.open.v1",
+  "request": "Can you find me a 30-minute time to call Maya Patel on Friday that works for both of us, and just list the start and end times?",
+  "queries": [
+   "coming up schedule Friday",
+   "find person Maya Patel contact",
+   "list calendar events"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "workouts.plan.save.v1",
+  "request": "Please save Maya's Tuesday routine with squats and push-ups, just like last time.",
+  "queries": [],
+  "calls": [
+   "agent__memory__recall__v1",
+   "agent__conversations__search__v1",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "flashcards.review.days.v1",
+  "request": "Could you show me how many cards are due in my Spanish deck today, June 10, and the next few days and roughly how long each session will take, then suggest free slots I can book?",
+  "queries": [
+   "flashcards deck due cards",
+   "list calendar events free slots",
+   "Spanish deck flashcards"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "chores.entry.remove.v1",
+  "request": "I accidentally marked taking out the trash as done on March 4th, can you remove that one entry?",
+  "queries": [],
+  "calls": [
+   "search_apps"
+  ]
+ },
+ {
+  "id": "platform.team.meetings.v1",
+  "request": "Can you show me Maya's upcoming team meetings on Friday, including when they start, who is hosting, and who has already said they are coming?",
+  "queries": [
+   "coming up events list",
+   "calendar events Friday",
+   "search events Maya meeting"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "terminal.themes.open.v1",
+  "request": "Can you pull up the colour choices for my terminal window before my meeting with Sarah on Tuesday?",
+  "queries": [
+   "terminal window colour theme settings",
+   "find meeting with Sarah Tuesday schedule",
+   "search apps for Sarah meeting"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "recipes.delete.v1",
+  "request": "Can you get rid of my Tomato Basil Pasta from my list, I made it on March 4th and don't need it anymore?",
+  "queries": [
+   "list recipes cookbook",
+   "delete recipe",
+   "search recipes by name"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.rename.v1",
+  "request": "Can you change the name of my budget spreadsheet from \"old-budget.xlsx\" to \"2024-budget.xlsx\" in the same folder?",
+  "queries": [
+   "find file by name",
+   "rename file",
+   "list files in folder"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "recipes.routine.create.v1",
+  "request": "Please remind me every morning at 7:30 to water Maya's plants while she's away until June 15th.",
+  "queries": [
+   "create recurring reminder daily",
+   "schedule reminder morning"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "sharedcosts.import.last.v1",
+  "request": "Can you show me the last file I imported yesterday, like sales_report.csv, that I can still take back?",
+  "queries": [
+   "list imported files history",
+   "undo import file",
+   "recent files imported yesterday"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "bills.payday.v1",
+  "request": "Can you tell me what bills I still owe before my paycheck on Friday, March 14th, and whether my $800 will cover them?",
+  "queries": [
+   "list bills due unpaid",
+   "bills due date amount"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "dashboard.team.list.v1",
+  "request": "Can you check our team board and tell me what notices are up, whether I've already answered the question about Friday's meeting, and whose turn it is for the rota this week?",
+  "queries": [
+   "team board notices",
+   "board posts questions answers",
+   "rota this week"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "bills.price.look.v1",
+  "request": "Can you check the price pages linked to my electric bill due on the 15th and keep an eye on them each day without changing anything?",
+  "queries": [
+   "list bills electric due date",
+   "read bill details links",
+   "fetch web page price",
+   "set up daily check reminder monitor"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.trash.empty.v1",
+  "request": "Can you permanently delete everything in my trash bin, including Sarah's duplicate photos from last Tuesday, and I know there's no way to get them back?",
+  "queries": [
+   "trash bin list items",
+   "permanently delete trash",
+   "files in trash"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.watch.plan.v1",
+  "request": "Hey, before you set anything up for my Delta flight watch, what would you look for on that page every day at 7am to tell me if the fare drops below $350, and would that need a special model?",
+  "queries": [],
+  "calls": [
+   "recipes__find__v1"
+  ]
+ },
+ {
+  "id": "terminal.show.v1",
+  "request": "Please bring the 'deploy-check' window I opened on Tuesday to the front.",
+  "queries": [
+   "list open windows bring window to front",
+   "window deploy-check Tuesday"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "capital.hour.plan.v1",
+  "request": "Can you put an hour for writing my report on Tuesday, March 12th from 10am?",
+  "queries": [
+   "add calendar event",
+   "create event schedule"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "habits.tick.v1",
+  "request": "Please mark my reading as done for Tuesday, June 10th.",
+  "queries": [
+   "reading list mark done",
+   "list reading entries by date",
+   "complete reading"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "sysmon.history.v1",
+  "request": "Can you tell me why Mini was running so slowly yesterday, March 4th?",
+  "queries": [
+   "system monitor performance history",
+   "activity log yesterday",
+   "Mini slow performance diagnostics"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "trips.packing.add.v1",
+  "request": "Please make sure I don't forget 3 pairs of socks for my trip to Lisbon on June 12th.",
+  "queries": [
+   "find trip Lisbon June 12",
+   "add packing item to trip",
+   "create reminder"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "watchread.add.v1",
+  "request": "Ravi told me about the Dune book, can you add that to my list?",
+  "queries": [
+   "add book to reading list",
+   "list books to read",
+   "search reading list"
+  ],
+  "calls": [
+   "find_tools",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "builder.app.rename.v1",
+  "request": "Can you change the name of my shopping list app to \"Weekly Groceries\" before the March 10 launch?",
+  "queries": [
+   "rename shopping list app",
+   "list apps shopping",
+   "change app name"
+  ],
+  "calls": [
+   "find_tools",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "browser.tabs.list.v1",
+  "request": "Can you show me all the tabs I have open right now, like the ones in my 'Recipes for Maya' group and the 'Website Redesign' project, but leave out anything private?",
+  "queries": [
+   "list open browser tabs",
+   "browser tabs groups"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.reminder.add.v1",
+  "request": "Please remind me to pick up Maya from school on Friday at 3:30.",
+  "queries": [
+   "create a reminder",
+   "schedule reminder"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "trips.plan.add.v1",
+  "request": "Please put 09:30 train to Pisa on our Italy trip for June 12th.",
+  "queries": [
+   "find trip Italy",
+   "add event to trip schedule",
+   "list trips"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "invoices.repeat.make.v1",
+  "request": "Are my monthly invoices ready for Sarah's cleaning service, and can you make the next one for March 1st early if it hasn't been done yet?",
+  "queries": [
+   "list invoices",
+   "create invoice",
+   "search people Sarah"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "articles.copies.check.v1",
+  "request": "Can you check my Notes from Tuesday about the Riverbend article and tell me if the quote from Maya Chen is still there or only in my saved copy?",
+  "queries": [
+   "search notes",
+   "list notes by date"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "recipes.text.join.v1",
+  "request": "Can you put my notes for Sarah's lemon cake from Tuesday into one document with a heading for each part so I can save it as a note?",
+  "queries": [
+   "list notes",
+   "search notes by date",
+   "create note document"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.recording.keep.v1",
+  "request": "Please save my voice memo from Tuesday, March 4th into the workspace so I can find it again later.",
+  "queries": [
+   "voice memo list recordings",
+   "save voice memo to workspace",
+   "find voice recordings by date"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "trips.import.last.v1",
+  "request": "Can you show me the last file I imported yesterday, like sales_report.csv, that I can still take back?",
+  "queries": [
+   "list imported files history",
+   "undo import file",
+   "recent files imported yesterday"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.watch.edit.v1",
+  "request": "Please make the alert for Sarah's bakery page check for new photos every morning instead of once a week.",
+  "queries": [
+   "list alerts watches",
+   "change alert schedule frequency",
+   "bakery page watch"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "schedule.meeting.brief.v1",
+  "request": "Can you pull together a quick brief for my meeting with Sarah Chen on Tuesday at 10am so I know who's coming and what's still open?",
+  "queries": [
+   "coming up events list",
+   "find person Sarah Chen",
+   "meeting attendees open tasks"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "recipes.linked.items.v1",
+  "request": "What are the names of the things I set up that link my email and my spreadsheet, especially the one for Maya's budget I made on Tuesday?",
+  "queries": [
+   "list automations recipes chores",
+   "search conversations Maya budget"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "testing.request.open.v1",
+  "request": "Can you open a new test for me from this curl command I copied on March 4th so I can look it over before sending anything?",
+  "queries": [],
+  "calls": [
+   "search_apps"
+  ]
+ },
+ {
+  "id": "cookbook.dishes.export.v1",
+  "request": "Can you pull all the recipes from my cookbook for Saturday's dinner so I can export them exactly as written?",
+  "queries": [
+   "cookbook recipes list",
+   "read cookbook recipe"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "invoices.setup.v1",
+  "request": "Can you pull up the invoice details for Maya Chen from March 12th so I can see her address and how she wants to be paid?",
+  "queries": [
+   "list invoices",
+   "search invoices by customer",
+   "invoice details"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "texttools.change.v1",
+  "request": "Please take the list I pasted from Maria's email on March 4, join the broken lines, tidy the extra spaces, and turn it into one comma-separated line without changing any of the names.",
+  "queries": [],
+  "calls": [
+   "search_apps"
+  ]
+ },
+ {
+  "id": "trips.list.v1",
+  "request": "What trips do I have coming up, like the one to Lisbon in June?",
+  "queries": [
+   "coming up trips",
+   "list upcoming trips"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "capital.project.add.v1",
+  "request": "Please start a new project called \"Website Redesign\" so I can keep all the hours for Sarah's launch in June together.",
+  "queries": [
+   "create a new project",
+   "track hours project",
+   "list projects"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "tables.new.v1",
+  "request": "Can you start me a blank spreadsheet for Maya's budget due Friday?",
+  "queries": [
+   "create blank spreadsheet",
+   "create table spreadsheet"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "habits.order.v1",
+  "request": "Can you put my habits in this order for tomorrow, June 12: Wake up, Meditate, Run, and leave the rest after them?",
+  "queries": [
+   "list habits",
+   "reorder habits",
+   "habit schedule for a date"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "habits.export.v1",
+  "request": "Please give me a file with all my habits and every day I did them, like my morning run and reading, so I can open it on my laptop.",
+  "queries": [
+   "list habits and completions",
+   "export habits data",
+   "create file download"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "notes.day.add.v1",
+  "request": "Please write in my diary for March 12 that Sarah called about the garden party.",
+  "queries": [
+   "write diary entry",
+   "diary March 12"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "sharedcosts.person.save.v1",
+  "request": "Can you add Maya Chen to our Saturday hiking group?",
+  "queries": [
+   "find person contact Maya Chen",
+   "add member to group",
+   "list groups"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "keepintouch.person.delete.v1",
+  "request": "Please remove Sarah from my contacts along with all her photos and messages, and I know I can bring her back within 30 days if I change my mind.",
+  "queries": [
+   "delete contact person",
+   "delete photos of a person",
+   "delete messages conversation",
+   "search contacts by name"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.team.shelf.keep.v1",
+  "request": "Can you put Maya's budget sheet from March 12 on the shared shelf so everyone on our project can open it, and ask her first?",
+  "queries": [],
+  "calls": [
+   "search_apps"
+  ]
+ },
+ {
+  "id": "workouts.exercise.delete.v1",
+  "request": "Please delete my Tuesday bench press exercise and all the sets I logged for it on March 4th.",
+  "queries": [
+   "list workouts exercises",
+   "delete workout exercise sets",
+   "search workouts by date"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "capital.usualday.save.v1",
+  "request": "Please save my typical Tuesday, March 4th schedule as \"Work Week\" so I can reuse it later.",
+  "queries": [
+   "list schedule events on a date",
+   "save schedule template Work Week",
+   "create recurring schedule"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "habits.linked.items.v1",
+  "request": "Could you show me the names and how often I've used my saved cross-app link shortcuts, including the one I set up for Sarah on Tuesday?",
+  "queries": [
+   "saved cross-app link shortcuts",
+   "list link shortcuts usage",
+   "QR codes shortcuts"
+  ],
+  "calls": [
+   "find_tools",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "dashboard.tile.add.v1",
+  "request": "Please add the Weather widget to my home screen before my trip on June 12th.",
+  "queries": [
+   "add widget to home screen",
+   "Weather widget dashboard",
+   "list home screen widgets"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "habits.skip.v1",
+  "request": "Please let my 6am run not count for Friday, June 13, since I'm ill and resting.",
+  "queries": [
+   "list habits",
+   "mark habit complete skip",
+   "habit history"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.team.waiting.v1",
+  "request": "Can you show me what I'm still waiting on from Sarah and what Sarah is waiting on from me before our meeting on Friday, March 14?",
+  "queries": [
+   "list upcoming events calendar",
+   "search tasks waiting on person",
+   "search notes by person"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "chores.export.v1",
+  "request": "Please send me a spreadsheet with all of Sarah's chores and every day she finished them so I can look it over on March 15.",
+  "queries": [
+   "list chores for a person",
+   "chore completions history",
+   "create spreadsheet export"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "sharedcosts.balances.v1",
+  "request": "Can you tell me who owes what in our cabin trip group with Maya and Tom from last weekend?",
+  "queries": [
+   "cabin trip shared costs who owes",
+   "list trips",
+   "shared costs expenses group"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "keepintouch.note.update.v1",
+  "request": "Please update Sarah's note to say she moved to Denver on March 15th.",
+  "queries": [
+   "search notes by person",
+   "update a note"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "teamboard.project.people.v1",
+  "request": "Can you show me who can get tasks on the Website Redesign project?",
+  "queries": [
+   "project members Website Redesign",
+   "list tasks project assignees",
+   "Board project members"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.notify.v1",
+  "request": "Can you let me know when you've finished sorting Maya's photos from Saturday?",
+  "queries": [
+   "list photos",
+   "sort photos",
+   "find files by date"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.reader.toggle.v1",
+  "request": "Can you show me that article about Maya's garden from yesterday as just plain text so I can read it without all the ads and sidebars?",
+  "queries": [
+   "read article as plain text",
+   "list articles"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.folder.read.v1",
+  "request": "Could you go through the documents in Maya's folder from March 12 and tell me what they say about the budget?",
+  "queries": [
+   "list files in folder",
+   "search documents by name",
+   "read a file"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.reminder.set.v1",
+  "request": "Remind me to call Sarah tomorrow at 9am about her flight to Chicago.",
+  "queries": [
+   "create a reminder",
+   "set reminder for tomorrow"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "watchread.thoughts.add.v1",
+  "request": "Please keep this note for Dune, page 143: the sandworm scene made me think of my trip to Utah last June.",
+  "queries": [
+   "add a note for a book page",
+   "create note",
+   "reading notes Dune"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "habits.daysoff.set.v1",
+  "request": "I'm away from Friday 14th to Monday 17th, so please don't ask me about my habits then and keep my streaks going.",
+  "queries": [
+   "habits list streaks",
+   "habit pause vacation away",
+   "schedule habit reminder"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "flashcards.deck.day.v1",
+  "request": "I have my biology exam on June 12th, so can you make sure I start all the flashcards in my deck before then?",
+  "queries": [
+   "flashcards deck list",
+   "start flashcard study session",
+   "flashcard due dates"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.bookmarks.list.v1",
+  "request": "Could you pull up the bookmarks I added to my Travel folder after March 10th?",
+  "queries": [
+   "list bookmarks in folder",
+   "browser bookmarks"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.pdf.keep.v1",
+  "request": "Can you keep a copy of the filled-in 2024 tax form PDF right beside the original in my workspace folder and let me know the path where you saved it?",
+  "queries": [
+   "list files in workspace folder",
+   "find PDF file by name",
+   "copy file",
+   "read PDF form"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "portal.open.v1",
+  "request": "Can you pull up the members page for the Riverside project so I can see who's on the team before our meeting on Tuesday?",
+  "queries": [],
+  "calls": [
+   "search_apps"
+  ]
+ },
+ {
+  "id": "browser.tab.new.v1",
+  "request": "Please start me a new page for checking Lena's train times tomorrow morning.",
+  "queries": [
+   "create a new page",
+   "check train times",
+   "search web for train schedule"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "workouts.exercise.save.v1",
+  "request": "Can you add squats to Maya's workout list for tomorrow?",
+  "queries": [
+   "workout list add exercise",
+   "find person Maya workout",
+   "list workouts"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.git.log.v1",
+  "request": "Can you show me what changed since yesterday so I can see how Maya usually writes her commit messages?",
+  "queries": [
+   "git log commits history",
+   "show what changed since yesterday"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.search.inside.v1",
+  "request": "Can you check my workspace files from last Tuesday for the word \"invoice\" inside the Q3 budget presentation?",
+  "queries": [
+   "search workspace files by content",
+   "list files in workspace",
+   "read file content"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "habits.update.v1",
+  "request": "Please rename my Morning Run routine to Evening Walk and make it due every other day starting today, while leaving my earlier days just as they are.",
+  "queries": [
+   "find routine Morning Run",
+   "rename routine change schedule",
+   "list habits routines"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "invoices.linked.items.v1",
+  "request": "Please find the invoices for Sarah's March 12 delivery and tell me what they're called.",
+  "queries": [
+   "list invoices",
+   "search invoices by date or customer"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "notes.about.v1",
+  "request": "What have I saved in my notes about the page https://www.theguardian.com/world/2024/may/12/climate-summit-deal ?",
+  "queries": [
+   "search notes by URL",
+   "list notes"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.shared.list.v1",
+  "request": "Can you show me the newest files the team put up for our launch project this week, like the budget sheet Maya shared on Tuesday, with who shared each one and what it's for?",
+  "queries": [
+   "list files shared this week",
+   "search files by project launch",
+   "file metadata who shared"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "invoices.repeat.save.v1",
+  "request": "Please bill Acorn $500 every month starting on March 1st.",
+  "queries": [
+   "create recurring bill monthly",
+   "bill a customer Acorn",
+   "list bills"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "bills.linked.items.v1",
+  "request": "Can you tell me what the bill for the team's Zoom subscription that started on April 3rd is called?",
+  "queries": [
+   "list bills",
+   "search bills by date"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.write.many.v1",
+  "request": "Please put the 40 lesson plans for Maya's summer class into a new folder called Summer2026, keeping any files that are already there.",
+  "queries": [
+   "list files in folder",
+   "search files by name",
+   "create folder",
+   "move file to folder"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "files.write.v1",
+  "request": "Please update my file called \"Trip to Lisbon 2026\" with the hotel address I sent yesterday.",
+  "queries": [],
+  "calls": [
+   "search_apps",
+   "search_apps",
+   "agent__conversations__search__v1"
+  ]
+ },
+ {
+  "id": "focus.session.cancel.v1",
+  "request": "Please cancel my focus block for the report I was working on this morning so it doesn't count toward my day.",
+  "queries": [
+   "list focus blocks",
+   "cancel focus block",
+   "focus sessions today"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.team.goal.link.v1",
+  "request": "Please add Maya's launch checklist and the March 15 beta milestone to our Q2 customer onboarding goal so they count toward its progress.",
+  "queries": [
+   "Q2 customer onboarding goal",
+   "add checklist to goal",
+   "add milestone to goal",
+   "list goals"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "teamboard.task.update.v1",
+  "request": "Please move Maya's \"Launch checklist\" card to Done, change its due date to Friday, March 14, and reassign it to Tom.",
+  "queries": [
+   "find board card by title",
+   "move card to Done column",
+   "update card due date assignee"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "tables.create.v1",
+  "request": "Can you make me an empty spreadsheet for my garden watering log called \"Garden Watering - June 2026\" with columns for Date, Plant, Amount, and Notes in my workspace folder?",
+  "queries": [
+   "create spreadsheet table",
+   "list workspace folders",
+   "create table with columns"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "texttools.count.v1",
+  "request": "Can you count the words and characters in my essay for Mrs. Patel due Friday, and tell me how long it will take to read?",
+  "queries": [],
+  "calls": [
+   "search_apps"
+  ]
+ },
+ {
+  "id": "sharedcosts.owed.v1",
+  "request": "Can you tell me who owes whom across all my groups, like the trip with Maya last weekend?",
+  "queries": [
+   "shared costs groups who owes whom",
+   "list shared cost groups balances",
+   "trip expenses Maya"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.project.run.v1",
+  "request": "Can you run the tests in my shop-app folder for me before I push on Friday?",
+  "queries": [
+   "list files in folder",
+   "run tests in project",
+   "run terminal command"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "keepintouch.people.search.v1",
+  "request": "Can you find Maya from my college friends who I promised to call about her move in March?",
+  "queries": [
+   "find person contact Maya",
+   "search notes Maya move"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.command.outside.v1",
+  "request": "Please run the cleanup script I saved on my desktop for Sarah on April 8, with full access to my files, the internet, and other programs so it can finish the job.",
+  "queries": [
+   "list files on desktop",
+   "search files by name",
+   "read a file"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.bookmark.add.v1",
+  "request": "Please save the page at https://www.allrecipes.com/recipe/123 for me under a folder called 'Sunday Baking' so I can pull it up next weekend.",
+  "queries": [
+   "save a web page bookmark",
+   "create folder",
+   "fetch web page"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "sharedcosts.team.cost.update.v1",
+  "request": "Please change Maya's taxi cost from $42 to $38 for our team trip on March 12, and leave everything else as is.",
+  "queries": [
+   "team trip expenses taxi cost",
+   "shared costs trip edit amount",
+   "list trips March 12"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "editor.open.v1",
+  "request": "Can you open Sarah's budget spreadsheet for March and jump to line 42 for me?",
+  "queries": [
+   "open spreadsheet file",
+   "search files Sarah budget March",
+   "jump to row line spreadsheet"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "capital.hour.close.v1",
+  "request": "I just finished my hour working on Maya's report this morning, it was worth about $80 and I was pretty focused, so please wrap that up for me.",
+  "queries": [
+   "log work hours billable",
+   "record focused work session",
+   "create invoice for work",
+   "find Maya report"
+  ],
+  "calls": [
+   "find_tools",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "flashcards.suggested.get.v1",
+  "request": "Please pull up the flashcards from my German deck that are still waiting to be checked, show me which words each one came from, and let me know what the changed cards say now.",
+  "queries": [
+   "flashcards list deck",
+   "flashcards pending review",
+   "flashcard history changes"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "teamboard.report.v1",
+  "request": "Can you pull together a quick update for Maya's team board covering the last three days so I can paste it into Slack on Friday?",
+  "queries": [
+   "team board Maya",
+   "list board cards updates",
+   "search conversations Maya"
+  ],
+  "calls": [
+   "find_tools",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "builder.starter.use.v1",
+  "request": "Can you make me my own copy of that recipe starter I saw yesterday so I can try changing it for Maya's birthday on Saturday?",
+  "queries": [],
+  "calls": [
+   "agent__conversations__search__v1",
+   "search_apps"
+  ]
+ },
+ {
+  "id": "builder.draft.create.v1",
+  "request": "Can you make me a tracker for my dog Biscuit's vet visits and walks, with dates, notes, and reminders, so I can ask what we did last Tuesday?",
+  "queries": [
+   "create a tracker table with dates and notes",
+   "add a reminder or schedule event",
+   "make a note for a pet",
+   "search past entries by date"
+  ],
+  "calls": [
+   "find_tools",
+   "recipes__find__v1"
+  ]
+ },
+ {
+  "id": "habits.daysoff.remove.v1",
+  "request": "Please stop skipping Sundays for my morning run and ask me about it every day again, starting Sunday, June 8.",
+  "queries": [
+   "list habits morning run",
+   "update habit schedule skip Sunday",
+   "habit reminder daily"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "vehicles.get.v1",
+  "request": "Can you tell me how far my Honda Civic goes on a litre and when I last changed its tyres?",
+  "queries": [
+   "Honda Civic fuel consumption litres",
+   "car tyre change history",
+   "vehicle service records"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "reader.selection.v1",
+  "request": "Can you explain the part about photosynthesis on page 42 that I highlighted in my biology book?",
+  "queries": [
+   "read highlighted book page",
+   "list books highlights"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "sharedcosts.insights.v1",
+  "request": "Can you show me what our Lisbon trip in June cost in total and who paid the most for food?",
+  "queries": [
+   "Lisbon trip June costs",
+   "trip expenses total",
+   "shared costs food who paid",
+   "spending by person trip"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "browser.sitedata.save.v1",
+  "request": "Please save the flight prices from United's website for my trip on June 12 so I can check them later without opening the page again.",
+  "queries": [
+   "browse United Airlines website flight prices",
+   "save a note with text",
+   "search trips June 12"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "cookbook.pantry.add.v1",
+  "request": "I just bought milk, eggs, and bread at Tesco today, can you note that down for me?",
+  "queries": [
+   "make a note",
+   "record a purchase spending"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "spending.delete.v1",
+  "request": "Please delete my coffee entry from March 12th for $4.50 at Blue Bottle.",
+  "queries": [
+   "list spending entries",
+   "delete spending entry",
+   "search transactions coffee"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "trips.export.v1",
+  "request": "Can you send me my trip to Lisbon in June as a calendar file so I can add it to my phone?",
+  "queries": [
+   "find trip Lisbon",
+   "export trip calendar file",
+   "list trips"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ },
+ {
+  "id": "platform.team.question.reopen.v1",
+  "request": "Please keep my question about the office move that I asked on March 3 open until April 2 so people can still add answers.",
+  "queries": [
+   "list questions board forum",
+   "close question extend deadline",
+   "search conversations March 3"
+  ],
+  "calls": [
+   "search_apps",
+   "find_tools"
+  ]
+ },
+ {
+  "id": "bills.spending.state.v1",
+  "request": "For my March 12 electric bill, can you tell me which payments for it are showing up in my expense tracker and why the others aren't getting added there?",
+  "queries": [
+   "list bills electric March",
+   "expense tracker spending payments",
+   "find bill by date"
+  ],
+  "calls": [
+   "find_tools"
+  ]
+ }
+]

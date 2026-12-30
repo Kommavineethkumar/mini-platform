@@ -1440,7 +1440,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
   const retryNeedsReview = !live && attachmentRetryNeedsReview(run);
   const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
   // A run that stopped at its spending or token limit has its work in the chat: carrying on costs less than asking all of it again.
-  const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget" || run.reason === "output_limit";
+  const canContinue = run.reason === "max_steps" || run.reason === "written_call" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget" || run.reason === "output_limit";
   const failure = run.status === "error" ? runFailure(run) : undefined;
   // What it did before its model failed is in the chat: going on costs less than asking all of it again, and does nothing twice.
   const goesOn = run.status === "error" && acts.latest && !!run.attempts?.at(-1)?.trouble && run.steps.some((s) => s.kind === "tool" && s.status === "ok");

@@ -195,6 +195,22 @@ export function carryOnNote(said: boolean): string {
     : "Your reply reached its length limit before you said anything. Give the answer now, and keep it short.";
 }
 
+/** A tool call in the markup some models are trained on, closed at the very end of the reply. */
+const WRITTEN_CALL = /<((?:\w+:)?(?:function_calls|tool_call|invoke))\b[^>]*>(?:(?!<\1\b)[\s\S])*<\/\1>\s*$/;
+
+/**
+ * Where a reply starts writing out a tool call instead of making it, or -1. Only a call that ends the reply counts, and none
+ * in a code block: an answer may explain the markup. What it asks for is never run, since the text may be quoted from a page.
+ */
+export function writtenCallAt(text: string): number {
+  const at = WRITTEN_CALL.exec(text)?.index ?? -1;
+  return at >= 0 && (text.slice(0, at).match(/^\s*```/gm)?.length ?? 0) % 2 === 0 ? at : -1;
+}
+
+/** What a model is told when its reply ends in a tool call it only wrote out. */
+export const WRITTEN_CALL_NOTE =
+  "Your reply ended with a tool call written as text, so nothing ran. If you still need it, call the tool itself. If not, give your answer without the markup.";
+
 /** How many times its step limit a run may go on for by itself (`RunOptions.goOn`), and the most steps of any run. */
 export const GO_ON_TIMES = 4;
 const MOST_STEPS = 200;

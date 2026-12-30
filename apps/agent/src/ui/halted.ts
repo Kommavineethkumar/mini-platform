@@ -102,6 +102,7 @@ function reasonWords(run: Run): [why: string, lead: string] | undefined {
     case "max_continuations": return ["Stopped at the goal's limit on carrying on by itself.", "Reached the goal's limit on carrying on by itself."];
     case "stalled": case "no_progress": return ["Stopped because it was not making progress.", "It was not making progress."];
     case "output_limit": return ["Stopped: the model's reply was cut off at its length limit.", "The model's reply was cut off at its length limit."];
+    case "written_call": return ["Stopped: the model wrote out a tool call instead of making it.", "The model wrote out a tool call instead of making it."];
     case "refusal": return ["Stopped: the model declined to go on.", "The model declined to go on."];
     case "cleared": return ["Stopped: its goal was cleared.", "Its goal was cleared."];
     default: return undefined;

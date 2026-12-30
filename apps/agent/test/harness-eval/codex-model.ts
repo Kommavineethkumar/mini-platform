@@ -58,7 +58,13 @@ function parseReply(value: unknown) {
   }) };
 }
 
-export async function* codexComplete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
+/** `isolated` leaves out the person's Codex settings, hooks, plugins and tools, so only the model answers. */
+export interface CodexOptions { isolated?: boolean; timeoutMs?: number }
+
+const CODEX_EXTRAS = ["shell_tool", "unified_exec", "apps", "hooks", "plugins", "browser_use", "browser_use_external", "computer_use", "image_generation", "multi_agent", "shell_snapshot"];
+const ISOLATED = ["--ignore-user-config", "--ignore-rules", ...CODEX_EXTRAS.flatMap(f => ["--disable", f]), "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0"];
+
+export async function* codexComplete(req: CompleteRequest, signal?: AbortSignal, { isolated = false, timeoutMs = 120_000 }: CodexOptions = {}): AsyncIterable<ModelChunk> {
   signal?.throwIfAborted();
   const dir = await mkdtemp(join(tmpdir(), "harness-codex-"));
   try {
@@ -66,12 +72,12 @@ export async function* codexComplete(req: CompleteRequest, signal?: AbortSignal)
     await writeFile(schemaPath, JSON.stringify(schema));
     signal?.throwIfAborted();
     const stderr = await new Promise<string>((resolve, reject) => {
-      const child = spawn("codex", ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-m", process.env.HARNESS_EVAL_CODEX_MODEL || "gpt-6-astra", "-c", `model_reasoning_effort=${process.env.HARNESS_EVAL_CODEX_EFFORT || "low"}`, "--output-schema", schemaPath, "-o", outputPath, "-"], { cwd: dir, stdio: ["pipe", "ignore", "pipe"] });
+      const child = spawn("codex", ["exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", ...(isolated ? ISOLATED : []), "-m", process.env.HARNESS_EVAL_CODEX_MODEL || "gpt-6-astra", "-c", `model_reasoning_effort=${process.env.HARNESS_EVAL_CODEX_EFFORT || "low"}`, "--output-schema", schemaPath, "-o", outputPath, "-"], { cwd: dir, stdio: ["pipe", "ignore", "pipe"] });
       let diagnostic = "";
       let failure: Error | undefined;
       const stop = (error: Error) => { failure = error; child.kill("SIGKILL"); };
       const abort = () => stop(new Error("Codex request aborted", { cause: signal?.reason }));
-      const timer = setTimeout(() => stop(new Error("Codex request timed out after 120s")), 120_000);
+      const timer = setTimeout(() => stop(new Error(`Codex request timed out after ${timeoutMs / 1000}s`)), timeoutMs);
       const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); };
       signal?.addEventListener("abort", abort, { once: true });
       child.stderr.setEncoding("utf8");
