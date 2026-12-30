@@ -7,8 +7,9 @@
 import { setOpenForCard } from "./cardInSight";
 import { cardHost } from "./core/siteCards";
 import type { Tab } from "./core/types";
-import { ensurePage, pages, setTabMuted, sleepTab } from "./pages";
+import { ensurePage, pages, sleepTab } from "./pages";
 import { dispatch, tabs } from "./state";
+import { setQuiet } from "./unseen";
 
 /** How long the card has been looked at before a page is opened for it: a pointer passing over the row opens nothing. */
 export const LOOKED_MS = 2_500;
@@ -17,7 +18,7 @@ export const REST_MS = 30_000;
 /** A page is opened again for its card at most this often. */
 export const AGAIN_MS = 5 * 60_000;
 
-interface Woken { tabId: string; muted: boolean | undefined; seen: number; timer: ReturnType<typeof setTimeout> | undefined }
+interface Woken { tabId: string; seen: number; timer: ReturnType<typeof setTimeout> | undefined }
 /** The page that is open only for its card. */
 let woken: Woken | null = null;
 const hold = (w: Woken | null): void => { woken = w; setOpenForCard(w?.tabId ?? null); };
@@ -25,14 +26,14 @@ const looks = new Map<string, { from: number; last: number }>();
 const opened = new Map<string, number>();
 const tabOf = (id: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === id);
 
-/** The person's own way to the tab, or a close, ends it: the page is theirs, with its sound as it was. */
+/** The person's own way to the tab, or a close, ends it: the page is theirs, with its sound. */
 async function release(w: Woken, sleep: boolean): Promise<void> {
   if (woken !== w) return;
   hold(null);
   clearTimeout(w.timer);
-  if (!tabOf(w.tabId)) return;
-  if (sleep) await sleepTab(w.tabId, () => tabs.peek().activeId !== w.tabId);
-  if (!w.muted && tabOf(w.tabId)?.muted) await setTabMuted(w.tabId, false);
+  try { if (sleep && tabOf(w.tabId)) await sleepTab(w.tabId, () => tabs.peek().activeId !== w.tabId); }
+  catch { /* it stays open, as a tab the person opened would */ }
+  finally { setQuiet(w.tabId, false); }
 }
 function rest(w: Woken): void {
   clearTimeout(w.timer);
@@ -59,18 +60,18 @@ export function lookAtAsleep(tabId: string, allowed: readonly string[], now = Da
   if (now - from < LOOKED_MS || w || now - (opened.get(tabId) ?? -AGAIN_MS) < AGAIN_MS) return false;
   opened.set(tabId, now);
   for (const m of [looks, opened]) if (m.size > 200) m.delete(m.keys().next().value as string);
-  const next: Woken = { tabId, muted: tab.muted, seen: now, timer: undefined };
+  const next: Woken = { tabId, seen: now, timer: undefined };
   hold(next);
   void (async () => {
     try {
       // Before the page is made, so that it starts without sound.
-      if (!tab.muted) await setTabMuted(tabId, true);
+      setQuiet(tabId, true);
       await dispatch({ type: "wake", id: tabId });
       const t = tabOf(tabId);
       if (t) await ensurePage(t);
       if (!pages.peek()[tabId]?.wvId) { await release(next, true); return; }
       rest(next);
-    } catch { await release(next, true).catch(() => {}); }
+    } catch { await release(next, true); }
   })();
   return true;
 }
