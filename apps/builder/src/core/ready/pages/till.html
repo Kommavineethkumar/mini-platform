@@ -283,10 +283,22 @@ function keep() {
   save("sale", sale);
   tellMini();
 }
-/** A copy of all of it, for Undo. */
-function before() {
-  const was = JSON.stringify([products, sales, sale]);
-  return () => { [products, sales, sale] = JSON.parse(was); last = null; keep(); draw(); };
+/** Undo of what is about to be done. What was sold and written since stays, and so does the count of each product. `sold`: it was a sale. */
+function before(sold) {
+  const all = () => JSON.stringify({ products, sales, sale }), was = all();
+  let after = was;
+  queueMicrotask(() => { after = all(); });
+  return () => {
+    const a = JSON.parse(was), b = JSON.parse(after), is = { products, sales, sale };
+    ({ products, sales, sale } = undoneIn(a, b, is));
+    const count = (o, id) => o.products.find((p) => p.id === id)?.stock;
+    for (const p of products) { const [x, y, z] = [a, b, is].map((o) => count(o, p.id)); if ([x, y, z].every((n) => typeof n === "number")) p.stock = Math.max(0, z + x - y); }
+    // The slip of the next customer stays theirs alone; one that was only cleared has both.
+    if (is.sale.lines.length && JSON.stringify(is.sale) !== JSON.stringify(b.sale)) sale = sold ? is.sale : { ...is.sale, lines: sale.lines };
+    last = null;
+    keep();
+    draw();
+  };
 }
 function add(p) {
   if (!products.includes(p)) return;
@@ -327,7 +339,7 @@ $("slip").addEventListener("submit", (e) => {
   if (sale.off && $("off-value").getAttribute("aria-invalid") === "true") return say("The discount is not a number.", "off-value");
   if (given === null) return say("The money given is not a number.", "given");
   if (sale.pay === "cash" && String(sale.given).trim() !== "" && given < w.total) return say(`${money(w.total - given)} is still missing.`, "given");
-  const undo = before();
+  const undo = before(true);
   const paid = given > 0 ? cents(given) : null;
   const done = { id: uid(), at: Date.now(), lines: sale.lines.map(({ pid, name, price, qty, c }) => ({ pid, name, price, qty, c })), off: w.off, total: w.total, pay: sale.pay, given: paid, demo: sale.lines.every((l) => l.demo) };
   for (const l of sale.lines) { const p = products.find((x) => x.id === l.pid); if (p && typeof p.stock === "number") p.stock = Math.max(0, p.stock - l.qty); }

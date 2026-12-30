@@ -322,7 +322,7 @@ function copyOf(p) {
   $("name").select();
 }
 function removeProduct(p) {
-  const was = JSON.stringify(products), wasId = currentId;
+  const all = () => JSON.stringify({ products, currentId }), was = all();
   products = products.filter((x) => x.id !== p.id);
   if (currentId === p.id) {
     if (!products.length) products.push(blank());
@@ -330,7 +330,9 @@ function removeProduct(p) {
   }
   keep();
   draw();
-  undoToast(`${nameOf(p)} removed`, () => { products = JSON.parse(was); currentId = wasId; keep(); draw(); });
+  const after = all();
+  // Undo of this alone: what was typed since in another product stays.
+  undoToast(`${nameOf(p)} removed`, () => { ({ products, currentId } = undoneIn(JSON.parse(was), JSON.parse(after), { products, currentId })); keep(); draw(); });
 }
 
 // ---- The form --------------------------------------------------------------------------------

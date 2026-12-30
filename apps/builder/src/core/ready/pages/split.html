@@ -218,7 +218,25 @@ function keep() {
   const g = now(), list = g.demo ? [] : payments(g);
   save("widget", g.demo || !g.costs.length ? null : { value: money(spent(g)), label: g.name, caption: list.length ? `${count(list.length, "payment", "payments")} and all is even` : "All is even", items: list.slice(0, 5).map((p) => ({ title: `${personOf(g, p.from).name} to ${personOf(g, p.to).name}`, badge: money(p.n) })) });
 }
-function before() { const was = JSON.stringify([groups, groupId]); return () => { [groups, groupId] = JSON.parse(was); keep(); draw(); clearForm(); }; }
+/** Undo of what is about to be done. What was added since stays, and so does a cost that is being written. */
+function before() {
+  const all = () => JSON.stringify({ groups, groupId }), was = all();
+  let after = was;
+  queueMicrotask(() => { after = all(); });
+  return () => {
+    const then = JSON.parse(after), is = { groups, groupId }, typed = $("what").value.trim() || $("amount").value.trim(), by = picked("by")[0], out = now().people.filter((p) => !picked("for").includes(p.id)).map((p) => p.id);
+    ({ groups, groupId } = undoneIn(JSON.parse(was), then, is));
+    // An example somebody went on with is theirs.
+    for (const g of groups) if (is.groups.some((x) => x.id === g.id && !same(x, then.groups.find((y) => y.id === g.id)))) delete g.demo;
+    if (!groups.some((g) => g.id === groupId)) groupId = groups[0].id;
+    keep();
+    draw();
+    if (!typed || groupId !== is.groupId) { clearForm(); return; }
+    drawPicks(by, now().people.map((p) => p.id).filter((id) => !out.includes(id)));
+    eachWords();
+  };
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function touched() { delete now().demo; keep(); draw(); }
 
 // ---- Adding a cost -----------------------------------------------------------------------------
@@ -367,7 +385,7 @@ function start(name) {
 }
 $("new-group").addEventListener("click", () => start(`Trip ${groups.length + 1}`));
 $("own").addEventListener("click", () => { const undo = before(); groups = groups.filter((g) => !g.demo); if (groups.length) { groupId = groups[0].id; keep(); draw(); clearForm(); } else start("Our trip"); undoToast("Example removed", undo); });
-$("drop").addEventListener("click", () => { const undo = before(), g = now(); groups = groups.filter((x) => x !== g); if (!groups.length) groups = [{ id: uid(), name: "Our trip", cur: g.cur, people: [], costs: [] }]; groupId = groups[0].id; keep(); draw(); clearForm(); undoToast(`${g.name} removed`, () => { undo(); clearForm(); }); });
+$("drop").addEventListener("click", () => { const undo = before(), g = now(); groups = groups.filter((x) => x !== g); if (!groups.length) groups = [{ id: uid(), name: "Our trip", cur: g.cur, people: [], costs: [] }]; groupId = groups[0].id; keep(); draw(); clearForm(); undoToast(`${g.name} removed`, undo); });
 $("group").addEventListener("change", (e) => { groupId = e.target.value; keep(); draw(); clearForm(); });
 $("copy").addEventListener("click", async () => {
   const g = now(), text = `${g.name}: ${money(spent(g))} all together\n${payments(g).map((p) => `${personOf(g, p.from).name} gives ${personOf(g, p.to).name} ${money(p.n)}`).join("\n")}`;
