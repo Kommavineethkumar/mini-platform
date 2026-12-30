@@ -67,7 +67,7 @@ it("gives an app that is still starting everything handed to it, in the order it
   await drawIt();
   for (const url of ["https://two.example/", "https://three.example/"]) expect(openView({ appId: browser.id, viewId: "main", params: link(url) })).toBe(id);
   await drawIt();
-  await act(async () => { frameById(id as string)!.handler({ type: "hello", doc: "d1" } as never); await new Promise((r) => setTimeout(r, 5)); });
+  await act(async () => { frameById(id as string)?.handler({ type: "hello", doc: "d1" } as never); await new Promise((r) => setTimeout(r, 5)); });
   const urls = posted.flatMap((m) => /https:\/\/(\w+)\.example/.exec(JSON.stringify(m))?.[1] ?? []);
   expect(urls).toEqual(["one", "two", "three"]);
   expect(now().params).toBeUndefined();
@@ -81,7 +81,7 @@ it("gives a starting app only where to be last when nothing was handed to it", a
   const id = openView({ appId: browser.id, viewId: "main", params: { tabId: "t1" } }) as string;
   openView({ appId: browser.id, viewId: "main", params: { tabId: "t2" } });
   await act(async () => { render(h(AppFrame, { item: now(), app: browser as never }), root); });
-  await act(async () => { frameById(id)!.handler({ type: "hello", doc: "d1" } as never); await new Promise((r) => setTimeout(r, 5)); });
+  await act(async () => { frameById(id)?.handler({ type: "hello", doc: "d1" } as never); await new Promise((r) => setTimeout(r, 5)); });
   expect(inits()).toEqual([{ tabId: "t2" }]);
   expect(JSON.stringify(posted)).not.toContain("t1");
   apps.value = was;
