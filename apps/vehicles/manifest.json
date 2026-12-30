@@ -32,6 +32,10 @@
     {
       "id": "linked.items",
       "version": "1.0.0"
+    },
+    {
+      "id": "dates.items",
+      "version": "1.0.0"
     }
   ],
   "actions": [
@@ -1339,6 +1343,79 @@
       "handler": "worker"
     },
     {
+      "id": "vehicles.dates.list.v1",
+      "title": "Give Schedule its dates",
+      "description": "For the person's Schedule: the last day of each vehicle's insurance, service and whatever else runs out. Schedule asks only when the person picked Car and bike there; other apps and assistants are refused. To answer a question, use vehicles.list.v1 instead.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "First day, YYYY-MM-DD, local."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string"
+                },
+                "time": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "open": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "day",
+                "open"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "vehicles.linked.items.v1",
       "title": "Name vehicles for a link",
       "description": "For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. Only Mini's own linking asks this. To find out more, use vehicles.get.v1.",
@@ -1391,6 +1468,47 @@
                 },
                 "detail": {
                   "type": "string"
+                },
+                "state": {
+                  "type": "object",
+                  "description": "How it stands, in a word or two.",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "ok",
+                        "progress",
+                        "warn"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "facts": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "A few plain things about it, for its preview.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ]
+                  }
                 }
               },
               "required": [

@@ -1,4 +1,5 @@
 import { checkWidgetData } from "@mini/sdk";
+import { type DateItem, findDatesProviders, parseDatesList } from "@mini/sdk/dates";
 import { createTestHost } from "@mini/sdk/testing";
 import { checkLauncherScreen, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
 import { checkActionPreview } from "@mini/types/actionPreview";
@@ -220,7 +221,42 @@ describe("vehicles.linked.items.v1", () => {
     await run("vehicles.delete.v1", { id });
     expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
   });
+  it("says for the preview what runs out next", async () => {
+    const { id } = await add();
+    await run("vehicles.paper.v1", { what: "Road tax", until: "2028-12-30" });
+    const item = async () => (await ask({ keys: [`mine:${id}`] })).items[0]!;
+    expect(await item()).toMatchObject({ facts: [{ label: "Runs out next", value: expect.stringMatching(/^Road tax: /) }] });
+    expect(await item()).not.toHaveProperty("state");
+    await run("vehicles.paper.v1", { what: "Insurance", until: "2026-12-30" });
+    expect(await item()).toMatchObject({ state: { label: "Due soon", tone: "progress" }, facts: [{ value: expect.stringMatching(/^Insurance: 6 days left/) }] });
+    host.clock.set(new Date(2027, 0, 2, 10));
+    expect(await item()).toMatchObject({ state: { label: "Overdue", tone: "warn" } });
+  });
   it("refuses another app", async () => { await expect(ask({ query: "swift" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
+describe("vehicles.dates.list.v1", () => {
+  const SCHEDULE = { actor: { kind: "app" as const, appId: "dev.mini.schedule" } };
+  const dates = async (from: string, to: string, who: object = SCHEDULE) => { const out = await host.run<{ dates: DateItem[] }>(worker, "vehicles.dates.list.v1", { from, to }, who); expect(parseDatesList(out)).toEqual(out); return out.dates; };
+  it("gives Schedule the last days of papers, what is late today, and none that goes by the odometer alone", async () => {
+    const { id } = await add();
+    await run("vehicles.paper.v1", { what: "Insurance", until: "2026-12-30" }); await run("vehicles.paper.v1", { what: "Pollution check", until: "2026-12-01" }); await run("vehicles.paper.v1", { what: "Oil", atOdometer: 20_000 });
+    const open = { view: "main", params: { vehicle: id } }, seen = await dates("2026-12-20", "2027-01-10");
+    expect(seen).toEqual([
+      { id: expect.any(String), title: "Swift: Pollution check", day: "2026-12-24", detail: "Last day was 1 Dec", open }, { id: expect.any(String), title: "Swift: Insurance", day: "2026-12-30", detail: "Last day", open },
+    ]);
+    // Put right to another day, it is still the same date.
+    await run("vehicles.paper.v1", { id: seen[1]!.id, until: "2027-01-05" });
+    expect((await dates("2026-12-20", "2027-01-10"))[1]).toMatchObject({ id: seen[1]!.id, day: "2027-01-05" });
+    expect(await dates("2026-11-20", "2026-12-10")).toEqual([]);
+    await run("vehicles.delete.v1", { id });
+    expect(await dates("2026-12-20", "2027-01-10")).toEqual([]);
+  });
+  it("is found by Schedule, and answers nobody else", async () => {
+    expect(findDatesProviders(manifest.actions.map((a) => ({ ...a, appId: manifest.id, appName: manifest.name })))).toEqual([{ appId: "dev.mini.vehicles", appName: manifest.name, list: "vehicles.dates.list.v1" }]);
+    expect(manifest.provides).toContainEqual({ id: "dates.items", version: "1.0.0" });
+    for (const who of [{ actor: { kind: "app", appId: "dev.mini.notes" } }, { actor: { kind: "agent", appId: "dev.mini.agent", runId: "r1" } }, { ...SCHEDULE, task: "run_1" }]) await expect(dates("2026-12-01", "2026-12-31", who)).rejects.toThrow();
+  });
 });
 
 describe("the command bar", () => {

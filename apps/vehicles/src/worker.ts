@@ -1,4 +1,5 @@
 import type { LauncherAnswer, WidgetData, WidgetItem } from "@mini/types";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { HistoryActions } from "@mini/sdk/history";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
@@ -13,6 +14,7 @@ import { localDay } from "./days";
 import { past } from "./past";
 import { type CostsOut, costsOut } from "./overAnswer";
 import { findScreen } from "./launcher";
+import { paperDates } from "./forSchedule";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -36,6 +38,7 @@ export type Actions = {
   "vehicles.costs.v1": { input: { vehicle?: string; year?: number }; output: CostsOut };
   "vehicles.delete.v1": { input: { id: string }; output: Changed };
   "vehicles.restore.v1": { input: { id: string }; output: { id: string } };
+  "vehicles.dates.list.v1": { input: DatesInput; output: DatesList };
   "vehicles.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "vehicles.export.v1": { input: { vehicle?: string }; output: { name: string; csv: string; rows: number } };
   "vehicles.import.preview.v1": { input: FileInput; output: PreviewOut };
@@ -200,9 +203,21 @@ export default defineWorker<Actions>({
     await past.change(ctx, [{ key: kept.key, was: here, now: kept.was }], { deleteKeys: [id] });
     return { id: kept.key };
   },
+  async "vehicles.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), [cars, papers] = await Promise.all([vehiclesIn(ctx), all(ctx, PAPERS, readPaper)]);
+    return { icon: "cal", dates: datesInRange(paperDates(cars.map((vehicle) => ({ vehicle, papers: papers.filter((p) => p.id.split(":")[1] === part(vehicle.id)) })), today()), range) };
+  },
+  // What runs out next goes along for the preview, by its name and its day: never a cost.
   async "vehicles.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    return linkedItems(input, (await vehiclesIn(ctx)).map((v) => ({ key: mineKey(v.id), title: v.name, kind: "Vehicle", detail: { car: "Car", scooter: "Scooter", bike: "Bike" }[v.kind] })));
+    const cars = await vehiclesIn(ctx), next = await coming(ctx, cars, today());
+    return linkedItems(input, cars.map((v): LinkedItem => {
+      const first = next.find((c) => c.vehicle === v.id);
+      return { key: mineKey(v.id), title: v.name, kind: "Vehicle", detail: { car: "Car", scooter: "Scooter", bike: "Bike" }[v.kind],
+        ...(first && first.state !== "later" ? { state: first.state === "over" ? { label: "Overdue", tone: "warn" as const } : { label: "Due soon", tone: "progress" as const } } : {}),
+        ...(first ? { facts: [{ label: "Runs out next", value: `${first.what}: ${first.text}`.slice(0, 80) }] } : {}) };
+    }));
   },
   async "vehicles.export.v1"(i, ctx) {
     const v = findVehicle(await vehiclesIn(ctx), i?.vehicle), name = v.name.replace(/[^\p{L}\p{N} _-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
