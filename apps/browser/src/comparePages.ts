@@ -339,7 +339,7 @@ export async function goToValue(id: string, pageId: string, key?: string): Promi
     : `This page no longer shows ${named(label)}.`);
 }
 
-export const PICK_TIP = "Click the value to compare · ↑ wider · Esc to cancel";
+export const PICK_TIP = "Click the value to compare · or use the arrow keys and Enter · Esc to cancel";
 /** Let the person point at a value on the page for a row of their own, with the picker live cards use, then come back. */
 export async function pickValue(id: string, rowId: string, pageId: string): Promise<void> {
   const back = tabs.peek().activeId, page = comparisonOf(id)?.pages.find((p) => p.id === pageId), at = page && await toPage(page);

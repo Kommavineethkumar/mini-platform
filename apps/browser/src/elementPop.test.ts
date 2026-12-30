@@ -115,6 +115,22 @@ describe("the pick script", () => {
     expect(clicked).toBe(0);
   });
 
+  it("the arrow keys and Enter choose a part without a pointer, and nothing is outlined before", () => {
+    document.body.innerHTML = `<header id="top"></header><main id="page"><p id="one">1</p><p id="gone">2</p><p id="three">3</p></main>`;
+    for (const el of document.body.querySelectorAll("*")) el.getBoundingClientRect = () => ({ top: 10, bottom: 50, left: 0, right: 100, width: 100, height: el.id === "gone" ? 0 : 40, x: 0, y: 10, toJSON: () => ({}) });
+    under(document.getElementById("one"));
+    run(pop.PICK_SCRIPT);
+    const box = document.documentElement.children[document.documentElement.children.length - 2] as HTMLElement;
+    expect(box.style.display).toBe("none");
+    key("ArrowDown"); expect(box.style.display).toBe("block");
+    key("ArrowRight"); key("ArrowRight"); // over the one that is not drawn, and there is nothing after the last
+    key("Enter");
+    expect(pop.parsePickReply(run(pop.PICK_POLL_SCRIPT))).toEqual({ state: "picked", selector: "#three" });
+    run(pop.PICK_SCRIPT);
+    key("ArrowLeft"); key("ArrowLeft"); key("ArrowDown"); key("ArrowUp"); key("Enter");
+    expect(pop.parsePickReply(run(pop.PICK_POLL_SCRIPT))).toMatchObject({ state: "picked" });
+  });
+
   it("Escape cancels and takes the highlight away", () => {
     document.body.innerHTML = `<p>x</p>`;
     under(document.querySelector("p"));
@@ -135,7 +151,7 @@ describe("the pick script", () => {
 
   it("shows the pop-out hint, with its separators", () => {
     run(pop.PICK_SCRIPT);
-    expect(tipShown()).toBe("Click the part to pop out · ↑ wider · Esc to cancel");
+    expect(tipShown()).toBe("Click the part to pop out · or use the arrow keys and Enter · Esc to cancel");
     key("Escape"); // take the picker's listeners down again
   });
 

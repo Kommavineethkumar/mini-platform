@@ -33,7 +33,7 @@ export const designPicking = signal(false);
 export type PointOutcome = "added" | "cancelled" | "unavailable" | "full" | "unreadable";
 export type SendOutcome = "sent" | "empty" | "changed" | "cancelled" | "failed" | "busy";
 
-export const DESIGN_TIP = "Click the part to tell the Agent about · ↑ wider · Esc to cancel";
+export const DESIGN_TIP = "Click the part to tell the Agent about · or use the arrow keys and Enter · Esc to cancel";
 /** Page around the element that the picture also shows, in CSS px. */
 const PICTURE_MARGIN = 8;
 

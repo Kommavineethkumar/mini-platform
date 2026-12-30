@@ -110,7 +110,7 @@ export async function takePiece(tabId: string): Promise<TakeOutcome> {
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   if (!tab || tab.private || tab.agent) return { state: "unavailable" };
   if (!mayBePiece(tab.url)) return { state: "never" };
-  const pick = await pickElement(tabId, { tip: "Click the part to use · ↑ wider · Esc to cancel" });
+  const pick = await pickElement(tabId, { tip: "Click the part to use · or use the arrow keys and Enter · Esc to cancel" });
   if (pick.state !== "picked") return pick;
   const raw = await evalIn<{ w?: unknown; h?: unknown; name?: unknown; mark?: unknown; secret?: unknown } | null>(tabId, pieceAtScript(pick.selector)).catch(() => null);
   if (!raw) return { state: "unavailable" };

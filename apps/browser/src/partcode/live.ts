@@ -16,7 +16,7 @@ import source from "./page/part.js?raw";
 import { asData, bodyOf } from "./page/raw";
 import realSource from "./page/real.js?raw";
 
-export const PART_TIP = "Click a part to open its code · ↑ wider · Esc to cancel";
+export const PART_TIP = "Click a part to open its code · or use the arrow keys and Enter · Esc to cancel";
 const POLL_MS = 60, WAIT_MS = 4000;
 
 type At = { x: number; y: number } | { selector: string };

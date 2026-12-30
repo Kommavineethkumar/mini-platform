@@ -40,7 +40,7 @@ export const cardDraft = signal<CardDraft | null>(null);
 /** True while the person is choosing on the page: the dialog steps aside, because it would cover the page. */
 export const cardPicking = signal(false);
 
-export const CARD_TIP = "Click a price, a status or a list to show on the card · ↑ wider · Esc to cancel";
+export const CARD_TIP = "Click a price, a status or a list to show on the card · or use the arrow keys and Enter · Esc to cancel";
 
 const tabOf = (id: string) => tabs.peek().tabs.find((t) => t.id === id);
 const editable = (id: string) => { const t = tabOf(id); return siteCardsOn.peek() && mayHaveCard(t) ? t : undefined; };

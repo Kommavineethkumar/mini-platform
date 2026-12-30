@@ -4,7 +4,8 @@
 // first page's memory (a half-typed form, a paused video's position) does not carry over.
 //
 // Two page scripts, both through `host.webview` eval (so desktop only, and never on private or agent tabs):
-//   PICK     highlights the element under the pointer; a click chooses it, Up widens to the parent, Escape cancels.
+//   PICK     highlights the element under the pointer; a click chooses it, Up widens to the parent, Escape cancels. The other arrows go
+//            into it and to the parts beside it, and Enter chooses, so no pointer is needed.
 //   ISOLATE  finds the chosen element by its path and pins it over the page. Until it is found nothing is hidden, so a page that
 //            no longer has that element (or a link followed inside the window) simply shows whole.
 //
@@ -37,14 +38,14 @@ export function parsePickReply(raw: unknown): PickReply {
 }
 
 /** The hint the pop-out picker shows while the person chooses. */
-const POP_TIP = "Click the part to pop out · ↑ wider · Esc to cancel";
+const POP_TIP = "Click the part to pop out · or use the arrow keys and Enter · Esc to cancel";
 
 /** Start picking in the page, showing `tip`. Answers true once the picker is up (also when one already is). */
 export const pickScript = (tip: string): string => `(function(){
   if (window.__miniPopPick) return true;
   var st = window.__miniPopPick = { done: false };
   var box = document.createElement("div");
-  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,.16);border-radius:4px;left:0;top:0;width:0;height:0;will-change:transform,width,height;transition:transform .06s,width .06s,height .06s";
+  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,.16);border-radius:4px;left:0;top:0;display:none;will-change:transform,width,height;transition:transform .06s,width .06s,height .06s";
   var tip = document.createElement("div");
   tip.textContent = ${JSON.stringify(tip)};
   tip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.3 -webkit-system-font,system-ui,sans-serif";
@@ -53,9 +54,26 @@ export const pickScript = (tip: string): string => `(function(){
   var cur = null, raf = 0;
   function usable(el){ return el && el.nodeType === 1 && el !== root && el !== document.body && el !== box && el !== tip ? el : null; }
   function draw(){
-    if (!cur) { box.style.width = box.style.height = "0"; return; }
+    if (!cur) { box.style.display = "none"; return; }
     var r = cur.getBoundingClientRect();
+    box.style.display = "block";
     box.style.transform = "translate3d(" + r.left + "px," + r.top + "px,0)"; box.style.width = r.width + "px"; box.style.height = r.height + "px";
+  }
+  // With the keyboard only a part one could point at: one that is drawn.
+  function drawn(el){ if (!usable(el)) return null; var r = el.getBoundingClientRect(); return r.width > 7 && r.height > 7 ? el : null; }
+  function beside(el, next){
+    for (var up = usable(el); up; up = usable(up.parentElement)) for (var k = up; (k = next ? k.nextElementSibling : k.previousElementSibling); ) if (drawn(k)) return k;
+    return null;
+  }
+  function inside(el){ for (var k = el.firstElementChild; k; k = k.nextElementSibling) if (drawn(k)) return k; return null; }
+  function step(key){
+    var to = !cur || !cur.isConnected ? drawn(document.elementFromPoint(innerWidth / 2, innerHeight / 3)) || inside(document.body)
+      : key === "ArrowUp" ? usable(cur.parentElement) : key === "ArrowDown" ? inside(cur) : beside(cur, key === "ArrowRight");
+    if (!to) return;
+    cur = to;
+    var r = cur.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) cur.scrollIntoView({ block: "nearest" });
+    draw();
   }
   function onScroll(){
     if (raf) return;
@@ -73,7 +91,8 @@ export const pickScript = (tip: string): string => `(function(){
     if (e.type === "mousemove") { cur = usable(document.elementFromPoint(e.clientX, e.clientY)); draw(); return; }
     if (e.type === "keydown") {
       if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); end(null); }
-      else if (e.key === "ArrowUp" && cur) { e.preventDefault(); e.stopImmediatePropagation(); cur = usable(cur.parentElement) || cur; draw(); }
+      else if (/^Arrow(Up|Down|Left|Right)$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); step(e.key); }
+      else if (e.key === "Enter" && cur) { e.preventDefault(); e.stopImmediatePropagation(); end(path(cur)); }
       return;
     }
     e.preventDefault(); e.stopImmediatePropagation();
