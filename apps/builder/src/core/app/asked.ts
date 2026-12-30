@@ -173,17 +173,26 @@ export function recordSums(tools: Tools, groups: number) {
 }
 
 interface WorkerCtx { actor?: { kind?: string }; cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown> }
-/** One record of a change: as it was before (null: it was added), and when it was last saved by the change (null: it was removed). */
-interface Part { id: string; was: AppRecord | null; now: number | null }
+/**
+ * One record of a change: as it was before (null: it was added), and when it was last saved by the change (null: it was removed). `marks`:
+ * what the change itself did beside the fields, like a pin that went on to the next one.
+ */
+interface Part { id: string; was: AppRecord | null; now: number | null; marks?: string[] }
 
 export function recordUndo(cfg: RecordWorkerConfig, tools: Tools, makeStore: typeof kvRecordStore, limits: typeof ASKED_LIMITS) {
   /** An id starts with the time it was made. */
   const madeAt = (id: string) => Number.parseInt(id.slice(0, 8), 36);
+  /** What stands beside the fields of either: its pin, its place, its number, the steps that were done. A pin does not count as a change of the record. */
+  const beside = (...of: AppRecord[]) => Array.from(new Set(of.flatMap((r) => Object.keys(r).filter((k) => k.startsWith("~:")))));
   const get = async (ctx: WorkerCtx, key: string) => ((await ctx.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value ?? null;
   return {
     /** Keeps what a change can be taken back with, and answers what its own answer says about it. Never in the way of the change. */
-    async keep(ctx: WorkerCtx, table: string, parts: Part[], title: string): Promise<{ undo?: Row }> {
+    async keep(ctx: WorkerCtx, table: string, saved: Array<Part & { to?: AppRecord }>, title: string): Promise<{ undo?: Row }> {
       try {
+        const parts = saved.map(({ to, ...p }): Part => {
+          const { was } = p, marks = was && to ? beside(was, to).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(to[k])) : [];
+          return marks.length ? { ...p, marks } : p;
+        });
         const value = { table, parts };
         if (parts.length === 0 || JSON.stringify(value).length > limits.size) return {};
         const id = tools.id();
@@ -219,7 +228,14 @@ export function recordUndo(cfg: RecordWorkerConfig, tools: Tools, makeStore: typ
         }
         const r = p.was ?? now;
         if (r && t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long" || f.type === "record"))) name = tools.text(tools.title(t, r), 80, false);
-        if (p.was) back[at(p.id)] = { ...p.was, updatedAt: Date.now() };
+        if (p.was) {
+          const to: Record<string, unknown> = { ...p.was, updatedAt: Date.now() };
+          for (const k of now ? beside(p.was, now).filter((k) => !p.marks?.includes(k)) : []) {
+            if (now?.[k] === undefined) delete to[k];
+            else to[k] = now[k];
+          }
+          back[at(p.id)] = to as AppRecord;
+        }
         else gone.push(p.id);
       }
       // What was added goes only while nothing else belongs to it.

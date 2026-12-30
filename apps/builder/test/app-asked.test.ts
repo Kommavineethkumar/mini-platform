@@ -23,6 +23,12 @@ function mini(tables: unknown = DECLARED, team?: string) {
     if (op === "set") kv.set(String(a.key), structuredClone(a.value));
     if (op === "setMany") for (const [k, v] of Object.entries(a.entries as object)) kv.set(k, structuredClone(v));
     if (op === "delete") kv.delete(String(a.key));
+    if (op === "compareExchange") {
+      const { expected, replacement } = a as { expected: { present: boolean; value?: unknown }; replacement: { value: unknown } };
+      const swapped = kv.has(String(a.key)) === expected.present && JSON.stringify(kv.get(String(a.key))) === JSON.stringify(expected.value);
+      if (swapped) kv.set(String(a.key), structuredClone(replacement.value));
+      return { swapped };
+    }
     if (op === "deleteMany") for (const k of a.keys as string[]) kv.delete(k);
     if (op === "list") return { keys: [...kv.keys()].filter((k) => k.startsWith(String(a.prefix))) };
     if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(String(a.prefix))).map(([key, value]) => ({ key, value: structuredClone(value) })) };
@@ -129,6 +135,27 @@ describe("taking back what an action changed", () => {
     expect(m.records("deals").some((r) => r.name === "F")).toBe(false);
   });
 
+  it("a pin, a place in the list and a step that was done since stay, and what the change itself did to the pin goes back", async () => {
+    const m = mini({ jobs: { one: "job", title: "name", fields: { name: "text!", status: "choice: Open | Done", due: "date", again: "repeat" } } });
+    await m.run("jobs.import", { records: [{ name: "Filter", due: "2026-05-18", again: "Every month" }, { name: "Roof" }] });
+    const at = (name: string) => m.records("jobs").find((r) => r.name === name && !String(r.id).endsWith("_r2")) as Record<string, unknown>;
+    const put = (name: string, more: object) => m.kv.set(`tb:jobs:${String(at(name).id)}`, { ...at(name), ...more });
+    const out = await m.run("jobs.update", { id: "Roof", name: "New roof" });
+    // Mini keeps these beside the fields: no change of the record, so the way back is still open.
+    put("New roof", { "~:pin": true, "~:at": "i", "~:no": "J-7" });
+    await m.undo(out);
+    expect(at("Roof")).toMatchObject({ "~:pin": true, "~:at": "i", "~:no": "J-7" });
+    put("Filter", { "~:pin": true });
+    const done = await m.run("jobs.update", { id: String(at("Filter").id), status: "Done" });
+    expect(at("Filter")["~:pin"]).toBeUndefined();
+    await m.undo(done);
+    expect(at("Filter")).toMatchObject({ status: "Open", again: "Every month", "~:pin": true });
+  });
+  it("records that are added at the same moment get a number each", async () => {
+    const m = mini({ bills: { one: "bill", title: "name", fields: { no: "numbered: B-01", name: "text!" } } });
+    const made = await Promise.all(["a", "b", "c", "d"].map((name) => m.run("bills.add", { name })));
+    expect(made.map((r) => r.item.no).sort()).toEqual(["B-01", "B-02", "B-03", "B-04"]);
+  });
   it("a record that repeats: finishing it adds the next one, alone or among many, and the way back takes that out again", async () => {
     const m = mini({ visits: { one: "visit", title: "what", fields: { what: "text!", due: "date", status: "choice: Planned | Done", repeats: "repeat: due" } } });
     await m.run("visits.import", { records: [{ what: "Boiler", due: "2030-01-07", repeats: "Every week" }, { what: "Roof", due: "2030-01-08" }] });

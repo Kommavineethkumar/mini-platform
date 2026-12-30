@@ -40,6 +40,7 @@ answer has an **Undo**, a notice has one, and "put that back" works a day later.
 
 - It holds the person's own records only. The last 30 changes are kept in the app's storage under `tb-undo:`, for a day, and not at all over 1.5 MB.
 - A record that was changed since is left as it is, and the answer says how many were.
+- A pin, a place in the list, a number or a step set since is no change of the record: the way back leaves it.
 - Shared records have no such button: their history is with the Portal. Their actions answer `before`, the fields as they were, so the
   Agent can offer to set them back, which asks like any other change.
 - The question before a change says "Can be undone, for a day" (`card.undo` in the manifest), and for shared records that the old values can be set again.
