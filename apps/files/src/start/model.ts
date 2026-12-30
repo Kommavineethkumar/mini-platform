@@ -232,7 +232,7 @@ export function firstLines(text: string, markdown: boolean, most = 9): Line[] {
   return out;
 }
 /** The first cells of a table. */
-export function firstCells(text: string, tabs: boolean, rows = 6, columns = 4): string[][] {
+export function firstCells(text: string, separator: string, rows = 6, columns = 4): string[][] {
   const out: string[][] = [];
   for (const line of text.split(/\r?\n/)) {
     if (out.length >= rows) break;
@@ -241,8 +241,8 @@ export function firstCells(text: string, tabs: boolean, rows = 6, columns = 4): 
     let cell = "", quoted = false;
     for (let i = 0; i < line.length && cells.length < columns; i++) {
       const c = line[i];
-      if (c === '"') { if (quoted && line[i + 1] === '"') { cell += '"'; i++; } else quoted = !quoted; }
-      else if (!quoted && c === (tabs ? "\t" : ",")) { cells.push(cell); cell = ""; }
+      if (c === '"' && (quoted || !cell.trim())) { if (quoted && line[i + 1] === '"') { cell += '"'; i++; } else quoted = !quoted; }
+      else if (!quoted && c === separator) { cells.push(cell); cell = ""; }
       else cell += c;
     }
     if (cells.length < columns) cells.push(cell);

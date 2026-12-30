@@ -7,6 +7,7 @@ import { endingOf, kindOf } from "../finder/model";
 import { pathSafety, WORKSPACE } from "../policy";
 import { MAX_PICTURE_BYTES, pictureMime } from "../previews/pictures";
 import { usePicture } from "../previews/usePicture";
+import { separatorOf } from "../core";
 import { firstCells, firstLines, kindInfo, KIND_TONE, leafOf, type Fact } from "./model";
 
 const TEXT = new Set("txt text md markdown mdx org rst tex".split(" ")), HEAD_BYTES = 2400;
@@ -49,7 +50,7 @@ export function Peek({ file, plain }: { file: Fact; /** Only the picture or its 
     return () => { live = false; };
   }, [near, file.path, file.mtime, look]);
   const lines = text !== undefined && (look === "text" || look === "code") ? firstLines(text, look === "text" && endingOf(name) !== "txt", look === "code" ? 11 : 9) : [];
-  const cells = text !== undefined && look === "table" ? firstCells(text, endingOf(name) === "tsv") : [];
+  const cells = text !== undefined && look === "table" ? firstCells(text, separatorOf(name, text)) : [];
   const drawn = state.kind === "ready" ? "picture" : lines.length ? look : cells.length ? "table" : "";
   return <span ref={box} class={`start-peek mini-tone${drawn ? ` is-${drawn}` : ""}`} data-tone={KIND_TONE[kind]} aria-hidden="true">
     {drawn === "picture" && state.kind === "ready" ? <img src={state.url} alt="" draggable={false} decoding="async" onError={undrawable} />

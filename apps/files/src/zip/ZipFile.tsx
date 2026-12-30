@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, IconButton } from "@mini/kit";
 import { explain } from "../api";
-import { formatBytes, isPdf, MAX_PREVIEW_BYTES, parseDelimited, previewOf, type Preview } from "../core";
+import { formatBytes, isPdf, MAX_PREVIEW_BYTES, parseDelimited, previewOf, separatorOf, type Preview } from "../core";
 import { jsonNode } from "../previews/jsonTree";
 import { PageView } from "../previews/PageView";
 import { MAX_PICTURE_BYTES, pictureMime, svgSaysSize } from "../previews/pictures";
@@ -38,7 +38,7 @@ async function look(open: OpenZip, item: Item): Promise<Shown> {
   if (preview.kind === "binary") return { kind: "closed", title: "Files can’t show this kind of file", body: NOT_HERE };
   if (preview.kind !== "csv") return { kind: "text", preview };
   // The table has all it needs in hand, as there is no file to read the rest from.
-  const rows = parseDelimited(text, /\.tsv$/i.test(path) ? "\t" : ",", MAX_ROWS);
+  const rows = parseDelimited(text, separatorOf(path, text), MAX_ROWS);
   return { kind: "text", preview: { kind: "csv", size, rows: rows.slice(0, MAX_ROWS + 1) } };
 }
 

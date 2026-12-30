@@ -1,7 +1,7 @@
 // Quick look and details (Labs): the facts of one file. What the list knows is there at once; the rest is read with the readers Files
 // has already (kinds/, inside/, photos/, zip/), a part of the file at a time, and only read.
 import { mini } from "@mini/sdk";
-import { parseDelimited } from "../core";
+import { parseDelimited, separatorOf } from "../core";
 import { pdfTitle } from "../inside/pdf";
 import { openPack } from "../kinds/pack";
 import { openBytes } from "../kinds/read";
@@ -128,7 +128,7 @@ async function textFacts(item: LookItem, sort: string, workspace: string | undef
   if (!live()) return [];
   const { lines, words, letters } = counter.done();
   if (table) {
-    const rows = parseDelimited(whole.replace(/^\ufeff/, ""), endingOf(item.path) === "tsv" ? "\t" : ",", Number.MAX_SAFE_INTEGER), columns = rows.reduce((n, row) => Math.max(n, row.length), 0);
+    const rows = parseDelimited(whole.replace(/^\ufeff/, ""), separatorOf(item.path, whole), Number.MAX_SAFE_INTEGER), columns = rows.reduce((n, row) => Math.max(n, row.length), 0);
     return say("table", "Table", [{ key: "rows", label: "Rows", value: count(rows.length), ...(rows.length > 1 ? { sub: "With the heading row" } : {}) }, { key: "columns", label: "Columns", value: count(columns), sub: rows[0]?.some(Boolean) ? `${rows[0].slice(0, 4).filter(Boolean).join(", ")}${rows[0].length > 4 ? "…" : ""}` : undefined }]);
   }
   return say("text", "Text", [

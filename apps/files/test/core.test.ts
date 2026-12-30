@@ -15,6 +15,19 @@ describe("safe previews", () => {
     expect(parseDelimited("", delimiter)).toEqual([]);
     expect(parseDelimited("heading\r\n", delimiter)).toEqual([["heading"]]);
   });
+  it("takes a quote inside a cell for an inch, not for the start of quoted words", () => {
+    expect(parseDelimited('Pipe 5",3\nPipe 6",4\n', ",")).toEqual([['Pipe 5"', "3"], ['Pipe 6"', "4"]]);
+    expect(parseDelimited('a, "b, c",d\n"x" y"z,"", ', ",")).toEqual([["a", " b, c", "d"], ['x y"z', "", " "]]);
+    const long = `x${'"y'.repeat(300_000)}`, began = Date.now();
+    expect(parseDelimited(long, ",")).toEqual([[long]]);
+    expect(Date.now() - began).toBeLessThan(2000);
+  });
+  it("finds what separates the cells of a CSV file: Excel writes semicolons where a comma is for decimals", () => {
+    expect(previewOf("a.csv", "Item;Cost\nRent;900,50\n").rows).toEqual([["Item", "Cost"], ["Rent", "900,50"]]);
+    expect(previewOf("a.csv", "Item\tCost\nRent\t900\n").rows).toEqual([["Item", "Cost"], ["Rent", "900"]]);
+    expect(previewOf("a.csv", '"a;b;c",Cost\nx,1\n').rows).toEqual([["a;b;c", "Cost"], ["x", "1"]]);
+    expect(previewOf("a.tsv", "a;b;c\td\n").rows).toEqual([["a;b;c", "d"]]);
+  });
   it("shows a JSON file with a long number as it is written, so its digits stay right", () => {
     const text = '{"id":12345678901234567891,"n":1}';
     expect(previewOf("a.json", text)).toEqual({ kind: "code", size: text.length, content: text, language: "JSON" });

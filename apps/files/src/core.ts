@@ -55,7 +55,7 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   // The host rejects malformed UTF-8; a literal U+FFFD is valid text, not a decode failure.
   if (text.includes("\0")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
   if (["csv", "tsv"].includes(extension)) {
-    const rows = parseDelimited(text, extension === "tsv" ? "\t" : ",");
+    const rows = parseDelimited(text, separatorOf(path, text));
     const limited = rows.length > MAX_TABLE_PREVIEW_ROWS;
     return {
       kind: "csv", size, rows: rows.slice(0, MAX_TABLE_PREVIEW_ROWS),
@@ -84,19 +84,34 @@ function numbersLoseDigits(json: string): boolean {
   return false;
 }
 
-/** Rows of cells. It stops one row past `maxRows`, so the caller can tell that there are more. */
+/** What stands between the cells: a tab in a .tsv, and in a .csv what its first line uses most. Excel writes ";" where a comma is for decimals. */
+export function separatorOf(path: string, text: string): string {
+  if (ext(path) === "tsv") return "\t";
+  const count = { ",": 0, ";": 0, "\t": 0 };
+  let quoted = false;
+  for (const c of text) {
+    if (c === '"') quoted = !quoted;
+    else if (!quoted && (c === "\n" || c === "\r")) break;
+    else if (!quoted && c in count) count[c as keyof typeof count]++;
+  }
+  return count[";"] > count[","] && count[";"] >= count["\t"] ? ";" : count["\t"] > count[","] ? "\t" : ",";
+}
+
+/** Rows of cells. A quote opens a cell only at its start: in 5" pipe it is an inch. It stops one row past `maxRows`, so the caller can tell that there are more. */
 export function parseDelimited(text: string, delimiter: string, maxRows = MAX_TABLE_PREVIEW_ROWS): string[][] {
   const rows: string[][] = [];
   const len = text.length;
   const delimCode = delimiter.charCodeAt(0);
   let row: string[] = [];
   let cell = "";
-  let quoted = false;
+  let quoted = false, was = false; // `was`: a quote in this cell opens nothing any more
   let rowStart = 0;
   let segStart = 0;
   for (let i = 0; i < len && rows.length <= maxRows; i++) {
     const code = text.charCodeAt(i);
-    if (code === 34 /* " */) {
+    if (code === 34 /* " */ && !quoted && (was || text.slice(segStart, i).trim())) was = true;
+    else if (code === 34) {
+      was = true;
       if (i > segStart) cell += text.slice(segStart, i);
       if (quoted && i + 1 < len && text.charCodeAt(i + 1) === 34) {
         cell += '"';
@@ -107,13 +122,13 @@ export function parseDelimited(text: string, delimiter: string, maxRows = MAX_TA
       segStart = i + 1;
     } else if (!quoted && code === delimCode) {
       row.push(cell.length === 0 ? text.slice(segStart, i) : cell + text.slice(segStart, i));
-      cell = "";
+      cell = ""; was = false;
       segStart = i + 1;
     } else if (!quoted && (code === 10 /* \n */ || code === 13 /* \r */)) {
       row.push(cell.length === 0 ? text.slice(segStart, i) : cell + text.slice(segStart, i));
       rows.push(row);
       row = [];
-      cell = "";
+      cell = ""; was = false;
       if (code === 13 && i + 1 < len && text.charCodeAt(i + 1) === 10) i++;
       rowStart = i + 1;
       segStart = rowStart;

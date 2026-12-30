@@ -146,5 +146,5 @@ it("reads the choices, and hides and shows a part", () => {
 it("takes the first lines of a page and the first cells of a table for a small preview", () => {
   expect(firstLines("---\ntitle: x\n---\n# A **plan**\n\n- [ ] See [Omar](x.md)\n\n```\n", true)).toEqual([{ text: "A plan", as: "h" }, { text: "See Omar", as: "li" }]);
   expect(firstLines("\n\tif (a) {\n\n", false)).toEqual([{ text: "  if (a) {" }]);
-  expect(firstCells('Item,"A, b",c,d,e\n\n1,2,3', false)).toEqual([["Item", "A, b", "c", "d"], ["1", "2", "3"]]);
+  expect(firstCells('Item,"A, b",c,d,e\n\n1,2,3', ",")).toEqual([["Item", "A, b", "c", "d"], ["1", "2", "3"]]);
 });

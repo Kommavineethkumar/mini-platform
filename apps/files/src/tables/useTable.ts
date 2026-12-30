@@ -1,7 +1,7 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { explain } from "../api";
-import { parseDelimited, type Preview } from "../core";
+import { parseDelimited, separatorOf, type Preview } from "../core";
 import { pathSafety, WORKSPACE } from "../policy";
 import { makeTable, MAX_ROWS, type Table } from "./table";
 
@@ -32,7 +32,7 @@ async function readTable(path: string, workspace: string | undefined): Promise<{
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const text = new TextDecoder().decode(bytes);
   if (text.includes("\0")) throw new Error("This file is not a table of text.");
-  const rows = parseDelimited(text, /\.tsv$/i.test(path) ? "\t" : ",", MAX_ROWS + 1);
+  const rows = parseDelimited(text, separatorOf(path, text), MAX_ROWS + 1);
   // The parser goes one row past what it is asked for when there is one.
   const part = read.eof === false;
   if (part && rows.length <= MAX_ROWS + 1) rows.pop(); // the row the read stopped in

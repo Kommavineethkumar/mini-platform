@@ -1,7 +1,7 @@
 // Names from what is inside (Labs): what the start of a file says it is. A title somebody wrote is taken; anything less sure
 // (a sentence, a log line, a table's column names, "Untitled") is not, because no name beats a poor one. Pure.
 import { splitEnding } from "../pick/names";
-import { parseDelimited } from "../core";
+import { parseDelimited, separatorOf } from "../core";
 import { calm, cutLines, DAY_LABEL, DETAIL, NUMBER_LABEL, PAPER, PAPER_ONLY, plainTitle, titleLine, usable } from "@mini/filetext/titles";
 import { dayInName, findDay, type Day, type Time } from "./dates";
 import { pdfTitle } from "./pdf";
@@ -158,7 +158,7 @@ function fromPage(text: string): Found | undefined {
 
 function fromTable(text: string, name: string): Found | undefined {
   // Column names are no title. A line above them that fills one cell only is.
-  const rows = parseDelimited(text, /\.tsv$/i.test(name) ? "\t" : ",", 6).map((row) => row.map((cell) => cell.trim())), filled = (row: readonly string[] | undefined) => row?.filter(Boolean).length ?? 0;
+  const rows = parseDelimited(text, separatorOf(name, text), 6).map((row) => row.map((cell) => cell.trim())), filled = (row: readonly string[] | undefined) => row?.filter(Boolean).length ?? 0;
   if (filled(rows[0]) !== 1 || !rows[0]?.[0] || !rows.slice(1).some((row) => filled(row) > 1)) return undefined;
   const title = rows[0][0].split(/\s+/).length <= 12 ? usable(rows[0][0]) : undefined;
   return title ? { title, from: "Title above the table" } : undefined;

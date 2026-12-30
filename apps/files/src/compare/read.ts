@@ -1,7 +1,7 @@
 // Compare two files (Labs): read both sides, once, and only read. Texts are read whole up to 2 MB each; anything else is
 // compared piece by piece, so no more than two pieces are held at a time.
 import { mini } from "@mini/sdk";
-import { formatBytes, isImage, parseDelimited } from "../core";
+import { formatBytes, isImage, parseDelimited, separatorOf } from "../core";
 import { pathSafety, WORKSPACE } from "../policy";
 import { answerTable, answerText, compareLines, compareTables, readText, sameHead, shortNames, type Answer, type Row, type Side, type TableDiff } from "./compare";
 
@@ -42,7 +42,7 @@ async function sameBytes(a: Side, b: Side, go: () => boolean): Promise<boolean> 
 }
 
 const TABLE = /\.(csv|tsv)$/i;
-const rowsOf = (path: string, text: string) => parseDelimited(text, /\.tsv$/i.test(path) ? "\t" : ",", LIMITS.rows + 1);
+const rowsOf = (path: string, text: string) => parseDelimited(text, separatorOf(path, text), LIMITS.rows + 1);
 
 /** Compare the two. `go` turns false when nobody waits for the answer any more. */
 export async function compareFiles(a: Side, b: Side, go: () => boolean): Promise<Compared> {

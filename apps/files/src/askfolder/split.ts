@@ -1,5 +1,5 @@
 // Ask this folder (Labs): a file's text in passages, each with its lines. Pure: it only borrows Files' own table reader.
-import { parseDelimited } from "../core";
+import { parseDelimited, separatorOf } from "../core";
 
 export interface Unit {
   /** First and last line in the file, from 1. */
@@ -152,7 +152,7 @@ const extensionOf = (path: string) => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase
 
 export function split(path: string, text: string): Split {
   const extension = extensionOf(path), source = text.replace(/^\uFEFF/, ""), lines = linesOf(source), total = lines.length;
-  if (extension === "csv" || extension === "tsv") return { shape: "table", units: tableUnits(source, extension === "tsv" ? "\t" : ","), lines: total };
+  if (extension === "csv" || extension === "tsv") return { shape: "table", units: tableUnits(source, separatorOf(path, source)), lines: total };
   if (extension === "json") { const units = dataUnits(source); if (units) return { shape: "data", units, lines: total }; }
   if (extension === "html" || extension === "htm") {
     const page = htmlLines(source);
