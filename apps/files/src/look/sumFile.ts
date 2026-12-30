@@ -18,5 +18,7 @@ export async function sumFile(path: string, size: number, kind: SumKind, workspa
     at += got.bytes.length;
     progress(at / size);
   }
+  // It has grown since the folder was listed: the sum of its beginning would be the sum of nothing that is there.
+  if ((await piece(size, 1, signal)).bytes.length) throw new Problem("The file changed while it was being read. Try again.", true);
   return sum.done();
 }
