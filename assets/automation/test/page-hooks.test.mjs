@@ -137,6 +137,38 @@ test('the DOM-change forward is there when no log is wanted, and absent in sub-f
   top.happyDOM.abort();
 });
 
+for (const [os, mod] of [['Windows and Linux', 'ctrlKey'], ['a Mac', 'metaKey']]) test(`a link pressed with the mod key or the middle button opens a tab, on ${os}`, () => {
+  const { w, posts } = page();
+  w.eval(peek([], os !== 'a Mac'));
+  w.document.body.innerHTML = '<a href="/item"><span>Details</span></a>';
+  const link = w.document.querySelector('a');
+  // What the page would do with the press is kept from happening here after this script has had its say.
+  function press(kind, mods, { trusted = true, taken = false } = {}) {
+    const e = new w.MouseEvent(kind, { bubbles: true, composed: true, cancelable: true, button: 0, ...mods });
+    if (trusted) Object.defineProperty(e, 'isTrusted', { value: true });
+    let stopped = null;
+    w.addEventListener(kind, () => { w.addEventListener(kind, (x) => { stopped = x.defaultPrevented; x.preventDefault(); }, { once: true }); }, { once: true, capture: true });
+    if (taken) link.addEventListener(kind, (x) => x.preventDefault(), { once: true });
+    link.firstElementChild.dispatchEvent(e);
+    return stopped;
+  }
+  const last = () => posts.at(-1)?.b[0];
+  assert.equal(press('click', { [mod]: true }), true);
+  assert.deepEqual(last(), { k: 'openTab', url: 'https://shop.test/item', front: false });
+  assert.equal(press('auxclick', { button: 1 }), true);
+  assert.deepEqual(last(), { k: 'openTab', url: 'https://shop.test/item', front: false });
+  assert.equal(press('click', { [mod]: true, shiftKey: true }), true);
+  assert.deepEqual(last(), { k: 'openTab', url: 'https://shop.test/item', front: true });
+  assert.equal(posts.length, 3);
+  // A plain press, the other system's key, a right press, a script's own event, and a page that uses the press itself.
+  press('click', {}); press('click', { [mod === 'ctrlKey' ? 'metaKey' : 'ctrlKey']: true }); press('auxclick', { button: 2 });
+  press('click', { [mod]: true }, { trusted: false }); press('click', { [mod]: true }, { taken: true }); press('auxclick', { button: 1 }, { taken: true });
+  link.setAttribute('href', 'mailto:shop@example.org'); press('click', { [mod]: true });
+  link.setAttribute('href', '/item'); link.setAttribute('download', ''); press('click', { [mod]: true });
+  assert.equal(posts.length, 3);
+  w.happyDOM.abort();
+});
+
 test('Peek takes trusted Shift-clicks on web links only and leaves Escape available to the page', () => {
   const { w, posts } = page();
   w.eval(peek());

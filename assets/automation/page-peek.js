@@ -26,6 +26,24 @@
     e.stopImmediatePropagation();
   }, true);
 
+  // Ctrl (Cmd on a Mac) or the middle button opens a link in a tab behind this page, with Shift in front of it, as in any browser. The
+  // engine alone would leave the page for it. A page that has a use of its own for such a press keeps it, so this one asks last.
+  const notMac = __MINI_BROWSER_KEYS__;
+  const linkOf = (e) => {
+    const link = e.composedPath().find((el) => el.matches?.('a[href],area[href]'));
+    const url = link && !link.hasAttribute('download') && !link.isContentEditable ? link.href : null;
+    return typeof url === 'string' && url.length <= 8192 && /^https?:\/\//i.test(url) ? url : null;
+  };
+  const openTab = (e) => {
+    if (!e.isTrusted || !e.cancelable || e.defaultPrevented || e.altKey) return;
+    if (e.button !== 1 && !(e.button === 0 && (notMac ? e.ctrlKey : e.metaKey))) return;
+    const url = linkOf(e);
+    if (!url) return;
+    try { send({ k: 'openTab', url, front: e.shiftKey }); } catch { return; }
+    e.preventDefault();
+  };
+  for (const kind of ['click', 'auxclick']) on(kind, () => { off(kind, openTab); on(kind, openTab); }, true);
+
   keyReaders.push((e) => {
     if (e.key !== 'Escape' || !e.isTrusted || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || document.fullscreenElement) return;
     try { send({ k: 'peekDismiss' }); } catch { /* The page is closing. */ }
@@ -120,7 +138,7 @@
   // shortcuts above: the macOS menu has them. A press goes to the Browser by name, `BROWSER_KEYS` in sdk/types/shellKeys.ts, and by
   // the chords the shell reads itself (ui/shell/src/frame/browserKeys.ts). A letter counts as the key that types it; on a layout
   // that types no Latin letter there, as the physical key.
-  if (!__MINI_BROWSER_KEYS__) return;
+  if (!notMac) return;
   const PLAIN = { t: 'newTab', w: 'closeTab', l: 'focusAddress', f: 'find', r: 'reload', d: 'bookmark', h: 'history', j: 'downloads', p: 'savePdf', '[': 'back', ']': 'forward', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', 0: 'zoomReset', PageUp: 'prevTab', PageDown: 'nextTab' };
   const SHIFT = { t: 'reopenClosedTab', n: 'newPrivateTab', r: 'reader', p: 'pinTab', b: 'readLater', i: 'inspect', c: 'inspectPick', '+': 'zoomIn' };
   const ALT = { f: 'findInTabs', k: 'agentStorage' };

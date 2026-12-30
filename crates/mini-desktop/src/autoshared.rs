@@ -289,6 +289,7 @@ impl Shared {
                     HookEvent::Grab => grab = logs.grab_notice(now) || grab,
                     HookEvent::Mark => mark = logs.mark_notice(now) || mark,
                     HookEvent::PeekLink(url) => peek = Some(("peekLink", json!({ "url": url }))),
+                    HookEvent::OpenTab { url, front } => peek = Some(("newWindow", if front { json!({ "url": url }) } else { json!({ "url": url, "behind": true }) })),
                     HookEvent::PeekDismiss => peek = Some(("peekDismiss", json!({}))),
                     HookEvent::ShellKey(combo) => shell_key = Some(combo),
                     HookEvent::RecentTabs(act) => shell_call = Some(crate::scripts::recent_tabs_script(act)),
@@ -529,6 +530,25 @@ mod tests {
         assert_eq!(events[0]["id"], "web");
         assert_eq!(events[0]["url"], "https://shop.test/item");
         assert_eq!(events[1]["event"], "peekDismiss");
+    }
+
+    #[test]
+    fn a_link_pressed_for_a_tab_opens_one_behind_the_page_or_in_front() {
+        let (s, sink, reg) = shared();
+        reg.insert("web", entry("dev.mini.browser", "v")).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let press = |url: &str, front: bool| json!({"n":"secret", "b":[{"k":"openTab", "url":url, "front":front}]}).to_string();
+        s.hook("web", &press("https://shop.test/item", false), "wrong");
+        s.hook("agent", &press("https://shop.test/item", false), "secret");
+        s.hook("web", &press("file:///test", false), "secret");
+        s.hook("web", &press("https://shop.test/item", false), "secret");
+        s.hook("web", &press("https://shop.test/item", true), "secret");
+        let events: Vec<_> = sink.0.lock().unwrap().iter().map(|e| serde_json::to_value(e).unwrap()).collect();
+        assert_eq!(events.len(), 2);
+        assert_eq!((&events[0]["event"], &events[0]["url"], &events[0]["behind"]), (&json!("newWindow"), &json!("https://shop.test/item"), &json!(true)));
+        assert_eq!((&events[1]["event"], events[1].get("behind")), (&json!("newWindow"), None));
     }
 
     #[test]

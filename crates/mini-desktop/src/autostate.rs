@@ -287,6 +287,8 @@ pub enum HookEvent {
     Grab,
     /// The person pressed one of their marks (Gathered highlights).
     Mark,
+    /// A link pressed with Ctrl, Cmd or the middle button (with Shift too: `front`).
+    OpenTab { url: String, front: bool },
     PeekLink(String),
     PeekDismiss,
     /// The person pressed one of the shell's shortcuts in a Browser page (`assets/automation/page-peek.js`), one of
@@ -399,6 +401,11 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
             Some("peekLink") if batch.len() == 1 => {
                 if let Some(url) = ev["url"].as_str().and_then(|url| crate::ops::validate_external_url(url).ok()) {
                     out.push(HookEvent::PeekLink(url));
+                }
+            }
+            Some("openTab") if batch.len() == 1 => {
+                if let Some(url) = ev["url"].as_str().and_then(|url| crate::ops::validate_external_url(url).ok()) {
+                    out.push(HookEvent::OpenTab { url, front: ev["front"] == true });
                 }
             }
             Some("peekDismiss") if batch.len() == 1 => out.push(HookEvent::PeekDismiss),
