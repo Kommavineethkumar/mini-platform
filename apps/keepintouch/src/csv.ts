@@ -31,6 +31,7 @@ const COLUMNS = {
   email: ["email", "emailaddress", "mail", "email1value", "primaryemail"], address: ["address", "homeaddress", "postaladdress", "address1formatted"],
   circles: ["circles", "circle", "groups", "group", "labels", "label", "groupmembership", "categories", "category"],
   how: ["howyouknowthem"], every: ["howoftentotalk"], notes: ["worthremembering", "notes", "note", "comments"],
+  talked: ["lasttalked", "lastcontact", "lastcontacted"], dates: ["otherdates"], gifts: ["giftideas"], promises: ["promises"], talks: ["talks"],
 } as const;
 type Column = keyof typeof COLUMNS;
 const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -59,6 +60,15 @@ const joinCircles = (circles: readonly string[]): string => circles.map((c) => (
 const splitCircles = (cell: string): string[] =>
   (cell.match(/\s*"(?:[^"]|"")*"\s*(?=:::|[;,]|$)|:::|[;,]|(?:(?!:::)[^;,])+/g) ?? []).filter((c) => !/^(?::::|[;,])$/.test(c)).map((c) => { const t = c.trim(); return /^"(?:[^"]|"")*"$/.test(t) ? t.slice(1, -1).replaceAll('""', '"') : t; });
 
+/** The lists in a table the app wrote itself: one entry on each line, as `writeTable` puts them. */
+const linesOf = (cell: string): string[] => cell.split("\n").map((l) => l.trim()).filter(Boolean);
+const DAY = "\\d{4}-\\d\\d-\\d\\d", DATE_LINE = new RegExp(`^(.*): (${DAY}|\\d\\d-\\d\\d)( \\(once\\))?$`), GIFT_LINE = new RegExp(`^(.+) \\(given (${DAY})\\)$`), PROMISE_LINE = new RegExp(`^(.+) \\((done|for) (${DAY})\\)$`), TALK_LINE = new RegExp(`^(${DAY})(?:: (.*))?$`);
+const datesIn = (cell: string) => linesOf(cell).flatMap((l) => { const m = DATE_LINE.exec(l); return m ? [{ title: m[1], date: m[2], yearly: !m[3] }] : []; });
+const giftsIn = (cell: string) => linesOf(cell).map((l) => { const m = GIFT_LINE.exec(l); return m ? { idea: m[1], given: m[2] } : { idea: l }; });
+const promisesIn = (cell: string) => linesOf(cell).map((l) => { const m = PROMISE_LINE.exec(l); return m ? { text: m[1], [m[2] === "done" ? "done" : "by"]: m[3] } : { text: l }; });
+/** The newest is written first and kept last. */
+const talksIn = (cell: string) => linesOf(cell).flatMap((l) => { const m = TALK_LINE.exec(l); return m ? [{ date: m[1], note: m[2] }] : []; }).reverse();
+
 export interface Table {
   people: Contact[]; unnamed: number;
   /** Set when the file's dates can be read in two ways: one of them, to show how it is read. */
@@ -72,16 +82,17 @@ export function readTable(text: string, today: string, dayFirstChosen?: boolean,
   const at = (c: Column): number[] => (COLUMNS[c] as readonly string[]).flatMap((k) => { const i = head.indexOf(k); return i < 0 ? [] : [i]; });
   if (!at("name").length && !at("first").length && !at("last").length) throw new Error(NO_NAMES);
   const cell = (row: string[], c: Column): string => at(c).map((i) => (row[i] ?? "").replace(/^'(?=[=+\-@])/, "")).find(Boolean) ?? "";
-  const body = rows.slice(1), numbers = body.map((r) => NUMBERS.exec(cell(r, "birthday"))).filter((m) => m !== null);
+  const body = rows.slice(1), numbers = (["birthday", "talked"] as const).flatMap((c) => body.map((r) => NUMBERS.exec(cell(r, c)))).filter((m) => m !== null);
   const first = numbers.some((m) => Number(m[1]) > 12), second = numbers.some((m) => Number(m[2]) > 12);
   const dayFirst = dayFirstChosen ?? (first === second ? dayFirstHere : first);
   const people: Contact[] = [];
   let unnamed = 0;
   for (const r of body) {
-    const every = cell(r, "every").toLowerCase();
+    const every = cell(r, "every").toLowerCase(), talks = talksIn(cell(r, "talks"));
     const person = tidy({
       name: cell(r, "name") || [cell(r, "first"), cell(r, "middle"), cell(r, "last")].filter(Boolean).join(" "), birthday: looseDate(cell(r, "birthday"), dayFirst, today), phone: cell(r, "phone"), email: cell(r, "email"), address: cell(r, "address"),
       circles: splitCircles(cell(r, "circles")).filter((c) => !/^(\* )?(my ?contacts|starred)$/i.test(c)), how: cell(r, "how"), every: RHYTHMS.find((x) => x.text === every)?.id, notes: notesOf(cell(r, "notes")),
+      dates: datesIn(cell(r, "dates")), gifts: giftsIn(cell(r, "gifts")), promises: promisesIn(cell(r, "promises")), talks: talks.length ? talks : [{ date: looseDate(cell(r, "talked"), dayFirst, today) }],
     }, today);
     if (person) people.push(person); else unnamed++;
   }

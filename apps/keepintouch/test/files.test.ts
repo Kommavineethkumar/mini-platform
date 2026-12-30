@@ -122,6 +122,19 @@ describe("tables", () => {
   });
 });
 
+describe("a table of one's own, read back", () => {
+  it("brings the other dates, gift ideas, promises and talks along", () => {
+    const { notes: _notes, gifts, promises, talks, ...rest } = RAVI, strip = <T extends { id: string }>(l: T[]) => l.map(({ id: _id, ...x }) => x);
+    const dates = [...(RAVI.dates ?? []), { title: "Wedding: the big one", date: "06-02", yearly: true }], odd = [{ id: "8", date: "2026-12-01", note: "Later that day: \"yes\"" }];
+    expect(readTable(writeTable([{ ...RAVI, notes: [], dates, talks: [...talks, ...odd] }, { name: "Bo", notes: [], gifts: [], promises: [], talks: [] }]), TODAY).people)
+      .toEqual([{ ...rest, dates, gifts: strip(gifts), promises: strip(promises), talks: strip([...talks, ...odd]) }, { name: "Bo" }]);
+  });
+  it("takes the day of the last talk from any table that has one, and none that is still to come", () => {
+    expect(readTable("Name,Last contact\nAnn,25/11/2026\nBen,1 Dec 2026\nCy,2031-01-01\nDi,", TODAY).people).toEqual([{ name: "Ann", talks: [{ date: "2026-11-25" }] }, { name: "Ben", talks: [{ date: "2026-12-01" }] }, { name: "Cy" }, { name: "Di" }]);
+    expect(readTable("Name,Last talked\nAnn,03/04/2026", TODAY)).toMatchObject({ unsure: { text: "03/04/2026", date: "2026-04-03" } });
+  });
+});
+
 describe("the bytes of a file", () => {
   it("are read as UTF-8, UTF-16 or the old Windows encoding", () => {
     expect(bytesToText(new TextEncoder().encode("Zoë"))).toBe("Zoë");
