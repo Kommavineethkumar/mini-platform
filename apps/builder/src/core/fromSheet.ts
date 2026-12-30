@@ -199,7 +199,8 @@ export function fitTo(html: string, table: string, records: readonly Record<stri
   const spec = tablesOf(html).find((t) => t.name === table);
   if (!spec) return null;
   const names = new Set(spec.fields.map((f) => f.name));
-  return records.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => names.has(k))));
+  // No field begins with "~:": that is what a copy of the app takes along beside them (takeRecords.ts).
+  return records.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => names.has(k) || k.startsWith("~:"))));
 }
 
 /** What a model is told of a sheet: the names and kinds of its columns, never a word that stands in them. */

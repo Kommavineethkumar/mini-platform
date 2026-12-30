@@ -4,6 +4,8 @@
 // of a spreadsheet do (keptRows.ts). Pure.
 import { mayCopyTo } from "@mini/types/placeCopy";
 import type { Context } from "@mini/types";
+import { ARCHIVED } from "@mini/types/archivedRecords";
+import { STEP_KEY } from "@mini/types/recordSteps";
 import { RECORD_LIMITS, recordTools, tablesOf, type TableField } from "./app/records";
 import { cutUp, givenId, type HeldRows, holdRecords, KEEP_MAX, type Part } from "./keptRows";
 
@@ -21,6 +23,16 @@ export function mayTakeRecords(raw: unknown, here: Context | undefined): { ok: b
 }
 
 /**
+ * What stands beside the fields and is of the record itself: its number, that it is archived, its steps, its place in the list and a
+ * pin. Not who archived it or did a step, as with who added it. Only a copy may say these (records.ts, the import action).
+ */
+function beside(r: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}, bare = (v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== "by")) : v);
+  for (const [k, v] of Object.entries(r)) if (k === ARCHIVED || k.startsWith(STEP_KEY) || k === "~:no" || k === "~:at" || k === "~:pin") if (v) out[k] = bare(v);
+  return out;
+}
+
+/**
  * The records in parts, in an order in which each can go into the app: what a record links to is in a part before it. Null: more than
  * Builder keeps. Two records that name each other lose one of the two links, since neither could come first.
  */
@@ -31,7 +43,7 @@ export function recordsFor(html: string, raw: unknown, once: string, near: boole
     const given = (Array.isArray(raw) ? raw : []).find((g) => isObj(g) && g.table === spec.name) as { rows?: unknown } | undefined;
     const read = (Array.isArray(given?.rows) ? given.rows : []).flatMap((r) => { const v = isObj(r) && r.demo !== true ? tools.read(spec, r) : null; return v ? [v] : []; }).sort(tools.order).slice(0, RECORD_LIMITS.rows);
     for (const r of read) {
-      const row: Row = { table: spec.name, id: r.id, values: {}, links: [], level: -1 }, links: [string, string][] = [];
+      const row: Row = { table: spec.name, id: r.id, values: beside(r), links: [], level: -1 }, links: [string, string][] = [];
       for (const f of spec.fields) {
         const v = r[f.name];
         if (f.works || tools.blank(v)) continue;

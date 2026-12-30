@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { recordWorkerConfig, tablesOf } from "../src/core/app/records";
 import { type KvAll, takeApp } from "../src/core/carry";
 import { revive } from "../src/core/edit";
-import { bringRows, broughtWords, previewRows, RowsStore } from "../src/core/keptRows";
+import { bringRows, broughtWords, importAction, previewRows, RowsStore } from "../src/core/keptRows";
 import { recordsFor } from "../src/core/takeRecords";
 import { askedActions } from "./asked-actions";
 
@@ -33,7 +33,7 @@ const memory = (broken = "") => {
   } satisfies KvAll;
   return { kept, kv };
 };
-function installed(id: string) {
+function installed(id: string, page = html) {
   const data = new Map<string, unknown>();
   const ctx = { cap: async (_c: string, op: string, a: Record<string, unknown> = {}) => {
     if (op === "get") return { value: data.get(String(a.key)) ?? null };
@@ -43,7 +43,7 @@ function installed(id: string) {
     if (op === "getPrefix") return { entries: [...data].filter(([k]) => k.startsWith(String(a.prefix))).map(([key, value]) => ({ key, value })) };
     return {};
   } };
-  const actions = askedActions(recordWorkerConfig(id, tablesOf(html), "Jobs"));
+  const actions = askedActions(recordWorkerConfig(id, tablesOf(page), "Jobs"));
   return { rows: (table: string) => [...data].filter(([k]) => k.startsWith(`tb:${table}:`)).map(([, v]) => v as Record<string, unknown>), call: async (action: string, input: unknown) => { const run = actions[action]; if (!run) throw new Error(`Unknown action ${action}`); return run(input, ctx); } };
 }
 
@@ -72,6 +72,19 @@ describe("a copy with its records", () => {
     // A second time adds nothing.
     await bringRows(draft, held, app.call);
     expect(app.rows("tasks")).toHaveLength(4);
+  });
+  it("takes along their numbers, which ones are archived, their steps and pins, and not who did what", async () => {
+    const numbered = { jobs: { one: "job", title: "name", steps: ["Photos taken"], fields: { no: "numbered: J-0001", name: "text!", state: "choice: Open | Done" } } };
+    const page = html.replace(JSON.stringify(TABLES), JSON.stringify(numbered));
+    const rows = [at(1, { id: "a", name: "Old one", state: "Done", "~:no": "J-0007", "~:old": { at: 5, by: "Asha Rao" }, "~:s.photos-taken": { t: "Photos taken", by: "Asha Rao", at: 4 } }), at(2, { id: "b", name: "Open one", state: "Open", "~:no": "J-0009", "~:pin": true, "~:joined": ["z"] })];
+    const got = recordsFor(page, [{ table: "jobs", rows }], "copy-1", false);
+    expect(JSON.stringify(got)).not.toMatch(/Asha|joined/);
+    const app = installed("com.acme.jobs", page);
+    await bringRows({ id: "com.acme.jobs", app: { html: page } } as never, got?.held as never, app.call);
+    expect(app.rows("jobs")).toMatchObject([{ name: "Old one", "~:no": "J-0007", "~:old": { at: 5 }, "~:s.photos-taken": { t: "Photos taken", at: 4 } }, { name: "Open one", "~:no": "J-0009", "~:pin": true }]);
+    // The next one goes on from there, and nobody else can give a number.
+    await app.call(importAction("com.acme.jobs", "jobs").replace("import", "add"), { name: "Next" });
+    expect(app.rows("jobs").at(-1)).toMatchObject({ "~:no": "J-0010" });
   });
   it("keeps a record of another app as it is only in the same workspace", () => {
     const rows = [{ table: "tasks", rows: TASKS }];

@@ -109,7 +109,8 @@ An app that keeps records asks one thing more:
 - **A team's records stay in its organisation** (`mayCopyTo`), and in their workspace where the organisation has "Allow export" off. A
   policy that can't be read counts as off. Builder checks the first of these again.
 - **What stays**: files in records, who added a record and when, comments, reports, saved lists and who can do what. The other Builder
-  keeps only the fields that the page declares (`apps/builder/src/core/takeRecords.ts`). A record of another app keeps its name, and its
+  keeps only the fields that the page declares (`apps/builder/src/core/takeRecords.ts`), and beside them a record's number, that it is
+  archived, its steps, its place and its pin, without the names of who did any of that. A record of another app keeps its name, and its
   link only in the same workspace.
 - **How they get in**: they wait beside the copy in Builder, as the rows of a spreadsheet do
   ([builder-from-sheet](builder-from-sheet.md)), show in its preview, and go into the app when it is added to Mini, once. A record goes

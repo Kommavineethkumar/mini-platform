@@ -3484,7 +3484,11 @@ export function recordActions(cfg: RecordWorkerConfig, tools: ReturnType<typeof 
       const taker = takeRows(once ? { ...tools, id: () => `${once}-${row}` } : tools, cfg.tables, t, (name) => (name === t.name ? own : Array.from((linked.get(name) ?? none).values())), { limit: cfg.rows, each: true, ids: true, ...(q.match === undefined ? {} : { match: String(q.match) }) });
       list.forEach((item, i) => {
         row = i + 1;
-        taker.take(row, item);
+        // The records that came with a copy of the app (takeRecords.ts) also have what stands beside their fields: a number, that one is archived.
+        const all = once.startsWith("copy-") && item && typeof item === "object" ? Object.entries(item) : [];
+        const beside = all.filter(([k, v]) => /^~:(?:no|old|at|pin|s\..{1,60})$/.test(k) && JSON.stringify(v).length < 1_000);
+        const got = taker.take(row, beside.length ? Object.fromEntries(all.filter(([k]) => !k.startsWith("~:"))) : item);
+        if (typeof got === "object") Object.assign(got, Object.fromEntries(beside));
       });
       const { added, updated, after, skipped, problems } = taker.done();
       const numbered = await numbering(ctx, t, own, [...added, ...after]);
