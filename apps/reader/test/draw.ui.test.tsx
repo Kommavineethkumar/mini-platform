@@ -182,6 +182,23 @@ describe("drawing", () => {
     await pick("renamed.pdf"); await wait(() => q(".draw-ink path"));
     await pick("Other.pdf", synthPdf(2)); await flush(20); expect(q(".draw-ink path")).toBeNull();
   });
+  it("says when another program has replaced the PDF; shown as it is now, the marks are on it still", async () => {
+    const back = async () => { await act(async () => { for (const cb of fx.on.get("lifecycle") ?? []) cb({ state: "active" } as never); }); await flush(5); };
+    await open(); await begin(); await drag([on(100, 100), on(160, 130)]); await settle(); await press(byName("Done"));
+    await back(); expect(byName("Show it as it is now")).toBeUndefined();
+    fx.disk.set(PATH, synthPdf(5)); await back();
+    expect(words(q(".notices"))).toContain("This PDF was changed by another program.");
+    expect(fx.opened).toBeGreaterThan(0); const opened = fx.opened;
+    await press(byName("Show it as it is now"));
+    await wait(() => fx.opened === opened + 1 && host.querySelector(".reader")?.getAttribute("data-status") === "ready"); await wait(() => q(".draw-ink path"));
+    expect(all(".page")).toHaveLength(5); expect(byName("Show it as it is now")).toBeUndefined();
+    // Put away, it is not said again of the same version.
+    fx.disk.set(PATH, synthPdf(2)); await back(); await press(byName("Dismiss")); await back();
+    expect(byName("Show it as it is now")).toBeUndefined();
+    // Opened anew by the person, or changed once more, it is.
+    await open(); await flush(5); expect(byName("Show it as it is now")).toBeDefined();
+    fx.disk.set(PATH, synthPdf(3)); const again = fx.opened; await press(byName("Show it as it is now")); await wait(() => fx.opened > again); await flush(20);
+  });
   it("undoes and does again with the keys, and the eraser takes one swipe in one step", async () => {
     await open(); await begin(); await key("l");
     for (const y of [100, 200, 300]) await drag([on(100, y), on(300, y)]);

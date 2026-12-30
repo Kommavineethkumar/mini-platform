@@ -16,6 +16,9 @@ export interface SessionLike {
   goto(page: number): void;
   /** True while the person has the workspace folder taken back (accessTaken.ts); absent in fakes that never take it. */
   folderTaken?(): boolean;
+  /** The open PDF was replaced by another program since it was read, and a way to read it again; absent in fakes. */
+  lookForChange?(): Promise<boolean>;
+  reopen?(): Promise<DocState>;
   /** How the folder was taken (the person's word, or a refusal with no word); absent in fakes, where a taken one reads as the word. */
   folderTakenBy?(): TakenBy | null;
   /** Told when the session's state changes, the folder taken back included; absent in fakes that never change while waiting. */
@@ -34,6 +37,8 @@ export interface Ui {
   leaving?(page: number): void;
   view(): "page" | "reflow";
   mode(): string;
+  /** A form is being filled in: its PDF stays as it is. */
+  filling?(): boolean;
   /** The comments of the review in front, as far as the person sees them. */
   reviewComments?(ask: { from?: unknown; limit?: unknown; open?: unknown }): Promise<unknown>;
 }
@@ -53,6 +58,12 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     if (s.generation !== generation) throw new Error("The open PDF changed while Reader was working. Reopen the intended PDF and try again.");
     return s;
   };
+  /** Waits for the PDF that is opening: two actions often come at once, and the second would hear that none is open. */
+  function opened(): Promise<void> {
+    const { generation } = session.state, waits = () => session.state.status === "loading" && session.state.generation === generation;
+    if (!waits() || !session.subscribe) return Promise.resolve();
+    return new Promise((resolve) => { const off = session.subscribe?.(() => { if (!waits()) { off?.(); resolve(); } }); });
+  }
   /** The document an action is about: the one named by `path` (opened first if need be) or the open one. */
   async function target(path: unknown): Promise<DocState> {
     if (typeof path === "string" && path.trim()) {
@@ -66,6 +77,13 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
         await opening;
         requireDocument(generation);
       }
+    }
+    await opened();
+    // What another program, or the agent itself, made of the file since is what is read, not what was there before.
+    if (session.state.status === "ready" && await session.lookForChange?.()) {
+      if (ui.filling?.()) throw new Error("This PDF was changed by another program while the person fills it in. Ask them to finish, or to press “Show it as it is now” in the Reader.");
+      if (session.state.status === "ready") await session.reopen?.();
+      await opened();
     }
     const s = session.state;
     if (s.status === "password") throw new Error("This PDF is password protected. Ask the person to open it in the Reader and enter the password.");

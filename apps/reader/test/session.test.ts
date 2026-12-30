@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   openPdf: vi.fn(),
   cap: vi.fn(),
   stat: undefined as number | undefined,
+  mtime: 1,
   /** What `mini.context` answers; undefined is a harness that names no workspace, which is what most of these tests run in. */
   context: undefined as { workspace: string } | undefined,
   /** Every action call as it was made: its input, the options beside it, and how many arguments it had. */
@@ -22,7 +23,7 @@ const h = vi.hoisted(() => ({
   onSave: undefined as ((input: { path: string; page: number }) => Promise<void> | void) | undefined,
 }));
 vi.mock("@mini/sdk", () => ({ mini: { get context() { return h.context; }, get kv() { return h.kv; }, cap: (...a: unknown[]) => h.cap(...a), fs: {
-  stat: async (p: string) => ({ kind: "file", size: h.stat ?? Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: 1 }),
+  stat: async (p: string) => ({ kind: "file", size: h.stat ?? Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: h.mtime }),
   read: async (p: string) => { h.onRead?.(); if (!h.files.has(p)) throw Object.assign(new Error("file not found"), { code: "not_found" }); return h.files.get(p)!; },
 }, typed: () => ({ call: async (name: string, a: unknown, ...rest: unknown[]) => {
   h.calls.push({ name, input: a, opts: rest[0], args: 2 + rest.length });
@@ -61,7 +62,7 @@ const must = <T,>(v: T | undefined | null, what = "value"): T => {
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); h.context = undefined; h.calls.length = 0; h.onRead = undefined; h.onSave = undefined; h.kv = undefined; });
+beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.mtime = 1; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); h.context = undefined; h.calls.length = 0; h.onRead = undefined; h.onSave = undefined; h.kv = undefined; });
 
 describe("ReaderSession", () => {
   it("keeps the PDF's own title when the file is called the same, whatever its first heading says", async () => {
@@ -222,6 +223,54 @@ describe("ReaderSession", () => {
       finishLoading();
       expect(await opening).toMatchObject({ status: "ready", page: 5 });
       expect(h.openPdf).toHaveBeenCalledOnce();
+    } finally { s.close(); }
+  });
+
+  it("says when another program has replaced the open PDF, and opens it as it is now where the person was", async () => {
+    const at = hostPath("docs/a.pdf");
+    h.files.set(at, fixture("viewer-fixture.pdf"));
+    h.openPdf.mockImplementation(() => openFixture("viewer-fixture.pdf"));
+    h.cap.mockImplementation(async (_c: string, _o: string, a: { offset: number; length: number }) => ({ content: Buffer.from(h.files.get(at) ?? "", "base64").subarray(a.offset, a.offset + a.length).toString("base64") }));
+    h.context = { workspace: "ws" };
+    h.stat = Buffer.from(must(h.files.get(at)), "base64").length;
+    const s = new ReaderSession();
+    try {
+      await s.openPath("docs/a.pdf", 3);
+      const { generation } = s.state;
+      expect(await s.lookForChange()).toBe(false);
+      // Only touched: the same bytes with another time on them.
+      h.mtime = 9;
+      expect(await s.lookForChange()).toBe(false);
+      // Another file of the same length.
+      const other = Buffer.from(must(h.files.get(at)), "base64"); other[other.length - 8] = 0x20;
+      h.files.set(at, other.toString("base64"));
+      const told = vi.fn(); s.subscribe(told);
+      await s.openPath("docs/a.pdf"); // pressed in Files again
+      await vi.waitFor(() => expect(s.changedOutside).toBe(true));
+      expect(told).toHaveBeenCalled(); expect(s.state).toMatchObject({ generation, status: "ready", page: 3 });
+      expect(await s.reopen()).toMatchObject({ generation: generation + 1, status: "ready", page: 3 });
+      expect([s.changedOutside, await s.lookForChange(), s.replaced?.size]).toEqual([false, false, other.length]);
+      // Being written just now, or not there: nothing is said of it.
+      h.stat = 0; expect(await s.lookForChange()).toBe(false);
+      h.stat = 77; expect(await s.lookForChange()).toBe(true);
+    } finally { s.close(); }
+  });
+  it("answers an agent from the PDF as it is now, and two of its calls while one PDF opens", async () => {
+    const at = hostPath("docs/a.pdf");
+    h.files.set(at, fixture("long-fixture.pdf"));
+    h.openPdf.mockImplementation(() => openFixture("long-fixture.pdf"));
+    h.context = { workspace: "ws" };
+    const s = new ReaderSession(), ui = { pickFile() {}, focusFind() {}, toggleReflow() {}, selectionText: () => "", gotoBlock: () => true, view: () => "page" as const, mode: () => "light" }, a = makeHandlers(s, ui);
+    try {
+      const [info, text] = await Promise.all([a["reader.info.v1"]({ path: "docs/a.pdf" }), a["reader.text.v1"]({ path: "docs/a.pdf" })]);
+      expect([info.pageCount, text.pageCount]).toEqual([s.state.pages, s.state.pages]);
+      s.goto(2);
+      h.files.set(at, fixture("structured-fixture.pdf"));
+      h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+      const now = await a["reader.text.v1"]({ path: "docs/a.pdf" });
+      expect(now.pageCount).not.toBe(info.pageCount);
+      h.stat = 123;
+      await expect(makeHandlers(s, { ...ui, filling: () => true })["reader.info.v1"]({})).rejects.toThrow("while the person fills it in");
     } finally { s.close(); }
   });
 

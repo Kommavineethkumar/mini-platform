@@ -706,6 +706,7 @@ export function App() {
     leaving: (page: number) => jump.leave(page),
     view: () => (fill.isOn() || cover.isOn() || draw.isOn() ? "page" as const : effectiveView(prefsRef.current.view, widthRef.current, isScan(session.state))),
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
+    filling: () => fill.isOn(),
     reviewComments: async (ask: { from?: unknown; limit?: unknown; open?: unknown }) => {
       const { commentsForAgent, nothingForAgent } = await import("./tasks/model");
       const at = agentReview.current?.();
@@ -740,11 +741,11 @@ export function App() {
     // What it can touch: shown again while the folder is taken, the Reader looks once (session.lookAgain); nothing else asks.
     const off = mini.on("lifecycle", ({ state }) => {
       if (state !== "active") flushReading();
-      else void session.lookAgain();
+      else { void session.lookAgain(); void session.lookForChange(); }
     });
     const visibility = () => {
       if (document.hidden) flushReading();
-      else void session.lookAgain();
+      else { void session.lookAgain(); void session.lookForChange(); }
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
@@ -1973,6 +1974,7 @@ export function App() {
     alert: !!notice && s.status !== "idle",
     taken: !!session.folder.taken,
     copy: ready && copy.preparing !== null,
+    changed: ready && session.changedOutside,
     partial: reflowOn && !!s.textFailed,
   });
   const waitingKey = waiting.join(" ");
@@ -2361,6 +2363,7 @@ export function App() {
           {shownNotices.includes("taken") && <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
             shown={s.status === "ready" && s.path ? (s.transfer === "ranged" ? "slices" : "whole") : "none"}
             openLibrary={() => { try { mini.ui.openView(libraryTarget()); } catch { /* not hosted */ } }} />}
+          {shownNotices.includes("changed") && <div class="notice" role="status">This PDF was changed by another program.<Button size="sm" onClick={() => { scroller.current?.focus({ preventScroll: true }); void session.reopen().catch((e) => setNotice(explain(e))); }}>Show it as it is now</Button><button type="button" class="tool plain" aria-label="Dismiss" title="Dismiss" onClick={() => session.stayAsRead()}><Icon name="x" size={12} /></button></div>}
           {shownNotices.includes("copy") && (
             <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
               <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>

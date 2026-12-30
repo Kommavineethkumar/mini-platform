@@ -15,12 +15,12 @@ import type { SaveTo } from "./SaveDialog";
 
 export interface Found { why: "form" | "draft"; when?: string }
 const keyOf = (s: ReaderSession): string => documentKey(s.state.path, s.state.name, s.doc?.fingerprints[0] ?? "", s.size() ?? 0);
-/** A form that was begun before the PDF was renamed or moved goes on at its new path (home/). */
+/** A form that was begun before the PDF was renamed or moved goes on at its new path (home/), and one begun on the version just replaced goes on in this one. */
 async function bringDraft(s: ReaderSession, store: FillStore, key: string): Promise<void> {
   const { path } = s.state, ws = mini.context?.workspace;
   if (!path || !ws || !s.inThisWorkspace()) return;
   const { moved } = await loadHome(mini.kv as unknown as PlacesKv, ws), print = s.doc?.fingerprints[0] ?? "", size = s.size() ?? 0;
-  const before = moved.filter((m) => m.to === path).map((m) => documentKey(m.from, "", print, size));
+  const before = [...(s.replaced ? [documentKey(path, "", s.replaced.print, s.replaced.size)] : []), ...moved.filter((m) => m.to === path).map((m) => documentKey(m.from, "", print, size))];
   if (before.length) await store.moved(key, before);
 }
 /** "today", "yesterday", or the day. */
@@ -67,7 +67,7 @@ export async function openDesk(session: ReaderSession, to: { say(t: string): voi
   const draft: Draft | null = await store.draft(key, signatures);
   const desk = new FillDesk({ doc, store, key, measure, read: (n) => pageRead(doc, n), say: to.say, problem: to.problem, show: (page, y, x) => { const p = desk.pages.get(page); to.show(page, Math.max(0, (y - 90) / (p?.height ?? 842)), Math.max(0, (x - 70) / (p?.width ?? 595))); } },
     { fields, filled: draft?.filled, places: draft?.places, signatures, details, permits, signed: !!standing?.signed });
-  const note = draft?.unsigned ? "Your signature was not kept, so put it on the page again." : !permits.place ? "This PDF only allows its own boxes to be filled in." : "";
+  const note = draft && session.replaced ? "This PDF was changed since you began. Check that everything is still in its place." : draft?.unsigned ? "Your signature was not kept, so put it on the page again." : !permits.place ? "This PDF only allows its own boxes to be filled in." : "";
   return { desk, note };
 }
 

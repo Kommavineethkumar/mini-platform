@@ -132,6 +132,13 @@ export class ReaderSession {
    * while it was being read.
    */
   private saveTo: { context?: Context } | null = null;
+  /** The file at the open PDF's path is not the one that was read any more (`lookForChange`). */
+  changedOutside = false;
+  private found: { size: number; mtime: number } | null = null;
+  /** The newer file the person did not want to see (`stayAsRead`). */
+  private passed: { size: number; mtime: number } | null = null;
+  /** The version of this PDF that was open before the person asked for the one there is now (`reopen`): what was begun on it goes on. */
+  replaced: { print: string; size: number } | null = null;
   /** The same for a PDF opened from the computer (filePlace.ts); null for every other document. */
   private filePlace: FilePlaces | null = null;
   /** A fingerprint of the bytes of a PDF opened from the computer. */
@@ -200,8 +207,15 @@ export class ReaderSession {
         if (this.state.status === "loading") this.requestedPage = target;
         else this.goto(target);
       }
+      // Asked for again because it was made anew, perhaps: the person is told, and what they see stays until they say so.
+      this.passed = null;
+      void this.lookForChange();
       return this.state;
     }
+    return this.openNow(path, target, context);
+  }
+
+  private async openNow(path: string, target: number | undefined, context: Context | undefined): Promise<DocState> {
     // While the person has the folder taken back, nothing is asked of it: what is on screen stays, and the banner says why.
     if (this.folder.closed) { this.heldOpen = { path, name: basename(path) }; this.notify(); return this.state; }
     // This document's position is read from and saved to the workspace that opened it.
@@ -240,6 +254,37 @@ export class ReaderSession {
     }
     if (this.state.generation !== generation) return this.state;
     return this.load();
+  }
+
+  /** Asks the host once whether another program has replaced the open workspace PDF. A file that was only touched, or cannot be read just now, has not changed. */
+  async lookForChange(): Promise<boolean> {
+    const { generation, path } = this.state, { stamp } = this, same = () => this.state.generation === generation;
+    if (this.changedOutside || !stamp || !path || this.folder.closed || !this.fileStamp()) return this.changedOutside;
+    try {
+      const at = hostPath(path), now = await mini.fs.stat(at);
+      if (!same() || now.kind !== "file" || now.exists === false || !(now.size > 0)) return false;
+      const mtime = Number.isFinite(now.mtime) ? Math.floor(now.mtime) : 0;
+      if (this.passed?.size === now.size && this.passed.mtime === mtime) return false;
+      if (now.size === stamp.size) {
+        if (!mtime || !stamp.mtime || mtime === stamp.mtime) return false;
+        const read = hostRead(at), [was, is] = await Promise.all([this.fingerprint(), readPrint(now.size, (a, b) => read(a, b - a).then((got) => (got.length === b - a ? got : got.subarray(a, b))))]);
+        if (!same() || !was || was === is) return false;
+      }
+      if (!same()) return false;
+      this.changedOutside = true; this.found = { size: now.size, mtime };
+      this.notify();
+      return true;
+    } catch { return false; }
+  }
+  /** The person goes on with what they have open. They are told again when the file changes once more, or when they ask for it anew. */
+  stayAsRead(): void { this.passed = this.found; this.changedOutside = false; this.notify(); }
+  /** The open workspace PDF again, as its file is now, at the page the person is on. */
+  async reopen(): Promise<DocState> {
+    const { path, page } = this.state, was = { print: this.doc?.fingerprints[0] ?? "", size: this.size() ?? 0 };
+    if (!this.inThisWorkspace()) return this.state;
+    const opening = this.openNow(path, page, activeContext());
+    this.replaced = was; // after the new opening has let go of the old one
+    return opening;
   }
 
   /** The bytes of the workspace PDF at `path`, for the open named by `generation`; nothing is kept once another PDF was opened. */
@@ -456,6 +501,7 @@ export class ReaderSession {
   private begin(path: string, name: string, page?: number) {
     this.flushSave(); // first: the state is still the document being left
     this.heldOpen = null;
+    this.changedOutside = false; this.found = this.passed = null; this.replaced = null;
     this.askedFor = "";
     this.requestedPage = page;
     this.saveTo = null;
