@@ -277,14 +277,14 @@ describe("what Next hour reads", () => {
     return { asked, read: () => worker["capital.widget.next.v1"]({}, { cap, invoke, context: { workspace: "local:one" } } as unknown as WorkerCtx) as Promise<WidgetData> };
   };
 
-  it("asks Focus itself, and never for the list of what every app can do", async () => {
+  it("reads the hours once, and beside them only how Focus stands", async () => {
     const session = { title: "x", linkedHourId: "w", startedAt: new Date(NOW - 20 * 60_000).toISOString(), endsAt: new Date(NOW + 25 * 60_000).toISOString(), durationMin: 45, status: "active" };
     const here = host({ hours: [hour("w", "11:00")] }, { session });
     expect((await here.read()).items?.[0]).toMatchObject({ id: "w", subtitle: "Working on it" });
-    expect(here.asked.sort()).toEqual(["focus.session.status.v1", "storage.kv/getPrefix capital.hours."]);
+    expect(here.asked.sort()).toEqual(["actions.invoke/list", "focus.session.status.v1", "storage.kv/getPrefix capital.hours."]);
     const without = host({ hours: [hour("w", "11:00")] });
     expect((await without.read()).items?.[0]).toMatchObject({ id: "w", subtitle: "Not closed" });
-    expect(without.asked).not.toContain("actions.invoke/list");
+    expect(without.asked.sort()).toEqual(["actions.invoke/list", "storage.kv/getPrefix capital.hours."]);
   });
 
   it("reads the backlog only when it has something to offer from it", async () => {

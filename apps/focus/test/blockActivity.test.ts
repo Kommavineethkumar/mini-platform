@@ -23,4 +23,10 @@ describe("the block's entry in the island", () => {
       for (const b of buttons(m)) expect(manifest.actions.find((a) => a.id === b.action)).toMatchObject({ sideEffect: "local", handler: "worker" });
     }
   });
+  it("says of a block ended within its first minute how long it was, not that it still counts down", () => {
+    const end = (minutes: number) => (blockCall({ state: "done", minutes }, NOW).final as { subtitle?: string }).subtitle;
+    // What the end leaves out stays as it was on the entry.
+    expect(end(0)).toBe("Under a minute");
+    expect(end(25)).toBe("25 min");
+  });
 });
