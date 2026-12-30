@@ -46,6 +46,9 @@ export function SaveSetup(p: { tabs: SetupTab[]; left: number; list: List; onRet
     } catch { setError(UNSAVED); }
     finally { saving.current = false; setBusy(false); }
   };
+  // The name is only a suggestion: what is typed first takes its place.
+  const form = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { form.current?.querySelector("input")?.select(); }, []);
   const toggle = (key: string, on: boolean) => { const next = new Set(ticked); if (on) next.add(key); else next.delete(key); setTicked(next); };
 
   return (
@@ -53,7 +56,7 @@ export function SaveSetup(p: { tabs: SetupTab[]; left: number; list: List; onRet
       footer={<><span class="setup-gap" /><Button onClick={p.onClose}>Cancel</Button>
         {p.list === "failed" ? <Button kind="primary" onClick={p.onRetry}>Try again</Button>
           : <Button kind="primary" disabled={!ready} onClick={() => void save()}>{replaces ? "Replace set-up" : "Save set-up"}</Button>}</>}>
-      <div class="setup-form">
+      <div class="setup-form" ref={form}>
         <Field label="Name" value={name} autoFocus onInput={(v) => { setName(v.slice(0, SETUP_NAME_MAX)); setError(null); }} onEnter={() => void save()}
           hint={replaces ? `This replaces the set-up “${replaces.name}”.` : undefined} error={error ?? (full ? FULL : p.list === "failed" ? UNREAD : undefined)} />
         <ul class="setup-tabs" aria-label="What is saved">

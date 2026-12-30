@@ -311,3 +311,11 @@ it("offers to save from an empty list", async () => {
   await press(by('[role="dialog"] button', "Save these tabs"));
   expect(dialog()?.getAttribute("aria-label")).toBe("Save these tabs as a set-up");
 });
+
+it("offers a name that the first key replaces", async () => {
+  await boot({ labsSetups: true });
+  await save();
+  const name = document.querySelector<HTMLInputElement>('[role="dialog"] input.inp');
+  expect(name?.value).toBeTruthy();
+  expect([name?.selectionStart, name?.selectionEnd]).toEqual([0, name?.value.length]);
+});
