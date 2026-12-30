@@ -487,6 +487,8 @@ export class ReaderSession {
     return { check: () => { if (this.state.generation !== generation) throw Object.assign(new Error("Another document was opened."), { name: "AbortError" }); } };
   }
 
+  /** Open with a password: nothing of what is in it is shown or kept where no password is asked for. */
+  get locked(): boolean { return this.password !== ""; }
   async submitPassword(password: string): Promise<DocState> {
     if (this.state.status !== "password" || (!this.whole && !this.source)) return this.state;
     this.set({ status: "loading", error: "" });
@@ -606,7 +608,8 @@ export class ReaderSession {
     this.requestedPage = undefined;
     // Opening a document is a new scroll placement even if the reader stayed in the same view.
     this.gotoSeq++;
-    const named = usableTitle(info.title);
+    // What a PDF with a password says of itself stays behind it: its title would stand on the start screen, in widgets and in the log.
+    const named = this.locked ? "" : usableTitle(info.title);
     this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: named || this.state.title, author: info.author, passwordRetry: false });
     // A fallback page after a failed read is not a new reading position.
     if (this.state.path && (positionKnown || requested !== undefined)) this.scheduleSave(0);
@@ -637,7 +640,7 @@ export class ReaderSession {
       if (stale() || !model) return;
       const textless = model.textLength < 20;
       // Metadata gave no usable title and it is still the file name: use the first heading. A title of its own can read just like the file name.
-      const title = !named && this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
+      const title = !this.locked && !named && this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
       this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {

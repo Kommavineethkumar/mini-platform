@@ -402,6 +402,23 @@ describe("ReaderSession", () => {
     expect(h.openPdf).toHaveBeenLastCalledWith(expect.any(Uint8Array), "right", expect.any(Function));
   });
 
+  it("keeps what a PDF with a password says of itself behind it: it goes by its file's name", async () => {
+    h.files.set(`${WORKSPACE}/locked.pdf`, fixture("structured-fixture.pdf"));
+    const s = new ReaderSession();
+    h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));
+    await s.openPath("locked.pdf");
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf"));
+    await s.submitPassword("right"); await s.ensureModel(); await s.flushSave();
+    expect(s.locked).toBe(true);
+    expect(s.state.title).toBe("locked");
+    expect(h.saved.at(-1)).toMatchObject({ path: "locked.pdf", title: "locked" });
+    // The same file without a password has its own title.
+    h.files.set(`${WORKSPACE}/open.pdf`, fixture("structured-fixture.pdf"));
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf"));
+    await s.openPath("open.pdf"); await s.ensureModel();
+    expect([s.locked, s.state.title]).toEqual([false, "Structured Reflow Fixture"]);
+  });
+
   it("a damaged file is an error in plain words", async () => {
     h.files.set(`${WORKSPACE}/bad.pdf`, Buffer.from("not a pdf").toString("base64"));
     h.openPdf.mockRejectedValueOnce(new Error("Invalid PDF structure."));

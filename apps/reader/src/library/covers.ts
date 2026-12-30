@@ -105,8 +105,10 @@ export class Covers {
     this.set(path, p);
     if (p) void this.kv.set(coverKey(this.workspace, path), { v: 1, ...p, at: Date.now() } satisfies Stored, this.workspace).catch(() => { /* drawn again next time */ });
   }
-  /** The PDF at `path` is open: its cover is drawn from it, once a day, as the file may have changed. */
-  async fromOpen(path: string, doc: Pick<PdfDocument, "getPage">): Promise<void> {
+  /** The PDF at `path` is open: its cover is drawn from it, once a day, as the file may have changed. One with a password has none: its
+   *  first page would be in sight, and in storage, for anyone. */
+  async fromOpen(path: string, doc: Pick<PdfDocument, "getPage">, locked = false): Promise<void> {
+    if (locked) { this.set(path, null); this.forget([path]); return; }
     const kept = readCover(await this.kv.get(coverKey(this.workspace, path), this.workspace).catch(() => null));
     if (this.gone || (kept && Date.now() - kept.at < AGAIN_MS)) return;
     const made = await drawCover(doc).catch(() => null);

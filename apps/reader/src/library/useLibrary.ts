@@ -119,7 +119,7 @@ export function useLibrary(d: LibraryDeps): LibraryApi | undefined {
     if (!open || !kv || !ws) return;
     void keepPages(kv, ws, [open]).catch(() => {});
     // After the page itself has been drawn: the cover is in nobody's way.
-    const wait = setTimeout(() => { if (doc && session.state.path === open && session.doc === doc) void covers?.fromOpen(open, doc).catch(() => {}); }, 1500);
+    const wait = setTimeout(() => { if (doc && session.state.path === open && session.doc === doc) void covers?.fromOpen(open, doc, session.locked).catch(() => {}); }, 1500);
     return () => clearTimeout(wait);
   }, [open, d.s.generation, covers]);
 
