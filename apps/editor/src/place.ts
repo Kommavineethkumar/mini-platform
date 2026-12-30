@@ -488,6 +488,7 @@ export function sidebarEntries(
 export interface PlacesKv {
   get(key: string, expectedWorkspace?: string): Promise<unknown>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
+  compareExchange?(key: string, expected: unknown, replacement: unknown, expectedWorkspace?: string): Promise<boolean | undefined>;
 }
 
 /** What is kept for `workspace`; nothing (an empty list) when nothing was ever pinned there. `stored` says whether a value exists. */
@@ -496,7 +497,24 @@ export async function loadPlaces(kv: PlacesKv, workspace: string): Promise<{ pla
   return { places: readPlaces(raw), stored: raw !== undefined && raw !== null };
 }
 
-export const savePlaces = (kv: PlacesKv, workspace: string, places: Places): Promise<void> => kv.set(placesKey(workspace), places, workspace);
+/**
+ * Changes what is kept on top of what is stored now, asked again when another Editor pane wrote in between, so that both changes stay.
+ * `change` may throw to refuse; the same places back write nothing. What cannot be read (a newer Editor's) is not written over.
+ */
+export async function updatePlaces(kv: PlacesKv, workspace: string, current: () => boolean, change: (p: Places) => Places): Promise<{ places: Places; stored: boolean }> {
+  const key = placesKey(workspace);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const raw = await kv.get(key, workspace), was = raw as { v?: unknown; pins?: unknown } | null | undefined;
+    if (!current()) throw new Error("The workspace changed. Try again.");
+    if (was != null && (typeof was !== "object" || was.v !== 1 || !Array.isArray(was.pins))) throw new Error("The pins kept here could not be read. Nothing was changed.");
+    const places = readPlaces(raw), next = change(places), stored = was != null;
+    if (next === places) return { places, stored };
+    const swapped = kv.compareExchange ? await kv.compareExchange(key, raw ?? undefined, next, workspace) : undefined;
+    if (swapped === undefined) await kv.set(key, next, workspace);
+    if (swapped !== false) return { places: next, stored };
+  }
+  throw new Error("Another Editor pane kept changing the pins. Try again.");
+}
 
 /** Most files whose source is remembered this session (the oldest goes first). */
 const MAX_OPENED_FROM = 200;

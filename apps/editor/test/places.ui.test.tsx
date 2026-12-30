@@ -258,3 +258,32 @@ it("gives an unpinned file back with its places on Undo, never after it was pinn
   await expect(must(sidebar.handlers.get("action"))({ id: "util.ts", action: "undoPlace" })).rejects.toThrow("can't be brought back now");
   expect(keptPin().more).toBeUndefined();
 });
+
+it("keeps what another Editor pane pinned at the same moment, and shows it when the person comes back to this one", async () => {
+  const swap = vi.fn(async (k: string, was: unknown, next: unknown, ws?: string) => {
+    const at = `${ws}|${k}`;
+    if (JSON.stringify(kvHost.data.get(at)) !== JSON.stringify(was)) return false;
+    kvHost.data.set(at, structuredClone(next)); return true;
+  });
+  (kvHost as Record<string, unknown>).compareExchange = swap;
+  try {
+    const at = `ws-a|${placesKey("ws-a")}`, theirs = { v: 1, pins: [{ path: "b.txt", at: 5 }] };
+    await click('[data-path="util.ts"]');
+    kvHost.get.mockImplementation(async (k: string, ws?: string) => {
+      const v = structuredClone(kvHost.data.get(`${ws}|${k}`));
+      if (k === placesKey("ws-a")) { kvHost.get.mockImplementation(async (q: string, w?: string) => structuredClone(kvHost.data.get(`${w}|${q}`))); kvHost.data.set(at, theirs); }
+      return v;
+    });
+    await pinViaMore();
+    expect(kept()?.pins.map((p) => p.path)).toEqual(["b.txt", "util.ts"]);
+    // The other pane unpins its file: this pane does not put the row back.
+    kvHost.data.set(at, { ...kept(), pins: kept()?.pins.slice(1) });
+    await act(async () => { window.dispatchEvent(new Event("focus")); }); await flush();
+    expect(lastRows().map((r) => r.id)).toEqual(["util.ts"]);
+    // What a newer Editor keeps is not written over.
+    kvHost.data.set(at, { v: 2, pins: {} });
+    await pinViaMore();
+    expect(kvHost.data.get(at)).toEqual({ v: 2, pins: {} });
+    expect(root.textContent).toContain("The pins kept here could not be read. Nothing was changed.");
+  } finally { delete (kvHost as Record<string, unknown>).compareExchange; kvHost.get.mockImplementation(async (k: string, ws?: string) => kvHost.data.get(`${ws}|${k}`)); }
+});

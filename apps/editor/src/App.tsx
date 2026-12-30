@@ -91,7 +91,7 @@ import { moveKeys, renameProblem } from "./rename";
 import { RenameDialog } from "./RenameDialog";
 import { type ClosedFile, ClosedFiles, putAt } from "./closed";
 import { CLOSE_FILE, fileRows } from "./openRows";
-import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
+import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, sidebarEntries, spotAt, spotNote, undoPin, updatePlaces, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { useKeepFocus, useTabRow } from "./keyboard";
 import { movedTo, useTabMoves } from "./tabMoves";
@@ -2298,10 +2298,9 @@ export function App() {
         break;
       }
       if (!live(seq)) return;
-      const { places, stored } = await loadPlaces(kv, ws);
-      const next = placesMoved(places, move.from, move.to);
-      if (next !== places) await savePlaces(kv, ws, next);
-      if (stored && (madeChanged || next !== places) && live(seq)) await publishPlaces(next, seq);
+      let went = false;
+      const { places, stored } = await updatePlaces(kv, ws, () => live(seq), (p) => { const next = placesMoved(p, move.from, move.to); went = next !== p; return next; });
+      if (stored && (madeChanged || went) && live(seq)) await publishPlaces(places, seq);
     }).catch(() => {});
   };
 
@@ -2397,15 +2396,20 @@ export function App() {
     const seq = contextSeq.current, ws = wsRef.current, kv = mini.kv;
     return inTurn(async () => {
       if (!kv) throw new Error("The Editor can't keep places here.");
-      const { places } = await loadPlaces(kv, ws);
-      if (!live(seq)) throw new Error("The workspace changed. Try again.");
-      const next = change(places);
-      await savePlaces(kv, ws, next);
+      const { places: next } = await updatePlaces(kv, ws, () => live(seq), change);
       if (!live(seq)) return next;
       setPins(new Set(next.pins.map((p) => p.path)));
       await publishPlaces(next, seq);
       return next;
     });
+  };
+
+  /** Another Editor pane may have pinned or unpinned meanwhile: this one shows it, and does not put its own older rows back in the sidebar. */
+  const catchUpPlaces = async (): Promise<void> => {
+    const last = publishedPlaces.current, kv = mini.kv;
+    if (!kv || folderTaken()) return;
+    const now = await loadPlaces(kv, wsRef.current).catch(() => null);
+    if (now?.stored && publishedPlaces.current === last && JSON.stringify(now.places) !== JSON.stringify(last)) await refreshPlaces();
   };
 
   const pinRequests = useRef(new Set<string>());
@@ -2660,8 +2664,8 @@ export function App() {
   const todoHere = moreMenu && modeRef.current === "edit" ? codeTodos.desk?.row() : null;
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, workBack });
-  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, workBack };
+  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, catchUpPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, workBack });
+  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, catchUpPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest, workBack };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2897,7 +2901,7 @@ export function App() {
       void checkExternal();
       if (parked >= RELIST_AFTER_PARKED_MS) reloadTree(false);
     });
-    const onFocus = () => { if (!hidden) void checkExternal(); };
+    const onFocus = () => { if (!hidden) { void checkExternal(); void act.current.catchUpPlaces(); } };
     const onHide = () => { gridLink.commit(); saver.flush(); openTabs.flush(); keepPlace(); void left.flush(); lastWork.flush(); };
     // A new version of the Editor comes in: this document is told so, and goes before the next draft would be kept.
     const offLast = mini.on("lifecycle", ({ state }) => { if (state === "discarding") onHide(); });
