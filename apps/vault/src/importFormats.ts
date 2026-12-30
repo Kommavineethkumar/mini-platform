@@ -20,6 +20,8 @@ export interface FileEntry {
   notes: string;
   /** Lines that have no field of their own in Vault, such as a second sign-in name. They go into the notes. */
   extras: string[];
+  /** Its cells do not stand under the column names, so none of them can be trusted. */
+  misread?: boolean;
 }
 export interface FileRead {
   format: ImportFormat;
@@ -57,6 +59,8 @@ const COLUMNS = {
   folder: ["folder", "grouping", "group", "category", "vault", "tags"],
 } as const;
 type Column = keyof typeof COLUMNS;
+/** What a tool notes down for itself: nothing a person wrote, so it is left out without a word. */
+const BOOKKEEPING = new Set(["favorite", "fav", "archived", "reprompt", "icon", "guid", "httprealm", "formactionorigin", "timecreated", "timelastused", "timepasswordchanged", "createtime", "modifytime", "created", "last modified", "matchurl"]);
 
 function formatOf(has: (name: string) => boolean): ImportFormat {
   if (has("grouping") && has("extra")) return "lastpass";
@@ -89,6 +93,14 @@ function addresses(cell: string): string[] {
   return text.split(",").map((s) => s.trim()).filter(Boolean);
 }
 
+/** Fields a person added in NordPass: a JSON list of names and values. Null when the cell is something else. */
+function customFields(cell: string): string[] | null {
+  try {
+    const all: unknown = JSON.parse(cell);
+    return Array.isArray(all) ? all.map(record).filter((f) => text(f, "value")).map((f) => `${text(f, "label") || "Field"}: ${text(f, "value")}`) : null;
+  } catch { return null; }
+}
+
 const NOTE_TYPES = ["note", "securenote", "secure_note"];
 const LOGIN_TYPES = ["login", "password"];
 
@@ -105,6 +117,10 @@ export function readPasswordCsv(text: string): FileResult {
   if (csv.rows.length < 2 && !csv.unclosedAt) return { ok: false, error: "This file has column names but no logins under them." };
   if (csv.rows.length - 1 > MAX_ENTRIES) return { ok: false, error: TOO_MANY };
 
+  // Columns read below by name, and the ones this kind of file gives a meaning of its own.
+  const read = new Set<string>([...BOOKKEEPING, ...COLUMNS.folder, ...(Object.keys(at) as Column[]).flatMap((c) => names[at[c]] ?? []), ...({ bitwarden: ["fields"], proton: ["email"], nordpass: ["additional_urls"], dashlane: ["username2", "username3"] } as Partial<Record<ImportFormat, string[]>>)[format] ?? []]);
+  const others = names.flatMap((name, i) => (read.has(name) || names.indexOf(name) !== i ? [] : [i]));
+
   let folders = false;
   const entries: FileEntry[] = [];
   for (const [r, row] of csv.rows.entries()) {
@@ -112,6 +128,7 @@ export function readPasswordCsv(text: string): FileResult {
     const cell = (column: Column): string => (at[column] >= 0 ? row[at[column]] ?? "" : "");
     const named = (name: string): string => row[names.indexOf(name)] ?? "";
     const e: FileEntry = { line: csv.lines[r] ?? r + 1, kind: "login", name: cell("name").trim(), sites: [cell("site").trim()].filter(Boolean), username: cell("username").trim(), password: cell("password"), totp: cell("totp").trim(), notes: cell("notes").trim(), extras: [] };
+    if (row.length > names.length && row.slice(names.length).some((c) => c.trim())) e.misread = true;
     const type = cell("type").trim().toLowerCase();
     if (cell("folder").trim()) folders = true;
     if (format === "bitwarden" || format === "proton") {
@@ -138,6 +155,10 @@ export function readPasswordCsv(text: string): FileResult {
       const more = [named("username2").trim(), named("username3").trim()].filter(Boolean);
       if (!e.username) e.username = more.shift() ?? "";
       if (more.length) e.extras.push(`Other sign-in names: ${more.join(", ")}`);
+    }
+    for (const i of others) {
+      const value = (row[i] ?? "").trim();
+      if (value) e.extras.push(...((names[i] === "custom_fields" && customFields(value)) || [`${header[i]?.trim() || "Field"}: ${value}`]));
     }
     entries.push(e);
   }

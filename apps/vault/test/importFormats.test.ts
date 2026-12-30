@@ -84,6 +84,27 @@ describe("each tool's own file", () => {
     expect(p.leftBehind).toEqual(["folders"]);
   });
 
+  it("another tool: a column Vault has no field for goes into the notes, and what the tool only counts for itself does not", () => {
+    const p = plan('Name,Url,Login,Password,Email,Security question,Recovery codes,Favorite,timeCreated,Tags\nMail,https://mail.example,ava,pw-1,ava@mail.example,First pet?,"11-22\n33-44",1,1700000000,Work\nShop,https://shop.example,bo,pw-2,,,,,,\n');
+    expect(p.logins).toEqual([
+      { line: 2, name: "Mail", site: "https://mail.example", username: "ava", password: "pw-1", notes: "Email: ava@mail.example\nSecurity question: First pet?\nRecovery codes: 11-22\n33-44" },
+      { line: 4, name: "Shop", site: "https://shop.example", username: "bo", password: "pw-2" },
+    ]);
+    expect(p.extrasInNotes).toBe(1);
+  });
+
+  it("NordPass: the fields a person added themselves", () => {
+    const fields = JSON.stringify([{ label: "PIN", type: "hidden", value: "4711" }, { label: "", type: "text", value: "x" }, { label: "Empty", type: "text", value: "" }]).replaceAll('"', '""');
+    const p = plan(`name,url,additional_urls,username,password,note,type,custom_fields\nMail,https://mail.example,[],ava,pw,,password,"${fields}"\nShop,https://shop.example,,ava,pw2,,password,[]\nOdd,https://odd.example,,ava,pw3,,password,not a list\n`);
+    expect(p.logins.map((l) => l.notes)).toEqual(["PIN: 4711\nField: x", undefined, "custom_fields: not a list"]);
+  });
+
+  it("a row with more cells than there are columns is left out and counted: its password could be half of one", () => {
+    const p = plan("name,url,username,password\nMail,https://mail.example,ava,pa,ss\nShop,https://shop.example,ava,pw,,\n");
+    expect(p.logins.map((l) => l.name)).toEqual(["Shop"]);
+    expect(skipSummary(p.skipped).map((s) => s.text)).toEqual(["1 row has more cells than the file has columns, so its password could be read wrongly"]);
+  });
+
   it("Edge, Brave and Opera write what Chrome writes", () => {
     expect(plan("name,url,username,password,note\nA,https://a.example,ava,pw,\n").format).toBe("chrome");
   });

@@ -12,7 +12,7 @@ import { toCsv } from "./csv";
 import { formatLabel, readPasswordFile, type FileEntry, type ImportFormat } from "./importFormats";
 
 export { formatLabel, type ImportFormat };
-export type SkipReason = "no_password" | "no_site" | "odd_site" | "not_login" | "empty_note" | "repeat" | "in_vault" | "note_in_vault" | "too_long" | "unreadable" | "refused" | "not_tried";
+export type SkipReason = "no_password" | "no_site" | "odd_site" | "not_login" | "empty_note" | "repeat" | "in_vault" | "note_in_vault" | "too_long" | "misread" | "unreadable" | "refused" | "not_tried";
 export interface ImportLogin { line: number; name: string; site: string; username: string; password: string; totpSecret?: string; notes?: string }
 export interface ImportNote { line: number; name: string; text: string }
 /** A row that is not imported: where it is in the file, a name to recognise it by (never a secret), and why. */
@@ -76,7 +76,7 @@ export function readLoginFile(text: string, existing: Item[]): ReadResult {
   const seen = new Set<string>();
   const plan: ImportPlan = { format, word, total: 0, logins: [], notes: [], skipped: [], leftBehind, extrasInNotes: 0 };
   for (const entry of entries) {
-    const reason = entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, seen) : "not_login";
+    const reason = entry.misread ? "misread" : entry.kind === "note" ? planNote(entry, plan, takenNotes, seen) : entry.kind === "login" ? planLogin(entry, plan, taken, seen) : "not_login";
     if (reason) plan.skipped.push({ line: entry.line, label: shortLabel(entry.name || hostOf(entry.sites[0] ?? "") || (entry.sites[0] ?? "")), reason });
   }
   if (unclosedAt) plan.skipped.push({ line: unclosedAt, label: "", reason: "unreadable" });
@@ -124,7 +124,7 @@ export function itemWords(logins: number, notes: number): string {
   return !notes ? l : !logins ? n : `${l} and ${n}`;
 }
 
-const REASON_ORDER: SkipReason[] = ["no_password", "no_site", "odd_site", "not_login", "empty_note", "repeat", "in_vault", "note_in_vault", "too_long", "unreadable", "refused", "not_tried"];
+const REASON_ORDER: SkipReason[] = ["no_password", "no_site", "odd_site", "not_login", "empty_note", "repeat", "in_vault", "note_in_vault", "too_long", "misread", "unreadable", "refused", "not_tried"];
 const loginsWord = (n: number, one: string, many: string) => `${n} ${n === 1 ? `login ${one}` : `logins ${many}`}`;
 
 /** The skipped rows as one plain sentence per reason, in a fixed order. No row content beyond counts and a line number. */
@@ -143,6 +143,7 @@ export function skipSummary(skipped: Skipped[], word: ImportPlan["word"] = "row"
       : reason === "repeat" ? rows(n, "is repeated in this file", "are repeated in this file")
       : reason === "in_vault" ? loginsWord(n, "is already in your vault (same site and username)", "are already in your vault (same site and username)")
       : reason === "too_long" ? rows(n, "has a field that is too long for the vault", "have a field that is too long for the vault")
+      : reason === "misread" ? rows(n, "has more cells than the file has columns, so its password could be read wrongly", "have more cells than the file has columns, so their passwords could be read wrongly")
       : reason === "unreadable" ? `The file could not be read from line ${of[0]?.line} on: a quoted field never closes`
       : reason === "refused" ? rows(n, "was not accepted by Mini", "were not accepted by Mini")
       : rows(n, "was not added because the import stopped", "were not added because the import stopped");
