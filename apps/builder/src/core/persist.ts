@@ -2,6 +2,7 @@
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type AppMark, markOf, sameMark } from "./appIcon";
 import { packDraft } from "./app/pack";
+import { bothSides, oneOrder } from "./bothSides";
 import { revive } from "./edit";
 import { askTitle } from "./neverMade";
 import { uniqueId } from "./visual";
@@ -75,6 +76,15 @@ function reviveKept(raw: unknown): Draft | null {
   const d = revive(raw, DEFAULT_BLUEPRINT), app = (raw as { app?: unknown }).app;
   return app && !d.app ? null : d;
 }
+
+/** A kept app to change, or an error that says nothing was changed. */
+export function keptToChange(raw: unknown): Draft {
+  const d = reviveKept(raw);
+  if (!d) throw cannotRead("This app");
+  return d;
+}
+/** Whether a kept draft is this one, once it went through storage. */
+const sameDraft = (kept: Draft, d: Draft): boolean => JSON.stringify(kept) === JSON.stringify(revive(JSON.parse(JSON.stringify(d)), DEFAULT_BLUEPRINT));
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
@@ -233,8 +243,27 @@ export class Store {
     const raw = await this.readRaw(draftKey(bp));
     return raw ? revive(raw, bp) : draftOf(bp);
   }
-  save(d: Draft): Promise<void> {
-    return this.enqueue(() => this.saveDraft(d));
+  /**
+   * Keeps the draft, and answers with it as it was kept. `was` is the draft as this view last read or saved it: when another view of
+   * Builder or Mini's Agent changed the app since, what they did is kept with it (core/bothSides.ts) and not written over.
+   */
+  save(d: Draft, was?: Draft): Promise<Draft> {
+    return this.enqueue(async () => {
+      const theirs = was?.projectId && was.projectId === d.projectId ? await this.changedSince(was) : null;
+      const kept = was && theirs ? bothSides(was, d, theirs) : d;
+      await this.saveDraft(kept);
+      return kept;
+    });
+  }
+  /** The project as storage has it, when that is no longer `was`. Null too when it cannot be read, or this view has a change that could not be written. */
+  private async changedSince(was: Draft): Promise<Draft | null> {
+    const key = `project:${was.projectId}`;
+    if (!this.kv || this.dirty.has(key)) return null;
+    let raw: unknown;
+    try { raw = await this.kv.get(key); } catch { return null; }
+    if (!raw || oneOrder(raw) === oneOrder(packDraft(was))) return null;
+    const kept = reviveKept(raw);
+    return kept && !sameDraft(kept, was) ? kept : null;
   }
   private rememberProject(entry: ProjectInfo): void {
     // The first time a project is kept is when it was made; later saves carry that time along, and old entries stay without one.
@@ -333,7 +362,7 @@ export class Store {
     if (!raw || this.readFailed) return null;
     const kept = reviveKept(raw);
     if (!kept) return null;
-    return JSON.stringify(kept) === JSON.stringify(revive(JSON.parse(JSON.stringify(mine)), DEFAULT_BLUEPRINT)) ? null : kept;
+    return sameDraft(kept, mine) ? null : kept;
   }
   /** The app this Mini knows as `appId`: its project, or null when Builder does not keep it here. */
   async projectOf(appId: string): Promise<string | null> {

@@ -61,6 +61,7 @@ import { type Asked, askAbout, askOn } from "../core/askabout";
 import { Versions } from "./Versions";
 import { type AwayNote, type AwayWhat, awayNote, awayWhat } from "../core/awayNote";
 import { afterTurn } from "../core/afterTurn";
+import { bothSides } from "../core/bothSides";
 import { type AppMark, faceOf, markOf } from "../core/appIcon";
 import { type AppPicture, MAX_MARKS, MAX_PICTURES, pictureOf, picturesOn } from "../core/pictures";
 import { LOOK_SAY, applyLook, lookAsk, lookModelAsk, lookOn, type Look } from "../core/look";
@@ -898,27 +899,39 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
   }, []);
 
+  /** Keeps the draft, with what another view of Builder or Mini's Agent did to the app since this one last read or saved it: that shows here then. */
+  const keepNow = useCallback(async (d: Draft): Promise<void> => {
+    const was = stored.current;
+    stored.current = d;
+    const kept = await host.store.save(d, was);
+    if (!kept || kept === d) return;
+    if (stored.current === d) stored.current = kept;
+    const now = currentDraft.current;
+    if (!now || now.projectId !== kept.projectId) return;
+    const next = history.current.note(now === d ? kept : bothSides(d, now, kept));
+    currentDraft.current = next;
+    setDraft(next);
+  }, [host.store]);
+
   // Keep the draft: after a pause in typing, never on every keystroke.
   useEffect(() => {
     if (!edited.current) return;
     cancelPendingSave();
     saveTimer.current = setTimeout(() => {
       saveTimer.current = null;
-      stored.current = draft;
-      void host.store.save(draft);
+      void keepNow(draft);
     }, 400);
     return cancelPendingSave;
-  }, [draft, host.store, cancelPendingSave]);
+  }, [draft, keepNow, cancelPendingSave]);
 
   const save = useCallback(() => {
     const d = currentDraft.current;
     if (!d) return;
     cancelPendingSave();
-    stored.current = d;
-    void host.store.save(d);
+    void keepNow(d);
     setSaved(d);
     setSaves((n) => n + 1);
-  }, [host.store, cancelPendingSave]);
+  }, [keepNow, cancelPendingSave]);
   const onCodeKey = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
   };
@@ -986,7 +999,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     if (currentDraft.current !== base) return false;
     if (next.blueprint !== base.blueprint) {
       cancelPendingSave();
-      await host.store.save(base);
+      await keepNow(base);
     }
     if (currentDraft.current !== base) return false;
     update(next);
@@ -1002,7 +1015,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const createNew = async (next: Draft, base: Draft): Promise<boolean> => {
     if (currentDraft.current !== base) return false;
     cancelPendingSave();
-    await host.store.save(base);
+    await keepNow(base);
     // Created: the new project stays on screen, so closing the sheet does not go back to Start.
     fromStart.current = false;
     const ok = await applyDrafted(next, base);
@@ -1014,7 +1027,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const stay = currentDraft.current;
     try {
       for (const d of drafts) await host.store.save(d);
-      if (stay && currentDraft.current === stay) await host.store.save(stay);
+      if (stay && currentDraft.current === stay) await keepNow(stay);
       return true;
     } catch {
       return false;
@@ -1026,7 +1039,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const leaving = currentDraft.current;
     currentDraft.current = null;
     cancelPendingSave();
-    if (leaving) await host.store.save(leaving);
+    if (leaving) await keepNow(leaving);
     const next = await host.store.load(id);
     if (switchSeq.current !== seq) return;
     update(next);
@@ -1101,7 +1114,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const keepElsewhere = async (d: Draft) => {
     await host.store.save(!d.name.trim() && d.app ? { ...d, name: d.app.header.name } : d);
     const stay = currentDraft.current;
-    if (stay?.projectId) { stored.current = stay; await host.store.save(stay); }
+    if (stay?.projectId) await keepNow(stay);
   };
   /** What Publish made of the app: its id, its version and what was sent. Only those are kept, whatever else changed meanwhile. */
   const keepPublished = async (d: Draft) => {
@@ -1425,7 +1438,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       const base = currentDraft.current ?? draft;
       cancelPendingSave();
-      if (stored.current !== base) await host.store.save(base);
+      if (stored.current !== base) await keepNow(base);
       const empty = await host.store.create("", undefined, into);
       // The words stay with an agent's draft until it is built, so a build that came to nothing can be started again from Start.
       // A person's own words stay too, so a row with no app says what it was for (core/neverMade.ts).
@@ -1492,7 +1505,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const base = currentDraft.current ?? draft;
     stop();
     cancelPendingSave();
-    if (stored.current !== base) await host.store.save(base);
+    if (stored.current !== base) await keepNow(base);
     const name = readyName(header.name, (apps ?? []).map((a) => a.name));
     const app = await commit(undefined, { html: renameInPage(how.dressed ? html : madeHere(html), [header.name], name), header: { ...header, name }, ask: how.ask, say: how.say, status: "done", plan, mine: true });
     const fresh = withApp({ ...await host.store.create(name), name }, app);
@@ -1881,7 +1894,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const seq = ++switchSeq.current;
     try {
       cancelPendingSave();
-      await host.store.save(from);
+      await keepNow(from);
       const fresh = await host.store.create("", from.blueprint);
       const copy = anotherDraft(from, fresh, at, direction);
       if (!copy || switchSeq.current !== seq) return;
@@ -1917,7 +1930,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       // What is not saved yet is saved first: the window may bring this very app to a version from the other workspace.
       const open = currentDraft.current;
-      if (open && saveTimer.current !== null) { cancelPendingSave(); stored.current = open; await host.store.save(open); }
+      if (open && saveTimer.current !== null) { cancelPendingSave(); await keepNow(open); }
       await catchUp.current();
       const d = typeof of === "string" ? await host.store.project(of) : currentDraft.current ?? of;
       const { parcelOf } = await import("../core/carry");
@@ -2022,7 +2035,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     try {
       const leaving = currentDraft.current;
       cancelPendingSave();
-      if (leaving && stored.current !== leaving && hasRecentWork(leaving)) await host.store.save(leaving);
+      if (leaving && stored.current !== leaving && hasRecentWork(leaving)) await keepNow(leaving);
       const next = await host.store.project(id);
       // Cut off while it was made: it opens where it stopped, with Go on, and not with its words on Start.
       const kept = host.model && !next.app && !next.visual ? await unfinished.look(next) : null, cut = kept !== "elsewhere" && kept;

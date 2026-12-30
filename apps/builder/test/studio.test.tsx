@@ -140,7 +140,7 @@ describe("Draft with Agent", () => {
   it("preserves edits made while Apply waits for the current project to save", async () => {
     let finishSave!: () => void;
     const store = new Store(null);
-    vi.spyOn(store, "save").mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+    vi.spyOn(store, "save").mockImplementationOnce((d) => new Promise((resolve) => { finishSave = () => resolve(d); }));
     await open("focus", { store });
     await describeIt(PROMPT);
     await act(async () => { button("Accept").click(); });
